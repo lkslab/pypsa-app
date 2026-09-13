@@ -21,7 +21,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.referee.report import report_scaffold
 from pypsa_app.backend.services.project_workdir import (
-    ensure_session_dir,
+    create_session_dir,
     project_dir,
     scenario_run_reldir,
     session_dir,
@@ -279,17 +279,24 @@ def test_edit_unique_old_string_persists_and_returns_verdict(
     ).read_text() == "goodbye world\n"
 
 
-def test_unmaterialized_provisioned_project_is_409(
+def test_report_is_readable_and_writable_on_an_unmaterialized_provisioned_project(
     agent_client: TestClient, db: Session
 ) -> None:
-    """The project exists but no clone has ever been materialized for it."""
+    """No clone has ever been materialized, but the session dir (created at
+    session-create) is all report.md/tracker.yaml need."""
     user = add_user(db)
     project = _add_project(db, user)
-    token, _session = mint_turn(db, user, project)
+    token, session = mint_turn(db, user, project)
 
     r = _get(agent_client, token, "report.md")
 
-    assert r.status_code == 409
+    assert r.status_code == 200, r.text
+    assert (session_dir(project, session.id) / "report.md").is_file()
+
+    r = _put(agent_client, token, "report.md", "hello\n")
+
+    assert r.status_code == 200, r.text
+    assert (session_dir(project, session.id) / "report.md").read_text() == "hello\n"
 
 
 def test_put_report_with_bad_ref_carries_refs_unresolvable(
@@ -381,7 +388,7 @@ def test_check_post_oracle_uses_the_settled_runs_and_fails_uncited_figure(
     db.add(run)
     db.commit()
 
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     figdir = sdir / "figures" / "1-result"
     figdir.mkdir(parents=True)
     (figdir / "figure.png").write_bytes(b"fake")

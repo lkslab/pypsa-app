@@ -56,7 +56,7 @@ from pypsa_app.backend.services.agent.bundle import (
 from pypsa_app.backend.services.agent.resume import start_resume_turn
 from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
 from pypsa_app.backend.services.project_workdir import (
-    ensure_session_dir,
+    create_session_dir,
     project_dir,
     scenario_run_dir,
     scenario_run_reldir,
@@ -376,7 +376,7 @@ def test_gate_bundle_passes_with_the_frame_in_the_bundle(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     _user, project, session = _system_session(db, tmp_path)
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     _write_passing_session(sdir, _bundle_text())
 
     gated = gate_bundle(project, session.id)
@@ -391,7 +391,7 @@ def test_gate_bundle_missing_bundle_yaml_raises_artifact_error(
     from pypsa_app.backend.services.agent.artifacts import ArtifactError
 
     _user, project, session = _system_session(db, tmp_path)
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     _write_passing_session(sdir)
 
     with pytest.raises(ArtifactError):
@@ -402,7 +402,7 @@ def test_gate_bundle_code_change_fails_kind_not_executable(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     _user, project, session = _system_session(db, tmp_path)
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     extra_changes = [
         {
             "kind": "code",
@@ -425,7 +425,7 @@ def test_gate_bundle_frame_missing_fails(
 ) -> None:
     """Every settled frame key must land in the bundle; a lever alone fails."""
     _user, project, session = _system_session(db, tmp_path)
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     _write_passing_session(sdir, _bundle_text(changes=[LEVER]))
 
     with pytest.raises(BundleError, match="frame-missing"):
@@ -436,7 +436,7 @@ def test_gate_bundle_frame_disagreeing_with_tracker_fails(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     _user, project, session = _system_session(db, tmp_path)
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     changes = [
         c
         if c["payload"]["key"] != "clustering.cluster_network.n_clusters"
@@ -454,7 +454,7 @@ def test_gate_bundle_extraction_while_exec_inactive_fails(
 ) -> None:
     _user, project, session = _system_session(db, tmp_path)
     (Path(project.path) / "extract.py").write_text("import argparse\n")
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     extraction = [
         {
             "script": "extract.py",
@@ -475,7 +475,7 @@ def test_gate_bundle_missing_extraction_script_fails(
     # mark it in __pydantic_fields_set__ and leak into later tests.
     monkeypatch.setattr(type(settings), "agent_exec_active", property(lambda _: True))
     _user, project, session = _system_session(db, tmp_path)
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     extraction = [
         {
             "script": "missing.py",
@@ -494,7 +494,7 @@ def test_gate_bundle_ignores_the_report(
 ) -> None:
     """report.md is the report writer's deliverable, never a bundle gate."""
     _user, project, session = _system_session(db, tmp_path)
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     _write_passing_session(sdir, _bundle_text())
     (sdir / "report.md").unlink()
 
@@ -507,7 +507,7 @@ def test_gate_bundle_failing_tracker_gate_fails(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     _user, project, session = _system_session(db, tmp_path)
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     _write_passing_session(sdir, _bundle_text())
     doc = yaml.safe_load(GOOD_TRACKER)
     del doc["keys"]["extraction"]
@@ -521,7 +521,7 @@ def test_build_run_specs_folds_one_study_config_and_renders_targets(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     _user, project, session = _system_session(db, tmp_path)
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     _write_passing_session(sdir, _bundle_text())
 
     submission = build_run_specs(project, session.id, KNOWLEDGE_ROOT)
@@ -544,7 +544,7 @@ def test_build_run_specs_one_config_per_scenario(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     _user, project, session = _system_session(db, tmp_path)
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     scenarios = [
         {"name": "reference", "changes": []},
         {
@@ -584,7 +584,7 @@ def test_gate_bundle_scenarios_disagreeing_with_tracker_fails(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     _user, project, session = _system_session(db, tmp_path)
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     scenarios = [{"name": "reference", "changes": []}, {"name": "b", "changes": []}]
     _write_passing_session(sdir, _bundle_text(scenarios=scenarios))
 
@@ -596,7 +596,7 @@ def test_build_run_specs_folds_method_entries_under_the_bundle(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     _user, project, session = _system_session(db, tmp_path)
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     _write_passing_session(
         sdir,
         _bundle_text(methods=["load-shedding"]),
@@ -614,7 +614,7 @@ def test_gate_bundle_method_needing_a_payload_fails(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     _user, project, session = _system_session(db, tmp_path)
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     _write_passing_session(
         sdir, _bundle_text(methods=["patched"]), _tracker(methods=["patched"])
     )
@@ -627,7 +627,7 @@ def test_build_run_specs_renders_invocation_extra_targets(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     _user, project, session = _system_session(db, tmp_path)
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     invocation = {
         "extra_targets": ["results/extra_{clustering.cluster_network.n_clusters}.nc"]
     }
@@ -646,7 +646,7 @@ async def test_submit_bundle_dispatches_one_run_per_scenario(
     app: FastAPI, db: Session, tmp_path: Path, pixi: None
 ) -> None:
     user, project, session = _system_session(db, tmp_path)
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     scenarios = [{"name": "reference", "changes": []}, {"name": "tight", "changes": []}]
     _write_passing_session(
         sdir,
@@ -722,7 +722,7 @@ def test_route_submits_and_returns_one_entry_per_run(
     repo = _local_git_repo(tmp_path)
     project = _registered_project(db, user, repo)
     token, session = _mint_turn(db, user, project)
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     _write_passing_session(sdir, _bundle_text())
     _add_backend(db)
 
@@ -751,7 +751,7 @@ def test_route_no_bundle_yet_is_422(
     repo = _local_git_repo(tmp_path)
     project = _registered_project(db, user, repo)
     token, session = _mint_turn(db, user, project)
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     _write_passing_session(sdir)
     _add_backend(db)
 
@@ -771,7 +771,7 @@ def test_route_on_hpc_backend_is_422_with_local_only_message(
     repo = _local_git_repo(tmp_path)
     project = _registered_project(db, user, repo)
     token, session = _mint_turn(db, user, project)
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     _write_passing_session(sdir, _bundle_text())
     _add_backend(db, name="remote", url="http://remote.invalid")
 
@@ -871,7 +871,7 @@ def test_settle_bundle_run_pass_updates_manifest_and_resume_prompt(
     # Verifying at the prepared stage gives a clean pass, since the solved
     # stage for this fixture also carries a failing and a raising assert.
     user, project, session = _system_session(db, tmp_path)
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     (sdir / "bundle.yaml").write_text(_bundle_text())
     _place_network(project, "results/networks/prepared.nc")
     run = _bundle_run(db, user=user, project=project, session_id=session.id)
@@ -912,7 +912,7 @@ def test_settle_bundle_run_reports_its_siblings(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     user, project, session = _system_session(db, tmp_path)
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     (sdir / "bundle.yaml").write_text(_bundle_text())
     _place_network(project, "results/networks/prepared.nc")
     reference = BundleRunKey(1, "reference")
@@ -962,7 +962,7 @@ def test_settle_bundle_run_failing_assert_settles_fail(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     user, project, session = _system_session(db, tmp_path)
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     (sdir / "bundle.yaml").write_text(_bundle_text())
     _place_network(project, "results/networks/solved.nc")
     run = _bundle_run(db, user=user, project=project, session_id=session.id)
@@ -989,7 +989,7 @@ def test_settle_bundle_run_missing_solved_falls_back_to_prepared(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     user, project, session = _system_session(db, tmp_path)
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     (sdir / "bundle.yaml").write_text(_bundle_text())
     _place_network(project, "results/networks/prepared.nc")
     run = _bundle_run(db, user=user, project=project, session_id=session.id)
@@ -1021,7 +1021,7 @@ def test_settle_bundle_run_no_network_at_all_fails(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     user, project, session = _system_session(db, tmp_path)
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     (sdir / "bundle.yaml").write_text(_bundle_text())
     run = _bundle_run(db, user=user, project=project, session_id=session.id)
     _write_manifest(
@@ -1146,7 +1146,7 @@ def test_settle_bundle_run_collected_only_verify_path_does_not_fail_no_network(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     user, project, session = _system_session(db, tmp_path)
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     (sdir / "bundle.yaml").write_text(_bundle_text())
     collected = project_dir(project) / "results" / "summary.csv"
     collected.parent.mkdir(parents=True, exist_ok=True)
@@ -1173,7 +1173,7 @@ def test_settle_bundle_run_extraction_runs_and_validates_outputs(
     monkeypatch.setattr(type(settings), "agent_exec_active", property(lambda _: True))
     user, project, session = _system_session(db, tmp_path)
     (Path(project.path) / "extract.py").write_text(EXTRACTION_PASS_SCRIPT)
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     extraction = [
         {
             "script": "extract.py",

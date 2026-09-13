@@ -66,7 +66,7 @@ def clone_workspace(project_id: uuid.UUID, workflow_url: str, ref: str | None) -
     # No session held while the clone runs, so a pooled connection is not pinned
     # for the length of this network operation.
     if not (dest / ".git").is_dir():
-        if dest.is_dir() and any(dest.iterdir()):
+        if not project_workdir.dir_holds_only_app_dir(dest):
             raise WorkspaceRequestError(409, "project workspace already contains files")
         workdir_git.clone_repo(workflow_url, dest, ref)
 

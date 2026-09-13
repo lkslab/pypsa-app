@@ -57,8 +57,10 @@ async def read_artifact_impl(deps: TurnDeps, name: str) -> str:
     except httpx.HTTPError as e:
         msg = f"Could not read {name!r}: {e}"
         raise ModelRetry(msg) from e
-    if not response.is_success:
+    if response.status_code >= HTTPStatus.INTERNAL_SERVER_ERROR:
         raise ModelRetry(_back_channel_error(response))
+    if not response.is_success:
+        return _back_channel_error(response)
     return str(response.json()["content"])
 
 
