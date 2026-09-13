@@ -1,5 +1,14 @@
 import { useRef } from "react"
-import { Ban, Calendar, GitBranch, MessageSquare, MoreHorizontal, Server, Trash2 } from "lucide-react"
+import {
+  Ban,
+  Calendar,
+  FileText,
+  GitBranch,
+  MessageSquare,
+  MoreHorizontal,
+  Server,
+  Trash2,
+} from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
@@ -10,7 +19,7 @@ import { SectionTabs, type SectionDef } from "@/components/shell/SectionTabs"
 import { useAuth } from "@/stores/auth"
 import { useDocumentTitle } from "@/lib/document-title"
 import { isTerminalRun, useRun } from "@/lib/api/queries"
-import { Link, useNavigate, useParams } from "react-router"
+import { Link, useNavigate, useParams, useSearchParams } from "react-router"
 import { useUrlField } from "@/stores/use-url-field"
 import { DateTime } from "@/components/date-time"
 import { DetailSkeleton } from "@/components/skeletons"
@@ -30,10 +39,12 @@ import { LogViewer } from "./detail/LogViewer"
 import { OutputsTab } from "./detail/OutputsTab"
 import { ConfigTab } from "./detail/ConfigTab"
 import { OverviewTab } from "./detail/OverviewTab"
+import { JobsTab } from "./detail/JobsTab"
 import { DurationChip } from "./detail/chips"
 
 const SECTIONS: SectionDef[] = [
   { id: "overview", label: "Overview" },
+  { id: "jobs", label: "Jobs" },
   { id: "logs", label: "Logs" },
   { id: "outputs", label: "Outputs" },
   { id: "config", label: "Config" },
@@ -64,6 +75,24 @@ export default function RunDetailPage() {
   // tab) must land on the default section instead of matching no tab and
   // rendering a blank body.
   const section = SECTION_IDS.has(rawSection) ? rawSection : defaultSection
+  // The job a viewer asked to see, e.g. from the failure banner's "Show job".
+  // Rides its own URL field so it survives a refresh alongside the section.
+  const [job, setJob] = useUrlField("job", "")
+  // Two sequential useUrlField setters would each compute their patch off the
+  // same pre-click search params and the second would clobber the first, so
+  // this jumps both fields in one navigation instead.
+  const [, setSearchParams] = useSearchParams()
+  const onShowJob = (snakemakeJobId: number) => {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        next.set("job", String(snakemakeJobId))
+        next.set("section", "jobs")
+        return next
+      },
+      { replace: true },
+    )
+  }
 
   // The workflow names the run in the header crumb and the tab title, nothing
   // while it loads.
@@ -161,7 +190,14 @@ export default function RunDetailPage() {
       >
         <div className="flex min-w-0 items-center gap-2 overflow-hidden">
           <span className="min-w-24 truncate text-sm font-medium">{run.workflow}</span>
-          <RunStatusBadge status={run.status} />
+          <span title={run.status_reason ?? undefined}>
+            <RunStatusBadge status={run.status} />
+          </span>
+          {typeof run.exit_code === "number" && run.exit_code !== 0 && (
+            <Badge variant="outline" className="shrink-0 whitespace-nowrap text-destructive">
+              exit {run.exit_code}
+            </Badge>
+          )}
           {run.kind === "baseline" && (
             <Badge variant="outline" className="shrink-0 whitespace-nowrap">
               Baseline
@@ -208,6 +244,15 @@ export default function RunDetailPage() {
               <Server className="size-3.5" />
               {run.backend.name}
             </span>
+            {run.configfile && (
+              <>
+                <span>·</span>
+                <span className="flex items-center gap-1">
+                  <FileText className="size-3.5" />
+                  {run.configfile}
+                </span>
+              </>
+            )}
           </div>
           {run.agent_session_id && (
             <button
@@ -225,7 +270,10 @@ export default function RunDetailPage() {
       <SectionTabs sections={SECTIONS} value={section} onChange={setSection} />
 
       <div className="min-h-0 flex-1 border-t">
-        {section === "overview" && <OverviewTab run={run} onOpenSection={setSection} />}
+        {section === "overview" && (
+          <OverviewTab run={run} onOpenSection={setSection} onShowJob={onShowJob} />
+        )}
+        {section === "jobs" && <JobsTab run={run} selectedJob={job} onSelectJob={setJob} />}
         {section === "logs" && <LogViewer runId={id} />}
         {section === "outputs" && (
           <OutputsTab

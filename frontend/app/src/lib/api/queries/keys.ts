@@ -66,6 +66,7 @@ export const keys = {
   runs: () => ["runs"],
   runsList: (params: RunListParams) => ["runs", params],
   run: (id: string | undefined) => ["run", id],
+  runJobs: (id: string | undefined) => ["run", id, "jobs"],
   runConfig: (id: string | undefined) => ["run-config", id],
   runConfigDeviations: (id: string | undefined) => ["run", id, "config-deviations"],
   backends: () => ["backends"],

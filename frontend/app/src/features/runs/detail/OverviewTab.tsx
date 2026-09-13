@@ -2,47 +2,45 @@ import { ExternalLink } from "lucide-react"
 import { Link } from "react-router"
 import { Button } from "@/components/ui/button"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { Progress } from "@/components/ui/progress"
-import { percentOf } from "@/lib/format"
-import type { useRun } from "@/lib/api/queries"
+import { isTerminalRun, useRunJobs } from "@/lib/api/queries"
+import type { RunResponse } from "@/lib/api/client"
 import { FailureBanner } from "./FailureBanner"
-
-type Run = NonNullable<ReturnType<typeof useRun>["data"]>
+import { StatTiles } from "./StatTiles"
 
 /**
- * The landing section. Job progress, the failure reason when failed, imported
- * networks and a few output files, so a finished run explains itself before the
+ * The landing section. The failure reason when failed, the run's headline
+ * stats and imported networks, so a finished run explains itself before the
  * viewer goes hunting through the other sections.
  */
 export function OverviewTab({
   run,
   onOpenSection,
+  onShowJob,
 }: {
-  run: Run
+  run: RunResponse
   onOpenSection: (id: string) => void
+  onShowJob: (snakemakeJobId: number) => void
 }) {
   const failed = run.status === "FAILED" || run.status === "CRASHED"
+  const terminal = isTerminalRun(run.status)
+  const { data: jobs } = useRunJobs(run.id, !terminal)
+  const failedJob = run.failed_job
+  const job = failedJob
+    ? jobs?.jobs?.find((j) => j.snakemake_job_id === failedJob.snakemake_job_id)
+    : undefined
 
   return (
     <ScrollArea className="h-full">
       <div className="flex flex-col gap-4 p-4">
-        {failed && <FailureBanner run={run} onOpenLogs={() => onOpenSection("logs")} />}
-        <div className="flex flex-col items-start gap-1.5">
-          <span className="text-xs text-muted-foreground">Progress</span>
-          {run.total_job_count ? (
-            <>
-              <span className="text-2xl font-semibold tabular-nums">
-                {run.jobs_finished ?? 0}/{run.total_job_count}
-              </span>
-              <Progress value={percentOf(run.jobs_finished, run.total_job_count)} className="w-48" />
-              <span className="text-xs text-muted-foreground tabular-nums">
-                {percentOf(run.jobs_finished, run.total_job_count)}%
-              </span>
-            </>
-          ) : (
-            <span className="text-2xl font-semibold tabular-nums">–</span>
-          )}
-        </div>
+        {failed && (
+          <FailureBanner
+            run={run}
+            job={job}
+            onOpenLogs={() => onOpenSection("logs")}
+            onShowJob={onShowJob}
+          />
+        )}
+        <StatTiles run={run} jobs={jobs} />
         {run.networks.length > 0 && (
           <div>
             <div className="mb-2 text-sm font-medium">Imported networks</div>

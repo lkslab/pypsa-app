@@ -2,9 +2,11 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   formatBytes,
   formatDuration,
+  formatMb,
   formatNumber,
   formatRelative,
   formatRelativeDetailed,
+  formatSeconds,
   relativeDateGroup,
 } from "./format"
 
@@ -165,5 +167,48 @@ describe("formatDuration", () => {
 
   afterEach(() => {
     vi.useRealTimers()
+  })
+})
+
+describe("formatSeconds", () => {
+  it("marks missing values", () => {
+    expect(formatSeconds(null)).toBe("–")
+    expect(formatSeconds(undefined)).toBe("–")
+  })
+
+  it("shows a whole zero without decimals", () => {
+    expect(formatSeconds(0)).toBe("0s")
+  })
+
+  it("shows one decimal under 10 seconds", () => {
+    expect(formatSeconds(1.2)).toBe("1.2s")
+    expect(formatSeconds(9.96)).toBe("10.0s")
+  })
+
+  it("shows whole seconds at 10 and above", () => {
+    expect(formatSeconds(10)).toBe("10s")
+    expect(formatSeconds(32)).toBe("32s")
+  })
+
+  it("combines the two largest units", () => {
+    expect(formatSeconds(4 * 60 + 32)).toBe("4m 32s")
+    expect(formatSeconds(3600 + 12 * 60)).toBe("1h 12m")
+  })
+
+  it("clamps a negative value to zero", () => {
+    expect(formatSeconds(-5)).toBe("0s")
+  })
+})
+
+describe("formatMb", () => {
+  it("marks missing values", () => {
+    expect(formatMb(null)).toBe("–")
+    expect(formatMb(undefined)).toBe("–")
+  })
+
+  it("delegates to formatBytes at the megabyte scale", () => {
+    expect(formatMb(0)).toBe("0 B")
+    expect(formatMb(1)).toBe("1.0 MB")
+    expect(formatMb(1024)).toBe("1.0 GB")
   })
 })

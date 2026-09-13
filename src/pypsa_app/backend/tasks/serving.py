@@ -31,7 +31,7 @@ from pypsa_app.backend.tasks.flows import (
     import_network_from_url_flow,
     register_cloned_workflow_flow,
 )
-from pypsa_app.backend.tasks.run_flow import run_workflow_flow
+from pypsa_app.backend.tasks.run_flow import adopt_run_flow, run_workflow_flow
 
 logger = logging.getLogger(__name__)
 
@@ -48,7 +48,7 @@ SERVED_FLOWS: tuple[Flow[Any, Any], ...] = (
     import_network_from_url_flow,
 )
 
-RUN_SERVED_FLOWS: tuple[Flow[Any, Any], ...] = (run_workflow_flow,)
+RUN_SERVED_FLOWS: tuple[Flow[Any, Any], ...] = (run_workflow_flow, adopt_run_flow)
 
 
 def _deployments(

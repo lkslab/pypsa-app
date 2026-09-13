@@ -133,6 +133,69 @@ export const RUN: components["schemas"]["RunResponse"] = {
   networks: [],
 }
 
+export const RUN_JOBS: components["schemas"]["RunJobsResponse"] = {
+  jobs: [
+    {
+      snakemake_job_id: 1,
+      rule: "per_sample",
+      status: "COMPLETED",
+      wildcards: { sample: "a" },
+      started_at: "2026-01-01T00:00:00Z",
+      finished_at: "2026-01-01T00:00:01Z",
+      wall_seconds: 1,
+      max_rss_mb: 42,
+      cpu_seconds: 0.5,
+      resources: { mem_mb: 1000 },
+    },
+    {
+      snakemake_job_id: 2,
+      rule: "per_sample",
+      status: "COMPLETED",
+      wildcards: { sample: "b" },
+      started_at: "2026-01-01T00:00:01Z",
+      finished_at: "2026-01-01T00:00:02Z",
+      wall_seconds: 1,
+      max_rss_mb: 42,
+      cpu_seconds: 0.5,
+      resources: { mem_mb: 1000 },
+    },
+    {
+      snakemake_job_id: 3,
+      rule: "write_output",
+      status: "FAILED",
+      error_message: "fixture workflow: failing on purpose",
+      traceback: "Traceback (most recent call last):\n  ...\nRuntimeError: failing on purpose",
+      log_path: "logs/write_output.log",
+      finished_at: "2026-01-01T00:00:03Z",
+    },
+  ],
+  rules: [
+    {
+      rule: "per_sample",
+      jobs: 2,
+      completed: 2,
+      failed: 0,
+      wall_total_seconds: 2,
+      wall_max_seconds: 1,
+      cpu_seconds: 1,
+      mem_mb_requested_max: 1000,
+      peak_rss_mb: 42,
+    },
+    {
+      rule: "write_output",
+      jobs: 1,
+      completed: 0,
+      failed: 1,
+      wall_total_seconds: null,
+      wall_max_seconds: null,
+      cpu_seconds: null,
+      mem_mb_requested_max: null,
+      peak_rss_mb: null,
+    },
+  ],
+  rulegraph: null,
+}
+
 export const EMPTY_CONTENTS: components["schemas"]["ProjectContentsResponse"] = {
   networks: [],
   reports: [],
