@@ -59,7 +59,9 @@ vi.mock("maplibre-gl", () => {
       return { lng: 0, lat: 0 }
     }
   }
-  return { Map: FakeMap }
+  // The map feature registers its bundled worker at module scope, so the
+  // stand-in needs the hook even when no Map is ever constructed.
+  return { Map: FakeMap, setWorkerUrl: () => {} }
 })
 
 vi.mock("@deck.gl/mapbox", () => {
