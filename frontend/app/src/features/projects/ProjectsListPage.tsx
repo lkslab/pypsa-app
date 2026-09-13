@@ -53,7 +53,7 @@ const COLUMNS: ListColumn<ProjectResponse>[] = [
     value: "created",
     label: "Created",
     sortField: "created_at",
-    cellClassName: "text-sm text-muted-foreground",
+    cellClassName: "min-w-0 truncate text-sm text-muted-foreground",
     cell: (p) => <DateTime value={p.created_at} />,
   },
 ]

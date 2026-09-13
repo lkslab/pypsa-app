@@ -15,20 +15,20 @@ beforeEach(() => {
   http = stubFetch()
 })
 
-const user = (status: "pending" | "active" | "disabled") => ({
+const user = (status: "pending" | "active" | "disabled", role: "admin" | "member" = "member") => ({
   id: "u1",
   username: "maggie",
   email: "maggie@example.org",
-  role: "member" as const,
+  role,
   status,
   permissions: [],
   created_at: "2026-01-01T00:00:00Z",
   last_login: null,
 })
 
-const setup = (status: "pending" | "active" | "disabled") => {
+const setup = (status: "pending" | "active" | "disabled", role: "admin" | "member" = "member") => {
   http.route("/api/v1/admin/users", {
-    data: [user(status)],
+    data: [user(status, role)],
     meta: { count: 1, limit: 200, offset: 0, total: 1 },
   })
   const Wrapper = wrapper(testQueryClient())
@@ -45,6 +45,7 @@ const openMenu = async () => {
 }
 
 const posted = (path: string) => http.requests.find((r) => r.method === "POST" && r.path === path)
+const patched = (path: string) => http.requests.find((r) => r.method === "PATCH" && r.path === path)
 
 describe("UsersTab", () => {
   it("approves a pending user", async () => {
@@ -85,5 +86,31 @@ describe("UsersTab", () => {
     setup("disabled")
     await screen.findByText("maggie")
     expect(screen.getByText("Disabled")).toBeInTheDocument()
+  })
+
+  it("shows the role as a badge, not an inline control", async () => {
+    setup("active", "member")
+    await screen.findByText("maggie")
+    expect(screen.getByText("Member")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /^admin$/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /^member$/i })).not.toBeInTheDocument()
+  })
+
+  it("promotes a member to admin from the row menu", async () => {
+    setup("active", "member")
+    await openMenu()
+    await userEvent.click(await screen.findByRole("menuitem", { name: /make admin/i }))
+    const request = patched("/api/v1/admin/users/u1/role")
+    expect(request).toBeDefined()
+    expect(request?.body).toEqual({ role: "admin" })
+  })
+
+  it("offers to demote an admin back to member from the row menu", async () => {
+    setup("active", "admin")
+    await openMenu()
+    await userEvent.click(await screen.findByRole("menuitem", { name: /make member/i }))
+    const request = patched("/api/v1/admin/users/u1/role")
+    expect(request).toBeDefined()
+    expect(request?.body).toEqual({ role: "member" })
   })
 })

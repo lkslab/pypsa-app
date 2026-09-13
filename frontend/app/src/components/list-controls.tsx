@@ -373,7 +373,10 @@ export function ListTable<T>({
                   {col.cell(row)}
                 </TableCell>
               ))}
-              <TableCell className="w-10 px-4 py-2" onClick={(e) => e.stopPropagation()}>
+              <TableCell
+                className="w-10 shrink-0 whitespace-nowrap px-4 py-2"
+                onClick={(e) => e.stopPropagation()}
+              >
                 {rowMenu(row)}
               </TableCell>
             </TableRow>

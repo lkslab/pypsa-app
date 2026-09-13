@@ -76,6 +76,6 @@ describe("SessionsTab", () => {
         <SessionsTab />
       </Wrapper>,
     )
-    expect(await screen.findByText("No assistant sessions on this server.")).toBeInTheDocument()
+    expect(await screen.findByText("No assistant sessions")).toBeInTheDocument()
   })
 })

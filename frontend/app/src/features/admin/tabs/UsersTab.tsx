@@ -1,8 +1,18 @@
 import { useMemo } from "react"
-import { Ban, Check, KeyRound, MoreHorizontal, Plus, RotateCcw, Trash2, X } from "lucide-react"
+import {
+  Ban,
+  Check,
+  KeyRound,
+  MoreHorizontal,
+  Plus,
+  RotateCcw,
+  ShieldCheck,
+  Trash2,
+  User as UserIcon,
+  X,
+} from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -18,9 +28,8 @@ import { DateTime } from "@/components/date-time"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { humanize } from "@/lib/format"
 import { showDialog } from "@/stores/dialogs"
-import type { UserResponse, UserRole } from "@/lib/api/client"
+import type { UserResponse } from "@/lib/api/client"
 import {
-  USER_ROLES,
   type UserStatus,
   useAdminUsers,
   useApproveUser,
@@ -69,24 +78,9 @@ export function UsersTab() {
       },
       {
         id: "role",
+        accessorKey: "role",
         header: "Role",
-        cell: ({ row }) => (
-          <ToggleGroup
-            variant="outline"
-            size="sm"
-            value={[row.original.role]}
-            onValueChange={(v) =>
-              v[0] && setUserRole.mutate({ userId: row.original.id, role: v[0] as UserRole })
-            }
-            aria-label={`Role for ${row.original.username}`}
-          >
-            {USER_ROLES.map((r) => (
-              <ToggleGroupItem key={r} value={r}>
-                {humanize(r)}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-        ),
+        cell: ({ row }) => <Badge variant="outline">{humanize(row.original.role)}</Badge>,
       },
       {
         id: "status",
@@ -121,6 +115,22 @@ export function UsersTab() {
                   <MoreHorizontal className="size-4" />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
+                  <DropdownMenuItem
+                    onClick={() =>
+                      setUserRole.mutate({
+                        userId: u.id,
+                        role: u.role === "admin" ? "member" : "admin",
+                      })
+                    }
+                  >
+                    {u.role === "admin" ? (
+                      <UserIcon className="size-4" />
+                    ) : (
+                      <ShieldCheck className="size-4" />
+                    )}
+                    {u.role === "admin" ? "Make member" : "Make admin"}
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
                   {u.status === "pending" && (
                     <>
                       <DropdownMenuItem onClick={() => approveUser.mutate(u.id)}>

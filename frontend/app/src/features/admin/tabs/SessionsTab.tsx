@@ -1,5 +1,5 @@
 import { Loader2, Trash2 } from "lucide-react"
-import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { ListTable, type ListColumn } from "@/components/list-controls"
 import { ListBody, PAGE_SIZE } from "@/components/list-page"
 import { IconButton } from "@/components/icon-button"
@@ -82,7 +82,8 @@ export function SessionsTab() {
         empty={
           <Empty className="border-0 py-0">
             <EmptyHeader>
-              <EmptyDescription>No assistant sessions on this server.</EmptyDescription>
+              <EmptyTitle>No assistant sessions</EmptyTitle>
+              <EmptyDescription>Sessions appear once someone starts a chat in a project.</EmptyDescription>
             </EmptyHeader>
           </Empty>
         }
