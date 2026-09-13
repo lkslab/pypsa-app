@@ -11,6 +11,7 @@ REDIS_URL = "redis://localhost:6379/0"
 
 EXPECTED_SERVER_ONLY = {
     "auth_registration_enabled",
+    "auth_registration_approval",
     "oidc_issuer_url",
     "oidc_client_id",
     "oidc_client_secret",
@@ -20,6 +21,7 @@ EXPECTED_SERVER_ONLY = {
     "oidc_initial_admin",
     "session_ttl",
     "database_url",
+    "db_reset_on_drift",
     "base_url",
     "cors_origins",
     "projects_root",

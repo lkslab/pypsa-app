@@ -7,7 +7,6 @@ import { act, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { Confirmation } from "@/components/ai-elements/confirmation"
-import { KEYS } from "@/lib/keys"
 import { AuthProvider } from "@/stores/auth-provider"
 import { useTabStore } from "@/stores/tabs"
 import type { components } from "@/lib/api/schema"
@@ -25,7 +24,6 @@ import {
 } from "@/test/query-harness"
 import type { ExtendedPart } from "./turn"
 import { ChatPane } from "./ChatPane"
-import { SUGGESTIONS } from "./suggestions"
 
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
@@ -128,18 +126,31 @@ interface SetupOptions {
   runs?: components["schemas"]["RunResponse"][]
   agentModels?: string[]
   fill?: boolean
+  projectId?: string
+  initialMessage?: string
+  onInitialSent?: () => void
 }
 
 const session = (over: Partial<AgentSession> = {}): AgentSession => ({
   id: "s1",
   name: "chat",
   model: null,
+  project_id: "p1",
   created_at: "2026-08-17T09:00:00Z",
   updated_at: "2026-08-17T09:00:00Z",
   ...over,
 })
 
-const setup = ({ messages = [], sessions, runs, agentModels = [], fill }: SetupOptions = {}) => {
+const setup = ({
+  messages = [],
+  sessions,
+  runs,
+  agentModels = [],
+  fill,
+  projectId = "p1",
+  initialMessage,
+  onInitialSent,
+}: SetupOptions = {}) => {
   http.route("/api/v1/version/", { ...VERSION, agent: "ready" as const, agent_models: agentModels })
   http.route("/api/v1/auth/me", ME)
   http.route("/api/v1/agent/sessions/", sessions ?? [session()])
@@ -148,14 +159,20 @@ const setup = ({ messages = [], sessions, runs, agentModels = [], fill }: SetupO
 
   const client = testQueryClient()
   const Wrapper = wrapper(client)
-  render(
+  const view = render(
     <Wrapper>
       <AuthProvider>
-        <ChatPane sessionId="s1" fill={fill} />
+        <ChatPane
+          sessionId="s1"
+          projectId={projectId}
+          fill={fill}
+          initialMessage={initialMessage}
+          onInitialSent={onInitialSent}
+        />
       </AuthProvider>
     </Wrapper>,
   )
-  return { client }
+  return { client, view }
 }
 
 describe("ChatPane", () => {
@@ -796,6 +813,13 @@ describe("Confirmation", () => {
 describe("ChatPane composer", () => {
   const failed = [userMessage("Compare my networks"), assistantMessage({ status: "error" })]
 
+  it("renders the attach and dictate affordances in the toolbar", async () => {
+    setup({ messages: [] })
+
+    expect(await screen.findByRole("button", { name: "Attach" })).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Dictate" })).toBeTruthy()
+  })
+
   it("clears on a send that lands and keeps the text on one that does not", async () => {
     setup({ messages: [] })
     const box = await screen.findByPlaceholderText(/ask/i)
@@ -829,67 +853,43 @@ describe("ChatPane composer", () => {
 })
 
 describe("ChatPane empty session", () => {
-  it("holds the greeting back until the history has loaded", async () => {
-    holdBack(MESSAGES_PATH)
+  it("shows just the composer and log, no hero heading or footer, at both widths", async () => {
     setup({ messages: [] })
 
-    // The composer is up while the history is still in flight, which is exactly
-    // when a session with turns in it would flash the greeting.
     await screen.findByPlaceholderText(/ask/i)
+    expect(screen.getByRole("log")).toBeTruthy()
+    expect(screen.queryByRole("heading", { name: "Where would you like to start?" })).toBeNull()
     expect(screen.queryByText(/where would you like to start/i)).toBeNull()
-
-    expect(await screen.findByText(/where would you like to start/i)).toBeTruthy()
+    expect(screen.queryByRole("link", { name: "Browse networks" })).toBeNull()
   })
 
-  it("offers the suggestions and only fills the composer with the one clicked", async () => {
-    setup({ messages: [] })
+  it("carries no hero heading or footer in the wide pane either", async () => {
+    setup({ messages: [], fill: true })
 
-    for (const suggestion of SUGGESTIONS) {
-      expect(await screen.findByRole("button", { name: suggestion })).toBeTruthy()
-    }
-
-    await userEvent.click(screen.getByRole("button", { name: SUGGESTIONS[1] }))
-
-    expect(screen.getByPlaceholderText(/ask/i)).toHaveValue(SUGGESTIONS[1])
-    expect(http.requests.some(isSend)).toBe(false)
+    await screen.findByPlaceholderText(/ask/i)
+    expect(screen.queryByRole("heading", { name: "Where would you like to start?" })).toBeNull()
+    expect(screen.queryByText(/where would you like to start/i)).toBeNull()
+    expect(screen.queryByRole("link", { name: "Browse networks" })).toBeNull()
   })
 })
 
-describe("ChatPane wide", () => {
-  it("shows the greeting, all openers and the footer hints, with no log role", async () => {
-    setup({ messages: [], fill: true })
-
-    expect(await screen.findByText("Where would you like to start?")).toBeTruthy()
-    expect(
-      screen.getByText("Ask about this project's networks, or have a report written."),
-    ).toBeTruthy()
-    for (const suggestion of SUGGESTIONS) {
-      expect(screen.getByRole("button", { name: suggestion })).toBeTruthy()
-    }
-    const link = screen.getByRole("link", { name: "Browse networks" })
-    expect(link).toHaveAttribute("href", "/networks")
-    expect(screen.getByText(KEYS.palette)).toBeTruthy()
-    expect(screen.queryByRole("log")).toBeNull()
-  })
-
-  it("focuses the composer on mount", async () => {
+describe("ChatPane autofocus", () => {
+  it("focuses the composer on mount when filling", async () => {
     setup({ messages: [], fill: true })
 
     const box = await screen.findByPlaceholderText(/ask/i)
     await waitFor(() => expect(box).toHaveFocus())
   })
 
-  it("fills the composer from an opener without sending", async () => {
-    setup({ messages: [], fill: true })
-    await screen.findByText("Where would you like to start?")
+  it("leaves the composer unfocused in the side pane", async () => {
+    setup({ messages: [] })
 
-    await userEvent.click(screen.getByRole("button", { name: SUGGESTIONS[1] }))
-
-    expect(screen.getByPlaceholderText(/ask/i)).toHaveValue(SUGGESTIONS[1])
-    expect(http.requests.some(isSend)).toBe(false)
+    expect(await screen.findByPlaceholderText(/ask/i)).not.toHaveFocus()
   })
+})
 
-  it("renders the ordinary log for a session with turns, no greeting or footer hints", async () => {
+describe("ChatPane conversation", () => {
+  it("renders the log with a docked composer for a session with turns, no hero", async () => {
     setup({
       messages: [
         userMessage("Compare my networks"),
@@ -902,35 +902,48 @@ describe("ChatPane wide", () => {
 
     expect(await screen.findByText("Two networks.")).toBeTruthy()
     expect(screen.getByRole("log")).toBeTruthy()
-    expect(screen.queryByText("Where would you like to start?")).toBeNull()
+    expect(screen.getByPlaceholderText(/ask/i)).toBeTruthy()
+    expect(screen.queryByRole("heading", { name: "Where would you like to start?" })).toBeNull()
     expect(screen.queryByRole("link", { name: "Browse networks" })).toBeNull()
-  })
-
-  it("holds the greeting back until the history has loaded", async () => {
-    holdBack(MESSAGES_PATH)
-    setup({ messages: [], fill: true })
-
-    await screen.findByPlaceholderText(/ask/i)
-    expect(screen.queryByText("Where would you like to start?")).toBeNull()
-
-    expect(await screen.findByText("Where would you like to start?")).toBeTruthy()
   })
 })
 
-describe("ChatPane side pane", () => {
-  it("renders the greeting inside the log with no footer hints or autofocus", async () => {
+describe("ChatPane initial message", () => {
+  it("sends the handed-in message once on mount and reports it sent", async () => {
+    const onInitialSent = vi.fn()
+    setup({ messages: [], initialMessage: "Kick this off", onInitialSent })
+
+    await waitFor(() => expect(http.requests.filter(isSend)).toHaveLength(1))
+    expect(http.requests.find(isSend)?.body).toEqual({ content: "Kick this off" })
+    expect(onInitialSent).toHaveBeenCalledTimes(1)
+
+    // Typing re-renders the pane, so the ref guard must keep it from firing again.
+    await userEvent.type(await screen.findByPlaceholderText(/ask/i), "more")
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(http.requests.filter(isSend)).toHaveLength(1)
+    expect(onInitialSent).toHaveBeenCalledTimes(1)
+  })
+
+  it("leaves the composer text alone when handing off the initial message", async () => {
+    setup({ messages: [], initialMessage: "Kick this off" })
+
+    const box = await screen.findByPlaceholderText(/ask/i)
+    await waitFor(() => expect(http.requests.filter(isSend)).toHaveLength(1))
+    expect(box).toHaveValue("")
+  })
+
+  it("sends nothing on mount without an initial message", async () => {
     setup({ messages: [] })
 
-    expect(await screen.findByText(/where would you like to start/i)).toBeTruthy()
-    expect(screen.getByRole("log")).toBeTruthy()
-    expect(screen.queryByRole("link", { name: "Browse networks" })).toBeNull()
-    expect(screen.getByPlaceholderText(/ask/i)).not.toHaveFocus()
+    await screen.findByPlaceholderText(/ask/i)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(http.requests.some(isSend)).toBe(false)
   })
 })
 
 describe("ChatPane model selector", () => {
-  /** The composer region, everything grouped with the prompt input. */
-  const composer = () => document.querySelector('[data-slot="ai-prompt-input"]')?.parentElement
+  /** The composer box; the model picker now lives inside its toolbar. */
+  const composer = () => document.querySelector('[data-slot="ai-prompt-input"]')
 
   it("shows a single configured model as a plain label in the composer", async () => {
     setup({ agentModels: ["claude-sonnet-4-5"] })

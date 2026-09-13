@@ -27,12 +27,14 @@ from pypsa_app.backend.models import (
     AgentMessage,
     AgentSession,
     Project,
+    ProjectMember,
+    ProjectRole,
     Run,
     RunStatus,
     SnakedispatchBackend,
     User,
     UserRole,
-    Visibility,
+    UserStatus,
 )
 from pypsa_app.backend.referee.report import report_scaffold
 from pypsa_app.backend.services.agent.bundle import (
@@ -49,7 +51,7 @@ from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
 from pypsa_app.backend.services.project_workdir import (
     bundle_run_dir,
     bundle_run_reldir,
-    ensure_session_dir,
+    create_session_dir,
     project_dir,
 )
 from pypsa_app.backend.settings import API_V1_PREFIX, settings
@@ -257,8 +259,12 @@ def client(app: FastAPI) -> TestClient:
     return TestClient(app)
 
 
-def add_user(db: Session, role: UserRole = UserRole.USER) -> User:
-    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=role)
+def add_user(
+    db: Session,
+    role: UserRole = UserRole.MEMBER,
+    status: UserStatus = UserStatus.ACTIVE,
+) -> User:
+    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=role, status=status)
     db.add(user)
     db.commit()
     return user
@@ -274,21 +280,16 @@ def _add_backend(
 
 
 def _registered_project(db: Session, user: User, repo: Path) -> Project:
-    project = Project(
-        user_id=user.id, name="p", visibility=Visibility.PRIVATE, path=str(repo)
-    )
+    project = Project(user_id=user.id, name="p", path=str(repo))
+    project.members.append(ProjectMember(user_id=user.id, role=ProjectRole.OWNER))
     db.add(project)
     db.commit()
     db.refresh(project)
     return project
 
 
-def _mint_turn(
-    db: Session, user: User, project: Project | None
-) -> tuple[str, AgentSession]:
-    session = AgentSession(
-        user_id=user.id, project_id=project.id if project is not None else None
-    )
+def _mint_turn(db: Session, user: User, project: Project) -> tuple[str, AgentSession]:
+    session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.flush()
     turn = AgentMessage(session_id=session.id, role="user", parts={})
@@ -309,7 +310,7 @@ def test_gate_bundle_passes_and_resolves_default_variant(
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     _write_passing_session(sdir, _bundle_text())
 
     bundle, variant = gate_bundle(project, session.id)
@@ -329,7 +330,7 @@ def test_gate_bundle_missing_bundle_yaml_raises_artifact_error(
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     _write_passing_session(sdir)
 
     with pytest.raises(ArtifactError):
@@ -345,7 +346,7 @@ def test_gate_bundle_code_change_fails_kind_not_executable(
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     extra_changes = [
         {
             "kind": "code",
@@ -373,7 +374,7 @@ def test_gate_bundle_extraction_while_exec_inactive_fails(
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     extraction = [
         {
             "script": "extract.py",
@@ -399,7 +400,7 @@ def test_gate_bundle_missing_extraction_script_fails(
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     extraction = [
         {
             "script": "missing.py",
@@ -422,7 +423,7 @@ def test_gate_bundle_failing_report_gate_fails(
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     _write_passing_session(sdir, _bundle_text())
     # Drop the fleet figure embed so the Validation section is incomplete.
     report_path = sdir / "report.md"
@@ -446,7 +447,7 @@ def test_gate_bundle_unresolvable_refs_fails(
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     _write_passing_session(sdir, _bundle_text())
     report_path = sdir / "report.md"
     report_path.write_text(
@@ -466,7 +467,7 @@ def test_gate_bundle_failing_tracker_gate_fails(
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     _write_passing_session(sdir, _bundle_text())
     tracker_text = GOOD_TRACKER.replace(
         "  resolution_variant:\n"
@@ -489,7 +490,7 @@ def test_build_run_spec_folds_config_over_variant_and_renders_targets(
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     _write_passing_session(sdir, _bundle_text())
 
     spec = build_run_spec(project, session.id, KNOWLEDGE_ROOT)
@@ -509,7 +510,7 @@ def test_build_run_spec_renders_invocation_extra_targets(
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     invocation = {"extra_targets": ["results/extra_{scenario.clusters}.nc"]}
     _write_passing_session(sdir, _bundle_text(invocation=invocation))
 
@@ -531,7 +532,7 @@ async def test_submit_bundle_dispatches_a_run(
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     _write_passing_session(sdir, _bundle_text())
     backend = _add_backend(db)
 
@@ -586,7 +587,7 @@ def test_route_submits_and_returns_manifest_path(
     repo = _local_git_repo(tmp_path)
     project = _registered_project(db, user, repo)
     token, session = _mint_turn(db, user, project)
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     _write_passing_session(sdir, _bundle_text())
     _add_backend(db)
 
@@ -612,7 +613,7 @@ def test_route_no_bundle_yet_is_422(
     repo = _local_git_repo(tmp_path)
     project = _registered_project(db, user, repo)
     token, session = _mint_turn(db, user, project)
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     _write_passing_session(sdir)
     _add_backend(db)
 
@@ -632,7 +633,7 @@ def test_route_on_hpc_backend_is_422_with_local_only_message(
     repo = _local_git_repo(tmp_path)
     project = _registered_project(db, user, repo)
     token, session = _mint_turn(db, user, project)
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     _write_passing_session(sdir, _bundle_text())
     _add_backend(db, name="remote", url="http://remote.invalid")
 
@@ -644,19 +645,6 @@ def test_route_on_hpc_backend_is_422_with_local_only_message(
 
     assert r.status_code == 422, r.text
     assert "local backend" in r.json()["detail"]
-
-
-def test_route_without_project_is_409(client: TestClient, db: Session) -> None:
-    user = add_user(db, UserRole.ADMIN)
-    token, _session = _mint_turn(db, user, None)
-
-    r = client.post(
-        f"{AGENT_PREFIX}/bundle/submit",
-        json={},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    assert r.status_code == 409
 
 
 # --- settle_bundle_run --------------------------------------------------------
@@ -746,7 +734,7 @@ def test_settle_bundle_run_pass_updates_manifest_and_resume_prompt(
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     (sdir / "bundle.yaml").write_text(_bundle_text())
     _place_network(project, "results/networks/prepared.nc")
     run = _bundle_run(db, user=user, project=project, session_id=session.id)
@@ -790,7 +778,7 @@ def test_settle_bundle_run_failing_assert_settles_fail(
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     (sdir / "bundle.yaml").write_text(_bundle_text())
     _place_network(project, "results/networks/solved.nc")
     run = _bundle_run(db, user=user, project=project, session_id=session.id)
@@ -823,7 +811,7 @@ def test_settle_bundle_run_missing_solved_falls_back_to_prepared(
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     (sdir / "bundle.yaml").write_text(_bundle_text())
     _place_network(project, "results/networks/prepared.nc")
     run = _bundle_run(db, user=user, project=project, session_id=session.id)
@@ -861,7 +849,7 @@ def test_settle_bundle_run_no_network_at_all_fails(
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     (sdir / "bundle.yaml").write_text(_bundle_text())
     run = _bundle_run(db, user=user, project=project, session_id=session.id)
     _write_manifest(
@@ -1008,7 +996,7 @@ def test_settle_bundle_run_collected_only_verify_path_does_not_fail_no_network(
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     (sdir / "bundle.yaml").write_text(_bundle_text())
     collected = project_dir(project) / "results" / "summary.csv"
     collected.parent.mkdir(parents=True, exist_ok=True)
@@ -1041,7 +1029,7 @@ def test_settle_bundle_run_extraction_runs_and_validates_outputs(
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     extraction = [
         {
             "script": "extract.py",

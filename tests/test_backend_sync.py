@@ -114,9 +114,9 @@ def test_load_registers_only_active_rows(app: FastAPI, db: Session) -> None:
 
     registry.load([active, inactive])
 
-    assert registry.get_client(active.id) is not None
+    assert registry.get_backend(active.id) is not None
     assert registry.get_name(active.id) == "active"
-    assert registry.get_client(inactive.id) is None
+    assert registry.get_backend(inactive.id) is None
     assert registry.get_name(inactive.id) is None
 
 
@@ -125,13 +125,13 @@ def test_load_drops_previous_entries(app: FastAPI, db: Session) -> None:
     second = add_backend(db, "second", "http://second.invalid")
     registry = BackendRegistry()
     registry.load([first])
-    assert registry.get_client(first.id) is not None
+    assert registry.get_backend(first.id) is not None
 
     registry.load([second])
 
-    assert registry.get_client(first.id) is None
+    assert registry.get_backend(first.id) is None
     assert registry.get_name(first.id) is None
-    assert registry.get_client(second.id) is not None
+    assert registry.get_backend(second.id) is not None
 
 
 def test_load_on_an_unrelated_backend_id_is_a_noop() -> None:
@@ -139,4 +139,4 @@ def test_load_on_an_unrelated_backend_id_is_a_noop() -> None:
 
     registry.load([])
 
-    assert registry.get_client(uuid.uuid4()) is None
+    assert registry.get_backend(uuid.uuid4()) is None

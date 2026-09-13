@@ -14,12 +14,10 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.admin import router as admin_router
-from pypsa_app.backend.models import SnakedispatchBackend, User, UserRole
+from pypsa_app.backend.models import SnakedispatchBackend, User, UserRole, UserStatus
 from pypsa_app.backend.services.backend_registry import BackendRegistry
-from pypsa_app.backend.services.snakedispatch import (
-    SnakedispatchClient,
-    SnakedispatchError,
-)
+from pypsa_app.backend.services.compute import ComputeError
+from pypsa_app.backend.services.compute.http import HttpComputeBackend
 
 
 @pytest.fixture
@@ -27,8 +25,12 @@ def app(app_factory) -> FastAPI:
     return app_factory((admin_router, "/admin"))
 
 
-def add_user(db: Session, role: UserRole = UserRole.USER) -> User:
-    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=role)
+def add_user(
+    db: Session,
+    role: UserRole = UserRole.MEMBER,
+    status: UserStatus = UserStatus.ACTIVE,
+) -> User:
+    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=role, status=status)
     db.add(user)
     db.commit()
     return user
@@ -133,27 +135,27 @@ def test_unassigning_a_user_who_was_never_assigned_is_404(
 # --- registry unit --------------------------------------------------------
 
 
-def test_registry_registers_and_returns_a_client() -> None:
+def test_registry_registers_and_returns_a_backend() -> None:
     registry = BackendRegistry()
     backend_id = uuid.uuid4()
 
     registry.register(backend_id, "local", "http://backend.invalid")
 
-    assert isinstance(registry.get_client(backend_id), SnakedispatchClient)
+    assert isinstance(registry.get_backend(backend_id), HttpComputeBackend)
     assert registry.get_name(backend_id) == "local"
 
 
-def test_registry_get_client_is_none_for_unknown_or_none_id() -> None:
+def test_registry_get_backend_is_none_for_unknown_or_none_id() -> None:
     registry = BackendRegistry()
 
-    assert registry.get_client(None) is None
-    assert registry.get_client(uuid.uuid4()) is None
+    assert registry.get_backend(None) is None
+    assert registry.get_backend(uuid.uuid4()) is None
 
 
-def test_registry_require_client_raises_503_when_missing() -> None:
+def test_registry_require_backend_raises_503_when_missing() -> None:
     registry = BackendRegistry()
 
-    with pytest.raises(SnakedispatchError) as exc:
-        registry.require_client(uuid.uuid4())
+    with pytest.raises(ComputeError) as exc:
+        registry.require_backend(uuid.uuid4())
 
     assert exc.value.status_code == 503

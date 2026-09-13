@@ -20,8 +20,9 @@ from sqlalchemy import select
 from pypsa_app.backend.api.routes.networks import local_router
 from pypsa_app.backend.api.routes.networks import router as networks_router
 from pypsa_app.backend.errors import RegistrationError
-from pypsa_app.backend.models import Network, User
+from pypsa_app.backend.models import Network, Project, User
 from pypsa_app.backend.services.network_registration import register_network_path
+from pypsa_app.backend.services.project import ensure_personal_project
 from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
@@ -67,6 +68,10 @@ def system_user(db: Session) -> User:
     return db.scalar(select(User).where(User.username == "system"))
 
 
+def personal_project(db: Session, user: User):
+    return ensure_personal_project(db, user)
+
+
 # --- registering a file ---------------------------------------------------
 
 
@@ -84,6 +89,17 @@ def test_register_converts_the_file_into_a_record(
     assert row.source_path == str(source_nc)
     assert Path(row.record_path).is_dir()
     assert Path(row.record_path).is_relative_to(settings.networks_path)
+
+
+def test_registering_without_project_id_lands_in_the_personal_project(
+    app: FastAPI, source_nc: Path, db: Session
+) -> None:
+    res = TestClient(app).post("/networks/register", json={"path": str(source_nc)})
+
+    assert res.status_code == 201, res.text
+    row = row_of(db, res.json()["id"])
+    project = db.get(Project, row.project_id)
+    assert project.is_personal is True
 
 
 def test_register_leaves_the_users_file_untouched(
@@ -223,8 +239,9 @@ def test_the_service_refuses_an_unconvertible_file_too(
     """The CLI registers through the service, so it must refuse, not traceback."""
     source = write_unconvertible_nc(tmp_path / "nets" / "toy.nc")
 
+    user = system_user(db)
     with pytest.raises(RegistrationError) as excinfo:
-        register_network_path(db, source, system_user(db))
+        register_network_path(db, source, user, personal_project(db, user))
 
     assert excinfo.value.status_code == 422
 
@@ -261,8 +278,9 @@ def test_a_refresh_that_fails_after_writing_leaves_no_orphan_record(
         "pypsa_app.backend.services.network_registration.extract_network_info", _boom
     )
 
+    user = system_user(db)
     with pytest.raises(ValueError, match="metadata parse failed"):
-        register_network_path(db, source_nc, system_user(db))
+        register_network_path(db, source_nc, user, personal_project(db, user))
 
     db.expire_all()
     assert row_of(db, first["id"]).record_path == record_path
@@ -378,7 +396,8 @@ def test_component_data_reads_a_registered_network(
 def test_register_network_path_returns_the_row(
     app: FastAPI, source_nc: Path, db: Session
 ) -> None:
-    network = register_network_path(db, source_nc, system_user(db))
+    user = system_user(db)
+    network = register_network_path(db, source_nc, user, personal_project(db, user))
 
     assert network.source_path == str(source_nc)
     assert Path(network.record_path).is_dir()
@@ -387,7 +406,8 @@ def test_register_network_path_returns_the_row(
 def test_register_network_path_refuses_a_relative_path(
     app: FastAPI, db: Session
 ) -> None:
+    user = system_user(db)
     with pytest.raises(RegistrationError) as excinfo:
-        register_network_path(db, Path("study.nc"), system_user(db))
+        register_network_path(db, Path("study.nc"), user, personal_project(db, user))
 
     assert excinfo.value.status_code == 422

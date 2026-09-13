@@ -285,7 +285,11 @@ def _include_routers(app: FastAPI, settings: Settings) -> None:
                 prefix=f"{API_V1_PREFIX}/auth/oidc",
                 tags=["auth"],
             )
-    api.include_router(admin.router, prefix=f"{API_V1_PREFIX}/admin", tags=["admin"])
+        # Local mode has no admin surface, the synthetic system user is the
+        # only account and it is already an admin.
+        api.include_router(
+            admin.router, prefix=f"{API_V1_PREFIX}/admin", tags=["admin"]
+        )
     # Before the main networks router, so /register is never read as a network id.
     if settings.is_local:
         api.include_router(

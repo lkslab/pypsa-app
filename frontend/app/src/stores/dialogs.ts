@@ -1,6 +1,5 @@
 import { create } from "zustand"
-import type { NetworkResponse, ProjectResponse } from "@/lib/api/client"
-import type { ProjectMemberKind } from "@/lib/api/queries"
+import type { NetworkResponse } from "@/lib/api/client"
 
 /**
  * App-level dialogs, so every surface (palette, list page, tool, admin) opens the
@@ -8,20 +7,23 @@ import type { ProjectMemberKind } from "@/lib/api/queries"
  * in a single place instead of once per caller.
  */
 export type DialogRequest =
-  /** `file` preloads the upload from a drop onto the networks list. */
-  | { kind: "uploadNetwork"; file?: File }
+  /**
+   * `file` preloads the upload from a drop onto the networks list. `projectId`
+   * files the new network under that project when opened inside a workspace,
+   * and is omitted otherwise so the server defaults to the caller's personal one.
+   */
+  | { kind: "uploadNetwork"; file?: File; projectId?: string }
   | { kind: "renameNetwork"; network: NetworkResponse }
   /** `admin` picks the /admin endpoint and cache, for the same dialog. */
   | { kind: "deleteNetwork"; id: string; label: string; admin?: boolean }
   | { kind: "deleteRun"; id: string; label: string; admin?: boolean }
   | { kind: "cancelRun"; id: string; label: string }
-  /** Only the private -> public direction asks; going private again is harmless. */
-  | { kind: "publishNetwork"; id: string; label: string }
-  | { kind: "publishRun"; id: string; label: string }
   | { kind: "deleteReport"; id: string; label: string }
   /** Closing tabs whose edits exist nowhere but memory. See stores/close-guard.ts. */
   | { kind: "discardTab"; groupId: string; key: string; mode: "close" | "closeOthers" }
   | { kind: "deleteUser"; id: string; label: string }
+  /** Admin-only: another user's assistant session, messages included. */
+  | { kind: "deleteSession"; id: string; label: string }
   | { kind: "createUser" }
   | { kind: "resetPassword"; id: string; label: string }
   /** Adopt a checkout or a `.nc` file on this machine. Local mode only. */
@@ -29,8 +31,6 @@ export type DialogRequest =
   /** The project is read by id, so a rename elsewhere cannot leave stale words here. */
   | { kind: "edit-project"; projectId: string }
   | { kind: "delete-project"; projectId: string }
-  /** The one attach that hands a private object to a public project, it confirms first. */
-  | { kind: "assignToPublicProject"; memberKind: ProjectMemberKind; objectId: string; project: ProjectResponse }
 
 interface DialogStore {
   open: DialogRequest | null

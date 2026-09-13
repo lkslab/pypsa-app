@@ -22,10 +22,12 @@ const PROJECT_ID = "22222222-2222-2222-2222-222222222222"
 
 const project = {
   id: PROJECT_ID,
-  user_id: "33333333-3333-3333-3333-333333333333",
   name: "Nordics 2040",
   description: "Scenario sweep for the Nordic zone",
-  visibility: "private" as const,
+  effective_role: "owner" as "owner" | "editor" | "viewer",
+  instance_visible: false,
+  is_personal: false,
+  via_admin: false,
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
   // A provisioned project has no path to show, the app owns its workdir.
@@ -59,7 +61,7 @@ const setup = ({
   mode = "server" as "server" | "local",
 } = {}) => {
   http.route("/api/v1/version/", { ...VERSION, mode, agent })
-  http.route("/api/v1/auth/me", { ...ME, id: project.user_id })
+  http.route("/api/v1/auth/me", ME)
   http.route("/api/v1/projects/", {
     data: projects,
     meta: { total: projects.length, offset: 0, limit: 25, count: projects.length },
@@ -91,11 +93,11 @@ describe("ProjectsListPage", () => {
     expect(screen.getByText("Scenario sweep for the Nordic zone")).toBeInTheDocument()
   })
 
-  it("offers the visibility facet and column on a server", async () => {
+  it("shows the role badge column on a server", async () => {
     setup()
     await screen.findByText("Nordics 2040")
-    expect(screen.getByRole("button", { name: /visibility/i })).toBeInTheDocument()
-    expect(screen.getByRole("columnheader", { name: /visibility/i })).toBeInTheDocument()
+    expect(screen.getByRole("columnheader", { name: /role/i })).toBeInTheDocument()
+    expect(screen.getByRole("cell", { name: "Owner" })).toBeInTheDocument()
   })
 
   it("opens the project on a row click", async () => {
@@ -138,6 +140,21 @@ describe("ProjectsListPage", () => {
     expect(screen.queryByRole("button", { name: /more ways to create a project/i })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /create project/i })).not.toBeInTheDocument()
   })
+
+  it("hides the row menu entirely for a viewer", async () => {
+    setup({ projects: [{ ...project, effective_role: "viewer" }] })
+    await screen.findByText("Nordics 2040")
+    expect(screen.queryByRole("button", { name: /project actions/i })).not.toBeInTheDocument()
+  })
+
+  it("offers Settings but no Delete for a personal project", async () => {
+    setup({ projects: [{ ...project, is_personal: true }] })
+    await screen.findByText("Nordics 2040")
+    expect(screen.getByText("Personal")).toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: /project actions/i }))
+    expect(await screen.findByRole("menuitem", { name: /settings/i })).toBeInTheDocument()
+    expect(screen.queryByRole("menuitem", { name: /delete/i })).not.toBeInTheDocument()
+  })
 })
 
 /** A registered project is the user's own directory, so the list shows its path and warns if it disappears. */
@@ -166,11 +183,10 @@ describe("ProjectsListPage in local mode", () => {
     expect(await screen.findByText(/directory missing/i)).toBeInTheDocument()
   })
 
-  it("carries no visibility concept, since there is no one to share with", async () => {
+  it("carries no role badges, since there is no one to share with", async () => {
     setup({ mode: "local", projects: [registered] })
     await screen.findByText("wf")
-    expect(screen.queryByRole("button", { name: /visibility/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole("columnheader", { name: /visibility/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole("columnheader", { name: /role/i })).not.toBeInTheDocument()
     expect(screen.queryByText(/share them as one/i)).not.toBeInTheDocument()
   })
 
@@ -213,7 +229,7 @@ describe("ProjectsListPage new project launcher", () => {
 
     await waitFor(() => expect(location()).toBe(`/projects/${NEW_ID}`))
     const post = http.requests.find((r) => r.method === "POST" && r.path === "/api/v1/projects/")
-    expect(post?.body).toEqual({ name: "Untitled project 2", visibility: "private" })
+    expect(post?.body).toEqual({ name: "Untitled project 2" })
   })
 
   it("names the first project \"Untitled project 1\" from an empty list", async () => {
@@ -228,7 +244,7 @@ describe("ProjectsListPage new project launcher", () => {
 
     await waitFor(() => expect(location()).toBe(`/projects/${NEW_ID}`))
     const post = http.requests.find((r) => r.method === "POST" && r.path === "/api/v1/projects/")
-    expect(post?.body).toEqual({ name: "Untitled project 1", visibility: "private" })
+    expect(post?.body).toEqual({ name: "Untitled project 1" })
   })
 
   it("creates the project and its session but never clones a workspace", async () => {

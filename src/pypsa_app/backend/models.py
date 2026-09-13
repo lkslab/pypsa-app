@@ -13,6 +13,7 @@ from sqlalchemy import (
     Boolean,
     Column,
     Enum,
+    Float,
     ForeignKey,
     Integer,
     String,
@@ -77,64 +78,46 @@ class SnakedispatchBackend(Base):
 
 
 class UserRole(enum.StrEnum):
-    """User roles for access control"""
+    """A user's instance-wide admin role, distinct from account status.
+
+    A disabled admin still carries the ADMIN role, it just cannot sign in.
+    """
 
     ADMIN = "admin"
-    USER = "user"
+    MEMBER = "member"
+
+
+class UserStatus(enum.StrEnum):
+    """A user account's lifecycle state, independent of its role."""
+
     PENDING = "pending"
+    ACTIVE = "active"
+    DISABLED = "disabled"
 
 
 class Permission(enum.StrEnum):
-    """Permission constants for access control. Format: resource:action"""
+    """The instance-admin capabilities, named resource:action.
 
-    # Network permissions
-    NETWORKS_VIEW = "networks:view"
-    NETWORKS_MODIFY = "networks:modify"
-    NETWORKS_MANAGE_ALL = "networks:manage_all"
+    Project-level authorization is a separate, project-scoped concern layered
+    on top of these.
+    """
 
-    # Run permissions
-    RUNS_VIEW = "runs:view"
-    RUNS_MODIFY = "runs:modify"
-    RUNS_MANAGE_ALL = "runs:manage_all"
-
-    # Project permissions
-    PROJECTS_VIEW = "projects:view"
-    PROJECTS_MODIFY = "projects:modify"
+    USERS_MANAGE = "users:manage"
+    BACKENDS_MANAGE = "backends:manage"
+    SYSTEM_MANAGE = "system:manage"
     PROJECTS_MANAGE_ALL = "projects:manage_all"
 
-    # Admin permissions
-    USERS_MANAGE = "users:manage"
-    SYSTEM_MANAGE = "system:manage"
 
+class ProjectRole(enum.StrEnum):
+    """A user's project-scoped role, gating what they may do within it.
 
-class Visibility(enum.StrEnum):
-    """Resource visibility options for access control"""
+    Ranked viewer < editor < owner, always resolved per user and project
+    rather than read off a row directly.
+    """
 
-    PUBLIC = "public"
-    PRIVATE = "private"
-
-
-class ProjectScoped:
-    """A resource whose project, while attached, decides who can read it."""
-
-    project_id: Mapped[uuid.UUID | None]
-    project: Mapped["Project | None"]
-    visibility: Mapped[Visibility]
-
-    @property
-    def effective_visibility(self) -> Visibility:
-        """The visibility that actually governs the row.
-
-        The project overrides the row's own column while it is attached, and the
-        column is left untouched, so detaching reverts to what it always said.
-        An attachment we cannot resolve fails closed rather than falling back to
-        the row's own flag, which would open something the project meant to hide.
-        """
-        if self.project_id is None:
-            return self.visibility
-        if self.project is None:
-            return Visibility.PRIVATE
-        return self.project.visibility
+    OWNER = "owner"
+    EDITOR = "editor"
+    VIEWER = "viewer"
 
 
 class User(Base):
@@ -160,7 +143,15 @@ class User(Base):
     # Role is used for permissions
     role: Mapped[UserRole] = mapped_column(
         str_enum(UserRole, "user_role"),
-        default=UserRole.PENDING,
+        default=UserRole.MEMBER,
+        nullable=False,
+        index=True,
+    )
+    # Account lifecycle, independent of role. Gates sign-in, not what an
+    # active user is allowed to do.
+    status: Mapped[UserStatus] = mapped_column(
+        str_enum(UserStatus, "user_status"),
+        default=UserStatus.PENDING,
         nullable=False,
         index=True,
     )
@@ -174,7 +165,7 @@ class User(Base):
         self.last_login = datetime.now(UTC)
 
 
-class Network(Base, ProjectScoped):
+class Network(Base):
     __tablename__ = "networks"
 
     # Primary key
@@ -187,12 +178,14 @@ class Network(Base, ProjectScoped):
     )
     owner: Mapped["User"] = relationship(foreign_keys=[user_id])
 
-    # Grouping
-    project_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("projects.id", ondelete="SET NULL"),
+    # Every network lives in a project, so this cascades with it rather than
+    # detaching.
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"),
         index=True,
+        nullable=False,
     )
-    project: Mapped["Project | None"] = relationship(foreign_keys=[project_id])
+    project: Mapped["Project"] = relationship(foreign_keys=[project_id])
 
     # Provenance
     # link to the run that produced this network (if any)
@@ -201,15 +194,6 @@ class Network(Base, ProjectScoped):
         index=True,
     )
     source_run: Mapped["Run | None"] = relationship(foreign_keys=[source_run_id])
-
-    # Visibility
-    # public (all users) or private (owner only)
-    visibility: Mapped[Visibility] = mapped_column(
-        str_enum(Visibility, "visibility"),
-        default=Visibility.PRIVATE,
-        nullable=False,
-        index=True,
-    )
 
     # Timestamps
     created_at: Mapped[datetime | None] = mapped_column(
@@ -283,11 +267,15 @@ class Project(Base):
     # Ref the pin was resolved from, kept for display only.
     workflow_ref: Mapped[str | None] = mapped_column(String(255))
 
-    visibility: Mapped[Visibility] = mapped_column(
-        str_enum(Visibility, "visibility"),
-        default=Visibility.PRIVATE,
-        nullable=False,
-        index=True,
+    # When true, every active user without a membership row gets implicit
+    # VIEWER access.
+    instance_visible: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false(), nullable=False, index=True
+    )
+    # The one project every user gets for free, created alongside the account.
+    # It cannot be deleted directly, it only cascades away with the user.
+    is_personal: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false(), nullable=False
     )
 
     created_at: Mapped[datetime] = mapped_column(
@@ -300,6 +288,33 @@ class Project(Base):
         server_default=func.now(),
         nullable=False,
     )
+
+    members: Mapped[list["ProjectMember"]] = relationship(cascade="all, delete-orphan")
+
+
+class ProjectMember(Base):
+    """One user's explicit role on a project. Composite PK, no surrogate id.
+
+    Always resolved through ``policy.effective_role`` rather than read
+    directly, a membership row is only one input among several.
+    """
+
+    __tablename__ = "project_members"
+
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    role: Mapped[ProjectRole] = mapped_column(
+        str_enum(ProjectRole, "project_role"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False
+    )
+
+    user: Mapped["User"] = relationship(foreign_keys=[user_id])
 
 
 report_networks = Table(
@@ -339,11 +354,12 @@ class Report(Base):
     )
     owner: Mapped["User"] = relationship(foreign_keys=[user_id])
 
-    project_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("projects.id", ondelete="SET NULL"),
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"),
         index=True,
+        nullable=False,
     )
-    project: Mapped["Project | None"] = relationship(foreign_keys=[project_id])
+    project: Mapped["Project"] = relationship(foreign_keys=[project_id])
 
     name: Mapped[str] = mapped_column(String(255))
     # Validated as ReportContent at the API boundary, stored opaque.
@@ -384,11 +400,14 @@ class AgentSession(Base):
     )
     owner: Mapped["User"] = relationship(foreign_keys=[user_id])
 
-    project_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("projects.id", ondelete="SET NULL"),
+    # Every session lives in a project, so this cascades with it rather than
+    # detaching. Sessions are otherwise private, only the owner ever reaches one.
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"),
         index=True,
+        nullable=False,
     )
-    project: Mapped["Project | None"] = relationship(foreign_keys=[project_id])
+    project: Mapped["Project"] = relationship(foreign_keys=[project_id])
 
     name: Mapped[str] = mapped_column(String(255), default=DEFAULT_SESSION_NAME)
     # Null means the instance default model.
@@ -452,7 +471,7 @@ class AgentMessage(Base):
 class RunStatus(enum.StrEnum):
     """Coarse run status, shared by every execution backend.
 
-    Snakedispatch's JobStatus and Prefect's StateType each collapse onto these
+    The launcher's job state and Prefect's StateType each collapse onto these
     six members through the mapping tables in ``services/run_status.py``,
     rather than the app tracking either vocabulary's finer-grained states.
     """
@@ -465,24 +484,75 @@ class RunStatus(enum.StrEnum):
     CRASHED = "CRASHED"
 
 
-class Run(Base, ProjectScoped):
+class RunJobStatus(enum.StrEnum):
+    """Coarse status of one Snakemake job within a run."""
+
+    QUEUED = "QUEUED"
+    RUNNING = "RUNNING"
+    COMPLETED = "COMPLETED"
+    FAILED = "FAILED"
+
+
+class RunJob(Base):
+    """One Snakemake job within a run, projected from the launcher's event stream.
+
+    Rows are keyed by ``(run_id, snakemake_job_id)`` and written only by
+    ``services/run_record.py``'s ``apply_events``, which upserts them as the
+    run's event stream is tailed rather than the launcher or plugin writing
+    them directly.
+    """
+
+    __tablename__ = "run_jobs"
+    __table_args__ = (
+        UniqueConstraint(
+            "run_id", "snakemake_job_id", name="uq_run_jobs_run_snakemake_job"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("runs.id", ondelete="CASCADE"),
+        index=True,
+    )
+    snakemake_job_id: Mapped[int] = mapped_column(Integer)
+    rule: Mapped[str] = mapped_column(String(255), index=True)
+    wildcards: Mapped[Any | None] = mapped_column(JSON)
+    resources: Mapped[Any | None] = mapped_column(JSON)
+    threads: Mapped[int | None] = mapped_column(Integer)
+    status: Mapped[RunJobStatus] = mapped_column(
+        str_enum(RunJobStatus, "run_job_status"),
+        default=RunJobStatus.QUEUED,
+        nullable=False,
+    )
+    started_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
+    finished_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
+    shellcmd: Mapped[str | None] = mapped_column(Text)
+    log_path: Mapped[str | None] = mapped_column(Text)
+    benchmark_path: Mapped[str | None] = mapped_column(Text)
+    error_message: Mapped[str | None] = mapped_column(Text)
+    traceback: Mapped[str | None] = mapped_column(Text)
+    wall_seconds: Mapped[float | None] = mapped_column(Float)
+    max_rss_mb: Mapped[float | None] = mapped_column(Float)
+    cpu_seconds: Mapped[float | None] = mapped_column(Float)
+    io_in_mb: Mapped[float | None] = mapped_column(Float)
+    io_out_mb: Mapped[float | None] = mapped_column(Float)
+
+
+class Run(Base):
     """Persists run metadata for statistics.
 
-    Job metadata is synced from Snakedispatch on every status poll
-    and survives after Snakedispatch garbage collects the job.
+    Job metadata is projected from the launcher's event stream onto
+    ``run_jobs`` rows (``services/run_record.py``) and survives after the
+    launcher itself garbage collects the job.
     """
 
     __tablename__ = "runs"
 
     # The app's own identity for the run, used in URLs and callback payloads.
-    # Also the id of the Prefect flow run executing it (tasks/run_local.py,
-    # tasks/run_hpc.py):
+    # Also the id of the Prefect flow run executing it (tasks/run_flow.py):
     # one flow run is one run, local or HPC, so the row and its flow run
     # always share an id rather than the row tracking one separately.
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
-    # The Snakedispatch job id this run executes as, distinct from `id`.
-    # Nullable: a local run with no Snakedispatch backend has none.
-    snakedispatch_job_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"),
         index=True,
@@ -495,11 +565,14 @@ class Run(Base, ProjectScoped):
     backend: Mapped["SnakedispatchBackend | None"] = relationship(
         foreign_keys=[backend_id]
     )
-    project_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("projects.id", ondelete="SET NULL"),
+    # Every run lives in a project, so this cascades with it rather than
+    # detaching.
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"),
         index=True,
+        nullable=False,
     )
-    project: Mapped["Project | None"] = relationship(foreign_keys=[project_id])
+    project: Mapped["Project"] = relationship(foreign_keys=[project_id])
     # Set when an agent turn created the run, so the run links back to its chat.
     agent_session_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("agent_sessions.id", ondelete="SET NULL"),
@@ -533,12 +606,6 @@ class Run(Base, ProjectScoped):
     has_config_snapshot: Mapped[bool] = column_property(config_snapshot.isnot(None))
 
     callback_url: Mapped[str | None] = mapped_column(String(512))
-    visibility: Mapped[Visibility] = mapped_column(
-        str_enum(Visibility, "visibility"),
-        default=Visibility.PRIVATE,
-        nullable=False,
-        index=True,
-    )
 
     # Job metadata (synced from Snakedispatch)
     git_ref: Mapped[str | None] = mapped_column(String(255))
@@ -562,10 +629,31 @@ class Run(Base, ProjectScoped):
     heartbeat_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
     total_job_count: Mapped[int | None] = mapped_column(Integer)
     jobs_finished: Mapped[int | None] = mapped_column(Integer)
+    # The workflow's DAG, projected from the launcher's `rulegraph` event.
+    rulegraph: Mapped[Any | None] = mapped_column(JSON)
+    # The workflow-level failure message (a `error` event's `exception` or
+    # `message`), distinct from a single job's own `error_message`.
+    error: Mapped[str | None] = mapped_column(Text)
 
     networks: Mapped[list["Network"]] = relationship(
         foreign_keys="Network.source_run_id", viewonly=True
     )
+    jobs: Mapped[list["RunJob"]] = relationship(
+        cascade="all, delete-orphan", order_by="RunJob.snakemake_job_id"
+    )
+
+    @property
+    def failed_job(self) -> "RunJob | None":
+        """The run's earliest failed job, over the already-loaded ``jobs``.
+
+        Delegates to ``run_record.failed_job_of`` rather than duplicating its
+        tie-break rule. Imported lazily: ``services/run_record.py`` imports
+        this module at its own top level, so a top-level import back the
+        other way would be a cycle.
+        """
+        from pypsa_app.backend.services import run_record  # noqa: PLC0415
+
+        return run_record.failed_job_of(self)
 
 
 class TaskOwner(Base):

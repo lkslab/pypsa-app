@@ -7,7 +7,14 @@ import pytest
 from fastapi import FastAPI
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.models import AgentMessage, AgentSession, User, UserRole
+from pypsa_app.backend.models import (
+    AgentMessage,
+    AgentSession,
+    Project,
+    User,
+    UserRole,
+    UserStatus,
+)
 from pypsa_app.backend.services.agent.history import build_history
 
 
@@ -17,14 +24,21 @@ def app(app_factory) -> FastAPI:
 
 
 def add_user(db: Session) -> User:
-    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=UserRole.USER)
+    user = User(
+        username=f"u-{uuid.uuid4().hex[:8]}",
+        role=UserRole.MEMBER,
+        status=UserStatus.ACTIVE,
+    )
     db.add(user)
     db.commit()
     return user
 
 
 def add_session(db: Session, user: User) -> AgentSession:
-    session = AgentSession(user_id=user.id)
+    project = Project(user_id=user.id, name="p")
+    db.add(project)
+    db.flush()
+    session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
     return session

@@ -1,23 +1,17 @@
-"""Run listing/filtering, shared by the resource and admin routes, and deletion.
+"""Run listing/filtering, shared by the resource and admin routes.
 
-``list_runs_page`` and its filter/facet plumbing are read-only reporting on
-the runs table. ``delete_run_and_remote`` lands here too since deleting a run
-reads as a write on the same table the list endpoints serve.
+Read-only reporting on the runs table; deletion lives in ``run_control.py``.
 """
 
 from __future__ import annotations
 
-import asyncio
-import logging
-from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from sqlalchemy import ColumnElement, Select
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.services.backend_registry import BackendRegistry
-
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.orm import joinedload
 
 from pypsa_app.backend.filters import (
@@ -29,89 +23,95 @@ from pypsa_app.backend.filters import (
     project_coercer,
 )
 from pypsa_app.backend.models import (
-    Permission,
+    Project,
+    ProjectRole,
     Run,
     RunStatus,
     SnakedispatchBackend,
     User,
-    Visibility,
 )
 from pypsa_app.backend.pagination import (
     FilteredListParams,
     apply_pagination,
     list_meta,
 )
-from pypsa_app.backend.permissions import (
-    effective_visibility_clause,
-    effective_visibility_column,
-    has_permission,
-    join_project,
-)
+from pypsa_app.backend.policy import Access, effective_role, visible_projects_clause
+from pypsa_app.backend.schemas.auth import UserPublicResponse
+from pypsa_app.backend.schemas.backend import BackendPublicResponse
 from pypsa_app.backend.schemas.run import (
+    RunJobFailure,
     RunListMeta,
     RunListResponse,
+    RunNetworkSummary,
+    RunResponse,
     RunSummary,
 )
-from pypsa_app.backend.services.project_workdir import project_dir
-from pypsa_app.backend.services.run_live import cancel_prefect_run
-from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
-
-logger = logging.getLogger(__name__)
 
 
-def _cancel_prefect_run_blocking(run_id: Any) -> None:
-    """Bridge into async ``cancel_prefect_run`` from sync code, loop or no loop.
+def _resolved_role(access: Access) -> ProjectRole:
+    """``access.role``, asserting since every call site here already resolved it."""
+    role = access.role
+    if role is None:  # pragma: no cover - defensive
+        msg = "run summary/response called without a resolved role"
+        raise AssertionError(msg)
+    return role
 
-    Every known caller (the delete routes) runs on FastAPI's sync threadpool —
-    a plain OS thread with no event loop of its own — so ``asyncio.run`` is the
-    common path taken below. A caller that somehow already had a loop running
-    in this thread would make ``asyncio.run`` raise "cannot be called from a
-    running event loop"; the fallback bridges through a short-lived thread
-    instead, so this stays safe without forcing the whole call chain up to the
-    route to become async.
+
+def _run_summary_fields(run: Run, role: ProjectRole) -> dict[str, Any]:
+    """The fields ``RunSummary`` (and, extended, ``RunResponse``) serializes.
+
+    Reads only eager-loaded columns and relationships, never ``run.networks``
+    or ``run.jobs``, which would add a query per listed run.
     """
-    try:
-        asyncio.get_running_loop()
-    except RuntimeError:
-        asyncio.run(cancel_prefect_run(run_id))
-        return
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        pool.submit(asyncio.run, cancel_prefect_run(run_id)).result()
+    return {
+        "id": run.id,
+        "status": run.status,
+        "kind": run.kind,
+        "owner": UserPublicResponse.model_validate(run.owner),
+        "project_id": run.project_id,
+        "effective_role": role,
+        "agent_session_id": run.agent_session_id,
+        "backend": BackendPublicResponse.model_validate(run.backend),
+        "created_at": run.created_at,
+        "started_at": run.started_at,
+        "completed_at": run.completed_at,
+        "workflow": run.workflow,
+        "configfile": run.configfile,
+        "git_ref": run.git_ref,
+        "git_sha": run.git_sha,
+        "git_dirty": run.git_dirty,
+        "total_job_count": run.total_job_count,
+        "jobs_finished": run.jobs_finished,
+        "exit_code": run.exit_code,
+        "status_reason": run.status_reason,
+        "has_config_snapshot": run.has_config_snapshot,
+    }
 
 
-def delete_run_and_remote(run: Run, db: Session, registry: BackendRegistry) -> str:
-    """Delete a run from the DB, cleaning up remotely first. Returns a message.
+def run_summary(run: Run, access: Access) -> RunSummary:
+    """A run's list-row response. Never touches ``run.networks``/``run.jobs``,
+    so listing a run with many job rows costs no more than one without."""
+    return RunSummary(**_run_summary_fields(run, _resolved_role(access)))
 
-    Every run, local or HPC, executes as a Prefect flow (``Run.id`` is the
-    flow run's own id): a still-non-terminal row always gets a best-effort
-    ``cancel_prefect_run`` first, since deleting the row without cancelling it
-    would orphan that execution regardless of backend. An HPC run additionally
-    has a Snakedispatch job once its wrapper flow submitted one, cleaned up
-    here independently of whether the cancel above succeeded. Remote cleanup
-    failures are logged, not raised, so the row always goes away. Never
-    touches the workdir either way — the row is bookkeeping, the files are not.
-    """
-    if run.status not in TERMINAL_STATUSES:
-        try:
-            _cancel_prefect_run_blocking(run.id)
-        except Exception:
-            logger.warning("Prefect cancel failed for run %s", run.id, exc_info=True)
 
-    if run.snakedispatch_job_id is not None and run.project is not None:
-        client = registry.get_client(run.backend_id)
-        if client:
-            try:
-                client.delete_job(
-                    str(run.snakedispatch_job_id), str(project_dir(run.project))
-                )
-            except Exception:
-                logger.warning(
-                    "Remote cleanup failed for run %s", run.id, exc_info=True
-                )
-
-    db.delete(run)
-    db.commit()
-    return "Run removed"
+def run_response(run: Run, access: Access) -> RunResponse:
+    """A run's full detail response, stamped with the access it was resolved
+    under. Unlike ``run_summary``, reads ``run.networks`` and ``run.failed_job``,
+    each an extra query, affordable for a single row but never called from the
+    list path."""
+    role = _resolved_role(access)
+    failed_job = run.failed_job
+    return RunResponse(
+        **_run_summary_fields(run, role),
+        snakemake_args=run.snakemake_args,
+        extra_files=run.extra_files,
+        callback_url=run.callback_url,
+        networks=[RunNetworkSummary.model_validate(n) for n in run.networks],
+        error=run.error,
+        failed_job=(
+            RunJobFailure.model_validate(failed_job) if failed_job is not None else None
+        ),
+    )
 
 
 def _build_run_field_map(user: User, db: Session) -> FieldMap:
@@ -119,10 +119,6 @@ def _build_run_field_map(user: User, db: Session) -> FieldMap:
     username_to_id = name_to_id(db, User, "username", "user")
     return {
         "status": FieldSpec(Run.status, enum_coercer(RunStatus)),
-        # The effective one, so the facet selects the rows whose badge says so.
-        "visibility": FieldSpec(
-            effective_visibility_column(Run), enum_coercer(Visibility)
-        ),
         "workflow": FieldSpec(Run.workflow, str),
         "owner": FieldSpec(
             Run.user_id, lambda s: user.id if s == "me" else username_to_id(s)
@@ -136,17 +132,21 @@ def _build_run_field_map(user: User, db: Session) -> FieldMap:
     }
 
 
-def _run_filter_options(db: Session, user_filter: Any | None) -> dict[str, Any]:
+def _run_filter_options(
+    db: Session, restrict_clause: ColumnElement[bool] | None
+) -> dict[str, Any]:
     """The values each run filter dropdown should offer.
 
-    Scoped by the same visibility predicate as the rows, so a dropdown never
-    names a workflow or an owner whose runs the caller cannot see.
+    Scoped by the same predicate as the rows, so a dropdown never names a
+    workflow or an owner whose runs the caller cannot see.
     """
 
     def distinct(col: Any) -> list[Any]:
         stmt = select(col).where(col.isnot(None)).distinct()
-        if user_filter is not None:
-            stmt = join_project(stmt, Run).where(user_filter)
+        if restrict_clause is not None:
+            stmt = stmt.join(Project, Run.project_id == Project.id).where(
+                restrict_clause
+            )
         return sorted(db.scalars(stmt).all())
 
     present_statuses = set(distinct(Run.status))
@@ -176,35 +176,30 @@ def _run_filter_options(db: Session, user_filter: Any | None) -> dict[str, Any]:
     }
 
 
-def list_runs_page(
-    db: Session, user: User, filters: FilteredListParams
+def _list_runs(
+    db: Session, user: User, filters: FilteredListParams, *, restrict: bool
 ) -> RunListResponse:
-    """List runs visible to the user, shared by the resource and admin routes.
+    """The query and response shared by the ordinary and admin run lists.
 
-    Skips the visibility filter for RUNS_MANAGE_ALL holders.
+    ``restrict=True`` scopes to ``visible_projects_clause``. The admin route
+    passes ``False`` to see every row, each still stamped with the caller's
+    own resolved role.
     """
-    is_admin = has_permission(user, Permission.RUNS_MANAGE_ALL)
-    user_filter = (
-        or_(
-            Run.user_id == user.id,
-            effective_visibility_clause(Run),
+    restrict_clause = visible_projects_clause(user) if restrict else None
+
+    filter_options = _run_filter_options(db, restrict_clause)
+
+    query: Select[tuple[Run]] = (
+        select(Run)
+        .options(
+            joinedload(Run.owner),
+            joinedload(Run.backend),
+            joinedload(Run.project).selectinload(Project.members),
         )
-        if not is_admin
-        else None
+        .join(Project, Run.project_id == Project.id)
     )
-
-    filter_options = _run_filter_options(db, user_filter)
-
-    # The project is joined for everyone, not just for the visibility filter.
-    # The facet reads it, and the loader keeps serialization off a per row query.
-    query = join_project(
-        select(Run).options(
-            joinedload(Run.owner), joinedload(Run.backend), joinedload(Run.project)
-        ),
-        Run,
-    )
-    if user_filter is not None:
-        query = query.where(user_filter)
+    if restrict_clause is not None:
+        query = query.where(restrict_clause)
 
     query = apply_filter_to_query(
         query,
@@ -223,11 +218,32 @@ def list_runs_page(
     runs = db.scalars(runs_query).all()
 
     return RunListResponse(
-        data=[RunSummary.model_validate(r) for r in runs],
+        data=[run_summary(r, effective_role(user, r.project)) for r in runs],
         meta=RunListMeta.model_validate(
             {**list_meta(total, filters, len(runs)), **filter_options}
         ),
     )
 
 
-__all__ = ["delete_run_and_remote", "list_runs_page"]
+def list_runs_page(
+    db: Session, user: User, filters: FilteredListParams
+) -> RunListResponse:
+    """List the runs visible to ``user``, memberships plus instance-visible
+    projects, the same universe as ``list_projects_page``. An admin's ordinary
+    list looks exactly like a member's, with no bypass."""
+    return _list_runs(db, user, filters, restrict=True)
+
+
+def list_all_runs_page(
+    db: Session, admin: User, filters: FilteredListParams
+) -> RunListResponse:
+    """List every run, for the admin management route alone.
+
+    Distinct from ``list_runs_page``, this is the one place a caller's reach
+    isn't bounded by ``visible_projects_clause``, gated instead by the
+    ``PROJECTS_MANAGE_ALL`` permission at the route.
+    """
+    return _list_runs(db, admin, filters, restrict=False)
+
+
+__all__ = ["list_all_runs_page", "list_runs_page", "run_response", "run_summary"]

@@ -8,6 +8,7 @@ from pydantic_ai.models.test import TestModel
 
 from agent import tools
 from pypsa_app.backend.models import AgentMessage, AgentSession
+from pypsa_app.backend.services.project_workdir import create_session_dir
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 
 if TYPE_CHECKING:
@@ -24,13 +25,16 @@ async def tool_names(deps: TurnDeps) -> set[str]:
     return {t.name for t in model.last_model_request_parameters.function_tools}
 
 
-def mint_turn(
-    db: Session, user: User, project: Project | None = None
-) -> tuple[str, AgentSession]:
-    """A session (optionally in a project) with one turn, plus the turn's token."""
-    session = AgentSession(user_id=user.id, project_id=project.id if project else None)
+def mint_turn(db: Session, user: User, project: Project) -> tuple[str, AgentSession]:
+    """A session in ``project`` with one turn, plus the turn's token.
+
+    Creates the session's dir eagerly, mirroring what the create-session route
+    does, so callers see the same guarantee a real session carries.
+    """
+    session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.flush()
+    create_session_dir(project, session.id)
     turn = AgentMessage(session_id=session.id, role="user", parts={})
     db.add(turn)
     db.commit()

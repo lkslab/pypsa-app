@@ -185,12 +185,12 @@ def test_put_custom_models(local_app: TestClient) -> None:
 
 
 def test_per_user_overrides_layer_over_global(local_app: TestClient) -> None:
-    from pypsa_app.backend.models import User, UserRole
+    from pypsa_app.backend.models import User, UserRole, UserStatus
 
     key = runtime_settings.KEY_API_KEY
     with new_session() as db:
-        alice = User(username="alice", role=UserRole.USER)
-        bob = User(username="bob", role=UserRole.USER)
+        alice = User(username="alice", role=UserRole.MEMBER, status=UserStatus.ACTIVE)
+        bob = User(username="bob", role=UserRole.MEMBER, status=UserStatus.ACTIVE)
         db.add_all([alice, bob])
         db.commit()
         aid, bid = alice.id, bob.id

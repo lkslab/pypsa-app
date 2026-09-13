@@ -25,9 +25,9 @@
  * One file per domain (auth, networks, projects, reports, runs, admin, agent,
  * settings), keys.ts for the cache-key factories every hook and mutation draws
  * from (plus the invalidations that pair an owner list with its admin mirror),
- * and shared.ts for the filter AST, the error toast, and the visibility
- * sentence. This barrel is the module's public surface: every caller imports
- * `@/lib/api/queries` rather than a file underneath it.
+ * and shared.ts for the filter AST and the error toast. This barrel is the
+ * module's public surface: every caller imports `@/lib/api/queries` rather
+ * than a file underneath it.
  */
 export * from "./keys"
 export * from "./shared"

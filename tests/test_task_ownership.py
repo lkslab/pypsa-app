@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.routes.tasks import router as tasks_router
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import TaskOwner, User, UserRole
+from pypsa_app.backend.models import TaskOwner, User, UserRole, UserStatus
 
 pytestmark = pytest.mark.prefect
 
@@ -28,8 +28,12 @@ def owned_task(db: Session, user_id: uuid.UUID) -> str:
     return task_id
 
 
-def add_user(db: Session, role: UserRole = UserRole.USER) -> User:
-    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=role)
+def add_user(
+    db: Session,
+    role: UserRole = UserRole.MEMBER,
+    status: UserStatus = UserStatus.ACTIVE,
+) -> User:
+    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=role, status=status)
     db.add(user)
     db.commit()
     return user

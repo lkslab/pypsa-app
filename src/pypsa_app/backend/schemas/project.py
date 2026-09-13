@@ -7,15 +7,19 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from pypsa_app.backend.models import RunStatus, Visibility
+from pypsa_app.backend.models import ProjectRole, RunStatus
 from pypsa_app.backend.schemas.common import ListMeta
 
 
 class ProjectResponse(BaseModel):
-    """Project API response"""
+    """Project API response.
+
+    A project can have multiple owners under membership roles, so there is
+    no ``user_id`` field. Ownership is expressed per caller as
+    ``effective_role`` and ``via_admin``.
+    """
 
     id: UUID
-    user_id: UUID
     name: str
     description: str | None = None
     # Set for a registered project, the user's own directory and its workdir.
@@ -27,7 +31,13 @@ class ProjectResponse(BaseModel):
     workflow_url: str | None = None
     workflow_sha: str | None = None
     workflow_ref: str | None = None
-    visibility: Visibility = Visibility.PRIVATE
+    # Whether a viewer role is open to every active user with no membership row.
+    instance_visible: bool = False
+    is_personal: bool = False
+    # The caller's own role on this project, and whether it came from the
+    # admin capability rather than an explicit membership row.
+    effective_role: ProjectRole
+    via_admin: bool = False
     created_at: datetime
     updated_at: datetime
 
@@ -43,7 +53,6 @@ class ProjectResponse(BaseModel):
 class ProjectCreate(BaseModel):
     name: str = Field(min_length=1, max_length=255)
     description: str | None = None
-    visibility: Visibility = Visibility.PRIVATE
 
 
 class ProjectUpdate(BaseModel):
@@ -55,7 +64,7 @@ class ProjectUpdate(BaseModel):
 
     name: str | None = Field(default=None, min_length=1, max_length=255)
     description: str | None = None
-    visibility: Visibility | None = None
+    instance_visible: bool | None = None
 
 
 class ProjectNetworkRef(BaseModel):

@@ -101,9 +101,9 @@ class TurnRegistry:
         user_id: uuid.UUID,
         history: list[dict[str, Any]],
         prompt: str,
-        project_id: uuid.UUID | None = None,
+        project_id: uuid.UUID,
+        workdir: Path,
         workflow_url: str | None = None,
-        workdir: Path | None = None,
         model: str | None = None,
         instructions: str | None = None,
         app_url: str | None = None,
@@ -170,9 +170,9 @@ def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context i
     message_id: uuid.UUID,
     user_id: uuid.UUID,
     history: list[dict[str, Any]],
-    project_id: uuid.UUID | None = None,
+    project_id: uuid.UUID,
+    workdir: Path,
     workflow_url: str | None = None,
-    workdir: Path | None = None,
     model: str | None = None,
     db: Session | None = None,
     *,
@@ -194,13 +194,12 @@ def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context i
             "output_cap": settings.agent_exec_output_cap,
             "default_repo_url": settings.default_workflow_repo,
         }
-    project_info = None
-    if project_id is not None and workdir is not None:
-        project_info = {
-            "project_id": str(project_id),
-            "workflow_url": workflow_url,
-            "workdir": str(workdir),
-        }
+    # Every session lives in a project, so this block is never absent.
+    project_info = {
+        "project_id": str(project_id),
+        "workflow_url": workflow_url,
+        "workdir": str(workdir),
+    }
     return {
         "session_id": str(session_id),
         "message_id": str(message_id),
@@ -293,9 +292,9 @@ async def _run_turn(  # noqa: PLR0913 keyword-only turn context threaded to the 
     user_id: uuid.UUID,
     history: list[dict[str, Any]],
     prompt: str,
-    project_id: uuid.UUID | None,
+    project_id: uuid.UUID,
+    workdir: Path,
     workflow_url: str | None,
-    workdir: Path | None,
     model: str | None,
     instructions: str | None,
     app_url: str | None,
@@ -315,8 +314,8 @@ async def _run_turn(  # noqa: PLR0913 keyword-only turn context threaded to the 
                     user_id,
                     history,
                     project_id,
-                    workflow_url,
                     workdir,
+                    workflow_url,
                     model,
                     db,
                     prompt=prompt,

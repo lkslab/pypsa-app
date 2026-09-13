@@ -146,14 +146,20 @@ def get_plot_flow(
 
 
 def _import_from_file(
-    *, tmp_path: str, original_filename: str, user_id: str
+    *, tmp_path: str, original_filename: str, user_id: str, project_id: str
 ) -> dict[str, Any]:
     """Convert a temp source file into a record and create the DB row."""
     tmp = Path(tmp_path)
     user_uuid = _uuid.UUID(user_id)
     db = new_session()
     try:
-        network = import_network_file(tmp, original_filename, user_uuid, db)
+        network = import_network_file(
+            tmp,
+            original_filename,
+            user_uuid,
+            db,
+            project_id=_uuid.UUID(project_id),
+        )
         commit_imported_network(db, network)
         db.refresh(network)
         return {
@@ -169,7 +175,7 @@ def _import_from_file(
         db.close()
 
 
-def _import_from_url(*, url: str, user_id: str) -> dict[str, Any]:
+def _import_from_url(*, url: str, user_id: str, project_id: str) -> dict[str, Any]:
     url_path = PurePosixPath(httpx.URL(url).path)
     suffix = check_source_suffix(url_path.name)
 
@@ -197,6 +203,7 @@ def _import_from_url(*, url: str, user_id: str) -> dict[str, Any]:
         tmp_path=str(tmp),
         original_filename=url_path.name,
         user_id=user_id,
+        project_id=project_id,
     )
 
 
@@ -253,7 +260,7 @@ def register_cloned_workflow_flow(
 
 @flow(persist_result=True)
 def import_network_from_file_flow(
-    *, tmp_path: str, original_filename: str, user_id: str
+    *, tmp_path: str, original_filename: str, user_id: str, project_id: str
 ) -> TaskResult:
     """Import a previously-uploaded network file and create the DB record."""
     return _execute(
@@ -262,15 +269,19 @@ def import_network_from_file_flow(
         tmp_path=tmp_path,
         original_filename=original_filename,
         user_id=user_id,
+        project_id=project_id,
     )
 
 
 @flow(persist_result=True)
-def import_network_from_url_flow(*, url: str, user_id: str) -> TaskResult:
+def import_network_from_url_flow(
+    *, url: str, user_id: str, project_id: str
+) -> TaskResult:
     """Download a network from ``url`` and import it."""
     return _execute(
         "Network import from URL",
         _import_from_url,
         url=url,
         user_id=user_id,
+        project_id=project_id,
     )

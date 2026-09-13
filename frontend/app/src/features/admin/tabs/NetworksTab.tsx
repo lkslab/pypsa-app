@@ -1,12 +1,11 @@
 import { Loader2, Trash2, User } from "lucide-react"
 import { useNavigate } from "react-router"
-import { Badge } from "@/components/ui/badge"
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
 import { FacetFilter, ListTable, type ListColumn } from "@/components/list-controls"
 import { ListBody, PAGE_SIZE } from "@/components/list-page"
 import { IconButton } from "@/components/icon-button"
 import { DateTime } from "@/components/date-time"
-import { formatBytes, humanize } from "@/lib/format"
+import { formatBytes } from "@/lib/format"
 import { showDialog } from "@/stores/dialogs"
 import { useListState, useOffsetGuard } from "@/stores/use-list-state"
 import type { NetworkResponse } from "@/lib/api/client"
@@ -14,11 +13,6 @@ import { useAdminNetworks } from "@/lib/api/queries"
 
 const NETWORK_COLUMNS: ListColumn<NetworkResponse>[] = [
   { value: "owner", label: "Owner", cellClassName: "text-sm", cell: (n) => n.owner.username },
-  {
-    value: "visibility",
-    label: "Visibility",
-    cell: (n) => <Badge variant="secondary">{humanize(n.visibility)}</Badge>,
-  },
   { value: "size", label: "Size", sortField: "record_size", cell: (n) => formatBytes(n.record_size) },
   {
     value: "created",
