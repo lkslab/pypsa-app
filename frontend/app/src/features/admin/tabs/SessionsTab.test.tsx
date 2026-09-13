@@ -56,7 +56,8 @@ describe("SessionsTab", () => {
   it("raises a delete confirm instead of deleting outright", async () => {
     setup()
     await screen.findByText("Grid study")
-    await userEvent.click(screen.getByRole("button", { name: "Delete session" }))
+    await userEvent.click(screen.getByRole("button", { name: "Session actions" }))
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Delete session" }))
 
     expect(useDialogStore.getState().open).toEqual({ kind: "deleteSession", id: "s1", label: "Grid study" })
     expect(http.requests.some((r) => r.method === "DELETE")).toBe(false)

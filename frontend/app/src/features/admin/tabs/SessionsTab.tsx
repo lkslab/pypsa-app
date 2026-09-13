@@ -1,5 +1,11 @@
-import { Loader2, Trash2 } from "lucide-react"
+import { Loader2, MoreHorizontal, Trash2 } from "lucide-react"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { ListTable, type ListColumn } from "@/components/list-controls"
 import { ListBody, PAGE_SIZE } from "@/components/list-page"
 import { IconButton } from "@/components/icon-button"
@@ -70,14 +76,22 @@ export function SessionsTab() {
         rowKey={(s) => s.id}
         renderPrimaryCell={(s) => <span className="truncate font-medium">{s.name}</span>}
         rowMenu={(s) => (
-          <IconButton
-            label="Delete session"
-            size="icon"
-            className="size-7"
-            onClick={() => showDialog({ kind: "deleteSession", id: s.id, label: s.name })}
-          >
-            <Trash2 className="size-4" />
-          </IconButton>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={<IconButton label="Session actions" size="icon" className="size-7" />}
+            >
+              <MoreHorizontal className="size-4" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem
+                variant="destructive"
+                onClick={() => showDialog({ kind: "deleteSession", id: s.id, label: s.name })}
+              >
+                <Trash2 className="size-4" />
+                Delete session
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         )}
         empty={
           <Empty className="border-0 py-0">
