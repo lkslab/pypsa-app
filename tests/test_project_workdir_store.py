@@ -881,15 +881,19 @@ def test_promotion_inside_a_registered_directory(registered_env, nc_file: Path) 
 # --- wiring ---------------------------------------------------------------
 
 
-def test_create_project_route_touches_no_filesystem(app_factory) -> None:
+def test_create_project_route_leaves_only_the_app_dir(app_factory) -> None:
     app = app_factory((projects_router, "/projects"))
     client = TestClient(app)
 
     response = client.post("/projects/", json={"name": "fresh"})
 
     assert response.status_code == 201
-    # The clone needs an empty target, so creation pre-creates nothing.
-    assert not (settings.projects_path / response.json()["id"]).exists()
+    project_id = response.json()["id"]
+    workdir = settings.projects_path / project_id
+    # The app-owned container exists the moment the row does, no clone needed.
+    assert (workdir / ".pypsa-app" / "project.json").is_file()
+    # But no workflow content: the clone still needs an empty-of-repo target.
+    assert not (workdir / ".git").exists()
 
 
 def test_cascade_delete_removes_the_workdir(promote_env) -> None:

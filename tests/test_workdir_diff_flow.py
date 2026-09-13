@@ -980,10 +980,11 @@ def _submit(client: TestClient, project_id: str) -> str:
         if project.workflow_url is None:
             origin = local_git_origin()
             clone = provisioned_dir(project_id)
-            clone.parent.mkdir(parents=True, exist_ok=True)
-            subprocess.run(
-                ["git", "clone", origin, str(clone)], check=True, capture_output=True
-            )
+            # The project's app dir already exists (created eagerly at
+            # project creation), so this goes through the same clone helper
+            # the app uses rather than a raw `git clone`, which refuses a
+            # non-empty destination.
+            workdir_git.clone_repo(origin, clone)
             project.workflow_url = origin
             db.commit()
     res = client.post(f"{API}/runs/", headers=JSON, json={"project_id": project_id})

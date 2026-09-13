@@ -14,6 +14,7 @@ exception, writing only to a fresh checkout of its own.
 from __future__ import annotations
 
 import base64
+import contextlib
 import shutil
 import tempfile
 import urllib.parse
@@ -26,6 +27,7 @@ from pypsa_app.backend.services.project_workdir import (
     project_dir,
 )
 from pypsa_app.backend.settings import settings
+from snakedispatch.control import APP_DIR
 
 if TYPE_CHECKING:
     from pypsa_app.backend.models import Project
@@ -191,6 +193,35 @@ def clone_auth_env(url: str) -> dict[str, str]:
     }
 
 
+def _stash_app_dir(dest: Path) -> Path | None:
+    """Move a pre-existing app dir out of `dest` so git sees an empty target.
+
+    A provisioned project's `.pypsa-app/` container exists before its first
+    clone (`services.project.create_project` creates it eagerly), so `dest` is
+    never truly empty for `git clone`, which refuses a non-empty destination.
+    Returns the stashed path, or None when there was nothing to move.
+    """
+    app_dir_path = dest / APP_DIR
+    if not app_dir_path.is_dir():
+        return None
+    stash = Path(tempfile.mkdtemp(prefix="pypsa-app-clone-stash-")) / APP_DIR
+    app_dir_path.rename(stash)
+    return stash
+
+
+def _unstash_app_dir(dest: Path, stash: Path | None) -> None:
+    """Move a stashed app dir back into `dest`, recreating it if the clone
+    failed and took it with it, so a `GitError` from the clone itself is what
+    propagates rather than a surprise from this cleanup.
+    """
+    if stash is None:
+        return
+    dest.mkdir(parents=True, exist_ok=True)
+    stash.rename(dest / APP_DIR)
+    with contextlib.suppress(OSError):
+        stash.parent.rmdir()
+
+
 def clone_repo(url: str, dest: Path, ref: str | None = None) -> None:
     """Clone url into dest, at ref when given, creating the parent directory.
 
@@ -200,10 +231,20 @@ def clone_repo(url: str, dest: Path, ref: str | None = None) -> None:
     (`run_git`'s standing behavior), so a private url fails instead of hanging a
     background flow on a credential prompt. A configured default-repo token rides
     the clone and fetch in the env (`clone_auth_env`), never in argv or on disk.
+
+    An eagerly-created app dir already sitting in `dest` is stashed aside for
+    the clone and moved back once it lands, so it never makes `dest` look
+    non-empty to git.
     """
     dest.parent.mkdir(parents=True, exist_ok=True)
     env = clone_auth_env(url)
-    run_git(["clone", url, str(dest)], cwd=dest.parent, timeout=CLONE_TIMEOUT, env=env)
+    stash = _stash_app_dir(dest)
+    try:
+        run_git(
+            ["clone", url, str(dest)], cwd=dest.parent, timeout=CLONE_TIMEOUT, env=env
+        )
+    finally:
+        _unstash_app_dir(dest, stash)
     if ref is not None:
         run_git(["fetch", "origin", ref], cwd=dest, timeout=CLONE_TIMEOUT, env=env)
         run_git(["checkout", "--detach", "FETCH_HEAD"], cwd=dest, timeout=CLONE_TIMEOUT)

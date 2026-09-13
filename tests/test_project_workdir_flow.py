@@ -24,6 +24,7 @@ from pypsa_app.backend.auth.authenticate import _auth_disabled_user_id
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import Project, SnakedispatchBackend
+from pypsa_app.backend.services import workdir_git
 from pypsa_app.backend.services.project_workdir import project_dir
 from snakedispatch.models import JobStatusResponse
 from tests.helpers.compute import (
@@ -220,10 +221,11 @@ def _submit(client: TestClient, project_id: str) -> str:
         if project.workflow_url is None:
             origin = local_git_origin()
             clone = provisioned_dir(project_id)
-            clone.parent.mkdir(parents=True, exist_ok=True)
-            subprocess.run(
-                ["git", "clone", origin, str(clone)], check=True, capture_output=True
-            )
+            # The project's app dir already exists (created eagerly at
+            # project creation), so this goes through the same clone helper
+            # the app uses rather than a raw `git clone`, which refuses a
+            # non-empty destination.
+            workdir_git.clone_repo(origin, clone)
             head_sha = subprocess.run(
                 ["git", "rev-parse", "HEAD"],
                 cwd=clone,
@@ -395,8 +397,10 @@ def test_upload_before_the_workspace_exists_is_409(local_app: TestClient) -> Non
     )
 
     assert res.status_code == 409, res.text
-    # An early write would leave the clone a non-empty target it refuses.
-    assert not provisioned_dir(project_id).exists()
+    # An early write would leave the clone a non-empty-of-content target it
+    # refuses; the eagerly-created app dir is the only thing there.
+    workdir = provisioned_dir(project_id)
+    assert [p.name for p in workdir.iterdir()] == [".pypsa-app"]
 
 
 def test_traversal_rejected_on_read_and_write(local_app: TestClient) -> None:

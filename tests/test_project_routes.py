@@ -5,6 +5,7 @@ asserted through HTTP like the other resources. Anonymous gets 401, pending gets
 403, and someone else's private project 404 rather than 403.
 """
 
+import json
 import logging
 import uuid
 from pathlib import Path
@@ -129,6 +130,32 @@ def test_create_read_update_delete_a_project(app: FastAPI, db: Session) -> None:
     deleted = client.delete(f"/projects/{project_id}")
     assert deleted.status_code == 200
     assert client.get(f"/projects/{project_id}").status_code == 404
+
+
+def test_create_leaves_an_app_dir_with_no_workflow_clone(
+    app: FastAPI, db: Session
+) -> None:
+    """A provisioned project's `.pypsa-app/` container exists the moment the row
+    does, with no clone: the assistant's artifacts work before any workspace is
+    materialized.
+    """
+    client = TestClient(app)
+
+    created = client.post("/projects/", json={"name": "grid"})
+    assert created.status_code == 201
+    project_id = created.json()["id"]
+
+    workdir = project_dir(db.get(Project, uuid.UUID(project_id)))
+    app_dir = workdir / ".pypsa-app"
+    assert app_dir.is_dir()
+    identity = app_dir / "project.json"
+    assert identity.is_file()
+    assert json.loads(identity.read_text())["project_id"] == project_id
+
+    assert not (workdir / ".git").exists()
+    status = client.get(f"/projects/{project_id}/workspace")
+    assert status.status_code == 200
+    assert status.json()["status"] == "absent"
 
 
 def test_a_personal_project_refuses_rename_and_delete_but_not_other_edits(

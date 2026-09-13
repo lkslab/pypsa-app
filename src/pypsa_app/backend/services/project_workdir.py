@@ -88,6 +88,18 @@ def has_workflow_clone(project: Project) -> bool:
     return (project_dir(project) / ".git").exists()
 
 
+def dir_holds_only_app_dir(path: Path) -> bool:
+    """True when `path` is absent or holds nothing but the app-owned dir.
+
+    A provisioned project's `.pypsa-app/` container exists before its first
+    clone, so an empty-of-workflow-content target is never a literally empty
+    directory; this is what "clonable into" means for such a project.
+    """
+    if not path.is_dir():
+        return True
+    return all(child.name == APP_DIR for child in path.iterdir())
+
+
 # The exclude line, directory-anchored so it never matches a file.
 _EXCLUDE_LINE = f"{APP_DIR}/"
 
@@ -129,9 +141,9 @@ def app_dir(project: Project) -> Path:
 def ensure_app_dir(project: Project) -> Path:
     """Create the app-owned dir with its identity file and return it.
 
-    For a provisioned project this only ever runs once a checkout exists, since
-    creating it earlier would leave a non-empty non-git directory that
-    `workspace.clone_workspace` refuses to clone into.
+    Called eagerly by `services.project.create_project` for a provisioned
+    project, so the container exists the moment the row does, with no
+    workflow checkout required.
     """
     path = app_dir(project)
     path.mkdir(parents=True, exist_ok=True)
@@ -149,9 +161,9 @@ def session_dir(project: Project, session_id: uuid.UUID) -> Path:
 def ensure_session_dir(project: Project, session_id: uuid.UUID) -> Path:
     """Create a session's dir and return it.
 
-    A provisioned project needs its workflow checkout first, same as
-    `ensure_app_dir`: creating the tree earlier would leave
-    `workspace.clone_workspace` a non-empty target it refuses to clone into.
+    A provisioned project needs its workflow checkout first: a session works
+    against workflow content that isn't there until the clone lands, unlike
+    the app dir itself (`ensure_app_dir`), which exists from project creation.
     A registered directory has no such clone step, so it is never gated on one.
     """
     if project.path is None and not has_workflow_clone(project):
