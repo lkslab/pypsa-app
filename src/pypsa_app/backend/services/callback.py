@@ -1,24 +1,20 @@
 """Notifying an external system that a run changed status.
 
-Two entry points, one per context the app sends from:
+One entry point: ``pending_callback`` plus ``send_async`` (async) or
+``send_pending`` (blocking), for a caller that wants to send after its DB
+session has closed. The callback is captured from the run while the session
+is still open, and sent once it is not, so a slow or unreachable listener
+never pins a pooled connection.
 
-- ``send_after_response`` for a request handler, so the POST goes out once the
-  response has been sent;
-- ``pending_callback`` plus ``send_async`` (async) or ``send_pending`` (blocking)
-  for a caller that wants to send after its DB session has closed: the callback
-  is captured from the run while the session is still open, and sent once it
-  is not, so a slow or unreachable listener never pins a pooled connection.
-
-Both swallow delivery failures and log them. A callback is a courtesy to a
-third party: the run's status is already recorded, and an unreachable listener
-must not turn a finished run into a failed one.
+Both send functions swallow delivery failures and log them. A callback is a
+courtesy to a third party: the run's status is already recorded, and an
+unreachable listener must not turn a finished run into a failed one.
 """
 
 import logging
 from typing import Any, NamedTuple
 
 import httpx
-from starlette.background import BackgroundTasks
 
 from pypsa_app.backend.models import Run
 
@@ -73,16 +69,6 @@ def send_pending(pending: PendingCallback | None) -> None:
     """
     if pending is not None:
         _post(pending.url, pending.payload)
-
-
-def send_after_response(background_tasks: BackgroundTasks, run: Run) -> None:
-    """Queue the run's callback to go out once the response has been sent.
-
-    The url and payload are read now, while the run is still attached to the
-    request's session, because the task runs after that session is closed.
-    """
-    if pending := pending_callback(run):
-        background_tasks.add_task(_post, pending.url, pending.payload)
 
 
 async def send_async(pending: PendingCallback) -> None:

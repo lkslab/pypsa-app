@@ -10,7 +10,7 @@ from pypsa_app.backend.api.deps import get_db
 from pypsa_app.backend.api.routes.agent.backchannel.auth import (
     TurnContext,
     get_turn_context,
-    session_project,
+    require_editor,
 )
 from pypsa_app.backend.referee.bundle import ModelName
 from pypsa_app.backend.schemas.agent import (
@@ -54,7 +54,7 @@ def get_agent_baseline(
     variant: str = "config.yaml",
 ) -> AgentBaselineResponse:
     """The session project's baseline run for ``variant``, or 404 without one."""
-    project = session_project(db, context)
+    project = context.project
     run = find_baseline(db, project, variant)
     if run is None:
         raise HTTPException(404, "No baseline run for this variant")
@@ -74,7 +74,7 @@ def get_agent_baseline(
 async def create_agent_baseline(
     body: AgentBaselineRequest,
     db: Annotated[Session, Depends(get_db)],
-    context: Annotated[TurnContext, Depends(get_turn_context)],
+    context: Annotated[TurnContext, Depends(require_editor)],
 ) -> AgentBaselineResponse:
     """Find or dispatch the session project's baseline run.
 
@@ -84,7 +84,7 @@ async def create_agent_baseline(
     """
     user = context.user
     session = context.turn.session
-    project = session_project(db, context)
+    project = context.project
 
     available = get_user_backends(user, db)
     if not available:

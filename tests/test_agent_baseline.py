@@ -29,7 +29,7 @@ from pypsa_app.backend.models import (
     SnakedispatchBackend,
     User,
     UserRole,
-    Visibility,
+    UserStatus,
 )
 from pypsa_app.backend.services.agent.baseline import (
     BaselineError,
@@ -74,8 +74,12 @@ def client(app: FastAPI) -> TestClient:
     return TestClient(app)
 
 
-def add_user(db: Session, role: UserRole = UserRole.USER) -> User:
-    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=role)
+def add_user(
+    db: Session,
+    role: UserRole = UserRole.MEMBER,
+    status: UserStatus = UserStatus.ACTIVE,
+) -> User:
+    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=role, status=status)
     db.add(user)
     db.commit()
     return user
@@ -94,7 +98,7 @@ def _materialize_config_default(root: Path) -> None:
 def project_env(app: FastAPI, db: Session) -> tuple[Session, Project]:
     """A provisioned project with a materialized workdir, ready for overlays."""
     user = db.scalar(select(User).where(User.username == "system"))
-    project = Project(user_id=user.id, name="p", visibility=Visibility.PRIVATE)
+    project = Project(user_id=user.id, name="p")
     db.add(project)
     db.commit()
     db.refresh(project)
@@ -276,9 +280,7 @@ async def test_ensure_baseline_supersedes_a_failed_run(
 ) -> None:
     user = db.scalar(select(User).where(User.username == "system"))
     repo = _local_git_repo(tmp_path)
-    project = Project(
-        user_id=user.id, name="p", visibility=Visibility.PRIVATE, path=str(repo)
-    )
+    project = Project(user_id=user.id, name="p", path=str(repo))
     db.add(project)
     db.flush()
     session = AgentSession(user_id=user.id, project_id=project.id)
@@ -311,9 +313,7 @@ async def test_ensure_baseline_missing_registered_dir_error_omits_the_path(
     root = tmp_path / "unlinked-repo"
     root.mkdir()
     _materialize_config_default(root)
-    project = Project(
-        user_id=user.id, name="p", visibility=Visibility.PRIVATE, path=str(root)
-    )
+    project = Project(user_id=user.id, name="p", path=str(root))
     db.add(project)
     db.flush()
     session = AgentSession(user_id=user.id, project_id=project.id)
@@ -343,9 +343,7 @@ async def test_ensure_baseline_missing_registered_dir_error_omits_the_path(
 def _mint_turn_with_registered_project(
     db: Session, user: User, repo: Path
 ) -> tuple[str, Project]:
-    project = Project(
-        user_id=user.id, name="p", visibility=Visibility.PRIVATE, path=str(repo)
-    )
+    project = Project(user_id=user.id, name="p", path=str(repo))
     db.add(project)
     db.flush()
     session = AgentSession(user_id=user.id, project_id=project.id)
@@ -357,8 +355,14 @@ def _mint_turn_with_registered_project(
     return mint_turn_token(user.id, turn.id), project
 
 
-def _mint_turn_without_project(db: Session, user: User) -> str:
-    session = AgentSession(user_id=user.id)
+def _mint_turn_with_bare_project(db: Session, user: User) -> str:
+    """A session in a fresh, unpinned project, enough for routes that never
+    touch a workdir.
+    """
+    project = Project(user_id=user.id, name="p")
+    db.add(project)
+    db.flush()
+    session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.flush()
     turn = AgentMessage(session_id=session.id, role="user", parts={})
@@ -371,7 +375,7 @@ def test_variants_route_lists_default_variant_first(
     client: TestClient, db: Session
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
-    token = _mint_turn_without_project(db, user)
+    token = _mint_turn_with_bare_project(db, user)
 
     r = client.get(
         f"{AGENT_PREFIX}/baseline/variants",
@@ -437,7 +441,7 @@ def test_variants_route_unknown_model_is_422(client: TestClient, db: Session) ->
     """The knowledge fixture carries no `pypsa-earth` recipe, so `list_variants`
     raises `ProfileError`, answered directly by the DomainError handler."""
     user = add_user(db, UserRole.ADMIN)
-    token = _mint_turn_without_project(db, user)
+    token = _mint_turn_with_bare_project(db, user)
 
     r = client.get(
         f"{AGENT_PREFIX}/baseline/variants",
@@ -506,29 +510,3 @@ def test_post_baseline_on_an_hpc_backend_is_422(
     )
 
     assert r.status_code == 422, r.text
-
-
-def test_post_baseline_without_project_is_409(client: TestClient, db: Session) -> None:
-    user = add_user(db, UserRole.ADMIN)
-    token = _mint_turn_without_project(db, user)
-
-    r = client.post(
-        f"{AGENT_PREFIX}/baseline",
-        json={},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    assert r.status_code == 409
-
-
-def test_get_baseline_without_project_is_409(client: TestClient, db: Session) -> None:
-    user = add_user(db, UserRole.ADMIN)
-    token = _mint_turn_without_project(db, user)
-
-    r = client.get(
-        f"{AGENT_PREFIX}/baseline",
-        params={"model": MODEL, "variant": DEFAULT_VARIANT},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    assert r.status_code == 409

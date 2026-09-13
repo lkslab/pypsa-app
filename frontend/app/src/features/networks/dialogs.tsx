@@ -24,12 +24,16 @@ interface DialogProps {
   onOpenChange: (open: boolean) => void
 }
 
-/** `initialFile` preloads the file tab, which is what a drop onto the list starts. */
+/**
+ * `initialFile` preloads the file tab, which is what a drop onto the list starts.
+ * `projectId` files the new network under that project, omitted the server defaults to the caller's personal project.
+ */
 export function UploadNetworkDialog({
   open,
   onOpenChange,
   initialFile,
-}: DialogProps & { initialFile?: File }) {
+  projectId,
+}: DialogProps & { initialFile?: File; projectId?: string }) {
   const { deploymentMode } = useAuth()
   const isLocal = deploymentMode === "local"
   const [url, setUrl] = useState("")
@@ -43,7 +47,7 @@ export function UploadNetworkDialog({
    */
   const start = (source: { file: File } | { url: string }) => {
     revealTasks()
-    importNetwork.mutate(source)
+    importNetwork.mutate({ ...source, projectId })
     onOpenChange(false)
   }
 

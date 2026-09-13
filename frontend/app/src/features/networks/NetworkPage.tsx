@@ -12,9 +12,10 @@ import { Button } from "@/components/ui/button"
 import { ErrorState } from "@/components/list-rows"
 import { useDocumentTitle } from "@/lib/document-title"
 import { useNetwork } from "@/lib/api/queries"
-import { useAuth, useIsOwner } from "@/stores/auth"
+import { ROLE_LABEL } from "@/lib/roles"
+import { useAuth } from "@/stores/auth"
 import { useBreadcrumb } from "@/stores/breadcrumb"
-import { AssignProjectMenu, useProjectLookup, reachLabel } from "@/features/projects"
+import { useProjectLookup } from "@/features/projects"
 import { NetworkLensBody, NetworkLensToggle } from "./NetworkLens"
 import { StandaloneTabProvider } from "@/stores/tab-providers"
 import type { TabDescriptor } from "@/stores/tabs"
@@ -22,9 +23,8 @@ import type { TabDescriptor } from "@/stores/tabs"
 function NetworkEditor({ networkId }: { networkId: string }) {
   const { data: network, error, refetch } = useNetwork(networkId)
   const { deploymentMode } = useAuth()
-  const isOwner = useIsOwner()
   const projects = useProjectLookup()
-  const project = network?.project_id ? projects.get(network.project_id) : undefined
+  const project = network ? projects.get(network.project_id) : undefined
 
   // The network's name in the header crumb and the tab title, nothing while it loads.
   const name = network ? network.name || network.filename : undefined
@@ -62,24 +62,14 @@ function NetworkEditor({ networkId }: { networkId: string }) {
                 <span className="hidden md:inline">Download .nc</span>
               </Button>
             )}
-            {network && isOwner(network.owner.username) && (
-              <AssignProjectMenu
-                kind="network"
-                objectId={networkId}
-                projectId={network.project_id}
-                effectiveVisibility={network.effective_visibility}
-                showLabel={false}
-              />
-            )}
           </>
         }
       >
         <span className="min-w-0 truncate text-panel font-medium">{network ? network.name || network.filename : "…"}</span>
-        {/* Attached, the project decides the reach, so it is what the header
-            states. Local mode has no reach to speak of. */}
+        {/* Local mode carries no role concept, everything reads as owned. */}
         {network && project && deploymentMode !== "local" && (
           <span className="hidden shrink-0 text-xs text-muted-foreground md:inline">
-            {reachLabel(network.effective_visibility, project.name)}
+            {ROLE_LABEL[network.effective_role]} via {project.name}
           </span>
         )}
       </IdentityBar>

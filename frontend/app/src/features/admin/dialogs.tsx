@@ -31,7 +31,7 @@ export function CreateUserDialog({ open, onOpenChange }: DialogProps) {
   const [username, setUsername] = useState("")
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
-  const [role, setRole] = useState<UserRole>("user")
+  const [role, setRole] = useState<UserRole>("member")
   const create = useCreateUser()
 
   const tooShort = password.length > 0 && password.length < MIN_PASSWORD

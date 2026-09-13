@@ -1,4 +1,4 @@
-"""Registry mapping backend IDs to SnakedispatchClient instances, and the
+"""Registry mapping backend IDs to `ComputeBackend` instances, and the
 startup DB sync that feeds it.
 """
 
@@ -11,39 +11,34 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.models import SnakedispatchBackend
-from pypsa_app.backend.services.snakedispatch import (
-    SnakedispatchClient,
-    SnakedispatchError,
+from pypsa_app.backend.services.compute import (
+    ComputeBackend,
+    ComputeError,
+    compute_backend_for,
 )
 
 logger = logging.getLogger(__name__)
 
 # Local mode's single backend row. The sentinel URL never resolves to a real
-# client: local runs execute as a Prefect flow (tasks/run_flows.py), submitted
-# straight from the flow-run id rather than through a SnakedispatchClient.
+# HTTP backend: local runs execute through the same run flow (tasks/run_flow.py)
+# as every other backend, over the in-process LocalComputeBackend that
+# compute_backend_for builds for this URL.
 LOCAL_BACKEND_NAME = "local"
 LOCAL_BACKEND_URL = "prefect-local://runs"
 
 
-def _make_client(url: str) -> SnakedispatchClient | None:
-    """A client for ``url``, or None for the local Prefect sentinel."""
-    if url == LOCAL_BACKEND_URL:
-        return None
-    return SnakedispatchClient(url)
-
-
 class _BackendEntry(NamedTuple):
     name: str
-    client: SnakedispatchClient | None
+    backend: ComputeBackend
 
 
 class BackendRegistry:
-    """Maps backend_id → SnakedispatchClient.
+    """Maps backend_id → ComputeBackend.
 
     Filled by the API's lifespan, so it is populated in the uvicorn process and
-    empty everywhere else. A task worker never runs that lifespan and must use
-    ``client_for_backend`` with a row it loaded itself; asking the registry there
-    returns None for every id.
+    empty everywhere else. A task worker never runs that lifespan and must build
+    a backend straight from a row it loaded itself (`compute_backend_for`);
+    asking the registry there returns None for every id.
 
     Uses a single dict so every mutation is a single pointer swap
     (atomic under CPython's GIL).
@@ -53,12 +48,13 @@ class BackendRegistry:
         self._backends: dict[uuid.UUID, _BackendEntry] = {}
 
     def register(self, backend_id: uuid.UUID, name: str, url: str) -> None:
-        """Register or update a backend client."""
-        self._backends[backend_id] = _BackendEntry(name, _make_client(url))
+        """Register or update a backend."""
+        row = SnakedispatchBackend(id=backend_id, name=name, url=url)
+        self._backends[backend_id] = _BackendEntry(name, compute_backend_for(row))
         logger.info("Registered backend %s (%s) → %s", name, backend_id, url)
 
-    def get_client(self, backend_id: uuid.UUID | None) -> SnakedispatchClient | None:
-        """The client for a backend, or None. For best-effort paths only.
+    def get_backend(self, backend_id: uuid.UUID | None) -> ComputeBackend | None:
+        """The backend for a backend_id, or None. For best-effort paths only.
 
         Accepts None because Run.backend_id is nullable — the backend row is
         SET NULL on delete, and a run outlives the backend that ran it.
@@ -66,30 +62,23 @@ class BackendRegistry:
         if backend_id is None:
             return None
         entry = self._backends.get(backend_id)
-        return entry.client if entry else None
+        return entry.backend if entry else None
 
-    def require_client(self, backend_id: uuid.UUID | None) -> SnakedispatchClient:
-        """The client for a backend, or 503. For paths that cannot proceed without it.
+    def require_backend(self, backend_id: uuid.UUID | None) -> ComputeBackend:
+        """The backend for a backend_id, or 503. For paths that need it to proceed.
 
-        Raises SnakedispatchError rather than HTTPException so this stays out of
+        Raises ComputeError rather than HTTPException so this stays out of
         the API layer; main.py already turns it into a response.
         """
-        client = self.get_client(backend_id)
-        if client is None:
+        backend = self.get_backend(backend_id)
+        if backend is None:
             msg = "Run backend is not available"
-            raise SnakedispatchError(503, msg)
-        return client
+            raise ComputeError(503, msg)
+        return backend
 
-    def all_clients(self) -> dict[uuid.UUID, SnakedispatchClient]:
-        """Every registered backend that actually has a client.
-
-        Excludes the local Prefect sentinel, which registers with no client:
-        main.py's startup health check has nothing to ask a sentinel with no
-        real endpoint, and skips it by never seeing it here.
-        """
-        return {
-            bid: e.client for bid, e in self._backends.items() if e.client is not None
-        }
+    def all_backends(self) -> dict[uuid.UUID, ComputeBackend]:
+        """Every registered backend."""
+        return {bid: e.backend for bid, e in self._backends.items()}
 
     def get_name(self, backend_id: uuid.UUID) -> str | None:
         """Return the display name for a backend."""
@@ -143,8 +132,9 @@ def sync_backends(
 def sync_local_backend(db: Session) -> SnakedispatchBackend:
     """Upsert the single local sentinel row, deactivating every other row.
 
-    Local runs execute as a Prefect flow, not through a SnakedispatchClient, so
-    the row this seeds carries no client once registered (see ``_make_client``).
+    Local runs execute as a Prefect flow, not through a compute backend
+    resolved from the registry, so the row this seeds is registered with a
+    LocalComputeBackend once loaded (see ``compute_backend_for``).
     """
     local_row = None
     for backend in db.scalars(select(SnakedispatchBackend)).all():
@@ -166,46 +156,44 @@ def sync_local_backend(db: Session) -> SnakedispatchBackend:
 
 
 def probe_backends(registry: BackendRegistry) -> None:
-    """Non-fatal startup health check over every client the registry holds.
+    """Non-fatal startup health check over every backend the registry holds.
 
-    Logs at INFO on success, WARNING on failure; never raises, so an
-    unreachable backend at startup does not stop the app from serving.
+    ``health()`` never raises by contract — each adapter reports an
+    unreachable backend as a ``False`` return, not an exception — so this
+    only branches on that boolean: INFO when reachable, WARNING when not.
+    Either way the app still starts; an unreachable backend at startup does
+    not stop it from serving.
     """
-    for backend_id, client in registry.all_clients().items():
+    for backend_id, backend in registry.all_backends().items():
         name = registry.get_name(backend_id)
-        try:
-            health = client.health_check()
-            logger.info(
-                "Snakedispatch backend %s connected: %s", name, health.get("status")
-            )
-        except Exception as e:
-            logger.warning(
-                "Snakedispatch backend %s unreachable at startup: %s",
-                name,
-                e,
-                exc_info=True,
-            )
+        if backend.health():
+            logger.info("Compute backend %s connected", name)
+        else:
+            logger.warning("Compute backend %s unreachable at startup", name)
 
 
 def is_local_backend(backend: SnakedispatchBackend | None) -> bool:
     """True when ``backend`` is the local Prefect sentinel backend.
 
-    Distinct from a null Snakedispatch job id on a run: an HPC run has no job
-    id yet either, for the brief window between dispatch and its wrapper
-    flow's submit call actually landing (``tasks/run_flows.py``'s
-    ``_mark_submitted``). ``backend`` is None when a run's backend row was
-    since deleted (SET NULL), which has no way left to tell, so it resolves
-    to False here — never local — and callers fall through to whichever
-    check they already apply for that case.
+    Distinct from a null git_sha on a run: an HPC run has none set either,
+    for the brief window between dispatch and the run flow's own ``launch``
+    task actually landing (``tasks/run_flow.py``). ``backend`` is None when
+    a run's backend row was since deleted (SET NULL), which has no way left
+    to tell, so it resolves to False here — never local — and callers fall
+    through to whichever check they already apply for that case.
     """
     return backend is not None and backend.url == LOCAL_BACKEND_URL
 
 
-def client_for_backend(backend: SnakedispatchBackend) -> SnakedispatchClient | None:
-    """A client built straight from a backend row, or None for the local sentinel.
-
-    For a task worker, which has no registry to ask. Named rather than left
-    as a bare constructor call so the second resolution path is findable from
-    the first.
-    """
-    return _make_client(backend.url)
+__all__ = [
+    "LOCAL_BACKEND_NAME",
+    "LOCAL_BACKEND_URL",
+    "BackendRegistry",
+    # Re-exported: the reconcile poller's adoption probe resolves backends
+    # through this module attribute, so one test patch covers registry and probe.
+    "compute_backend_for",
+    "is_local_backend",
+    "probe_backends",
+    "sync_backends",
+    "sync_local_backend",
+]

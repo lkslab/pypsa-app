@@ -43,6 +43,8 @@ so the runs feature is enabled by default (`SNAKEDISPATCH_BACKENDS` in `compose/
 ### Local mode
 
 Single-user, no Docker: one process on SQLite with auth off. Starting it is the whole CLI.
+See [docs/authorization.md](docs/authorization.md) for the instance/project role model
+that server mode's auth enforces.
 From a source checkout, build the frontend once first with
 `cd frontend/app && npm install && npm run build` (installs from a wheel ship it prebuilt);
 see the [Frontend](#frontend) section below.

@@ -6,7 +6,7 @@ from snakedispatch.events import EVENT_NAMES, latest_progress, parse_events
 
 
 class TestEventNames:
-    def test_has_exactly_the_eight_names(self):
+    def test_has_exactly_the_nine_names(self):
         assert EVENT_NAMES == {
             "workflow_started",
             "rulegraph",
@@ -16,6 +16,7 @@ class TestEventNames:
             "job_error",
             "progress",
             "error",
+            "benchmark",
         }
 
 

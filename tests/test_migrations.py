@@ -12,15 +12,17 @@ from pytest_alembic.tests import (  # noqa: F401
     test_single_head_revision,
     test_upgrade,
 )
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, select, text
 
 import pypsa_app.backend.settings as settings_module
+from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.migrations import (
     SchemaDriftError,
     run_migrations,
     verify_schema,
 )
+from pypsa_app.backend.models import Project, User
 
 
 def test_verify_schema_passes_on_a_freshly_migrated_database(
@@ -47,12 +49,12 @@ def test_verify_schema_flags_a_stray_column(db_engine: Engine) -> None:
 def test_verify_schema_flags_a_dropped_index(db_engine: Engine) -> None:
     run_migrations()
     with db_engine.begin() as conn:
-        conn.execute(text("DROP INDEX ix_networks_visibility"))
+        conn.execute(text("DROP INDEX ix_users_status"))
 
     with pytest.raises(SchemaDriftError) as excinfo:
         verify_schema(db_engine)
 
-    assert "ix_networks_visibility" in str(excinfo.value)
+    assert "ix_users_status" in str(excinfo.value)
 
 
 def test_run_migrations_refuses_an_unknown_stamped_revision(
@@ -67,7 +69,21 @@ def test_run_migrations_refuses_an_unknown_stamped_revision(
 
     message = str(excinfo.value)
     assert "deadbeef" in message
-    assert "0002" in message  # the head this build knows
+    assert "0008" in message  # the head this build knows
+
+
+def test_run_migrations_resets_on_unknown_revision_when_enabled(
+    db_engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_migrations()
+    with db_engine.begin() as conn:
+        conn.execute(text("ALTER TABLE users ADD COLUMN stray INTEGER"))
+        conn.execute(text("UPDATE alembic_version SET version_num = 'deadbeef'"))
+    monkeypatch.setattr(settings_module.settings, "db_reset_on_drift", True)
+
+    run_migrations()  # no raise: drops and rebuilds from scratch
+
+    verify_schema(db_engine)  # clean schema, stray column gone
 
 
 def _point_settings_at(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -108,3 +124,11 @@ def test_startup_boots_over_a_clean_database(
         # through.
         body = client.get("/health").json()
         assert body["checks"]["database"]["status"] == "healthy"
+
+    # ensure_system_user runs in this same boot, so it gets a personal project too.
+    with new_session() as db:
+        system = db.scalar(select(User).where(User.username == "system"))
+        assert system is not None
+        project = db.scalar(select(Project).where(Project.user_id == system.id))
+        assert project is not None
+        assert project.is_personal is True

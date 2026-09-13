@@ -14,6 +14,7 @@ import sys
 from pathlib import Path
 
 SRC_ROOT = Path(__file__).resolve().parent.parent / "src"
+PYPSA_APP_ROOT = SRC_ROOT / "pypsa_app"
 BACKEND_ROOT = SRC_ROOT / "pypsa_app" / "backend"
 SNAKEDISPATCH_ROOT = SRC_ROOT / "snakedispatch"
 
@@ -134,6 +135,29 @@ _WORKDIR_ROOT_ALLOWED_FILES = frozenset(
 )
 
 
+_RUNS_PATH_NAME = frozenset({"runs_path"})
+_RUNS_PATH_ALLOWED_FILES = frozenset(
+    {
+        "pypsa_app/backend/settings.py",
+        "pypsa_app/backend/services/run_storage.py",
+    }
+)
+
+
+def test_runs_path_is_confined_to_settings_and_run_storage() -> None:
+    """`runs_path` never appears outside the two modules allowed to read it:
+    `run_storage.py` is the only reader, every caller goes through a run id
+    instead (`run_dir`, `console_log_path`, ...)."""
+    offenders = {
+        str(path.relative_to(SRC_ROOT)): hits
+        for path in sorted(PYPSA_APP_ROOT.rglob("*.py"))
+        if str(path.relative_to(SRC_ROOT)) not in _RUNS_PATH_ALLOWED_FILES
+        for hits in [names_and_attrs_of(path) & _RUNS_PATH_NAME]
+        if hits
+    }
+    assert not offenders, offenders
+
+
 def test_workdir_root_names_are_confined_to_settings_and_project_workdir() -> None:
     """`projects_path`/`projects_root`/`workdir_root` never appear outside the
     two modules allowed to read them, across the whole backend, the agent
@@ -150,6 +174,34 @@ def test_workdir_root_names_are_confined_to_settings_and_project_workdir() -> No
         for path in (sorted(package.rglob("*.py")) if package.is_dir() else [])
         if str(path.relative_to(SRC_ROOT)) not in _WORKDIR_ROOT_ALLOWED_FILES
         for hits in [names_and_attrs_of(path) & _WORKDIR_ROOT_NAMES]
+        if hits
+    }
+    assert not offenders, offenders
+
+
+# Only the local adapter may reach into the launcher's own internals; every
+# other module reaches the launcher through the ComputeBackend seam
+# (snakedispatch.models and snakedispatch.control carry no such internals and
+# are unrestricted).
+_LAUNCHER_INTERNAL_MODULES = (
+    "snakedispatch.backend",
+    "snakedispatch.transports",
+    "snakedispatch.transport",
+    "snakedispatch.config",
+)
+_LOCAL_ADAPTER_FILE = "pypsa_app/backend/services/compute/local.py"
+
+
+def test_launcher_internals_are_confined_to_the_local_adapter() -> None:
+    """`snakedispatch.backend`/`transports`/`transport`/`config` appear only
+    in the local `ComputeBackend` adapter. Everywhere else in `pypsa_app`
+    speaks the launcher only through the `ComputeBackend` protocol.
+    """
+    offenders = {
+        str(path.relative_to(SRC_ROOT)): hits
+        for path in sorted(PYPSA_APP_ROOT.rglob("*.py"))
+        if str(path.relative_to(SRC_ROOT)) != _LOCAL_ADAPTER_FILE
+        for hits in [_matches(imports_of(path), *_LAUNCHER_INTERNAL_MODULES)]
         if hits
     }
     assert not offenders, offenders

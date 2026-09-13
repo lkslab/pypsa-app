@@ -29,9 +29,11 @@ beforeEach(() => {
   fetchStub = stubFetch()
   fetchStub.route("/api/v1/projects/A", {
     id: "A",
-    user_id: "u1",
     name: "Alpha",
-    visibility: "private",
+    effective_role: "owner",
+    instance_visible: false,
+    is_personal: false,
+    via_admin: false,
     path_missing: false,
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-01T00:00:00Z",
@@ -41,8 +43,8 @@ beforeEach(() => {
     name: "Grid",
     filename: "grid.nc",
     created_at: "2026-01-01T00:00:00Z",
-    visibility: "private",
-    effective_visibility: "private",
+    project_id: "A",
+    effective_role: "editor",
     record_missing: false,
     owner: { id: "u1", username: "alice" },
   })
@@ -54,6 +56,8 @@ beforeEach(() => {
     owner: { id: "u1", username: "alice" },
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-01T00:00:00Z",
+    project_id: "A",
+    effective_role: "editor",
   })
   seedTabs([], null)
 })
