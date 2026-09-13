@@ -43,6 +43,9 @@ const DeleteProjectDialog = lazy(() =>
 const DeleteUserConfirm = lazy(() =>
   import("@/features/admin/confirms").then((m) => ({ default: m.DeleteUserConfirm })),
 )
+const DeleteSessionConfirm = lazy(() =>
+  import("@/features/admin/confirms").then((m) => ({ default: m.DeleteSessionConfirm })),
+)
 const CreateUserDialog = lazy(() =>
   import("@/features/admin/dialogs").then((m) => ({ default: m.CreateUserDialog })),
 )
@@ -81,6 +84,9 @@ export function AppDialogs() {
         <DiscardEditsConfirm request={open} onOpenChange={onOpenChange} />
       )}
       {open?.kind === "deleteUser" && <DeleteUserConfirm request={open} onOpenChange={onOpenChange} />}
+      {open?.kind === "deleteSession" && (
+        <DeleteSessionConfirm request={open} onOpenChange={onOpenChange} />
+      )}
       {open?.kind === "createUser" && <CreateUserDialog open onOpenChange={onOpenChange} />}
       {open?.kind === "resetPassword" && (
         <ResetPasswordDialog request={open} open onOpenChange={onOpenChange} />

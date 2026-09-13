@@ -2,10 +2,11 @@
  * The admin sessions list is identity and placement only — the backend route
  * never returns messages, and this tab must never ask for them either.
  */
-import { render, screen, waitFor } from "@testing-library/react"
+import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { useDialogStore } from "@/stores/dialogs"
 import { SessionsTab } from "./SessionsTab"
 
 vi.mock("sonner", () => ({
@@ -16,6 +17,7 @@ let http: FetchStub
 
 beforeEach(() => {
   http = stubFetch()
+  useDialogStore.getState().close()
 })
 
 const session = {
@@ -54,15 +56,15 @@ describe("SessionsTab", () => {
     expect(http.requests.some((r) => r.path.includes("/messages"))).toBe(false)
   })
 
-  it("deletes a session and refreshes the list", async () => {
+  it("raises a delete confirm instead of deleting outright", async () => {
     setup()
     await screen.findByText("Grid study")
     await userEvent.click(screen.getByRole("button", { name: "Delete session" }))
-    await waitFor(() =>
-      expect(http.requests.some((r) => r.method === "DELETE" && r.path === "/api/v1/admin/sessions/s1")).toBe(
-        true,
-      ),
-    )
+
+    // The tab itself never calls the delete endpoint — AppDialogs' confirm does,
+    // and only once the admin agrees, since this destroys someone else's chat.
+    expect(useDialogStore.getState().open).toEqual({ kind: "deleteSession", id: "s1", label: "Grid study" })
+    expect(http.requests.some((r) => r.method === "DELETE")).toBe(false)
   })
 
   it("shows an empty state with no sessions", async () => {

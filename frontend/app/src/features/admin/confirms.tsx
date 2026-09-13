@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { ConfirmDialog } from "@/components/ConfirmDialog"
 import { errorMessage } from "@/lib/api/client"
-import { useAdminUserStats, useDeleteUser } from "@/lib/api/queries"
+import { useAdminDeleteSession, useAdminUserStats, useDeleteUser } from "@/lib/api/queries"
 import { formatBytes } from "@/lib/format"
 import type { DialogRequest } from "@/stores/dialogs"
 
@@ -59,6 +59,39 @@ export function DeleteUserConfirm({
           .then(() => onOpenChange(false))
           .catch((err: unknown) => setRefusal(errorMessage(err)))
       }}
+      onOpenChange={onOpenChange}
+    />
+  )
+}
+
+type DeleteSessionRequest = Extract<DialogRequest, { kind: "deleteSession" }>
+
+/**
+ * Admin-only: another user's assistant session. Unlike the owner's own
+ * SessionHistory delete (a one-click affordance over their own chats), this
+ * destroys someone else's conversation and its messages, so it gets the same
+ * confirm gate as every other admin-only delete.
+ */
+export function DeleteSessionConfirm({
+  request,
+  onOpenChange,
+}: {
+  request: DeleteSessionRequest
+  onOpenChange: (open: boolean) => void
+}) {
+  const remove = useAdminDeleteSession()
+  return (
+    <ConfirmDialog
+      title="Delete session?"
+      description={`“${request.label}” and its messages are removed permanently.`}
+      confirmLabel="Delete session"
+      cancelLabel="Keep session"
+      onConfirm={() =>
+        remove
+          .mutateAsync(request.id)
+          .then(() => onOpenChange(false))
+          .catch(() => {})
+      }
       onOpenChange={onOpenChange}
     />
   )

@@ -4,9 +4,10 @@ import { ListTable, Pager, type ListColumn } from "@/components/list-controls"
 import { PAGE_SIZE } from "@/components/list-page"
 import { IconButton } from "@/components/icon-button"
 import { DateTime } from "@/components/date-time"
+import { showDialog } from "@/stores/dialogs"
 import { useListState, useOffsetGuard } from "@/stores/use-list-state"
 import type { AgentSessionAdminResponse } from "@/lib/api/client"
-import { useAdminDeleteSession, useAdminSessions } from "@/lib/api/queries"
+import { useAdminSessions } from "@/lib/api/queries"
 
 // Identity and placement only — the admin listing never carries a session's
 // messages, so there is nothing here to join a name onto beyond the raw ids.
@@ -45,7 +46,6 @@ export function SessionsTab() {
   })
   const { sortBy, sortDir } = list
   const { data, isLoading, isFetching, error, refetch } = useAdminSessions(params)
-  const deleteSession = useAdminDeleteSession()
 
   const total = data?.meta.total ?? 0
   useOffsetGuard(list.offset, total, isLoading, setList)
@@ -76,7 +76,7 @@ export function SessionsTab() {
             label="Delete session"
             size="icon"
             className="size-7"
-            onClick={() => deleteSession.mutate(s.id)}
+            onClick={() => showDialog({ kind: "deleteSession", id: s.id, label: s.name })}
           >
             <Trash2 className="size-4" />
           </IconButton>
