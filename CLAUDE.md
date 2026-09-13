@@ -190,8 +190,12 @@ are `.pypsa-app/` content plus an idempotent `.pypsa-app/` line in `.git/info/ex
 only unregisters. Identity lives in `.pypsa-app/project.json`, so a moved directory reattaches to
 the same project row on re-registration. App-owned
 state lives in a git-excluded `.pypsa-app/` inside it (`project.json`, promoted networks, the run
-control files snakedispatch writes). Listings and file resolution hide every dot-prefixed segment, so
-`.pypsa-app/`, `.git/` and `.snakemake/` never surface through the API.
+control files snakedispatch writes). For a provisioned project the `.pypsa-app/` container is created
+eagerly at project creation (and the session dir at session creation), so the assistant's artifacts
+(report.md, tracker.yaml) work before any workflow clone; the workflow checkout is cloned lazily
+(`create_workspace`, an init+fetch into the pre-existing container) and only runs and config writes
+gate on it via `has_workflow_clone`, never artifact or figure ops. Listings and file resolution hide
+every dot-prefixed segment, so `.pypsa-app/`, `.git/` and `.snakemake/` never surface through the API.
 `backend/services/project_workdir.py` is the only module allowed to touch workdir paths. The app
 hands snakedispatch and the agent the resolved absolute path (`workdir_path`, `ProjectDirInfo.workdir`);
 neither derives a project directory from an id.

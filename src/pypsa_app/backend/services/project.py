@@ -35,7 +35,10 @@ from pypsa_app.backend.schemas.project import (
 from pypsa_app.backend.services import run_control
 from pypsa_app.backend.services.agent.session import delete_agent_session
 from pypsa_app.backend.services.network_queries import delete_network_and_record
-from pypsa_app.backend.services.project_workdir import delete_project_dir
+from pypsa_app.backend.services.project_workdir import (
+    delete_project_dir,
+    ensure_app_dir,
+)
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -174,6 +177,10 @@ def create_project(
     Takes no ``path``, a registered project needs its workflow_url/sha set
     atomically with the row, so ``project_registry.register_project_dir``
     builds its own ``Project`` instead of calling this.
+
+    A provisioned project (``path`` unset) gets its app-owned `.pypsa-app/`
+    container the moment the row exists, before any workflow clone, so the
+    assistant's session artifacts work with no clone.
     """
     project = Project(
         user_id=owner.id,
@@ -185,6 +192,8 @@ def create_project(
     db.add(project)
     db.commit()
     db.refresh(project)
+    if project.path is None:
+        ensure_app_dir(project)
     return project
 
 
