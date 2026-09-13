@@ -201,6 +201,7 @@ export interface AdminSessionListParams {
   limit?: number
   sort_by?: string
   sort_dir?: "asc" | "desc"
+  filter_q?: string
 }
 
 /** Every assistant session across every user and project. Identity and placement only, the admin listing never carries messages. */

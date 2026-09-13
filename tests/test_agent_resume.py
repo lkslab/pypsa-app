@@ -27,6 +27,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services import run_storage
 from pypsa_app.backend.services.agent import history as build_history_module
 from pypsa_app.backend.services.agent import resume as resume_module
+from tests.helpers.networks import add_network as _add_network_row
 
 
 @pytest.fixture
@@ -109,18 +110,11 @@ def add_message(
 
 
 def add_network(db: Session, *, user: User, run: Run, name: str) -> Network:
+    """Like the shared factory, but builds its own project from ``user`` and
+    links the network back to ``run`` (source_run_id), the linkage this
+    module's resume tests exercise."""
     project = add_project(db, user)
-    network = Network(
-        user_id=user.id,
-        project_id=project.id,
-        source_run_id=run.id,
-        name=name,
-        filename=f"{name}.nc",
-        record_path=f"/tmp/{uuid.uuid4().hex}",
-    )
-    db.add(network)
-    db.commit()
-    return network
+    return _add_network_row(db, project, user=user, name=name, source_run_id=run.id)
 
 
 # --- find_pending_resumes -------------------------------------------------

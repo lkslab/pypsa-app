@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.reports import router as reports_router
 from pypsa_app.backend.models import Network, Project, ProjectRole, User
+from tests.helpers.networks import add_network
 from tests.helpers.users import (
     add_member,
     add_project,
@@ -35,18 +36,6 @@ def client(app: FastAPI) -> TestClient:
 def caller(db: Session) -> User:
     """The admin the app fixture authenticates as."""
     return admin_user(db)
-
-
-def add_network(db: Session, project: Project) -> Network:
-    network = Network(
-        user_id=project.user_id,
-        project_id=project.id,
-        filename="n.nc",
-        record_path=f"/tmp/{uuid.uuid4()}",
-    )
-    db.add(network)
-    db.commit()
-    return network
 
 
 @pytest.fixture

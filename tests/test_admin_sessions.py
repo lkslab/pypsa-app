@@ -64,6 +64,18 @@ def test_admin_session_listing_never_carries_messages(
     assert row["user_id"] == str(session.user_id)
 
 
+def test_admin_sessions_filter_q_matches_by_name(app: FastAPI, db: Session) -> None:
+    add_session(db, add_project(db, add_user(db)), name="Grid study")
+    add_session(db, add_project(db, add_user(db)), name="Other chat")
+
+    res = TestClient(app).get(
+        "/admin/sessions", params={"filter_q": '{"type": "text", "value": "Grid"}'}
+    )
+
+    assert res.status_code == 200
+    assert [s["name"] for s in res.json()["data"]] == ["Grid study"]
+
+
 def test_admin_list_by_plain_user_is_403(app: FastAPI, db: Session) -> None:
     authenticate_as(app, add_user(db))
 

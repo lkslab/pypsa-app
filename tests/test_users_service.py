@@ -499,6 +499,28 @@ def test_delete_user_co_owning_someone_elses_project_does_not_block_delete(
     assert db.get(Project, project.id) is not None
 
 
+def test_delete_user_sole_owner_but_not_creator_is_409_and_project_survives(
+    db: Session,
+) -> None:
+    """alice never created this project (that's admin's row), but she holds
+    the only OWNER membership on it, so deleting her would leave it
+    ownerless just as surely as if she'd created it."""
+    admin = _system_admin(db)
+    user = _seed_user(db, "alice", email="alice@example.com")
+    project = Project(user_id=admin.id, name="shared", is_personal=False)
+    db.add(project)
+    db.commit()
+    db.refresh(project)
+    add_member(db, project, user, ProjectRole.OWNER)
+
+    with pytest.raises(users_service.UserAdminError) as exc_info:
+        users_service.delete_user(db, user, actor=admin)
+
+    assert exc_info.value.status_code == 409
+    assert exc_info.value.detail == "User still owns 1 project(s)"
+    assert db.get(Project, project.id) is not None
+
+
 # --- get_backend_or_raise / get_user_or_raise ----------------------------------
 
 

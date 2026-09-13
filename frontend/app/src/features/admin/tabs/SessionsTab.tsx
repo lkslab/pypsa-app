@@ -1,7 +1,7 @@
 import { Loader2, Trash2 } from "lucide-react"
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
-import { ListTable, Pager, type ListColumn } from "@/components/list-controls"
-import { PAGE_SIZE } from "@/components/list-page"
+import { ListTable, type ListColumn } from "@/components/list-controls"
+import { ListBody, PAGE_SIZE } from "@/components/list-page"
 import { IconButton } from "@/components/icon-button"
 import { DateTime } from "@/components/date-time"
 import { showDialog } from "@/stores/dialogs"
@@ -32,13 +32,12 @@ const SESSION_COLUMNS: ListColumn<AgentSessionAdminResponse>[] = [
   },
 ]
 
-/** No search box, unlike sibling tabs, since the backend's session list route takes no `filter_q` and one would silently do nothing. */
 export function SessionsTab() {
-  const { list, setList, params, toggleSort } = useListState("admin:sessions", SESSION_COLUMNS, {
-    sortBy: "updated_at",
-    pageSize: PAGE_SIZE,
-    facets: [],
-  })
+  const { list, setList, params, toggleSort, filtered, clearFilters } = useListState(
+    "admin:sessions",
+    SESSION_COLUMNS,
+    { sortBy: "updated_at", pageSize: PAGE_SIZE, facets: [] },
+  )
   const { sortBy, sortDir } = list
   const { data, isLoading, isFetching, error, refetch } = useAdminSessions(params)
 
@@ -46,12 +45,16 @@ export function SessionsTab() {
   useOffsetGuard(list.offset, total, isLoading, setList)
 
   return (
-    <div className="flex flex-col gap-3 p-3">
-      {isFetching && (
-        <div className="flex justify-end">
-          <Loader2 className="size-3.5 animate-spin text-muted-foreground" />
-        </div>
-      )}
+    <ListBody
+      list={list}
+      setList={setList}
+      filtered={filtered}
+      clearFilters={clearFilters}
+      total={total}
+      noun="session"
+      searchPlaceholder="Search sessions…"
+      trailing={isFetching && <Loader2 className="size-3.5 animate-spin text-muted-foreground" />}
+    >
       <ListTable
         columns={SESSION_COLUMNS}
         rows={data?.data}
@@ -83,13 +86,16 @@ export function SessionsTab() {
             </EmptyHeader>
           </Empty>
         }
+        filteredEmpty={
+          filtered ? (
+            <Empty className="border-0 py-0">
+              <EmptyHeader>
+                <EmptyDescription>No sessions match this filter.</EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          ) : undefined
+        }
       />
-      <div className="flex items-center justify-between text-sm text-muted-foreground">
-        <span>
-          {total} session{total === 1 ? "" : "s"}
-        </span>
-        <Pager offset={list.offset} pageSize={PAGE_SIZE} total={total} onOffset={(o) => setList({ offset: o })} />
-      </div>
-    </div>
+    </ListBody>
   )
 }

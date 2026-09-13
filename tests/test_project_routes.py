@@ -33,6 +33,7 @@ from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services import workdir_git
 from pypsa_app.backend.services.project_workdir import project_dir
 from pypsa_app.backend.settings import settings
+from tests.helpers.networks import add_network as _add_network_row
 from tests.helpers.users import (
     add_member,
     add_project,
@@ -56,20 +57,13 @@ def app(app_factory) -> FastAPI:
 def add_network(
     db: Session, owner: User, project: Project, name: str = "net"
 ) -> Network:
-    # Real records live under networks_path, which delete treats as owned.
+    """Like the shared factory, but with a real on-disk record (under
+    networks_path, which delete treats as owned) since this file's cascade
+    tests check that the file, not just the row, is cleaned up."""
     path = settings.networks_path / str(uuid.uuid4())
     path.mkdir(parents=True, exist_ok=True)
     (path / "record.parquet").write_bytes(b"parquet-ish")
-    network = Network(
-        user_id=owner.id,
-        project_id=project.id,
-        filename=f"{name}.nc",
-        record_path=str(path),
-        name=name,
-    )
-    db.add(network)
-    db.commit()
-    return network
+    return _add_network_row(db, project, user=owner, name=name, record_path=str(path))
 
 
 def add_run(db: Session, owner: User, project: Project, workflow: str = "wf") -> Run:

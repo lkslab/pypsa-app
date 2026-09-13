@@ -62,6 +62,12 @@ describe("SessionsTab", () => {
     expect(http.requests.some((r) => r.method === "DELETE")).toBe(false)
   })
 
+  it("offers a search box, now that the backend applies filter_q", async () => {
+    setup()
+    await screen.findByText("Grid study")
+    expect(screen.getByPlaceholderText("Search sessions…")).toBeInTheDocument()
+  })
+
   it("shows an empty state with no sessions", async () => {
     http.route("/api/v1/admin/sessions", { data: [], meta: { count: 0, limit: 25, offset: 0, total: 0 } })
     const Wrapper = wrapper(testQueryClient())

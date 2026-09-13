@@ -15,7 +15,8 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.networks import router as networks_router
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import Network, Project, ProjectRole
+from pypsa_app.backend.models import Network, ProjectRole
+from tests.helpers.networks import add_network
 from tests.helpers.users import (
     add_member,
     add_project,
@@ -29,20 +30,6 @@ from tests.helpers.users import (
 @pytest.fixture
 def app(app_factory) -> FastAPI:
     return app_factory((networks_router, "/networks"))
-
-
-def add_network(db: Session, project: Project, name: str = "net") -> Network:
-    network = Network(
-        user_id=project.user_id,
-        project_id=project.id,
-        filename=f"{name}.nc",
-        record_path=f"/nonexistent/{uuid.uuid4()}",
-        name=name,
-    )
-    db.add(network)
-    db.commit()
-    db.refresh(network)
-    return network
 
 
 # --- Role matrix -------------------------------------------------------------

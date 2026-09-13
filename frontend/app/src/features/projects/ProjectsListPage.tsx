@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { FolderOpen, FolderPlus, Globe, Loader2, MoreHorizontal, Pencil, Trash2, User } from "lucide-react"
+import { FolderOpen, FolderPlus, Globe, Loader2, MoreHorizontal, Pencil, Trash2 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -15,7 +15,7 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@/components/ui/empty"
-import { ColumnsMenu, FacetFilter, ListTable, type ListColumn } from "@/components/list-controls"
+import { ColumnsMenu, ListTable, type ListColumn } from "@/components/list-controls"
 import { ListBody, ListShell, PAGE_SIZE } from "@/components/list-page"
 import { IconButton } from "@/components/icon-button"
 import type { ProjectResponse } from "@/lib/api/client"
@@ -32,10 +32,6 @@ import { useAuth } from "@/stores/auth"
 import { showDialog } from "@/stores/dialogs"
 import { useListState, useOffsetGuard } from "@/stores/use-list-state"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
-
-// The project list carries no usernames, so the owner facet offers the one value
-// the backend resolves without them.
-const OWNER_OPTIONS = [{ value: "me", label: "Mine" }]
 
 const COLUMNS: ListColumn<ProjectResponse>[] = [
   {
@@ -132,9 +128,9 @@ export default function ProjectsListPage() {
   const { list, setList, params, visibleColumns, toggleSort, filtered, clearFilters } = useListState(
     "projects",
     columns,
-    { sortBy: "created_at", pageSize: PAGE_SIZE, facets: ["owner"] },
+    { sortBy: "created_at", pageSize: PAGE_SIZE, facets: [] },
   )
-  const { offset, sortBy, sortDir, owner } = list
+  const { offset, sortBy, sortDir } = list
   const { data, isLoading, isFetching, error, refetch } = useProjects(params)
 
   const total = data?.meta.total ?? 0
@@ -169,17 +165,6 @@ export default function ProjectsListPage() {
         total={total}
         noun="project"
         searchPlaceholder="Search projects…"
-        facets={
-          <>
-            <FacetFilter
-              title="Owner"
-              icon={User}
-              options={OWNER_OPTIONS}
-              selected={owner}
-              onChange={(v) => setList({ owner: v, offset: 0 })}
-            />
-          </>
-        }
         trailing={
           <>
             {isFetching && <Loader2 className="size-3.5 animate-spin text-muted-foreground" />}

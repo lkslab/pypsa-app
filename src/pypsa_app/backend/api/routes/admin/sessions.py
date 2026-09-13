@@ -25,17 +25,13 @@ from pypsa_app.backend.models import (
     ProjectRole,
     User,
 )
-from pypsa_app.backend.pagination import (
-    FilteredListParams,
-    apply_pagination,
-    list_meta,
-)
+from pypsa_app.backend.pagination import FilteredListParams
 from pypsa_app.backend.policy import effective_role, satisfies
-from pypsa_app.backend.schemas.agent import (
-    AgentSessionAdminResponse,
-    AgentSessionListResponse,
+from pypsa_app.backend.schemas.agent import AgentSessionListResponse
+from pypsa_app.backend.services.agent.session import (
+    delete_agent_session,
+    list_sessions_page,
 )
-from pypsa_app.backend.services.agent.session import delete_agent_session
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -63,19 +59,7 @@ def list_all_sessions(
 
     Identity and placement only, never a session's messages.
     """
-    query = select(AgentSession)
-    sessions_query, total = apply_pagination(
-        query,
-        AgentSession,
-        filters,
-        session=db,
-        allowed_sort_fields={"created_at", "updated_at", "name"},
-    )
-    sessions = db.scalars(sessions_query).all()
-    return AgentSessionListResponse(
-        data=[AgentSessionAdminResponse.model_validate(s) for s in sessions],
-        meta=list_meta(total, filters, len(sessions)),
-    )
+    return list_sessions_page(db, filters)
 
 
 @router.delete("/sessions/{session_id}", status_code=204)
