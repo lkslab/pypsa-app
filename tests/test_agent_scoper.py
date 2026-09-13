@@ -76,7 +76,10 @@ BRIEF = {
         "id": "alpha",
         "title": "Onshore wind expansion",
         "approach": "Covered end to end.",
-        "pitfalls": ["Land eligibility is a documented assumption, not data."],
+        "trade_offs": [
+            "Siting detail costs nodes; a national total is fine at few nodes."
+        ],
+        "limitations": ["Land eligibility is a documented assumption, not data."],
         "version_anchor": "308c7397",
     },
     "carriers": [
@@ -92,8 +95,6 @@ BRIEF = {
     "carriers_needed": False,
     "carrier_options": [],
     "methods": [{"id": "flat", "family": "capacity", "what": "Sum capacity."}],
-    "policy_relevant": False,
-    "policy_why": "A modelling question, no instrument at stake.",
     "plain_summary": "The model builds onshore wind where land allows it.",
     "alternatives": ["beta"],
 }
@@ -155,14 +156,17 @@ async def test_works_the_discipline_and_returns_the_brief(deps: TurnDeps) -> Non
         )
 
     assert isinstance(outcome, ScopingBrief)
-    assert outcome.topic.pitfalls == [
+    assert outcome.topic.trade_offs == [
+        "Siting detail costs nodes; a national total is fine at few nodes."
+    ]
+    assert outcome.topic.limitations == [
         "Land eligibility is a documented assumption, not data."
     ]
     assert outcome.carriers[0].executable is True
     assert outcome.carriers_needed is False
     assert seen["quality"]["cards"]["DE"]["name"] == "Germany"
     assert [row["id"] for row in seen["topics"]] == ["alpha"]
-    assert list(seen["card"])[:2] == ["approach", "pitfalls"]
+    assert list(seen["card"])[:3] == ["approach", "trade_offs", "limitations"]
     assert "recipes" not in seen["card"]
     assert seen["carriers"]["demand"] == [{"id": "load", "title": "Electricity load"}]
     assert seen["carrier"]["book"] == "generation_conversion"
@@ -245,6 +249,8 @@ def test_the_scoper_is_registered_for_the_context_tab() -> None:
     assert spec.agent is scoper_agent
     assert spec.source == "src/agent/scoper.py"
     assert "get_data_quality first" in spec.instructions
+    assert "never a flag on its own" in spec.instructions
+    assert "policy_relevant" not in spec.instructions
     assert "list_carriers" in spec.instructions
 
 

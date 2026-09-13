@@ -204,6 +204,16 @@ KEYS: tuple[KeySpec, ...] = (
         desc="which numbers answer the question",
     ),
     KeySpec(
+        id="policy",
+        required_from="pre-bundle",
+        type="str-or-null",
+        desc=(
+            "the policy the study is about, in the user's words (a target, "
+            "mandate, subsidy or phase-out); null = no specific policy drives "
+            "it, the why says why"
+        ),
+    ),
+    KeySpec(
         id="assumptions",
         required_from=None,
         type="list-str",

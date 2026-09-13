@@ -45,12 +45,14 @@ async def scope_question(
     card that fits, opens the carrier cards the question or `carriers` name
     (a carrier is one technology or demand: onshore wind, heat pumps,
     aviation demand), and the methods the topic names. Returns a brief:
-    data_quality with its flags, the topic's approach and pitfalls (how the
-    model treats the question, and the limitations to design the study
-    around), carriers with their rungs and whether each executes here,
-    carriers_needed (true when no carrier was named: relay the approach,
-    ask the user which technology they care about, offer carrier_options,
-    then call again with carriers), methods, policy_relevant, and a
+    data_quality (every family's worst grade, and flags only where data the
+    answer rests on is absent, usually none), the topic's approach,
+    trade_offs (where the study leans in and what it pays for that: what
+    you open with) and limitations (what the model does not capture: stated
+    once, at the end), carriers with their rungs and whether each executes
+    here, carriers_needed (true when no carrier was named: relay the
+    approach, ask the user which technology they care about, offer
+    carrier_options, then call again with carriers), methods, and a
     plain_summary to relay. Or {"error": ..., "nearest_topic": ...} when no
     card fits.
 

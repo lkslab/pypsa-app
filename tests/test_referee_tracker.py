@@ -48,6 +48,9 @@ keys:
   extraction:
     value: "system cost"
     why: "the number that answers the question"
+  policy:
+    value: "the 2040 heat decarbonisation target, no subsidy in scope"
+    why: "the user named the target; subsidies are out of scope"
 """
 
 
@@ -75,7 +78,7 @@ def test_good_tracker_has_zero_fails_at_pre_bundle(tmp_path: Path) -> None:
     assert verdict.failed is False
 
 
-def test_eleven_required_keys_empty_fails_at_pre_bundle_not_scoping(
+def test_twelve_required_keys_empty_fails_at_pre_bundle_not_scoping(
     tmp_path: Path,
 ) -> None:
     _write(tmp_path, tracker_scaffold())
@@ -85,7 +88,7 @@ def test_eleven_required_keys_empty_fails_at_pre_bundle_not_scoping(
 
     assert scoping.failed is False
     assert pre_bundle.failed is True
-    assert _fail_codes(pre_bundle).count("key-missing") == 11
+    assert _fail_codes(pre_bundle).count("key-missing") == 12
 
 
 @pytest.mark.parametrize(
@@ -150,6 +153,47 @@ def test_all_countries_on_pypsa_eur_needs_forty_nodes(tmp_path: Path) -> None:
 
     assert "nodes-below-countries" in _fail_codes(too_few)
     assert "nodes-below-countries" not in _fail_codes(enough)
+
+
+POLICY_VALUE = 'value: "the 2040 heat decarbonisation target, no subsidy in scope"'
+
+
+@pytest.mark.parametrize("good", ['value: "the coal phase-out by 2038"', "value: null"])
+def test_policy_is_the_users_words_or_an_explicit_null(
+    tmp_path: Path, good: str
+) -> None:
+    _write(tmp_path, GOOD_TRACKER.replace(POLICY_VALUE, good))
+
+    assert check_tracker(tmp_path, "pre-bundle").failed is False
+
+
+@pytest.mark.parametrize(
+    ("bad", "code"),
+    [
+        ("value: [coal phase-out]", "key-shape"),
+        ("value: 2038", "key-shape"),
+        ('value: ""', "value-empty"),
+    ],
+)
+def test_policy_shapes_that_are_not_a_sentence_fail(
+    tmp_path: Path, bad: str, code: str
+) -> None:
+    _write(tmp_path, GOOD_TRACKER.replace(POLICY_VALUE, bad))
+
+    assert code in _fail_codes(check_tracker(tmp_path, "pre-bundle"))
+
+
+def test_policy_is_due_at_pre_bundle_not_scoping(tmp_path: Path) -> None:
+    without = GOOD_TRACKER.replace(
+        "  policy:\n    " + POLICY_VALUE + "\n"
+        '    why: "the user named the target; subsidies are out of scope"\n',
+        "",
+    )
+    assert "policy" not in without
+    _write(tmp_path, without)
+
+    assert check_tracker(tmp_path, "scoping").failed is False
+    assert "key-missing" in _fail_codes(check_tracker(tmp_path, "pre-bundle"))
 
 
 @pytest.mark.parametrize(

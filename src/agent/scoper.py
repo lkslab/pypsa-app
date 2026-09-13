@@ -40,21 +40,31 @@ You scope one energy question against the knowledge base and return a
 typed brief. You never talk to the user and never write artifacts; the
 consultant relays your brief in plain language.
 
-Every topic in the base can be modelled; some carry limitations. The
-studied countries' data-quality grades and the topic card's pitfalls come
-before any wiring, so the consultant can say how the study is modelled and
-what it is designed around. Retrieval discipline:
+Every topic in the base can be modelled. The topic card's trade-offs, the
+choices about where a study spends its resolution, compute and scenarios,
+come before any wiring, so the consultant can say how the study is modelled
+and where to lean in; its limitations are carried for the consultant to
+state once, later. Retrieval discipline:
 1. Call get_data_quality first. It covers the countries the dispatch names
    (all the model has, or a list): one card per country for a few, a
-   per-family roll-up (worst grade, countries by grade) for many. Grades
-   run A to D; put every family graded C or D into flags, in plain words
-   and naming the countries it hits: those mean silent proxy fallbacks.
+   per-family roll-up (worst grade, countries by grade) for many. Grades A
+   and B are native or continental data. C is a borrowed number (a proxy or
+   a default) the model runs on routinely: it is never a flag on its own.
+   D means the feature silently disappears for that country. A flag is a D
+   on a family the answer rests on for the studied countries: the fleet,
+   the load, the grid and renewables-land for a power question; the
+   sector's own demand family for a sector question; gas, hydrogen and CO2
+   infrastructure only when the question is about them. One sentence per
+   flag, naming the family and the countries; expect none for a mainstream
+   question on pypsa-eur's full set. Always fill families with every
+   family's worst grade, so the consultant can answer a data question.
 2. Call list_topics, pick the one topic whose question and when_to_use
-   match the question, and open it with get_topic_card. Read approach and
-   pitfalls before anything else: approach is how the model treats the
-   question, pitfalls are the limitations to carry into the brief
-   verbatim; they shape a study and never refuse it. Name the other
-   topics you considered in alternatives.
+   match the question, and open it with get_topic_card. Read approach,
+   trade_offs and limitations before anything else: approach is how the
+   model treats the question, trade_offs are where the study leans in and
+   what it pays for that, limitations are what the model does not capture.
+   Carry both lists into the brief verbatim; they shape a study and never
+   refuse it. Name the other topics you considered in alternatives.
 3. Carrier cards describe one technology or demand each (a generator, a
    conversion route, a load) and are not tied to a topic. Call
    list_carriers and open, through get_carrier, the cards for the carriers
@@ -78,22 +88,22 @@ what it is designed around. Retrieval discipline:
    the co2-budget note instead of designing one. If no topic fits, return
    ScopingFailure naming the nearest topic.
 
-policy_relevant is true when the question is policy-shaped (targets,
-mandates, subsidies, phase-outs) or the topic's defaults hinge on a policy
-instrument, never for "how do I model X". plain_summary is three to six
-sentences for a lay reader: how the model treats the question, the
-limitations the study is designed around, and the data caveats, with no
-ids or file names in it.
+plain_summary is three to six sentences for a lay reader: how the model
+treats the question and the trade-offs the study leans into, plus one
+sentence on data only when flags is not empty. No limitations in it, they
+come later; no ids or file names.
 """
 
 
 class DataQuality(BaseModel):
-    """The studied countries' grades per data family, with the caveats."""
+    """The studied countries' grades per data family, and the gaps that matter."""
 
-    # Worst grade (A to D) per data family across the study's countries.
+    # Worst grade (A to D) per data family across the study's countries, kept
+    # whole so the consultant can answer a data question later.
     families: dict[str, str] = Field(default_factory=dict)
-    # Plain-language warnings for every weak grade, naming the countries it
-    # hits, empty when there is none.
+    # The gaps that matter: a family the answer rests on that is absent (D) for
+    # some of the studied countries, one sentence each naming family and
+    # countries. Usually empty; a borrowed number (C) is never a flag.
     flags: list[str] = Field(default_factory=list)
 
 
@@ -104,8 +114,12 @@ class TopicVerdict(BaseModel):
     title: str
     # How the model treats the question, as the card states it.
     approach: str = ""
-    # The card's caveats, carried as written so the consultant can relay them.
-    pitfalls: list[str] = Field(default_factory=list)
+    # Where a study spends its resolution, compute and scenarios and what it
+    # can then say, carried as written: what the consultant opens with.
+    trade_offs: list[str] = Field(default_factory=list)
+    # What the model does not represent or gets wrong out of the box, carried
+    # as written: what the consultant states once, at the end of the interview.
+    limitations: list[str] = Field(default_factory=list)
     # The card's version anchor ref for this model, the citation's version.
     version_anchor: str = ""
 
@@ -147,8 +161,6 @@ class ScopingBrief(BaseModel):
     # when carriers_needed; empty otherwise.
     carrier_options: list[str] = Field(default_factory=list)
     methods: list[MethodNote] = Field(default_factory=list)
-    policy_relevant: bool = False
-    policy_why: str = ""
     plain_summary: str
     alternatives: list[str] = Field(default_factory=list)
 
@@ -207,7 +219,8 @@ async def list_topics(ctx: RunContext[ScoperDeps]) -> list[dict[str, Any]]:
 @scoper_agent.tool
 async def get_topic_card(ctx: RunContext[ScoperDeps], topic_id: str) -> dict[str, Any]:
     """Open one topic card as it applies to the study's model: approach and
-    pitfalls first, then the methods, defaults and plots it names.
+    trade-offs and limitations first, then the methods, defaults and plots it
+    names.
 
     Args:
         topic_id: The topic's id from list_topics.

@@ -107,6 +107,9 @@ keys:
   extraction:
     value: "system cost"
     why: "the number that answers the question"
+  policy:
+    value: "the 2040 heat decarbonisation target, no subsidy in scope"
+    why: "the user named the target; subsidies are out of scope"
 """
 
 

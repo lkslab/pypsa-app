@@ -8,7 +8,9 @@ models:
   approach: >-
     Covered end to end. The model sites onshore wind from land eligibility
     and the wind carrier card's capacity density.
-  pitfalls:
+  trade_offs:
+  - Siting detail costs nodes; a national total is fine at few nodes.
+  limitations:
   - Land eligibility is a documented assumption, not data.
   methods:
   - id: flat

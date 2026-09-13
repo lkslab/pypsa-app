@@ -186,13 +186,16 @@ it dispatches a nested agent as a tool and relays the typed brief. `src/agent/su
 its tool calls forwarded into the turn's event queue tagged `agent`/`parent_id`, which `loop._merge`
 streams live and the Context tab lists under the dispatching call; `src/agent/subagents.py` registers
 each one so the tab can also show its instructions and tools (`subagents/<name>/...`). The agents:
-`scoper.py` (`scope_question`: data quality, one topic card with its approach and pitfalls, the
-carrier cards the question or its `carriers` argument names, the topic's methods, over
-`knowledge_tools.py`'s impls; every topic can be modelled, the pitfalls are the limitations the
-consultant designs the study around, and a brief with `carriers_needed` tells it to ask the user
-which technology and dispatch again), `policy_researcher.py` (`research_policy`: coverage then rows, over
+`scoper.py` (`scope_question`: data quality, one topic card with its approach, trade-offs and
+limitations, the carrier cards the question or its `carriers` argument names, the topic's methods,
+over `knowledge_tools.py`'s impls; every topic can be modelled, the trade-offs are what the
+consultant opens with (where the study spends resolution, compute and scenarios), the limitations
+what it states once the tracker is complete, a data-quality flag is only an absent family the
+answer rests on, and a brief with `carriers_needed` tells it to ask the user which technology and
+dispatch again), `policy_researcher.py` (`research_policy`: coverage then rows, over
 `policy_tools.py`'s impls, each item carrying the name, source URL, table and record id a Policy
-Context bullet needs), `diagnostician.py` (`diagnose_run`: log tail, inspection, a dry-run-validated
+Context bullet needs; dispatched in pre-bundle from the tracker's `policy` key, the last scoping
+key, and at scoping only when the user raises a policy), `diagnostician.py` (`diagnose_run`: log tail, inspection, a dry-run-validated
 config fix, over `workdir.py`'s impls; never dispatches), `results_analyst.py` (`analyse_results`:
 reads the set's solved networks with pypsa through `workdir.py`'s `run_python`, writes each of the
 four Results charts as a `figure.json` and attaches it under its report anchor name, returning the

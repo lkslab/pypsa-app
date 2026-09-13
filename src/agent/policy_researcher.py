@@ -59,10 +59,11 @@ in the study as framed: a binding target for a study carrier at or before a
 planning horizon, a phase-out or ban that removes a carrier the study
 includes, a subsidy that changes the cost of a study carrier, or the
 economy-wide target when emissions_target is unsettled or the question is
-about it. When legislated and announced rows cover the same target, keep
-the legislated one. Everything else you saw (adjacent technologies, expired
-instruments, targets past the horizon, assets, thin seed rows) is
-background, not an item.
+about it. The instrument the study framing's policy key names is an item
+whenever the registry holds a row for it. When legislated and announced rows
+cover the same target, keep the legislated one. Everything else you saw
+(adjacent technologies, expired instruments, targets past the horizon,
+assets, thin seed rows) is background, not an item.
 
 items: at most five, each copied from a row: its table and record_id, the
 instrument or source name, its source_url, its year and technology when the
