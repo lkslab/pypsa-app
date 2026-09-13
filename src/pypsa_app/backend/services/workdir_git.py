@@ -199,12 +199,20 @@ def _stash_app_dir(dest: Path) -> Path | None:
     A provisioned project's `.pypsa-app/` container exists before its first
     clone (`services.project.create_project` creates it eagerly), so `dest` is
     never truly empty for `git clone`, which refuses a non-empty destination.
-    Returns the stashed path, or None when there was nothing to move.
+    The temp dir is created next to `dest` (`dir=dest.parent`), not wherever
+    the system temp root happens to be: in the server-mode stack the
+    provisioned-projects root is a separate volume from the container's own
+    `/tmp`, and a plain `rename` across that boundary raises `OSError:
+    Invalid cross-device link`. Returns the stashed path, or None when there
+    was nothing to move.
     """
     app_dir_path = dest / APP_DIR
     if not app_dir_path.is_dir():
         return None
-    stash = Path(tempfile.mkdtemp(prefix="pypsa-app-clone-stash-")) / APP_DIR
+    stash = (
+        Path(tempfile.mkdtemp(prefix="pypsa-app-clone-stash-", dir=dest.parent))
+        / APP_DIR
+    )
     app_dir_path.rename(stash)
     return stash
 

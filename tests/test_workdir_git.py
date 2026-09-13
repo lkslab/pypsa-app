@@ -341,6 +341,49 @@ def test_clone_repo_without_a_ref_stays_on_the_default_branch(
     assert git("rev-parse", "HEAD", cwd=dest) == git("rev-parse", "HEAD", cwd=origin)
 
 
+def test_clone_repo_stashes_a_pre_existing_app_dir_on_dests_own_filesystem(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A provisioned project's app dir exists before its first clone (eager
+    creation at project creation time), so `dest` already holds `.pypsa-app/`
+    when `clone_repo` runs. That dir must survive the clone, and the temp dir
+    used to stash it must be anchored next to `dest` (`dir=dest.parent`)
+    rather than the system temp root: in the server-mode stack, the
+    provisioned-projects volume and the container's own `/tmp` are different
+    filesystems, and a plain `rename` across that boundary raises `OSError:
+    Invalid cross-device link`.
+    """
+    origin = tmp_path / "origin"
+    origin.mkdir()
+    git("init", "-b", "main", cwd=origin)
+    (origin / "a.txt").write_text("hi\n")
+    git("add", ".", cwd=origin)
+    git("commit", "-m", "init", cwd=origin)
+
+    dest = tmp_path / "clone"
+    (dest / workdir_git.APP_DIR).mkdir(parents=True)
+    (dest / workdir_git.APP_DIR / "project.json").write_text(
+        '{"project_id": "keep-me"}'
+    )
+
+    mkdtemp_dirs: list[Path | str | None] = []
+    real_mkdtemp = workdir_git.tempfile.mkdtemp
+
+    def _recording_mkdtemp(*args: object, **kwargs: object) -> str:
+        mkdtemp_dirs.append(kwargs.get("dir"))
+        return real_mkdtemp(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(workdir_git.tempfile, "mkdtemp", _recording_mkdtemp)
+
+    clone_repo(str(origin), dest)
+
+    assert mkdtemp_dirs == [dest.parent]
+    assert (dest / "a.txt").read_text() == "hi\n"
+    assert (
+        dest / workdir_git.APP_DIR / "project.json"
+    ).read_text() == '{"project_id": "keep-me"}'
+
+
 def test_clone_repo_on_a_local_path_origin_works_with_a_token_configured(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
