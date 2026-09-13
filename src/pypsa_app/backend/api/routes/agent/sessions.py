@@ -225,7 +225,7 @@ def get_tool_call(
     this when a reader expands the call, a dispatch's full brief included.
     Nested agents' calls are stored the same way, so theirs resolve too.
     """
-    return find_tool_call(_readable_session(db, user, session_id), call_id)
+    return find_tool_call(_own_session(db, user, session_id), call_id)
 
 
 @router.get("/sessions/{session_id}/figures/{figure_id:path}")

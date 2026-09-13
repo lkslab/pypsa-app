@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.api.deps import get_db
 from pypsa_app.backend.api.routes.agent.backchannel.auth import (
     TurnContext,
+    get_turn_context,
     require_editor,
 )
 from pypsa_app.backend.schemas.agent import (
@@ -80,7 +81,6 @@ async def create_agent_bundle_submit(
 
 @router.get("/bundle/preview")
 def get_agent_bundle_preview(
-    db: Annotated[Session, Depends(get_db)],
     context: Annotated[TurnContext, Depends(get_turn_context)],
 ) -> AgentBundlePreviewResponse:
     """What submitting the session's bundle.yaml would dispatch, or why it
@@ -88,7 +88,7 @@ def get_agent_bundle_preview(
     config, the scenarios file, the targets and the sharing decision.
     Dispatches nothing and writes nothing.
     """
-    project = session_project(db, context)
+    project = context.project
     preview = preview_submission(
         project, context.turn.session.id, settings.knowledge_path
     )

@@ -621,7 +621,7 @@ def test_build_submission_shares_the_stack_when_scenarios_differ_after_clusterin
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     _user, project, session = _system_session(db, tmp_path)
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     scenarios = [
         {"name": "reference", "changes": []},
         {
@@ -683,7 +683,7 @@ def test_preview_submission_returns_the_gate_verdict_without_writing(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     _user, project, session = _system_session(db, tmp_path)
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     _write_passing_session(sdir, _bundle_text(changes=[LEVER]))
 
     failing = preview_submission(project, session.id, KNOWLEDGE_ROOT)
@@ -886,7 +886,7 @@ def test_preview_route_reports_the_gate_and_the_fold(
     repo = _local_git_repo(tmp_path)
     project = _registered_project(db, user, repo)
     token, session = _mint_turn(db, user, project)
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     headers = {"Authorization": f"Bearer {token}"}
     _write_passing_session(sdir, _bundle_text(changes=[LEVER]))
 
@@ -922,7 +922,7 @@ def test_preview_route_without_a_bundle_is_422(
     repo = _local_git_repo(tmp_path)
     project = _registered_project(db, user, repo)
     token, session = _mint_turn(db, user, project)
-    _write_passing_session(ensure_session_dir(project, session.id))
+    _write_passing_session(create_session_dir(project, session.id))
 
     r = client.get(
         f"{AGENT_PREFIX}/bundle/preview",
@@ -1324,7 +1324,7 @@ def test_settle_bundle_run_failed_status_names_the_failed_scenario(
     checked scenario by scenario; the workflow's failed job names the one
     that broke through its {run} wildcard."""
     user, project, session = _system_session(db, tmp_path)
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     (sdir / "bundle.yaml").write_text(_bundle_text())
     _place_network(project, "results/reference/networks/prepared.nc")
     run = _bundle_run(

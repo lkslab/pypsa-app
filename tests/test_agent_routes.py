@@ -2227,11 +2227,11 @@ def test_a_fresh_project_session_hands_the_model_the_scoping_toolset(
 def test_a_settled_tracker_moves_the_session_to_the_pre_bundle_toolset(
     agent_client: TestClient, db: Session
 ) -> None:
-    from pypsa_app.backend.services.project_workdir import ensure_session_dir
+    from pypsa_app.backend.services.project_workdir import create_session_dir
     from tests.test_referee_tracker import GOOD_TRACKER
 
     session_id, project = _session_with_project(db, _caller(db))
-    sdir = ensure_session_dir(project, uuid.UUID(session_id))
+    sdir = create_session_dir(project, uuid.UUID(session_id))
     (sdir / "tracker.yaml").write_text(GOOD_TRACKER)
 
     r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/tools")

@@ -19,7 +19,7 @@ from pypsa_app.backend.referee.tracker import tracker_scaffold
 from pypsa_app.backend.services.agent import turns
 from pypsa_app.backend.services.agent.stage import session_stage, study_stage
 from pypsa_app.backend.services.project_workdir import (
-    ensure_session_dir,
+    create_session_dir,
     project_dir,
     submission_file_relpath,
 )
@@ -55,7 +55,7 @@ def _materialize(project: Project) -> None:
 
 def _write_tracker(project: Project, session: AgentSession, text: str) -> None:
     _materialize(project)
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
     (sdir / "tracker.yaml").write_text(text)
 
 
