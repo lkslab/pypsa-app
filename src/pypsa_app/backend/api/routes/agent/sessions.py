@@ -56,7 +56,7 @@ from pypsa_app.backend.services.agent.figures import (
 )
 from pypsa_app.backend.services.agent.session import delete_agent_session, open_turn
 from pypsa_app.backend.services.agent.turns import TurnRegistry
-from pypsa_app.backend.services.project_workdir import project_dir
+from pypsa_app.backend.services.project_workdir import create_session_dir, project_dir
 from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
 
 router = APIRouter()
@@ -149,6 +149,8 @@ def create_session(
     db.add(session)
     db.commit()
     db.refresh(session)
+    if session.project_id is not None:
+        create_session_dir(project, session.id)
     return session
 
 

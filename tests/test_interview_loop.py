@@ -47,7 +47,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services.agent import resume as resume_module
 from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
-from pypsa_app.backend.services.project_workdir import ensure_session_dir
+from pypsa_app.backend.services.project_workdir import create_session_dir
 from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.utils.agent_token import mint_turn_token
@@ -254,7 +254,7 @@ async def test_interview_loop_walks_policy_to_post_oracle(
     repo = _local_git_repo(tmp_path)
     token, project, session = _mint_turn_with_registered_project(db, user, repo)
     _add_backend(db)
-    sdir = ensure_session_dir(project, session.id)
+    sdir = create_session_dir(project, session.id)
 
     transport = ASGITransport(app=app)
     async with httpx.AsyncClient(

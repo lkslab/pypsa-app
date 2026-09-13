@@ -158,17 +158,14 @@ def session_dir(project: Project, session_id: uuid.UUID) -> Path:
     return app_dir(project) / "sessions" / str(session_id)
 
 
-def ensure_session_dir(project: Project, session_id: uuid.UUID) -> Path:
-    """Create a session's dir and return it.
+def create_session_dir(project: Project, session_id: uuid.UUID) -> Path:
+    """Create a session's dir and return it. No clone gate.
 
-    A provisioned project needs its workflow checkout first: a session works
-    against workflow content that isn't there until the clone lands, unlike
-    the app dir itself (`ensure_app_dir`), which exists from project creation.
-    A registered directory has no such clone step, so it is never gated on one.
+    The app-owned container (`ensure_app_dir`) exists from project creation,
+    and a session works against it directly -- unlike a bundle run, a plain
+    session never folds config into the workflow checkout, so it needs no
+    clone first.
     """
-    if project.path is None and not has_workflow_clone(project):
-        msg = "workspace not ready"
-        raise WorkspaceNotReadyError(msg)
     ensure_app_dir(project)
     path = session_dir(project, session_id)
     path.mkdir(parents=True, exist_ok=True)
@@ -186,9 +183,13 @@ def bundle_run_reldir(session_id: uuid.UUID, index: int) -> str:
 def bundle_run_dir(project: Project, session_id: uuid.UUID, index: int) -> Path:
     """Create and return one bundle run's dir under its session.
 
-    Gated on the checkout the same way `ensure_session_dir` is.
+    Gated on the checkout, unlike `create_session_dir`: a bundle run folds
+    config into the workflow, so it genuinely needs the checkout.
     """
-    sdir = ensure_session_dir(project, session_id)
+    if project.path is None and not has_workflow_clone(project):
+        msg = "workspace not ready"
+        raise WorkspaceNotReadyError(msg)
+    sdir = create_session_dir(project, session_id)
     path = sdir / SESSION_RUNS_DIR / str(index)
     path.mkdir(parents=True, exist_ok=True)
     return path
@@ -233,7 +234,7 @@ def _validate_variant_name(variant: str) -> None:
 def write_baseline_config(project: Project, variant: str, text: str) -> str:
     """Write a baseline config overlay under the app-owned tree.
 
-    Gated on the checkout the same way `ensure_session_dir` is: a provisioned
+    Gated on the checkout the same way `bundle_run_dir` is: a provisioned
     project needs its clone first, a registered directory never does.
     """
     _validate_variant_name(variant)

@@ -32,9 +32,9 @@ from pypsa_app.backend.services.project_workdir import (
     baseline_config_relpath,
     bundle_run_dir,
     bundle_run_reldir,
+    create_session_dir,
     delete_project_dir,
     ensure_app_dir,
-    ensure_session_dir,
     list_workdir,
     next_bundle_run_index,
     project_dir,
@@ -421,18 +421,18 @@ def test_session_dir_sits_under_the_app_dir(store_env) -> None:
     assert not path.exists()
 
 
-def test_ensure_session_dir_creates_it(store_env) -> None:
+def test_create_session_dir_creates_it(store_env) -> None:
     _db, _user, project = store_env
     sid = uuid.uuid4()
 
-    path = ensure_session_dir(project, sid)
+    path = create_session_dir(project, sid)
 
     assert path == session_dir(project, sid)
     assert path.is_dir()
     assert (app_dir(project) / "project.json").exists()
 
 
-def test_ensure_session_dir_refuses_a_checkout_less_provisioned_project(
+def test_create_session_dir_needs_no_checkout_for_a_provisioned_project(
     app_factory,
 ) -> None:
     app_factory()
@@ -443,17 +443,17 @@ def test_ensure_session_dir_refuses_a_checkout_less_provisioned_project(
         db.commit()
         db.refresh(project)
 
-        with pytest.raises(WorkspaceNotReadyError):
-            ensure_session_dir(project, uuid.uuid4())
+        path = create_session_dir(project, uuid.uuid4())
 
-        assert not project_dir(project).exists()
+        assert path.is_dir()
+        assert not (project_dir(project) / ".git").exists()
 
 
-def test_ensure_session_dir_works_on_a_registered_directory(registered_env) -> None:
+def test_create_session_dir_works_on_a_registered_directory(registered_env) -> None:
     _db, _user, project = registered_env
     sid = uuid.uuid4()
 
-    path = ensure_session_dir(project, sid)
+    path = create_session_dir(project, sid)
 
     assert path == Path(project.path) / ".pypsa-app" / "sessions" / str(sid)
     assert path.is_dir()

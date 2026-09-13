@@ -221,17 +221,18 @@ def test_svg_figure_is_served_with_sandbox_csp_and_nosniff(
     assert got.headers["x-content-type-options"] == "nosniff"
 
 
-def test_upload_on_a_provisioned_project_without_checkout_is_409(
+def test_upload_on_a_provisioned_project_without_checkout_succeeds(
     agent_client: TestClient, db: Session
 ) -> None:
-    """The project exists but no clone has ever been materialized for it."""
+    """No clone has ever been materialized, but a figure needs only the
+    session dir (created at session-create), not the workflow checkout."""
     user = add_user(db)
     project = _add_project(db, user)
     token, _session = mint_turn(db, user, project)
 
     r = _upload(agent_client, token)
 
-    assert r.status_code == 409
+    assert r.status_code == 201, r.text
 
 
 def test_upload_unsupported_extension_is_422(

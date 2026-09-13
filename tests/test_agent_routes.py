@@ -40,7 +40,11 @@ from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services import backend_registry as registry_module
 from pypsa_app.backend.services.agent.artifacts import peek_artifact, write_artifact
 from pypsa_app.backend.services.project import ensure_personal_project
-from pypsa_app.backend.services.project_workdir import project_dir, session_dir
+from pypsa_app.backend.services.project_workdir import (
+    create_session_dir,
+    project_dir,
+    session_dir,
+)
 from pypsa_app.backend.settings import API_V1_PREFIX, settings
 from pypsa_app.backend.tasks import run_flow
 from pypsa_app.backend.utils.agent_token import mint_turn_token
@@ -222,10 +226,15 @@ def _add_network(db: Session, owner: User, name: str, project: "Project") -> Net
 
 
 def _mint_turn(db: Session, user: User, project: "Project") -> str:
-    """A session in ``project`` with one turn for the user, and the turn's token."""
+    """A session in ``project`` with one turn for the user, and the turn's token.
+
+    Creates the session's dir eagerly, mirroring what the create-session route
+    does.
+    """
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.flush()
+    create_session_dir(project, session.id)
     turn = AgentMessage(session_id=session.id, role="user", parts={})
     db.add(turn)
     db.commit()
@@ -305,6 +314,20 @@ def test_update_other_users_session_is_404(agent_client, other_user_client) -> N
         f"{AGENT_PREFIX}/sessions/{session_id}", json={"model": None}
     )
     assert r.status_code == 404
+
+
+def test_create_session_creates_its_dir_eagerly(
+    agent_client: TestClient, db: Session
+) -> None:
+    """A session with a project gets its `sessions/{id}/` dir at create time,
+    with no clone gate: report.md/tracker.yaml are usable from turn one."""
+    r = agent_client.post(f"{AGENT_PREFIX}/sessions/", json={"name": "chat"})
+    assert r.status_code == 201, r.text
+    session_id = uuid.UUID(r.json()["id"])
+    admin = db.scalars(select(User).where(User.username == "system")).one()
+    project = ensure_personal_project(db, admin)
+
+    assert session_dir(project, session_id).is_dir()
 
 
 def test_session_crud(agent_client) -> None:
@@ -1468,6 +1491,7 @@ def _session_with_project(db: Session, user: User) -> tuple[str, Project]:
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
+    create_session_dir(project, session.id)
     _mark_workflow_cloned(project)
     return str(session.id), project
 
