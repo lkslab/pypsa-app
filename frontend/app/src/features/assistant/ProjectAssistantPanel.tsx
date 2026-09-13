@@ -5,20 +5,29 @@
  * store, so each project comes back to the one it was left on. The panel swaps
  * between the conversation and a full session-history view. `fill` distinguishes
  * the wide, editor-less presentation from the narrow side pane. The header looks
- * the same in both.
+ * the same in both. There is no eager session. An empty project shows the new-chat
+ * composer directly, and the session is created on the first message.
  */
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useNavigate } from "react-router"
-import { History, Sparkles } from "lucide-react"
+import { History, Settings } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty"
 import { IconButton } from "@/components/icon-button"
 import { ChatPane } from "./ChatPane"
+import { NewChatComposer } from "./NewChatComposer"
 import { SessionHistory } from "./SessionHistory"
 import { RunStatusDot } from "@/components/run-status"
 import type { RunStatus } from "@/lib/api/client"
-import { projectFilterQ, useAgentSessions, useCreateAgentSession, useProject } from "@/lib/api/queries"
+import { projectFilterQ, useAgentSessions, useProject } from "@/lib/api/queries"
 import { canEdit } from "@/lib/roles"
-import { cn } from "@/lib/utils"
 import { useAuth } from "@/stores/auth"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 
@@ -34,6 +43,11 @@ export default function ProjectAssistantPanel({
   const openedId = useWorkspaceLayout((s) => s.activeSessions[projectId])
   const setActiveSession = useWorkspaceLayout((s) => s.setActiveSession)
   const [showHistory, setShowHistory] = useState(false)
+  // startingNew reaches the empty composer, since clearing the opened pointer
+  // alone would fall back to the latest session. pendingMessage carries the first
+  // message to the pane the created session mounts.
+  const [startingNew, setStartingNew] = useState(false)
+  const [pendingMessage, setPendingMessage] = useState<string | null>(null)
   const { data: project } = useProject(projectId)
   // A viewer may read every session in the project but starts none of their own.
   const canStartSession = !project || canEdit(project.effective_role)
@@ -41,13 +55,13 @@ export default function ProjectAssistantPanel({
     projectFilterQ(projectId),
     agent === "ready" && mode !== "loading",
   )
-  const createSession = useCreateAgentSession({
-    projectId,
-    onCreated: (session) => {
-      setActiveSession(projectId, session.id)
-      setShowHistory(false)
-    },
-  })
+
+  // A just-created session is set as opened before the invalidated list has
+  // refetched it. Once it lands, drop the starting-new flag so a later deletion
+  // of it falls back to the latest session as usual.
+  useEffect(() => {
+    if (startingNew && openedId && sessions?.some((s) => s.id === openedId)) setStartingNew(false)
+  }, [startingNew, openedId, sessions])
 
   if (mode === "loading") return null
 
@@ -55,37 +69,53 @@ export default function ProjectAssistantPanel({
   if (agent !== "ready") {
     return (
       <div className="flex h-full min-h-0 flex-col">
-        <div
-          className={cn(
-            "flex flex-1 flex-col justify-center gap-3 px-4",
-            fill ? "items-center text-center" : "items-start",
-          )}
-        >
-          <Sparkles className="size-6 text-muted-foreground" />
-          {agent === "unconfigured" ? (
-            <>
-              <p className="text-panel text-muted-foreground">
-                The assistant needs a model and API key.
-                {deploymentMode === "server" &&
-                  " Or ask your admin to configure it for the instance."}
-              </p>
+        <Empty className="border-0">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <Settings />
+            </EmptyMedia>
+            {agent === "unconfigured" ? (
+              <>
+                <EmptyTitle>The assistant needs a model and API key</EmptyTitle>
+                <EmptyDescription>
+                  Add one in settings to start chatting.
+                  {deploymentMode === "server" &&
+                    " Or ask your admin to configure it for the instance."}
+                </EmptyDescription>
+              </>
+            ) : (
+              <>
+                <EmptyTitle>Assistant unavailable</EmptyTitle>
+                <EmptyDescription>
+                  The assistant is not configured on this instance. Contact your admin.
+                </EmptyDescription>
+              </>
+            )}
+          </EmptyHeader>
+          {agent === "unconfigured" && (
+            <EmptyContent>
               <Button size="sm" onClick={() => navigate("/settings")}>
                 Open settings
               </Button>
-            </>
-          ) : (
-            <p className="text-panel text-muted-foreground">
-              The assistant is not configured on this instance. Contact your admin.
-            </p>
+            </EmptyContent>
           )}
-        </div>
+        </Empty>
       </div>
     )
   }
 
   // Nothing remembered, or a remembered session that has since been deleted,
   // lands on the most recently touched one, which is where the reader left off.
-  const active = (openedId && sessions?.find((s) => s.id === openedId)) || sessions?.[0]
+  // A just-created session is opened before the refetched list carries it, so
+  // suppress the latest-session fallback while starting new until it lands, or
+  // the first message would stream into the previously open session.
+  const opened = openedId ? sessions?.find((s) => s.id === openedId) : undefined
+  const active = opened || (startingNew ? undefined : sessions?.[0])
+
+  const startNewChat = () => {
+    setStartingNew(true)
+    setActiveSession(projectId, null)
+  }
 
   if (showHistory) {
     return (
@@ -93,11 +123,18 @@ export default function ProjectAssistantPanel({
         <SessionHistory
           projectId={projectId}
           activeSessionId={active?.id}
-          creating={createSession.isPending}
           onBack={() => setShowHistory(false)}
-          onNewChat={canStartSession ? () => createSession.mutate(undefined) : undefined}
+          onNewChat={
+            canStartSession
+              ? () => {
+                  setShowHistory(false)
+                  startNewChat()
+                }
+              : undefined
+          }
           onPick={(id) => {
             setActiveSession(projectId, id)
+            setStartingNew(false)
             setShowHistory(false)
           }}
         />
@@ -118,35 +155,30 @@ export default function ProjectAssistantPanel({
           <History className="size-4" />
         </IconButton>
         {canStartSession && (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => createSession.mutate(undefined)}
-            disabled={createSession.isPending}
-          >
-            Start chat
+          <Button size="sm" variant="outline" onClick={startNewChat}>
+            New chat
           </Button>
         )}
       </div>
       {active ? (
-        <ChatPane key={active.id} sessionId={active.id} projectId={projectId} fill={fill} />
+        <ChatPane
+          key={active.id}
+          sessionId={active.id}
+          projectId={projectId}
+          fill={fill}
+          initialMessage={pendingMessage ?? undefined}
+          onInitialSent={() => setPendingMessage(null)}
+        />
       ) : (
-        <div
-          className={cn(
-            "flex flex-1 flex-col justify-center gap-3 px-4",
-            fill ? "items-center text-center" : "items-start",
-          )}
-        >
-          <Sparkles className="size-6 text-muted-foreground" />
-          <p className="text-panel text-muted-foreground">
-            Ask about this project's networks, or have a report written.
-          </p>
-          {canStartSession && (
-            <Button size="sm" onClick={() => createSession.mutate(undefined)}>
-              Start chat
-            </Button>
-          )}
-        </div>
+        <NewChatComposer
+          projectId={projectId}
+          onStarted={(id, msg) => {
+            // Keep startingNew set until the created session lands in the list;
+            // the effect above clears it, and `opened` shows it the moment it does.
+            setActiveSession(projectId, id)
+            setPendingMessage(msg)
+          }}
+        />
       )}
     </div>
   )

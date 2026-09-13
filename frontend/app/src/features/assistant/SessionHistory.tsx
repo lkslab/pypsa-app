@@ -1,6 +1,6 @@
 /**
  * Full session history for the project assistant panel, in place of the old
- * flyout. A back-and-title header carries the Start chat action, a search box
+ * flyout. A back-and-title header carries the New chat action, a search box
  * narrows the project's sessions, and the rest group by age. Rows rename
  * inline or delete in place.
  */
@@ -25,14 +25,12 @@ const GROUP_ORDER: DateGroup[] = ["Today", "Yesterday", "Previous 7 days", "Olde
 export function SessionHistory({
   projectId,
   activeSessionId,
-  creating,
   onBack,
   onNewChat,
   onPick,
 }: {
   projectId: string
   activeSessionId?: string
-  creating?: boolean
   onBack: () => void
   /** Omitted for a viewer, who reads every session in the project but starts none. */
   onNewChat?: () => void
@@ -68,8 +66,8 @@ export function SessionHistory({
         </IconButton>
         <span className="min-w-0 flex-1 truncate text-panel font-medium">Chats</span>
         {onNewChat && (
-          <Button size="sm" onClick={onNewChat} disabled={creating}>
-            Start chat
+          <Button size="sm" onClick={onNewChat}>
+            New chat
           </Button>
         )}
       </div>
