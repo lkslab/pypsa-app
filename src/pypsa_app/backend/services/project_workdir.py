@@ -87,6 +87,17 @@ def has_workflow_clone(project: Project) -> bool:
     return (project_dir(project) / ".git").exists()
 
 
+def dir_holds_only_app_dir(path: Path) -> bool:
+    """True when `path` is absent or holds nothing but the app-owned dir.
+
+    A provisioned project's `.pypsa-app/` container exists before its first
+    clone, so this counts as empty for cloning purposes.
+    """
+    if not path.is_dir():
+        return True
+    return all(child.name == APP_DIR for child in path.iterdir())
+
+
 # The exclude line, directory-anchored so it never matches a file.
 _EXCLUDE_LINE = f"{APP_DIR}/"
 
@@ -128,9 +139,9 @@ def app_dir(project: Project) -> Path:
 def ensure_app_dir(project: Project) -> Path:
     """Create the app-owned dir with its identity file and return it.
 
-    For a provisioned project this only ever runs once a checkout exists, since
-    creating it earlier would leave a non-empty non-git directory that
-    `workspace.clone_workspace` refuses to clone into.
+    Called eagerly by `services.project.create_project` for a provisioned
+    project, so the container exists the moment the row does, with no
+    workflow checkout required.
     """
     path = app_dir(project)
     path.mkdir(parents=True, exist_ok=True)
@@ -145,17 +156,14 @@ def session_dir(project: Project, session_id: uuid.UUID) -> Path:
     return app_dir(project) / "sessions" / str(session_id)
 
 
-def ensure_session_dir(project: Project, session_id: uuid.UUID) -> Path:
-    """Create a session's dir and return it.
+def create_session_dir(project: Project, session_id: uuid.UUID) -> Path:
+    """Create a session's dir and return it. No clone gate.
 
-    A provisioned project needs its workflow checkout first, same as
-    `ensure_app_dir`: creating the tree earlier would leave
-    `workspace.clone_workspace` a non-empty target it refuses to clone into.
-    A registered directory has no such clone step, so it is never gated on one.
+    The app-owned container (`ensure_app_dir`) exists from project creation,
+    and a session works against it directly. Unlike a bundle run, a plain
+    session never folds config into the workflow checkout, so it needs no
+    clone first.
     """
-    if project.path is None and not has_workflow_clone(project):
-        msg = "workspace not ready"
-        raise WorkspaceNotReadyError(msg)
     ensure_app_dir(project)
     path = session_dir(project, session_id)
     path.mkdir(parents=True, exist_ok=True)
@@ -184,9 +192,13 @@ def submission_file_relpath(session_id: uuid.UUID, submission: int, name: str) -
 def submission_dir(project: Project, session_id: uuid.UUID, submission: int) -> Path:
     """Create and return one submission's dir under its session.
 
-    Gated on the checkout the same way `ensure_session_dir` is.
+    Gated on the checkout, unlike `create_session_dir`, since a bundle run
+    folds config into the workflow and genuinely needs it.
     """
-    sdir = ensure_session_dir(project, session_id)
+    if project.path is None and not has_workflow_clone(project):
+        msg = "workspace not ready"
+        raise WorkspaceNotReadyError(msg)
+    sdir = create_session_dir(project, session_id)
     path = sdir / SESSION_RUNS_DIR / str(submission)
     path.mkdir(parents=True, exist_ok=True)
     return path

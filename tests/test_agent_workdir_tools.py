@@ -6,8 +6,9 @@ from pathlib import Path
 import httpx
 import pytest
 import respx
-from pydantic_ai import ModelRetry
+from pydantic_ai import ModelRetry, RunContext
 from pydantic_ai.models.test import TestModel
+from pydantic_ai.usage import RunUsage
 
 from agent import tools, workdir
 from agent.executor import ExecResult, LocalExecutor
@@ -61,6 +62,11 @@ async def deps(exec_config: ExecConfig, project: ProjectDirInfo):
 
 def _project_path(deps: TurnDeps) -> Path:
     return Path(deps.project.workdir)
+
+
+def _run_context(deps: TurnDeps) -> RunContext[TurnDeps]:
+    """A minimal RunContext for calling an @agent.instructions function directly."""
+    return RunContext(deps=deps, model=TestModel(), usage=RunUsage())
 
 
 async def test_exec_tools_refuse_before_the_workspace_exists(
@@ -533,14 +539,13 @@ async def test_run_shell_tripwire_allows(deps: TurnDeps, command: str) -> None:
 
 
 EXEC_TOOLS = {
-    "create_workspace",
     "read_file",
     "promote_network",
     "attach_figure",
 }
-# The two that show from the first scoping turn: a checkout must be
+# The one that shows from the first scoping turn: the checkout must be
 # materialized and readable before anything else happens.
-WORKSPACE_TOOLS = {"create_workspace", "read_file"}
+WORKSPACE_TOOLS = {"read_file"}
 
 
 async def test_exec_tools_hidden_without_exec_config(deps: TurnDeps) -> None:
@@ -549,6 +554,9 @@ async def test_exec_tools_hidden_without_exec_config(deps: TurnDeps) -> None:
     names = await tool_names(deps)
 
     assert names & EXEC_TOOLS == set()
+    # create_workspace only queues an app-owned clone, so it stays available
+    # with a project even when exec is off.
+    assert "create_workspace" in names
     assert "list_networks" in names
     # A project session's report is report.md, never an app report document.
     assert "save_report" not in names
@@ -560,6 +568,7 @@ async def test_exec_tools_hidden_without_project(deps: TurnDeps) -> None:
     names = await tool_names(deps)
 
     assert names & EXEC_TOOLS == set()
+    assert "create_workspace" not in names
     assert {"list_networks", "save_report"} <= names
 
 
@@ -567,6 +576,7 @@ async def test_exec_tools_exposed_with_exec_config_and_project(deps: TurnDeps) -
     names = await tool_names(deps)
 
     assert EXEC_TOOLS <= names
+    assert "create_workspace" in names
 
 
 async def test_only_the_workspace_tools_show_before_post_oracle(
@@ -604,6 +614,25 @@ async def test_instructions_mention_the_project(deps: TurnDeps) -> None:
     instructions = result.all_messages()[0].instructions or ""
     assert str(_project_path(deps)) in instructions
     assert "git status" in instructions
+
+
+async def test_project_instructions_without_exec_config(deps: TurnDeps) -> None:
+    """A project without an exec config still hears the workdir and clone
+    guidance, since create_workspace only queues an app-owned clone."""
+    deps.exec_config = None
+
+    instructions = tools.project_instructions(_run_context(deps))
+
+    assert str(_project_path(deps)) in instructions
+    assert "create_workspace" in instructions
+
+
+async def test_project_instructions_empty_without_project(deps: TurnDeps) -> None:
+    deps.project = None
+
+    instructions = tools.project_instructions(_run_context(deps))
+
+    assert instructions == ""
 
 
 async def test_tools_require_a_project(deps: TurnDeps) -> None:

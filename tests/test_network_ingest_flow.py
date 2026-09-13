@@ -7,6 +7,7 @@ queued at all.
 
 from __future__ import annotations
 
+import uuid
 from typing import TYPE_CHECKING
 
 import pypsa
@@ -18,14 +19,16 @@ from pypsa_app.backend.api.routes.network_ingest import router as ingest_router
 from pypsa_app.backend.api.routes.networks import router as networks_router
 from pypsa_app.backend.api.routes.tasks import router as tasks_router
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import Network
+from pypsa_app.backend.models import Network, Project, ProjectRole
 from pypsa_app.backend.settings import settings
 from tests.helpers.networks import await_task, imported_network, upload
+from tests.helpers.users import add_member, add_project, add_user, authenticate_as
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from fastapi import FastAPI
+    from sqlalchemy.orm import Session
 
 pytestmark = pytest.mark.prefect
 
@@ -232,3 +235,48 @@ def test_a_url_of_an_unsupported_type_is_refused(app: FastAPI) -> None:
 
     assert res.status_code == 422
     assert res.json()["detail"] == "Only .h5, .nc, .xlsx files are accepted"
+
+
+# ---------------------------------------------------------------------------
+# Project attachment
+# ---------------------------------------------------------------------------
+
+
+def test_upload_without_project_id_lands_in_the_personal_project(
+    app: FastAPI, sources: dict[str, Path]
+) -> None:
+    body = imported_network(TestClient(app), sources[".nc"])
+
+    with new_session() as db:
+        network = db.get(Network, uuid.UUID(body["id"]))
+        project = db.get(Project, network.project_id)
+        assert project.is_personal is True
+
+
+def test_upload_with_project_id_where_the_caller_is_viewer_is_403(
+    app: FastAPI, sources: dict[str, Path], db: Session
+) -> None:
+    project = add_project(db, add_user(db))
+    viewer = add_user(db)
+    add_member(db, project, viewer, ProjectRole.VIEWER)
+    authenticate_as(app, viewer)
+
+    res = TestClient(app).post(
+        "/networks/",
+        data={"project_id": str(project.id)},
+        files={"file": (sources[".nc"].name, sources[".nc"].read_bytes())},
+    )
+
+    assert res.status_code == 403
+
+
+def test_upload_with_an_unknown_project_id_is_404(
+    app: FastAPI, sources: dict[str, Path]
+) -> None:
+    res = TestClient(app).post(
+        "/networks/",
+        data={"project_id": str(uuid.uuid4())},
+        files={"file": (sources[".nc"].name, sources[".nc"].read_bytes())},
+    )
+
+    assert res.status_code == 404

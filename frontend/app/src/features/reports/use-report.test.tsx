@@ -26,6 +26,8 @@ const report = (partial: Partial<ReportResponse> = {}): ReportResponse => ({
   content: { sections: [] },
   created_at: "2026-08-04T10:00:00",
   updated_at: "2026-08-04T10:00:00",
+  project_id: "p1",
+  effective_role: "owner",
   ...partial,
 })
 

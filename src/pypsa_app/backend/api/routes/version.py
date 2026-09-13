@@ -24,6 +24,7 @@ def _auth_capabilities(db: Session) -> AuthCapabilities:
         return AuthCapabilities(
             enabled=False,
             registration_enabled=False,
+            registration_approval=False,
             setup_required=False,
             password_login_enabled=True,
             oidc_enabled=False,
@@ -33,6 +34,7 @@ def _auth_capabilities(db: Session) -> AuthCapabilities:
     return AuthCapabilities(
         enabled=True,
         registration_enabled=settings.auth_registration_enabled,
+        registration_approval=settings.auth_registration_approval,
         # An OIDC-only instance never bounces to /setup, but a used escape
         # hatch (password login back on, zero password users) correctly does.
         setup_required=pw_login_enabled and not login_capable_user_exists(db),

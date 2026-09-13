@@ -132,7 +132,9 @@ export default function SettingsPage() {
               <dd>
                 {mode === "single-user"
                   ? "single-user mode (authentication disabled)"
-                  : (user ? `${user.username} (${humanize(user.role)})` : mode)}
+                  : (user
+                      ? `${user.username} (${humanize(user.role)}, ${humanize(user.status)})`
+                      : mode)}
               </dd>
             </dl>
           </SettingsSection>

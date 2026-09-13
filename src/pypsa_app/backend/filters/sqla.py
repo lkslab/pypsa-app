@@ -69,9 +69,13 @@ def enum_coercer[E: enum.Enum](cls: type[E]) -> Callable[[str], E]:
     return coerce
 
 
-def project_coercer(s: str) -> uuid.UUID | None:
-    """Coerce a project facet value. The literal "none" selects unassigned rows."""
-    return None if s == "none" else uuid.UUID(s)
+def project_coercer(s: str) -> uuid.UUID:
+    """Coerce a project facet value.
+
+    Every project-bearing resource filterable on this facet now requires a
+    project, so there is no unassigned literal to special-case.
+    """
+    return uuid.UUID(s)
 
 
 def name_to_id[M: _HasId](

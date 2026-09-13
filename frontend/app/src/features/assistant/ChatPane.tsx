@@ -1,22 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { Loader2 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
-import { Link } from "react-router"
 import { Conversation, ConversationContent } from "@/components/ai-elements/conversation"
 import { PromptInput } from "@/components/ai-elements/prompt-input"
 import { RunChip } from "@/features/runs"
-import { Button } from "@/components/ui/button"
-import { Kbd } from "@/components/ui/kbd"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
 import { ChatMessage } from "./ChatMessage"
+import { ModelPicker } from "./ModelPicker"
 import { partsText, type TurnView } from "./turn"
-import { SUGGESTIONS } from "./suggestions"
 import { type AgentTurnStatus, useAgentTurn } from "@/lib/api/agent-stream"
 import type { AgentMessageResponse } from "@/lib/api/client"
 import {
@@ -29,8 +19,6 @@ import {
   useUpdateAgentSession,
   projectFilterQ,
 } from "@/lib/api/queries"
-import { KEYS } from "@/lib/keys"
-import { cn } from "@/lib/utils"
 import { useAuth } from "@/stores/auth"
 import { openTab } from "@/stores/tabs"
 
@@ -43,22 +31,33 @@ const RESUME_POLL_ATTEMPTS = 12
 /**
  * One conversation. The turns so far, the turn in flight, and the composer.
  * A project id only says which session list this pane reads from, so the
- * project panel shares the cache entry it already filled.
+ * project panel shares the cache entry it already filled. An `initialMessage`
+ * is the first message of a just-created session, sent once on mount then
+ * cleared by the parent through `onInitialSent`.
  */
 export function ChatPane({
   sessionId,
   projectId,
   fill,
+  initialMessage,
+  onInitialSent,
 }: {
   sessionId: string
   projectId?: string
   fill?: boolean
+  initialMessage?: string
+  onInitialSent?: () => void
 }) {
   const qc = useQueryClient()
-  const { data: messages, refetch, isLoading } = useAgentMessages(sessionId)
+  const { data: messages, refetch } = useAgentMessages(sessionId)
   const { data: sessions } = useAgentSessions(projectId ? projectFilterQ(projectId) : undefined)
   const send = useSendAgentMessage(sessionId)
   const cancel = useCancelAgentSession(sessionId)
+  const updateSession = useUpdateAgentSession(sessionId)
+  const { agentModels } = useAuth()
+  // Selecting the default stores null, so the session follows a later change of
+  // the instance default.
+  const sessionModel = sessions?.find((s) => s.id === sessionId)?.model ?? agentModels[0]
   const [liveMessageId, setLiveMessageId] = useState<string | null>(null)
   const turn = useAgentTurn(sessionId, liveMessageId)
   const activeRuns = useActiveRunSummaries()
@@ -165,9 +164,6 @@ export function ChatPane({
 
   const persisted = (messages ?? []).filter((m) => m.id !== liveMessageId)
   const streaming = liveMessageId !== null && turn.status === "streaming"
-  // Never true while the history is still in flight, so a session with turns
-  // never flashes the greeting before its messages have loaded.
-  const fresh = !isLoading && persisted.length === 0 && !liveMessageId
   // Name comes from the polled shell list, so a run past its 50-row window shows
   // the generic label. ponytail: fine until sessions routinely outrun the window.
   const waitingRun = activeRuns?.find((r) => r.id === pendingRun?.run_id)
@@ -183,16 +179,22 @@ export function ChatPane({
     })
   }
 
-  // Only a send that lands clears the composer, so a rejected one keeps the
-  // text. The first message of a project session also opens its Context tab:
-  // the chat has had the frame to itself so far, and from here on the tabs
-  // beside it are where the work shows up.
-  const openContext = fresh && !!projectId
-  const submit = (content: string) =>
-    startTurn(content, () => {
-      setInput("")
-      if (openContext) openTab({ kind: "context", sessionId })
-    })
+  // Only a send that lands clears the composer, so a rejected one keeps the text.
+  const submit = (content: string) => startTurn(content, () => setInput(""))
+
+  // The ref guards a resend on re-render, the parent's clear one after a remount.
+  const initialSentRef = useRef(false)
+  useEffect(() => {
+    if (!initialMessage || initialSentRef.current) return
+    initialSentRef.current = true
+    startTurn(initialMessage)
+    onInitialSent?.()
+    // The first message of a project session also opens its Context tab: the chat
+    // has had the frame to itself so far, and from here on the tabs beside it are
+    // where the work shows up.
+    if (projectId) openTab({ kind: "context", sessionId })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fire once for the handed-in message; the ref guards a resend
+  }, [initialMessage])
 
   /** Retry re-sends the message that produced the failed turn. It goes straight
    * to the mutation, leaving whatever is in the composer alone. */
@@ -242,47 +244,19 @@ export function ChatPane({
       disabled={send.isPending}
       placeholder="Ask about your networks…"
       autoFocus={fill}
+      modelSlot={
+        <ModelPicker
+          value={sessionModel}
+          onChange={(m) => updateSession.mutate({ model: m === agentModels[0] ? null : m })}
+        />
+      }
     />
   )
-
-  // The greeting only ever renders once the wide pane's own history has loaded,
-  // so a fresh mount never shows the centered layout for a session that turns
-  // out to have turns.
-  if (fill && fresh) {
-    return (
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-stretch justify-center gap-6 px-6">
-          <h2 className="text-center text-2xl font-semibold">Where would you like to start?</h2>
-          <p className="text-center text-sm text-muted-foreground">
-            Ask about this project&apos;s networks, or have a report written.
-          </p>
-          {composer}
-          <OpenerChips onPick={setInput} className="justify-center" />
-          <ModelPicker sessionId={sessionId} projectId={projectId} />
-          <div className="flex flex-wrap items-center justify-center gap-1.5 text-center text-xs text-muted-foreground">
-            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-              <span>Open a network from the sidebar to work beside the chat</span>
-              <span aria-hidden="true">·</span>
-            </span>
-            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-              <Kbd>{KEYS.palette}</Kbd>
-              command palette
-              <span aria-hidden="true">·</span>
-            </span>
-            <Button variant="link" render={<Link to="/networks" />}>
-              Browse networks
-            </Button>
-          </div>
-        </div>
-      </div>
-    )
-  }
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <Conversation>
         <ConversationContent className="mx-auto w-full max-w-3xl gap-4 px-6 py-6">
-          {fresh && <SessionOpeners onPick={setInput} />}
           {persisted.map((m, i) => (
             <ChatMessage
               key={m.id}
@@ -316,7 +290,6 @@ export function ChatPane({
           </div>
         )}
         {composer}
-        <ModelPicker sessionId={sessionId} projectId={projectId} />
       </div>
     </div>
   )
@@ -350,74 +323,4 @@ function liveStatus(status: AgentTurnStatus): TurnView["status"] {
   if (status === "cancelled") return "cancelled"
   if (status === "done") return "complete"
   return "streaming"
-}
-
-/** The suggestion buttons alone, shared between the side-pane greeting and the
- * wide empty-session layout, which supplies its own heading instead. */
-function OpenerChips({
-  onPick,
-  className,
-}: {
-  onPick: (text: string) => void
-  className?: string
-}) {
-  return (
-    <div className={cn("flex flex-wrap gap-2", className)}>
-      {SUGGESTIONS.map((s) => (
-        <button
-          key={s}
-          type="button"
-          className="rounded-full border border-border px-3 py-1.5 text-xs hover:bg-list-item-hover max-md:min-h-11"
-          onClick={() => onPick(s)}
-        >
-          {s}
-        </button>
-      ))}
-    </div>
-  )
-}
-
-/** What a new session opens with, inside the log. Picking one only loads the
- * composer, the reader still decides whether to send it. */
-function SessionOpeners({ onPick }: { onPick: (text: string) => void }) {
-  return (
-    <div className="flex flex-col gap-3 py-8">
-      <p className="text-sm text-muted-foreground">Where would you like to start?</p>
-      <OpenerChips onPick={onPick} />
-    </div>
-  )
-}
-
-/** The session's model, shown with the composer. A single configured model
- * renders as a plain label, two or more become a picker. Selecting the default
- * stores null, so the session follows a later change of the instance default. */
-function ModelPicker({ sessionId, projectId }: { sessionId: string; projectId?: string }) {
-  const { agentModels } = useAuth()
-  const { data: sessions } = useAgentSessions(projectId ? projectFilterQ(projectId) : undefined)
-  const updateSession = useUpdateAgentSession(sessionId)
-  const current = sessions?.find((s) => s.id === sessionId)?.model ?? agentModels[0]
-  if (!current) return null
-  return (
-    <div className="mx-auto flex w-full max-w-3xl items-center justify-end pt-1.5">
-      {agentModels.length < 2 ? (
-        <span className="px-2 text-xs text-muted-foreground">{current}</span>
-      ) : (
-        <Select
-          value={current}
-          onValueChange={(m) => updateSession.mutate({ model: m === agentModels[0] ? null : m })}
-        >
-          <SelectTrigger size="sm" className="w-56 text-xs">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {agentModels.map((m) => (
-              <SelectItem key={m} value={m}>
-                {m}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      )}
-    </div>
-  )
 }

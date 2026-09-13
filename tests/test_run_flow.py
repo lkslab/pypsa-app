@@ -683,6 +683,182 @@ def test_drain_measures_consumed_bytes_not_characters() -> None:
     assert offset == len(first.encode("utf-8")) + len(second.encode("utf-8"))
 
 
+# --- adoption: resuming a run whose original flow died ------------------------
+
+
+def _running_run(
+    db: Session, project: Project, backend: SnakedispatchBackend, **kwargs: object
+) -> Run:
+    """A RUNNING row with no flow run behind it, as a dead worker leaves one."""
+    user = db.scalar(select(User).where(User.username == "system"))
+    run = Run(
+        id=uuid.uuid4(),
+        user_id=user.id,
+        project_id=project.id,
+        backend_id=backend.id,
+        workflow=kwargs.pop("workflow", WORKFLOW_URL),
+        status=RunStatus.RUNNING,
+        **kwargs,
+    )
+    db.add(run)
+    db.commit()
+    return run
+
+
+def _adopt(run: Run):
+    from prefect.flow_engine import run_flow as _run_flow
+
+    parameters = {"run_id": run.id}
+    flow_run = new_flow_run(run_flow.adopt_run_flow, parameters=parameters)
+    return _run_flow(run_flow.adopt_run_flow, flow_run=flow_run, parameters=parameters)
+
+
+def test_adoption_of_live_job_resumes_console_from_log_size_and_events_from_zero(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _running_run(db, project, backend_row)
+    already_copied = "already-copied\n"
+    run_storage.append_console(run.id, already_copied)
+    fake = FakeComputeBackend(
+        statuses=[
+            JobStatusResponse(job_id="x", state="running"),
+            JobStatusResponse(job_id="x", state="exited", exit_code=0),
+        ],
+        console=["fresh-tail\n", ""],
+        events=['{"event": "progress", "done": 1, "total": 1}\n', ""],
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    _adopt(run)
+
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.COMPLETED
+    assert row.exit_code == 0
+
+    # The console copy resumes where the app-side log ends; the event log
+    # replays in full from 0.
+    console_offsets = [
+        offset for stream, offset in fake.tail_calls if stream == "console"
+    ]
+    events_offsets = [
+        offset for stream, offset in fake.tail_calls if stream == "events"
+    ]
+    assert console_offsets[0] == len(already_copied.encode())
+    assert events_offsets[0] == 0
+
+    log_text = run_storage.read_console_tail(run.id, 1 << 20)
+    assert log_text == "already-copied\nfresh-tail\n"
+    assert fake.created == []
+
+
+def test_adoption_replaying_already_applied_events_leaves_no_duplicate_job_rows(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pypsa_app.backend.services.run_record import apply_events
+    from snakedispatch.events import parse_events
+
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _running_run(db, project, backend_row)
+    event_text = (
+        '{"event": "job_info", "jobid": 1, "rule": "solve"}\n'
+        '{"event": "job_started", "jobs": [1], "ts": "2025-01-01T10:00:00+00:00"}\n'
+        '{"event": "job_finished", "jobid": 1, "ts": "2025-01-01T10:00:05+00:00"}\n'
+    )
+    with new_session() as seed:
+        row = seed.get(Run, run.id)
+        apply_events(seed, row, parse_events(event_text))
+        seed.commit()
+
+    fake = FakeComputeBackend(
+        statuses=[JobStatusResponse(job_id="x", state="exited", exit_code=0)],
+        events=[event_text],
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    _adopt(run)
+
+    db.expire_all()
+    jobs = job_rows(db, run.id)
+    assert len(jobs) == 1
+    assert jobs[0].status is RunJobStatus.COMPLETED
+    assert db.get(Run, run.id).status is RunStatus.COMPLETED
+
+
+def test_adoption_of_already_exited_job_finalizes_normally(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _running_run(db, project, backend_row)
+    fake = FakeComputeBackend(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=1)]
+    )
+    install_fake_backend(monkeypatch, fake)
+
+    with pytest.raises(run_flow.WorkflowFailedError):
+        _adopt(run)
+
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.FAILED
+    assert row.exit_code == 1
+    assert row.status_reason == REASON_NONZERO_EXIT.format(code=1)
+    assert row.completed_at is not None
+
+
+def test_adoption_of_unknown_job_marks_row_crashed(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _running_run(db, project, backend_row)
+    fake = FakeComputeBackend([JobNotFoundError(404, "gone")])
+    install_fake_backend(monkeypatch, fake)
+
+    with pytest.raises(run_flow.WorkflowFailedError):
+        _adopt(run)
+
+    db.expire_all()
+    row = db.get(Run, run.id)
+    assert row.status is RunStatus.CRASHED
+    assert row.status_reason == REASON_JOB_UNKNOWN
+
+
+def test_adoption_fires_the_callback_exactly_once(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _project(db)
+    _make_clone_dir(project)
+    backend_row = _backend(db)
+    run = _running_run(
+        db, project, backend_row, callback_url="http://listener.invalid/hook"
+    )
+    fake = FakeComputeBackend(
+        [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
+    )
+    install_fake_backend(monkeypatch, fake)
+    calls: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        run_flow,
+        "send_pending",
+        lambda p: (
+            p is not None and calls.append((p.payload["run_id"], p.payload["status"]))
+        ),
+    )
+
+    _adopt(run)
+
+    assert calls == [(str(run.id), RunStatus.COMPLETED.value)]
+
+
 # --- transient tail errors mid-monitor -----------------------------------
 
 

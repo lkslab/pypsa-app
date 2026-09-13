@@ -537,11 +537,11 @@ def _git_wt(project_id, *args: str) -> str:
     ).stdout.strip()
 
 
-def _cloned_project(db, tmp_path, *, visibility=None) -> uuid.UUID:
+def _cloned_project(db, tmp_path, *, instance_visible: bool = False) -> uuid.UUID:
     """A project with a real workflow clone (a committed Snakefile) and a pin."""
-    project = Project(user_id=_only_user(db), name="p")
-    if visibility is not None:
-        project.visibility = visibility
+    project = Project(
+        user_id=_only_user(db), name="p", instance_visible=instance_visible
+    )
     db.add(project)
     db.commit()
     project_id = project.id
@@ -696,12 +696,12 @@ def test_diff_without_clone_is_404(app: FastAPI, db) -> None:
 def test_diff_readable_by_stranger_on_public_project(
     app: FastAPI, db, tmp_path
 ) -> None:
-    from pypsa_app.backend.models import User, UserRole, Visibility
+    from pypsa_app.backend.models import User, UserRole, UserStatus
 
-    project_id = _cloned_project(db, tmp_path, visibility=Visibility.PUBLIC)
+    project_id = _cloned_project(db, tmp_path, instance_visible=True)
     (provisioned_dir(project_id) / "new.txt").write_text("hello\n")
 
-    stranger = User(username="stranger", role=UserRole.USER)
+    stranger = User(username="stranger", role=UserRole.MEMBER, status=UserStatus.ACTIVE)
     db.add(stranger)
     db.commit()
     stranger_id = stranger.id
@@ -777,7 +777,7 @@ def _cloned_config_project(db, tmp_path, *, with_default: bool = True) -> uuid.U
 
 
 def _add_run(
-    project_id,
+    project_id: uuid.UUID,
     *,
     config_snapshot: str | None,
     configfile: str | None = "config/mine.yaml",
@@ -830,14 +830,6 @@ def test_run_deviations_use_frozen_snapshot(app: FastAPI, db, tmp_path) -> None:
 def test_run_deviations_404_without_snapshot(app: FastAPI, db, tmp_path) -> None:
     project_id = _cloned_config_project(db, tmp_path)
     run_id = _add_run(project_id, config_snapshot=None)
-    client = TestClient(app)
-
-    res = client.get(f"/runs/{run_id}/config/deviations")
-    assert res.status_code == 404, res.text
-
-
-def test_run_deviations_404_without_project(app: FastAPI, db) -> None:
-    run_id = _add_run(None, config_snapshot="a: 1\n")
     client = TestClient(app)
 
     res = client.get(f"/runs/{run_id}/config/deviations")
@@ -988,10 +980,9 @@ def _submit(client: TestClient, project_id: str) -> str:
         if project.workflow_url is None:
             origin = local_git_origin()
             clone = provisioned_dir(project_id)
-            clone.parent.mkdir(parents=True, exist_ok=True)
-            subprocess.run(
-                ["git", "clone", origin, str(clone)], check=True, capture_output=True
-            )
+            # The app dir already exists from project creation, so a raw
+            # `git clone` would refuse it. Use the app's own clone helper.
+            workdir_git.clone_repo(origin, clone)
             project.workflow_url = origin
             db.commit()
     res = client.post(f"{API}/runs/", headers=JSON, json={"project_id": project_id})

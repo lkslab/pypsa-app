@@ -15,11 +15,7 @@ from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.referee.bundle_static import check_bundle_static
 from pypsa_app.backend.referee.report import check_report, report_scaffold
 from pypsa_app.backend.referee.tracker import check_tracker, tracker_scaffold
-from pypsa_app.backend.services.project_workdir import (
-    ensure_session_dir,
-    project_dir,
-    session_dir,
-)
+from pypsa_app.backend.services.project_workdir import project_dir, session_dir
 from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
@@ -57,8 +53,7 @@ def read_artifact(project: Project, session_id: uuid.UUID, name: str) -> str:
         msg = "bundle.yaml does not exist yet"
         raise ArtifactError(msg)
     scaffold = report_scaffold() if name == "report.md" else tracker_scaffold()
-    sdir = ensure_session_dir(project, session_id)
-    (sdir / name).write_text(scaffold)
+    (session_dir(project, session_id) / name).write_text(scaffold)
     return scaffold
 
 
@@ -106,8 +101,7 @@ def write_artifact(
     scoping key is settled is judged by the pre-bundle rules.
     """
     _require_known(name)
-    sdir = ensure_session_dir(project, session_id)
-    (sdir / name).write_text(content)
+    (session_dir(project, session_id) / name).write_text(content)
     return _check(project, session_id, name, content, stage)
 
 

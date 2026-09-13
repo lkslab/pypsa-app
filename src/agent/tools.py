@@ -4,6 +4,8 @@ Most tools call the pypsa-app API or dispatch a nested agent. The workspace
 tools reach the session's project directory through `agent.workdir` and
 are hidden unless the turn carries both an exec config and a project; the
 two that hand a run's outputs to the app wait for post-oracle.
+create_workspace is the exception, since it only queues an app-owned Prefect
+git clone, not unsandboxed exec, so it is hidden only for lack of a project.
 `save_report` shows only without a project; a project's report is report.md.
 """
 
@@ -104,11 +106,27 @@ async def _exec_enabled(
     return tool_def if active else None
 
 
+async def _project_present(
+    ctx: RunContext[TurnDeps], tool_def: ToolDefinition
+) -> ToolDefinition | None:
+    """Hide create_workspace unless the turn has a project.
+
+    Unlike the other exec tools, create_workspace only queues an app-owned
+    Prefect git clone, so it needs no exec config to be safe to expose.
+    """
+    return tool_def if ctx.deps.project is not None else None
+
+
 @agent.instructions
 def project_instructions(ctx: RunContext[TurnDeps]) -> str:
-    """Tell the model about the session's project working tree."""
+    """Tell the model about the session's project working tree.
+
+    The working-directory and clone guidance applies whenever a project
+    exists, exec on or off, since create_workspace only queues an app-owned
+    clone.
+    """
     deps = ctx.deps
-    if deps.exec_config is None or deps.project is None:
+    if deps.project is None:
         return ""
     return project_instructions_text(
         _project_dir_path(deps.project), deps.project.workflow_url
@@ -139,7 +157,7 @@ async def save_report(
     return json_dict(response)
 
 
-@agent.tool(prepare=_workspace_enabled)
+@agent.tool(prepare=_project_present)
 async def create_workspace(
     ctx: RunContext[TurnDeps], workflow: str | None = None, ref: str | None = None
 ) -> dict[str, Any]:

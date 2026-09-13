@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.admin import router as admin_router
-from pypsa_app.backend.models import SnakedispatchBackend, User, UserRole
+from pypsa_app.backend.models import SnakedispatchBackend, User, UserRole, UserStatus
 from pypsa_app.backend.services.backend_registry import BackendRegistry
 from pypsa_app.backend.services.compute import ComputeError
 from pypsa_app.backend.services.compute.http import HttpComputeBackend
@@ -25,8 +25,12 @@ def app(app_factory) -> FastAPI:
     return app_factory((admin_router, "/admin"))
 
 
-def add_user(db: Session, role: UserRole = UserRole.USER) -> User:
-    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=role)
+def add_user(
+    db: Session,
+    role: UserRole = UserRole.MEMBER,
+    status: UserStatus = UserStatus.ACTIVE,
+) -> User:
+    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=role, status=status)
     db.add(user)
     db.commit()
     return user

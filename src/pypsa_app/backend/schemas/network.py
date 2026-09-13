@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
-from pypsa_app.backend.models import Visibility
+from pypsa_app.backend.models import ProjectRole
 from pypsa_app.backend.schemas.auth import UserPublicResponse
 from pypsa_app.backend.schemas.common import ListMeta
 
@@ -42,14 +42,13 @@ class NetworkResponse(BaseModel):
     meta: dict[str, Any] | None = None
     facets: dict[str, Any] | None = None
 
-    # Ownership, visibility and provenance
-    visibility: Visibility = Visibility.PRIVATE
-    # What the row's reach actually is, which the project overrides while
-    # attached. Clients read this rather than recomputing it from the project.
-    effective_visibility: Visibility = Visibility.PRIVATE
+    # Ownership and provenance
     owner: UserPublicResponse
     source_run_id: UUID | None = None
-    project_id: UUID | None = None
+    project_id: UUID
+    # The caller's role on the network's project, stamped by the route/service
+    # that resolved it rather than recomputed from a raw project_id.
+    effective_role: ProjectRole
 
     # Model properties
     tags: list[str | dict[str, Any]] | None = None
@@ -73,36 +72,19 @@ class NetworkListResponse(BaseModel):
     meta: NetworkListMeta
 
 
-class _NetworkUpdateBase(BaseModel):
-    """Fields both the owner and the admin form can set."""
+class NetworkUpdate(BaseModel):
+    """The one field an editor can change directly. A network's project is
+    fixed at creation, so moving it between projects is not exposed here."""
 
-    visibility: Visibility | None = None
     name: str | None = None
-
-
-class NetworkUpdate(_NetworkUpdateBase):
-    """Fields any network owner can update.
-
-    An omitted ``project_id`` leaves the attachment alone, null detaches.
-    """
-
-    project_id: UUID | None = None
-
-
-class NetworkAdminUpdate(_NetworkUpdateBase):
-    """Admin-only fields.
-
-    No ``project_id``: filing a row under a project is the owner's call, so
-    advertising the field here would only promise something the handler drops.
-    """
-
-    user_id: UUID | None = None
 
 
 class NetworkRegisterRequest(BaseModel):
     """A network file on this machine to adopt by path. Local mode only."""
 
     path: str
+    # Absent means the caller's personal project.
+    project_id: UUID | None = None
 
 
 class ComponentDataResponse(BaseModel):

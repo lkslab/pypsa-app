@@ -19,7 +19,7 @@ import {
   type TaskQueuedResponse,
 } from "../client"
 import { invalidateNetworkLists, invalidateProjectLists, invalidateRunLists, keys } from "./keys"
-import { showApiError, visibilityMessage, type FilterAst } from "./shared"
+import { showApiError, type FilterAst } from "./shared"
 
 export interface ProjectListParams {
   offset?: number
@@ -303,14 +303,11 @@ export function useUpdateProject(id: string) {
   return useMutation({
     mutationFn: async (body: ProjectUpdate) =>
       unwrap(await api.PATCH("/api/v1/projects/{project_id}", { params: { path: { project_id: id } }, body })),
-    onSuccess: (_data, body) => {
-      // Visibility reaches every object in the project, so it gets its own word.
-      // A rename or other field edit is already visible on the project page, so
-      // only the visibility change, invisible anywhere else, gets a toast.
-      if (body.visibility) toast.success(visibilityMessage("Project", body.visibility))
+    onSuccess: () => {
       qc.invalidateQueries({ queryKey: keys.project(id) })
       invalidateProjectLists(qc)
-      // Members inherit the project's reach, so every list holding one is stale.
+      // instance_visible reaches every object in the project, so every list
+      // holding one is stale too.
       invalidateNetworkLists(qc)
       invalidateRunLists(qc)
       qc.invalidateQueries({ queryKey: keys.reports() })
@@ -345,66 +342,6 @@ export function useDeleteProject() {
       invalidateRunLists(qc)
       qc.invalidateQueries({ queryKey: keys.reports() })
       qc.invalidateQueries({ queryKey: keys.agentSessions() })
-    },
-    onError: showApiError,
-  })
-}
-
-/**
- * The kinds of object this control can file. A report is created into its
- * project and never moves, so it is not one of them.
- */
-export type ProjectMemberKind = "network" | "run" | "session"
-
-export interface AssignProjectVars {
-  kind: ProjectMemberKind
-  id: string
-  /** The project to file the object under, or null to detach it. */
-  projectId: string | null
-}
-
-/**
- * Attach, move or detach one object. Every kind takes the same field, so one
- * control serves them all instead of a mutation per call site. The object's
- * reach changes with the project, so every member list is invalidated.
- */
-export function useAssignProject() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: async ({ kind, id, projectId }: AssignProjectVars) => {
-      const project_id = projectId
-      if (kind === "network")
-        return unwrap(
-          await api.PATCH("/api/v1/networks/{network_id}", {
-            params: { path: { network_id: id } },
-            body: { project_id },
-          }),
-        )
-      if (kind === "run")
-        return unwrap(
-          await api.PATCH("/api/v1/runs/{run_id}", {
-            params: { path: { run_id: id } },
-            body: { project_id },
-          }),
-        )
-      return unwrap(
-        await api.PATCH("/api/v1/agent/sessions/{session_id}", {
-          params: { path: { session_id: id } },
-          body: { project_id },
-        }),
-      )
-    },
-    onSuccess: (_data, { kind, id }) => {
-      // The object's row moves or disappears from the list right in front of the
-      // control that made the change, so a toast would only repeat it.
-      // Sessions have no per-id key, so the list invalidation below is theirs.
-      if (kind !== "session")
-        qc.invalidateQueries({ queryKey: kind === "network" ? keys.network(id) : keys.run(id) })
-      invalidateNetworkLists(qc)
-      invalidateRunLists(qc)
-      qc.invalidateQueries({ queryKey: keys.reports() })
-      qc.invalidateQueries({ queryKey: keys.agentSessions() })
-      qc.invalidateQueries({ queryKey: keys.projectRoot() })
     },
     onError: showApiError,
   })

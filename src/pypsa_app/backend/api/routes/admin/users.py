@@ -71,7 +71,7 @@ def create_user(
     admin: Annotated[User, Depends(require_permission(Permission.USERS_MANAGE))],
     db: Annotated[Session, Depends(get_db)],
 ) -> User:
-    """Create an active user with a password. USER or ADMIN only."""
+    """Create an active user with a password. MEMBER or ADMIN, admin's choice."""
     return users_service.create_user(db, body, actor=admin)
 
 
@@ -118,15 +118,24 @@ def reset_user_password(
     return Response(status_code=204)
 
 
-@router.post("/users/{user_id}/deactivate", status_code=204)
-def deactivate_user(
+@router.post("/users/{user_id}/disable", response_model=UserResponse)
+def disable_user(
     user: Annotated[User, Depends(get_user(Permission.USERS_MANAGE))],
     admin: Annotated[User, Depends(get_active_user)],
     db: Annotated[Session, Depends(get_db)],
-) -> Response:
-    """Block a user's login by moving them to pending. Also serves as reject."""
-    users_service.deactivate_user(db, user, actor=admin)
-    return Response(status_code=204)
+) -> User:
+    """Block a user's login and revoke their sessions. Also serves as reject."""
+    return users_service.disable_user(db, user, actor=admin)
+
+
+@router.post("/users/{user_id}/enable", response_model=UserResponse)
+def enable_user(
+    user: Annotated[User, Depends(get_user(Permission.USERS_MANAGE))],
+    admin: Annotated[User, Depends(get_active_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> User:
+    """Return a disabled user to active."""
+    return users_service.enable_user(db, user, actor=admin)
 
 
 @router.delete("/users/{user_id}")
@@ -145,7 +154,7 @@ def delete_user(
 
 @router.get("/users/{user_id}/backends", response_model=list[BackendResponse])
 def list_user_backends(
-    user: Annotated[User, Depends(get_user(Permission.SYSTEM_MANAGE))],
+    user: Annotated[User, Depends(get_user(Permission.BACKENDS_MANAGE))],
 ) -> list[SnakedispatchBackend]:
     """List backends assigned to a user."""
     return user.backends
@@ -154,7 +163,7 @@ def list_user_backends(
 @router.post("/users/{user_id}/backends")
 def assign_backend_to_user(
     body: BackendAssign,
-    user: Annotated[User, Depends(get_user(Permission.SYSTEM_MANAGE))],
+    user: Annotated[User, Depends(get_user(Permission.BACKENDS_MANAGE))],
     db: Annotated[Session, Depends(get_db)],
 ) -> MessageResponse:
     """Assign a backend to a user (mirror of POST /backends/{id}/users)."""
@@ -168,7 +177,7 @@ def assign_backend_to_user(
 @router.delete("/users/{user_id}/backends/{backend_id}")
 def unassign_backend_from_user(
     backend_id: UUID,
-    user: Annotated[User, Depends(get_user(Permission.SYSTEM_MANAGE))],
+    user: Annotated[User, Depends(get_user(Permission.BACKENDS_MANAGE))],
     db: Annotated[Session, Depends(get_db)],
 ) -> MessageResponse:
     """Remove a backend from a user.

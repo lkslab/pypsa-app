@@ -33,7 +33,7 @@ def app(app_factory) -> FastAPI:
 
 
 def _user(db: Session) -> User:
-    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=UserRole.USER)
+    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=UserRole.MEMBER)
     db.add(user)
     db.commit()
     return user
@@ -165,15 +165,6 @@ def test_a_completed_run_of_another_kind_does_not_advance_the_stage(
     _run(db, user, project, session, kind="workflow")
 
     assert study_stage(db, project, session.id) == "scoping"
-
-
-def test_session_stage_is_scoping_without_a_project(db: Session) -> None:
-    user = _user(db)
-    session = AgentSession(user_id=user.id)
-    db.add(session)
-    db.commit()
-
-    assert session_stage(db, session) == "scoping"
 
 
 def test_session_stage_reads_the_sessions_project(db: Session) -> None:

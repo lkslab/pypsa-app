@@ -189,6 +189,9 @@ __all__ = [
     "LOCAL_BACKEND_NAME",
     "LOCAL_BACKEND_URL",
     "BackendRegistry",
+    # Re-exported: the reconcile poller's adoption probe resolves backends
+    # through this module attribute, so one test patch covers registry and probe.
+    "compute_backend_for",
     "is_local_backend",
     "probe_backends",
     "sync_backends",

@@ -2,32 +2,31 @@
 
 import logging
 from collections.abc import Sequence
-from typing import Annotated, Literal
+from typing import Annotated, Literal, cast
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from fastapi import Path as PathParam
 from fastapi.responses import PlainTextResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import (
-    UNSET,
     Authorized,
+    get_active_user,
     get_backend_registry,
     get_db,
     load_project,
-    require_permission,
     require_run,
-    resolve_project_assignment,
+    resolve_access,
 )
 from pypsa_app.backend.api.utils.streaming import file_download_response
 from pypsa_app.backend.models import (
-    Permission,
+    Project,
+    ProjectRole,
     Run,
     SnakedispatchBackend,
     User,
 )
 from pypsa_app.backend.pagination import FilteredListParams
-from pypsa_app.backend.permissions import can_modify
 from pypsa_app.backend.schemas.backend import BackendPublicResponse
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.run import (
@@ -36,7 +35,6 @@ from pypsa_app.backend.schemas.run import (
     RunJobsResponse,
     RunListResponse,
     RunResponse,
-    RunUpdate,
 )
 from pypsa_app.backend.services import run_control
 from pypsa_app.backend.services.backend_registry import BackendRegistry
@@ -53,7 +51,7 @@ from pypsa_app.backend.services.run_dispatch import (
     resolve_run_target,
 )
 from pypsa_app.backend.services.run_logs import console_sse, console_text
-from pypsa_app.backend.services.run_queries import list_runs_page
+from pypsa_app.backend.services.run_queries import list_runs_page, run_response
 from pypsa_app.backend.services.run_record import jobs_response
 from pypsa_app.backend.services.workdir_git import show_file
 from pypsa_app.backend.services.workspace import ensure_ground_truth
@@ -66,7 +64,7 @@ logger = logging.getLogger(__name__)
 @router.get("/backends", response_model=list[BackendPublicResponse])
 def list_user_backends(
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(require_permission(Permission.RUNS_VIEW))],
+    user: Annotated[User, Depends(get_active_user)],
 ) -> Sequence[SnakedispatchBackend]:
     """Return the backends available to the current user."""
     return get_user_backends(user, db)
@@ -75,20 +73,28 @@ def list_user_backends(
 @router.post("/", status_code=201)
 async def create_run(
     body: RunCreate,
+    request: Request,
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(require_permission(Permission.RUNS_MODIFY))],
+    user: Annotated[User, Depends(get_active_user)],
 ) -> RunResponse:
     """Submit a new run inside its project's workdir.
 
-    A provisioned project runs its pinned workflow, a registered one the
-    user's own checkout in place. One creation path for every backend:
-    every run is the same Prefect flow (``tasks/run_flow.py``) over the
-    ``ComputeBackend`` resolved for it, in-process for local, over
-    Snakedispatch's HTTP routes for anything else.
+    Demands EDITOR on ``body.project_id``. A provisioned project runs its
+    pinned workflow, a registered one the user's own checkout in place. One
+    creation path for every backend: every run is the same Prefect flow
+    (``tasks/run_flow.py``) over the ``ComputeBackend`` resolved for it,
+    in-process for local, over Snakedispatch's HTTP routes for anything else.
     """
     project = load_project(db, body.project_id)
-    if project is None or not can_modify(user, project):
-        raise HTTPException(404, "Project not found")
+    access = resolve_access(
+        user,
+        project,
+        ProjectRole.EDITOR,
+        not_found="Project not found",
+        request=request,
+    )
+    # resolve_access already raised if project is None, so this cast is safe.
+    project = cast("Project", project)
 
     backend, workflow = resolve_run_target(
         db,
@@ -104,7 +110,6 @@ async def create_run(
         snakemake_args=body.snakemake_args,
         extra_files=body.extra_files,
         callback_url=str(body.callback_url) if body.callback_url else None,
-        visibility=body.visibility,
     )
     run = await dispatch_run(
         db, user=user, project=project, backend=backend, params=params
@@ -118,14 +123,14 @@ async def create_run(
             "backend": backend.name,
         },
     )
-    return RunResponse.model_validate(run)
+    return run_response(run, access)
 
 
 @router.get("/")
 def list_runs(
     filters: Annotated[FilteredListParams, Query()],
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(require_permission(Permission.RUNS_VIEW))],
+    user: Annotated[User, Depends(get_active_user)],
 ) -> RunListResponse:
     """List runs visible to the current user."""
     return list_runs_page(db, user, filters)
@@ -133,7 +138,7 @@ def list_runs(
 
 @router.get("/{run_id}")
 def get_run(
-    auth: Annotated[Authorized[Run], Depends(require_run("read"))],
+    auth: Annotated[Authorized[Run], Depends(require_run())],
 ) -> RunResponse:
     """Get run detail, read straight off the row.
 
@@ -141,12 +146,12 @@ def get_run(
     (``tasks/run_flow.py``, with the reconcile poller as crash net), so this
     never refreshes anything live.
     """
-    return RunResponse.model_validate(auth.model)
+    return run_response(auth.model, auth.access)
 
 
 @router.get("/{run_id}/jobs")
 def get_run_jobs(
-    auth: Annotated[Authorized[Run], Depends(require_run("read"))],
+    auth: Annotated[Authorized[Run], Depends(require_run())],
     db: Annotated[Session, Depends(get_db)],
 ) -> RunJobsResponse:
     """Every ``run_jobs`` row for this run, plus per-rule aggregates and the DAG.
@@ -159,7 +164,7 @@ def get_run_jobs(
 
 @router.get("/{run_id}/config", response_class=PlainTextResponse)
 def get_run_config(
-    auth: Annotated[Authorized[Run], Depends(require_run("read"))],
+    auth: Annotated[Authorized[Run], Depends(require_run())],
 ) -> PlainTextResponse:
     """Return the config file snapshot captured when the run was created."""
     run = auth.model
@@ -170,7 +175,7 @@ def get_run_config(
 
 @router.get("/{run_id}/config/deviations")
 def get_run_config_deviations(
-    auth: Annotated[Authorized[Run], Depends(require_run("read"))],
+    auth: Annotated[Authorized[Run], Depends(require_run())],
     db: Annotated[Session, Depends(get_db)],
 ) -> ConfigDeviationsResponse:
     """How the run's frozen config deviates from the workflow's stock default.
@@ -181,8 +186,6 @@ def get_run_config_deviations(
     run = auth.model
     if run.config_snapshot is None:
         raise HTTPException(404, "No config snapshot for this run")
-    if run.project is None:
-        raise HTTPException(404, "Run is not attached to a project")
     pin = ensure_ground_truth(db, run.project)
     if pin is None or not has_workflow_clone(run.project):
         raise HTTPException(404, "Project has no pinned workspace")
@@ -198,27 +201,9 @@ def get_run_config_deviations(
     )
 
 
-@router.patch("/{run_id}")
-def update_run(
-    body: RunUpdate,
-    auth: Annotated[Authorized[Run], Depends(require_run("modify"))],
-    db: Annotated[Session, Depends(get_db)],
-) -> RunResponse:
-    """Update run properties. Only owner or admin can update."""
-    run = auth.model
-    if body.visibility is not None:
-        run.visibility = body.visibility
-    project = resolve_project_assignment(db, auth.user, run.user_id, body)
-    if project is not UNSET:
-        run.project_id = project
-    db.commit()
-    db.refresh(run)
-    return RunResponse.model_validate(run)
-
-
 @router.get("/{run_id}/logs")
 async def stream_run_logs(
-    auth: Annotated[Authorized[Run], Depends(require_run("read"))],
+    auth: Annotated[Authorized[Run], Depends(require_run())],
     output_format: Annotated[
         Literal["text"] | None,
         Query(alias="format", description="'text' for plain text logs"),
@@ -241,7 +226,7 @@ async def stream_run_logs(
 @router.get("/{run_id}/outputs/{path:path}")
 def download_run_output(
     path: Annotated[str, PathParam(description="File path relative to work directory")],
-    auth: Annotated[Authorized[Run], Depends(require_run("read"))],
+    auth: Annotated[Authorized[Run], Depends(require_run())],
     output_format: Annotated[
         Literal["text"] | None,
         Query(alias="format", description="'text' for inline plain text"),
@@ -249,8 +234,6 @@ def download_run_output(
 ) -> StreamingResponse:
     """Download an output file, or display inline with ?format=text."""
     run = auth.model
-    if run.project is None:
-        raise HTTPException(404, "File not found")
     file_path = resolve_workdir_file(run.project, path)
     return file_download_response(file_path, path, output_format)
 
@@ -258,7 +241,7 @@ def download_run_output(
 @router.post("/{run_id}/cancel")
 def cancel_run(
     background_tasks: BackgroundTasks,
-    auth: Annotated[Authorized[Run], Depends(require_run("modify"))],
+    auth: Annotated[Authorized[Run], Depends(require_run(ProjectRole.EDITOR))],
     db: Annotated[Session, Depends(get_db)],
     registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
 ) -> MessageResponse:
@@ -288,7 +271,7 @@ def cancel_run(
 
 @router.delete("/{run_id}")
 def delete_run(
-    auth: Annotated[Authorized[Run], Depends(require_run("modify"))],
+    auth: Annotated[Authorized[Run], Depends(require_run(ProjectRole.EDITOR))],
     db: Annotated[Session, Depends(get_db)],
     registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
 ) -> MessageResponse:

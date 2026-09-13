@@ -4,8 +4,8 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.api.deps import get_db, load_networks, require_permission
-from pypsa_app.backend.models import Permission, User
+from pypsa_app.backend.api.deps import get_active_user, get_db, load_networks
+from pypsa_app.backend.models import User
 from pypsa_app.backend.ratelimit import rate_limit_expensive
 from pypsa_app.backend.schemas.plot import PlotParams
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 async def generate_plot(
     body: PlotParams,
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(require_permission(Permission.NETWORKS_VIEW))],
+    user: Annotated[User, Depends(get_active_user)],
 ) -> TaskQueuedResponse:
     """Generate plot from PyPSA network or NetworkCollection statistics"""
     networks = load_networks(db, body.network_ids, user)

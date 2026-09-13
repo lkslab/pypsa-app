@@ -247,8 +247,12 @@ the same project row on re-registration; a checkout without one at a path the ap
 was deleted and cloned again, and nothing survives that (the stale project and its contents are
 deleted before the new one is created). App-owned
 state lives in a git-excluded `.pypsa-app/` inside it (`project.json`, promoted networks, the run
-control files snakedispatch writes). Listings and file resolution hide every dot-prefixed segment, so
-`.pypsa-app/`, `.git/` and `.snakemake/` never surface through the API.
+control files snakedispatch writes). For a provisioned project the `.pypsa-app/` container is created
+eagerly at project creation (and the session dir at session creation), so the assistant's artifacts
+(report.md, tracker.yaml) work before any workflow clone; the workflow checkout is cloned lazily
+(`create_workspace`, an init+fetch into the pre-existing container) and only runs and config writes
+gate on it via `has_workflow_clone`, never artifact or figure ops. Listings and file resolution hide
+every dot-prefixed segment, so `.pypsa-app/`, `.git/` and `.snakemake/` never surface through the API.
 `backend/services/project_workdir.py` is the only module allowed to touch workdir paths. The app
 hands snakedispatch and the agent the resolved absolute path (`workdir_path`, `ProjectDirInfo.workdir`);
 neither derives a project directory from an id.
@@ -323,5 +327,6 @@ validates every stack shape renders, without starting anything.
 - **Errors.** Services, tasks, filters and utils raise `DomainError` subclasses from `backend/errors.py` or their own module, never `fastapi.HTTPException` (ruff `TID251` enforces it outside `backend/api/`, `main.py`, `auth/`, `ratelimit.py`). `api/error_handlers.py` holds the only translation to HTTP; routes call services bare and never `try/except` a domain error to re-raise it as HTTP. Background flows and `sanitize_task_error` render `DomainError.detail` verbatim, so the detail is client-facing: name the artifact or the rule, never a filesystem path.
 - **Broad excepts.** `except Exception` is allowed at four kinds of site: cleanup-then-reraise (`unlink`/`rmtree`/`rollback` then bare `raise`, no log needed); a best-effort side effect whose failure must not fail the caller (cancel, callback, cache access, startup backend probe); fault isolation so the rest of a batch, loop, flow wrapper, or referee check proceeds; a liveness probe whose `False` return is the whole report. Every swallow logs at WARNING or above with `exc_info=True` and the subject id (run, task, key), or records the failure in the result the caller reads (a referee `Verdict`, a flow's error field). Probes log at DEBUG. `# noqa: BLE001` is legal only where the body neither re-raises nor logs with `exc_info`, and every such noqa carries a trailing reason.
 - **Subprocesses.** Every subprocess goes through `backend/process/command.py` (`run_command`, `run_git`) or `process/supervise.py`; no direct `subprocess` import elsewhere in `pypsa_app/backend`.
+- **Authorization.** `backend/policy.py` is the only place a project role is computed; route dependencies (`api/deps.py`) resolve an `Access` once and services take it, never re-derive the role themselves. 404 when the caller holds no role on the project at all, 403 once a role exists but ranks below what the action demands. Admin capabilities are the four `Permission` members (`users:manage`, `backends:manage`, `system:manage`, `projects:manage_all`) — an instance-wide concern, separate from project roles. See `docs/authorization.md` for the full model.
 - **Logging.** Log context goes through `extra={...}` with the subject id; request/run/task ids come from `observability/correlation.py` contextvars and are never passed by hand.
 - **Quality gates.** mypy strict and coverage span `src/pypsa_app`, `src/agent`, `src/snakedispatch`; pre-commit is the lint gate; `scripts/check_compose.sh` validates every compose stack shape.

@@ -9,6 +9,11 @@ name: pypsa-app
 
 services:
   api:
+    # Tracks :main, where the squashed alembic revision bumps every schema
+    # change. Reset the disposable DB from scratch on a bumped revision instead
+    # of refusing to boot. Never set this where the data matters.
+    environment:
+      DB_RESET_ON_DRIFT: "true"
     labels:
       com.centurylinklabs.watchtower.enable: "true"
   prefect-worker:

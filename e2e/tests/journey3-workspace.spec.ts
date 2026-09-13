@@ -35,13 +35,18 @@ interface TaskStatus {
 }
 
 /**
- * Upload the fixture and wait for the import task, returning the network's id.
+ * Upload the fixture into `projectId` and wait for the import task, returning
+ * the network's id.
  *
  * `POST /api/v1/networks/` answers 202 with a task id. The file is on disk but
  * the row does not exist yet, so a browser sent to the list too early would find
- * nothing there.
+ * nothing there. A network's project is fixed at creation, so the target
+ * project rides along on the upload rather than a later move.
  */
-async function importFixtureNetwork(request: APIRequestContext): Promise<string> {
+async function importFixtureNetwork(
+  request: APIRequestContext,
+  projectId: string,
+): Promise<string> {
   const upload = await request.post("/api/v1/networks/", {
     multipart: {
       // The route gates on the extension (.nc/.h5/.xlsx) before it reads a byte.
@@ -50,6 +55,7 @@ async function importFixtureNetwork(request: APIRequestContext): Promise<string>
         mimeType: "application/x-netcdf",
         buffer: readFileSync(FIXTURE),
       },
+      project_id: projectId,
     },
   })
   expect(upload.status(), await upload.text()).toBe(202)
@@ -99,14 +105,14 @@ test("a network opens from the list and as a tab in its project", async ({ page,
   expect(project.status(), await project.text()).toBe(201)
   const { id: projectId } = (await project.json()) as { id: string }
 
-  const networkId = await importFixtureNetwork(request)
+  const networkId = await importFixtureNetwork(request, projectId)
 
-  // Two things at once, both needed below: the name every surface labels the
-  // network with, and the project whose workspace can hold it as a tab. The
-  // rename also survives the importer's de-duplication (the same file uploaded
-  // twice folds into the first row, so the filename cannot identify this run's).
+  // The name every surface labels the network with. The rename also survives
+  // the importer's de-duplication (the same file uploaded twice folds into the
+  // first row, so the filename cannot identify this run's). The project is
+  // already the upload's, a network's project being fixed at creation.
   const rename = await request.patch(`/api/v1/networks/${networkId}`, {
-    data: { name: networkName, project_id: projectId },
+    data: { name: networkName },
   })
   expect(rename.status(), await rename.text()).toBe(200)
 

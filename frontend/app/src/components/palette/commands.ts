@@ -50,6 +50,8 @@ export interface CommandCtx {
   inWorkspace?: boolean
   /** True in local mode, gates commands that need a real filesystem (e.g. Import project). */
   isLocal?: boolean
+  /** False falls back Import network to the caller's personal project rather than naming one they can't write to. */
+  canEditActiveProject?: boolean
   /** Route navigation, supplied by the palette (commands have no hook scope). */
   navigate: (to: string) => void
 }
@@ -93,7 +95,13 @@ export const commands: Command[] = [
     label: "Import network",
     group: "Create",
     icon: Plus,
-    run: () => showDialog({ kind: "uploadNetwork" }),
+    run: (c) => {
+      const projectId = useTabStore.getState().activeProjectId
+      showDialog({
+        kind: "uploadNetwork",
+        projectId: projectId && c.canEditActiveProject ? projectId : undefined,
+      })
+    },
   },
   {
     id: "create.open",

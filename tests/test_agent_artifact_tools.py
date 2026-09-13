@@ -111,15 +111,41 @@ async def test_read_artifact_returns_route_content(deps: TurnDeps) -> None:
 
 
 @respx.mock
-async def test_read_artifact_error_is_retryable(deps: TurnDeps) -> None:
+async def test_read_artifact_409_returns_detail_without_raising(
+    deps: TurnDeps,
+) -> None:
+    respx.get(f"{ARTIFACTS_BACKCHANNEL}/report.md").mock(
+        return_value=httpx.Response(409, json={"detail": "workspace not ready"})
+    )
+
+    result = await artifact_tools.read_artifact_impl(deps, "report.md")
+
+    assert result == "workspace not ready"
+
+
+@respx.mock
+async def test_read_artifact_422_returns_detail_without_raising(
+    deps: TurnDeps,
+) -> None:
     respx.get(f"{ARTIFACTS_BACKCHANNEL}/bundle.yaml").mock(
         return_value=httpx.Response(
             422, json={"detail": "bundle.yaml does not exist yet"}
         )
     )
 
-    with pytest.raises(ModelRetry, match=re.escape("bundle.yaml does not exist yet")):
-        await artifact_tools.read_artifact_impl(deps, "bundle.yaml")
+    result = await artifact_tools.read_artifact_impl(deps, "bundle.yaml")
+
+    assert result == "bundle.yaml does not exist yet"
+
+
+@respx.mock
+async def test_read_artifact_500_raises_model_retry(deps: TurnDeps) -> None:
+    respx.get(f"{ARTIFACTS_BACKCHANNEL}/report.md").mock(
+        return_value=httpx.Response(500, json={"detail": "internal error"})
+    )
+
+    with pytest.raises(ModelRetry, match=re.escape("internal error")):
+        await artifact_tools.read_artifact_impl(deps, "report.md")
 
 
 @respx.mock

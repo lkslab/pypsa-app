@@ -23,7 +23,7 @@ from pypsa_app.backend.services.agent.figure_spec import (
     render_findings,
     validate_figure,
 )
-from pypsa_app.backend.services.project_workdir import ensure_session_dir, session_dir
+from pypsa_app.backend.services.project_workdir import session_dir
 from pypsa_app.backend.services.uploads import stream_to_file_with_limit
 
 if TYPE_CHECKING:
@@ -136,7 +136,7 @@ def store_figure(
         msg = "replace requires a .json upload"
         raise FigureError(msg)
 
-    figures_dir = ensure_session_dir(project, session_id) / "figures"
+    figures_dir = session_dir(project, session_id) / "figures"
     figures_dir.mkdir(parents=True, exist_ok=True)
 
     if replace is not None:

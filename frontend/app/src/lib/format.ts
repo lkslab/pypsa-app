@@ -32,7 +32,7 @@ export function formatBytes(bytes: number | null | undefined): string {
 
 // Backend datetimes are naive UTC (no offset); parseISO would read them as local time,
 // leaving every "created"/"last login" off by the viewer's UTC offset. Tag them UTC.
-function parseServerDate(iso: string): Date {
+export function parseServerDate(iso: string): Date {
   const hasZone = /([zZ]|[+-]\d\d:?\d\d)$/.test(iso)
   return parseISO(hasZone ? iso : `${iso}Z`)
 }
@@ -100,23 +100,41 @@ const DURATION_UNITS: [label: string, seconds: number][] = [
   ["s", 1],
 ]
 
-/** Compact elapsed like "4m 32s" or "3d 2h", the two largest units. End defaults to now. */
-export function formatDuration(startIso: string, endIso?: string | null): string {
-  const start = parseISO(startIso)
-  const end = endIso ? parseISO(endIso) : new Date()
-  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return "–"
-  let seconds = Math.max(0, Math.floor((end.getTime() - start.getTime()) / 1000))
+/**
+ * Compact elapsed seconds like "4m 32s" or "3d 2h", the two largest units.
+ * Under 10 seconds keeps one decimal ("1.2s") since whole seconds would read
+ * as instantaneous; null/undefined mark missing data, negatives clamp to zero.
+ */
+export function formatSeconds(seconds: number | null | undefined): string {
+  if (seconds === null || seconds === undefined || Number.isNaN(seconds)) return "–"
+  const total = Math.max(0, seconds)
+  if (total < 10 && !Number.isInteger(total)) return `${total.toFixed(1)}s`
+  let remaining = Math.floor(total)
   const parts: string[] = []
   for (const [label, size] of DURATION_UNITS) {
     if (parts.length === 2) break
     // Skip leading units that have not registered yet, but never seconds.
-    if (parts.length === 0 && size > 1 && seconds < size) continue
-    const n = Math.floor(seconds / size)
-    seconds -= n * size
+    if (parts.length === 0 && size > 1 && remaining < size) continue
+    const n = Math.floor(remaining / size)
+    remaining -= n * size
     if (parts.length > 0 && n === 0) break
     parts.push(`${n}${label}`)
   }
   return parts.join(" ")
+}
+
+/** Elapsed time between two server timestamps, formatted through formatSeconds. End defaults to now. */
+export function formatDuration(startIso: string, endIso?: string | null): string {
+  const start = parseISO(startIso)
+  const end = endIso ? parseISO(endIso) : new Date()
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return "–"
+  return formatSeconds((end.getTime() - start.getTime()) / 1000)
+}
+
+/** Megabytes formatted through formatBytes, for job/rule memory figures. */
+export function formatMb(mb: number | null | undefined): string {
+  if (mb === null || mb === undefined) return "–"
+  return formatBytes(mb * 1024 * 1024)
 }
 
 /** Whole percent of `total`, floored at 0 and capped at 100. */

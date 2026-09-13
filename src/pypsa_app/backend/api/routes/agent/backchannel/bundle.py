@@ -9,8 +9,7 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.api.deps import get_db
 from pypsa_app.backend.api.routes.agent.backchannel.auth import (
     TurnContext,
-    get_turn_context,
-    session_project,
+    require_editor,
 )
 from pypsa_app.backend.schemas.agent import (
     AgentBundlePreviewResponse,
@@ -43,7 +42,7 @@ def _shared_resources(submission: BundleSubmission) -> AgentSharedResources:
 @router.post("/bundle/submit", status_code=201)
 async def create_agent_bundle_submit(
     db: Annotated[Session, Depends(get_db)],
-    context: Annotated[TurnContext, Depends(get_turn_context)],
+    context: Annotated[TurnContext, Depends(require_editor)],
 ) -> AgentBundleSubmitResponse:
     """Gate the session's bundle.yaml and dispatch its one run.
 
@@ -52,7 +51,7 @@ async def create_agent_bundle_submit(
     """
     user = context.user
     session = context.turn.session
-    project = session_project(db, context)
+    project = context.project
 
     submitted = await submit_bundle(db, user=user, session=session, project=project)
     run, submission = submitted.run, submitted.submission

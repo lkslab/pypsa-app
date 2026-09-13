@@ -4,8 +4,8 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.api.deps import get_db, load_networks, require_permission
-from pypsa_app.backend.models import Permission, User
+from pypsa_app.backend.api.deps import get_active_user, get_db, load_networks
+from pypsa_app.backend.models import User
 from pypsa_app.backend.ratelimit import rate_limit_expensive
 from pypsa_app.backend.schemas.statistics import (
     BatchStatisticsParams,
@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 async def get_statistics(
     body: StatisticsParams,
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(require_permission(Permission.NETWORKS_VIEW))],
+    user: Annotated[User, Depends(get_active_user)],
 ) -> TaskQueuedResponse:
     """Get raw statistics data without plotting"""
     networks = load_networks(db, body.network_ids, user)
@@ -46,7 +46,7 @@ async def get_statistics(
 async def get_statistics_batch(
     body: BatchStatisticsParams,
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(require_permission(Permission.NETWORKS_VIEW))],
+    user: Annotated[User, Depends(get_active_user)],
 ) -> TaskQueuedResponse:
     """Get several statistics in one task, keyed by the caller's spec keys.
 

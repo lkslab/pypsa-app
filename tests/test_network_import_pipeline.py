@@ -15,7 +15,7 @@ import sqlalchemy as sa
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import PayloadTooLargeError, UnsupportedSourceError
-from pypsa_app.backend.models import Network, Project, User, Visibility
+from pypsa_app.backend.models import Network, Project, User
 from pypsa_app.backend.services.network_import import (
     check_source_suffix,
     commit_imported_network,
@@ -142,8 +142,10 @@ def test_extract_dimensions_counts_snapshots(tiny_network: pypsa.Network) -> Non
 
 
 def test_the_service_delegates_to_the_same_extraction(import_env) -> None:
-    db, user, _project, make_upload = import_env
-    network = import_network_file(make_upload(), "net.nc", user.id, db)
+    db, user, project, make_upload = import_env
+    network = import_network_file(
+        make_upload(), "net.nc", user.id, db, project_id=project.id
+    )
 
     service = NetworkService(network.record_path, use_cache=False)
 
@@ -151,8 +153,10 @@ def test_the_service_delegates_to_the_same_extraction(import_env) -> None:
 
 
 def test_record_size_is_read_off_the_directory(import_env) -> None:
-    db, user, _project, make_upload = import_env
-    network = import_network_file(make_upload(), "net.nc", user.id, db)
+    db, user, project, make_upload = import_env
+    network = import_network_file(
+        make_upload(), "net.nc", user.id, db, project_id=project.id
+    )
 
     service = NetworkService(network.record_path, use_cache=False)
 
@@ -169,7 +173,7 @@ def import_env(app_factory, nc_file: Path):
     app_factory()
     with new_session() as db:
         user = db.scalars(sa.select(User)).one()
-        project = Project(user_id=user.id, name="p", visibility=Visibility.PRIVATE)
+        project = Project(user_id=user.id, name="p")
         db.add(project)
         db.commit()
         db.refresh(project)
@@ -183,9 +187,11 @@ def import_env(app_factory, nc_file: Path):
 
 
 def test_import_writes_a_record_directory_under_the_user_dir(import_env) -> None:
-    db, user, _project, make_upload = import_env
+    db, user, project, make_upload = import_env
 
-    network = import_network_file(make_upload(), "net.nc", user.id, db)
+    network = import_network_file(
+        make_upload(), "net.nc", user.id, db, project_id=project.id
+    )
 
     record = Path(network.record_path)
     assert record.is_dir()
@@ -198,8 +204,10 @@ def test_a_failed_commit_takes_the_record_back_down(
     import_env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The record only exists for the row, so a commit that fails removes it."""
-    db, user, _project, make_upload = import_env
-    network = import_network_file(make_upload(), "net.nc", user.id, db)
+    db, user, project, make_upload = import_env
+    network = import_network_file(
+        make_upload(), "net.nc", user.id, db, project_id=project.id
+    )
     record = Path(network.record_path)
 
     def boom() -> None:
@@ -215,23 +223,25 @@ def test_a_failed_commit_takes_the_record_back_down(
 
 def test_a_network_on_pypsas_default_snapshot_imports(import_env) -> None:
     """The record writer normalizes the ``"now"`` placeholder instead of choking."""
-    db, user, _project, _make_upload = import_env
+    db, user, project, _make_upload = import_env
     n = pypsa.Network()
     n.add("Bus", "b0", carrier="AC")
     source = make_temp_path(user.id, ".nc")
     n.export_to_netcdf(source)
 
-    network = import_network_file(source, "default.nc", user.id, db)
+    network = import_network_file(
+        source, "default.nc", user.id, db, project_id=project.id
+    )
 
     assert Path(network.record_path).is_dir()
 
 
 def test_import_leaves_the_source_file_to_its_caller(import_env) -> None:
     """The record is a conversion, not a move: the temp source is still there."""
-    db, user, _project, make_upload = import_env
+    db, user, project, make_upload = import_env
     source = make_upload()
 
-    import_network_file(source, "net.nc", user.id, db)
+    import_network_file(source, "net.nc", user.id, db, project_id=project.id)
 
     assert source.exists()
 
@@ -246,19 +256,15 @@ def test_import_stamps_the_given_project(import_env) -> None:
     assert network.project_id == project.id
 
 
-def test_import_without_a_project_leaves_the_network_unassigned(import_env) -> None:
-    db, user, _project, make_upload = import_env
-
-    network = import_network_file(make_upload(), "net.nc", user.id, db)
-
-    assert network.project_id is None
-
-
 def test_identical_sources_become_two_separate_networks(import_env) -> None:
-    db, user, _project, make_upload = import_env
+    db, user, project, make_upload = import_env
 
-    first = import_network_file(make_upload(), "net.nc", user.id, db)
-    second = import_network_file(make_upload(), "net.nc", user.id, db)
+    first = import_network_file(
+        make_upload(), "net.nc", user.id, db, project_id=project.id
+    )
+    second = import_network_file(
+        make_upload(), "net.nc", user.id, db, project_id=project.id
+    )
 
     assert first.id != second.id
     assert first.record_path != second.record_path
@@ -267,12 +273,12 @@ def test_identical_sources_become_two_separate_networks(import_env) -> None:
 
 
 def test_an_unreadable_source_leaves_no_row_and_no_record(import_env) -> None:
-    db, user, _project, _make_upload = import_env
+    db, user, project, _make_upload = import_env
     garbage = make_temp_path(user.id, ".nc")
     garbage.write_bytes(b"definitely not netCDF")
 
     with pytest.raises(Exception, match=r".*"):
-        import_network_file(garbage, "net.nc", user.id, db)
+        import_network_file(garbage, "net.nc", user.id, db, project_id=project.id)
 
     user_dir = settings.networks_path / str(user.id)
     assert [p.name for p in user_dir.iterdir()] == [garbage.name]
@@ -282,7 +288,7 @@ def test_an_unreadable_source_leaves_no_row_and_no_record(import_env) -> None:
 def test_a_failed_row_build_takes_the_record_back_down(
     import_env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    db, user, _project, make_upload = import_env
+    db, user, project, make_upload = import_env
 
     def _boom(*_args, **_kwargs) -> None:
         msg = "metadata parse failed"
@@ -293,7 +299,7 @@ def test_a_failed_row_build_takes_the_record_back_down(
     )
 
     with pytest.raises(ValueError, match="metadata parse failed"):
-        import_network_file(make_upload(), "net.nc", user.id, db)
+        import_network_file(make_upload(), "net.nc", user.id, db, project_id=project.id)
 
     user_dir = settings.networks_path / str(user.id)
     assert not [p for p in user_dir.iterdir() if p.is_dir()]

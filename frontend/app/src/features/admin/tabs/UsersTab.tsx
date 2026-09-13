@@ -1,7 +1,18 @@
 import { useMemo } from "react"
-import { Ban, Check, KeyRound, MoreHorizontal, Plus, Trash2, X } from "lucide-react"
+import {
+  Ban,
+  Check,
+  KeyRound,
+  MoreHorizontal,
+  Plus,
+  RotateCcw,
+  ShieldCheck,
+  Trash2,
+  User as UserIcon,
+  X,
+} from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { Badge } from "@/components/ui/badge"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -17,8 +28,22 @@ import { DateTime } from "@/components/date-time"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { humanize } from "@/lib/format"
 import { showDialog } from "@/stores/dialogs"
-import type { UserResponse, UserRole } from "@/lib/api/client"
-import { USER_ROLES, useAdminUsers, useApproveUser, useDeactivateUser, useSetUserRole } from "@/lib/api/queries"
+import type { UserResponse } from "@/lib/api/client"
+import {
+  type UserStatus,
+  useAdminUsers,
+  useApproveUser,
+  useDisableUser,
+  useEnableUser,
+  useSetUserRole,
+} from "@/lib/api/queries"
+
+/** Badge tint per lifecycle state, so pending/disabled read as distinct from active at a glance. */
+const STATUS_STYLES: Record<UserStatus, string> = {
+  pending: "bg-secondary text-secondary-foreground",
+  active: "bg-success/10 text-success",
+  disabled: "bg-destructive/10 text-destructive",
+}
 
 /** A right-aligned toolbar above an admin table, for its one create action. */
 function TabToolbar({ children }: { children: React.ReactNode }) {
@@ -29,7 +54,8 @@ export function UsersTab() {
   const { data, isLoading } = useAdminUsers()
   const setUserRole = useSetUserRole()
   const approveUser = useApproveUser()
-  const deactivateUser = useDeactivateUser()
+  const disableUser = useDisableUser()
+  const enableUser = useEnableUser()
   // Secondary columns hide below md (DESIGN.md §8); AppTable has no per-column
   // responsive classes, so the columns themselves drop out.
   const isMobile = useIsMobile()
@@ -52,24 +78,18 @@ export function UsersTab() {
       },
       {
         id: "role",
+        accessorKey: "role",
         header: "Role",
-        cell: ({ row }) => (
-          <ToggleGroup
-            variant="outline"
-            size="sm"
-            value={[row.original.role]}
-            onValueChange={(v) =>
-              v[0] && setUserRole.mutate({ userId: row.original.id, role: v[0] as UserRole })
-            }
-            aria-label={`Role for ${row.original.username}`}
-          >
-            {USER_ROLES.map((r) => (
-              <ToggleGroupItem key={r} value={r}>
-                {humanize(r)}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-        ),
+        cell: ({ row }) => <Badge variant="outline">{humanize(row.original.role)}</Badge>,
+      },
+      {
+        id: "status",
+        accessorKey: "status",
+        header: "Status",
+        cell: ({ row }) => {
+          const status = row.original.status as UserStatus
+          return <Badge className={STATUS_STYLES[status]}>{humanize(status)}</Badge>
+        },
       },
       {
         id: "last_login",
@@ -95,21 +115,44 @@ export function UsersTab() {
                   <MoreHorizontal className="size-4" />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                  {u.role === "pending" ? (
+                  <DropdownMenuItem
+                    onClick={() =>
+                      setUserRole.mutate({
+                        userId: u.id,
+                        role: u.role === "admin" ? "member" : "admin",
+                      })
+                    }
+                  >
+                    {u.role === "admin" ? (
+                      <UserIcon className="size-4" />
+                    ) : (
+                      <ShieldCheck className="size-4" />
+                    )}
+                    {u.role === "admin" ? "Make member" : "Make admin"}
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  {u.status === "pending" && (
                     <>
                       <DropdownMenuItem onClick={() => approveUser.mutate(u.id)}>
                         <Check className="size-4" />
                         Approve
                       </DropdownMenuItem>
-                      <DropdownMenuItem onClick={() => deactivateUser.mutate(u.id)}>
+                      <DropdownMenuItem onClick={() => disableUser.mutate(u.id)}>
                         <X className="size-4" />
                         Reject
                       </DropdownMenuItem>
                     </>
-                  ) : (
-                    <DropdownMenuItem onClick={() => deactivateUser.mutate(u.id)}>
+                  )}
+                  {u.status === "active" && (
+                    <DropdownMenuItem onClick={() => disableUser.mutate(u.id)}>
                       <Ban className="size-4" />
-                      Deactivate
+                      Disable
+                    </DropdownMenuItem>
+                  )}
+                  {u.status === "disabled" && (
+                    <DropdownMenuItem onClick={() => enableUser.mutate(u.id)}>
+                      <RotateCcw className="size-4" />
+                      Enable
                     </DropdownMenuItem>
                   )}
                   <DropdownMenuSeparator />
@@ -133,7 +176,7 @@ export function UsersTab() {
         },
       },
     ],
-    [setUserRole, approveUser, deactivateUser],
+    [setUserRole, approveUser, disableUser, enableUser],
   )
   const columns = isMobile
     ? allColumns.filter((c) => c.id !== "email" && c.id !== "last_login")

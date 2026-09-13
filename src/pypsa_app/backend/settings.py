@@ -182,6 +182,16 @@ class Settings(BaseSettings):
         json_schema_extra={"server_only": True, "category": "Database"},
     )
 
+    db_reset_on_drift: bool = Field(
+        default=False,
+        description=(
+            "On boot, drop and recreate the schema instead of refusing when the "
+            "database is stamped with an unknown revision. For disposable "
+            "greenfield stacks (dev.pypsa.org) only, never production data."
+        ),
+        json_schema_extra={"server_only": True, "category": "Database"},
+    )
+
     # Authentication
     session_ttl: int = Field(
         default=604800,
@@ -193,6 +203,18 @@ class Settings(BaseSettings):
         default=False,
         description="Allow self-service account registration in server mode.",
         json_schema_extra={"server_only": True, "category": "Authentication"},
+    )
+    auth_registration_approval: bool = Field(
+        default=True,
+        description=(
+            "Require admin approval before a self-registered account can sign "
+            "in. Off activates new accounts immediately."
+        ),
+        json_schema_extra={
+            "server_only": True,
+            "category": "Authentication",
+            "depends_on": "auth_registration_enabled",
+        },
     )
 
     oidc_issuer_url: str | None = Field(

@@ -244,6 +244,17 @@ def test_server_mode_omits_the_registration_routes() -> None:
     assert NETWORK_REGISTER_PATH not in server_paths
 
 
+def test_local_mode_omits_the_admin_router() -> None:
+    """Local mode has one user, the synthetic admin, so there is no one to admin."""
+    assert not any(p.startswith(f"{API_V1_PREFIX}/admin") for p in paths(build()))
+
+
+def test_server_mode_mounts_the_admin_router() -> None:
+    assert any(
+        p.startswith(f"{API_V1_PREFIX}/admin") for p in paths(build_authenticated())
+    )
+
+
 def test_browse_is_mounted_before_the_project_id_route() -> None:
     """/browse must be registered before /{project_id}, which would otherwise
     swallow it as a bad UUID.
