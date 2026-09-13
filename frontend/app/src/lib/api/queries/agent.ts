@@ -63,7 +63,7 @@ export function useCreateAgentSession({ projectId, onCreated }: CreateAgentSessi
 /**
  * Create a session imperatively. The new-chat composer only learns the project
  * id once the project exists, so it cannot hand one to the hook above. A model
- * chosen before the first message is passed at create time; a null (the default)
+ * chosen before the first message is passed at create time. A null (the default)
  * is left off, so the session follows a later change of the instance default.
  * Errors reach the caller, which decides what to do with a project it cannot fill.
  */

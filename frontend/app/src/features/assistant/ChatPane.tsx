@@ -31,7 +31,7 @@ const RESUME_POLL_ATTEMPTS = 12
  * One conversation. The turns so far, the turn in flight, and the composer.
  * A project id only says which session list this pane reads from, so the
  * project panel shares the cache entry it already filled. An `initialMessage`
- * is the first message of a just-created session: sent once on mount, then
+ * is the first message of a just-created session, sent once on mount then
  * cleared by the parent through `onInitialSent`.
  */
 export function ChatPane({
@@ -181,9 +181,7 @@ export function ChatPane({
   // Only a send that lands clears the composer, so a rejected one keeps the text.
   const submit = (content: string) => startTurn(content, () => setInput(""))
 
-  // The first message of a just-created session, handed in by the parent. Sent
-  // once on mount and cleared through onInitialSent; the ref guards against a
-  // resend on re-render, the parent's clear against a resend after a remount.
+  // The ref guards a resend on re-render, the parent's clear one after a remount.
   const initialSentRef = useRef(false)
   useEffect(() => {
     if (!initialMessage || initialSentRef.current) return

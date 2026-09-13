@@ -10,7 +10,7 @@ import { SUGGESTIONS } from "./suggestions"
  * The no-session hero (Direction A): a centered heading, the composer, opener
  * chips and the model picker. There is no session yet, so the first send creates
  * one with the model chosen here, then hands both back to the parent, which swaps
- * in the conversation. Picking a chip only loads the composer; the reader sends.
+ * in the conversation. Picking a chip only loads the composer, the reader sends.
  */
 export function NewChatComposer({
   projectId,

@@ -917,7 +917,7 @@ describe("ChatPane initial message", () => {
     expect(http.requests.find(isSend)?.body).toEqual({ content: "Kick this off" })
     expect(onInitialSent).toHaveBeenCalledTimes(1)
 
-    // Typing re-renders the pane; the ref guard must keep it from firing again.
+    // Typing re-renders the pane, so the ref guard must keep it from firing again.
     await userEvent.type(await screen.findByPlaceholderText(/ask/i), "more")
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(http.requests.filter(isSend)).toHaveLength(1)

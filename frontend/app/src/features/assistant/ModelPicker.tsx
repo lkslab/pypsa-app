@@ -11,7 +11,7 @@ import { useAuth } from "@/stores/auth"
 /**
  * The model shown with the composer, session-agnostic. A single configured model
  * renders as a plain label, two or more become a picker. `onChange` gets the raw
- * model string; the default->null mapping stays with the caller, so the session
+ * model string. The default-to-null mapping stays with the caller, so the session
  * follows a later change of the instance default. Nothing renders without a value.
  */
 export function ModelPicker({

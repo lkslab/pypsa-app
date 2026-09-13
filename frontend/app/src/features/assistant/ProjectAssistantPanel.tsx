@@ -5,8 +5,8 @@
  * store, so each project comes back to the one it was left on. The panel swaps
  * between the conversation and a full session-history view. `fill` distinguishes
  * the wide, editor-less presentation from the narrow side pane. The header looks
- * the same in both. There is no eager session: an empty project shows the new-chat
- * composer directly and the session is created on the first message.
+ * the same in both. There is no eager session. An empty project shows the new-chat
+ * composer directly, and the session is created on the first message.
  */
 import { useState } from "react"
 import { useNavigate } from "react-router"
@@ -43,10 +43,9 @@ export default function ProjectAssistantPanel({
   const openedId = useWorkspaceLayout((s) => s.activeSessions[projectId])
   const setActiveSession = useWorkspaceLayout((s) => s.setActiveSession)
   const [showHistory, setShowHistory] = useState(false)
-  // The new-chat composer shows while starting a fresh session; clearing the
-  // opened pointer alone would fall back to the latest session, so this flag
-  // is what reaches the empty composer. `pendingMessage` carries the first
-  // message from the composer to the pane that the created session mounts.
+  // startingNew reaches the empty composer, since clearing the opened pointer
+  // alone would fall back to the latest session. pendingMessage carries the first
+  // message to the pane the created session mounts.
   const [startingNew, setStartingNew] = useState(false)
   const [pendingMessage, setPendingMessage] = useState<string | null>(null)
   const { data: project } = useProject(projectId)

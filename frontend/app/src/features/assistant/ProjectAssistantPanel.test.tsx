@@ -166,7 +166,7 @@ describe("ProjectAssistantPanel", () => {
         http.requests.find((r) => r.method === "POST" && r.path === SESSIONS_PATH)?.body,
       ).toEqual({ project_id: ALPHA }),
     )
-    // The create landed, so the hero composer empties; the created session then
+    // The create landed, so the hero composer empties. The created session then
     // opens through the shared session cache the app invalidates on create.
     await waitFor(() => expect(box).toHaveValue(""))
   })
