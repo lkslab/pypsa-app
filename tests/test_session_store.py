@@ -204,7 +204,7 @@ def test_authenticated_request_slides_expiry(
     migrated_db, fake_session_store, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(authenticate, "get_auth_disabled_user", lambda: None)
-    uid = _make_user("alice", UserRole.USER)
+    uid = _make_user("alice", UserRole.MEMBER)
     session_id = fake_session_store.create_session(uid)
     fake_session_store.set_ttl(session_id, 10)  # well under the half-life
 
@@ -221,7 +221,7 @@ def test_authenticated_request_does_not_slide_a_fresh_session(
     migrated_db, fake_session_store, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(authenticate, "get_auth_disabled_user", lambda: None)
-    uid = _make_user("alice", UserRole.USER)
+    uid = _make_user("alice", UserRole.MEMBER)
     session_id = fake_session_store.create_session(uid)  # starts at full TTL
 
     with new_session() as db:
@@ -235,7 +235,7 @@ def test_role_change_is_visible_on_the_next_request(
     migrated_db, fake_session_store, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(authenticate, "get_auth_disabled_user", lambda: None)
-    uid = _make_user("bob", UserRole.PENDING)
+    uid = _make_user("bob", UserRole.MEMBER)
     session_id = fake_session_store.create_session(uid)
 
     with new_session() as db:
@@ -243,7 +243,7 @@ def test_role_change_is_visible_on_the_next_request(
             FakeRequest({SESSION_COOKIE_NAME: session_id}), db
         )
         assert first is not None
-        assert first.role == UserRole.PENDING
+        assert first.role == UserRole.MEMBER
 
     with new_session() as s:
         s.get(User, uid).role = UserRole.ADMIN
@@ -264,7 +264,7 @@ def test_second_resolve_uses_the_callers_session_not_a_cached_row(
     again with its own. The route must get a live row from its own session, not
     the detached one the middleware left behind."""
     monkeypatch.setattr(authenticate, "get_auth_disabled_user", lambda: None)
-    uid = _make_user("carol", UserRole.USER)
+    uid = _make_user("carol", UserRole.MEMBER)
     session_id = fake_session_store.create_session(uid)
     req = FakeRequest({SESSION_COOKIE_NAME: session_id})
 

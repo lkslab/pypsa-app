@@ -16,24 +16,23 @@ import { ErrorState } from "@/components/list-rows"
 import { IconButton } from "@/components/icon-button"
 import { IdentityBar } from "@/components/shell/IdentityBar"
 import { SectionTabs, type SectionDef } from "@/components/shell/SectionTabs"
-import { useAuth, useIsOwner, useMayWrite } from "@/stores/auth"
+import { useAuth } from "@/stores/auth"
 import { useDocumentTitle } from "@/lib/document-title"
-import { isTerminalRun, useRun, useSetRunVisibility } from "@/lib/api/queries"
+import { isTerminalRun, useRun } from "@/lib/api/queries"
 import { Link, useNavigate, useParams, useSearchParams } from "react-router"
 import { useUrlField } from "@/stores/use-url-field"
-import { humanize } from "@/lib/format"
 import { DateTime } from "@/components/date-time"
 import { DetailSkeleton } from "@/components/skeletons"
 import { useBreadcrumb } from "@/stores/breadcrumb"
 import { showDialog } from "@/stores/dialogs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
-import { AssignProjectItems, useProjectLookup, reachLabel } from "@/features/projects"
+import { canEdit, ROLE_LABEL } from "@/lib/roles"
+import { useProjectLookup } from "@/features/projects"
 import { RunStatusBadge } from "@/components/run-status"
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { LogViewer } from "./detail/LogViewer"
@@ -41,7 +40,7 @@ import { OutputsTab } from "./detail/OutputsTab"
 import { ConfigTab } from "./detail/ConfigTab"
 import { OverviewTab } from "./detail/OverviewTab"
 import { JobsTab } from "./detail/JobsTab"
-import { DurationChip, VisibilityIcon } from "./detail/chips"
+import { DurationChip } from "./detail/chips"
 
 const SECTIONS: SectionDef[] = [
   { id: "overview", label: "Overview" },
@@ -55,12 +54,9 @@ const SECTION_IDS = new Set(SECTIONS.map((s) => s.id))
 export default function RunDetailPage() {
   const { runId: id } = useParams()
   const { runsEnabled, mode, deploymentMode } = useAuth()
-  const mayWrite = useMayWrite()
-  const isOwner = useIsOwner()
   // Hooks run before the guards below, so the id is withheld rather than the
   // call skipped: a server with runs off has nothing to answer with.
   const { data: run, error, refetch } = useRun(runsEnabled ? id : undefined)
-  const setVisibility = useSetRunVisibility()
   const projects = useProjectLookup()
   const navigate = useNavigate()
   const setActiveSession = useWorkspaceLayout((s) => s.setActiveSession)
@@ -135,25 +131,18 @@ export default function RunDetailPage() {
   // initial load. Hold the layout with a skeleton rather than a bare spinner.
   if (!run) return <DetailSkeleton />
 
-  const project = run.project_id ? projects.get(run.project_id) : undefined
+  const project = projects.get(run.project_id)
   const terminal = isTerminalRun(run.status)
   const label = run.workflow
-  const writable = mayWrite(run.owner.username)
+  const writable = canEdit(run.effective_role)
 
   // Reopen the chat that dispatched this run on the session that owns it. Needs a
   // project, since the chat panel only exists inside a project workspace.
   const openDispatchingChat = () => {
-    if (!run?.agent_session_id || !run.project_id) return
+    if (!run?.agent_session_id) return
     setActiveSession(run.project_id, run.agent_session_id)
     showPanel("chat")
     navigate(`/projects/${run.project_id}`)
-  }
-
-  // Taking access away needs no confirm; handing it out does.
-  const toggleVisibility = () => {
-    if (!run) return
-    if (run.visibility === "public") setVisibility.mutate({ id, visibility: "private" })
-    else showDialog({ kind: "publishRun", id, label: run.workflow })
   }
 
   return (
@@ -161,31 +150,14 @@ export default function RunDetailPage() {
       <IdentityBar
         actions={
           <>
-            {/* Attached, the project decides the reach, so there is nothing to
-                set here. Local mode has no visibility concept at all. */}
-            {deploymentMode !== "local" &&
-              (project ? (
-                /* Below md the h-9 bar cannot fit wrapped text, so the label hides. */
-                <span className="hidden shrink-0 items-center gap-1 whitespace-nowrap px-2 text-xs text-muted-foreground md:flex">
-                  <VisibilityIcon visibility={run.effective_visibility} className="size-3.5" />
-                  {reachLabel(run.effective_visibility, project.name)}
-                </span>
-              ) : writable ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={toggleVisibility}
-                  className="hidden md:inline-flex"
-                >
-                  <VisibilityIcon visibility={run.visibility} className="size-4" />
-                  {humanize(run.visibility)}
-                </Button>
-              ) : (
-                <span className="hidden shrink-0 items-center gap-1 whitespace-nowrap px-2 text-xs text-muted-foreground md:flex">
-                  <VisibilityIcon visibility={run.visibility} className="size-3.5" />
-                  {humanize(run.visibility)}
-                </span>
-              ))}
+            {/* The project decides the role, so there is nothing to set here.
+                Local mode has no role concept at all. */}
+            {deploymentMode !== "local" && project && (
+              /* Below md the h-9 bar cannot fit wrapped text, so the label hides. */
+              <span className="hidden shrink-0 items-center gap-1 whitespace-nowrap px-2 text-xs text-muted-foreground md:flex">
+                {ROLE_LABEL[run.effective_role]} via {project.name}
+              </span>
+            )}
             {writable && !terminal && (
               <Button
                 variant="outline"
@@ -196,32 +168,20 @@ export default function RunDetailPage() {
                 <span className="hidden md:inline">Cancel</span>
               </Button>
             )}
-            {/* Filing under a project (the owner's alone) and deleting live behind
-                the overflow menu, pinned last. */}
-            {(writable || isOwner(run.owner.username)) && (
+            {/* Deleting lives behind the overflow menu, pinned last. */}
+            {writable && (
               <DropdownMenu>
                 <DropdownMenuTrigger render={<IconButton label="More actions" />}>
                   <MoreHorizontal className="size-4" />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                  {isOwner(run.owner.username) && (
-                    <AssignProjectItems
-                      kind="run"
-                      objectId={id}
-                      projectId={run.project_id}
-                      effectiveVisibility={run.effective_visibility}
-                    />
-                  )}
-                  {isOwner(run.owner.username) && writable && <DropdownMenuSeparator />}
-                  {writable && (
-                    <DropdownMenuItem
-                      variant="destructive"
-                      onClick={() => showDialog({ kind: "deleteRun", id, label })}
-                    >
-                      <Trash2 className="size-4" />
-                      Delete
-                    </DropdownMenuItem>
-                  )}
+                  <DropdownMenuItem
+                    variant="destructive"
+                    onClick={() => showDialog({ kind: "deleteRun", id, label })}
+                  >
+                    <Trash2 className="size-4" />
+                    Delete
+                  </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             )}
@@ -294,7 +254,7 @@ export default function RunDetailPage() {
               </>
             )}
           </div>
-          {run.agent_session_id && run.project_id && (
+          {run.agent_session_id && (
             <button
               type="button"
               onClick={openDispatchingChat}
@@ -317,10 +277,11 @@ export default function RunDetailPage() {
         {section === "logs" && <LogViewer runId={id} />}
         {section === "outputs" && (
           <OutputsTab
-            projectId={run.project_id ?? undefined}
+            projectId={run.project_id}
             runId={id}
             networks={run.networks}
             live={!terminal}
+            canPromote={writable}
           />
         )}
         {section === "config" && <ConfigTab runId={id} />}

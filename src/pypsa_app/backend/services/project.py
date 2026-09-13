@@ -1,4 +1,4 @@
-"""Project listing and the cascade that empties one on delete."""
+"""Project listing, creation and the cascade that empties one on delete."""
 
 from __future__ import annotations
 
@@ -6,31 +6,27 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from sqlalchemy import or_, select
+from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 
-from pypsa_app.backend.filters import (
-    FieldMap,
-    FieldSpec,
-    apply_filter_to_query,
-    enum_coercer,
-    name_to_id,
-)
+from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.filters import FieldMap, apply_filter_to_query
 from pypsa_app.backend.models import (
     AgentSession,
     Network,
-    Permission,
     Project,
+    ProjectMember,
+    ProjectRole,
     Report,
     Run,
     User,
-    Visibility,
 )
 from pypsa_app.backend.pagination import (
     FilteredListParams,
     apply_pagination,
     list_meta,
 )
-from pypsa_app.backend.permissions import has_permission
+from pypsa_app.backend.policy import Access, effective_role, visible_projects_clause
 from pypsa_app.backend.schemas.project import (
     ProjectListMeta,
     ProjectListResponse,
@@ -47,6 +43,19 @@ if TYPE_CHECKING:
     from pypsa_app.backend.services.backend_registry import BackendRegistry
 
 logger = logging.getLogger(__name__)
+
+
+class PersonalProjectError(DomainError):
+    """Raised when a personal project is asked to rename or delete.
+
+    A personal project cascades away with the account, so there is nothing
+    for the caller to rename or remove separately.
+    """
+
+    status_code = 409
+
+    def __init__(self) -> None:
+        super().__init__("The personal project cannot be deleted or renamed")
 
 
 @dataclass(frozen=True)
@@ -89,6 +98,9 @@ def delete_project_cascade(
     Runs go last because deleting one talks to the backend, and a network's
     source_run_id is SET NULL anyway, so nothing here depends on the order.
     """
+    if project.is_personal:
+        raise PersonalProjectError
+
     contents = project_contents(db, project)
 
     for network in contents.networks:
@@ -107,37 +119,30 @@ def delete_project_cascade(
     db.commit()
 
 
-def _build_project_field_map(user: User, db: Session) -> FieldMap:
-    username_to_id = name_to_id(db, User, "username", "user")
-    return {
-        "owner": FieldSpec(
-            Project.user_id, lambda s: user.id if s == "me" else username_to_id(s)
-        ),
-        "visibility": FieldSpec(Project.visibility, enum_coercer(Visibility)),
-    }
+def _build_project_field_map() -> FieldMap:
+    """No facets yet, filtering happens through the text search in
+    ``list_projects_page``."""
+    return {}
 
 
 def list_projects_page(
     db: Session, user: User, filters: FilteredListParams
 ) -> ProjectListResponse:
-    """List projects with pagination and filtering.
+    """List the projects visible to ``user``, memberships plus instance-visible ones.
 
-    Skips the visibility filter for PROJECTS_MANAGE_ALL holders.
+    An admin isn't exempted from this filter, admin access to other projects
+    is still resolved through ``require_project``.
     """
-    query = select(Project)
-
-    if not has_permission(user, Permission.PROJECTS_MANAGE_ALL):
-        query = query.where(
-            or_(
-                Project.user_id == user.id,
-                Project.visibility == Visibility.PUBLIC,
-            )
-        )
+    query = (
+        select(Project)
+        .options(selectinload(Project.members))
+        .where(visible_projects_clause(user))
+    )
 
     query = apply_filter_to_query(
         query,
         filters.filter_q,
-        _build_project_field_map(user, db),
+        _build_project_field_map(),
         text_fields=(Project.name,),
     )
 
@@ -151,6 +156,77 @@ def list_projects_page(
     projects = db.scalars(projects_query).all()
 
     return ProjectListResponse(
-        data=[ProjectResponse.model_validate(p) for p in projects],
+        data=[project_response(p, effective_role(user, p)) for p in projects],
         meta=ProjectListMeta.model_validate(list_meta(total, filters, len(projects))),
+    )
+
+
+def create_project(
+    db: Session,
+    *,
+    owner: User,
+    name: str,
+    description: str | None,
+    is_personal: bool = False,
+) -> Project:
+    """Create a project and its owner membership row in one commit.
+
+    Takes no ``path``, a registered project needs its workflow_url/sha set
+    atomically with the row, so ``project_registry.register_project_dir``
+    builds its own ``Project`` instead of calling this.
+    """
+    project = Project(
+        user_id=owner.id,
+        name=name,
+        description=description,
+        is_personal=is_personal,
+    )
+    project.members.append(ProjectMember(user_id=owner.id, role=ProjectRole.OWNER))
+    db.add(project)
+    db.commit()
+    db.refresh(project)
+    return project
+
+
+def ensure_personal_project(db: Session, user: User) -> Project:
+    """The user's personal project, created on first call. Idempotent.
+
+    Called from every path that can create a user, so every user is
+    guaranteed one.
+    """
+    existing = db.scalar(
+        select(Project)
+        .options(selectinload(Project.members))
+        .where(Project.user_id == user.id, Project.is_personal.is_(True))
+    )
+    if existing is not None:
+        return existing
+    return create_project(
+        db, owner=user, name="Personal", description=None, is_personal=True
+    )
+
+
+def project_response(project: Project, access: Access) -> ProjectResponse:
+    """A project's response, stamped with the access it was resolved under.
+
+    The role is always resolved by the caller. The check below is defensive.
+    """
+    role = access.role
+    if role is None:  # pragma: no cover - defensive
+        msg = "project_response called without a resolved role"
+        raise AssertionError(msg)
+    return ProjectResponse(
+        id=project.id,
+        name=project.name,
+        description=project.description,
+        path=project.path,
+        workflow_url=project.workflow_url,
+        workflow_sha=project.workflow_sha,
+        workflow_ref=project.workflow_ref,
+        instance_visible=project.instance_visible,
+        is_personal=project.is_personal,
+        effective_role=role,
+        via_admin=access.via_admin,
+        created_at=project.created_at,
+        updated_at=project.updated_at,
     )

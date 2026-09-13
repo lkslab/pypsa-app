@@ -15,7 +15,7 @@ from sqlalchemy import select
 
 from pypsa_app.backend.api.routes.statistics import router as statistics_router
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import Network, User
+from pypsa_app.backend.models import Network, Project, User
 from pypsa_app.backend.schemas.statistics import MAX_BATCH_SPECS
 from pypsa_app.backend.services.statistics import get_statistics_batch
 from pypsa_app.backend.settings import settings
@@ -38,8 +38,12 @@ def stored_record(app: FastAPI, make_record) -> Path:
 def network(stored_record: Path) -> Network:
     with new_session() as db:
         owner = db.scalar(select(User).where(User.username == "system"))
+        project = Project(user_id=owner.id, name="p")
+        db.add(project)
+        db.flush()
         network = Network(
             user_id=owner.id,
+            project_id=project.id,
             filename="sample.nc",
             record_path=str(stored_record),
         )

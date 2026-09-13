@@ -7,7 +7,7 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
 
-from pypsa_app.backend.models import RunJobStatus, RunStatus, Visibility
+from pypsa_app.backend.models import ProjectRole, RunJobStatus, RunStatus
 from pypsa_app.backend.schemas.auth import UserPublicResponse
 from pypsa_app.backend.schemas.backend import BackendPublicResponse
 from pypsa_app.backend.schemas.common import ListMeta
@@ -62,13 +62,6 @@ class RunCreate(BaseModel):
             "Required when more than one backend is active."
         ),
     )
-    visibility: Visibility = Field(
-        default=Visibility.PRIVATE,
-        description=(
-            "Who can see this run. Public runs are visible to all logged-in users. "
-            "Private runs only to you."
-        ),
-    )
     callback_url: HttpUrl | None = Field(
         default=None,
         description=(
@@ -102,11 +95,10 @@ class RunSummary(BaseModel):
     status: RunStatus
     kind: RunKind = "study"
     owner: UserPublicResponse
-    visibility: Visibility = Visibility.PRIVATE
-    # What the run's reach actually is, which the project overrides while
-    # attached. Clients read this rather than recomputing it from the project.
-    effective_visibility: Visibility = Visibility.PRIVATE
-    project_id: uuid.UUID | None = None
+    project_id: uuid.UUID
+    # The caller's role on the run's project, stamped by the route/service
+    # that resolved it rather than recomputed from a raw project_id.
+    effective_role: ProjectRole
     # Set when an agent turn created the run, so the run links back to its chat.
     agent_session_id: uuid.UUID | None = None
     backend: BackendPublicResponse
@@ -245,21 +237,3 @@ class RunListMeta(ListMeta):
 class RunListResponse(BaseModel):
     data: list[RunSummary]
     meta: RunListMeta
-
-
-class _RunUpdateBase(BaseModel):
-    """Fields both the owner and the admin form can set."""
-
-    visibility: Visibility | None = None
-
-
-class RunUpdate(_RunUpdateBase):
-    """An omitted ``project_id`` leaves the attachment alone, null detaches."""
-
-    project_id: uuid.UUID | None = None
-
-
-class RunAdminUpdate(_RunUpdateBase):
-    """No ``project_id``: filing a run under a project is the owner's call."""
-
-    user_id: uuid.UUID | None = None

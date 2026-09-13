@@ -35,6 +35,8 @@ interface TreeActions {
   promote: ReturnType<typeof usePromoteNetwork>
   /** Open the workflow diff at a file. The workdir is the checkout itself. */
   openDiff?: (path: string) => void
+  /** A viewer's promote call only 403s, so the action hides rather than firing it. */
+  canPromote: boolean
 }
 
 /** Encode each segment but keep the slashes, so the path stays a real path. */
@@ -53,7 +55,7 @@ function FileRow({
   actions: TreeActions
 }) {
   const isNetwork = /\.(nc|h5|xlsx)$/i.test(file.path)
-  const { promote, openDiff } = actions
+  const { promote, openDiff, canPromote } = actions
   return (
     <Row
       icon={<FileText className="size-3.5 shrink-0 text-muted-foreground" />}
@@ -69,7 +71,7 @@ function FileRow({
               <MoreHorizontal className="size-3.5" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              {isNetwork && (
+              {isNetwork && canPromote && (
                 <DropdownMenuItem
                   disabled={promote.isPending}
                   onClick={() => promote.mutate({ path: file.path, ...(runId ? { run_id: runId } : {}) })}
@@ -164,15 +166,21 @@ export function WorkdirTree({
   live = false,
   runId,
   openDiff,
+  canPromote = true,
 }: {
   projectId: string | undefined
   live?: boolean
   runId?: string
   /** When set, workflow files offer to open the diff. Wired from the workspace. */
   openDiff?: (path: string) => void
+  /** Defaults to shown, since only the two mount points that can see a viewer's project pass false. */
+  canPromote?: boolean
 }) {
   const promote = usePromoteNetwork(projectId ?? "")
-  const actions = useMemo<TreeActions>(() => ({ promote, openDiff }), [promote, openDiff])
+  const actions = useMemo<TreeActions>(
+    () => ({ promote, openDiff, canPromote }),
+    [promote, openDiff, canPromote],
+  )
 
   if (!projectId) return <PanelEmpty>No files yet.</PanelEmpty>
 

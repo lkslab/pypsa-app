@@ -1,4 +1,4 @@
-import { Clock, Globe, Lock } from "lucide-react"
+import { Clock } from "lucide-react"
 import { formatDuration } from "@/lib/format"
 import { useTick } from "./use-tick"
 
@@ -20,11 +20,3 @@ export function DurationChip({
     </span>
   )
 }
-
-export const VisibilityIcon = ({
-  visibility,
-  className,
-}: {
-  visibility: string
-  className: string
-}) => (visibility === "public" ? <Globe className={className} /> : <Lock className={className} />)

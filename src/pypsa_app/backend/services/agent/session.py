@@ -6,8 +6,21 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from sqlalchemy import select
+
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.models import DEFAULT_SESSION_NAME, AgentMessage, utcnow
+from pypsa_app.backend.filters import FieldMap, apply_filter_to_query
+from pypsa_app.backend.models import (
+    DEFAULT_SESSION_NAME,
+    AgentMessage,
+    AgentSession,
+    utcnow,
+)
+from pypsa_app.backend.pagination import apply_pagination, list_meta
+from pypsa_app.backend.schemas.agent import (
+    AgentSessionAdminResponse,
+    AgentSessionListResponse,
+)
 from pypsa_app.backend.services.agent.capability import agent_capability
 from pypsa_app.backend.services.agent.history import build_history
 
@@ -16,9 +29,12 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.models import AgentSession, User
+    from pypsa_app.backend.models import User
+    from pypsa_app.backend.pagination import FilteredListParams
 
 logger = logging.getLogger(__name__)
+
+_SESSION_FIELD_MAP: FieldMap = {}
 
 TITLE_MAX_LENGTH = 80
 
@@ -92,3 +108,31 @@ def delete_agent_session(session: AgentSession, db: Session) -> None:
     """Delete a session and its messages. The project directory is untouched."""
     db.delete(session)
     db.commit()
+
+
+def list_sessions_page(
+    db: Session, filters: FilteredListParams
+) -> AgentSessionListResponse:
+    """List every assistant session (admin only), across every user and
+    project, with the same text search sibling admin lists apply.
+
+    No facet fields yet, filtering happens through the text search over name.
+    """
+    query = select(AgentSession)
+
+    query = apply_filter_to_query(
+        query, filters.filter_q, _SESSION_FIELD_MAP, text_fields=(AgentSession.name,)
+    )
+
+    sessions_query, total = apply_pagination(
+        query,
+        AgentSession,
+        filters,
+        session=db,
+        allowed_sort_fields={"created_at", "updated_at", "name"},
+    )
+    sessions = db.scalars(sessions_query).all()
+    return AgentSessionListResponse(
+        data=[AgentSessionAdminResponse.model_validate(s) for s in sessions],
+        meta=list_meta(total, filters, len(sessions)),
+    )

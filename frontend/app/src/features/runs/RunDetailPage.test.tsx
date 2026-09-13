@@ -131,6 +131,8 @@ const setup = ({
     http.route(`/api/v1/runs/${RUN_ID}`, run(runOverrides))
   }
   http.route("/api/v1/runs/", { data: runsList.map((r) => ({ ...RUN, ...r })), meta: LIST_META })
+  // A literal path keeps the route schema-checked against RUN.project_id, a template string would widen it to `string`.
+  http.route("/api/v1/projects/p1/workdir", { path: "", entries: [] })
 
   const client = testQueryClient()
   const Wrapper = wrapper(client, [path])
@@ -351,41 +353,24 @@ describe("RunDetailPage", () => {
     expect(useDialogStore.getState().open).toMatchObject({ kind: "deleteRun", id: RUN_ID })
   })
 
-  it("AssignProjectItems reachable via the header overflow menu", async () => {
-    const { default: userEvent } = await import("@testing-library/user-event")
-    setup({ runOverrides: { status: "COMPLETED" } })
-    await screen.findByText("pypsa-eur")
-    await userEvent.click(screen.getByRole("button", { name: /more actions/i }))
-    expect(await screen.findByRole("menuitem", { name: /move to project/i })).toBeInTheDocument()
-  })
-
-  it("offers neither cancel nor the overflow menu to someone who does not own the run", async () => {
-    setup({ username: "bob" })
+  it("offers neither cancel nor the overflow menu to a viewer", async () => {
+    setup({ runOverrides: { effective_role: "viewer" } })
     await screen.findByText("pypsa-eur")
     expect(screen.queryByRole("button", { name: /cancel/i })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /more actions/i })).not.toBeInTheDocument()
   })
 
-  it("shows a non-owner the visibility as text rather than a toggle", async () => {
-    setup({ username: "bob" })
-    await screen.findByText("pypsa-eur")
-    expect(screen.queryByRole("button", { name: /private/i })).not.toBeInTheDocument()
-    expect(screen.getByText("Private")).toBeInTheDocument()
-  })
-
-  it("shows no visibility at all in local mode, which has no one to share with", async () => {
-    setup({ mode: "local" })
-    await screen.findByText("pypsa-eur")
-    expect(screen.queryByRole("button", { name: /private/i })).not.toBeInTheDocument()
-    expect(screen.queryByText("Private")).not.toBeInTheDocument()
-  })
-
-  it("lets an admin act on a run they do not own", async () => {
+  it("offers cancel and delete to an editor", async () => {
     const { default: userEvent } = await import("@testing-library/user-event")
-    setup({
-      username: "bob",
-      permissions: ["networks:manage_all", "runs:manage_all"],
-    })
+    setup({ runOverrides: { effective_role: "editor" } })
+    expect(await screen.findByRole("button", { name: /^cancel$/i })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: /more actions/i }))
+    expect(await screen.findByRole("menuitem", { name: /delete/i })).toBeInTheDocument()
+  })
+
+  it("acts on a run reached only through the admin role, same as an owner", async () => {
+    const { default: userEvent } = await import("@testing-library/user-event")
+    setup({ runOverrides: { status: "COMPLETED", effective_role: "owner" } })
     await userEvent.click(await screen.findByRole("button", { name: /more actions/i }))
     expect(await screen.findByRole("menuitem", { name: /delete/i })).toBeInTheDocument()
   })
@@ -408,33 +393,6 @@ describe("RunDetailPage", () => {
     expect(http.requests.some((r) => r.path === `/api/v1/runs/${RUN_ID}/outputs`)).toBe(false)
   })
 
-  it("asks before making a private run public", async () => {
-    const { default: userEvent } = await import("@testing-library/user-event")
-    setup()
-    await screen.findByText("pypsa-eur")
-    await userEvent.click(screen.getByRole("button", { name: /private/i }))
-
-    // Exposing a run to everyone on the server is not a one-click action.
-    expect(useDialogStore.getState().open).toMatchObject({
-      kind: "publishRun",
-      id: RUN_ID,
-      label: "pypsa-eur",
-    })
-    expect(http.requests.some((r) => r.method === "PATCH")).toBe(false)
-  })
-
-  it("makes a public run private without asking", async () => {
-    const { default: userEvent } = await import("@testing-library/user-event")
-    setup({ runOverrides: { visibility: "public" } })
-    await screen.findByText("pypsa-eur")
-    await userEvent.click(screen.getByRole("button", { name: /public/i }))
-
-    await waitFor(() => {
-      const patch = http.requests.find((r) => r.method === "PATCH")
-      expect(patch?.body).toMatchObject({ visibility: "private" })
-    })
-    expect(useDialogStore.getState().open).toBeNull()
-  })
 })
 
 describe("RunDetailPage sections", () => {
@@ -604,6 +562,24 @@ describe("RunDetailPage outputs tab", () => {
     const workdirCalls = http.requests.filter((r) => r.path === "/api/v1/projects/proj-1/workdir")
     expect(workdirCalls.length).toBeGreaterThan(0)
     expect(workdirCalls.every((r) => (new URL(r.url).searchParams.get("path") ?? "") === "")).toBe(true)
+  })
+
+  it("hides Promote from a viewer, whose call would only 403", async () => {
+    const { default: userEvent } = await import("@testing-library/user-event")
+    setup({
+      runOverrides: { status: "COMPLETED", project_id: "proj-1", effective_role: "viewer" },
+    })
+    http.route("/api/v1/projects/proj-1/workdir", {
+      path: "",
+      entries: [{ name: "base.nc", path: "base.nc", kind: "file", size: 2048 }],
+    })
+
+    await screen.findByText("pypsa-eur")
+    await userEvent.click(screen.getByRole("tab", { name: /outputs/i }))
+
+    await userEvent.click(await screen.findByRole("button", { name: /actions for base\.nc/i }))
+    expect(await screen.findByRole("menu")).toBeInTheDocument()
+    expect(screen.queryByRole("menuitem", { name: /promote to network/i })).not.toBeInTheDocument()
   })
 })
 

@@ -22,10 +22,12 @@ from pypsa_app.backend.models import (
     SnakedispatchBackend,
     User,
     UserRole,
+    UserStatus,
 )
 from pypsa_app.backend.services import run_storage
 from pypsa_app.backend.services.agent import history as build_history_module
 from pypsa_app.backend.services.agent import resume as resume_module
+from tests.helpers.networks import add_network as _add_network_row
 
 
 @pytest.fixture
@@ -34,7 +36,11 @@ def app(app_factory) -> FastAPI:
 
 
 def add_user(db: Session) -> User:
-    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=UserRole.USER)
+    user = User(
+        username=f"u-{uuid.uuid4().hex[:8]}",
+        role=UserRole.MEMBER,
+        status=UserStatus.ACTIVE,
+    )
     db.add(user)
     db.commit()
     return user
@@ -56,7 +62,7 @@ def add_project(db: Session, owner: User) -> Project:
 
 
 def add_session(db: Session, user: User) -> AgentSession:
-    session = AgentSession(user_id=user.id)
+    session = AgentSession(user_id=user.id, project_id=add_project(db, user).id)
     db.add(session)
     db.commit()
     return session
@@ -74,13 +80,14 @@ def add_run(
     kind: str = "study",
     configfile: str | None = None,
 ) -> Run:
+    """Without ``project_id`` a fresh project is created; runs require one."""
     run_id = uuid.uuid4()
     run = Run(
         id=run_id,
         git_sha=("a" * 40) if backend_id else None,
         user_id=user.id,
         backend_id=backend_id,
-        project_id=project_id,
+        project_id=project_id or add_project(db, user).id,
         workflow="pypsa-eur",
         status=status,
         exit_code=exit_code,
@@ -103,16 +110,11 @@ def add_message(
 
 
 def add_network(db: Session, *, user: User, run: Run, name: str) -> Network:
-    network = Network(
-        user_id=user.id,
-        source_run_id=run.id,
-        name=name,
-        filename=f"{name}.nc",
-        record_path=f"/tmp/{uuid.uuid4().hex}",
-    )
-    db.add(network)
-    db.commit()
-    return network
+    """Like the shared factory, but builds its own project from ``user`` and
+    links the network back to ``run`` (source_run_id), the linkage this
+    module's resume tests exercise."""
+    project = add_project(db, user)
+    return _add_network_row(db, project, user=user, name=name, source_run_id=run.id)
 
 
 # --- find_pending_resumes -------------------------------------------------

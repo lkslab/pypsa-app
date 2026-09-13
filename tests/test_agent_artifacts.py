@@ -11,10 +11,13 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.models import (
     Project,
+    ProjectMember,
+    ProjectRole,
     Run,
     RunStatus,
     User,
     UserRole,
+    UserStatus,
 )
 from pypsa_app.backend.referee.report import report_scaffold
 from pypsa_app.backend.services.project_workdir import (
@@ -73,8 +76,12 @@ def agent_client(app: FastAPI) -> TestClient:
     return TestClient(app)
 
 
-def add_user(db: Session, role: UserRole = UserRole.USER) -> User:
-    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=role)
+def add_user(
+    db: Session,
+    role: UserRole = UserRole.MEMBER,
+    status: UserStatus = UserStatus.ACTIVE,
+) -> User:
+    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=role, status=status)
     db.add(user)
     db.commit()
     return user
@@ -82,6 +89,7 @@ def add_user(db: Session, role: UserRole = UserRole.USER) -> User:
 
 def _add_project(db: Session, owner: User) -> Project:
     project = Project(user_id=owner.id, name="p")
+    project.members.append(ProjectMember(user_id=owner.id, role=ProjectRole.OWNER))
     db.add(project)
     db.commit()
     return project
@@ -270,15 +278,6 @@ def test_edit_unique_old_string_persists_and_returns_verdict(
     ).read_text() == "goodbye world\n"
 
 
-def test_projectless_session_is_409(agent_client: TestClient, db: Session) -> None:
-    user = add_user(db)
-    token, _session = mint_turn(db, user)
-
-    r = _get(agent_client, token, "report.md")
-
-    assert r.status_code == 409
-
-
 def test_unmaterialized_provisioned_project_is_409(
     agent_client: TestClient, db: Session
 ) -> None:
@@ -432,17 +431,6 @@ def test_check_invalid_stage_is_422(agent_client: TestClient, db: Session) -> No
     r = _check(agent_client, token, "not-a-stage")
 
     assert r.status_code == 422
-
-
-def test_check_projectless_session_is_409(
-    agent_client: TestClient, db: Session
-) -> None:
-    user = add_user(db)
-    token, _session = mint_turn(db, user)
-
-    r = _check(agent_client, token, "scoping")
-
-    assert r.status_code == 409
 
 
 def test_foreign_turn_token_is_rejected(agent_client: TestClient, db: Session) -> None:

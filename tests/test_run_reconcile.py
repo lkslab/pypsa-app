@@ -34,6 +34,7 @@ from pypsa_app.backend.models import (
     SnakedispatchBackend,
     User,
     UserRole,
+    UserStatus,
     utcnow,
 )
 from pypsa_app.backend.services import run_reconcile
@@ -84,7 +85,11 @@ async def _set_state(flow_run_id: uuid.UUID, state_type: StateType) -> None:
 
 
 def add_user(db: Session) -> User:
-    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=UserRole.USER)
+    user = User(
+        username=f"u-{uuid.uuid4().hex[:8]}",
+        role=UserRole.MEMBER,
+        status=UserStatus.ACTIVE,
+    )
     db.add(user)
     db.commit()
     return user
@@ -101,14 +106,19 @@ def add_run(
     backend_id: uuid.UUID | None = None,
 ) -> Run:
     owner = add_user(db)
+    if project_id is None:
+        project = Project(user_id=owner.id, name="p")
+        db.add(project)
+        db.flush()
+        project_id = project.id
     run = Run(
         id=run_id or uuid.uuid4(),
         user_id=owner.id,
+        project_id=project_id,
         workflow="pypsa-eur",
         status=status,
         callback_url=callback_url,
         agent_session_id=agent_session_id,
-        project_id=project_id,
         backend_id=backend_id,
     )
     db.add(run)
@@ -954,7 +964,11 @@ async def test_run_reconcile_loop_resumes_a_settled_agent_run(
     """Once reconcile_runs settles a linked run, the same loop iteration claims
     and resumes it."""
     user = add_user(db)
-    session = AgentSession(user_id=user.id)
+    project = Project(user_id=user.id, name="p")
+    db.add(project)
+    db.flush()
+
+    session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
 
@@ -963,6 +977,7 @@ async def test_run_reconcile_loop_resumes_a_settled_agent_run(
     run = Run(
         id=flow_run_id,
         user_id=user.id,
+        project_id=project.id,
         workflow="pypsa-eur",
         status=RunStatus.RUNNING,
         agent_session_id=session.id,

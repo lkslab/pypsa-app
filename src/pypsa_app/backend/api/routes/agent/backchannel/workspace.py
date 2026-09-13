@@ -10,7 +10,7 @@ from pypsa_app.backend.api.deps import get_db
 from pypsa_app.backend.api.routes.agent.backchannel.auth import (
     TurnContext,
     get_turn_context,
-    session_project,
+    require_editor,
 )
 from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.schemas.agent import (
@@ -33,10 +33,10 @@ router = APIRouter()
 async def create_agent_workspace(
     body: AgentWorkspaceCreate,
     db: Annotated[Session, Depends(get_db)],
-    context: Annotated[TurnContext, Depends(get_turn_context)],
+    context: Annotated[TurnContext, Depends(require_editor)],
 ) -> AgentWorkspaceCreatedResponse:
     """Clone and pin the session project's workflow in the background. Once only."""
-    project = session_project(db, context)
+    project = context.project
     if workspace_status(project) == "ready" or project.workflow_sha is not None:
         raise HTTPException(409, "project already has a workspace")
     workflow_url, ref = pin_workspace_workflow(db, project, body.workflow, body.ref)
@@ -63,7 +63,7 @@ def get_agent_workspace(
     context: Annotated[TurnContext, Depends(get_turn_context)],
 ) -> WorkspaceStatusResponse:
     """Report the session project's workspace status, repairing the pin lazily."""
-    project = session_project(db, context)
+    project = context.project
     with contextlib.suppress(GitError):
         ensure_ground_truth(db, project)
     return WorkspaceStatusResponse(

@@ -1,10 +1,9 @@
 """FastAPI dependencies"""
 
-import enum
 import logging
 from collections.abc import Callable, Generator
-from dataclasses import dataclass
-from typing import Literal, Protocol
+from dataclasses import dataclass, field
+from typing import cast
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, Path, Request
@@ -17,21 +16,18 @@ from pypsa_app.backend.models import (
     Network,
     Permission,
     Project,
+    ProjectRole,
     Report,
     Run,
     SnakedispatchBackend,
     User,
-    UserRole,
-    Visibility,
+    UserStatus,
 )
-from pypsa_app.backend.permissions import (
-    RESOURCE_PERMS,
-    can_access,
-    can_modify,
-    has_permission,
-)
+from pypsa_app.backend.permissions import has_permission
+from pypsa_app.backend.policy import Access, effective_role, satisfies
 from pypsa_app.backend.services.agent.turns import TurnRegistry
 from pypsa_app.backend.services.backend_registry import BackendRegistry
+from pypsa_app.backend.services.project import ensure_personal_project
 
 logger = logging.getLogger(__name__)
 
@@ -72,15 +68,17 @@ def _require_active(user: User | None) -> User:
     """Validate user is authenticated and active. Raises 401/403."""
     if user is None:
         raise HTTPException(401, "Authentication required. Please log in.")
-    if user.role == UserRole.PENDING:
+    if user.status == UserStatus.PENDING:
         raise HTTPException(403, "Your account is pending approval.")
+    if user.status == UserStatus.DISABLED:
+        raise HTTPException(403, "Your account is disabled.")
     return user
 
 
 def get_active_user(
     user: User | None = Depends(get_current_user_optional),
 ) -> User:
-    """Require an active (non PENDING) user. Raises 401/403."""
+    """Require an active (ACTIVE status) user. Raises 401/403."""
     return _require_active(user)
 
 
@@ -105,267 +103,151 @@ def require_permission(
     return checker
 
 
-AccessLevel = Literal["read", "modify"]
-
-
 @dataclass
 class Authorized[T]:
-    """Bundle of a resource and the authenticated user who accessed it."""
+    """Bundle of a resource, the authenticated user, and how they reached it."""
 
     model: T
     user: User
+    access: Access = field(default_factory=lambda: Access(role=None, via_admin=False))
 
 
-def load_run(db: Session, run_id: UUID) -> Run | None:
-    """A run with everything RunResponse serializes, in one query.
+def load_project(db: Session, project_id: UUID) -> Project | None:
+    """A project by id, with its membership rows eager-loaded for policy checks."""
+    return db.scalars(
+        select(Project)
+        .options(selectinload(Project.members))
+        .where(Project.id == project_id)
+    ).first()
 
-    Shared with the admin routes, which authorize differently but need the same
-    row and the same eager loads.
-    """
-    return (
-        db.scalars(
-            select(Run)
-            .options(
-                joinedload(Run.owner),
-                joinedload(Run.backend),
-                joinedload(Run.networks),
-                joinedload(Run.project),
-                selectinload(Run.jobs),
-            )
-            .where(Run.id == run_id)
-        )
-        .unique()
-        .first()
+
+def audit_admin_override(user: User, project: Project, action: str) -> None:
+    """Log an admin resolving access to a project through the admin capability
+    alone, with no membership row of their own on it."""
+    logger.info(
+        "Admin override",
+        extra={
+            "admin_id": str(user.id),
+            "project_id": str(project.id),
+            "action": action,
+        },
     )
 
 
+def resolve_access(
+    user: User,
+    project: Project | None,
+    minimum: ProjectRole,
+    *,
+    not_found: str,
+    request: Request,
+) -> Access:
+    """The project ladder every project-scoped route dependency shares.
+
+    404 when the caller holds no role at all on the project, so a refused
+    project cannot be told apart from a missing one. An admin who resolved
+    access purely through the admin capability is audited, unless the request
+    is a plain read of a project already open to everyone.
+    """
+    if project is None:
+        raise HTTPException(404, not_found)
+
+    access = effective_role(user, project)
+    if access.role is None:
+        raise HTTPException(404, not_found)
+    if not satisfies(access, minimum):
+        raise HTTPException(403, f"You need the {minimum.value} role on this project.")
+
+    if access.via_admin and (request.method != "GET" or not project.instance_visible):
+        audit_admin_override(
+            user, project, action=f"{request.method} {request.url.path}"
+        )
+
+    return access
+
+
+def require_project(
+    minimum: ProjectRole = ProjectRole.VIEWER,
+) -> Callable[..., Authorized[Project]]:
+    """Authenticate, fetch project, resolve access at ``minimum`` role or above."""
+
+    def _dep(
+        request: Request,
+        project_id: UUID = Path(..., description="Project UUID"),
+        db: Session = Depends(get_db),
+        user: User = Depends(get_active_user),
+    ) -> Authorized[Project]:
+        project = load_project(db, project_id)
+        access = resolve_access(
+            user, project, minimum, not_found="Project not found", request=request
+        )
+        # resolve_access already raised if project were None, so the cast is safe.
+        return Authorized(model=cast("Project", project), user=user, access=access)
+
+    return _dep
+
+
+def resolve_owner_project(
+    db: Session,
+    user: User,
+    project_id: UUID | None,
+    minimum: ProjectRole,
+    *,
+    request: Request,
+) -> Project:
+    """The project an optional body field names, defaulting to the caller's own.
+
+    An absent ``project_id`` resolves to the caller's personal project, where
+    they're always at least an EDITOR, an explicit one goes through the same
+    ladder ``require_project`` uses.
+    """
+    if project_id is None:
+        return ensure_personal_project(db, user)
+    project = load_project(db, project_id)
+    resolve_access(
+        user, project, minimum, not_found="Project not found", request=request
+    )
+    return cast("Project", project)
+
+
 def load_network(db: Session, network_id: UUID) -> Network | None:
-    """A network with its owner and project loaded. Shared with the admin routes."""
+    """A network with its owner and its project's membership rows loaded."""
     return db.scalars(
         select(Network)
-        .options(joinedload(Network.owner), joinedload(Network.project))
+        .options(
+            joinedload(Network.owner),
+            joinedload(Network.project).selectinload(Project.members),
+        )
         .where(Network.id == network_id)
     ).first()
 
 
-def load_project(db: Session, project_id: UUID) -> Project | None:
-    """A project by id. Nothing to eager load, the response is flat."""
-    return db.get(Project, project_id)
-
-
-def _authorize_resource[T: Network | Run | Project](
-    db: Session,
-    user: User | None,
-    resource_id: UUID,
-    *,
-    model_type: type[T],
-    loader: Callable[[Session, UUID], T | None],
-    access: AccessLevel,
-    not_found: str,
-) -> Authorized[T]:
-    """The one authenticate->permission->load->access ladder require_* share.
-
-    404 on both a missing row and a refused one, so a probe cannot tell them apart.
-    """
-    perms = RESOURCE_PERMS[model_type]
-    permission = perms.view if access == "read" else perms.modify
-    access_check = can_access if access == "read" else can_modify
-
-    user = _require_user_with_permission(user, permission)
-    resource = loader(db, resource_id)
-    if not resource or not access_check(user, resource):
-        raise HTTPException(404, not_found)
-    return Authorized(model=resource, user=user)
-
-
-def require_run(
-    access: AccessLevel = "read",
-) -> Callable[..., Authorized[Run]]:
-    """Authenticate, check permission, fetch run, check access."""
-
-    def _dep(
-        run_id: UUID = Path(..., description="Run UUID"),
-        db: Session = Depends(get_db),
-        user: User | None = Depends(get_current_user_optional),
-    ) -> Authorized[Run]:
-        return _authorize_resource(
-            db,
-            user,
-            run_id,
-            model_type=Run,
-            loader=load_run,
-            access=access,
-            not_found="Run not found",
-        )
-
-    return _dep
-
-
 def require_network(
-    access: AccessLevel = "read",
+    minimum: ProjectRole = ProjectRole.VIEWER,
 ) -> Callable[..., Authorized[Network]]:
-    """Authenticate, check permission, fetch network, check access."""
+    """Authenticate, fetch network, resolve access on its project.
+
+    404 on both a missing network and one whose project the caller holds no
+    role on, so a probe cannot tell them apart.
+    """
 
     def _dep(
+        request: Request,
         network_id: UUID = Path(..., description="Network UUID"),
         db: Session = Depends(get_db),
-        user: User | None = Depends(get_current_user_optional),
+        user: User = Depends(get_active_user),
     ) -> Authorized[Network]:
-        return _authorize_resource(
-            db,
+        network = load_network(db, network_id)
+        if network is None:
+            raise HTTPException(404, "Network not found")
+        access = resolve_access(
             user,
-            network_id,
-            model_type=Network,
-            loader=load_network,
-            access=access,
+            network.project,
+            minimum,
             not_found="Network not found",
+            request=request,
         )
-
-    return _dep
-
-
-def require_project(
-    access: AccessLevel = "read",
-) -> Callable[..., Authorized[Project]]:
-    """Authenticate, check permission, fetch project, check access."""
-
-    def _dep(
-        project_id: UUID = Path(..., description="Project UUID"),
-        db: Session = Depends(get_db),
-        user: User | None = Depends(get_current_user_optional),
-    ) -> Authorized[Project]:
-        return _authorize_resource(
-            db,
-            user,
-            project_id,
-            model_type=Project,
-            loader=load_project,
-            access=access,
-            not_found="Project not found",
-        )
-
-    return _dep
-
-
-class Unset(enum.Enum):
-    """Sentinel for an absent request field, distinct from an explicit null."""
-
-    UNSET = "unset"
-
-
-UNSET = Unset.UNSET
-
-
-class HasProjectId(Protocol):
-    """An update body carrying an optional project assignment.
-
-    ``model_fields_set`` is what separates an omitted field from an explicit
-    null, so it is part of the shape rather than an implementation detail.
-    """
-
-    # Read-only members, so a pydantic model's plain attributes satisfy them.
-    @property
-    def project_id(self) -> UUID | None: ...
-
-    @property
-    def model_fields_set(self) -> set[str]: ...
-
-
-def resolve_project_assignment(
-    db: Session, user: User, owner_id: UUID, body: HasProjectId
-) -> UUID | Unset | None:
-    """The project a resource update should move to. UNSET when left untouched.
-
-    An absent ``project_id`` means the caller said nothing about attachment, an
-    explicit null detaches, and an id attaches. Either way it is the owner's
-    call alone, so a manage_all admin editing someone else's row can neither
-    file it under their own project nor detach it, since both change which
-    project decides the row's effective visibility. Attaching further requires a
-    project the caller owns. Anything else is a 404, matching how a refused
-    project reads elsewhere.
-    """
-    if "project_id" not in body.model_fields_set:
-        return UNSET
-    if owner_id != user.id:
-        raise HTTPException(404, "Project not found")
-    project_id = body.project_id
-    if project_id is None:
-        return None
-    project = load_project(db, project_id)
-    if project is None or project.user_id != owner_id:
-        raise HTTPException(404, "Project not found")
-    return project_id
-
-
-def load_report(db: Session, report_id: UUID) -> Report | None:
-    """A report with its owner, its project and the networks it references."""
-    return (
-        db.scalars(
-            select(Report)
-            .options(
-                joinedload(Report.owner),
-                joinedload(Report.project),
-                joinedload(Report.networks),
-            )
-            .where(Report.id == report_id)
-        )
-        .unique()
-        .first()
-    )
-
-
-def can_read_report(user: User, report: Report) -> bool:
-    """Reading a report follows the networks it is about, all of them.
-
-    So a public network keeps its reports visible, and a report that reaches into
-    a network the caller cannot see does not leak it back through the report.
-    A report with no networks has nothing to follow, so it stays with its owner.
-    In a project the project decides instead, and detaching restores the rule.
-    """
-    if report.project_id is not None and report.project is not None:
-        return (
-            report.project.visibility == Visibility.PUBLIC
-            or report.user_id == user.id
-            or has_permission(user, RESOURCE_PERMS[Network].manage_all)
-        )
-    if not report.networks:
-        return report.user_id == user.id or has_permission(
-            user, RESOURCE_PERMS[Network].manage_all
-        )
-    return all(can_access(user, network) for network in report.networks)
-
-
-def require_report(
-    access: AccessLevel = "read",
-) -> Callable[..., Authorized[Report]]:
-    """Authenticate, fetch report, check access. 404 on both miss and refusal.
-
-    Reads follow the referenced networks; writes are the owner's alone (or
-    anyone holding networks:manage_all), since a report is authored, not shared.
-    """
-    perms = RESOURCE_PERMS[Network]
-    permission = perms.view if access == "read" else perms.modify
-
-    def _dep(
-        report_id: UUID = Path(..., description="Report UUID"),
-        db: Session = Depends(get_db),
-        user: User | None = Depends(get_current_user_optional),
-    ) -> Authorized[Report]:
-        user = _require_user_with_permission(user, permission)
-
-        report = load_report(db, report_id)
-        if report is None:
-            raise HTTPException(404, "Report not found")
-
-        allowed = (
-            can_read_report(user, report)
-            if access == "read"
-            else report.user_id == user.id or has_permission(user, perms.manage_all)
-        )
-        if not allowed:
-            raise HTTPException(404, "Report not found")
-
-        return Authorized(model=report, user=user)
+        return Authorized(model=network, user=user, access=access)
 
     return _dep
 
@@ -373,12 +255,14 @@ def require_report(
 def load_networks(
     db: Session,
     network_ids: list[str],
-    user: User | None = None,
+    user: User,
 ) -> list[Network]:
-    """Load networks by id, checking access. Raises 404 if any miss or refuse.
+    """Load networks by id, checking VIEWER on each one's project.
 
-    A plain helper, not a dependency factory: the ids come from a request body,
-    not the path, so routes call it directly rather than declaring it.
+    Raises 404 if any id is malformed, missing, or the caller lacks a role on
+    its project. A plain helper, not a dependency factory: the ids come from a
+    request body, not the path, so routes call it directly rather than
+    declaring it.
     """
     # SQLite's Uuid bind processor expects uuid.UUID, not str.
     try:
@@ -389,7 +273,7 @@ def load_networks(
     networks = list(
         db.scalars(
             select(Network)
-            .options(joinedload(Network.project))
+            .options(joinedload(Network.project).selectinload(Project.members))
             .where(Network.id.in_(uuids))
         ).all()
     )
@@ -397,12 +281,106 @@ def load_networks(
     if len(networks) != len(network_ids):
         raise HTTPException(404, "One or more networks not found")
 
-    if user is not None:
-        for network in networks:
-            if not can_access(user, network):
-                raise HTTPException(404, "One or more networks not found")
+    for network in networks:
+        if not satisfies(effective_role(user, network.project), ProjectRole.VIEWER):
+            raise HTTPException(404, "One or more networks not found")
 
     return networks
+
+
+def load_report(db: Session, report_id: UUID) -> Report | None:
+    """A report with its owner, its project's membership rows, and its networks."""
+    return (
+        db.scalars(
+            select(Report)
+            .options(
+                joinedload(Report.owner),
+                joinedload(Report.project).selectinload(Project.members),
+                joinedload(Report.networks),
+            )
+            .where(Report.id == report_id)
+        )
+        .unique()
+        .first()
+    )
+
+
+def require_report(
+    minimum: ProjectRole = ProjectRole.VIEWER,
+) -> Callable[..., Authorized[Report]]:
+    """Authenticate, fetch report, resolve access on its project.
+
+    A report always lives in a project (``ReportCreate.project_id`` is
+    required), so its role follows that project's alone rather than the
+    networks it references.
+    """
+
+    def _dep(
+        request: Request,
+        report_id: UUID = Path(..., description="Report UUID"),
+        db: Session = Depends(get_db),
+        user: User = Depends(get_active_user),
+    ) -> Authorized[Report]:
+        report = load_report(db, report_id)
+        if report is None:
+            raise HTTPException(404, "Report not found")
+        access = resolve_access(
+            user, report.project, minimum, not_found="Report not found", request=request
+        )
+        return Authorized(model=report, user=user, access=access)
+
+    return _dep
+
+
+def load_run(db: Session, run_id: UUID) -> Run | None:
+    """A run with everything RunResponse serializes, in one query.
+
+    Shared with the admin routes, which authorize differently but need the same
+    row and the same eager loads. ``Project.members`` is loaded alongside it so
+    ``effective_role`` never triggers a second query for the run's own role.
+    """
+    return (
+        db.scalars(
+            select(Run)
+            .options(
+                joinedload(Run.owner),
+                joinedload(Run.backend),
+                joinedload(Run.networks),
+                joinedload(Run.project).selectinload(Project.members),
+                selectinload(Run.jobs),
+            )
+            .where(Run.id == run_id)
+        )
+        .unique()
+        .first()
+    )
+
+
+def require_run(
+    minimum: ProjectRole = ProjectRole.VIEWER,
+) -> Callable[..., Authorized[Run]]:
+    """Authenticate, fetch run, resolve access on its project.
+
+    A run always lives in a project (``Run.project_id`` is NOT NULL), so its
+    role follows that project's alone. 404 on both a missing run and one whose
+    project the caller holds no role on, so a probe cannot tell them apart.
+    """
+
+    def _dep(
+        request: Request,
+        run_id: UUID = Path(..., description="Run UUID"),
+        db: Session = Depends(get_db),
+        user: User = Depends(get_active_user),
+    ) -> Authorized[Run]:
+        run = load_run(db, run_id)
+        if run is None:
+            raise HTTPException(404, "Run not found")
+        access = resolve_access(
+            user, run.project, minimum, not_found="Run not found", request=request
+        )
+        return Authorized(model=run, user=user, access=access)
+
+    return _dep
 
 
 def get_backend(
@@ -452,8 +430,8 @@ def get_user(
 
 
 __all__ = [
-    "UNSET",
     "Authorized",
+    "audit_admin_override",
     "get_active_user",
     "get_backend",
     "get_backend_registry",
@@ -462,10 +440,12 @@ __all__ = [
     "get_turn_registry",
     "get_user",
     "load_networks",
+    "load_project",
     "require_network",
     "require_permission",
     "require_project",
     "require_report",
     "require_run",
-    "resolve_project_assignment",
+    "resolve_access",
+    "resolve_owner_project",
 ]
