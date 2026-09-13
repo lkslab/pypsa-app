@@ -21,8 +21,9 @@ from pypsa_app.backend.referee.verdict import Verdict
 Rung = Literal["L0", "L1", "L2", "L3", "L4", "L5"]
 ModelName = Literal["pypsa-eur", "pypsa-earth"]
 
-# A scenario name doubles as the run's `run.name` and a path segment under
-# the session's runs directory, so it is a plain slug.
+# A scenario name is a `run.name` entry, the `{run}` wildcard value in every
+# per-scenario path and a top-level key of the submission's scenarios file,
+# so it is a plain slug.
 SCENARIO_SLUG_RE = r"^[a-z0-9][a-z0-9-]{0,39}$"
 # The run name of a study that declares no scenarios.
 DEFAULT_SCENARIO = "study"
@@ -219,8 +220,22 @@ class Bundle(BaseModel):
 
 def is_run_key(key: str) -> bool:
     """Whether a dotted config key lands in pypsa-eur's `run:` block, which
-    the harness owns (`run.name` is set per scenario)."""
+    the harness owns: `run.name` lists the submission's scenarios,
+    `run.scenarios` points at the scenarios file the fold writes, and
+    `run.shared_resources` is the harness's sharing decision."""
     return key == "run" or key.startswith("run.")
+
+
+# Keys pypsa-eur fixes for a whole submission: the DAG and its collection
+# targets are built from the base config, so `validate_scenarios` refuses a
+# scenario that changes foresight or the horizons, and dataset versions
+# (`data`) resolve once at workflow construction.
+GLOBAL_SCENARIO_KEYS: tuple[str, ...] = ("foresight", "planning_horizons", "data")
+
+
+def is_global_scenario_key(key: str) -> bool:
+    """Whether a dotted config key is one a scenario may not vary."""
+    return any(key == k or key.startswith(k + ".") for k in GLOBAL_SCENARIO_KEYS)
 
 
 def _loc_path(error: ErrorDetails) -> str:
@@ -301,15 +316,17 @@ def _check_cross_field(bundle: Bundle, verdict: Verdict) -> None:
 
 def _run_key_msg(addr: str, change: ConfigChange) -> str:
     return (
-        f"{addr}: '{change.payload.key}' is set by the harness per scenario, "
-        "never by a bundle"
+        f"{addr}: '{change.payload.key}' is set by the harness for the "
+        "submission (run.name, run.scenarios, run.shared_resources), never by "
+        "a bundle"
     )
 
 
 def _check_scenarios(iteration: Iteration, verdict: Verdict) -> None:
     """Scenario names are unique per iteration, never the no-scenario run
     name when there is more than one, and scenario changes are plain config
-    changes: no supersession, no run keys."""
+    changes: no supersession, no run keys, none of the keys pypsa-eur fixes
+    for the whole submission."""
     seen: set[str] = set()
     for scenario in iteration.scenarios:
         if scenario.name in seen:
@@ -341,6 +358,13 @@ def _check_scenarios(iteration: Iteration, verdict: Verdict) -> None:
                 )
             if is_run_key(change.payload.key):
                 verdict.fail("run-key-reserved", _run_key_msg(addr, change))
+            elif is_global_scenario_key(change.payload.key):
+                verdict.fail(
+                    "scenario-key-global",
+                    f"{addr}: '{change.payload.key}' is fixed for the whole "
+                    "submission (pypsa-eur builds the DAG from the base config): "
+                    "set it in the common changes, or run it as a separate study",
+                )
 
 
 def check_bundle(text: str) -> tuple[Bundle | None, Verdict]:

@@ -20,8 +20,8 @@ from pypsa_app.backend.referee.report import report_scaffold
 from pypsa_app.backend.services.project_workdir import (
     ensure_session_dir,
     project_dir,
-    scenario_run_reldir,
     session_dir,
+    submission_file_relpath,
 )
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.utils.agent_token import mint_turn_token
@@ -375,7 +375,7 @@ def test_check_post_oracle_uses_the_settled_runs_and_fails_uncited_figure(
         project_id=project.id,
         agent_session_id=session.id,
         workflow="https://example.invalid/wf",
-        configfile=f"{scenario_run_reldir(session.id, 1, 'study')}/config.yaml",
+        configfile=submission_file_relpath(session.id, 1, "config.yaml"),
         kind="bundle",
         status=RunStatus.COMPLETED,
     )

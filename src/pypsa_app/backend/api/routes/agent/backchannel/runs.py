@@ -16,10 +16,11 @@ from pypsa_app.backend.models import Project, Run
 from pypsa_app.backend.schemas.agent import (
     AgentRunCreate,
     AgentRunCreatedResponse,
+    AgentRunScenario,
     AgentRunStatusResponse,
-    AgentSiblingRun,
+    AgentSharedResources,
 )
-from pypsa_app.backend.services.agent.bundle import bundle_run_network
+from pypsa_app.backend.services.agent.bundle import bundle_run_submission
 from pypsa_app.backend.services.agent.resume import FAILURE_STATUSES, log_tail
 from pypsa_app.backend.services.run_dispatch import (
     RunCreateParams,
@@ -90,14 +91,15 @@ def get_agent_run(
     The run's own flow keeps the row fresh (with the reconcile loop as crash
     net), so the status never calls snakedispatch. A failed run carries its
     log tail, the same lines the resume message shows, for the
-    diagnostician; a bundle run carries the network it produced, its
-    scenario and its sibling runs, for the results analyst. A run not linked
-    to this session is a 404, same as a missing one, to not leak it.
+    diagnostician; a bundle run carries its submission, every scenario with
+    the network it produced, for the results analyst. A run not linked to
+    this session is a 404, same as a missing one, to not leak it.
     """
     run = db.get(Run, run_id)
     if run is None or run.agent_session_id != context.turn.session.id:
         raise HTTPException(404, "Run not found")
-    network = bundle_run_network(db, run)
+    bundle = bundle_run_submission(db, run)
+    shared = bundle.shared_resources if bundle else None
     return AgentRunStatusResponse(
         run_id=run.id,
         status=run.status,
@@ -107,21 +109,23 @@ def get_agent_run(
         total_job_count=run.total_job_count,
         completed_at=run.completed_at,
         log_tail=log_tail(run) if run.status in FAILURE_STATUSES else None,
-        network_path=network.network_path if network else None,
-        model=network.model if network else None,
-        scenario=network.scenario if network else None,
-        submission=network.submission if network else None,
-        configfile=run.configfile,
-        siblings=[
-            AgentSiblingRun(
-                run_id=sibling.run_id,
-                scenario=sibling.scenario,
-                status=sibling.status,
-                verdict=sibling.verdict,
-                network_path=sibling.network_path,
+        model=bundle.model if bundle else None,
+        submission=bundle.submission if bundle else None,
+        scenarios=[
+            AgentRunScenario(
+                name=scenario.name,
+                network_path=scenario.network_path,
+                verdict=scenario.verdict,
             )
-            for sibling in (network.siblings if network else [])
+            for scenario in (bundle.scenarios if bundle else [])
         ],
+        verdict=bundle.verdict if bundle else None,
+        failed_scenarios=list(bundle.failed_scenarios) if bundle else [],
+        configfile=run.configfile,
+        scenarios_file=bundle.scenarios_file if bundle else None,
+        shared_resources=AgentSharedResources.model_validate(shared)
+        if shared
+        else None,
         status_reason=run.status_reason,
         error=run.error,
         failed_job=run.failed_job,

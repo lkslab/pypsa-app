@@ -1,21 +1,27 @@
-"""Turning a verified bundle into the study's runs, one per scenario.
+"""Turning a verified bundle into the study's run: one submission, one DAG.
 
 `submit_bundle` gates a session's `bundle.yaml` against every static check
 the harness can run before dispatch (structure, config-static with the
 cited method cards' entries folded in, the frame against the tracker,
 extraction-static, the pre-bundle tracker gate; report.md is the report
-writer's, never a gate), folds it into one config overlay per scenario on
-top of the checkout's own `config.default.yaml`, and dispatches each as a
-`kind="bundle"` run through the same pipeline every other run executes
-through. The fold is deterministic from the artifacts: the model profile's
-deployment overlay, then the cited methods' config entries, then the
-bundle's common changes, then the scenario's own, with `run.name` set to
-the scenario. `gate_bundle`, `fold_config` and `build_run_specs` are pure
-over the artifacts so the fold can be exercised without a database.
+writer's, never a gate), folds it the way upstream pypsa-eur runs several
+scenarios, and dispatches ONE `kind="bundle"` run through the same pipeline
+every other run executes through. The fold is deterministic from the
+artifacts: one base config (the model profile's deployment overlay, then
+the cited methods' config entries, then the bundle's common changes, then
+the harness's own `run:` block) and one scenarios file, a flat mapping of
+scenario name to the partial config its own changes make. pypsa-eur reads
+`run.name` as the list of scenarios, `run.scenarios.file` as that mapping,
+builds one DAG with a `{run}` wildcard on every per-scenario path, and
+shares the pre-composition resources or not as `run.shared_resources`
+says; that policy is the harness's judgment (`model_profile.sharing_decision`),
+never the model's. `gate_bundle`, `build_submission` and
+`preview_submission` are pure over the artifacts so the fold can be
+exercised, and previewed by the Runner, without a database or a dispatch.
 
-Sibling runs of one submission execute sequentially under the default
-`run_concurrency` of 1; a higher setting would let them share one
-checkout's `.snakemake` lock, which this module does not arbitrate.
+The scenario names, their verify paths and their verdicts live in the
+submission's manifest; the run's configfile path encodes only the
+submission index.
 """
 
 from __future__ import annotations
@@ -57,26 +63,31 @@ from pypsa_app.backend.referee.network_asserts import (
     check_network_asserts,
 )
 from pypsa_app.backend.referee.tracker import check_tracker, settled_entries
-from pypsa_app.backend.referee.verdict import Verdict
+from pypsa_app.backend.referee.verdict import Finding, Verdict
 from pypsa_app.backend.services.agent.artifacts import peek_artifact, read_artifact
 from pypsa_app.backend.services.agent.model_profile import (
     ModelProfile,
+    SharingDecision,
+    deep_merge,
     deep_set,
     effective_config,
     load_profile,
     render_templates,
     run_targets,
+    scenario_config,
+    sharing_decision,
     verify_pairs,
 )
 from pypsa_app.backend.services.backend_registry import is_local_backend
 from pypsa_app.backend.services.project_workdir import (
     SESSION_RUNS_DIR,
+    SUBMISSION_CONFIG,
+    SUBMISSION_SCENARIOS,
     next_submission_index,
     project_dir,
-    scenario_run_dir,
-    scenario_run_reldir,
     session_dir,
     submission_dir,
+    submission_file_relpath,
 )
 from pypsa_app.backend.services.run_dispatch import (
     RunCreateParams,
@@ -99,20 +110,18 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 MANIFEST_NAME = "manifest.json"
-SUBMISSION_NAME = "submission.json"
+MANIFEST_VERSION = 3
 BundleVerdict = Literal["pass", "fail", "infra-error"]
 
-# Terminal statuses that settle without post-run checks. The run never
-# produced artifacts to check, and the resume's existing log tail already
-# carries the failure detail.
-_NO_CHECKS_VERDICT: dict[RunStatus, BundleVerdict] = {
-    RunStatus.FAILED: "fail",
-    RunStatus.CRASHED: "infra-error",
-}
+# A crashed run never produced artifacts to check, and the resume's existing
+# log tail already carries the failure detail. A failed run is checked
+# scenario by scenario: with --keep-going the other scenarios may have
+# finished, and each earns its own verdict.
+_CRASHED: frozenset[RunStatus] = frozenset({RunStatus.CRASHED})
 
 _BUNDLE_CONFIGFILE_RE = re.compile(
     rf"{re.escape(APP_DIR)}/sessions/[^/]+/{re.escape(SESSION_RUNS_DIR)}"
-    r"/(\d+)/([a-z0-9-]+)/config\.yaml"
+    rf"/(\d+)/{re.escape(SUBMISSION_CONFIG)}"
 )
 
 
@@ -125,20 +134,19 @@ class BundleError(DomainError):
 
 @dataclass(frozen=True)
 class BundleRunKey:
-    """Which submission and scenario a bundle run belongs to, as its
-    configfile path encodes it."""
+    """Which submission a bundle run belongs to, as its configfile path
+    encodes it. The scenarios live in the submission's manifest."""
 
     submission: int
-    scenario: str
 
 
 def bundle_run_key(configfile: str) -> BundleRunKey | None:
-    """The submission and scenario a bundle run's configfile encodes, `None`
-    on any other shape."""
+    """The submission a bundle run's configfile encodes, `None` on any other
+    shape."""
     match = _BUNDLE_CONFIGFILE_RE.fullmatch(configfile)
     if match is None:
         return None
-    return BundleRunKey(submission=int(match.group(1)), scenario=match.group(2))
+    return BundleRunKey(submission=int(match.group(1)))
 
 
 @dataclass(frozen=True)
@@ -150,25 +158,47 @@ class GatedBundle:
 
 
 @dataclass(frozen=True)
-class ScenarioRunSpec:
-    """Everything one scenario's run needs to dispatch, already rendered."""
+class ScenarioSpec:
+    """One scenario of the submission: its overrides and what it builds."""
 
-    scenario: str
-    config_text: str
+    name: str
+    # The partial config the scenarios file carries under the name, nested.
+    overrides: dict[str, Any]
     targets: list[str]
     verify: list[tuple[str, str]]
-    # The profile's flags plus the targets, what the run hands snakemake.
-    snakemake_args: list[str]
 
 
 @dataclass(frozen=True)
 class BundleSubmission:
-    """A gated bundle folded into one run spec per scenario."""
+    """A gated bundle folded into the one run it dispatches."""
 
     bundle: Bundle
     model: ModelName
     methods: list[str]
-    specs: list[ScenarioRunSpec]
+    # The submission index the files are addressed under.
+    index: int
+    config: dict[str, Any]
+    config_text: str
+    # In run.name order: the tracker's order, the reference first.
+    scenarios: list[ScenarioSpec]
+    scenarios_text: str
+    sharing: SharingDecision
+    # Every scenario's targets, scenario order, deduplicated.
+    targets: list[str]
+    # The profile's flags plus the targets, what the run hands snakemake.
+    snakemake_args: list[str]
+    # Workdir-relative.
+    configfile: str
+    scenarios_file: str
+
+
+@dataclass(frozen=True)
+class BundlePreview:
+    """What `submit_bundle` would do, without doing it: the merged gate and
+    fold verdict, and the submission when nothing failed."""
+
+    verdict: Verdict
+    submission: BundleSubmission | None
 
 
 def _extraction_declared(bundle: Bundle) -> bool:
@@ -178,12 +208,17 @@ def _extraction_declared(bundle: Bundle) -> bool:
     return bool(newest.extraction)
 
 
-def gate_bundle(project: Project, session_id: uuid.UUID) -> GatedBundle:
-    """Every static check a bundle must pass before it can be submitted.
+# ── gate ─────────────────────────────────────────────────────────────────────
 
-    Raises `BundleError` joining every failing check's fail lines. Nothing is
-    written or dispatched here. report.md is not gated: the interview settles
-    a study in tracker.yaml alone, the report is written on request.
+
+def _gate(
+    project: Project, session_id: uuid.UUID
+) -> tuple[Bundle | None, Verdict, str | None]:
+    """Every static check a bundle must pass before it can be submitted, as
+    a verdict: the parsed bundle (None when it does not parse), the merged
+    findings, the tracker text. Nothing is written or dispatched here.
+    report.md is not gated: the interview settles a study in tracker.yaml
+    alone, the report is written on request.
     """
     sdir = session_dir(project, session_id)
     text = read_artifact(project, session_id, "bundle.yaml")
@@ -197,7 +232,7 @@ def gate_bundle(project: Project, session_id: uuid.UUID) -> GatedBundle:
         project.workflow_sha,
     )
     if bundle is None:
-        raise BundleError(verdict.fail_lines())
+        return None, verdict, tracker_text
 
     for _addr, change in fold(bundle):
         if not isinstance(change, ConfigChange):
@@ -216,89 +251,264 @@ def gate_bundle(project: Project, session_id: uuid.UUID) -> GatedBundle:
     verdict.merge(check_extraction_static(bundle, project_dir(project)))
 
     verdict.merge(check_tracker(sdir, "pre-bundle"))
+    return bundle, verdict, tracker_text
 
-    if verdict.failed:
+
+def gate_bundle(project: Project, session_id: uuid.UUID) -> GatedBundle:
+    """`_gate`, raising `BundleError` with every failing check's fail lines."""
+    bundle, verdict, tracker_text = _gate(project, session_id)
+    if bundle is None or verdict.failed:
         raise BundleError(verdict.fail_lines())
-
     return GatedBundle(bundle=bundle, tracker=settled_entries(tracker_text or ""))
 
 
-def fold_config(
+def _method_changes(
+    bundle: Bundle, project: Project, knowledge_root: Path | None
+) -> tuple[list[tuple[str, ConfigChange]], Verdict]:
+    """The config entries the cited method cards bring, with the verdict on
+    reading them. A study citing no method brings none."""
+    verdict = Verdict(checker="bundle-methods")
+    if not bundle.methods:
+        return [], verdict
+    if knowledge_root is None or not knowledge_available(knowledge_root):
+        verdict.fail(
+            "knowledge-unavailable",
+            "the knowledge base is unavailable, so the cited methods' config "
+            "entries cannot be folded in",
+        )
+        return [], verdict
+    return method_config_changes(bundle, knowledge_root, project.workflow_sha)
+
+
+# ── fold ─────────────────────────────────────────────────────────────────────
+
+
+def fold_scenarios(
+    iteration_id: int, scenarios: list[Scenario]
+) -> dict[str, dict[str, Any]]:
+    """The scenarios file's content: each scenario's own changes as a nested
+    partial config under its name, last write wins per key, in declaration
+    order. A study without scenarios is the one `DEFAULT_SCENARIO` with no
+    overrides, so every submission takes the same shape.
+    """
+    if not scenarios:
+        return {DEFAULT_SCENARIO: {}}
+    out: dict[str, dict[str, Any]] = {}
+    for scenario in scenarios:
+        overrides: dict[str, Any] = {}
+        for _addr, change in fold_scenario(iteration_id, scenario):
+            deep_set(overrides, change.payload.key, change.payload.value)
+        out[scenario.name] = overrides
+    return out
+
+
+def fold_base_config(
     profile: ModelProfile,
     method_changes: list[tuple[str, ConfigChange]],
     common: list[tuple[str, ConfigChange]],
-    scenario: Scenario | None,
-    iteration_id: int,
+    run_names: list[str],
+    scenarios_file: str,
+    sharing: SharingDecision,
 ) -> dict[str, Any]:
-    """One scenario's config overlay: the profile's deployment overlay, then
-    the methods' entries, then the common changes, then the scenario's own,
-    with `run.name` set to the scenario (or `DEFAULT_SCENARIO`)."""
+    """The submission's base config overlay: the profile's deployment
+    overlay, then the methods' entries, then the common changes, then the
+    `run:` block only the harness writes."""
     overlay = copy.deepcopy(profile.base_config)
     for _addr, change in method_changes:
         deep_set(overlay, change.payload.key, change.payload.value)
     for _addr, change in common:
         deep_set(overlay, change.payload.key, change.payload.value)
-    if scenario is not None:
-        for _addr, change in fold_scenario(iteration_id, scenario):
-            deep_set(overlay, change.payload.key, change.payload.value)
-    deep_set(overlay, "run.name", scenario.name if scenario else DEFAULT_SCENARIO)
+    overlay["run"] = {
+        "name": list(run_names),
+        "scenarios": {"enable": True, "file": scenarios_file},
+        "shared_resources": {
+            "policy": sharing.policy,
+            "exclude": list(sharing.exclude),
+        },
+    }
     return overlay
 
 
-def build_run_specs(
-    project: Project, session_id: uuid.UUID, knowledge_root: Path | None
-) -> BundleSubmission:
-    """The bundle's run specs, one per scenario: folded config, rendered
-    targets, verify pairs.
+def _dedupe(paths: list[str]) -> list[str]:
+    return list(dict.fromkeys(paths))
 
-    Runs `gate_bundle` first. A `ProfileError` past the gate means a target
-    or verify template names a key absent from the effective config, not a
-    bundle-gate failure.
+
+def _assemble(
+    project: Project,
+    session_id: uuid.UUID,
+    bundle: Bundle,
+    knowledge_root: Path | None,
+    *,
+    index: int,
+) -> tuple[BundleSubmission | None, Verdict]:
+    """Fold a gated bundle into a submission addressed under `index`.
+
+    A `ProfileError` here means a target or verify template names a key
+    absent from the effective config, not a bundle-gate failure.
     """
-    gated = gate_bundle(project, session_id)
-    bundle = gated.bundle
     profile = load_profile(bundle.model)
-
-    method_changes: list[tuple[str, ConfigChange]] = []
-    if bundle.methods:
-        if knowledge_root is None or not knowledge_available(knowledge_root):
-            msg = (
-                "the knowledge base is unavailable, so the cited methods' "
-                "config entries cannot be folded in"
-            )
-            raise BundleError(msg)
-        method_changes, method_verdict = method_config_changes(
-            bundle, knowledge_root, project.workflow_sha
-        )
-        if method_verdict.failed:
-            raise BundleError(method_verdict.fail_lines())
+    method_changes, verdict = _method_changes(bundle, project, knowledge_root)
+    if verdict.failed:
+        return None, verdict
 
     common = [(a, c) for a, c in fold(bundle) if isinstance(c, ConfigChange)]
     iteration_id = scenario_iteration_id(bundle)
-    scenarios: list[Scenario | None] = list(effective_scenarios(bundle)) or [None]
+    declared = list(effective_scenarios(bundle))
+    overrides = fold_scenarios(iteration_id, declared)
+    scenario_keys = {
+        change.payload.key
+        for scenario in declared
+        for _addr, change in fold_scenario(iteration_id, scenario)
+    }
+    sharing = sharing_decision(profile, scenario_keys)
 
-    specs: list[ScenarioRunSpec] = []
-    for scenario in scenarios:
-        overlay = fold_config(profile, method_changes, common, scenario, iteration_id)
-        config_text = yaml.safe_dump(overlay)
-        cfg = effective_config(project_dir(project), config_text)
-        targets = render_templates(run_targets(profile, bundle.invocation), cfg)
-        verify = [
-            (stage, rendered)
-            for stage, template in verify_pairs(profile, bundle.invocation)
-            for rendered in render_templates([template], cfg)
-        ]
+    configfile = submission_file_relpath(session_id, index, SUBMISSION_CONFIG)
+    scenarios_file = submission_file_relpath(session_id, index, SUBMISSION_SCENARIOS)
+    config = fold_base_config(
+        profile, method_changes, common, list(overrides), scenarios_file, sharing
+    )
+    config_text = yaml.safe_dump(config)
+    scenarios_text = yaml.safe_dump(overrides, sort_keys=False)
+
+    cfg = effective_config(project_dir(project), config_text)
+    templates = run_targets(profile, bundle.invocation)
+    verify_templates = verify_pairs(profile, bundle.invocation)
+    specs: list[ScenarioSpec] = []
+    for name, own in overrides.items():
+        scfg = deep_merge(scenario_config(cfg, name), own)
         specs.append(
-            ScenarioRunSpec(
-                scenario=str(overlay["run"]["name"]),
-                config_text=config_text,
-                targets=targets,
-                verify=verify,
-                snakemake_args=[*profile.flags, *targets],
+            ScenarioSpec(
+                name=name,
+                overrides=own,
+                targets=render_templates(templates, scfg),
+                verify=[
+                    (stage, rendered)
+                    for stage, template in verify_templates
+                    for rendered in render_templates([template], scfg)
+                ],
             )
         )
-    return BundleSubmission(
-        bundle=bundle, model=bundle.model, methods=list(bundle.methods), specs=specs
+    targets = _dedupe([target for spec in specs for target in spec.targets])
+    submission = BundleSubmission(
+        bundle=bundle,
+        model=bundle.model,
+        methods=list(bundle.methods),
+        index=index,
+        config=config,
+        config_text=config_text,
+        scenarios=specs,
+        scenarios_text=scenarios_text,
+        sharing=sharing,
+        targets=targets,
+        snakemake_args=[*profile.flags, *targets],
+        configfile=configfile,
+        scenarios_file=scenarios_file,
+    )
+    return submission, verdict
+
+
+def build_submission(
+    project: Project,
+    session_id: uuid.UUID,
+    knowledge_root: Path | None,
+    *,
+    index: int,
+) -> BundleSubmission:
+    """The submission a gated bundle folds into, addressed under `index`.
+    Raises `BundleError` on any gate or fold failure."""
+    gated = gate_bundle(project, session_id)
+    submission, verdict = _assemble(
+        project, session_id, gated.bundle, knowledge_root, index=index
+    )
+    if submission is None:
+        raise BundleError(verdict.fail_lines())
+    return submission
+
+
+def preview_submission(
+    project: Project, session_id: uuid.UUID, knowledge_root: Path | None
+) -> BundlePreview:
+    """What the next `submit_bundle` would dispatch, as a verdict plus the
+    folded submission when nothing fails. Writes nothing, creates no
+    directory: `next_submission_index` is pure path math."""
+    bundle, verdict, _tracker_text = _gate(project, session_id)
+    if bundle is None or verdict.failed:
+        return BundlePreview(verdict=verdict, submission=None)
+    index = next_submission_index(project, session_id)
+    submission, fold_verdict = _assemble(
+        project, session_id, bundle, knowledge_root, index=index
+    )
+    verdict.merge(fold_verdict)
+    return BundlePreview(
+        verdict=verdict, submission=submission if not verdict.failed else None
+    )
+
+
+# ── submit ───────────────────────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class SubmittedBundle:
+    """The one run a submission dispatched, with what it will build."""
+
+    run: Run
+    submission: BundleSubmission
+    # Session-relative.
+    manifest_path: str
+
+
+def _new_manifest(submission: BundleSubmission, bundle_sha: str) -> dict[str, Any]:
+    return {
+        "version": MANIFEST_VERSION,
+        "run_id": None,
+        "submission": submission.index,
+        "model": submission.model,
+        "methods": submission.methods,
+        "bundle_sha256": bundle_sha,
+        "configfile": submission.configfile,
+        "scenarios_file": submission.scenarios_file,
+        "run_names": [spec.name for spec in submission.scenarios],
+        "shared_resources": {
+            "policy": submission.sharing.policy,
+            "exclude": list(submission.sharing.exclude),
+            "reason": submission.sharing.reason,
+            "unshared_keys": list(submission.sharing.unshared_keys),
+        },
+        "targets": submission.targets,
+        "scenarios": [
+            {
+                "name": spec.name,
+                "verify": [
+                    {"stage": stage, "path": path} for stage, path in spec.verify
+                ],
+                "verdict": None,
+                "findings": [],
+                "network_path": None,
+            }
+            for spec in submission.scenarios
+        ],
+        "created": datetime.now(UTC).isoformat(),
+        "verdict": None,
+        "findings": [],
+        "failed_scenarios": [],
+        "settled_at": None,
+    }
+
+
+def _manifest_path(project: Project, session_id: uuid.UUID, submission: int) -> Path:
+    return (
+        session_dir(project, session_id)
+        / SESSION_RUNS_DIR
+        / str(submission)
+        / MANIFEST_NAME
+    )
+
+
+def _write_manifest(
+    project: Project, session_id: uuid.UUID, submission: int, manifest: dict[str, Any]
+) -> None:
+    _manifest_path(project, session_id, submission).write_text(
+        json.dumps(manifest, indent=2)
     )
 
 
@@ -309,15 +519,16 @@ async def submit_bundle(
     session: AgentSession,
     project: Project,
     backend_id: uuid.UUID | None = None,
-) -> tuple[list[Run], int]:
-    """Gate the session's bundle, materialize one run per scenario, and
-    dispatch them.
+) -> SubmittedBundle:
+    """Gate the session's bundle, materialize the submission's config,
+    scenarios file and manifest, and dispatch its one run.
 
     The backend and workflow resolve like every other run
     (`resolve_run_target`: a registered project runs in place, a provisioned
     one runs its pinned workflow), then the local-backend restriction bundle
-    runs carry applies. A dispatch failure mid-set leaves the runs already
-    dispatched real; the error names the scenario that did not start.
+    runs carry applies. The files are written before the dispatch: pypsa-eur
+    reads a missing scenarios file as "no scenarios" without complaint, so a
+    run row must never exist ahead of its files.
     """
     backend, workflow = resolve_run_target(
         db, user=user, project=project, backend_id=backend_id, extra_files=None
@@ -326,87 +537,54 @@ async def submit_bundle(
         msg = "Bundle runs execute on the local backend only"
         raise BundleError(msg)
 
-    submission = build_run_specs(project, session.id, settings.knowledge_path)
     index = next_submission_index(project, session.id)
+    submission = build_submission(
+        project, session.id, settings.knowledge_path, index=index
+    )
     bundle_text = read_artifact(project, session.id, "bundle.yaml")
     bundle_sha = hashlib.sha256(bundle_text.encode()).hexdigest()
-    scenario_names = [spec.scenario for spec in submission.specs]
 
-    runs: list[Run] = []
-    for spec in submission.specs:
-        run_dir = scenario_run_dir(project, session.id, index, spec.scenario)
-        run_dir.joinpath("config.yaml").write_text(spec.config_text)
-        configfile = (
-            f"{scenario_run_reldir(session.id, index, spec.scenario)}/config.yaml"
-        )
+    run_dir = submission_dir(project, session.id, index)
+    run_dir.joinpath(SUBMISSION_CONFIG).write_text(submission.config_text)
+    run_dir.joinpath(SUBMISSION_SCENARIOS).write_text(submission.scenarios_text)
+    manifest = _new_manifest(submission, bundle_sha)
+    _write_manifest(project, session.id, index, manifest)
 
-        params = RunCreateParams(
-            workflow=workflow,
-            configfile=configfile,
-            snakemake_args=spec.snakemake_args,
-            agent_session_id=session.id,
-            kind="bundle",
-        )
-        try:
-            run = await dispatch_run(
-                db, user=user, project=project, backend=backend, params=params
-            )
-        except DomainError as exc:
-            msg = f"scenario '{spec.scenario}' could not be dispatched: {exc.detail}"
-            raise BundleError(msg) from exc
-
-        manifest = {
-            "version": 2,
-            "run_id": str(run.id),
-            "submission": index,
-            "scenario": spec.scenario,
-            "scenarios": scenario_names,
-            "model": submission.model,
-            "methods": submission.methods,
-            "bundle_sha256": bundle_sha,
-            "configfile": configfile,
-            "targets": spec.targets,
-            "verify": [{"stage": stage, "path": path} for stage, path in spec.verify],
-            "created": datetime.now(UTC).isoformat(),
-        }
-        run_dir.joinpath(MANIFEST_NAME).write_text(json.dumps(manifest, indent=2))
-        runs.append(run)
-
-    record = {
-        "version": 1,
-        "submission": index,
-        "model": submission.model,
-        "bundle_sha256": bundle_sha,
-        "scenarios": [
-            {"name": spec.scenario, "run_id": str(run.id), "configfile": run.configfile}
-            for spec, run in zip(submission.specs, runs, strict=True)
-        ],
-        "created": datetime.now(UTC).isoformat(),
-    }
-    submission_dir(project, session.id, index).joinpath(SUBMISSION_NAME).write_text(
-        json.dumps(record, indent=2)
+    params = RunCreateParams(
+        workflow=workflow,
+        configfile=submission.configfile,
+        snakemake_args=submission.snakemake_args,
+        agent_session_id=session.id,
+        kind="bundle",
     )
-    return runs, index
+    try:
+        run = await dispatch_run(
+            db, user=user, project=project, backend=backend, params=params
+        )
+    except DomainError as exc:
+        msg = f"the submission could not be dispatched: {exc.detail}"
+        raise BundleError(msg) from exc
+
+    manifest["run_id"] = str(run.id)
+    _write_manifest(project, session.id, index, manifest)
+    return SubmittedBundle(
+        run=run, submission=submission, manifest_path=manifest_relpath(index)
+    )
 
 
 def read_manifest(
-    project: Project, session_id: uuid.UUID, key: BundleRunKey
+    project: Project, session_id: uuid.UUID, submission: int
 ) -> dict[str, Any]:
-    """A bundle run's manifest, read back from where `submit_bundle` wrote it."""
-    path = (
-        session_dir(project, session_id)
-        / SESSION_RUNS_DIR
-        / str(key.submission)
-        / key.scenario
-        / MANIFEST_NAME
+    """A submission's manifest, read back from where `submit_bundle` wrote it."""
+    manifest: dict[str, Any] = json.loads(
+        _manifest_path(project, session_id, submission).read_text()
     )
-    manifest: dict[str, Any] = json.loads(path.read_text())
     return manifest
 
 
-def manifest_relpath(key: BundleRunKey) -> str:
-    """A bundle run's manifest path, relative to its session dir."""
-    return f"{SESSION_RUNS_DIR}/{key.submission}/{key.scenario}/{MANIFEST_NAME}"
+def manifest_relpath(submission: int) -> str:
+    """A submission's manifest path, relative to its session dir."""
+    return f"{SESSION_RUNS_DIR}/{submission}/{MANIFEST_NAME}"
 
 
 # ── submissions in the database ──────────────────────────────────────────────
@@ -423,7 +601,8 @@ def _session_bundle_runs(db: Session, session_id: uuid.UUID) -> list[Run]:
 
 
 def submission_runs(db: Session, session_id: uuid.UUID, submission: int) -> list[Run]:
-    """One submission's runs in dispatch (scenario) order."""
+    """The runs dispatched under one submission index, oldest first: one,
+    unless a submission was dispatched twice."""
     return [
         run
         for run in _session_bundle_runs(db, session_id)
@@ -433,8 +612,8 @@ def submission_runs(db: Session, session_id: uuid.UUID, submission: int) -> list
 
 
 def latest_settled_submission(db: Session, session_id: uuid.UUID) -> int | None:
-    """The newest submission every run of which reached a terminal status,
-    pass or fail, or None when no submission has settled yet.
+    """The newest submission whose run reached a terminal status, pass or
+    fail, or None when no submission has settled yet.
 
     A submission still running does not count, and neither does it hide an
     earlier settled one: the study's oracle is the newest complete set.
@@ -451,8 +630,9 @@ def latest_settled_submission(db: Session, session_id: uuid.UUID) -> int | None:
 
 
 def oracle_run_ids(db: Session, session_id: uuid.UUID) -> list[str]:
-    """The run ids of the newest settled submission, in scenario order; empty
-    when none has settled. The strings a Results figure's source must cite."""
+    """The run ids of the newest settled submission, one in the normal case;
+    empty when none has settled. The strings a Results figure's source must
+    cite."""
     submission = latest_settled_submission(db, session_id)
     if submission is None:
         return []
@@ -468,87 +648,18 @@ def _one_fail(code: str, msg: str) -> Verdict:
     return verdict
 
 
-@dataclass(frozen=True)
-class SiblingRun:
-    """One run of a submission, as its siblings see it."""
-
-    run_id: str
-    scenario: str
-    status: str
-    verdict: str | None
-    network_path: str | None
-
-
-def _sibling_verdict(
-    project: Project, session_id: uuid.UUID, key: BundleRunKey
-) -> str | None:
-    try:
-        return read_manifest(project, session_id, key).get("verdict")
-    except (OSError, ValueError):
-        return None
-
-
-def _siblings(
-    db: Session, project: Project, session_id: uuid.UUID, submission: int
-) -> list[SiblingRun]:
-    siblings: list[SiblingRun] = []
-    for run in submission_runs(db, session_id, submission):
-        key = bundle_run_key(run.configfile or "")
-        if key is None:
-            continue
-        network = _run_network(project, session_id, key)
-        siblings.append(
-            SiblingRun(
-                run_id=str(run.id),
-                scenario=key.scenario,
-                status=run.status.value,
-                verdict=_sibling_verdict(project, session_id, key),
-                network_path=network,
-            )
-        )
-    return siblings
-
-
-def _scenarios_line(siblings: list[SiblingRun]) -> str:
-    parts = []
-    for sibling in siblings:
-        verdict = f" ({sibling.verdict})" if sibling.verdict else ""
-        parts.append(f"{sibling.scenario} {sibling.status}{verdict}")
-    return "Scenarios: " + "; ".join(parts)
-
-
-def _verdict_block(
-    verdict: BundleVerdict,
-    checks: Verdict | None,
-    key: BundleRunKey | None,
-    siblings: list[SiblingRun],
-) -> str:
-    lines = [f"Bundle verdict: {verdict}"]
-    if verdict != "pass" and checks is not None and checks.findings:
-        lines.append(checks.fail_lines())
-    if key is not None:
-        position = next(
-            (i for i, s in enumerate(siblings, start=1) if s.scenario == key.scenario),
-            None,
-        )
-        where = f", scenario {position} of {len(siblings)}" if position else ""
-        lines.append(f"Scenario: {key.scenario} (submission {key.submission}{where})")
-    if siblings:
-        lines.append(_scenarios_line(siblings))
-        settled = sum(1 for s in siblings if s.status in _TERMINAL_VALUES)
-        complete = settled == len(siblings)
-        lines.append(
-            "Submission complete: "
-            + ("yes" if complete else f"no ({settled} of {len(siblings)} settled)")
-        )
-    if key is not None:
-        lines.append(f"Manifest: {manifest_relpath(key)} (session artifact)")
-    return "\n".join(lines)
-
-
-_TERMINAL_VALUES = frozenset(status.value for status in TERMINAL_STATUSES)
-
 _NETWORK_STAGES: tuple[NetworkStage, ...] = ("solved", "prepared")
+
+
+@dataclass(frozen=True)
+class ScenarioResult:
+    """One scenario's post-run standing: its verdict, the network it
+    produced, the findings behind the verdict."""
+
+    name: str
+    verdict: BundleVerdict | None
+    network_path: str | None
+    findings: list[Finding]
 
 
 def _pick_network(
@@ -582,78 +693,177 @@ def _pick_network(
     return checks, None
 
 
-def _run_network(
-    project: Project, session_id: uuid.UUID, key: BundleRunKey
-) -> str | None:
-    """The workdir-relative network a bundle run produced, or None."""
-    try:
-        manifest = read_manifest(project, session_id, key)
-    except (OSError, ValueError):
-        return None
-    _checks, picked = _pick_network(project_dir(project), manifest.get("verify") or [])
-    return picked[1] if picked is not None else None
+def _scenario_entries(manifest: dict[str, Any]) -> list[dict[str, Any]]:
+    entries = manifest.get("scenarios") or []
+    return [entry for entry in entries if isinstance(entry, dict)]
 
 
-def _settle_completed(
-    project: Project, session_id: uuid.UUID, key: BundleRunKey, manifest: dict[str, Any]
-) -> tuple[BundleVerdict, Verdict]:
-    """Post-run checks for a completed bundle run, cited asserts against the
-    picked network, plus extraction when declared and exec is active."""
-    bundle_text = read_artifact(project, session_id, "bundle.yaml")
-    bundle, _parse_verdict = check_bundle(bundle_text)
-    if bundle is None:
-        return "infra-error", _one_fail(
-            "bundle-unparseable", "bundle.yaml no longer parses"
-        )
-
-    workdir = project_dir(project)
-    checks, picked = _pick_network(workdir, manifest.get("verify") or [])
+def _settle_scenario(
+    bundle: Bundle, workdir: Path, entry: dict[str, Any], extraction_dir: Path
+) -> ScenarioResult:
+    """Post-run checks for one scenario: cited asserts against the picked
+    network, plus extraction when declared and exec is active."""
+    name = str(entry.get("name") or DEFAULT_SCENARIO)
+    checks, picked = _pick_network(workdir, entry.get("verify") or [])
+    network_path: str | None = None
     if picked is not None:
         stage, relpath = picked
-        network_path = workdir / relpath
+        network_path = relpath
+        network = workdir / relpath
         checks.merge(
-            check_network_asserts(bundle, network_path, stage, settings.knowledge_path)
+            check_network_asserts(bundle, network, stage, settings.knowledge_path)
         )
         if _extraction_declared(bundle):
             if settings.agent_exec_active:
-                outdir = (
-                    scenario_run_dir(project, session_id, key.submission, key.scenario)
-                    / "extraction"
+                checks.merge(
+                    run_extraction(bundle, workdir, network, extraction_dir / name)
                 )
-                checks.merge(run_extraction(bundle, workdir, network_path, outdir))
             else:
                 checks.skip(
                     "extraction-disabled",
                     "extraction scripts do not run in this deployment",
                 )
+    return ScenarioResult(
+        name=name,
+        verdict="fail" if checks.failed else "pass",
+        network_path=network_path,
+        findings=list(checks.findings),
+    )
 
-    verdict: BundleVerdict = "fail" if checks.failed else "pass"
-    return verdict, checks
+
+def _failed_scenarios(run: Run) -> list[str]:
+    """The scenario the run's earliest failed job belonged to, read off its
+    `{run}` wildcard; empty when no job failed or the job carried none."""
+    job = run.failed_job
+    if job is None or not isinstance(job.wildcards, dict):
+        return []
+    name = job.wildcards.get("run")
+    return [str(name)] if name else []
 
 
-def _write_manifest_verdict(
+def _settle_scenarios(
+    project: Project, session_id: uuid.UUID, submission: int, manifest: dict[str, Any]
+) -> tuple[Verdict, list[ScenarioResult]]:
+    """Every scenario's post-run checks, and the submission-level verdict
+    that merges them, each finding prefixed with its scenario."""
+    bundle_text = read_artifact(project, session_id, "bundle.yaml")
+    bundle, _parse_verdict = check_bundle(bundle_text)
+    if bundle is None:
+        return _one_fail("bundle-unparseable", "bundle.yaml no longer parses"), []
+
+    workdir = project_dir(project)
+    extraction_dir = submission_dir(project, session_id, submission) / "extraction"
+    results = [
+        _settle_scenario(bundle, workdir, entry, extraction_dir)
+        for entry in _scenario_entries(manifest)
+    ]
+    checks = Verdict(checker="bundle-settlement")
+    for result in results:
+        for finding in result.findings:
+            checks.findings.append(
+                Finding(
+                    level=finding.level,
+                    code=finding.code,
+                    msg=f"{result.name}: {finding.msg}",
+                )
+            )
+    return checks, results
+
+
+@dataclass(frozen=True)
+class Settlement:
+    """A settled submission: its verdict, the findings behind it, every
+    scenario's result and the scenarios the workflow itself reported failed."""
+
+    verdict: BundleVerdict
+    checks: Verdict
+    results: list[ScenarioResult]
+    failed_scenarios: list[str]
+
+
+def _settle(
+    run: Run,
     project: Project,
     session_id: uuid.UUID,
-    key: BundleRunKey,
+    submission: int,
     manifest: dict[str, Any],
-    verdict: BundleVerdict,
-    checks: Verdict,
+) -> Settlement:
+    failed_scenarios = _failed_scenarios(run)
+    if run.status in _CRASHED:
+        return Settlement(
+            "infra-error", Verdict(checker="bundle-settlement"), [], failed_scenarios
+        )
+    checks, results = _settle_scenarios(project, session_id, submission, manifest)
+    for name in failed_scenarios:
+        job = run.failed_job
+        rule = f" in rule {job.rule}" if job is not None else ""
+        checks.fail("scenario-failed", f"scenario '{name}' failed{rule}")
+    if run.status == RunStatus.FAILED:
+        return Settlement("fail", checks, results, failed_scenarios)
+    verdict: BundleVerdict = "fail" if checks.failed else "pass"
+    return Settlement(verdict, checks, results, failed_scenarios)
+
+
+def _write_settlement(
+    project: Project,
+    session_id: uuid.UUID,
+    submission: int,
+    manifest: dict[str, Any],
+    settlement: Settlement,
 ) -> None:
-    manifest["verdict"] = verdict
-    manifest["findings"] = [finding.model_dump() for finding in checks.findings]
+    by_name = {result.name: result for result in settlement.results}
+    for entry in _scenario_entries(manifest):
+        result = by_name.get(str(entry.get("name")))
+        if result is None:
+            continue
+        entry["verdict"] = result.verdict
+        entry["findings"] = [finding.model_dump() for finding in result.findings]
+        entry["network_path"] = result.network_path
+    manifest["verdict"] = settlement.verdict
+    manifest["findings"] = [f.model_dump() for f in settlement.checks.findings]
+    manifest["failed_scenarios"] = settlement.failed_scenarios
     manifest["settled_at"] = datetime.now(UTC).isoformat()
-    path = (
-        session_dir(project, session_id)
-        / SESSION_RUNS_DIR
-        / str(key.submission)
-        / key.scenario
-        / MANIFEST_NAME
-    )
-    path.write_text(json.dumps(manifest, indent=2))
+    _write_manifest(project, session_id, submission, manifest)
+
+
+def _scenarios_line(results: list[ScenarioResult]) -> str:
+    parts = []
+    for result in results:
+        detail = ""
+        if result.verdict == "pass" and result.network_path:
+            detail = f" ({result.network_path})"
+        elif result.verdict == "fail":
+            codes = [f.code for f in result.findings if f.level == "fail"]
+            detail = f" ({codes[0]})" if codes else ""
+        parts.append(f"{result.name} {result.verdict or 'unchecked'}{detail}")
+    return "Scenarios: " + "; ".join(parts)
+
+
+def _verdict_block(
+    verdict: BundleVerdict,
+    checks: Verdict | None,
+    submission: int | None,
+    results: list[ScenarioResult],
+    failed_scenarios: list[str] | None = None,
+) -> str:
+    head = f"Bundle verdict: {verdict}"
+    if submission is not None:
+        head += f" (submission {submission})"
+    lines = [head]
+    if verdict != "pass" and checks is not None and checks.findings:
+        lines.append(checks.fail_lines())
+    if results:
+        lines.append(_scenarios_line(results))
+    if failed_scenarios:
+        label = "Failed scenario" if len(failed_scenarios) == 1 else "Failed scenarios"
+        lines.append(f"{label}: {', '.join(failed_scenarios)}")
+    if submission is not None:
+        lines.append(f"Manifest: {manifest_relpath(submission)} (session artifact)")
+    return "\n".join(lines)
 
 
 def _resolve_manifest(
-    db: Session, run: Run, key: BundleRunKey
+    db: Session, run: Run, submission: int
 ) -> tuple[Project, uuid.UUID, dict[str, Any]] | Verdict:
     """The bundle run's project, session id, and manifest, or a single-fail
     Verdict naming what went wrong.
@@ -670,101 +880,139 @@ def _resolve_manifest(
         return _one_fail("project-missing", "run's project no longer exists")
     session_id = run.agent_session_id
     try:
-        manifest = read_manifest(project, session_id, key)
+        manifest = read_manifest(project, session_id, submission)
     except Exception:
         logger.warning(
-            "Manifest read failed for run %s (%s)", run.id, key.scenario, exc_info=True
+            "Manifest read failed for run %s (submission %s)",
+            run.id,
+            submission,
+            exc_info=True,
         )
         return _one_fail(
-            "manifest-unreadable", f"manifest unreadable: {manifest_relpath(key)}"
+            "manifest-unreadable",
+            f"manifest unreadable: {manifest_relpath(submission)}",
         )
     return project, session_id, manifest
 
 
 def _settle_resolved(
-    db: Session,
     run: Run,
     project: Project,
     session_id: uuid.UUID,
-    key: BundleRunKey,
+    submission: int,
     manifest: dict[str, Any],
 ) -> str:
-    """Determine the verdict, rewrite the manifest, and render the text
+    """Determine the verdicts, rewrite the manifest, and render the text
     block, once the run's project/session/manifest are all in hand."""
     try:
-        if run.status in _NO_CHECKS_VERDICT:
-            verdict: BundleVerdict = _NO_CHECKS_VERDICT[run.status]
-            checks = Verdict(checker="bundle-settlement")
-        else:
-            verdict, checks = _settle_completed(project, session_id, key, manifest)
+        settlement = _settle(run, project, session_id, submission, manifest)
     except Exception:  # a checker bug must not break the resume
         logger.warning(
             "Bundle settlement checks failed for run %s", run.id, exc_info=True
         )
-        verdict = "infra-error"
-        checks = _one_fail(
-            "settlement-error", "internal error while running post-run checks"
+        settlement = Settlement(
+            "infra-error",
+            _one_fail(
+                "settlement-error", "internal error while running post-run checks"
+            ),
+            [],
+            [],
         )
 
     try:
-        _write_manifest_verdict(project, session_id, key, manifest, verdict, checks)
+        _write_settlement(project, session_id, submission, manifest, settlement)
     except Exception:  # the verdict still reaches the chat
         logger.warning("Manifest rewrite failed for run %s", run.id, exc_info=True)
 
-    siblings = _siblings(db, project, session_id, key.submission)
-    return _verdict_block(verdict, checks, key, siblings)
+    return _verdict_block(
+        settlement.verdict,
+        settlement.checks,
+        submission,
+        settlement.results,
+        settlement.failed_scenarios,
+    )
 
 
 @dataclass(frozen=True)
-class BundleRunNetwork:
-    """A settled bundle run's network, its place in the submission, and the
-    sibling runs it is compared against."""
+class BundleRunSubmission:
+    """A bundle run's submission as the analyst and the diagnostician read
+    it: the model, the files, the sharing decision and every scenario with
+    the network it produced."""
 
-    network_path: str
-    model: str
-    scenario: str
     submission: int
+    model: str
     configfile: str
-    siblings: list[SiblingRun]
+    scenarios_file: str | None
+    shared_resources: dict[str, Any]
+    verdict: str | None
+    failed_scenarios: list[str]
+    scenarios: list[ScenarioResult]
 
 
-def bundle_run_network(db: Session, run: Run) -> BundleRunNetwork | None:
-    """The workdir-relative network a bundle run produced, with its manifest's
-    model, its scenario and its siblings, or None when the run is not a
-    bundle run or nothing it declared exists on disk."""
+def _manifest_scenarios(
+    project: Project, manifest: dict[str, Any]
+) -> list[ScenarioResult]:
+    """Every scenario of a manifest with its recorded verdict and findings
+    and the network that exists on disk right now."""
+    workdir = project_dir(project)
+    results: list[ScenarioResult] = []
+    for entry in _scenario_entries(manifest):
+        _checks, picked = _pick_network(workdir, entry.get("verify") or [])
+        verdict = entry.get("verdict")
+        results.append(
+            ScenarioResult(
+                name=str(entry.get("name") or DEFAULT_SCENARIO),
+                verdict=verdict if verdict in ("pass", "fail", "infra-error") else None,
+                network_path=picked[1] if picked is not None else None,
+                findings=[
+                    Finding.model_validate(f)
+                    for f in entry.get("findings") or []
+                    if isinstance(f, dict)
+                ],
+            )
+        )
+    return results
+
+
+def bundle_run_submission(db: Session, run: Run) -> BundleRunSubmission | None:
+    """The submission a bundle run executes, from its manifest, or None when
+    the run is not a bundle run or its manifest cannot be read."""
     if run.kind != "bundle" or run.configfile is None:
         return None
     key = bundle_run_key(run.configfile)
     if key is None:
         return None
-    resolved = _resolve_manifest(db, run, key)
+    resolved = _resolve_manifest(db, run, key.submission)
     if isinstance(resolved, Verdict):
         return None
-    project, session_id, manifest = resolved
-    _checks, picked = _pick_network(project_dir(project), manifest.get("verify") or [])
-    if picked is None:
-        return None
-    return BundleRunNetwork(
-        network_path=picked[1],
-        model=str(manifest.get("model", "pypsa-eur")),
-        scenario=key.scenario,
+    project, _session_id, manifest = resolved
+    shared = manifest.get("shared_resources")
+    verdict = manifest.get("verdict")
+    return BundleRunSubmission(
         submission=key.submission,
+        model=str(manifest.get("model", "pypsa-eur")),
         configfile=run.configfile,
-        siblings=_siblings(db, project, session_id, key.submission),
+        scenarios_file=manifest.get("scenarios_file"),
+        shared_resources=dict(shared) if isinstance(shared, dict) else {},
+        verdict=str(verdict) if verdict else None,
+        failed_scenarios=[str(n) for n in manifest.get("failed_scenarios") or []],
+        scenarios=_manifest_scenarios(project, manifest),
     )
 
 
 def settle_bundle_run(db: Session, run: Run) -> str:
-    """Post-run settlement for a bundle run, checks, manifest rewrite, and
-    the resume text block reporting the verdict with its siblings' state.
+    """Post-run settlement for a bundle run: per-scenario checks, manifest
+    rewrite, and the resume text block reporting the submission's verdict
+    with every scenario's own.
 
     Genuinely total. Any internal error anywhere in the settlement settles
     as "infra-error" with a one-line reason instead of raising, so a
     settlement bug never breaks the resume sweep.
     """
     key = bundle_run_key(run.configfile or "")
+    submission = key.submission if key is not None else None
     try:
-        if key is None:
+        if submission is None:
             return _verdict_block(
                 "infra-error",
                 _one_fail(
@@ -774,12 +1022,12 @@ def settle_bundle_run(db: Session, run: Run) -> str:
                 [],
             )
 
-        resolved = _resolve_manifest(db, run, key)
+        resolved = _resolve_manifest(db, run, submission)
         if isinstance(resolved, Verdict):
-            return _verdict_block("infra-error", resolved, key, [])
+            return _verdict_block("infra-error", resolved, submission, [])
         project, session_id, manifest = resolved
 
-        return _settle_resolved(db, run, project, session_id, key, manifest)
+        return _settle_resolved(run, project, session_id, submission, manifest)
     except Exception:  # the whole settlement body is guarded
         logger.warning("Bundle settlement crashed for run %s", run.id, exc_info=True)
         return _verdict_block(
@@ -787,29 +1035,33 @@ def settle_bundle_run(db: Session, run: Run) -> str:
             _one_fail(
                 "settlement-error", "internal error while settling the bundle run"
             ),
-            key,
+            submission,
             [],
         )
 
 
 __all__ = [
     "MANIFEST_NAME",
-    "SUBMISSION_NAME",
+    "MANIFEST_VERSION",
     "BundleError",
+    "BundlePreview",
     "BundleRunKey",
-    "BundleRunNetwork",
+    "BundleRunSubmission",
     "BundleSubmission",
     "BundleVerdict",
-    "ScenarioRunSpec",
-    "SiblingRun",
-    "build_run_specs",
+    "ScenarioResult",
+    "ScenarioSpec",
+    "SubmittedBundle",
+    "build_submission",
     "bundle_run_key",
-    "bundle_run_network",
-    "fold_config",
+    "bundle_run_submission",
+    "fold_base_config",
+    "fold_scenarios",
     "gate_bundle",
     "latest_settled_submission",
     "manifest_relpath",
     "oracle_run_ids",
+    "preview_submission",
     "read_manifest",
     "settle_bundle_run",
     "submission_runs",

@@ -564,6 +564,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent/bundle/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Agent Bundle Preview
+         * @description What submitting the session's bundle.yaml would dispatch, or why it
+         *     would not: the gate's findings, and past the gate the folded base
+         *     config, the scenarios file, the targets and the sharing decision.
+         *     Dispatches nothing and writes nothing.
+         */
+        get: operations["get_agent_bundle_preview_api_v1_agent_bundle_preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/bundle/submit": {
         parameters: {
             query?: never;
@@ -575,7 +598,7 @@ export interface paths {
         put?: never;
         /**
          * Create Agent Bundle Submit
-         * @description Gate the session's bundle.yaml and dispatch one run per scenario.
+         * @description Gate the session's bundle.yaml and dispatch its one run.
          *
          *     No request body. The model, the frame and every scenario are read off
          *     the session's own artifacts, never handed in by the caller.
@@ -746,9 +769,9 @@ export interface paths {
          *     The run's own flow keeps the row fresh (with the reconcile loop as crash
          *     net), so the status never calls snakedispatch. A failed run carries its
          *     log tail, the same lines the resume message shows, for the
-         *     diagnostician; a bundle run carries the network it produced, its
-         *     scenario and its sibling runs, for the results analyst. A run not linked
-         *     to this session is a 404, same as a missing one, to not leak it.
+         *     diagnostician; a bundle run carries its submission, every scenario with
+         *     the network it produced, for the results analyst. A run not linked to
+         *     this session is a 404, same as a missing one, to not leak it.
          */
         get: operations["get_agent_run_api_v1_agent_runs__run_id__get"];
         put?: never;
@@ -2134,14 +2157,53 @@ export interface components {
             technologies?: string[] | null;
         };
         /**
-         * AgentBundleRunSubmitted
-         * @description Where one scenario's run landed and what it will build.
+         * AgentBundlePreviewResponse
+         * @description What the next submit would dispatch, or why it would not.
+         *
+         *     `passed` false carries the gate's findings and no submission fields;
+         *     true carries the folded base config and scenarios file as text, the
+         *     targets, every scenario's verify paths, the sharing decision and the
+         *     snakemake arguments, exactly as submit would write them.
          */
-        AgentBundleRunSubmitted: {
+        AgentBundlePreviewResponse: {
+            /** Config Text */
+            config_text?: string | null;
+            /** Findings */
+            findings?: components["schemas"]["Finding"][];
+            /** Model */
+            model?: ("pypsa-eur" | "pypsa-earth") | null;
+            /** Passed */
+            passed: boolean;
+            /** Run Names */
+            run_names?: string[];
+            /** Scenarios Text */
+            scenarios_text?: string | null;
+            shared_resources?: components["schemas"]["AgentSharedResources"] | null;
+            /** Snakemake Args */
+            snakemake_args?: string[];
+            /** Submission */
+            submission?: number | null;
+            /** Targets */
+            targets?: string[];
+            /** Verify */
+            verify?: {
+                [key: string]: components["schemas"]["AgentVerifyPath"][];
+            };
+        };
+        /**
+         * AgentBundleSubmitResponse
+         * @description A submitted bundle: the one run that carries every scenario.
+         */
+        AgentBundleSubmitResponse: {
             /** Configfile */
             configfile: string;
             /** Manifest Path */
             manifest_path: string;
+            /**
+             * Model
+             * @enum {string}
+             */
+            model: "pypsa-eur" | "pypsa-earth";
             /** Name */
             name: string;
             /**
@@ -2149,26 +2211,16 @@ export interface components {
              * Format: uuid
              */
             run_id: string;
-            /** Scenario */
-            scenario: string;
+            /** Run Names */
+            run_names: string[];
+            /** Scenarios File */
+            scenarios_file: string;
+            shared_resources: components["schemas"]["AgentSharedResources"];
             status: components["schemas"]["RunStatus"];
-            /** Targets */
-            targets: string[];
-        };
-        /**
-         * AgentBundleSubmitResponse
-         * @description A submitted bundle: one run per scenario, in scenario order.
-         */
-        AgentBundleSubmitResponse: {
-            /**
-             * Model
-             * @enum {string}
-             */
-            model: "pypsa-eur" | "pypsa-earth";
-            /** Runs */
-            runs: components["schemas"]["AgentBundleRunSubmitted"][];
             /** Submission */
             submission: number;
+            /** Targets */
+            targets: string[];
         };
         /** AgentFigureCreatedResponse */
         AgentFigureCreatedResponse: {
@@ -2319,6 +2371,18 @@ export interface components {
             /** Status */
             status: string;
         };
+        /**
+         * AgentRunScenario
+         * @description One scenario of a bundle run's submission.
+         */
+        AgentRunScenario: {
+            /** Name */
+            name: string;
+            /** Network Path */
+            network_path?: string | null;
+            /** Verdict */
+            verdict?: string | null;
+        };
         /** AgentRunStatusResponse */
         AgentRunStatusResponse: {
             /** Completed At */
@@ -2330,6 +2394,8 @@ export interface components {
             /** Exit Code */
             exit_code?: number | null;
             failed_job?: components["schemas"]["RunJobFailure"] | null;
+            /** Failed Scenarios */
+            failed_scenarios?: string[];
             /** Jobs Finished */
             jobs_finished?: number | null;
             /** Kind */
@@ -2338,17 +2404,16 @@ export interface components {
             log_tail?: string | null;
             /** Model */
             model?: string | null;
-            /** Network Path */
-            network_path?: string | null;
             /**
              * Run Id
              * Format: uuid
              */
             run_id: string;
-            /** Scenario */
-            scenario?: string | null;
-            /** Siblings */
-            siblings?: components["schemas"]["AgentSiblingRun"][];
+            /** Scenarios */
+            scenarios?: components["schemas"]["AgentRunScenario"][];
+            /** Scenarios File */
+            scenarios_file?: string | null;
+            shared_resources?: components["schemas"]["AgentSharedResources"] | null;
             /** Status */
             status: string;
             /** Status Reason */
@@ -2357,6 +2422,8 @@ export interface components {
             submission?: number | null;
             /** Total Job Count */
             total_job_count?: number | null;
+            /** Verdict */
+            verdict?: string | null;
         };
         /** AgentSessionCreate */
         AgentSessionCreate: {
@@ -2419,20 +2486,35 @@ export interface components {
             project_id?: string | null;
         };
         /**
-         * AgentSiblingRun
-         * @description One run of a bundle submission, as its siblings see it.
+         * AgentSharedResources
+         * @description The harness's `run.shared_resources` for a submission, with the
+         *     sentence that explains it.
          */
-        AgentSiblingRun: {
-            /** Network Path */
-            network_path?: string | null;
-            /** Run Id */
-            run_id: string;
-            /** Scenario */
-            scenario: string;
-            /** Status */
-            status: string;
-            /** Verdict */
-            verdict?: string | null;
+        AgentSharedResources: {
+            /** Exclude */
+            exclude?: string[];
+            /**
+             * Policy
+             * @enum {unknown}
+             */
+            policy: "base" | false;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /** Unshared Keys */
+            unshared_keys?: string[];
+        };
+        /**
+         * AgentVerifyPath
+         * @description One verify network of a scenario, workdir-relative.
+         */
+        AgentVerifyPath: {
+            /** Path */
+            path: string;
+            /** Stage */
+            stage: string;
         };
         /**
          * AgentWorkspaceCreate
@@ -5396,6 +5478,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ArtifactVerdict"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_agent_bundle_preview_api_v1_agent_bundle_preview_get: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentBundlePreviewResponse"];
                 };
             };
             /** @description Validation Error */

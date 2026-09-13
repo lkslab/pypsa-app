@@ -29,8 +29,9 @@ async def _check_enabled(
     return tool_def if ctx.deps.project is not None else None
 
 
-def _fail_lines(verdict: dict[str, Any]) -> list[str]:
-    """Every '[FAIL] code: msg' line in one verdict's findings."""
+def fail_lines(verdict: dict[str, Any]) -> list[str]:
+    """Every '[FAIL] code: msg' line in one verdict's findings. Shared with
+    the Runner's preview, which reads the gate's findings the same way."""
     return [
         f"[FAIL] {finding['code']}: {finding['msg']}"
         for finding in verdict.get("findings", [])
@@ -51,7 +52,7 @@ async def check_artifacts_impl(deps: TurnDeps, stage: Stage) -> dict[str, Any]:
     if not response.is_success:
         return {"error": back_channel_error(response)}
     body: dict[str, Any] = response.json()
-    body["fix"] = _fail_lines(body["report"]) + _fail_lines(body["tracker"])
+    body["fix"] = fail_lines(body["report"]) + fail_lines(body["tracker"])
     return body
 
 
@@ -61,7 +62,7 @@ async def check_tracker_impl(deps: TurnDeps, stage: Stage) -> dict[str, Any]:
     if "error" in body:
         return body
     tracker = body["tracker"]
-    return {"stage": body["stage"], "tracker": tracker, "fix": _fail_lines(tracker)}
+    return {"stage": body["stage"], "tracker": tracker, "fix": fail_lines(tracker)}
 
 
 @check_toolset.tool(prepare=_check_enabled)

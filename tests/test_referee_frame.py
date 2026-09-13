@@ -398,3 +398,13 @@ def test_governing_spec_covers_prefixes_and_exact_keys() -> None:
     assert governing_spec("costs.year") is None
     assert governing_spec("sector.district_heating.potential") is None
     assert governing_spec("renewable.onwind.capacity_per_sqkm") is None
+
+
+def test_a_note_is_intent_and_never_governs_a_change() -> None:
+    changes = [*FRAME, _frame("renewable.onwind.capacity_per_sqkm", 4.0, "notes")]
+
+    verdict = check_frame(
+        _bundle(changes), {**TRACKER, "notes": ["keep the wind density default"]}
+    )
+
+    assert "frame-key-mismatch" in _codes(verdict)

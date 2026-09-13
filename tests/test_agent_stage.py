@@ -21,7 +21,7 @@ from pypsa_app.backend.services.agent.stage import session_stage, study_stage
 from pypsa_app.backend.services.project_workdir import (
     ensure_session_dir,
     project_dir,
-    scenario_run_reldir,
+    submission_file_relpath,
 )
 from tests.test_referee_tracker import GOOD_TRACKER
 
@@ -68,7 +68,6 @@ def _run(
     kind: str = "bundle",
     status: RunStatus = RunStatus.COMPLETED,
     submission: int = 1,
-    scenario: str = "study",
 ) -> Run:
     run = Run(
         id=uuid.uuid4(),
@@ -77,7 +76,7 @@ def _run(
         agent_session_id=session.id,
         workflow="https://example.invalid/wf",
         configfile=(
-            f"{scenario_run_reldir(session.id, submission, scenario)}/config.yaml"
+            submission_file_relpath(session.id, submission, "config.yaml")
             if kind == "bundle"
             else "config.yaml"
         ),
@@ -117,14 +116,13 @@ def test_every_pre_bundle_key_settled_is_pre_bundle(db: Session) -> None:
     assert study_stage(db, project, session.id) == "pre-bundle"
 
 
-def test_a_partly_settled_submission_leaves_the_session_at_pre_bundle(
+def test_a_running_submission_leaves_the_session_at_pre_bundle(
     db: Session,
 ) -> None:
     user = _user(db)
     project, session = _session(db, user)
     _write_tracker(project, session, GOOD_TRACKER)
-    _run(db, user, project, session, scenario="reference", status=RunStatus.RUNNING)
-    _run(db, user, project, session, scenario="tight", status=RunStatus.FAILED)
+    _run(db, user, project, session, status=RunStatus.RUNNING)
 
     assert study_stage(db, project, session.id) == "pre-bundle"
 
@@ -135,8 +133,7 @@ def test_a_settled_submission_is_post_oracle_even_with_a_failure(
     user = _user(db)
     project, session = _session(db, user)
     _write_tracker(project, session, GOOD_TRACKER)
-    _run(db, user, project, session, scenario="reference")
-    _run(db, user, project, session, scenario="tight", status=RunStatus.FAILED)
+    _run(db, user, project, session, status=RunStatus.FAILED)
 
     assert study_stage(db, project, session.id) == "post-oracle"
 

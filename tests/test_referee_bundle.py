@@ -8,6 +8,7 @@ from pypsa_app.backend.referee.bundle import (
     effective_scenarios,
     fold,
     fold_scenario,
+    is_global_scenario_key,
     is_run_key,
     scenario_iteration_id,
 )
@@ -580,3 +581,55 @@ iterations:
     assert is_run_key("run")
     assert is_run_key("run.name")
     assert not is_run_key("running.name")
+
+
+def test_scenario_changes_may_not_set_keys_fixed_for_the_submission() -> None:
+    scenarios = """
+      - name: reference
+        changes: []
+      - name: later
+        changes:
+        - kind: config
+          payload:
+            key: "planning_horizons"
+            value: [2050]
+          justified_by:
+            book: tracker
+            card: planning_horizons
+            rung: L0
+        - kind: config
+          payload:
+            key: "foresight"
+            value: myopic
+          justified_by:
+            book: tracker
+            card: foresight
+            rung: L0
+        - kind: config
+          payload:
+            key: "data.osm_network_release"
+            value: "v1"
+          justified_by:
+            book: tracker
+            card: question
+            rung: L0
+        - kind: config
+          payload:
+            key: "co2_budget.upper"
+            value: {2040: 0.1}
+          justified_by:
+            book: tracker
+            card: emissions_target
+            rung: L0
+"""
+    bundle, verdict = check_bundle(_scenario_bundle(scenarios))
+
+    assert bundle is not None
+    fails = [f for f in verdict.findings if f.code == "scenario-key-global"]
+    assert [f.msg.split("'")[1] for f in fails] == [
+        "planning_horizons",
+        "foresight",
+        "data.osm_network_release",
+    ]
+    assert is_global_scenario_key("data")
+    assert not is_global_scenario_key("database.x")

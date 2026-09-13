@@ -8,7 +8,9 @@ holds the two artifacts to each other. A frame change's value must agree
 with the tracker's settled value, a settled frame key must appear in the
 bundle, and a frame key can never hide behind a carrier citation. Scenario
 changes are where a frame value legitimately differs (two caps compared,
-two horizons), so there the citation is checked but not the value. A key
+two node counts), so there the citation is checked but not the value; the
+keys pypsa-eur fixes for a whole submission (foresight, the horizons) are
+refused earlier, by check_bundle. A key
 settled to "all" (every country the model covers) is the model default: it
 needs no change and forbids one. The emissions target is the exception to
 "an explicit absence needs no change": pypsa-eur ships a cap, so an

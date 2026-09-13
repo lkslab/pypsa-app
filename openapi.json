@@ -152,8 +152,118 @@
     "title": "AgentAssumptionsRequest",
     "type": "object"
    },
-   "AgentBundleRunSubmitted": {
-    "description": "Where one scenario's run landed and what it will build.",
+   "AgentBundlePreviewResponse": {
+    "description": "What the next submit would dispatch, or why it would not.\n\n`passed` false carries the gate's findings and no submission fields;\ntrue carries the folded base config and scenarios file as text, the\ntargets, every scenario's verify paths, the sharing decision and the\nsnakemake arguments, exactly as submit would write them.",
+    "properties": {
+     "config_text": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Config Text"
+     },
+     "findings": {
+      "items": {
+       "$ref": "#/components/schemas/Finding"
+      },
+      "title": "Findings",
+      "type": "array"
+     },
+     "model": {
+      "anyOf": [
+       {
+        "enum": [
+         "pypsa-eur",
+         "pypsa-earth"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model"
+     },
+     "passed": {
+      "title": "Passed",
+      "type": "boolean"
+     },
+     "run_names": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Run Names",
+      "type": "array"
+     },
+     "scenarios_text": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Scenarios Text"
+     },
+     "shared_resources": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/AgentSharedResources"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "snakemake_args": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Snakemake Args",
+      "type": "array"
+     },
+     "submission": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Submission"
+     },
+     "targets": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Targets",
+      "type": "array"
+     },
+     "verify": {
+      "additionalProperties": {
+       "items": {
+        "$ref": "#/components/schemas/AgentVerifyPath"
+       },
+       "type": "array"
+      },
+      "title": "Verify",
+      "type": "object"
+     }
+    },
+    "required": [
+     "passed"
+    ],
+    "title": "AgentBundlePreviewResponse",
+    "type": "object"
+   },
+   "AgentBundleSubmitResponse": {
+    "description": "A submitted bundle: the one run that carries every scenario.",
     "properties": {
      "configfile": {
       "title": "Configfile",
@@ -161,6 +271,14 @@
      },
      "manifest_path": {
       "title": "Manifest Path",
+      "type": "string"
+     },
+     "model": {
+      "enum": [
+       "pypsa-eur",
+       "pypsa-earth"
+      ],
+      "title": "Model",
       "type": "string"
      },
      "name": {
@@ -172,12 +290,26 @@
       "title": "Run Id",
       "type": "string"
      },
-     "scenario": {
-      "title": "Scenario",
+     "run_names": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Run Names",
+      "type": "array"
+     },
+     "scenarios_file": {
+      "title": "Scenarios File",
       "type": "string"
+     },
+     "shared_resources": {
+      "$ref": "#/components/schemas/AgentSharedResources"
      },
      "status": {
       "$ref": "#/components/schemas/RunStatus"
+     },
+     "submission": {
+      "title": "Submission",
+      "type": "integer"
      },
      "targets": {
       "items": {
@@ -188,44 +320,17 @@
      }
     },
     "required": [
+     "submission",
+     "model",
      "run_id",
      "name",
      "status",
-     "scenario",
      "configfile",
+     "scenarios_file",
+     "run_names",
      "targets",
+     "shared_resources",
      "manifest_path"
-    ],
-    "title": "AgentBundleRunSubmitted",
-    "type": "object"
-   },
-   "AgentBundleSubmitResponse": {
-    "description": "A submitted bundle: one run per scenario, in scenario order.",
-    "properties": {
-     "model": {
-      "enum": [
-       "pypsa-eur",
-       "pypsa-earth"
-      ],
-      "title": "Model",
-      "type": "string"
-     },
-     "runs": {
-      "items": {
-       "$ref": "#/components/schemas/AgentBundleRunSubmitted"
-      },
-      "title": "Runs",
-      "type": "array"
-     },
-     "submission": {
-      "title": "Submission",
-      "type": "integer"
-     }
-    },
-    "required": [
-     "submission",
-     "model",
-     "runs"
     ],
     "title": "AgentBundleSubmitResponse",
     "type": "object"
@@ -660,6 +765,42 @@
     "title": "AgentRunCreatedResponse",
     "type": "object"
    },
+   "AgentRunScenario": {
+    "description": "One scenario of a bundle run's submission.",
+    "properties": {
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "network_path": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Network Path"
+     },
+     "verdict": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Verdict"
+     }
+    },
+    "required": [
+     "name"
+    ],
+    "title": "AgentRunScenario",
+    "type": "object"
+   },
    "AgentRunStatusResponse": {
     "properties": {
      "completed_at": {
@@ -717,6 +858,13 @@
        }
       ]
      },
+     "failed_scenarios": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Failed Scenarios",
+      "type": "array"
+     },
      "jobs_finished": {
       "anyOf": [
        {
@@ -754,23 +902,19 @@
       ],
       "title": "Model"
      },
-     "network_path": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Network Path"
-     },
      "run_id": {
       "format": "uuid",
       "title": "Run Id",
       "type": "string"
      },
-     "scenario": {
+     "scenarios": {
+      "items": {
+       "$ref": "#/components/schemas/AgentRunScenario"
+      },
+      "title": "Scenarios",
+      "type": "array"
+     },
+     "scenarios_file": {
       "anyOf": [
        {
         "type": "string"
@@ -779,14 +923,17 @@
         "type": "null"
        }
       ],
-      "title": "Scenario"
+      "title": "Scenarios File"
      },
-     "siblings": {
-      "items": {
-       "$ref": "#/components/schemas/AgentSiblingRun"
-      },
-      "title": "Siblings",
-      "type": "array"
+     "shared_resources": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/AgentSharedResources"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "status": {
       "title": "Status",
@@ -824,6 +971,17 @@
        }
       ],
       "title": "Total Job Count"
+     },
+     "verdict": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Verdict"
      }
     },
     "required": [
@@ -1014,50 +1172,59 @@
     "title": "AgentSessionUpdate",
     "type": "object"
    },
-   "AgentSiblingRun": {
-    "description": "One run of a bundle submission, as its siblings see it.",
+   "AgentSharedResources": {
+    "description": "The harness's `run.shared_resources` for a submission, with the\nsentence that explains it.",
     "properties": {
-     "network_path": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
+     "exclude": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Exclude",
+      "type": "array"
+     },
+     "policy": {
+      "enum": [
+       "base",
+       false
       ],
-      "title": "Network Path"
+      "title": "Policy"
      },
-     "run_id": {
-      "title": "Run Id",
+     "reason": {
+      "default": "",
+      "title": "Reason",
       "type": "string"
      },
-     "scenario": {
-      "title": "Scenario",
-      "type": "string"
-     },
-     "status": {
-      "title": "Status",
-      "type": "string"
-     },
-     "verdict": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Verdict"
+     "unshared_keys": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Unshared Keys",
+      "type": "array"
      }
     },
     "required": [
-     "run_id",
-     "scenario",
-     "status"
+     "policy"
     ],
-    "title": "AgentSiblingRun",
+    "title": "AgentSharedResources",
+    "type": "object"
+   },
+   "AgentVerifyPath": {
+    "description": "One verify network of a scenario, workdir-relative.",
+    "properties": {
+     "path": {
+      "title": "Path",
+      "type": "string"
+     },
+     "stage": {
+      "title": "Stage",
+      "type": "string"
+     }
+    },
+    "required": [
+     "stage",
+     "path"
+    ],
+    "title": "AgentVerifyPath",
     "type": "object"
    },
    "AgentWorkspaceCreate": {
@@ -7750,9 +7917,52 @@
     ]
    }
   },
+  "/api/v1/agent/bundle/preview": {
+   "get": {
+    "description": "What submitting the session's bundle.yaml would dispatch, or why it\nwould not: the gate's findings, and past the gate the folded base\nconfig, the scenarios file, the targets and the sharing decision.\nDispatches nothing and writes nothing.",
+    "operationId": "get_agent_bundle_preview_api_v1_agent_bundle_preview_get",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentBundlePreviewResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Agent Bundle Preview",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
   "/api/v1/agent/bundle/submit": {
    "post": {
-    "description": "Gate the session's bundle.yaml and dispatch one run per scenario.\n\nNo request body. The model, the frame and every scenario are read off\nthe session's own artifacts, never handed in by the caller.",
+    "description": "Gate the session's bundle.yaml and dispatch its one run.\n\nNo request body. The model, the frame and every scenario are read off\nthe session's own artifacts, never handed in by the caller.",
     "operationId": "create_agent_bundle_submit_api_v1_agent_bundle_submit_post",
     "parameters": [
      {
@@ -8155,7 +8365,7 @@
   },
   "/api/v1/agent/runs/{run_id}": {
    "get": {
-    "description": "Status of a run linked to this turn's session, read from the DB.\n\nThe run's own flow keeps the row fresh (with the reconcile loop as crash\nnet), so the status never calls snakedispatch. A failed run carries its\nlog tail, the same lines the resume message shows, for the\ndiagnostician; a bundle run carries the network it produced, its\nscenario and its sibling runs, for the results analyst. A run not linked\nto this session is a 404, same as a missing one, to not leak it.",
+    "description": "Status of a run linked to this turn's session, read from the DB.\n\nThe run's own flow keeps the row fresh (with the reconcile loop as crash\nnet), so the status never calls snakedispatch. A failed run carries its\nlog tail, the same lines the resume message shows, for the\ndiagnostician; a bundle run carries its submission, every scenario with\nthe network it produced, for the results analyst. A run not linked to\nthis session is a 404, same as a missing one, to not leak it.",
     "operationId": "get_agent_run_api_v1_agent_runs__run_id__get",
     "parameters": [
      {

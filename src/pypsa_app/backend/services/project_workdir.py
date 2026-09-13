@@ -14,7 +14,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-import re
 import shutil
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Literal, NamedTuple
@@ -165,27 +164,21 @@ def ensure_session_dir(project: Project, session_id: uuid.UUID) -> Path:
 
 SESSION_RUNS_DIR = "runs"
 
-# Shaped like referee.bundle.SCENARIO_SLUG_RE, kept as its own copy rather
-# than an import: this module owns workdir path safety on its own terms, not
-# on whatever a caller upstream already checked.
-_SCENARIO_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
-
-
-def _validate_scenario_slug(slug: str) -> None:
-    """Refuse a scenario slug that is not a plain path segment."""
-    if not _SCENARIO_SLUG_RE.match(slug):
-        raise InvalidPathError(422, f"invalid scenario name: {slug}")
+# The files one submission writes next to its manifest: the folded base
+# config snakemake reads through --configfile, and the scenarios file it
+# names under run.scenarios.file, both workdir-relative.
+SUBMISSION_CONFIG = "config.yaml"
+SUBMISSION_SCENARIOS = "scenarios.yaml"
 
 
 def submission_reldir(session_id: uuid.UUID, submission: int) -> str:
-    """The workdir-relative dir one bundle submission's runs live under."""
+    """The workdir-relative dir one bundle submission's files live under."""
     return f"{APP_DIR}/sessions/{session_id}/{SESSION_RUNS_DIR}/{submission}"
 
 
-def scenario_run_reldir(session_id: uuid.UUID, submission: int, slug: str) -> str:
-    """The workdir-relative dir one scenario run's config and manifest live in."""
-    _validate_scenario_slug(slug)
-    return f"{submission_reldir(session_id, submission)}/{slug}"
+def submission_file_relpath(session_id: uuid.UUID, submission: int, name: str) -> str:
+    """The workdir-relative path of one file in a submission's dir."""
+    return f"{submission_reldir(session_id, submission)}/{name}"
 
 
 def submission_dir(project: Project, session_id: uuid.UUID, submission: int) -> Path:
@@ -195,16 +188,6 @@ def submission_dir(project: Project, session_id: uuid.UUID, submission: int) -> 
     """
     sdir = ensure_session_dir(project, session_id)
     path = sdir / SESSION_RUNS_DIR / str(submission)
-    path.mkdir(parents=True, exist_ok=True)
-    return path
-
-
-def scenario_run_dir(
-    project: Project, session_id: uuid.UUID, submission: int, slug: str
-) -> Path:
-    """Create and return one scenario run's dir under its submission."""
-    _validate_scenario_slug(slug)
-    path = submission_dir(project, session_id, submission) / slug
     path.mkdir(parents=True, exist_ok=True)
     return path
 

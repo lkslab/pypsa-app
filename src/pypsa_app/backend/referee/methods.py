@@ -88,8 +88,8 @@ def method_config_changes(
             if is_run_key(key):
                 verdict.fail(
                     "run-key-reserved",
-                    f"{addr}: '{key}' is set by the harness per scenario, "
-                    "never by a method",
+                    f"{addr}: '{key}' is set by the harness for the "
+                    "submission, never by a method",
                 )
                 continue
             changes.append((addr, _entry_change(method, entry)))

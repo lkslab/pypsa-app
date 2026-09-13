@@ -13,12 +13,19 @@ Ported from zygon's `referee/workspace.py` (`deep_merge`, `effective_config`,
 `render_templates`, `_render_one`, `render_targets`) as pure functions over
 an explicit workdir. Zygon's snakemake-binary resolution and per-model env
 knobs are not ported: this app always invokes the standard toolchain.
+
+The profile also carries the harness's one execution judgment,
+`sharing_decision`: whether a submission's scenarios can share pypsa-eur's
+pre-composition resources (`run.shared_resources.policy: base`) or each has
+to build its own, read off which config keys the scenarios vary.
 """
 
+import copy
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel
@@ -46,6 +53,129 @@ class ModelProfile(BaseModel):
     base_config: dict[str, Any]
     # Snakemake flags every run of this model needs besides its targets.
     flags: list[str] = []
+    # `run.shared_resources.exclude` under policy "base": resource file name
+    # prefixes kept per scenario although they carry no run wildcard.
+    shared_resources_exclude: list[str] = []
+    # Dotted config keys a horizon-free, hence shared, job reads. A scenario
+    # that changes one of them cannot share the pre-composition stack: the
+    # shared job is built from the base config and the override is silently
+    # dead. Empty means the model has no shareable stage.
+    base_shared_key_prefixes: tuple[str, ...] = ()
+
+
+# pypsa-eur a6c45e5a: every config key some rule with a horizon-free output
+# reads through config_provider. Derived from rules/build_electricity.smk,
+# rules/build_sector.smk, rules/retrieve.smk and rules/common.smk; the rule
+# named is the first reader, not the only one.
+_EUR_BASE_SHARED_KEYS: tuple[str, ...] = (
+    "countries",  # base_network, build_shapes, everything downstream
+    "snapshots",  # base_network, build_cutout, build_electricity_demand
+    "enable",  # the retrieve_* switches
+    "load",  # build_electricity_demand
+    "lines",  # base_network, simplify_network
+    "links",  # base_network
+    "transformers",  # base_network
+    "clustering",  # simplify_network, cluster_network
+    "atlite",  # build_cutout
+    "renewable",  # build_renewable_profiles, determine_availability_matrix
+    "conventional",  # build_powerplants
+    "transmission_projects",  # add_transmission_projects_and_dlr
+    "osm_network_release",  # retrieve_osm_prebuilt
+    "energy",  # build_energy_totals
+    "industry",  # build_industrial_production_per_country
+    "solar_thermal",  # build_solar_thermal_profiles
+    "plotting",  # base_network (colours), build_* summaries
+    "data",  # dataset versions, resolved once at workflow construction
+    "electricity.powerplants_filter",  # build_powerplants
+    "electricity.custom_powerplants",  # build_powerplants
+    "electricity.everywhere_powerplants",  # build_powerplants
+    "electricity.base_network",  # base_network
+    "electricity.renewable_carriers",  # build_renewable_profiles
+    "electricity.conventional_carriers",  # cluster_network (aggregation)
+    "electricity.extendable_carriers.Generator",  # cluster_network
+    "electricity.voltages",  # base_network
+    "electricity.max_hours",  # cluster_network
+    "costs.emission_prices.rolling_window",  # build_monthly_prices
+    "co2_budget.emissions_scope",  # build_co2_totals
+    "solving.solver.name",  # time_aggregation
+    "sector",  # build_hourly_heat_demand, build_transport_demand, ...
+)
+
+
+@dataclass(frozen=True)
+class SharingDecision:
+    """The harness's `run.shared_resources` for one submission, with the
+    sentence that explains it to the user."""
+
+    policy: Literal["base", False]
+    exclude: list[str]
+    reason: str
+    # The scenario keys that forced per-scenario resources, sorted; empty
+    # when the stack is shared.
+    unshared_keys: list[str]
+
+
+def _matches_prefix(key: str, prefix: str) -> bool:
+    """Dotted-boundary match both ways: a change to `electricity` covers
+    `electricity.max_hours`, and a change to `electricity.max_hours` matches
+    the `electricity.max_hours` prefix."""
+    return key == prefix or key.startswith(prefix + ".") or prefix.startswith(key + ".")
+
+
+def sharing_decision(
+    profile: ModelProfile, scenario_keys: Iterable[str]
+) -> SharingDecision:
+    """Share the pre-composition stack across the submission's scenarios
+    unless one of them changes a key a shared job reads.
+
+    Only scenario overrides matter: the common changes vary nothing between
+    scenarios. `false` rebuilds the whole pre-composition chain per scenario,
+    correctness over speed.
+    """
+    if not profile.base_shared_key_prefixes:
+        return SharingDecision(
+            policy=False,
+            exclude=[],
+            reason=f"{profile.model} has no shareable pre-composition stage",
+            unshared_keys=[],
+        )
+    unshared = sorted(
+        {
+            key
+            for key in scenario_keys
+            if any(_matches_prefix(key, p) for p in profile.base_shared_key_prefixes)
+        }
+    )
+    if unshared:
+        return SharingDecision(
+            policy=False,
+            exclude=[],
+            reason=(
+                "each scenario builds its own resources: "
+                + ", ".join(unshared)
+                + " is read before the scenarios split, so a shared build "
+                "would ignore the change"
+            ),
+            unshared_keys=unshared,
+        )
+    return SharingDecision(
+        policy="base",
+        exclude=list(profile.shared_resources_exclude),
+        reason=(
+            "the scenarios differ only after clustering, so the base, "
+            "simplified and clustered networks and the profiles are built "
+            "once and shared"
+        ),
+        unshared_keys=[],
+    )
+
+
+def scenario_config(cfg: Mapping[str, Any], name: str) -> dict[str, Any]:
+    """`cfg` with `run.name` narrowed to one scenario, to render that
+    scenario's own targets and verify paths."""
+    narrowed = copy.deepcopy(dict(cfg))
+    deep_set(narrowed, "run.name", name)
+    return narrowed
 
 
 _EUR_COMPOSED = "resources/{run.name}/networks/composed_{planning_horizons}.nc"
@@ -66,10 +196,21 @@ PROFILES: dict[ModelName, ModelProfile] = {
         },
         # Local execution refuses to start without a core count. One core
         # runs the jobs in sequence: pypsa-eur's build jobs are memory-heavy
-        # and running them side by side exhausts a laptop. The checkout's
-        # default workflow profile only selects a logger the app replaces
-        # with its own, so it is switched off.
-        flags=["--workflow-profile", "none", "--cores", "1"],
+        # and running them side by side exhausts a laptop, and with every
+        # scenario in one DAG that sequence is the RAM-capped schedule.
+        # --keep-going lets the other scenarios finish when one fails, so
+        # each earns its own verdict. The checkout's default workflow
+        # profile only selects a logger the app replaces with its own, so
+        # it is switched off.
+        flags=["--workflow-profile", "none", "--cores", "1", "--keep-going"],
+        # process_cost_data writes costs_{horizon}_processed.csv per run
+        # (the wildcard keeps it per scenario) but compose_network asks for
+        # it with the horizon already substituted, a wildcard-free path the
+        # sharing rule would place under the shared root where nothing
+        # produces it. Excluding the prefix keeps producer and consumer on
+        # the per-scenario path.
+        shared_resources_exclude=["costs_"],
+        base_shared_key_prefixes=_EUR_BASE_SHARED_KEYS,
     ),
 }
 

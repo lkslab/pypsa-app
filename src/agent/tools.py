@@ -26,6 +26,7 @@ from agent.interview import (
 )
 from agent.report_tools import report_toolset
 from agent.run_tools import run_toolset
+from agent.runner_tools import runner_toolset
 from agent.scope_tools import scope_toolset
 from agent.workdir import (
     _project_dir_path,
@@ -49,6 +50,7 @@ agent: Agent[TurnDeps, str] = Agent(
         run_toolset,
         artifact_toolset,
         bundle_toolset,
+        runner_toolset,
         check_toolset,
         report_toolset,
     ],

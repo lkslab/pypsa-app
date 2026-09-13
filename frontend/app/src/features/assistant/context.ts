@@ -78,6 +78,7 @@ const SUBAGENT_LABEL: Record<string, string> = {
   diagnostician: "Run diagnostician",
   results_analyst: "Results analyst",
   report_writer: "Report writer",
+  runner: "Runner",
   plotter: "Plotter",
 }
 
@@ -91,6 +92,7 @@ const DISPATCHES: Record<string, string> = {
   diagnose_run: "diagnostician",
   analyse_results: "results_analyst",
   compile_report: "report_writer",
+  compile_bundle: "runner",
   plot: "plotter",
 }
 
@@ -145,6 +147,7 @@ const TONES: Record<string, Tone> = {
   create_workspace: "chart-3",
   get_run_status: "chart-3",
   get_runs: "chart-3",
+  get_scenarios: "chart-3",
   get_policy_coverage: "chart-5",
   query_policy: "chart-5",
   // The plotter's own tools, next to the plot call that dispatches it.
@@ -161,6 +164,11 @@ const TONES: Record<string, Tone> = {
   write_report: "chart-2",
   edit_report: "chart-2",
   list_figures: "chart-2",
+  // The Runner and its own tools: bundle.yaml writes, and the fold preview.
+  compile_bundle: "chart-2",
+  write_bundle: "chart-2",
+  edit_bundle: "chart-2",
+  preview_submission: "chart-4",
 }
 
 export const toolTone = (name: string): Tone => TONES[name] ?? "chart-4"

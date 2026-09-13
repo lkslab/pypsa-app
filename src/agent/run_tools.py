@@ -65,27 +65,28 @@ async def diagnose_run(ctx: RunContext[TurnDeps], run_id: str) -> dict[str, Any]
 @run_toolset.tool(prepare=_analyse_enabled)
 async def analyse_results(
     ctx: RunContext[TurnDeps],
-    run_ids: list[str],
+    run_id: str,
     primary: str | None = None,
     request: str | None = None,
 ) -> dict[str, Any]:
     """Chart a settled scenario set's results and read its headline numbers.
 
-    A nested analyst reads each run's solved network, computes the numbers
-    with pypsa and attaches the four results charts (the result chart, which
-    is the scenario comparison across the set when there is more than one
-    run, the optimised fleet, the energy flows, the dispatch), each under
-    its report anchor. Returns the figures with their ids and captions,
-    headline_numbers, draft_bullets, gaps, and a plain_summary. The charts
-    show in the chat as they attach; tell the user the headline numbers
-    plainly, scenario against scenario. The report writer picks the charts
-    up when the user asks for the report.
+    A nested analyst reads each scenario's solved network from the one run
+    that carried the set, computes the numbers with pypsa and attaches the
+    four results charts (the result chart, which is the scenario comparison
+    across the set when there is more than one scenario, the optimised
+    fleet, the energy flows, the dispatch), each under its report anchor.
+    Returns the figures with their ids and captions, headline_numbers,
+    draft_bullets, gaps, and a plain_summary. The charts show in the chat as
+    they attach; tell the user the headline numbers plainly, scenario
+    against scenario. The report writer picks the charts up when the user
+    asks for the report.
 
     Args:
-        run_ids: Every run id of the settled set, in scenario order, the
-            reference first, from the resume messages.
-        primary: The run the question is about when it is not the
-            reference; the single-run charts read it. Defaults to the first.
+        run_id: The settled submission's run id, from the resume message.
+        primary: The scenario the question is about when it is not the
+            reference, by name; the single-scenario charts read it.
+            Defaults to the reference, the first of the set.
         request: A chart the user asked for after the series, in words;
             the analyst draws that one instead of the four.
     """
@@ -93,7 +94,7 @@ async def analyse_results(
         return {"error": _NO_MODEL}
     outcome = await run_results_analyst(
         ctx.deps,
-        run_ids=run_ids,
+        run_id=run_id,
         primary=primary,
         request=request,
         usage=ctx.usage,

@@ -47,14 +47,14 @@ async def submit_bundle_impl(deps: TurnDeps) -> dict[str, Any]:
 
 @bundle_toolset.tool(prepare=_bundle_enabled)
 async def submit_bundle(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
-    """Submit the session's bundle.yaml for execution, one run per scenario.
+    """Submit the session's bundle.yaml for execution, one run carrying every scenario.
 
     No parameters: the model, the frame and every scenario come from
     bundle.yaml and tracker.yaml, nothing to pass. The bundle must already
     pass the tracker and bundle checks, or this call fails. A 422 lists
     exactly what the referee still rejects, fix the named artifacts and call
-    again. On success, report every run to the user, one per scenario, and
-    end the turn. The session resumes automatically as each run settles,
-    with its verdict already applied, so never poll them.
+    again. On success, report the run and its scenarios to the user and end
+    the turn. The session resumes automatically when the run settles, with
+    every scenario's verdict already applied, so never poll it.
     """
     return await submit_bundle_impl(ctx.deps)

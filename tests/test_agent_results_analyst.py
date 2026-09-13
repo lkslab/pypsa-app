@@ -28,8 +28,7 @@ from agent.schemas import ExecConfig, ProjectDirInfo
 from agent.subagents import SUBAGENTS
 
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
-REF_ID = "8a3a2e6e-0000-0000-0000-000000000000"
-TIGHT_ID = "8a3a2e6e-0000-0000-0000-000000000001"
+RUN_ID = "8a3a2e6e-0000-0000-0000-000000000000"
 BASE = "http://app:8000/api/v1/agent"
 RUNS_URL = f"{BASE}/runs/"
 CHART_ID = "0123456789abcdef0123456789abcdef.json"
@@ -50,19 +49,27 @@ class RecordingExecutor:
         )
 
 
-def _status(run_id: str, scenario: str, *, network: bool = True) -> dict:
+def _status(run_id: str, scenarios: list[tuple[str, bool]]) -> dict:
+    """A bundle run's status: one run, every scenario with its network."""
     return {
         "run_id": run_id,
-        "status": "COMPLETED" if network else "RUNNING",
+        "status": "COMPLETED",
         "kind": "bundle",
         "exit_code": 0,
-        "network_path": f"results/{scenario}/networks/solved_2040.nc"
-        if network
-        else None,
         "model": "pypsa-eur",
-        "scenario": scenario,
         "submission": 1,
-        "siblings": [],
+        "scenarios": [
+            {
+                "name": name,
+                "network_path": f"results/{name}/networks/solved_2040.nc"
+                if network
+                else None,
+                "verdict": "pass" if network else None,
+            }
+            for name, network in scenarios
+        ],
+        "verdict": None,
+        "failed_scenarios": [],
     }
 
 
@@ -138,11 +145,10 @@ def _mock_figures() -> respx.Route:
 async def test_finds_the_networks_charts_and_returns_the_brief(
     deps: TurnDeps, workdir: Path
 ) -> None:
-    respx.get(RUNS_URL + REF_ID).mock(
-        return_value=httpx.Response(200, json=_status(REF_ID, "reference"))
-    )
-    respx.get(RUNS_URL + TIGHT_ID).mock(
-        return_value=httpx.Response(200, json=_status(TIGHT_ID, "tight-cap"))
+    respx.get(RUNS_URL + RUN_ID).mock(
+        return_value=httpx.Response(
+            200, json=_status(RUN_ID, [("reference", True), ("tight-cap", True)])
+        )
     )
     figures = _mock_figures()
     calls = {"n": 0}
@@ -151,9 +157,11 @@ async def test_finds_the_networks_charts_and_returns_the_brief(
     def model_fn(messages, info: AgentInfo) -> ModelResponse:
         calls["n"] += 1
         if calls["n"] == 1:
-            return _call("get_runs")
+            return _call("get_scenarios")
         if calls["n"] == 2:
-            seen["runs"] = _last_part(messages, "get_runs", ToolReturnPart).content
+            seen["scenarios"] = _last_part(
+                messages, "get_scenarios", ToolReturnPart
+            ).content
             return _call("run_python", script="import pypsa; print('{}')")
         if calls["n"] == 3:
             seen["python"] = _last_part(messages, "run_python", ToolReturnPart).content
@@ -174,8 +182,8 @@ async def test_finds_the_networks_charts_and_returns_the_brief(
             info,
             "ResultsBrief",
             {
-                "run_ids": [REF_ID, TIGHT_ID],
-                "primary_run_id": TIGHT_ID,
+                "run_id": RUN_ID,
+                "primary_scenario": "tight-cap",
                 "scenarios": ["reference", "tight-cap"],
                 "figures": [
                     {
@@ -197,8 +205,8 @@ async def test_finds_the_networks_charts_and_returns_the_brief(
     with results_agent.override(model=FunctionModel(model_fn)):
         outcome = await run_results_analyst(
             deps,
-            run_ids=[REF_ID, TIGHT_ID],
-            primary=TIGHT_ID,
+            run_id=RUN_ID,
+            primary="tight-cap",
             usage=RunUsage(),
             parent_id="analyse-1",
         )
@@ -207,11 +215,15 @@ async def test_finds_the_networks_charts_and_returns_the_brief(
     assert [f.anchor for f in outcome.figures] == ["fig-result"]
     assert outcome.figures[0].figure_id == CHART_ID
     assert outcome.headline_numbers == {"onwind_delta_gw": 3.5}
-    # get_runs lists the set in order and names the primary and the reference.
-    assert [r["scenario"] for r in seen["runs"]["runs"]] == ["reference", "tight-cap"]
-    assert seen["runs"]["primary"] == TIGHT_ID
-    assert seen["runs"]["reference"] == REF_ID
-    assert seen["runs"]["not_ready"] == []
+    # get_scenarios lists the set in order and names the primary and the reference.
+    listed = seen["scenarios"]
+    assert [s["name"] for s in listed["scenarios"]] == ["reference", "tight-cap"]
+    assert listed["scenarios"][1]["network_path"] == (
+        "results/tight-cap/networks/solved_2040.nc"
+    )
+    assert listed["primary"] == "tight-cap"
+    assert listed["reference"] == "reference"
+    assert listed["not_ready"] == []
     # The script ran in the checkout and its stdout came back verbatim.
     assert seen["python"]["exit_code"] == 0
     assert "onwind_gw" in seen["python"]["stdout"]
@@ -225,7 +237,7 @@ async def test_finds_the_networks_charts_and_returns_the_brief(
         d for n, d in events if n == "tool-call" and d["agent"] == "results_analyst"
     ]
     assert [d["name"] for d in analyst] == [
-        "get_runs",
+        "get_scenarios",
         "run_python",
         "write_file",
         "attach_figure",
@@ -238,9 +250,9 @@ async def test_finds_the_networks_charts_and_returns_the_brief(
 
 
 @respx.mock
-async def test_run_python_before_get_runs_is_refused(deps: TurnDeps) -> None:
-    respx.get(RUNS_URL + REF_ID).mock(
-        return_value=httpx.Response(200, json=_status(REF_ID, "study"))
+async def test_run_python_before_get_scenarios_is_refused(deps: TurnDeps) -> None:
+    respx.get(RUNS_URL + RUN_ID).mock(
+        return_value=httpx.Response(200, json=_status(RUN_ID, [("study", True)]))
     )
     calls = {"n": 0}
     seen: dict[str, object] = {}
@@ -253,21 +265,18 @@ async def test_run_python_before_get_runs_is_refused(deps: TurnDeps) -> None:
         return _final(info, "ResultsFailure", {"error": "no network"})
 
     with results_agent.override(model=FunctionModel(model_fn)):
-        outcome = await run_results_analyst(deps, run_ids=[REF_ID], usage=RunUsage())
+        outcome = await run_results_analyst(deps, run_id=RUN_ID, usage=RunUsage())
 
     assert isinstance(outcome, ResultsFailure)
-    assert "get_runs first" in seen["python"]["error"]
+    assert "get_scenarios first" in seen["python"]["error"]
     assert deps.executor.calls == []  # type: ignore[union-attr]
 
 
 @respx.mock
-async def test_a_run_without_a_network_is_reported(deps: TurnDeps) -> None:
-    respx.get(RUNS_URL + REF_ID).mock(
-        return_value=httpx.Response(200, json=_status(REF_ID, "reference"))
-    )
-    respx.get(RUNS_URL + TIGHT_ID).mock(
+async def test_a_scenario_without_a_network_is_reported(deps: TurnDeps) -> None:
+    respx.get(RUNS_URL + RUN_ID).mock(
         return_value=httpx.Response(
-            200, json=_status(TIGHT_ID, "tight-cap", network=False)
+            200, json=_status(RUN_ID, [("reference", True), ("tight-cap", False)])
         )
     )
     calls = {"n": 0}
@@ -276,25 +285,49 @@ async def test_a_run_without_a_network_is_reported(deps: TurnDeps) -> None:
     def model_fn(messages, info: AgentInfo) -> ModelResponse:
         calls["n"] += 1
         if calls["n"] == 1:
-            return _call("get_runs")
-        seen["runs"] = _last_part(messages, "get_runs", ToolReturnPart).content
+            return _call("get_scenarios")
+        seen["scenarios"] = _last_part(
+            messages, "get_scenarios", ToolReturnPart
+        ).content
         return _final(info, "ResultsFailure", {"error": "tight-cap has no network"})
 
     with results_agent.override(model=FunctionModel(model_fn)):
-        outcome = await run_results_analyst(
-            deps, run_ids=[REF_ID, TIGHT_ID], usage=RunUsage()
-        )
+        outcome = await run_results_analyst(deps, run_id=RUN_ID, usage=RunUsage())
 
     assert isinstance(outcome, ResultsFailure)
-    assert seen["runs"]["not_ready"] == [f"{TIGHT_ID} (tight-cap): no network yet"]
+    assert seen["scenarios"]["not_ready"] == ["tight-cap: no network yet"]
+    # The primary defaults to the reference.
+    assert seen["scenarios"]["primary"] == "reference"
+
+
+@respx.mock
+async def test_an_unreadable_run_is_reported_as_an_error(deps: TurnDeps) -> None:
+    respx.get(RUNS_URL + RUN_ID).mock(
+        return_value=httpx.Response(404, json={"detail": "Run not found"})
+    )
+    seen: dict[str, object] = {}
+
+    def model_fn(messages, info: AgentInfo) -> ModelResponse:
+        if len(messages) == 1:
+            return _call("get_scenarios")
+        seen["scenarios"] = _last_part(
+            messages, "get_scenarios", ToolReturnPart
+        ).content
+        return _final(info, "ResultsFailure", {"error": "no run"})
+
+    with results_agent.override(model=FunctionModel(model_fn)):
+        outcome = await run_results_analyst(deps, run_id=RUN_ID, usage=RunUsage())
+
+    assert isinstance(outcome, ResultsFailure)
+    assert "Run not found" in seen["scenarios"]["error"]
 
 
 @respx.mock
 async def test_a_rejected_chart_is_retried_with_the_findings(deps: TurnDeps) -> None:
     """A 422 from the figure back-channel is a ModelRetry carrying the
     validator's findings, so the analyst rewrites and attaches again."""
-    respx.get(RUNS_URL + REF_ID).mock(
-        return_value=httpx.Response(200, json=_status(REF_ID, "study"))
+    respx.get(RUNS_URL + RUN_ID).mock(
+        return_value=httpx.Response(200, json=_status(RUN_ID, [("study", True)]))
     )
     attempts = {"n": 0}
 
@@ -321,7 +354,7 @@ async def test_a_rejected_chart_is_retried_with_the_findings(deps: TurnDeps) -> 
     def model_fn(messages, info: AgentInfo) -> ModelResponse:
         calls["n"] += 1
         if calls["n"] == 1:
-            return _call("get_runs")
+            return _call("get_scenarios")
         if calls["n"] == 2:
             return _call(
                 "write_file", path=".pypsa-app/charts/fig-result.json", content="{}"
@@ -338,8 +371,8 @@ async def test_a_rejected_chart_is_retried_with_the_findings(deps: TurnDeps) -> 
             info,
             "ResultsBrief",
             {
-                "run_ids": [REF_ID],
-                "primary_run_id": REF_ID,
+                "run_id": RUN_ID,
+                "primary_scenario": "study",
                 "figures": [
                     {"anchor": "fig-result", "figure_id": CHART_ID, "caption": ""}
                 ],
@@ -348,15 +381,15 @@ async def test_a_rejected_chart_is_retried_with_the_findings(deps: TurnDeps) -> 
         )
 
     with results_agent.override(model=FunctionModel(model_fn)):
-        outcome = await run_results_analyst(deps, run_ids=[REF_ID], usage=RunUsage())
+        outcome = await run_results_analyst(deps, run_id=RUN_ID, usage=RunUsage())
 
     assert isinstance(outcome, ResultsBrief)
     assert attempts["n"] == 2
     assert "no such dataset" in seen["retry"]
 
 
-async def test_an_empty_set_fails_without_a_model(deps: TurnDeps) -> None:
-    outcome = await run_results_analyst(deps, run_ids=[], usage=RunUsage())
+async def test_an_empty_run_id_fails_without_a_model(deps: TurnDeps) -> None:
+    outcome = await run_results_analyst(deps, run_id="", usage=RunUsage())
 
     assert isinstance(outcome, ResultsFailure)
 
@@ -371,13 +404,14 @@ async def test_a_request_is_passed_to_the_analyst(deps: TurnDeps) -> None:
     with results_agent.override(model=FunctionModel(model_fn)):
         await run_results_analyst(
             deps,
-            run_ids=[REF_ID],
+            run_id=RUN_ID,
             request="battery cycling over the year",
             usage=RunUsage(),
         )
 
     assert "Request: battery cycling over the year" in seen["prompt"]
-    assert f"Primary run: {REF_ID}" in seen["prompt"]
+    assert f"Settled set: run {RUN_ID}" in seen["prompt"]
+    assert "Primary scenario: the reference" in seen["prompt"]
 
 
 def test_the_analyst_is_registered_for_the_context_tab() -> None:

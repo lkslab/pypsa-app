@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from pypsa_app.backend.models import DEFAULT_SESSION_NAME, RunStatus
 from pypsa_app.backend.referee.bundle import ModelName
-from pypsa_app.backend.referee.verdict import Stage, Verdict
+from pypsa_app.backend.referee.verdict import Finding, Stage, Verdict
 from pypsa_app.backend.schemas.run import RunJobFailure
 
 
@@ -199,14 +199,26 @@ class AgentRunCreatedResponse(BaseModel):
     name: str
 
 
-class AgentSiblingRun(BaseModel):
-    """One run of a bundle submission, as its siblings see it."""
+class AgentSharedResources(BaseModel):
+    """The harness's `run.shared_resources` for a submission, with the
+    sentence that explains it."""
 
-    run_id: str
-    scenario: str
-    status: str
-    verdict: str | None = None
+    policy: Literal["base", False]
+    exclude: list[str] = Field(default_factory=list)
+    reason: str = ""
+    # The scenario keys that forced per-scenario resources; empty when shared.
+    unshared_keys: list[str] = Field(default_factory=list)
+
+
+class AgentRunScenario(BaseModel):
+    """One scenario of a bundle run's submission."""
+
+    name: str
+    # Workdir-relative, the network that exists on disk right now; null
+    # until the scenario's compose or solve step has produced one.
     network_path: str | None = None
+    # pass / fail once settled, null before.
+    verdict: str | None = None
 
 
 class AgentRunStatusResponse(BaseModel):
@@ -219,16 +231,20 @@ class AgentRunStatusResponse(BaseModel):
     completed_at: datetime | None = None
     # The last log lines of a failed run, for the diagnostician; null otherwise.
     log_tail: str | None = None
-    # A bundle run's network, workdir-relative, once it exists, with the
-    # run's scenario, its submission and every sibling run of that
-    # submission, for the results analyst; null / empty for any other run.
-    network_path: str | None = None
+    # A bundle run's submission: its model, index, every scenario with the
+    # network it produced, the submission's verdict once settled and the
+    # scenarios the workflow itself reported failed, for the results
+    # analyst and the diagnostician; null / empty for any other run.
     model: str | None = None
-    scenario: str | None = None
     submission: int | None = None
-    # The run's configfile, workdir-relative, for a dry run of the same config.
+    scenarios: list[AgentRunScenario] = Field(default_factory=list)
+    verdict: str | None = None
+    failed_scenarios: list[str] = Field(default_factory=list)
+    # The run's configfile, workdir-relative, for a dry run of the same
+    # config; a bundle run's scenarios file and sharing decision beside it.
     configfile: str | None = None
-    siblings: list[AgentSiblingRun] = Field(default_factory=list)
+    scenarios_file: str | None = None
+    shared_resources: AgentSharedResources | None = None
     # Set only when a forced terminal fires, null for a run that ended
     # through its own natural report.
     status_reason: str | None = None
@@ -314,21 +330,46 @@ class AgentArtifactCheckResponse(BaseModel):
     passed: bool
 
 
-class AgentBundleRunSubmitted(BaseModel):
-    """Where one scenario's run landed and what it will build."""
-
-    run_id: UUID
-    name: str
-    status: RunStatus
-    scenario: str
-    configfile: str
-    targets: list[str]
-    manifest_path: str
-
-
 class AgentBundleSubmitResponse(BaseModel):
-    """A submitted bundle: one run per scenario, in scenario order."""
+    """A submitted bundle: the one run that carries every scenario."""
 
     submission: int
     model: ModelName
-    runs: list[AgentBundleRunSubmitted]
+    run_id: UUID
+    name: str
+    status: RunStatus
+    configfile: str
+    scenarios_file: str
+    run_names: list[str]
+    targets: list[str]
+    shared_resources: AgentSharedResources
+    manifest_path: str
+
+
+class AgentVerifyPath(BaseModel):
+    """One verify network of a scenario, workdir-relative."""
+
+    stage: str
+    path: str
+
+
+class AgentBundlePreviewResponse(BaseModel):
+    """What the next submit would dispatch, or why it would not.
+
+    `passed` false carries the gate's findings and no submission fields;
+    true carries the folded base config and scenarios file as text, the
+    targets, every scenario's verify paths, the sharing decision and the
+    snakemake arguments, exactly as submit would write them.
+    """
+
+    passed: bool
+    findings: list[Finding] = Field(default_factory=list)
+    submission: int | None = None
+    model: ModelName | None = None
+    run_names: list[str] = Field(default_factory=list)
+    config_text: str | None = None
+    scenarios_text: str | None = None
+    targets: list[str] = Field(default_factory=list)
+    verify: dict[str, list[AgentVerifyPath]] = Field(default_factory=dict)
+    shared_resources: AgentSharedResources | None = None
+    snakemake_args: list[str] = Field(default_factory=list)

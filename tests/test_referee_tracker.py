@@ -10,7 +10,7 @@ from pypsa_app.backend.referee.tracker import (
     settled_value,
     tracker_scaffold,
 )
-from pypsa_app.backend.referee.verdict import Verdict
+from pypsa_app.backend.referee.verdict import Stage, Verdict
 
 GOOD_TRACKER = """
 schema_version: "1"
@@ -427,3 +427,63 @@ def test_settled_entries_maps_every_settled_key() -> None:
 
 def test_settled_entries_is_empty_on_garbage() -> None:
     assert settled_entries("- a\n") == {}
+
+
+# ── notes ────────────────────────────────────────────────────────────────────
+
+
+NOTES = (
+    "  notes:\n    value: [keep coal online until 2030]\n    why: the user said so\n"
+)
+
+
+@pytest.mark.parametrize("stage", ["scoping", "pre-bundle", "post-oracle"])
+def test_notes_are_optional_sentences_at_every_stage(
+    tmp_path: Path, stage: Stage
+) -> None:
+    _write(tmp_path, GOOD_TRACKER)
+    without = check_tracker(tmp_path, stage)
+    _write(tmp_path, GOOD_TRACKER + NOTES)
+    with_notes = check_tracker(tmp_path, stage)
+
+    assert "key-missing" not in _fail_codes(without)
+    assert with_notes.failed is False
+
+
+@pytest.mark.parametrize(
+    ("bad", "code"),
+    [
+        ("value: keep coal online\n    why: a string", "key-shape"),
+        ("value: []\n    why: nothing yet", "value-empty"),
+    ],
+)
+def test_notes_that_are_not_a_list_of_sentences_fail(
+    tmp_path: Path, bad: str, code: str
+) -> None:
+    _write(tmp_path, GOOD_TRACKER + f"  notes:\n    {bad}\n")
+
+    assert code in _fail_codes(check_tracker(tmp_path, "pre-bundle"))
+
+
+def test_scaffold_lists_notes_as_optional() -> None:
+    line = next(row for row in tracker_scaffold().splitlines() if "notes" in row)
+
+    assert "optional" in line
+
+
+# ── horizons against foresight ───────────────────────────────────────────────
+
+
+def test_overnight_foresight_needs_exactly_one_horizon(tmp_path: Path) -> None:
+    _write(tmp_path, GOOD_TRACKER.replace("value: [2040]", "value: [2030, 2040]"))
+
+    assert "horizons-foresight" in _fail_codes(check_tracker(tmp_path, "scoping"))
+
+
+def test_a_pathway_may_settle_several_horizons(tmp_path: Path) -> None:
+    text = GOOD_TRACKER.replace("value: [2040]", "value: [2030, 2040]").replace(
+        "value: overnight", "value: myopic"
+    )
+    _write(tmp_path, text)
+
+    assert "horizons-foresight" not in _fail_codes(check_tracker(tmp_path, "scoping"))

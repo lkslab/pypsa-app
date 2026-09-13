@@ -239,6 +239,16 @@ KEYS: tuple[KeySpec, ...] = (
         desc="method spec ids the study cites",
     ),
     KeySpec(
+        id="notes",
+        required_from=None,
+        type="list-str",
+        desc=(
+            "confirmed facts the runs must respect that no other key holds, one "
+            "sentence each, the user's intent, never a config key; the Runner "
+            "turns each into a change and says how"
+        ),
+    ),
+    KeySpec(
         id="runs",
         required_from=None,
         type="list-str",
@@ -556,12 +566,27 @@ def _check_stage_requirements(
 def _check_cross_keys(entries: dict[str, Any], verdict: Verdict) -> None:
     """Agreements that have to hold between keys, on the legal values only.
 
-    The one check so far: the node count against the countries. pypsa-eur
-    refuses to cluster below one node per country per synchronous area, so
-    a study of N countries needs at least N nodes, and the full default set
-    needs 40; a tracker that settles less would fail in cluster_network
-    after the build pipeline has run.
+    Two checks. The horizons against the foresight: pypsa-eur solves one
+    year overnight and refuses several while building the DAG, so an
+    overnight study settles exactly one horizon (several years are several
+    scenarios, or a cited pathway method). The node count against the
+    countries: pypsa-eur refuses to cluster below one node per country per
+    synchronous area, so a study of N countries needs at least N nodes, and
+    the full default set needs 40; a tracker that settles less would fail
+    in cluster_network after the build pipeline has run.
     """
+    horizons = entries.get("planning_horizons")
+    if (
+        entries.get("foresight") == "overnight"
+        and isinstance(horizons, list)
+        and len(horizons) != 1
+    ):
+        verdict.fail(
+            "horizons-foresight",
+            f"foresight = overnight but planning_horizons = {horizons}: "
+            "pypsa-eur solves one year overnight -- keep one horizon, make the "
+            "years scenarios, or cite a pathway method",
+        )
     countries = entries.get("countries")
     nodes = entries.get("spatial_resolution")
     if countries is None or not isinstance(nodes, int):

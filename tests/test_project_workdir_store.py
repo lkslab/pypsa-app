@@ -35,10 +35,10 @@ from pypsa_app.backend.services.project_workdir import (
     project_dir,
     promote_network,
     resolve_workdir_file,
-    scenario_run_dir,
-    scenario_run_reldir,
     session_dir,
     snakemake_cache_dir,
+    submission_dir,
+    submission_file_relpath,
     submission_reldir,
     under_projects_root,
     write_workdir_file,
@@ -465,32 +465,26 @@ def test_submission_reldir_renders_the_posix_relpath() -> None:
     assert submission_reldir(sid, 3) == f".pypsa-app/sessions/{sid}/runs/3"
 
 
-def test_scenario_run_reldir_appends_the_slug() -> None:
+def test_submission_file_relpath_names_a_file_in_the_submission_dir() -> None:
     sid = uuid.uuid4()
 
     assert (
-        scenario_run_reldir(sid, 3, "tight-cap")
-        == f".pypsa-app/sessions/{sid}/runs/3/tight-cap"
+        submission_file_relpath(sid, 3, "scenarios.yaml")
+        == f".pypsa-app/sessions/{sid}/runs/3/scenarios.yaml"
     )
 
 
-@pytest.mark.parametrize("slug", ["../x", "Tight", "a/b", "", "-lead", "x" * 41])
-def test_scenario_run_reldir_rejects_a_malformed_slug(slug: str) -> None:
-    with pytest.raises(InvalidPathError):
-        scenario_run_reldir(uuid.uuid4(), 1, slug)
-
-
-def test_scenario_run_dir_creates_it_under_the_session(store_env) -> None:
+def test_submission_dir_creates_it_under_the_session(store_env) -> None:
     _db, _user, project = store_env
     sid = uuid.uuid4()
 
-    path = scenario_run_dir(project, sid, 1, "study")
+    path = submission_dir(project, sid, 1)
 
     assert path.is_dir()
-    assert path == session_dir(project, sid) / "runs" / "1" / "study"
+    assert path == session_dir(project, sid) / "runs" / "1"
 
 
-def test_scenario_run_dir_refuses_a_checkout_less_provisioned_project(
+def test_submission_dir_refuses_a_checkout_less_provisioned_project(
     app_factory,
 ) -> None:
     app_factory()
@@ -502,7 +496,7 @@ def test_scenario_run_dir_refuses_a_checkout_less_provisioned_project(
         db.refresh(project)
 
         with pytest.raises(WorkspaceNotReadyError):
-            scenario_run_dir(project, uuid.uuid4(), 1, "study")
+            submission_dir(project, uuid.uuid4(), 1)
 
 
 def test_next_submission_index_is_one_when_none_exist(store_env) -> None:
@@ -515,8 +509,8 @@ def test_next_submission_index_is_one_when_none_exist(store_env) -> None:
 def test_next_submission_index_is_max_plus_one_with_gaps(store_env) -> None:
     _db, _user, project = store_env
     sid = uuid.uuid4()
-    scenario_run_dir(project, sid, 1, "study")
-    scenario_run_dir(project, sid, 4, "study")
+    submission_dir(project, sid, 1)
+    submission_dir(project, sid, 4)
 
     assert next_submission_index(project, sid) == 5
 

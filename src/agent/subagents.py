@@ -26,6 +26,7 @@ from agent.report_writer import (
     report_agent,
 )
 from agent.results_analyst import RESULTS_INSTRUCTIONS, ResultsDeps, results_agent
+from agent.runner import RUNNER_INSTRUCTIONS, RunnerDeps, runner_agent
 from agent.scoper import SCOPER_INSTRUCTIONS, ScoperDeps, scoper_agent
 
 
@@ -71,7 +72,7 @@ SUBAGENTS: dict[str, SubagentSpec] = {
         agent=results_agent,
         instructions=RESULTS_INSTRUCTIONS,
         source="src/agent/results_analyst.py",
-        stub_deps=lambda deps: ResultsDeps(turn=deps, run_ids=[], primary=""),
+        stub_deps=lambda deps: ResultsDeps(turn=deps, run_id="", primary=None),
     ),
     "report_writer": SubagentSpec(
         name="report_writer",
@@ -79,5 +80,12 @@ SUBAGENTS: dict[str, SubagentSpec] = {
         instructions=REPORT_WRITER_INSTRUCTIONS,
         source="src/agent/report_writer.py",
         stub_deps=lambda deps: ReportWriterDeps(turn=deps, brief=""),
+    ),
+    "runner": SubagentSpec(
+        name="runner",
+        agent=runner_agent,
+        instructions=RUNNER_INSTRUCTIONS,
+        source="src/agent/runner.py",
+        stub_deps=lambda deps: RunnerDeps(turn=deps, brief=""),
     ),
 }

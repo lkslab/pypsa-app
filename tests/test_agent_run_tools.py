@@ -111,17 +111,17 @@ async def test_analyse_results_returns_the_brief_as_a_dict(deps: TurnDeps) -> No
             info,
             "ResultsBrief",
             {
-                "run_ids": ["r1"],
-                "primary_run_id": "r1",
+                "run_id": "r1",
+                "primary_scenario": "study",
                 "plain_summary": "Nothing rendered.",
                 "gaps": ["all"],
             },
         )
 
     with results_agent.override(model=FunctionModel(model_fn)):
-        result = await analyse_results(_Ctx(deps), ["r1"])
+        result = await analyse_results(_Ctx(deps), "r1")
 
-    assert result["run_ids"] == ["r1"]
+    assert result["run_id"] == "r1"
     assert result["figures"] == []
     assert result["gaps"] == ["all"]
 

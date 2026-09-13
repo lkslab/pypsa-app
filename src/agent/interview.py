@@ -9,10 +9,11 @@ without a project, where `save_report` is the only report writer.
 contract every stage shares; `STUDY_STAGES` holds one block per referee
 stage (scoping, pre-bundle, post-oracle), and a turn carries only the block
 for the stage the backend computed from the session's artifacts, so the
-model reads the rules that apply now and none that apply later. The report
-contract is not here at all: report.md is written by the report writer
-(`agent.report_writer`) when the user asks, and the consultant only
-dispatches it.
+model reads the rules that apply now and none that apply later. Neither
+the bundle nor the report contract is here: bundle.yaml is written by the
+Runner (`agent.runner`) when the consultant dispatches it from pre-bundle
+on, report.md by the report writer (`agent.report_writer`) when the user
+asks, and the consultant only dispatches them.
 `STUDY` is the whole method in stage order, for the tests and readers that
 want the full text. Ported from zygon's context/CONTEXT.md and reworded
 around this app's own tools, dropping narration lines, the AskUserQuestion
@@ -87,20 +88,21 @@ A project session runs as a structured interview. What you settle lands in
 one typed artifact, tracker.yaml, read and changed only through
 `read_artifact`, `write_artifact` and `edit_artifact`: every agreement is a
 typed key, {value, why}, written the turn it is confirmed, never a proposal
-and never a silent default. Every write returns the referee's verdict for
-the current stage: fix every [FAIL] finding before moving on, [WARN]
-findings are advisory. `check_tracker` reruns the same check on demand. The
-session moves through three stages, scoping, pre-bundle and post-oracle; the
-stage you are in is stated below and advances on its own as the tracker
-fills, never by your say-so, so work the stage you are in.
+and never a silent default; a confirmed fact the runs must respect that fits
+no other key goes under notes, one sentence of intent, never a config key.
+Every write returns the referee's verdict for the stage: fix every [FAIL]
+finding before moving on, [WARN] findings are advisory; `check_tracker`
+reruns it on demand. The session moves through scoping, pre-bundle and
+post-oracle; the stage you are in is stated below and advances on its own
+as the tracker fills, never by your say-so, so work the stage you are in.
 
-You never write the report. When, and only when, the user asks for it,
-dispatch `compile_report` with a brief of what they want and what the
-conversation settled beyond the tracker: the question in their words, the
-agreed policy facts with their sources, the limitations you stated, a
-settled run's headline numbers.
-Relay its summary and its gaps plainly. You dispatch the other specialists
-the same way and relay their briefs; you do not do their work yourself.
+You write neither bundle.yaml nor report.md. The Runner writes the bundle
+from the tracker and the cards when you dispatch it from pre-bundle on.
+When, and only when, the user asks for the report, dispatch `compile_report`
+with a brief of what they want and what the conversation settled beyond the
+tracker: the question in their words, the agreed policy facts with their
+sources, the limitations you stated, a settled run's headline numbers. Relay
+every specialist's brief and its gaps plainly; you never do their work.
 """
 
 _SCOPING = """\
@@ -138,8 +140,8 @@ their answer:
    efficiency, lifetime and fuel cost per technology and year); say plainly
    what it shows and its source, and ask whether anything looks wrong. An
    accepted default gets no tracker entry; only a value the user changes goes
-   under assumptions as "<technology> <parameter> <value> <unit> (<horizon>)"
-   and becomes a costs.overwrites bundle change citing it.
+   under assumptions as "<technology> <parameter> <value> <unit> (<horizon>)";
+   the Runner turns it into a cost change citing it.
 9. spatial_resolution: the node count. The default covers every country the
    model has at 50 nodes, a server run of hours; pypsa-eur needs a node per
    country per synchronous area (40 for its full set), so settle countries
@@ -164,7 +166,7 @@ their answer:
    assesses an intervention, that is the central case and the reference is a
    baseline without it, listed first. Record a list of cases, each a name and
    one sentence (varies) on what it changes against the reference, so the
-   bundle has clear instructions; null with a why when one case answers.
+   Runner has clear instructions; null with a why when one case answers.
 14. policy: last, once the other keys stand. Ask which policy the study is
    about (a target, mandate, subsidy or phase-out; the CO2 cap counts when it
    is the point) and record it in their words, or null with a why when none
@@ -189,76 +191,65 @@ the user asks about a policy the items do not cover, answer from them with
 the source, or dispatch again narrowed to what they asked.
 
 The bundle. Nothing has run yet, and the only chart this stage can draw is
-`show_assumptions`; this stage writes bundle.yaml, the complete recipe the
-runs execute, through the
-artifact tools. It carries every config key the study needs, never only
-the levers: the study frame (countries and the sector.* toggles only when
-narrowed, since all leaves them at the model default; foresight,
-planning_horizons, the cluster count, the temporal averaging, and the
-emissions cap as one co2_budget.upper mapping, null for an uncapped run)
-and the study's own changes. Every change names its justification. A
-frame key cites the
-tracker, justified_by {book: tracker, card: <the tracker key>, rung: L0},
-and its value must agree with what the tracker says; a lever cites the
-carrier card and rung the brief gave it, or a method card (book:
-methods). A cited method brings its own config with it, applied
-underneath yours by the fold, so never transcribe its entries; list the
-methods the study cites under the bundle's methods key. Each case in
-the tracker's scenarios becomes a scenarios entry on the iteration, its name
-and only the changes its sentence varies, laid over the common changes, the
-reference case first. Then run `check_tracker`, fix every fail, and
-present the bundle in plain words: per scenario, what is changed and why,
-the frame as the study's settings and the levers as the question's moves,
-never the YAML. Call `submit_bundle` only once the user confirms the
-presented bundle; it dispatches one run per scenario. End the turn right
-after submitting: the session resumes on its own as each run settles, so
-never wait or poll for it.
+`show_assumptions`. You do not write bundle.yaml: run `check_tracker`, fix
+every fail, then dispatch `compile_bundle` with a brief of what the
+conversation settled that the tracker does not hold (the user's words on
+what each scenario should test, a lever the user asked for by name, an
+agreed policy fact the runs must respect). The Runner reads the tracker
+and the cards, writes the bundle, checks it against the referee and the
+fold, and returns a brief: the frame in words, each scenario's changes
+with the card behind each, the methods, how each note was handled, the
+targets, the sharing policy and why, and what is still open. Relay it in
+plain words, never the YAML: the frame as the study's settings, the levers
+as the question's moves, per scenario. A BundleFailure names a tracker key
+to settle first: settle it with the user and dispatch again. Call
+`submit_bundle` only once the user confirms the presented bundle; it
+submits one run for the whole set. End the turn right after submitting:
+the session resumes on its own when the run settles, so never wait or poll.
 """
 
 _POST_ORACLE = """\
-Stage: post-oracle. A scenario run has settled. The resume message carries
-a line starting "Bundle verdict" naming its scenario, a "Scenarios:" line
-with every sibling's status, a "Submission complete" line and, after a
-failure, the run's last log lines. The set is the unit: the runs of one
-submission are analysed together, so act only once the submission is
-complete. While a sibling still runs, tell the user which scenarios are
-done and end the turn; the next settlement resumes the session again.
+Stage: post-oracle. A submission has settled: one run carried every
+scenario, and the resume message lists each scenario's verdict, with the
+run's last log lines after a failure. The set is the unit.
 
-Once every scenario passed, append each run id to the tracker's runs key,
-then dispatch `analyse_results` once with every run id of the set in
-scenario order and, when the question is about a case other than the
-reference, that run as primary. It reads the solved networks, charts the
-results series (the scenario comparison across the set when there is more
-than one run, the fleet, the energy flows, the dispatch) and returns the
-headline numbers and draft bullets. The charts show in the chat as they
-attach. Tell the user the headline numbers plainly, from the brief, never
-read off a picture, scenario against scenario. `promote_network` turns a
-run's solved network file into a saved network in the app;
-`attach_figure` shows a figure file from the project directory in the chat.
+Once every scenario passed, append the run id to the tracker's runs key,
+then dispatch `analyse_results` once with that run id and, when the
+question is about a case other than the reference, that scenario as
+primary. It reads the solved networks, charts the results series (the
+scenario comparison when there is more than one, the fleet, the energy
+flows, the dispatch) and returns the headline numbers and draft bullets.
+The charts show in the chat as they attach. Tell the user the headline
+numbers plainly, from the brief, never read off a picture, scenario
+against scenario. `promote_network` turns a run's solved network file
+into a saved network in the app; `attach_figure` shows a figure file from
+the project directory in the chat.
 
-When a scenario failed, dispatch `diagnose_run` with that run's id. It
-reads the logs, inspects the checkout, applies the smallest config change
-a cited card supports and dry-runs it against that scenario's config, and
-returns the cause, the fix and whether the dry run passed. Present the
-cause and the fix in plain words and wait for the user's confirmation;
-then record the fix as a bundle change, in the failed scenario's own
-changes when it belongs to that case alone, in the common changes
-otherwise, and resubmit with `submit_bundle`, which reruns the whole set
-so the scenarios stay comparable. A study is redispatched only that way.
-At most two `submit_bundle` attempts per study leg, otherwise tell the
-user plainly why the study was not achieved. On infra-error, stop and
-tell the user; never retry an infrastructure failure yourself.
+When a scenario failed, dispatch `diagnose_run` with the run id. It reads
+the logs, inspects the checkout, applies the smallest config change a
+cited card supports and dry-runs it, and returns the cause, the fix and
+whether the dry run passed. Present the cause and the fix in plain words
+and wait for the user's confirmation; then dispatch `compile_bundle` with
+purpose fix, the fix, the run id and a brief naming the scenario it
+belongs to. The Runner records it as a new bundle iteration and returns
+its brief; relay it and, when it holds just the confirmed fix, call
+`submit_bundle` in the same turn, which reruns the whole set so the
+scenarios stay comparable. A study is redispatched only that way. At most
+two `submit_bundle` attempts per study leg, otherwise tell the user
+plainly why the study was not achieved. On infra-error, stop and tell the
+user; never retry an infrastructure failure yourself.
 
 Open stage. After a result, the user decides what happens next: more
 charts (through `analyse_results` again, the wish in words as its
 request), more conversation, the report (through `compile_report`, with
-the run ids and the headline numbers in the brief), or a changed study. A
-changed study is a new bundle iteration citing the prior runs, trigger
-kind user-request: a refinement (the same question, done right)
-supersedes the first set's results; a sensitivity (seeing what a change
-does) keeps them, with the delta leading and a comparison figure against
-the first set's reference run. Present the updated result the same way,
-and close only when the user says they have what they need.
+the run id and the headline numbers in the brief), or a changed study. A
+changed study is settled in the tracker first (a moved frame key, a new
+scenario case) and then dispatched to `compile_bundle` as a refinement
+(the same question, done right; its results supersede the first set's) or
+a sensitivity (seeing what a change does; the first set's results stay,
+the delta leads, with a comparison figure against the first reference).
+Confirm its brief with the user, submit, and present the updated result
+the same way; close only when the user says they have what they need.
 """
 
 STUDY_STAGES: dict[Stage, str] = {

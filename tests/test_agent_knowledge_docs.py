@@ -208,10 +208,11 @@ def test_subagents_index_names_each_with_its_tools() -> None:
         "diagnostician",
         "results_analyst",
         "report_writer",
+        "runner",
     ]
     assert rows[3] == {
         "name": "results_analyst",
-        "tools": ["get_runs", "run_python", "write_file", "attach_figure"],
+        "tools": ["get_scenarios", "run_python", "write_file", "attach_figure"],
     }
     assert "get_topic_card" in rows[0]["tools"]
     assert "list_carriers" in rows[0]["tools"]
@@ -234,7 +235,7 @@ def test_a_subagents_tools_index_and_one_definition_render_as_documents() -> Non
     assert index.kind == "tools"
     assert index.source == "src/agent/results_analyst.py"
     assert [row["name"] for row in yaml.safe_load(index.content)] == [
-        "get_runs",
+        "get_scenarios",
         "run_python",
         "write_file",
         "attach_figure",
@@ -271,10 +272,11 @@ def test_session_subagents_list_the_analyst_with_its_tools() -> None:
         "diagnostician",
         "results_analyst",
         "report_writer",
+        "runner",
     ]
     assert summaries[3].source == "src/agent/results_analyst.py"
     assert [t.name for t in summaries[3].tools] == [
-        "get_runs",
+        "get_scenarios",
         "run_python",
         "write_file",
         "attach_figure",

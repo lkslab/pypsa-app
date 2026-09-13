@@ -204,10 +204,23 @@ numbers) and `report_writer.py` (`compile_report`: the only writer of `report.md
 dispatched when, and only when, the user asks for the report; it reads `tracker.yaml` and the
 session's attached figures over `GET /agent/figures`, writes through the artifact back-channel
 and works down the referee's verdict, so the report contract lives in its instructions and
-nowhere the consultant reads). The consultant's own artifact writes are `tracker.yaml` and
-`bundle.yaml` only, its self-check is `check_tracker`, and `submit_bundle` gates on the tracker
-and bundle checks, never on the report. `GET /agent/runs/{id}` carries a failed run's log tail and
-a bundle run's network, scenario, configfile and sibling runs so the analyst and diagnostician self-serve.
+nowhere the consultant reads) and `runner.py` (`compile_bundle`: the only writer of `bundle.yaml`,
+iteration 1 at pre-bundle and every later iteration, a diagnostician fix or a user's refinement or
+sensitivity; it reads `tracker.yaml`, the topic, carrier and method cards the tracker names, writes
+through the artifact back-channel, works down the referee's verdict and previews the fold through
+`GET /agent/bundle/preview`, so the bundle contract lives in its instructions and nowhere the
+consultant reads). The consultant's own artifact writes are `tracker.yaml` only (its free-form
+`notes` key carries confirmed facts the runs must respect that no typed key holds), its self-check
+is `check_tracker`, and `submit_bundle` gates on the tracker and bundle checks, never on the report.
+A submission executes as one run in upstream pypsa-eur's `run.scenarios` form
+(`services/agent/bundle.py`): one folded base config, one scenarios file of per-scenario partial
+configs, `run.name` the tracker's scenario list, and `run.shared_resources.policy` decided by the
+harness (`model_profile.sharing_decision`: `base` unless a scenario changes a key a horizon-free
+rule reads, then `false`); the referee refuses `run.*` in bundles and method cards and refuses
+per-scenario `foresight`, `planning_horizons` and `data.*`, which pypsa-eur fixes for the whole
+submission. `GET /agent/runs/{id}` carries a failed run's log tail and a bundle run's submission,
+every scenario with the network it produced and the scenarios the workflow reported failed, so the
+analyst and diagnostician self-serve.
 
 ### Frontend (`frontend/app/`)
 

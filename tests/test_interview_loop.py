@@ -249,8 +249,9 @@ async def test_interview_loop_walks_policy_to_post_oracle(
         submitted = await submit_bundle_impl(deps)
         assert "error" not in submitted, submitted
         assert submitted["submission"] == 1
-        assert [r["scenario"] for r in submitted["runs"]] == ["study"]
-        run_id = uuid.UUID(submitted["runs"][0]["run_id"])
+        assert submitted["run_names"] == ["study"]
+        assert submitted["shared_resources"]["policy"] == "base"
+        run_id = uuid.UUID(submitted["run_id"])
 
         # 5. the eager flow runs the fake pixi shim, which drops the fixture
         # network at the run's prepared target.
@@ -258,23 +259,21 @@ async def test_interview_loop_walks_policy_to_post_oracle(
         assert settled.status is RunStatus.COMPLETED
 
         # 6. _prepare_resume settles the bundle and reports the verdict with
-        # the run's place in its submission.
+        # every scenario's own.
         resume_payload = resume_module._prepare_resume(
             run_id, app.state.backend_registry
         )
         assert resume_payload is not None
-        assert "Bundle verdict: pass" in resume_payload["prompt"]
-        assert (
-            "Scenario: study (submission 1, scenario 1 of 1)"
-            in (resume_payload["prompt"])
-        )
-        assert "Submission complete: yes" in resume_payload["prompt"]
+        assert "Bundle verdict: pass (submission 1)" in resume_payload["prompt"]
+        assert f"Scenarios: study pass ({PREPARED_PATH})" in resume_payload["prompt"]
 
-        # The run status the analyst reads names the network and the set.
+        # The run status the analyst reads names every scenario's network.
         status = await get_run_status_impl(deps, str(run_id))
-        assert status["network_path"] == PREPARED_PATH
-        assert status["scenario"] == "study"
-        assert [s["scenario"] for s in status["siblings"]] == ["study"]
+        assert status["submission"] == 1
+        assert [(s["name"], s["network_path"]) for s in status["scenarios"]] == [
+            ("study", PREPARED_PATH)
+        ]
+        assert status["verdict"] == "pass"
 
         # negative branch: Results has no content yet, so post-oracle fails
         # on the missing result figure. The tracker's absent "runs" key is

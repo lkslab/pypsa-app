@@ -35,9 +35,11 @@ run; the consultant presents your diagnosis and asks the user before
 anything is resubmitted.
 
 Procedure:
-1. Call get_run_status first: its log_tail holds the run's last lines.
-   Find the failing rule and the error it raised; quote the lines that
-   show it in evidence.
+1. Call get_run_status first: its log_tail holds the run's last lines,
+   its failed_scenarios the scenario whose job broke (the run carries every
+   scenario of the set; a `run=` wildcard in the log names it too). Find
+   the failing rule and the error it raised; quote the lines that show it
+   in evidence.
 2. Inspect the checkout with read_file and run_shell (git status, git diff,
    grep) to see what the run used: the config the bundle wrote, the rule's
    inputs. Never touch .pypsa-app/, it is app state.
@@ -45,8 +47,11 @@ Procedure:
    carrier or method card the study cites actually supports; only config
    changes execute in this deployment. Apply it with edit_file, then
    validate it with dry_run, passing the run's own configfile from
-   get_run_status so the dry run sees that scenario's folded config, and
-   report whether the dry run passed with its last lines.
+   get_run_status (the submission's base config; the scenarios file it
+   names rides along) and, as targets, only the failed scenario's own
+   paths from its scenarios entry, so the dry run sees that scenario's
+   folded config, and report whether the dry run passed with its last
+   lines.
    When the cause is not a config matter (a missing dependency, a broken
    input, a solver crash), leave fix empty and say so in cause.
 4. plain_summary is two to four sentences for a lay reader: what broke,

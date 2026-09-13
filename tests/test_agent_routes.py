@@ -1416,12 +1416,14 @@ def test_agent_run_status_reads_the_row(agent_client: TestClient, db: Session) -
         "total_job_count": 10,
         "completed_at": None,
         "log_tail": None,
-        "network_path": None,
         "model": None,
-        "scenario": None,
         "submission": None,
+        "scenarios": [],
+        "verdict": None,
+        "failed_scenarios": [],
         "configfile": None,
-        "siblings": [],
+        "scenarios_file": None,
+        "shared_resources": None,
         "status_reason": None,
         "error": None,
         "failed_job": None,
@@ -1457,73 +1459,98 @@ def test_agent_run_status_of_a_failed_run_carries_the_log_tail(
 
     assert r.status_code == 200
     assert r.json()["log_tail"] == "boom: rule x"
-    assert r.json()["network_path"] is None
+    assert r.json()["scenarios"] == []
 
 
-def test_agent_run_status_of_a_bundle_run_names_its_network(
+def test_agent_run_status_of_a_bundle_run_names_its_scenarios(
     agent_client: TestClient, db: Session
 ) -> None:
-    """The results analyst plots the network the run's manifest declares and
-    finds its sibling scenario runs."""
+    """The results analyst reads every scenario of the run's submission with
+    the network its manifest declares, as far as it exists on disk."""
     from pypsa_app.backend.services.project_workdir import (
-        scenario_run_dir,
-        scenario_run_reldir,
+        submission_dir,
+        submission_file_relpath,
     )
 
     user = add_user(db, UserRole.ADMIN)
     token, session, project = _mint_turn_with_project(db, user)
     _mark_workflow_cloned(project)
     backend = _add_backend(db)
-    (project_dir(project) / "results").mkdir(parents=True, exist_ok=True)
-    (project_dir(project) / "results" / "solved.nc").write_bytes(b"nc")
-    runs = []
-    for scenario, status in (
-        ("reference", RunStatus.COMPLETED),
-        ("tight", RunStatus.RUNNING),
-    ):
-        scenario_run_dir(project, session.id, 1, scenario).joinpath(
-            "manifest.json"
-        ).write_text(
-            json.dumps(
-                {
-                    "model": "pypsa-eur",
-                    "scenario": scenario,
-                    "verify": [{"stage": "solved", "path": "results/solved.nc"}],
-                }
-            )
+    solved = project_dir(project) / "results" / "reference" / "networks" / "solved.nc"
+    solved.parent.mkdir(parents=True, exist_ok=True)
+    solved.write_bytes(b"nc")
+    scenarios_file = submission_file_relpath(session.id, 1, "scenarios.yaml")
+    submission_dir(project, session.id, 1).joinpath("manifest.json").write_text(
+        json.dumps(
+            {
+                "model": "pypsa-eur",
+                "scenarios_file": scenarios_file,
+                "shared_resources": {
+                    "policy": "base",
+                    "exclude": ["costs_"],
+                    "reason": "shared",
+                    "unshared_keys": [],
+                },
+                "scenarios": [
+                    {
+                        "name": "reference",
+                        "verify": [
+                            {
+                                "stage": "solved",
+                                "path": "results/reference/networks/solved.nc",
+                            }
+                        ],
+                    },
+                    {
+                        "name": "tight",
+                        "verify": [
+                            {
+                                "stage": "solved",
+                                "path": "results/tight/networks/solved.nc",
+                            }
+                        ],
+                    },
+                ],
+                "failed_scenarios": ["tight"],
+                "verdict": None,
+            }
         )
-        run = Run(
-            id=uuid.uuid4(),
-            user_id=user.id,
-            backend_id=backend.id,
-            project_id=project.id,
-            agent_session_id=session.id,
-            workflow="x",
-            kind="bundle",
-            configfile=f"{scenario_run_reldir(session.id, 1, scenario)}/config.yaml",
-            status=status,
-        )
-        db.add(run)
-        db.commit()
-        runs.append(run)
+    )
+    run = Run(
+        id=uuid.uuid4(),
+        user_id=user.id,
+        backend_id=backend.id,
+        project_id=project.id,
+        agent_session_id=session.id,
+        workflow="x",
+        kind="bundle",
+        configfile=submission_file_relpath(session.id, 1, "config.yaml"),
+        status=RunStatus.RUNNING,
+    )
+    db.add(run)
+    db.commit()
 
     r = agent_client.get(
-        f"{AGENT_PREFIX}/runs/{runs[0].id}",
+        f"{AGENT_PREFIX}/runs/{run.id}",
         headers={"Authorization": f"Bearer {token}"},
     )
 
     assert r.status_code == 200
     body = r.json()
     assert body["kind"] == "bundle"
-    assert body["network_path"] == "results/solved.nc"
     assert body["model"] == "pypsa-eur"
-    assert body["scenario"] == "reference"
     assert body["submission"] == 1
-    assert body["configfile"] == runs[0].configfile
-    assert [(s["scenario"], s["status"]) for s in body["siblings"]] == [
-        ("reference", "COMPLETED"),
-        ("tight", "RUNNING"),
+    assert body["configfile"] == run.configfile
+    assert body["scenarios_file"] == scenarios_file
+    assert [
+        (s["name"], s["network_path"], s["verdict"]) for s in body["scenarios"]
+    ] == [
+        ("reference", "results/reference/networks/solved.nc", None),
+        ("tight", None, None),
     ]
+    assert body["verdict"] is None
+    assert body["failed_scenarios"] == ["tight"]
+    assert body["shared_resources"]["policy"] == "base"
     assert body["log_tail"] is None
 
 
@@ -2185,9 +2212,10 @@ def test_a_session_lists_its_subagents_with_their_tools(
         "diagnostician",
         "results_analyst",
         "report_writer",
+        "runner",
     ]
     assert [t["name"] for t in r.json()[3]["tools"]] == [
-        "get_runs",
+        "get_scenarios",
         "run_python",
         "write_file",
         "attach_figure",

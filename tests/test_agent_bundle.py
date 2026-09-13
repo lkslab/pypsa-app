@@ -1,8 +1,8 @@
-"""submit_bundle: turning a verified bundle into one dispatched run per scenario.
+"""submit_bundle: turning a verified bundle into one run carrying every scenario.
 
-`gate_bundle`/`build_run_specs` are exercised as pure functions over a
-registered project's workdir carrying fixture artifacts. The route is
-exercised through the back-channel with a minted turn token, the
+`gate_bundle`, `build_submission` and `preview_submission` are exercised as
+pure functions over a registered project's workdir carrying fixture
+artifacts. The route is exercised through the back-channel with a minted turn token, the
 `_eager_flow_runs` seam and a fake `pixi` shim so a local dispatch actually
 completes.
 """
@@ -30,6 +30,8 @@ from pypsa_app.backend.models import (
     AgentSession,
     Project,
     Run,
+    RunJob,
+    RunJobStatus,
     RunStatus,
     SnakedispatchBackend,
     User,
@@ -38,27 +40,27 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.referee.report import report_scaffold
 from pypsa_app.backend.services.agent.bundle import (
-    SUBMISSION_NAME,
     BundleError,
     BundleRunKey,
-    build_run_specs,
+    build_submission,
     bundle_run_key,
-    bundle_run_network,
+    bundle_run_submission,
     gate_bundle,
     latest_settled_submission,
     oracle_run_ids,
+    preview_submission,
     read_manifest,
     settle_bundle_run,
     submit_bundle,
 )
+from pypsa_app.backend.services.agent.model_profile import PROFILES, sharing_decision
 from pypsa_app.backend.services.agent.resume import start_resume_turn
 from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
 from pypsa_app.backend.services.project_workdir import (
     ensure_session_dir,
     project_dir,
-    scenario_run_dir,
-    scenario_run_reldir,
     submission_dir,
+    submission_file_relpath,
 )
 from pypsa_app.backend.settings import API_V1_PREFIX, settings
 from pypsa_app.backend.utils.agent_token import mint_turn_token
@@ -69,7 +71,8 @@ FIXTURE_NETWORK = Path(__file__).parent / "fixtures" / "networks" / "eur_mini.nc
 MODEL = "pypsa-eur"
 # What the profile renders the study's solved network target to.
 RENDERED_TARGET = "results/study/networks/solved_2040.nc"
-STUDY = BundleRunKey(submission=1, scenario="study")
+STUDY = BundleRunKey(submission=1)
+FLAGS = PROFILES["pypsa-eur"].flags
 
 GOOD_TRACKER = """
 schema_version: "1"
@@ -377,7 +380,7 @@ def _mint_turn(
     return mint_turn_token(user.id, turn.id), session
 
 
-# --- gate_bundle / build_run_specs (pure functions) --------------------------
+# --- gate_bundle / build_submission (pure functions) --------------------------
 
 
 def test_gate_bundle_passes_with_the_frame_in_the_bundle(
@@ -525,30 +528,43 @@ def test_gate_bundle_failing_tracker_gate_fails(
         gate_bundle(project, session.id)
 
 
-def test_build_run_specs_folds_one_study_config_and_renders_targets(
+def test_build_submission_folds_one_base_config_and_the_scenarios_file(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     _user, project, session = _system_session(db, tmp_path)
     sdir = ensure_session_dir(project, session.id)
     _write_passing_session(sdir, _bundle_text())
 
-    submission = build_run_specs(project, session.id, KNOWLEDGE_ROOT)
+    submission = build_submission(project, session.id, KNOWLEDGE_ROOT, index=1)
 
-    assert [spec.scenario for spec in submission.specs] == ["study"]
-    spec = submission.specs[0]
-    overlay = yaml.safe_load(spec.config_text)
-    assert overlay["run"]["name"] == "study"
+    assert [spec.name for spec in submission.scenarios] == ["study"]
+    overlay = yaml.safe_load(submission.config_text)
+    # The harness's own run block: the scenario list, the scenarios file,
+    # the sharing decision.
+    assert overlay["run"] == {
+        "name": ["study"],
+        "scenarios": {
+            "enable": True,
+            "file": f".pypsa-app/sessions/{session.id}/runs/1/scenarios.yaml",
+        },
+        "shared_resources": {"policy": "base", "exclude": ["costs_"]},
+    }
+    assert submission.scenarios_text == "study: {}\n"
     assert overlay["renewable"]["onwind"]["capacity_per_sqkm"] == 4.0
     assert overlay["clustering"]["temporal"]["averaging"] == "168h"
     assert overlay["countries"] == ["DE"]
     # The profile's deployment overlay sits underneath the study.
     assert overlay["solving"]["solver"]["name"] == "highs"
-    assert RENDERED_TARGET in spec.targets
-    assert "resources/study/networks/composed_2040.nc" in spec.targets
-    assert ("solved", RENDERED_TARGET) in spec.verify
+    assert RENDERED_TARGET in submission.targets
+    assert "resources/study/networks/composed_2040.nc" in submission.targets
+    assert ("solved", RENDERED_TARGET) in submission.scenarios[0].verify
+    assert submission.configfile == (
+        f".pypsa-app/sessions/{session.id}/runs/1/config.yaml"
+    )
+    assert submission.snakemake_args == [*FLAGS, *submission.targets]
 
 
-def test_build_run_specs_one_config_per_scenario(
+def test_build_submission_writes_only_the_differences_per_scenario(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     _user, project, session = _system_session(db, tmp_path)
@@ -578,19 +594,115 @@ def test_build_run_specs_one_config_per_scenario(
         ),
     )
 
-    submission = build_run_specs(project, session.id, KNOWLEDGE_ROOT)
+    submission = build_submission(project, session.id, KNOWLEDGE_ROOT, index=1)
 
-    assert [spec.scenario for spec in submission.specs] == ["reference", "more-wind"]
-    reference, more_wind = submission.specs
-    assert yaml.safe_load(reference.config_text)["run"]["name"] == "reference"
-    assert yaml.safe_load(reference.config_text)["renewable"]["onwind"] == {
-        "capacity_per_sqkm": 4.0
+    assert [spec.name for spec in submission.scenarios] == ["reference", "more-wind"]
+    config = yaml.safe_load(submission.config_text)
+    assert config["run"]["name"] == ["reference", "more-wind"]
+    assert config["renewable"]["onwind"] == {"capacity_per_sqkm": 4.0}
+    assert yaml.safe_load(submission.scenarios_text) == {
+        "reference": {},
+        "more-wind": {"renewable": {"onwind": {"capacity_per_sqkm": 6.0}}},
     }
-    assert yaml.safe_load(more_wind.config_text)["renewable"]["onwind"] == {
-        "capacity_per_sqkm": 6.0
-    }
+    # The order is the contract: the reference first, as run.name lists it.
+    assert submission.scenarios_text.startswith("reference:")
+    reference, more_wind = submission.scenarios
     assert "results/reference/networks/solved_2040.nc" in reference.targets
     assert "results/more-wind/networks/solved_2040.nc" in more_wind.targets
+    assert submission.targets == [*reference.targets, *more_wind.targets]
+    # renewable.* is read before the scenarios split, so nothing is shared.
+    assert submission.sharing.policy is False
+    assert submission.sharing.unshared_keys == ["renewable.onwind.capacity_per_sqkm"]
+    assert config["run"]["shared_resources"] == {"policy": False, "exclude": []}
+
+
+def test_build_submission_shares_the_stack_when_scenarios_differ_after_clustering(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    _user, project, session = _system_session(db, tmp_path)
+    sdir = ensure_session_dir(project, session.id)
+    scenarios = [
+        {"name": "reference", "changes": []},
+        {
+            "name": "tight",
+            "changes": [_frame("co2_budget.upper", {2040: 0.1}, "emissions_target")],
+        },
+    ]
+    _write_passing_session(
+        sdir,
+        _bundle_text(scenarios=scenarios),
+        _tracker(
+            scenarios=[
+                {"name": "reference", "varies": "reference case"},
+                {"name": "tight", "varies": "a tight cap"},
+            ]
+        ),
+    )
+
+    submission = build_submission(project, session.id, KNOWLEDGE_ROOT, index=1)
+
+    assert submission.sharing.policy == "base"
+    assert submission.sharing.exclude == ["costs_"]
+    assert submission.sharing.unshared_keys == []
+    assert yaml.safe_load(submission.scenarios_text)["tight"] == {
+        "co2_budget": {"upper": {2040: 0.1}}
+    }
+
+
+@pytest.mark.parametrize(
+    ("keys", "policy", "unshared"),
+    [
+        ([], "base", []),
+        (["co2_budget.upper", "solving.options.load_shedding"], "base", []),
+        (["electricity.max_hours"], False, ["electricity.max_hours"]),
+        # A change to a whole block covers every key under it.
+        (["electricity"], False, ["electricity"]),
+        # A sibling under a partly shared block stays shareable.
+        (["electricity.co2limit"], "base", []),
+        (
+            ["clustering.cluster_network.n_clusters"],
+            False,
+            ["clustering.cluster_network.n_clusters"],
+        ),
+        (["sector.heating", "co2_budget.upper"], False, ["sector.heating"]),
+    ],
+)
+def test_sharing_decision_prefix_boundaries(
+    keys: list[str], policy: object, unshared: list[str]
+) -> None:
+    decision = sharing_decision(PROFILES["pypsa-eur"], keys)
+
+    assert decision.policy == policy
+    assert decision.unshared_keys == unshared
+    assert decision.exclude == (["costs_"] if policy == "base" else [])
+    assert decision.reason
+
+
+def test_preview_submission_returns_the_gate_verdict_without_writing(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    _user, project, session = _system_session(db, tmp_path)
+    sdir = ensure_session_dir(project, session.id)
+    _write_passing_session(sdir, _bundle_text(changes=[LEVER]))
+
+    failing = preview_submission(project, session.id, KNOWLEDGE_ROOT)
+
+    assert failing.submission is None
+    assert "frame-missing" in [f.code for f in failing.verdict.findings]
+    assert not (sdir / "runs").exists()
+
+    _write_passing_session(sdir, _bundle_text())
+
+    passing = preview_submission(project, session.id, KNOWLEDGE_ROOT)
+
+    assert passing.submission is not None
+    assert not passing.verdict.failed
+    assert passing.submission.index == 1
+    built = build_submission(project, session.id, KNOWLEDGE_ROOT, index=1)
+    assert passing.submission.config_text == built.config_text
+    assert passing.submission.scenarios_text == built.scenarios_text
+    assert passing.submission.sharing == built.sharing
+    assert not (sdir / "runs").exists()
 
 
 def test_gate_bundle_scenarios_disagreeing_with_tracker_fails(
@@ -605,7 +717,7 @@ def test_gate_bundle_scenarios_disagreeing_with_tracker_fails(
         gate_bundle(project, session.id)
 
 
-def test_build_run_specs_folds_method_entries_under_the_bundle(
+def test_build_submission_folds_method_entries_under_the_bundle(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     _user, project, session = _system_session(db, tmp_path)
@@ -616,10 +728,9 @@ def test_build_run_specs_folds_method_entries_under_the_bundle(
         _tracker(methods=["load-shedding"]),
     )
 
-    submission = build_run_specs(project, session.id, KNOWLEDGE_ROOT)
+    submission = build_submission(project, session.id, KNOWLEDGE_ROOT, index=1)
 
-    overlay = yaml.safe_load(submission.specs[0].config_text)
-    assert overlay["solving"]["options"]["load_shedding"] is True
+    assert submission.config["solving"]["options"]["load_shedding"] is True
     assert submission.methods == ["load-shedding"]
 
 
@@ -636,7 +747,7 @@ def test_gate_bundle_method_needing_a_payload_fails(
         gate_bundle(project, session.id)
 
 
-def test_build_run_specs_renders_invocation_extra_targets(
+def test_build_submission_renders_invocation_extra_targets(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     _user, project, session = _system_session(db, tmp_path)
@@ -646,16 +757,16 @@ def test_build_run_specs_renders_invocation_extra_targets(
     }
     _write_passing_session(sdir, _bundle_text(invocation=invocation))
 
-    submission = build_run_specs(project, session.id, KNOWLEDGE_ROOT)
+    submission = build_submission(project, session.id, KNOWLEDGE_ROOT, index=1)
 
-    assert "results/extra_5.nc" in submission.specs[0].targets
+    assert "results/extra_5.nc" in submission.targets
 
 
 # --- submit_bundle / route ----------------------------------------------------
 
 
 @pytest.mark.prefect
-async def test_submit_bundle_dispatches_one_run_per_scenario(
+async def test_submit_bundle_dispatches_one_run_for_the_whole_set(
     app: FastAPI, db: Session, tmp_path: Path, pixi: None
 ) -> None:
     user, project, session = _system_session(db, tmp_path)
@@ -673,52 +784,53 @@ async def test_submit_bundle_dispatches_one_run_per_scenario(
     )
     _add_backend(db)
 
-    runs, index = await submit_bundle(db, user=user, session=session, project=project)
+    submitted = await submit_bundle(db, user=user, session=session, project=project)
 
-    assert index == 1
-    assert [bundle_run_key(r.configfile or "").scenario for r in runs] == [
-        "reference",
-        "tight",
-    ]
-    for run in runs:
-        assert run.kind == "bundle"
-        assert run.agent_session_id == session.id
-    reference = runs[0]
-    assert reference.configfile == (
-        f".pypsa-app/sessions/{session.id}/runs/1/reference/config.yaml"
-    )
-    assert "results/reference/networks/solved_2040.nc" in (
-        reference.snakemake_args or []
-    )
-    # Local execution needs a core count; the profile's flags ride along.
-    assert (reference.snakemake_args or [])[:4] == [
-        "--workflow-profile",
-        "none",
-        "--cores",
-        "1",
-    ]
-    cfg = yaml.safe_load((project_dir(project) / reference.configfile).read_text())
-    assert cfg["run"]["name"] == "reference"
+    run, submission = submitted.run, submitted.submission
+    assert submission.index == 1
+    assert bundle_run_key(run.configfile or "") == BundleRunKey(1)
+    assert run.kind == "bundle"
+    assert run.agent_session_id == session.id
+    assert run.configfile == f".pypsa-app/sessions/{session.id}/runs/1/config.yaml"
+    args = run.snakemake_args or []
+    # Local execution needs a core count; the profile's flags ride along,
+    # then every scenario's targets.
+    assert args[: len(FLAGS)] == FLAGS
+    assert "results/reference/networks/solved_2040.nc" in args
+    assert "results/tight/networks/solved_2040.nc" in args
+    workdir = project_dir(project)
+    cfg = yaml.safe_load((workdir / run.configfile).read_text())
+    assert cfg["run"]["name"] == ["reference", "tight"]
+    assert cfg["run"]["scenarios"] == {
+        "enable": True,
+        "file": submission.scenarios_file,
+    }
+    assert yaml.safe_load((workdir / submission.scenarios_file).read_text()) == {
+        "reference": {},
+        "tight": {},
+    }
 
-    manifest = read_manifest(project, session.id, BundleRunKey(1, "tight"))
-    assert manifest["version"] == 2
-    assert manifest["run_id"] == str(runs[1].id)
-    assert manifest["scenario"] == "tight"
-    assert manifest["scenarios"] == ["reference", "tight"]
+    manifest = read_manifest(project, session.id, 1)
+    assert manifest["version"] == 3
+    assert manifest["run_id"] == str(run.id)
+    assert manifest["run_names"] == ["reference", "tight"]
+    assert manifest["shared_resources"]["policy"] == "base"
+    assert [s["name"] for s in manifest["scenarios"]] == ["reference", "tight"]
     assert {"stage": "solved", "path": "results/tight/networks/solved_2040.nc"} in (
-        manifest["verify"]
+        manifest["scenarios"][1]["verify"]
     )
-    record = json.loads(
-        (submission_dir(project, session.id, 1) / SUBMISSION_NAME).read_text()
-    )
-    assert [s["name"] for s in record["scenarios"]] == ["reference", "tight"]
+    assert manifest["verdict"] is None
+    assert submitted.manifest_path == "runs/1/manifest.json"
+    assert sorted(p.name for p in submission_dir(project, session.id, 1).iterdir()) == [
+        "config.yaml",
+        "manifest.json",
+        "scenarios.yaml",
+    ]
 
-    second_runs, second_index = await submit_bundle(
-        db, user=user, session=session, project=project
-    )
-    assert second_index == 2
-    assert second_runs[0].configfile.startswith(
-        f".pypsa-app/sessions/{session.id}/runs/2/"
+    second = await submit_bundle(db, user=user, session=session, project=project)
+    assert second.submission.index == 2
+    assert second.run.configfile == (
+        f".pypsa-app/sessions/{session.id}/runs/2/config.yaml"
     )
 
 
@@ -733,7 +845,7 @@ async def test_submit_bundle_on_hpc_backend_raises(
 
 
 @pytest.mark.prefect
-def test_route_submits_and_returns_one_entry_per_run(
+def test_route_submits_and_returns_the_one_run(
     client: TestClient, db: Session, tmp_path: Path, pixi: None
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
@@ -754,12 +866,69 @@ def test_route_submits_and_returns_one_entry_per_run(
     body = r.json()
     assert body["submission"] == 1
     assert body["model"] == MODEL
-    assert len(body["runs"]) == 1
-    run = body["runs"][0]
-    assert run["name"] == "bundle-s1-study"
-    assert run["scenario"] == "study"
-    assert run["manifest_path"] == "runs/1/study/manifest.json"
-    assert RENDERED_TARGET in run["targets"]
+    assert body["name"] == "bundle-s1"
+    assert body["run_names"] == ["study"]
+    assert body["manifest_path"] == "runs/1/manifest.json"
+    assert body["configfile"] == f".pypsa-app/sessions/{session.id}/runs/1/config.yaml"
+    assert body["scenarios_file"] == (
+        f".pypsa-app/sessions/{session.id}/runs/1/scenarios.yaml"
+    )
+    assert RENDERED_TARGET in body["targets"]
+    assert body["shared_resources"]["policy"] == "base"
+    assert uuid.UUID(body["run_id"])
+
+
+def test_preview_route_reports_the_gate_and_the_fold(
+    client: TestClient, db: Session, tmp_path: Path
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    repo = _local_git_repo(tmp_path)
+    project = _registered_project(db, user, repo)
+    token, session = _mint_turn(db, user, project)
+    sdir = ensure_session_dir(project, session.id)
+    headers = {"Authorization": f"Bearer {token}"}
+    _write_passing_session(sdir, _bundle_text(changes=[LEVER]))
+
+    failing = client.get(f"{AGENT_PREFIX}/bundle/preview", headers=headers)
+
+    assert failing.status_code == 200, failing.text
+    assert failing.json()["passed"] is False
+    assert "frame-missing" in [f["code"] for f in failing.json()["findings"]]
+    assert failing.json()["config_text"] is None
+
+    _write_passing_session(sdir, _bundle_text())
+
+    passing = client.get(f"{AGENT_PREFIX}/bundle/preview", headers=headers)
+
+    assert passing.status_code == 200, passing.text
+    body = passing.json()
+    assert body["passed"] is True
+    assert body["submission"] == 1
+    assert body["run_names"] == ["study"]
+    assert yaml.safe_load(body["config_text"])["run"]["name"] == ["study"]
+    assert body["scenarios_text"] == "study: {}\n"
+    assert RENDERED_TARGET in body["targets"]
+    assert body["verify"]["study"][0]["stage"] == "prepared"
+    assert body["shared_resources"]["policy"] == "base"
+    assert body["snakemake_args"][: len(FLAGS)] == FLAGS
+    assert not (sdir / "runs").exists()
+
+
+def test_preview_route_without_a_bundle_is_422(
+    client: TestClient, db: Session, tmp_path: Path
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    repo = _local_git_repo(tmp_path)
+    project = _registered_project(db, user, repo)
+    token, session = _mint_turn(db, user, project)
+    _write_passing_session(ensure_session_dir(project, session.id))
+
+    r = client.get(
+        f"{AGENT_PREFIX}/bundle/preview",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 422, r.text
 
 
 def test_route_no_bundle_yet_is_422(
@@ -852,8 +1021,7 @@ def _bundle_run(
         project_id=project.id if project is not None else None,
         agent_session_id=session_id,
         workflow="dummy",
-        configfile=f"{scenario_run_reldir(session_id, key.submission, key.scenario)}"
-        "/config.yaml",
+        configfile=submission_file_relpath(session_id, key.submission, "config.yaml"),
         kind="bundle",
         status=status,
     )
@@ -863,6 +1031,21 @@ def _bundle_run(
     return run
 
 
+def _fail_job(db: Session, run: Run, *, scenario: str, rule: str) -> None:
+    """The workflow's own report of a failed job, with its {run} wildcard."""
+    db.add(
+        RunJob(
+            run_id=run.id,
+            snakemake_job_id=1,
+            rule=rule,
+            wildcards={"run": scenario, "horizon": "2040"},
+            status=RunJobStatus.FAILED,
+        )
+    )
+    db.commit()
+    db.refresh(run)
+
+
 def _write_manifest(
     project: Project,
     session_id: uuid.UUID,
@@ -870,23 +1053,47 @@ def _write_manifest(
     *,
     verify: list[dict],
     key: BundleRunKey = STUDY,
-    scenarios: list[str] | None = None,
+    scenarios: dict[str, list[dict]] | None = None,
 ) -> None:
+    """A v3 manifest: `verify` is the one `study` scenario's unless
+    `scenarios` maps names to their verify lists."""
+    per_scenario = scenarios if scenarios is not None else {"study": verify}
     manifest = {
-        "version": 2,
+        "version": 3,
         "run_id": str(run.id),
         "submission": key.submission,
-        "scenario": key.scenario,
-        "scenarios": scenarios or [key.scenario],
         "model": MODEL,
         "methods": [],
         "bundle_sha256": "test",
         "configfile": run.configfile,
+        "scenarios_file": submission_file_relpath(
+            session_id, key.submission, "scenarios.yaml"
+        ),
+        "run_names": list(per_scenario),
+        "shared_resources": {
+            "policy": "base",
+            "exclude": ["costs_"],
+            "reason": "test",
+            "unshared_keys": [],
+        },
         "targets": [],
-        "verify": verify,
+        "scenarios": [
+            {
+                "name": name,
+                "verify": entries,
+                "verdict": None,
+                "findings": [],
+                "network_path": None,
+            }
+            for name, entries in per_scenario.items()
+        ],
         "created": "2026-01-01T00:00:00+00:00",
+        "verdict": None,
+        "findings": [],
+        "failed_scenarios": [],
+        "settled_at": None,
     }
-    path = scenario_run_dir(project, session_id, key.submission, key.scenario)
+    path = submission_dir(project, session_id, key.submission)
     (path / "manifest.json").write_text(json.dumps(manifest))
 
 
@@ -915,17 +1122,20 @@ def test_settle_bundle_run_pass_updates_manifest_and_resume_prompt(
 
     text = settle_bundle_run(db, run)
 
-    assert "Bundle verdict: pass" in text
-    assert "Scenario: study (submission 1, scenario 1 of 1)" in text
-    assert "Scenarios: study COMPLETED (pass)" in text
-    assert "Submission complete: yes" in text
-    assert "Manifest: runs/1/study/manifest.json (session artifact)" in text
+    assert "Bundle verdict: pass (submission 1)" in text
+    assert "Scenarios: study pass (results/networks/prepared.nc)" in text
+    assert "Manifest: runs/1/manifest.json (session artifact)" in text
 
-    manifest = read_manifest(project, session.id, STUDY)
+    manifest = read_manifest(project, session.id, 1)
     assert manifest["verdict"] == "pass"
     codes = [f["code"] for f in manifest["findings"]]
     assert "assert-pass" in codes
-    assert "settled_at" in manifest
+    assert manifest["settled_at"]
+    assert manifest["failed_scenarios"] == []
+    study = manifest["scenarios"][0]
+    assert study["verdict"] == "pass"
+    assert study["network_path"] == "results/networks/prepared.nc"
+    assert "assert-pass" in [f["code"] for f in study["findings"]]
 
     calls: list[dict] = []
     monkeypatch.setattr(app.state.turns, "start", lambda **kw: calls.append(kw))
@@ -935,58 +1145,105 @@ def test_settle_bundle_run_pass_updates_manifest_and_resume_prompt(
     db.refresh(session)
     prompt_text = session.messages[0].parts["parts"][0]["text"]
     assert "Bundle verdict: pass" in prompt_text
-    assert "Manifest: runs/1/study/manifest.json (session artifact)" in prompt_text
+    assert "Manifest: runs/1/manifest.json (session artifact)" in prompt_text
     assert len(calls) == 1
 
 
-def test_settle_bundle_run_reports_its_siblings(
+def test_settle_bundle_run_reports_every_scenario(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     user, project, session = _system_session(db, tmp_path)
     sdir = ensure_session_dir(project, session.id)
     (sdir / "bundle.yaml").write_text(_bundle_text())
-    _place_network(project, "results/networks/prepared.nc")
-    reference = BundleRunKey(1, "reference")
-    tight = BundleRunKey(1, "tight")
-    first = _bundle_run(
-        db, user=user, project=project, session_id=session.id, key=reference
+    _place_network(project, "results/reference/networks/prepared.nc")
+    run = _bundle_run(db, user=user, project=project, session_id=session.id)
+    _write_manifest(
+        project,
+        session.id,
+        run,
+        verify=[],
+        scenarios={
+            "reference": [
+                {"stage": "prepared", "path": "results/reference/networks/prepared.nc"}
+            ],
+            "tight": [
+                {"stage": "prepared", "path": "results/tight/networks/prepared.nc"}
+            ],
+        },
     )
-    second = _bundle_run(
-        db,
-        user=user,
-        project=project,
-        session_id=session.id,
-        key=tight,
-        status=RunStatus.RUNNING,
+
+    text = settle_bundle_run(db, run)
+
+    assert text.startswith("Bundle verdict: fail (submission 1)\n")
+    assert "[FAIL] no-network: tight: no verify network exists in the workdir" in text
+    assert (
+        "Scenarios: reference pass (results/reference/networks/prepared.nc); "
+        "tight fail (no-network)"
+    ) in text
+    # The workflow itself reported no failed job.
+    assert "Failed scenario" not in text
+    manifest = read_manifest(project, session.id, 1)
+    assert [
+        (s["name"], s["verdict"], s["network_path"]) for s in manifest["scenarios"]
+    ] == [
+        ("reference", "pass", "results/reference/networks/prepared.nc"),
+        ("tight", "fail", None),
+    ]
+    assert latest_settled_submission(db, session.id) == 1
+    assert oracle_run_ids(db, session.id) == [str(run.id)]
+    status = bundle_run_submission(db, run)
+    assert status is not None
+    assert status.verdict == "fail"
+    assert status.model == MODEL
+    assert [(s.name, s.verdict, s.network_path) for s in status.scenarios] == [
+        ("reference", "pass", "results/reference/networks/prepared.nc"),
+        ("tight", "fail", None),
+    ]
+
+
+def test_a_running_submission_is_not_settled_but_reads_its_scenarios(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    user, project, session = _system_session(db, tmp_path)
+    _place_network(project, "results/reference/networks/prepared.nc")
+    run = _bundle_run(
+        db, user=user, project=project, session_id=session.id, status=RunStatus.RUNNING
     )
-    for run, key in ((first, reference), (second, tight)):
-        _write_manifest(
-            project,
-            session.id,
-            run,
-            verify=[{"stage": "prepared", "path": "results/networks/prepared.nc"}],
-            key=key,
-            scenarios=["reference", "tight"],
-        )
+    _write_manifest(
+        project,
+        session.id,
+        run,
+        verify=[],
+        scenarios={
+            "reference": [
+                {"stage": "prepared", "path": "results/reference/networks/prepared.nc"}
+            ],
+            "tight": [
+                {"stage": "prepared", "path": "results/tight/networks/prepared.nc"}
+            ],
+        },
+    )
 
-    text = settle_bundle_run(db, first)
-
-    assert "Scenario: reference (submission 1, scenario 1 of 2)" in text
-    assert "Scenarios: reference COMPLETED (pass); tight RUNNING" in text
-    assert "Submission complete: no (1 of 2 settled)" in text
     assert latest_settled_submission(db, session.id) is None
     assert oracle_run_ids(db, session.id) == []
+    status = bundle_run_submission(db, run)
+    assert status is not None
+    assert status.verdict is None
+    assert status.submission == 1
+    assert status.scenarios_file == submission_file_relpath(
+        session.id, 1, "scenarios.yaml"
+    )
+    assert status.shared_resources["policy"] == "base"
+    assert [(s.name, s.verdict, s.network_path) for s in status.scenarios] == [
+        ("reference", None, "results/reference/networks/prepared.nc"),
+        ("tight", None, None),
+    ]
 
-    second.status = RunStatus.FAILED
+    run.status = RunStatus.FAILED
     db.commit()
 
     assert latest_settled_submission(db, session.id) == 1
-    assert oracle_run_ids(db, session.id) == [str(first.id), str(second.id)]
-    network = bundle_run_network(db, first)
-    assert network is not None
-    assert network.scenario == "reference"
-    assert [s.scenario for s in network.siblings] == ["reference", "tight"]
-    assert network.siblings[1].status == "FAILED"
+    assert oracle_run_ids(db, session.id) == [str(run.id)]
 
 
 def test_settle_bundle_run_failing_assert_settles_fail(
@@ -1009,7 +1266,7 @@ def test_settle_bundle_run_failing_assert_settles_fail(
     assert "Bundle verdict: fail" in text
     assert "offshore DC wind generators should appear" in text
 
-    manifest = read_manifest(project, session.id, STUDY)
+    manifest = read_manifest(project, session.id, 1)
     assert manifest["verdict"] == "fail"
     codes = [f["code"] for f in manifest["findings"]]
     assert "assert-failed" in codes
@@ -1036,8 +1293,8 @@ def test_settle_bundle_run_missing_solved_falls_back_to_prepared(
 
     settle_bundle_run(db, run)
 
-    manifest = read_manifest(project, session.id, STUDY)
-    findings = manifest["findings"]
+    manifest = read_manifest(project, session.id, 1)
+    findings = manifest["scenarios"][0]["findings"]
     assert any(
         f["level"] == "warn"
         and f["code"] == "artifact-missing"
@@ -1067,33 +1324,55 @@ def test_settle_bundle_run_no_network_at_all_fails(
     assert "Bundle verdict: fail" in text
     assert "no-network" in text
 
-    manifest = read_manifest(project, session.id, STUDY)
+    manifest = read_manifest(project, session.id, 1)
     assert manifest["verdict"] == "fail"
     assert any(f["code"] == "no-network" for f in manifest["findings"])
 
 
-def test_settle_bundle_run_failed_status_settles_fail_and_writes_manifest(
+def test_settle_bundle_run_failed_status_names_the_failed_scenario(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
+    """With --keep-going the other scenarios finish, so a failed run is still
+    checked scenario by scenario; the workflow's failed job names the one
+    that broke through its {run} wildcard."""
     user, project, session = _system_session(db, tmp_path)
+    sdir = ensure_session_dir(project, session.id)
+    (sdir / "bundle.yaml").write_text(_bundle_text())
+    _place_network(project, "results/reference/networks/prepared.nc")
     run = _bundle_run(
         db, user=user, project=project, session_id=session.id, status=RunStatus.FAILED
     )
-    _write_manifest(project, session.id, run, verify=[])
+    _fail_job(db, run, scenario="tight", rule="solve_network")
+    _write_manifest(
+        project,
+        session.id,
+        run,
+        verify=[],
+        scenarios={
+            "reference": [
+                {"stage": "prepared", "path": "results/reference/networks/prepared.nc"}
+            ],
+            "tight": [
+                {"stage": "prepared", "path": "results/tight/networks/prepared.nc"}
+            ],
+        },
+    )
 
     text = settle_bundle_run(db, run)
 
-    assert text == (
-        "Bundle verdict: fail\n"
-        "Scenario: study (submission 1, scenario 1 of 1)\n"
-        "Scenarios: study FAILED (fail)\n"
-        "Submission complete: yes\n"
-        "Manifest: runs/1/study/manifest.json (session artifact)"
+    assert text.startswith("Bundle verdict: fail (submission 1)\n")
+    assert (
+        "[FAIL] scenario-failed: scenario 'tight' failed in rule solve_network" in text
     )
-    manifest = read_manifest(project, session.id, STUDY)
+    assert "reference pass (results/reference/networks/prepared.nc)" in text
+    assert "Failed scenario: tight" in text
+    assert text.endswith("Manifest: runs/1/manifest.json (session artifact)")
+    manifest = read_manifest(project, session.id, 1)
     assert manifest["verdict"] == "fail"
-    assert manifest["findings"] == []
-    assert "settled_at" in manifest
+    assert manifest["failed_scenarios"] == ["tight"]
+    assert manifest["scenarios"][0]["verdict"] == "pass"
+    assert manifest["scenarios"][1]["verdict"] == "fail"
+    assert manifest["settled_at"]
 
 
 def test_settle_bundle_run_crashed_status_settles_infra_error_and_writes_manifest(
@@ -1107,9 +1386,9 @@ def test_settle_bundle_run_crashed_status_settles_infra_error_and_writes_manifes
 
     text = settle_bundle_run(db, run)
 
-    assert text.startswith("Bundle verdict: infra-error\n")
-    assert text.endswith("Manifest: runs/1/study/manifest.json (session artifact)")
-    manifest = read_manifest(project, session.id, STUDY)
+    assert text.startswith("Bundle verdict: infra-error (submission 1)\n")
+    assert text.endswith("Manifest: runs/1/manifest.json (session artifact)")
+    manifest = read_manifest(project, session.id, 1)
     assert manifest["verdict"] == "infra-error"
     assert manifest["findings"] == []
     assert "settled_at" in manifest
@@ -1125,7 +1404,7 @@ def test_settle_bundle_run_missing_manifest_settles_infra_error(
     text = settle_bundle_run(db, run)
 
     assert "Bundle verdict: infra-error" in text
-    assert "runs/1/study/manifest.json" in text
+    assert "runs/1/manifest.json" in text
     assert str(project_dir(project)) not in text
 
 
@@ -1136,14 +1415,14 @@ def test_settle_bundle_run_corrupt_manifest_settles_infra_error(
     settlement must catch and return instead of raising."""
     user, project, session = _system_session(db, tmp_path)
     run = _bundle_run(db, user=user, project=project, session_id=session.id)
-    scenario_run_dir(project, session.id, 1, "study").joinpath(
-        "manifest.json"
-    ).write_bytes(b"\xff\xfe not valid json or utf-8")
+    submission_dir(project, session.id, 1).joinpath("manifest.json").write_bytes(
+        b"\xff\xfe not valid json or utf-8"
+    )
 
     text = settle_bundle_run(db, run)
 
     assert "Bundle verdict: infra-error" in text
-    assert "runs/1/study/manifest.json" in text
+    assert "runs/1/manifest.json" in text
 
 
 def test_settle_bundle_run_project_gone_settles_infra_error(
@@ -1159,7 +1438,7 @@ def test_settle_bundle_run_project_gone_settles_infra_error(
         project_id=uuid.uuid4(),
         agent_session_id=session_id,
         workflow="dummy",
-        configfile=f"{scenario_run_reldir(session_id, 1, 'study')}/config.yaml",
+        configfile=submission_file_relpath(session_id, 1, "config.yaml"),
         kind="bundle",
         status=RunStatus.COMPLETED,
     )
@@ -1168,9 +1447,8 @@ def test_settle_bundle_run_project_gone_settles_infra_error(
 
     text = settle_bundle_run(db, run)
 
-    assert "Bundle verdict: infra-error" in text
-    assert "Scenario: study (submission 1)" in text
-    assert "runs/1/study/manifest.json" in text
+    assert "Bundle verdict: infra-error (submission 1)" in text
+    assert "runs/1/manifest.json" in text
 
 
 def test_settle_bundle_run_collected_only_verify_path_does_not_fail_no_network(
@@ -1193,7 +1471,7 @@ def test_settle_bundle_run_collected_only_verify_path_does_not_fail_no_network(
     text = settle_bundle_run(db, run)
 
     assert "no-network" not in text
-    manifest = read_manifest(project, session.id, STUDY)
+    manifest = read_manifest(project, session.id, 1)
     assert manifest["verdict"] == "pass"
     assert not any(f["code"] == "no-network" for f in manifest["findings"])
 
@@ -1226,10 +1504,10 @@ def test_settle_bundle_run_extraction_runs_and_validates_outputs(
 
     settle_bundle_run(db, run)
 
-    outdir = scenario_run_dir(project, session.id, 1, "study") / "extraction"
+    outdir = submission_dir(project, session.id, 1) / "extraction" / "study"
     assert (outdir / "result.csv").is_file()
 
-    manifest = read_manifest(project, session.id, STUDY)
+    manifest = read_manifest(project, session.id, 1)
     codes = [f["code"] for f in manifest["findings"]]
     assert "script-ran" in codes
     assert "output" in codes
@@ -1238,19 +1516,14 @@ def test_settle_bundle_run_extraction_runs_and_validates_outputs(
 @pytest.mark.parametrize(
     ("configfile", "expected"),
     [
-        (
-            f".pypsa-app/sessions/{uuid.uuid4()}/runs/7/tight-cap/config.yaml",
-            BundleRunKey(7, "tight-cap"),
-        ),
-        (
-            f".pypsa-app/sessions/{uuid.uuid4()}/runs/1/study/config.yaml",
-            BundleRunKey(1, "study"),
-        ),
+        (f".pypsa-app/sessions/{uuid.uuid4()}/runs/7/config.yaml", BundleRunKey(7)),
+        (f".pypsa-app/sessions/{uuid.uuid4()}/runs/1/config.yaml", BundleRunKey(1)),
         ("config/test/config.validator.yaml", None),
-        (f".pypsa-app/sessions/{uuid.uuid4()}/runs/1/config.yaml", None),
-        (f".pypsa-app/sessions/{uuid.uuid4()}/runs/abc/study/config.yaml", None),
-        (f".pypsa-app/sessions/{uuid.uuid4()}/runs/7/study/config.yml", None),
-        (f"other/sessions/{uuid.uuid4()}/runs/7/study/config.yaml", None),
+        # The per-scenario shape of the one-run-per-scenario days.
+        (f".pypsa-app/sessions/{uuid.uuid4()}/runs/1/study/config.yaml", None),
+        (f".pypsa-app/sessions/{uuid.uuid4()}/runs/abc/config.yaml", None),
+        (f".pypsa-app/sessions/{uuid.uuid4()}/runs/7/config.yml", None),
+        (f"other/sessions/{uuid.uuid4()}/runs/7/config.yaml", None),
     ],
 )
 def test_bundle_run_key(configfile: str, expected: BundleRunKey | None) -> None:
