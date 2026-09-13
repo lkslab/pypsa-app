@@ -190,6 +190,7 @@ export function ChatPane({
     initialSentRef.current = true
     startTurn(initialMessage)
     onInitialSent?.()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fire once for the handed-in message; the ref guards a resend
   }, [initialMessage])
 
   /** Retry re-sends the message that produced the failed turn. It goes straight
