@@ -29,6 +29,25 @@ class ToolCallPart(BaseModel):
     parent_id: str | None = None
 
 
+class ToolCallDetail(BaseModel):
+    """One stored tool call with the whole return the model read.
+
+    The message list carries a call's 200-character preview only; this is
+    what the Context tab shows when a reader expands the call. `result` is
+    the return as the tool produced it (a string, or JSON data), null on a
+    call whose turn ended before it returned.
+    """
+
+    id: str
+    message_id: UUID
+    name: str
+    args: dict[str, Any] = Field(default_factory=dict)
+    summary: str = ""
+    agent: str | None = None
+    parent_id: str | None = None
+    result: Any | None = None
+
+
 class ReportRefPart(BaseModel):
     type: Literal["report-ref"]
     report_id: UUID

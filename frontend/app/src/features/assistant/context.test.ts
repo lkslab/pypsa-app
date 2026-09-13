@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { AgentMessageResponse } from "@/lib/api/client"
-import { callSummary, dispatchedAgent, knowledgeTitle, sessionContext, subagentLabel, toolTone } from "./context"
+import { callSummary, dispatchedAgent, knowledgeTitle, resultText, sessionContext, subagentLabel, toolTone } from "./context"
 
 type Part = NonNullable<AgentMessageResponse["parts"]["parts"]>[number]
 
@@ -139,6 +139,20 @@ describe("sessionContext", () => {
 })
 
 describe("sessionContext with subagents", () => {
+  it("carries each call's id and arguments, for the call route and the unfolded row", () => {
+    const ctx = sessionContext([
+      message([{ type: "tool-call", id: "c1", name: "read_file", args: { path: "Snakefile" }, summary: "ok" }]),
+    ])
+    expect(ctx.calls[0].id).toBe("c1")
+    expect(ctx.calls[0].args).toEqual({ path: "Snakefile" })
+  })
+
+  it("renders a stored value as text: strings as they are, data as indented JSON", () => {
+    expect(resultText("rule all:")).toBe("rule all:")
+    expect(resultText({ a: [1, 2] })).toBe('{\n  "a": [\n    1,\n    2\n  ]\n}')
+    expect(resultText(null)).toBe("null")
+  })
+
   it("nests a subagent's calls under the call that dispatched it, badged with its name", () => {
     const plot: Part = { type: "tool-call", id: "p1", name: "plot", args: { request: "fleet map" }, summary: "ok" }
     const nested = (id: string, name: string, args: Record<string, unknown>): Part => ({

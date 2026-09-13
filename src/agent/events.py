@@ -23,6 +23,19 @@ def summarize(content: object) -> str:
     return text[:SUMMARY_CAP]
 
 
+def full_result(content: object) -> Any:
+    """The whole return the model read, as JSON the Context tab can render.
+
+    A string stays a string; anything else round-trips through JSON so a
+    pydantic model or a date in a tool's return stores as plain data. This is
+    what the Context tab shows when a reader expands a call, in particular a
+    dispatch's brief, so it is never cut.
+    """
+    if isinstance(content, str):
+        return content
+    return json.loads(json.dumps(content, default=str))
+
+
 def tool_call_data(part: ToolCallPart) -> dict[str, Any]:
     """The `tool-call` event's data for one call the model made."""
     return {
@@ -38,4 +51,5 @@ def tool_result_data(part: ToolReturnPart | RetryPromptPart) -> dict[str, Any]:
         "id": part.tool_call_id,
         "name": part.tool_name,
         "summary": summarize(part.content),
+        "result": full_result(part.content),
     }

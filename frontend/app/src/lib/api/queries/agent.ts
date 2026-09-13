@@ -60,6 +60,26 @@ export function useAgentTools(sessionId: string | undefined) {
   })
 }
 
+/**
+ * One stored tool call with its arguments and the whole return the model read.
+ * The message list carries a 200-character preview only; the Context tab reads
+ * this when a reader expands a call. A stored turn's parts never change, so
+ * the answer is kept for the session's life.
+ */
+export function useAgentCall(sessionId: string | undefined, callId: string, enabled = true) {
+  return useQuery({
+    queryKey: keys.agentCall(sessionId, callId),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/agent/sessions/{session_id}/calls/{call_id}", {
+          params: { path: { session_id: sessionId!, call_id: callId } },
+        }),
+      ),
+    enabled: enabled && !!sessionId && !!callId,
+    staleTime: Infinity,
+  })
+}
+
 /** The subagents a turn of the session can dispatch, each with its tools. */
 export function useAgentSubagents(sessionId: string | undefined) {
   return useQuery({

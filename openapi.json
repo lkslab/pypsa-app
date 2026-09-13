@@ -5390,6 +5390,72 @@
     "title": "TextPart",
     "type": "object"
    },
+   "ToolCallDetail": {
+    "description": "One stored tool call with the whole return the model read.\n\nThe message list carries a call's 200-character preview only; this is\nwhat the Context tab shows when a reader expands the call. `result` is\nthe return as the tool produced it (a string, or JSON data), null on a\ncall whose turn ended before it returned.",
+    "properties": {
+     "agent": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Agent"
+     },
+     "args": {
+      "additionalProperties": true,
+      "title": "Args",
+      "type": "object"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "message_id": {
+      "format": "uuid",
+      "title": "Message Id",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "parent_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Parent Id"
+     },
+     "result": {
+      "anyOf": [
+       {},
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Result"
+     },
+     "summary": {
+      "default": "",
+      "title": "Summary",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "message_id",
+     "name"
+    ],
+    "title": "ToolCallDetail",
+    "type": "object"
+   },
    "ToolCallPart": {
     "properties": {
      "agent": {
@@ -8428,6 +8494,59 @@
      }
     },
     "summary": "Get Session Artifact",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/sessions/{session_id}/calls/{call_id}": {
+   "get": {
+    "description": "One stored tool call with its arguments and the whole return the model read.\n\nThe message list carries a call's preview only; the Context tab reads\nthis when a reader expands the call, a dispatch's full brief included.\nNested agents' calls are stored the same way, so theirs resolve too.",
+    "operationId": "get_tool_call_api_v1_agent_sessions__session_id__calls__call_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Session Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "path",
+      "name": "call_id",
+      "required": true,
+      "schema": {
+       "title": "Call Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ToolCallDetail"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Tool Call",
     "tags": [
      "agent"
     ]

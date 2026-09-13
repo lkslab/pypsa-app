@@ -174,6 +174,67 @@ describe("ContextPanel", () => {
   })
 })
 
+describe("ContextPanel call detail", () => {
+  /** A call with a plain id, the shape the call route is addressed by. */
+  const stored = (id: string, name: string, args: Record<string, unknown>): Part => ({
+    type: "tool-call",
+    id,
+    name,
+    args,
+    summary: "ok",
+  })
+  const detail = (id: string, name: string, args: Record<string, unknown>, result: unknown) =>
+    http.route(
+      `/api/v1/agent/sessions/s1/calls/${id}`,
+      { id, message_id: "m1", name, args, summary: "ok", agent: null, parent_id: null, result },
+      200,
+    )
+
+  it("unfolds a call to its arguments and the whole stored result, fetched on demand", async () => {
+    const brief = { topic: { id: "capacity-expansion" }, data_quality: { flags: ["x".repeat(400)] } }
+    const args = { question: "expansion in Europe", countries: "all" }
+    setup([assistant("m1", [stored("fc_1", "scope_question", args)])])
+    detail("fc_1", "scope_question", args, brief)
+    expect(await screen.findByText(/calls \(1\)/i)).toBeTruthy()
+    // Nothing fetched and nothing shown until the row unfolds.
+    expect(screen.queryByText("Result")).toBeNull()
+    expect(http.requests.filter((r) => r.path.includes("/calls/"))).toHaveLength(0)
+
+    const user = userEvent.setup()
+    await user.click(screen.getByLabelText("Show call #1"))
+    expect(screen.getByText("Arguments")).toBeTruthy()
+    expect(screen.getByText(/"countries": "all"/)).toBeTruthy()
+    expect(await screen.findByText("Result")).toBeTruthy()
+    // The full result, past the 200-character preview the list carries.
+    expect(screen.getByText(/"x{400}"/)).toBeTruthy()
+    expect(screen.getByText(/"id": "capacity-expansion"/)).toBeTruthy()
+
+    await user.click(screen.getByLabelText("Hide call #1"))
+    expect(screen.queryByText("Result")).toBeNull()
+  })
+
+  it("unfolds a call that opens nothing when its row is clicked, and says when no result was stored", async () => {
+    setup([assistant("m1", [stored("c1", "run_shell", { command: "git status" })])])
+    detail("c1", "run_shell", { command: "git status" }, null)
+    expect(await screen.findByText(/calls \(1\)/i)).toBeTruthy()
+    const user = userEvent.setup()
+    await user.click(screen.getByTitle("run_shell: git status"))
+    expect(await screen.findByText(/no result stored/i)).toBeTruthy()
+    expect(openTabs()).toEqual([])
+  })
+
+  it("renders a string result as it is", async () => {
+    setup([assistant("m1", [stored("c2", "read_file", { path: "Snakefile" })])])
+    detail("c2", "read_file", { path: "Snakefile" }, "rule all:\n    input: 'results/out.txt'")
+    expect(await screen.findByText(/calls \(1\)/i)).toBeTruthy()
+    const user = userEvent.setup()
+    // The chevron unfolds without opening the file the row points at.
+    await user.click(screen.getByLabelText("Show call #1"))
+    expect(await screen.findByText(/input: 'results\/out.txt'/)).toBeTruthy()
+    expect(openTabs()).toEqual([])
+  })
+})
+
 describe("ContextPanel with subagents", () => {
   it("indents a subagent's call under the call that dispatched it, badged with its name", async () => {
     setup([

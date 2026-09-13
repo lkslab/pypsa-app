@@ -841,6 +841,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent/sessions/{session_id}/calls/{call_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Tool Call
+         * @description One stored tool call with its arguments and the whole return the model read.
+         *
+         *     The message list carries a call's preview only; the Context tab reads
+         *     this when a reader expands the call, a dispatch's full brief included.
+         *     Nested agents' calls are stored the same way, so theirs resolve too.
+         */
+        get: operations["get_tool_call_api_v1_agent_sessions__session_id__calls__call_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/sessions/{session_id}/cancel": {
         parameters: {
             query?: never;
@@ -4047,6 +4071,41 @@ export interface components {
              */
             type: "text";
         };
+        /**
+         * ToolCallDetail
+         * @description One stored tool call with the whole return the model read.
+         *
+         *     The message list carries a call's 200-character preview only; this is
+         *     what the Context tab shows when a reader expands the call. `result` is
+         *     the return as the tool produced it (a string, or JSON data), null on a
+         *     call whose turn ended before it returned.
+         */
+        ToolCallDetail: {
+            /** Agent */
+            agent?: string | null;
+            /** Args */
+            args?: {
+                [key: string]: unknown;
+            };
+            /** Id */
+            id: string;
+            /**
+             * Message Id
+             * Format: uuid
+             */
+            message_id: string;
+            /** Name */
+            name: string;
+            /** Parent Id */
+            parent_id?: string | null;
+            /** Result */
+            result?: unknown | null;
+            /**
+             * Summary
+             * @default
+             */
+            summary: string;
+        };
         /** ToolCallPart */
         ToolCallPart: {
             /** Agent */
@@ -5834,6 +5893,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ArtifactContent"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_tool_call_api_v1_agent_sessions__session_id__calls__call_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+                call_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToolCallDetail"];
                 };
             };
             /** @description Validation Error */

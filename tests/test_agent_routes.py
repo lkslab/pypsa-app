@@ -338,6 +338,154 @@ def test_event_role_message_serializes(agent_client, db: Session) -> None:
     assert [p["type"] for p in msg["parts"]["parts"]] == ["text", "run-ref"]
 
 
+def _store_call(db: Session, session_id: str, part: dict) -> None:
+    db.add(
+        AgentMessage(
+            session_id=uuid.UUID(session_id),
+            role="assistant",
+            status="complete",
+            parts={"version": 1, "parts": [part]},
+        )
+    )
+    db.commit()
+
+
+def test_a_stored_call_serves_its_whole_result_while_the_list_keeps_the_preview(
+    agent_client, db: Session
+) -> None:
+    session_id = _create_session(agent_client)
+    brief = {"topic": {"id": "capacity-expansion"}, "flags": ["x" * 500]}
+    _store_call(
+        db,
+        session_id,
+        {
+            "type": "tool-call",
+            "id": "fc_1",
+            "name": "scope_question",
+            "args": {"question": "expansion"},
+            "summary": '{"topic": {"id": "capacity-expansion"}, "fl',
+            "result": brief,
+        },
+    )
+
+    listed = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/messages")
+    assert listed.status_code == 200
+    part = listed.json()[0]["parts"]["parts"][0]
+    assert "result" not in part
+
+    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/calls/fc_1")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["name"] == "scope_question"
+    assert body["args"] == {"question": "expansion"}
+    assert body["result"] == brief
+    assert body["agent"] is None
+    assert body["message_id"] == listed.json()[0]["id"]
+
+
+def test_a_nested_agents_call_resolves_with_its_attribution(
+    agent_client, db: Session
+) -> None:
+    session_id = _create_session(agent_client)
+    _store_call(
+        db,
+        session_id,
+        {
+            "type": "tool-call",
+            "id": "n1",
+            "name": "get_topic_card",
+            "args": {"topic_id": "capacity-expansion"},
+            "summary": "{",
+            "result": {"approach": "…"},
+            "agent": "scoper",
+            "parent_id": "fc_1",
+        },
+    )
+    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/calls/n1")
+    assert r.status_code == 200
+    assert r.json()["agent"] == "scoper"
+    assert r.json()["parent_id"] == "fc_1"
+
+
+def test_a_call_without_a_stored_result_reads_as_null(
+    agent_client, db: Session
+) -> None:
+    session_id = _create_session(agent_client)
+    _store_call(
+        db,
+        session_id,
+        {"type": "tool-call", "id": "c1", "name": "x", "args": {}, "summary": ""},
+    )
+    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/calls/c1")
+    assert r.status_code == 200
+    assert r.json()["result"] is None
+
+
+def test_a_call_stored_before_results_were_kept_reads_the_model_history(
+    agent_client, db: Session
+) -> None:
+    session_id = _create_session(agent_client)
+    db.add(
+        AgentMessage(
+            session_id=uuid.UUID(session_id),
+            role="assistant",
+            status="complete",
+            parts={
+                "version": 1,
+                "parts": [
+                    {
+                        "type": "tool-call",
+                        "id": "fc_1",
+                        "name": "scope_question",
+                        "args": {},
+                        "summary": "{",
+                    }
+                ],
+            },
+            model_messages=[
+                {"kind": "request", "parts": [{"part_kind": "user-prompt"}]},
+                {
+                    "kind": "response",
+                    "parts": [
+                        {"part_kind": "tool-call", "tool_call_id": "fc_1", "args": "{}"}
+                    ],
+                },
+                {
+                    "kind": "request",
+                    "parts": [
+                        {
+                            "part_kind": "tool-return",
+                            "tool_call_id": "fc_1",
+                            "content": {"topic": {"id": "capacity-expansion"}},
+                        }
+                    ],
+                },
+            ],
+        )
+    )
+    db.commit()
+    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/calls/fc_1")
+    assert r.status_code == 200
+    assert r.json()["result"] == {"topic": {"id": "capacity-expansion"}}
+
+
+def test_an_unknown_call_is_404(agent_client) -> None:
+    session_id = _create_session(agent_client)
+    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/calls/nope")
+    assert r.status_code == 404
+
+
+def test_a_strangers_call_lookup_is_404(agent_client, other_user_client, db) -> None:
+    session_id = _create_session(agent_client)
+    _store_call(
+        db,
+        session_id,
+        {"type": "tool-call", "id": "c1", "name": "x", "args": {}, "summary": ""},
+    )
+    r = other_user_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/calls/c1")
+    assert r.status_code == 404
+
+
 def test_other_users_session_is_404(agent_client, other_user_client) -> None:
     session_id = _create_session(agent_client)
     r = other_user_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/messages")

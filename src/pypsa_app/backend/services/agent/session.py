@@ -35,6 +35,15 @@ class AssistantUnavailableError(DomainError):
     status_code = 409
 
 
+class ToolCallNotFoundError(DomainError):
+    """No stored turn of the session made a call with that id."""
+
+    status_code = 404
+
+    def __init__(self) -> None:
+        super().__init__("Tool call not found")
+
+
 @dataclass(frozen=True)
 class OpenedTurn:
     """The new assistant message id and the history payload for `TurnRegistry.start`."""
@@ -92,3 +101,36 @@ def delete_agent_session(session: AgentSession, db: Session) -> None:
     """Delete a session and its messages. The project directory is untouched."""
     db.delete(session)
     db.commit()
+
+
+def find_tool_call(session: AgentSession, call_id: str) -> dict[str, Any]:
+    """The stored tool-call part with that id, with the message it sits in.
+
+    Parts are stored as the turn accumulated them, so this is the one place
+    the whole `result` is read back out; the message list's schema drops it.
+    A part stored without one (a turn before results were kept) falls back
+    to the turn's recorded model history, which holds the outer agent's
+    returns; a nested agent's own calls are not in it and stay bare.
+    """
+    for message in session.messages:
+        parts = (message.parts or {}).get("parts") or []
+        for part in parts:
+            if part.get("type") == "tool-call" and part.get("id") == call_id:
+                found = {**part, "message_id": message.id}
+                if "result" not in found:
+                    found["result"] = _recorded_return(message, call_id)
+                return found
+    raise ToolCallNotFoundError
+
+
+def _recorded_return(message: AgentMessage, call_id: str) -> Any:
+    """The content of the tool-return part with that call id in the turn's
+    recorded model history, or None."""
+    for recorded in message.model_messages or []:
+        for part in recorded.get("parts") or []:
+            if (
+                part.get("part_kind") == "tool-return"
+                and part.get("tool_call_id") == call_id
+            ):
+                return part.get("content")
+    return None

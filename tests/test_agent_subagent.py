@@ -120,6 +120,7 @@ async def test_nested_tool_calls_are_forwarded_tagged_with_agent_and_parent(
     assert result["id"] == "c1"
     assert result["name"] == "look"
     assert result["summary"] == "here:s"
+    assert result["result"] == "here:s"
     assert result["agent"] == "looker"
     assert result["parent_id"] == "outer-1"
 

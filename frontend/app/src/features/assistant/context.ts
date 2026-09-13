@@ -37,7 +37,11 @@ export interface ContextFile {
 export interface ContextCall {
   /** 1-based position among the session's tool calls. */
   ordinal: number
+  /** The model's tool call id, what the call route is addressed by. */
+  id: string
   name: string
+  /** The arguments the model passed, as stored. */
+  args: Record<string, unknown>
   /** The subagent that made this call, when it was not the outer agent. */
   agent?: string
   /** The ordinal of the call that dispatched the subagent making this one. */
@@ -248,6 +252,12 @@ function knowledgeDocument(name: string, args: Args): KnowledgeRef | null {
   }
 }
 
+/** A call's stored arguments or return as text: a string as it is, anything else as indented JSON. */
+export function resultText(value: unknown): string {
+  if (typeof value === "string") return value
+  return JSON.stringify(value, null, 2) ?? ""
+}
+
 const SUMMARY_MAX = 120
 
 /** One line saying what a call was about: its command, its path, its topic. */
@@ -287,7 +297,9 @@ export function sessionContext(messages: AgentMessageResponse[]): SessionContext
       ordinals.set(part.id, ordinal)
       const call: ContextCall = {
         ordinal,
+        id: part.id,
         name: part.name,
+        args,
         summary: callSummary(part.name, args),
         result: part.summary ?? "",
       }

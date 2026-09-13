@@ -260,6 +260,14 @@ def _tool_call_part(data: dict[str, Any]) -> dict[str, Any]:
     return part
 
 
+def _streamed(event: TurnEvent) -> TurnEvent:
+    """The event as the browser sees it: a tool result without its whole return."""
+    if event.event == "tool-result" and "result" in event.data:
+        data = {k: v for k, v in event.data.items() if k != "result"}
+        return TurnEvent(event.event, data)
+    return event
+
+
 class _PartsAccumulator:
     """Fold the event stream into the parts blob one message stores."""
 
@@ -284,6 +292,11 @@ class _PartsAccumulator:
             for part in self.parts:
                 if part["type"] == "tool-call" and part["id"] == event.data.get("id"):
                     part["summary"] = event.data.get("summary", "")
+                    # The whole return, for the Context tab's call detail. The
+                    # message list's schema drops it, so only the call route
+                    # serves it.
+                    if "result" in event.data:
+                        part["result"] = event.data["result"]
         elif event.event in _REF_PARTS:
             self._take_ref_part(event)
         elif event.event == "usage":
@@ -356,9 +369,11 @@ async def _run_turn(  # noqa: PLR0913 keyword-only turn context threaded to the 
                 # The terminal done is ours to emit, after the row is persisted
                 # (see the finally below). The browser has no use for the
                 # recorded messages, and they can be large, so that event never
-                # joins the replay buffer either.
+                # joins the replay buffer either; a tool result's whole return
+                # is stored with the part and served by the call route, so the
+                # stream carries the preview alone.
                 if event.event not in ("done", "history"):
-                    await buffer.append(event)
+                    await buffer.append(_streamed(event))
     except asyncio.CancelledError:
         # Drop the task from the registry before the next await so a
         # concurrent cancel() call can no longer re-cancel us mid-cleanup.

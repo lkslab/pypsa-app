@@ -372,6 +372,39 @@ def test_accumulator_keeps_nested_call_attribution() -> None:
     ]
 
 
+def test_accumulator_stores_the_whole_result_next_to_its_preview() -> None:
+    """A tool result's `result` is kept on the part, for the call route."""
+    acc = turns._PartsAccumulator()
+    acc.take(TurnEvent("tool-call", {"id": "c1", "name": "scope_question", "args": {}}))
+    brief = {"topic": {"id": "capacity-expansion"}, "flags": ["a" * 300]}
+    acc.take(
+        TurnEvent(
+            "tool-result",
+            {"id": "c1", "name": "scope_question", "summary": "{", "result": brief},
+        )
+    )
+    assert acc.parts[0]["summary"] == "{"
+    assert acc.parts[0]["result"] == brief
+
+
+def test_accumulator_leaves_result_absent_when_the_event_has_none() -> None:
+    """An older event shape without `result` stores no result key at all."""
+    acc = turns._PartsAccumulator()
+    acc.take(TurnEvent("tool-call", {"id": "c1", "name": "x", "args": {}}))
+    acc.take(TurnEvent("tool-result", {"id": "c1", "name": "x", "summary": "ok"}))
+    assert "result" not in acc.parts[0]
+
+
+def test_streamed_drops_a_tool_results_whole_return() -> None:
+    """The browser gets the preview; every other event passes through as is."""
+    result = turns._streamed(
+        TurnEvent("tool-result", {"id": "c1", "summary": "ok", "result": {"big": 1}})
+    )
+    assert result.data == {"id": "c1", "summary": "ok"}
+    text = TurnEvent("text-delta", {"delta": "hi"})
+    assert turns._streamed(text) is text
+
+
 def test_accumulator_folds_run_created_into_run_ref() -> None:
     acc = turns._PartsAccumulator()
     acc.take(TurnEvent("run-created", {"run_id": "r1", "name": "run-x"}))
@@ -559,7 +592,12 @@ async def test_run_turn_persists_message(
         yield TurnEvent("tool-call", {"id": "t1", "name": "list_networks", "args": {}})
         yield TurnEvent(
             "tool-result",
-            {"id": "t1", "name": "list_networks", "summary": "2 networks"},
+            {
+                "id": "t1",
+                "name": "list_networks",
+                "summary": "2 networks",
+                "result": [{"name": "a"}, {"name": "b"}],
+            },
         )
         yield TurnEvent("usage", {"input_tokens": 10, "output_tokens": 5})
         yield TurnEvent("done", {})
@@ -576,7 +614,10 @@ async def test_run_turn_persists_message(
         history=[],
         prompt="hi",
     )
-    await asyncio.wait_for(registry._tasks[msg.id], 5)
+    task = registry._tasks[msg.id]
+    buffer = registry.get_buffer(msg.id)
+    streamed = [event async for event in buffer.subscribe()]
+    await asyncio.wait_for(task, 5)
 
     db.expire_all()
     saved = db.get(AgentMessage, msg.id)
@@ -586,6 +627,11 @@ async def test_run_turn_persists_message(
     assert types == ["text", "tool-call"]
     assert saved.parts["parts"][0]["text"] == "Hello"
     assert saved.parts["parts"][1]["summary"] == "2 networks"
+    # The whole return is stored with the part but never streamed to the browser.
+    assert saved.parts["parts"][1]["result"] == [{"name": "a"}, {"name": "b"}]
+    tool_results = [e for e in streamed if e.event == "tool-result"]
+    assert len(tool_results) == 1
+    assert "result" not in tool_results[0].data
 
 
 async def test_run_turn_persists_figure_part(

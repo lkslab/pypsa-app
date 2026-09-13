@@ -3,7 +3,7 @@
 import json
 import uuid
 from collections.abc import AsyncIterator
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, StreamingResponse
@@ -39,6 +39,7 @@ from pypsa_app.backend.schemas.agent import (
     AgentSessionUpdate,
     FigureRenderFailure,
     PendingRun,
+    ToolCallDetail,
     TurnStartedResponse,
 )
 from pypsa_app.backend.schemas.artifacts import ArtifactContent
@@ -62,7 +63,11 @@ from pypsa_app.backend.services.agent.knowledge_docs import (
     session_subagents,
     session_tools,
 )
-from pypsa_app.backend.services.agent.session import delete_agent_session, open_turn
+from pypsa_app.backend.services.agent.session import (
+    delete_agent_session,
+    find_tool_call,
+    open_turn,
+)
 from pypsa_app.backend.services.agent.stage import session_stage
 from pypsa_app.backend.services.agent.turns import TurnRegistry
 from pypsa_app.backend.services.project_workdir import (
@@ -222,6 +227,22 @@ def list_messages(
     user: Annotated[User, Depends(get_active_user)],
 ) -> list[AgentMessage]:
     return list(_readable_session(db, user, session_id).messages)
+
+
+@router.get("/sessions/{session_id}/calls/{call_id}", response_model=ToolCallDetail)
+def get_tool_call(
+    session_id: uuid.UUID,
+    call_id: str,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_active_user)],
+) -> dict[str, Any]:
+    """One stored tool call with its arguments and the whole return the model read.
+
+    The message list carries a call's preview only; the Context tab reads
+    this when a reader expands the call, a dispatch's full brief included.
+    Nested agents' calls are stored the same way, so theirs resolve too.
+    """
+    return find_tool_call(_readable_session(db, user, session_id), call_id)
 
 
 @router.get("/sessions/{session_id}/figures/{figure_id:path}")

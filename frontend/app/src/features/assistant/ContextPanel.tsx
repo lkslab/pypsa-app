@@ -10,14 +10,32 @@
  * each with its own instructions and tools. A call a subagent made sits
  * indented under the call that dispatched it, badged with the subagent's
  * name. Calls and files share one colour per tool family, next to the
- * tool's name. The list grows as turns complete; a turn
- * in flight is not yet in it. The Context tab is its home.
+ * tool's name. Every call unfolds to its arguments and the whole return the
+ * model read, fetched on demand since the message list carries a preview
+ * only: a dispatch's row is where the brief a subagent handed back can be
+ * read in full. The list grows as turns complete; a turn in flight is not
+ * yet in it. The Context tab is its home.
  */
-import { useMemo } from "react"
-import { BookOpen, Bot, FileCode2, FilePen, FileText, ScrollText, Terminal, Wrench } from "lucide-react"
+import { useMemo, useState } from "react"
+import {
+  BookOpen,
+  Bot,
+  Check,
+  ChevronRight,
+  Copy,
+  FileCode2,
+  FilePen,
+  FileText,
+  ScrollText,
+  Terminal,
+  Wrench,
+} from "lucide-react"
+import { IconButton } from "@/components/icon-button"
 import { Empty as PanelEmpty, ErrorState, Row } from "@/components/list-rows"
 import { Spinner } from "@/components/ui/spinner"
-import { useAgentMessages, useAgentSubagents, useAgentTools } from "@/lib/api/queries"
+import { errorMessage } from "@/lib/api/client"
+import { useAgentCall, useAgentMessages, useAgentSubagents, useAgentTools } from "@/lib/api/queries"
+import { copyToClipboard } from "@/lib/clipboard"
 import { useOpenInProject } from "@/lib/open"
 import { cn } from "@/lib/utils"
 import type { TabDescriptor } from "@/stores/tabs"
@@ -26,6 +44,7 @@ import {
   SUBAGENTS_PATH,
   TOOLS_PATH,
   knowledgeTitle,
+  resultText,
   sessionContext,
   subagentLabel,
   toolTone,
@@ -169,6 +188,121 @@ function FileGroup({
   )
 }
 
+/** A monospaced block of a call's arguments or return, scrolling past a screen's worth. */
+function DetailBlock({ title, text, empty }: { title: string; text: string; empty: string }) {
+  const [copied, setCopied] = useState(false)
+  const copy = async () => {
+    if (await copyToClipboard(text)) {
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    }
+  }
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <div className="flex items-center justify-between">
+        <span className="text-2xs font-medium text-muted-foreground">{title}</span>
+        {text && (
+          <IconButton
+            label={copied ? "Copied" : `Copy ${title.toLowerCase()}`}
+            type="button"
+            size="icon-xs"
+            onClick={copy}
+            className="text-muted-foreground"
+          >
+            {copied ? <Check className="size-3" /> : <Copy className="size-3" />}
+          </IconButton>
+        )}
+      </div>
+      {text ? (
+        <pre className="max-h-80 overflow-auto rounded-sm bg-muted/50 p-2 font-mono text-2xs whitespace-pre-wrap break-words">
+          {text}
+        </pre>
+      ) : (
+        <span className="text-2xs text-muted-foreground italic">{empty}</span>
+      )}
+    </div>
+  )
+}
+
+/** What a call was given and what it returned, fetched when its row unfolds. */
+function CallDetail({ sessionId, call }: { sessionId: string; call: ContextCall }) {
+  const detail = useAgentCall(sessionId, call.id)
+  return (
+    <div
+      data-slot="call-detail"
+      className={cn(
+        "flex flex-col gap-2 border-l-2 border-border py-1.5 pr-3 pl-2",
+        call.parentOrdinal ? "ml-11" : "ml-5",
+      )}
+    >
+      <DetailBlock title="Arguments" text={Object.keys(call.args).length ? resultText(call.args) : ""} empty="No arguments" />
+      {detail.isLoading ? (
+        <div className="flex items-center gap-2 text-2xs text-muted-foreground">
+          <Spinner className="size-3" /> Loading the result…
+        </div>
+      ) : detail.error ? (
+        <span className="text-2xs text-destructive">{errorMessage(detail.error)}</span>
+      ) : (
+        <DetailBlock
+          title="Result"
+          text={detail.data?.result == null ? "" : resultText(detail.data.result)}
+          empty="No result stored for this call."
+        />
+      )}
+    </div>
+  )
+}
+
+/** One call, unfolding to its detail on its chevron, or on the row itself when it opens nothing. */
+function CallRow({
+  call,
+  sessionId,
+  onOpen,
+}: {
+  call: ContextCall
+  sessionId: string
+  onOpen: (file: ContextFile) => void
+}) {
+  const [expanded, setExpanded] = useState(false)
+  const toggle = () => setExpanded((v) => !v)
+  return (
+    <>
+      <Row
+        className={call.parentOrdinal ? "pl-6" : undefined}
+        icon={<Terminal className="size-3.5 shrink-0 text-muted-foreground" />}
+        label={
+          <span className="flex min-w-0 items-center gap-1.5">
+            <CallChip ordinal={call.ordinal} name={call.name} agent={call.agent} />
+            {call.agent && <AgentBadge agent={call.agent} />}
+            {call.dispatches && <DispatchBadge agent={call.dispatches} />}
+            <span className="truncate font-mono text-xs">{call.summary}</span>
+          </span>
+        }
+        subtitle={call.result || undefined}
+        title={call.target ? `Open ${shownPath(call.target)}` : `${call.name}: ${call.summary}`}
+        onClick={call.target ? () => onOpen(call.target!) : toggle}
+        trailing={
+          <button
+            type="button"
+            aria-expanded={expanded}
+            aria-label={expanded ? `Hide call #${call.ordinal}` : `Show call #${call.ordinal}`}
+            title={expanded ? "Hide the arguments and result" : "Show the arguments and result"}
+            className="flex size-5 items-center justify-center rounded-sm text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={(e) => {
+              e.stopPropagation()
+              toggle()
+            }}
+            onKeyDown={(e) => e.stopPropagation()}
+          >
+            <ChevronRight className={cn("size-3 transition-transform", expanded && "rotate-90")} />
+          </button>
+        }
+      />
+      {expanded && <CallDetail sessionId={sessionId} call={call} />}
+    </>
+  )
+}
+
 export function ContextPanel({ sessionId, projectId }: { sessionId: string; projectId: string }) {
   const { data: messages, isLoading, error, refetch } = useAgentMessages(sessionId)
   const tools = useAgentTools(sessionId)
@@ -212,22 +346,7 @@ export function ContextPanel({ sessionId, projectId }: { sessionId: string; proj
                 <div className="flex flex-col">
                   <SectionTitle>Calls ({context.calls.length})</SectionTitle>
                   {context.calls.map((call) => (
-                    <Row
-                      key={call.ordinal}
-                      className={call.parentOrdinal ? "pl-6" : undefined}
-                      icon={<Terminal className="size-3.5 shrink-0 text-muted-foreground" />}
-                      label={
-                        <span className="flex min-w-0 items-center gap-1.5">
-                          <CallChip ordinal={call.ordinal} name={call.name} agent={call.agent} />
-                          {call.agent && <AgentBadge agent={call.agent} />}
-                          {call.dispatches && <DispatchBadge agent={call.dispatches} />}
-                          <span className="truncate font-mono text-xs">{call.summary}</span>
-                        </span>
-                      }
-                      subtitle={call.result || undefined}
-                      title={call.target ? `Open ${shownPath(call.target)}` : `${call.name}: ${call.summary}`}
-                      onClick={call.target ? () => openFile(call.target!) : undefined}
-                    />
+                    <CallRow key={call.ordinal} call={call} sessionId={sessionId} onOpen={openFile} />
                   ))}
                 </div>
                 <FileGroup title="Knowledge" files={knowledge} calls={context.calls} onOpen={openFile} />
