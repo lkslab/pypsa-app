@@ -41,28 +41,27 @@ class SandboxAdmission:
     async def slot(self, user_id: str) -> AsyncIterator[None]:
         """A held sandbox slot for `user_id`; blocks until both caps admit it.
 
-        Raises `SandboxBusyError` if neither cap admits within `wait_seconds`,
-        releasing whatever layer it had already acquired.
+        Raises `SandboxBusyError` if neither cap admits within `wait_seconds`.
+        Whatever layer was already acquired -- by a timeout, an external
+        cancellation while waiting on the second layer, or a normal exit --
+        is released in the same `finally`, in reverse acquisition order.
         """
         user_semaphore = self._user_semaphore(user_id)
         acquired_user = False
         acquired_global = False
         try:
-            async with asyncio.timeout(self._wait_seconds):
-                await user_semaphore.acquire()
-                acquired_user = True
-                self._active_per_user[user_id] = self.active_for(user_id) + 1
+            try:
+                async with asyncio.timeout(self._wait_seconds):
+                    await user_semaphore.acquire()
+                    acquired_user = True
+                    self._active_per_user[user_id] = self.active_for(user_id) + 1
 
-                await self._global_semaphore.acquire()
-                acquired_global = True
-                self._active_total += 1
-        except TimeoutError as e:
-            if acquired_user:
-                self._active_per_user[user_id] -= 1
-                user_semaphore.release()
-            raise SandboxBusyError(_BUSY_DETAIL) from e
+                    await self._global_semaphore.acquire()
+                    acquired_global = True
+                    self._active_total += 1
+            except TimeoutError as e:
+                raise SandboxBusyError(_BUSY_DETAIL) from e
 
-        try:
             yield
         finally:
             if acquired_global:
