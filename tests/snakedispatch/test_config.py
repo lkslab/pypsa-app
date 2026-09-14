@@ -40,7 +40,8 @@ class TestLoadConfigEnvOverridesYaml:
         config = load_config(str(tmp_path / "does-not-exist.yaml"))
 
         assert config.pixi_path == "pixi"
-        assert config.transport == "local"
+        assert config.transport == "process"
+        assert config.local_runtime == "disabled"
 
     def test_unknown_key_fails(self, tmp_path):
         config_path = tmp_path / "config.yaml"
@@ -80,13 +81,71 @@ class TestLauncherConfigSSHRequirement:
         assert config.ssh.host == "hpc.example.com"
         assert config.ssh.user == "alice"
 
-    def test_local_transport_default(self, monkeypatch):
+    def test_process_transport_default(self, monkeypatch):
         monkeypatch.delenv("SNAKEDISPATCH_TRANSPORT", raising=False)
 
         config = LauncherConfig()
 
-        assert config.transport == "local"
+        assert config.transport == "process"
         assert config.ssh is None
+
+    def test_ssh_transport_requires_local_runtime_disabled(self, monkeypatch):
+        monkeypatch.setenv("SNAKEDISPATCH_TRANSPORT", "ssh")
+        monkeypatch.setenv("SNAKEDISPATCH_SSH__HOST", "hpc.example.com")
+        monkeypatch.setenv("SNAKEDISPATCH_SSH__USER", "alice")
+        monkeypatch.setenv("SNAKEDISPATCH_LOCAL_RUNTIME", "unsafe-process")
+
+        with pytest.raises(ValidationError, match="local_runtime must be 'disabled'"):
+            LauncherConfig()
+
+    def test_ssh_transport_with_local_runtime_disabled_passes(self, monkeypatch):
+        monkeypatch.setenv("SNAKEDISPATCH_TRANSPORT", "ssh")
+        monkeypatch.setenv("SNAKEDISPATCH_SSH__HOST", "hpc.example.com")
+        monkeypatch.setenv("SNAKEDISPATCH_SSH__USER", "alice")
+        monkeypatch.setenv("SNAKEDISPATCH_LOCAL_RUNTIME", "disabled")
+
+        config = LauncherConfig()
+
+        assert config.local_runtime == "disabled"
+
+
+class TestLocalRuntime:
+    def test_defaults_to_disabled(self, monkeypatch):
+        monkeypatch.delenv("SNAKEDISPATCH_LOCAL_RUNTIME", raising=False)
+
+        config = LauncherConfig()
+
+        assert config.local_runtime == "disabled"
+
+    def test_unsafe_process_is_accepted(self, monkeypatch):
+        monkeypatch.setenv("SNAKEDISPATCH_LOCAL_RUNTIME", "unsafe-process")
+
+        config = LauncherConfig()
+
+        assert config.local_runtime == "unsafe-process"
+
+    def test_microvm_is_not_yet_available(self, monkeypatch):
+        monkeypatch.setenv("SNAKEDISPATCH_LOCAL_RUNTIME", "microvm")
+
+        with pytest.raises(
+            ValidationError, match="local_runtime 'microvm' is not yet available"
+        ):
+            LauncherConfig()
+
+    def test_gvisor_is_rejected_as_an_unknown_literal(self, monkeypatch):
+        monkeypatch.setenv("SNAKEDISPATCH_LOCAL_RUNTIME", "gvisor")
+
+        with pytest.raises(ValidationError):
+            LauncherConfig()
+
+
+class TestTransportLiteral:
+    def test_local_transport_value_fails_validation(self, tmp_path):
+        config_path = tmp_path / "config.yaml"
+        config_path.write_text("transport: local\n")
+
+        with pytest.raises(ValueError, match="process"):
+            load_config(str(config_path))
 
 
 class TestCacheDir:

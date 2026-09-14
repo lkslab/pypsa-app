@@ -207,7 +207,7 @@ HPC, is one Prefect flow run — the flow-run id is the run id, so the flow load
 instead of being handed one — and executes the same four Prefect tasks (prepare, launch, monitor,
 finalize) over a synchronous `ComputeBackend` protocol (`services/compute/`) whose vocabulary is
 the launcher's own pydantic models: `LocalComputeBackend` wraps Snakedispatch's `ShellBackend` over
-its in-process transport for local mode, `HttpComputeBackend` speaks the launcher's six HTTP routes
+its in-process `ProcessTransport` for local mode, `HttpComputeBackend` speaks the launcher's six HTTP routes
 for server mode. `monitor` tails the backend's console and event streams by byte offset, appending
 console text to the app-side log (`services/run_storage.py`) and projecting events onto `run_jobs`
 rows (`services/run_record.py`); `finalize` is the catch-all for every non-monitor way the flow

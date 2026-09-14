@@ -56,6 +56,8 @@ class JobCreate(BaseModel):
         return v
 
 
+Runtime = Literal["microvm", "disabled", "unsafe-process"]
+
 JobState = Literal["queued", "running", "exited"]
 
 
@@ -80,7 +82,14 @@ class TailResponse(BaseModel):
 
 
 class HealthResponse(BaseModel):
-    """Launcher-level health, whether its transport is reachable."""
+    """Launcher-level health: transport reachability plus the configured runtime.
+
+    `image_digest` and `kvm_available` are always `None` in this phase, they
+    are wired once the launcher can actually verify a `microvm` runtime.
+    """
 
     status: Literal["ok", "degraded"]
     transport: bool
+    runtime: Runtime
+    image_digest: str | None = None
+    kvm_available: bool | None = None

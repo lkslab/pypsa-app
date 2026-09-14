@@ -5,7 +5,8 @@ no association between a job id and a workdir outside the control directory
 itself). `job_id` and `workdir` are validated *before* the backend is ever
 touched, so a `ValueError` there always means a bad request, mapped to 422.
 Once inside the backend, `JobNotFoundError` -> 404, `LaunchError` -> 500 with
-its message, `TransportError` -> 503. A `ValueError` raised from parsing a
+its message, `TransportError` -> 503, `LocalRunsDisabledError` -> 503 with a
+client-facing detail. A `ValueError` raised from parsing a
 corrupt control file (a partially written `exitcode` or `pid`, a truncated
 `git.json`) is a launcher-side bug, not a bad request, and is left to fall
 through to FastAPI's default 500 rather than misreported as 422. Error
@@ -20,14 +21,19 @@ from typing import TYPE_CHECKING, Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
-from snakedispatch.backend import JobNotFoundError, LaunchError, ShellBackend
+from snakedispatch.backend import (
+    JobNotFoundError,
+    LaunchError,
+    LocalRunsDisabledError,
+    ShellBackend,
+)
 from snakedispatch.control import Stream, validate_job_id
 from snakedispatch.deps import get_backend
 from snakedispatch.models import (
-    HealthResponse,
-    JobCreate,
-    JobStatusResponse,
-    TailResponse,
+    HealthResponse,  # noqa: TC001 FastAPI resolves route annotations at runtime
+    JobCreate,  # noqa: TC001 FastAPI resolves route annotations at runtime
+    JobStatusResponse,  # noqa: TC001 FastAPI resolves route annotations at runtime
+    TailResponse,  # noqa: TC001 FastAPI resolves route annotations at runtime
 )
 from snakedispatch.transport import TransportError
 
@@ -63,6 +69,8 @@ def _map_backend_errors() -> Iterator[None]:
     except LaunchError as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
     except TransportError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except LocalRunsDisabledError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
@@ -153,8 +161,8 @@ async def delete_job(
 
 @router.get("/health")
 async def health(backend: BackendDep, response: Response) -> HealthResponse:
-    """Whether this launcher's transport is reachable, on every call."""
-    ok = await backend.health()
-    if not ok:
+    """This launcher's transport reachability and configured runtime, on every call."""
+    result = await backend.health()
+    if result.status == "degraded":
         response.status_code = 503
-    return HealthResponse(status="ok" if ok else "degraded", transport=ok)
+    return result

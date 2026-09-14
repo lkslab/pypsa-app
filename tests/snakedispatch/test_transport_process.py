@@ -10,12 +10,12 @@ import time
 import pytest
 
 from snakedispatch.transport import TransportError
-from snakedispatch.transports.local import LocalTransport
+from snakedispatch.transports.process import ProcessTransport
 
 
 @pytest.fixture
-def transport() -> LocalTransport:
-    return LocalTransport()
+def transport() -> ProcessTransport:
+    return ProcessTransport()
 
 
 class TestRun:

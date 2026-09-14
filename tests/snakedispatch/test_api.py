@@ -1,10 +1,11 @@
 """ASGI tests for the launcher's six-route HTTP contract.
 
-Every test drives `create_app(LauncherConfig(transport="local", ...))` over a
-temporary git checkout, through an `httpx.ASGITransport` client, with only
-`pixi` faked (`write_fake_pixi`). `ASGITransport` does not send lifespan
-events on its own, so `_launcher_client` runs `app.router.lifespan_context`
-by hand around the client's lifetime.
+Every test drives `create_app(LauncherConfig(transport="process",
+local_runtime="unsafe-process", ...))` over a temporary git checkout, through
+an `httpx.ASGITransport` client, with only `pixi` faked (`write_fake_pixi`).
+`ASGITransport` does not send lifespan events on its own, so
+`_launcher_client` runs `app.router.lifespan_context` by hand around the
+client's lifetime.
 """
 
 from __future__ import annotations
@@ -18,13 +19,15 @@ from httpx import ASGITransport, AsyncClient
 
 from snakedispatch.config import CONFIG_PATH_ENV_VAR, LauncherConfig
 from snakedispatch.main import create_app
-from snakedispatch.transports.local import LocalTransport
+from snakedispatch.transports.process import ProcessTransport
 from tests.helpers.git import git
 from tests.snakedispatch.fakes import write_fake_pixi
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
     from pathlib import Path
+
+    from snakedispatch.models import Runtime
 
 JOB_ID = "job-1"
 
@@ -46,12 +49,18 @@ def workdir(tmp_path: Path) -> Path:
 
 @contextlib.asynccontextmanager
 async def _launcher_client(
-    tmp_path: Path, *, raise_app_exceptions: bool = True, **pixi_kwargs: object
+    tmp_path: Path,
+    *,
+    raise_app_exceptions: bool = True,
+    local_runtime: Runtime = "unsafe-process",
+    **pixi_kwargs: object,
 ) -> AsyncIterator[AsyncClient]:
     pixi_dir = tmp_path / "pixi_home"
     pixi_dir.mkdir(exist_ok=True)
     pixi = write_fake_pixi(pixi_dir, **pixi_kwargs)
-    config = LauncherConfig(pixi_path=str(pixi), launch_timeout=5.0)
+    config = LauncherConfig(
+        pixi_path=str(pixi), launch_timeout=5.0, local_runtime=local_runtime
+    )
     app = create_app(config)
     async with app.router.lifespan_context(app):
         transport = ASGITransport(app=app, raise_app_exceptions=raise_app_exceptions)
@@ -264,20 +273,47 @@ class TestHealth:
         async with _launcher_client(tmp_path) as client:
             resp = await client.get("/health")
             assert resp.status_code == 200
-            assert resp.json() == {"status": "ok", "transport": True}
+            assert resp.json() == {
+                "status": "ok",
+                "transport": True,
+                "runtime": "unsafe-process",
+                "image_digest": None,
+                "kvm_available": None,
+            }
 
     async def test_degraded_when_transport_probe_fails(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        async def _fails(self: LocalTransport) -> bool:
+        async def _fails(self: ProcessTransport) -> bool:
             return False
 
-        monkeypatch.setattr(LocalTransport, "probe", _fails)
+        monkeypatch.setattr(ProcessTransport, "probe", _fails)
 
         async with _launcher_client(tmp_path) as client:
             resp = await client.get("/health")
             assert resp.status_code == 503
-            assert resp.json() == {"status": "degraded", "transport": False}
+            data = resp.json()
+            assert data["status"] == "degraded"
+            assert data["transport"] is False
+            assert data["runtime"] == "unsafe-process"
+
+    async def test_reports_disabled_runtime(self, tmp_path: Path) -> None:
+        async with _launcher_client(tmp_path, local_runtime="disabled") as client:
+            resp = await client.get("/health")
+            assert resp.status_code == 200
+            assert resp.json()["runtime"] == "disabled"
+
+
+class TestLocalRunsDisabled:
+    async def test_create_job_is_503_with_client_facing_detail(
+        self, tmp_path: Path, workdir: Path
+    ) -> None:
+        async with _launcher_client(tmp_path, local_runtime="disabled") as client:
+            resp = await client.put(
+                f"/jobs/{JOB_ID}", json={"workdir_path": str(workdir)}
+            )
+            assert resp.status_code == 503
+            assert resp.json()["detail"] == "Local runs are disabled on this launcher"
 
 
 class TestLifespan:
@@ -285,12 +321,12 @@ class TestLifespan:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         config_path = tmp_path / "config.yaml"
-        config_path.write_text("transport: local\npixi_path: pixi\n")
+        config_path.write_text("transport: process\npixi_path: pixi\n")
         monkeypatch.setenv(CONFIG_PATH_ENV_VAR, str(config_path))
 
         app = create_app(None)
         async with app.router.lifespan_context(app):
-            assert isinstance(app.state.launcher._transport, LocalTransport)
+            assert isinstance(app.state.launcher._transport, ProcessTransport)
 
 
 class TestOpenAPI:
