@@ -1,0 +1,56 @@
+"""Behavioral tests for the in-process sandbox admission primitive."""
+
+import contextlib
+
+import pytest
+
+from agent.admission import SandboxAdmission
+from agent.executor import SandboxBusyError
+
+
+async def test_third_slot_waits_then_raises_when_total_cap_is_full() -> None:
+    admission = SandboxAdmission(max_total=2, max_per_user=2, wait_seconds=0.05)
+
+    async with admission.slot("a"), admission.slot("b"):
+        with pytest.raises(SandboxBusyError):
+            async with admission.slot("c"):
+                pass
+
+
+async def test_per_user_cap_blocks_same_user_but_not_another() -> None:
+    admission = SandboxAdmission(max_total=10, max_per_user=1, wait_seconds=0.05)
+
+    async with admission.slot("a"):
+        with pytest.raises(SandboxBusyError):
+            async with admission.slot("a"):
+                pass
+
+        async with admission.slot("b"):
+            assert admission.active_for("b") == 1
+
+
+async def test_timed_out_waiter_leaves_active_total_unchanged() -> None:
+    admission = SandboxAdmission(max_total=1, max_per_user=1, wait_seconds=0.05)
+
+    async with admission.slot("a"):
+        assert admission.active_total == 1
+        with pytest.raises(SandboxBusyError):
+            async with admission.slot("b"):
+                pass
+        assert admission.active_total == 1
+
+    assert admission.active_total == 0
+
+
+async def test_exception_inside_block_still_releases_both_layers() -> None:
+    admission = SandboxAdmission(max_total=1, max_per_user=1, wait_seconds=0.05)
+
+    with contextlib.suppress(RuntimeError):
+        async with admission.slot("a"):
+            raise RuntimeError("boom")
+
+    assert admission.active_total == 0
+    assert admission.active_for("a") == 0
+
+    async with admission.slot("a"):
+        assert admission.active_total == 1
