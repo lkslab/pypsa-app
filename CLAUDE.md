@@ -23,7 +23,7 @@ Versioning: CalVer, `YYYY.MINOR.MICRO` (MINOR is the month, MICRO the same-month
 
 ### Python/Backend
 ```bash
-uv sync --extra dev --extra server  # Install all extras (the unit suite needs the server extra installed to pass)
+uv sync --extra dev --extra server  # Install all extras (the unit suite needs the server extra installed to pass; the sandbox extra, microsandbox, is KVM-only and never required locally)
 uv run pypsa-app --reload            # Run dev server in local mode (API at :8000, opens a browser)
 uv run pypsa-app ~/my-study          # Same, registering a directory (project) or network file (.nc/.h5/.xlsx) first
 uv run pypsa-app --no-browser        # Same without the browser; --info prints the installation info

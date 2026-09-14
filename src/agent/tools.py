@@ -24,7 +24,7 @@ from agent.bundle_tools import bundle_toolset
 from agent.check_tools import check_toolset
 from agent.deps import TurnDeps, back_channel_error, json_dict, json_list
 from agent.deps import headers as _headers
-from agent.executor import ExecResult
+from agent.executor import ExecResult, ExecutorError
 from agent.interview import CONSULTANT, study_instructions
 from agent.knowledge_tools import knowledge_toolset
 from agent.policy_tools import policy_toolset
@@ -173,6 +173,25 @@ def _exec_result(result: ExecResult) -> dict[str, Any]:
     return result.model_dump()
 
 
+async def _run_exec(deps: TurnDeps, argv: list[str], root: Path) -> dict[str, Any]:
+    """Run one exec-tool command, reporting an `ExecutorError` as `{"error": ...}`.
+
+    Callers reach this only after `_require_project_dir` has already confirmed
+    an exec config is present, so `deps.exec_config` is never None here.
+    """
+    exec_config = deps.exec_config
+    if exec_config is None:  # pragma: no cover, callers already checked
+        msg = "Code execution is disabled."
+        raise ModelRetry(msg)
+    try:
+        result = await deps.executor.run(
+            argv, root, exec_config.timeout, exec_config.output_cap
+        )
+    except ExecutorError as e:
+        return {"error": e.detail}
+    return _exec_result(result)
+
+
 # Re-exported for this module's other call sites. Canonical helper lives in
 # agent.deps beside headers().
 _back_channel_error = back_channel_error
@@ -213,7 +232,7 @@ async def snakemake_impl(
 ) -> dict[str, Any]:
     """Dry-run snakemake locally, or dispatch a real run through the app."""
     if not execute:
-        exec_config, root = _require_project_dir(deps)
+        _, root = _require_project_dir(deps)
         # -n is owned by the tool and prepended, so a bare no-dry-run call is impossible
         argv = (
             ["snakemake", "-n"]
@@ -221,10 +240,7 @@ async def snakemake_impl(
             + (extra_args or [])
             + (targets or [])
         )
-        result = await deps.executor.run(
-            argv, root, exec_config.timeout, exec_config.output_cap
-        )
-        return _exec_result(result)
+        return await _run_exec(deps, argv, root)
     try:
         response = await deps.http.post(
             f"{deps.app_base_url}/api/v1/agent/runs",
@@ -266,15 +282,9 @@ async def run_python_impl(deps: TurnDeps, script: str) -> dict[str, Any]:
     try:
         with tmp:
             tmp.write(script)
-        result = await deps.executor.run(
-            [exec_config.python, tmp.name],
-            root,
-            exec_config.timeout,
-            exec_config.output_cap,
-        )
+        return await _run_exec(deps, [exec_config.python, tmp.name], root)
     finally:
         Path(tmp.name).unlink(missing_ok=True)  # noqa: ASYNC240 cheap local-FS call
-    return _exec_result(result)
 
 
 # split on whitespace and shell separators so snakemake matches as a whole token
@@ -306,16 +316,13 @@ def _is_foreground_snakemake(command: str) -> bool:
 
 async def run_shell_impl(deps: TurnDeps, command: str) -> dict[str, Any]:
     """Run a shell command with the project dir as working directory."""
-    exec_config, root = _require_project_dir(deps)
+    _, root = _require_project_dir(deps)
     if _is_foreground_snakemake(command):
         return {
             "error": "Refusing to run a full snakemake workflow in the shell. Use the "
             "snakemake tool (execute=True to dispatch, or execute=False for a dry-run)."
         }
-    result = await deps.executor.run(
-        ["/bin/sh", "-c", command], root, exec_config.timeout, exec_config.output_cap
-    )
-    return _exec_result(result)
+    return await _run_exec(deps, ["/bin/sh", "-c", command], root)
 
 
 async def read_file_impl(deps: TurnDeps, path: str) -> str:

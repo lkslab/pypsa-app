@@ -1,0 +1,111 @@
+"""The tool-call execution runtime seam.
+
+`build_runtime` reads `AgentSettings.exec_runtime` and returns the matching
+`ExecRuntime`: `unsafe-process` wraps the existing unsandboxed `LocalExecutor`,
+`disabled` refuses every call, and `microvm` lazily imports `agent.sandbox` (a
+later task) so importing this module never requires the `sandbox` extra.
+"""
+
+from pathlib import Path
+from typing import TYPE_CHECKING, Literal, Protocol
+
+from pydantic import BaseModel
+
+from agent.executor import ExecResult, Executor, LocalExecutor
+
+if TYPE_CHECKING:
+    from agent.settings import AgentSettings
+
+Runtime = Literal["microvm", "disabled", "unsafe-process"]
+
+
+class RuntimeHealth(BaseModel):
+    runtime: Runtime
+    image_digest: str | None = None
+    kvm_available: bool | None = None
+
+
+class RuntimeUnavailableError(RuntimeError):
+    """The configured runtime cannot be started; the message names why."""
+
+
+class ExecRuntime(Protocol):
+    name: Runtime
+    exec_allowed: bool
+
+    async def start(self) -> None: ...
+    async def stop(self) -> None: ...
+    def health(self) -> RuntimeHealth: ...
+    def executor_for(self, user_id: str) -> Executor: ...
+
+
+class DisabledExecutor:
+    """The `disabled` runtime's executor: every call reports exec is off."""
+
+    async def run(
+        self,
+        argv: list[str],  # noqa: ARG002 Executor protocol, unused when disabled
+        cwd: Path,  # noqa: ARG002 Executor protocol, unused when disabled
+        timeout: int,  # noqa: ASYNC109, ARG002 asyncio not trio; unused when disabled
+        output_cap: int,  # noqa: ARG002 Executor protocol, unused when disabled
+    ) -> ExecResult:
+        return ExecResult(
+            stdout="",
+            stderr="Code execution is disabled on this instance.",
+            exit_code=-1,
+            truncated=False,
+            timed_out=False,
+        )
+
+
+class ProcessRuntime:
+    """`unsafe-process`: the existing unsandboxed host executor, unchanged."""
+
+    name: Runtime = "unsafe-process"
+    exec_allowed = True
+
+    async def start(self) -> None:
+        return
+
+    async def stop(self) -> None:
+        return
+
+    def health(self) -> RuntimeHealth:
+        return RuntimeHealth(runtime="unsafe-process", kvm_available=None)
+
+    def executor_for(self, user_id: str) -> Executor:  # noqa: ARG002 no per-user state
+        return LocalExecutor()
+
+
+class DisabledRuntime:
+    """`disabled`: no tool call ever runs."""
+
+    name: Runtime = "disabled"
+    exec_allowed = False
+
+    async def start(self) -> None:
+        return
+
+    async def stop(self) -> None:
+        return
+
+    def health(self) -> RuntimeHealth:
+        return RuntimeHealth(runtime="disabled", kvm_available=None)
+
+    def executor_for(self, user_id: str) -> Executor:  # noqa: ARG002 no per-user state
+        return DisabledExecutor()
+
+
+def build_runtime(settings: "AgentSettings") -> ExecRuntime:
+    """Build the `ExecRuntime` named by `settings.exec_runtime`."""
+    if settings.exec_runtime == "unsafe-process":
+        return ProcessRuntime()
+    if settings.exec_runtime == "disabled":
+        return DisabledRuntime()
+    try:
+        # Lazy: the sandbox extra is optional.
+        from agent import sandbox  # type: ignore[attr-defined]  # noqa: PLC0415
+    except ImportError as e:
+        msg = "microsandbox is not installed, install the sandbox extra"
+        raise RuntimeUnavailableError(msg) from e
+    return sandbox.MicroVMRuntime(settings)  # type: ignore[no-any-return]

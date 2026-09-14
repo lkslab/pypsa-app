@@ -42,6 +42,7 @@ def _request(prompt: str = "list my networks") -> TurnRequest:
     return TurnRequest(
         session_id=SESSION_ID,
         message_id=MESSAGE_ID,
+        user_id="u1",
         prompt=prompt,
         model=ModelConfig(
             model="claude-sonnet-4-5",
