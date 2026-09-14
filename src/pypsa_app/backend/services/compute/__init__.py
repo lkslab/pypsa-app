@@ -4,7 +4,7 @@ The protocol's vocabulary is the launcher's own pydantic models
 (`JobCreate`, `JobStatusResponse`, `TailResponse`) and its `Stream` literal,
 so a caller (the run flow, later phases) speaks one language regardless of
 which adapter answers: `services/compute/local.py`'s `LocalComputeBackend`
-wraps `snakedispatch.backend.ShellBackend` over `LocalTransport` in-process
+wraps `snakedispatch.backend.ShellBackend` over `ProcessTransport` in-process
 for local mode, `services/compute/http.py`'s `HttpComputeBackend` speaks the
 launcher's six HTTP routes for server mode. `compute_backend_for` is the one
 place a `SnakedispatchBackend` row becomes one or the other.
@@ -20,7 +20,12 @@ from pypsa_app.backend.errors import DomainError
 if TYPE_CHECKING:
     from pypsa_app.backend.models import SnakedispatchBackend
     from snakedispatch.control import Stream
-    from snakedispatch.models import JobCreate, JobStatusResponse, TailResponse
+    from snakedispatch.models import (
+        HealthResponse,
+        JobCreate,
+        JobStatusResponse,
+        TailResponse,
+    )
 
 __all__ = [
     "TRANSIENT_STATUSES",
@@ -84,8 +89,12 @@ class ComputeBackend(Protocol):
         """Cancel if still live, then remove the job's control directory."""
         ...
 
-    def health(self) -> bool:
-        """Whether this backend is reachable."""
+    def health(self) -> HealthResponse | None:
+        """This backend's launcher-reported health, or `None` if unreachable.
+
+        Never raises: a transport failure or an unparseable response is
+        reported as `None`, the same as an adapter that never got an answer.
+        """
         ...
 
 

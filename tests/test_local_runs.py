@@ -1,7 +1,7 @@
 """How a run executes in local mode, end to end through the real seam.
 
 `LocalComputeBackend` (`services/compute/local.py`) wraps a genuine
-`ShellBackend` over `LocalTransport`: a real detached subprocess, a real
+`ShellBackend` over `ProcessTransport`: a real detached subprocess, a real
 process group, real control-directory files, with only `pixi` faked
 (`tests/snakedispatch/fakes.py`'s `write_fake_pixi`) so no real snakemake
 executes. Driven through `POST /runs/` on the local sentinel backend, the

@@ -159,17 +159,26 @@ def probe_backends(registry: BackendRegistry) -> None:
     """Non-fatal startup health check over every backend the registry holds.
 
     ``health()`` never raises by contract — each adapter reports an
-    unreachable backend as a ``False`` return, not an exception — so this
-    only branches on that boolean: INFO when reachable, WARNING when not.
-    Either way the app still starts; an unreachable backend at startup does
-    not stop it from serving.
+    unreachable backend as a ``None`` return, not an exception — so this
+    only branches on that: WARNING when unreachable, INFO with the reported
+    ``runtime`` otherwise, plus an extra WARNING when a backend reports
+    ``runtime == "microvm"`` with no ``image_digest`` (a launcher that
+    should be able to verify its image but hasn't). Either way the app still
+    starts; an unreachable or misreporting backend at startup does not stop
+    it from serving.
     """
     for backend_id, backend in registry.all_backends().items():
         name = registry.get_name(backend_id)
-        if backend.health():
-            logger.info("Compute backend %s connected", name)
-        else:
+        health = backend.health()
+        if health is None:
             logger.warning("Compute backend %s unreachable at startup", name)
+            continue
+        logger.info("Compute backend %s connected (runtime=%s)", name, health.runtime)
+        if health.runtime == "microvm" and health.image_digest is None:
+            logger.warning(
+                "Compute backend %s reports runtime=microvm with no image_digest",
+                name,
+            )
 
 
 def is_local_backend(backend: SnakedispatchBackend | None) -> bool:

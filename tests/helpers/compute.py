@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 
 from pypsa_app.backend.services import backend_registry
 from pypsa_app.backend.tasks import run_flow
-from snakedispatch.models import JobStatusResponse, TailResponse
+from snakedispatch.models import HealthResponse, JobStatusResponse, TailResponse
 
 if TYPE_CHECKING:
     import pytest
@@ -120,8 +120,8 @@ class FakeComputeBackend:
     def delete(self, job_id: str, workdir: str) -> None:
         self.deleted.append(job_id)
 
-    def health(self) -> bool:
-        return True
+    def health(self) -> HealthResponse | None:
+        return HealthResponse(status="ok", transport=True, runtime="unsafe-process")
 
 
 def install_fake_backend(
