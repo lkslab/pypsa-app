@@ -107,7 +107,6 @@ GIT_DIR = ".git"
 DEFAULT_SNAKEMAKE_ARGS = ["--cores", "all", "--keep-going"]
 
 State = Literal["queued", "running", "exited"]
-Stream = Literal["console", "events"]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -472,13 +471,17 @@ def _volumes(workdir: Path, job_id: str, spec: VmSpec) -> dict[str, MountConfig]
     }
 
 
-async def _load_runner_image() -> None:
+def _require_runner_tarball() -> None:
     if not RUNNER_TARBALL.is_file():
         msg = (
             f"runner tarball missing: {RUNNER_TARBALL} "
             "(bash scripts/build_sandbox_images.sh runner)"
         )
         raise click.ClickException(msg)
+
+
+async def _load_runner_image() -> None:
+    _require_runner_tarball()
     started = time.monotonic()
     await Image.load(str(RUNNER_TARBALL), tag=RUNNER_TAG)
     handle = await Image.get(RUNNER_TAG)
@@ -587,7 +590,9 @@ async def _status(workdir: Path, job_id: str) -> None:
     click.echo(f"sandbox_created_at {_fmt_ts(handle.created_at)}")
 
 
-def _tail(workdir: Path, job_id: str, stream: Stream, offset: int, limit: int) -> None:
+def _tail(
+    workdir: Path, job_id: str, stream: control.Stream, offset: int, limit: int
+) -> None:
     """One chunk, cut at the last newline while the job is still running."""
     _require_job(workdir, job_id)
     state, _ = _job_state(workdir, job_id)
@@ -985,7 +990,7 @@ def launch(  # noqa: PLR0913 one option per knob the spike varies
     parsed_binds: list[tuple[str, str]] = []
     for item in binds:
         guest, sep, host = item.partition("=")
-        if not sep or not guest.startswith("/"):
+        if not sep or not host or not guest.startswith("/"):
             msg = f"--bind wants GUEST=HOST with an absolute guest path: {item!r}"
             raise click.BadParameter(msg)
         host_path = Path(host).resolve()
@@ -1008,6 +1013,9 @@ def launch(  # noqa: PLR0913 one option per knob the spike varies
         hold=hold,
         binds=tuple(parsed_binds),
     )
+    # Fail on a missing tarball before the control dir exists, so a retry
+    # after building it does not need a destroy first.
+    _require_runner_tarball()
     _prepare_control_dir(workdir, job_id, configfile, args)
     _run("launch", _launch(workdir, job_id, spec))
 
@@ -1026,7 +1034,9 @@ def status(workdir: Path, job_id: str) -> None:
 @click.option("--stream", type=click.Choice(["console", "events"]), default="console")
 @click.option("--offset", default=0, show_default=True)
 @click.option("--limit", default=65536, show_default=True)
-def tail(workdir: Path, job_id: str, stream: Stream, offset: int, limit: int) -> None:
+def tail(
+    workdir: Path, job_id: str, stream: control.Stream, offset: int, limit: int
+) -> None:
     """One byte-offset chunk of the console or events log."""
     _tail(workdir, job_id, stream, offset, limit)
 
