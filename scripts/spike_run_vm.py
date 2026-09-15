@@ -50,11 +50,11 @@ from microsandbox import (
     StatVirtualization,
 )
 
-from agent.hostcheck import KERNEL_FLOOR, kernel_version, kvm_available
 from pypsa_app.backend.process.command import CommandError, run_command, run_git
 from snakedispatch import control
 from snakedispatch.events import RunEvent, parse_events
 from snakedispatch.plugin import DEPLOYED_PLUGIN_PATH, plugin_source
+from snakedispatch.vmhost import KERNEL_FLOOR, kernel_version, kvm_available
 from snakedispatch.wrapper import build_wrapper_script
 
 if TYPE_CHECKING:

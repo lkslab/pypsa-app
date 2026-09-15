@@ -40,24 +40,41 @@ async def prepare_image(setting: str, *, loaded_tag: str) -> PreparedImage:
     `loaded_tag` with `PullPolicy.NEVER`, so both start() and every later
     call reference the same tag regardless of the tarball's own image name.
     Anything else is treated as a registry reference with
-    `PullPolicy.IF_MISSING`. Any `MicrosandboxError`, from either the load or
-    the digest lookup, raises `VmImageError` naming `setting`.
+    `PullPolicy.IF_MISSING`; the SDK has no pull operation on `Image` itself
+    (pulling only happens inside `Sandbox.create`'s own pull policy), so a
+    registry ref that is not yet in the local store reports no digest here --
+    the caller's boot probe is what pulls it. Any other `MicrosandboxError`,
+    from either the load or the digest lookup, raises `VmImageError` naming
+    `setting`.
     """
-    from microsandbox import Image, MicrosandboxError, PullPolicy  # noqa: PLC0415
+    from microsandbox import (  # noqa: PLC0415
+        Image,
+        ImageNotFoundError,
+        MicrosandboxError,
+        PullPolicy,
+    )
 
     if Path(setting).is_file():  # noqa: ASYNC240 single cheap local-FS stat
         ref = loaded_tag
         pull_policy = PullPolicy.NEVER
+        try:
+            await Image.load(setting, tag=loaded_tag)
+            digest = (await Image.get(ref)).manifest_digest
+        except MicrosandboxError as e:
+            msg = f"sandbox image {setting} could not be loaded: {type(e).__name__}"
+            raise VmImageError(msg) from e
     else:
         ref = setting
         pull_policy = PullPolicy.IF_MISSING
-
-    try:
-        if pull_policy is PullPolicy.NEVER:
-            await Image.load(setting, tag=loaded_tag)
-        digest = (await Image.get(ref)).manifest_digest
-    except MicrosandboxError as e:
-        msg = f"sandbox image {setting} could not be loaded: {type(e).__name__}"
-        raise VmImageError(msg) from e
+        try:
+            digest = (await Image.get(ref)).manifest_digest
+        except ImageNotFoundError:
+            # Not yet in the local store: `Image` has no pull operation, so
+            # this is expected on a first boot. digest=None; the caller's
+            # boot probe pulls the image under this same IF_MISSING policy.
+            digest = None
+        except MicrosandboxError as e:
+            msg = f"sandbox image {setting} could not be loaded: {type(e).__name__}"
+            raise VmImageError(msg) from e
 
     return PreparedImage(ref=ref, pull_policy=pull_policy, digest=digest)

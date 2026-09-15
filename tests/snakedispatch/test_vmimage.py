@@ -15,7 +15,7 @@ import pytest
 pytest.importorskip("microsandbox")
 
 import microsandbox
-from microsandbox import MicrosandboxError, PullPolicy
+from microsandbox import ImageNotFoundError, MicrosandboxError, PullPolicy
 
 from snakedispatch.vmimage import PreparedImage, VmImageError, prepare_image
 
@@ -31,12 +31,17 @@ class _FakeImage:
     """Stand-in for `microsandbox.Image`."""
 
     def __init__(
-        self, *, digest: str | None = "sha256:deadbeef", fail_get: bool = False
+        self,
+        *,
+        digest: str | None = "sha256:deadbeef",
+        fail_get: bool = False,
+        fail_get_not_found: bool = False,
     ) -> None:
         self.load_calls: list[dict[str, Any]] = []
         self.get_calls: list[str] = []
         self.digest = digest
         self.fail_get = fail_get
+        self.fail_get_not_found = fail_get_not_found
 
     async def load(self, input_path: str, *, tag: str | None = None) -> list[Any]:
         self.load_calls.append({"input_path": input_path, "tag": tag})
@@ -44,6 +49,9 @@ class _FakeImage:
 
     async def get(self, reference: str) -> _FakeImageHandle:
         self.get_calls.append(reference)
+        if self.fail_get_not_found:
+            msg = "Image reference could not be resolved"
+            raise ImageNotFoundError(msg)
         if self.fail_get:
             msg = "digest lookup failed"
             raise MicrosandboxError(msg)
@@ -123,3 +131,42 @@ async def test_sdk_error_on_digest_lookup_raises_vm_image_error(
         ),
     ):
         await prepare_image("ghcr.io/example/sandbox:latest", loaded_tag=_LOADED_TAG)
+
+
+async def test_registry_reference_not_yet_local_returns_digest_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`Image` has no pull operation, so a registry ref that the local store
+    doesn't hold yet (the first boot with a fresh `AGENT_SANDBOX_IMAGE`) must
+    resolve with `digest=None` rather than raise -- the caller's boot probe is
+    what pulls it under the returned `IF_MISSING` policy."""
+    fake_image = _patch_image(monkeypatch, fail_get_not_found=True)
+
+    result = await prepare_image(
+        "ghcr.io/example/sandbox:latest", loaded_tag=_LOADED_TAG
+    )
+
+    assert fake_image.load_calls == []
+    assert result == PreparedImage(
+        ref="ghcr.io/example/sandbox:latest",
+        pull_policy=PullPolicy.IF_MISSING,
+        digest=None,
+    )
+
+
+async def test_tarball_path_image_not_found_on_get_still_raises(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The tarball path is local by construction (just loaded), so
+    `ImageNotFoundError` there is not the not-yet-pulled case the registry
+    path special-cases -- it stays a `VmImageError` like any other SDK
+    failure."""
+    tarball = tmp_path / "sandbox.tar"
+    tarball.write_bytes(b"not a real tarball")
+    _patch_image(monkeypatch, fail_get_not_found=True)
+
+    with pytest.raises(
+        VmImageError,
+        match=rf"^sandbox image {tarball} could not be loaded: ImageNotFoundError$",
+    ):
+        await prepare_image(str(tarball), loaded_tag=_LOADED_TAG)

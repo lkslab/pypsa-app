@@ -182,6 +182,11 @@ class MicroVMRuntime:
                 await probe.exec("/bin/sh", ["-c", "true"])
             finally:
                 await probe.destroy(force=True)
+            if self.image_digest is None:
+                # prepare_image couldn't report a digest for a registry ref
+                # that wasn't yet local (see vmimage.prepare_image); the probe
+                # above just pulled it, so it is now.
+                self.image_digest = (await Image.get(self.image_ref)).manifest_digest
         except MicrosandboxError as e:
             msg = (
                 f"sandbox image {self.image_ref} could not be loaded or "

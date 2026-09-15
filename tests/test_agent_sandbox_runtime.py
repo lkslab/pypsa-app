@@ -73,6 +73,11 @@ class _FakeImage:
         return f"oci:{reference}"
 
 
+class _FakeImageHandle:
+    def __init__(self, *, manifest_digest: str | None) -> None:
+        self.manifest_digest = manifest_digest
+
+
 def _settings(**overrides: Any) -> AgentSettings:
     values: dict[str, Any] = {
         "exec_runtime": "microvm",
@@ -175,6 +180,53 @@ async def test_health_after_successful_start_carries_digest(
     assert health.runtime == "microvm"
     assert health.image_digest == "sha256:deadbeef"
     assert health.kvm_available is True
+
+
+async def test_start_reads_digest_after_probe_when_prepare_image_reports_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A not-yet-local registry ref makes `prepare_image` report
+    `digest=None` (see test_vmimage.py); `start()` must read the digest after
+    its own boot probe has pulled the image, rather than leave it None."""
+    prepared = PreparedImage(
+        ref="ghcr.io/example/sandbox:latest",
+        pull_policy=PullPolicy.IF_MISSING,
+        digest=None,
+    )
+    _patch_healthy_start(monkeypatch, prepared=prepared)
+
+    async def fake_get(reference: str) -> Any:
+        assert reference == "ghcr.io/example/sandbox:latest"
+        return _FakeImageHandle(manifest_digest="sha256:afterboot")
+
+    monkeypatch.setattr(sandbox_module.Image, "get", fake_get, raising=False)
+    runtime = MicroVMRuntime(_settings())
+
+    await runtime.start()
+
+    assert runtime.image_digest == "sha256:afterboot"
+
+
+async def test_start_raises_when_late_digest_read_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    prepared = PreparedImage(
+        ref="ghcr.io/example/sandbox:latest",
+        pull_policy=PullPolicy.IF_MISSING,
+        digest=None,
+    )
+    _patch_healthy_start(monkeypatch, prepared=prepared)
+
+    async def fake_get(reference: str) -> Any:
+        del reference
+        msg = "digest lookup failed"
+        raise MicrosandboxError(msg)
+
+    monkeypatch.setattr(sandbox_module.Image, "get", fake_get, raising=False)
+    runtime = MicroVMRuntime(_settings())
+
+    with pytest.raises(RuntimeUnavailableError, match="could not be loaded or booted"):
+        await runtime.start()
 
 
 async def test_start_adopts_the_ref_and_pull_policy_prepare_image_returns(
