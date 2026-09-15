@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from pypsa_app.backend.settings import SERVER_ONLY_FIELDS, Settings
 
@@ -40,7 +41,7 @@ EXPECTED_SERVER_ONLY = {
     "agent_llm_api_key",
     "agent_llm_base_url",
     "agent_turn_timeout",
-    "agent_exec_enabled",
+    "agent_exec_runtime",
     "agent_exec_timeout",
     "agent_exec_output_cap",
     "agent_exec_python",
@@ -78,7 +79,7 @@ NEWLY_SERVER_ONLY = [
     "run_max_duration",
     "workflow_default_config",
     "agent_turn_timeout",
-    "agent_exec_enabled",
+    "agent_exec_runtime",
     "agent_exec_timeout",
     "agent_exec_output_cap",
     "agent_exec_python",
@@ -94,7 +95,7 @@ NEWLY_SERVER_ONLY_VALUES: dict[str, object] = {
     "run_max_duration": 86400,
     "workflow_default_config": "config/other.yaml",
     "agent_turn_timeout": 60,
-    "agent_exec_enabled": True,
+    "agent_exec_runtime": "unsafe-process",
     "agent_exec_timeout": 30,
     "agent_exec_output_cap": 1024,
     "agent_exec_python": "python3.13",
@@ -246,11 +247,32 @@ def test_default_workflow_ref_and_token_construct_in_server_mode() -> None:
 
 
 def test_agent_exec_active_defaults_by_mode_and_explicit_wins() -> None:
-    """agent_exec_enabled is server-only, so explicit overrides only apply
-    in server mode."""
+    """agent_exec_runtime is server-only, so explicit overrides only apply
+    in server mode; local mode always resolves to unsafe-process."""
     assert Settings().agent_exec_active is True
+    assert Settings().resolved_agent_exec_runtime == "unsafe-process"
     assert Settings(**server_kwargs()).agent_exec_active is False
+    assert Settings(**server_kwargs()).resolved_agent_exec_runtime == "disabled"
     assert (
-        Settings(**server_kwargs(agent_exec_enabled=False)).agent_exec_active is False
+        Settings(**server_kwargs(agent_exec_runtime="disabled")).agent_exec_active
+        is False
     )
-    assert Settings(**server_kwargs(agent_exec_enabled=True)).agent_exec_active is True
+    assert (
+        Settings(**server_kwargs(agent_exec_runtime="unsafe-process")).agent_exec_active
+        is True
+    )
+    assert (
+        Settings(**server_kwargs(agent_exec_runtime="microvm")).agent_exec_active
+        is True
+    )
+
+
+def test_agent_exec_runtime_rejects_gvisor() -> None:
+    with pytest.raises(ValidationError):
+        Settings(**server_kwargs(agent_exec_runtime="gvisor"))
+
+
+def test_agent_exec_runtime_is_server_only() -> None:
+    assert "agent_exec_runtime" in SERVER_ONLY_FIELDS
+    with pytest.raises(ValueError, match=r"AGENT_EXEC_RUNTIME.*MODE=local"):
+        Settings(agent_exec_runtime="unsafe-process")
