@@ -37,12 +37,21 @@ mkdir -p "$out_dir"
 # build interrupted mid-write must never leave a fresh-mtime-but-truncated
 # tarball behind for --check to wrongly call up to date.
 tmp_tarball=$(mktemp "$out_dir/sandbox.tar.XXXXXX")
+build_tag="pypsa-app-sandbox:build"
 trap 'rm -f "$tmp_tarball"' EXIT
 
+# The default `docker` buildx driver cannot export straight to a tarball
+# (`--output type=docker,dest=...` errors with "Docker exporter is not
+# supported for the docker driver"), which is the only driver available on a
+# stock GitHub runner. Load the image into the local store, then `docker save`
+# it — the tarball format `Image.load` expects is identical either way.
 docker buildx build \
   --target sandbox \
-  --output "type=docker,dest=$tmp_tarball" \
+  --tag "$build_tag" \
+  --load \
   "$repo_root"
+
+docker save "$build_tag" --output "$tmp_tarball"
 
 mv "$tmp_tarball" "$tarball"
 trap - EXIT
