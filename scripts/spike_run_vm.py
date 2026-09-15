@@ -1,15 +1,9 @@
 """Throwaway driver for the run-VM feasibility spike (Forgejo issue #59).
 
-Replays what `snakedispatch.backend.ShellBackend.create()` does, by hand, but
-boots the wrapper inside a named detached microsandbox VM built from the
-prototype `runner` image instead of spawning it on the host. Every
-observation is made from the host side of the shared tree (the run's control
-files, `results/`, `.snakemake/`) plus the SDK's handle API, never from inside
-the VM. Nothing here is production code: the run transport that phase 3
-builds replaces it.
-
-State lives under `data/spike/` (gitignored): the pixi and snakemake caches
-the VMs share, the shadow scratch dirs and the measurement notes.
+Replays `ShellBackend.create()` into a named detached microsandbox VM built
+from the `runner` image and observes the run from the host side of the shared
+tree. Not production code, phase 3's run transport replaces it. State lives
+under the gitignored `data/spike/`.
 
 Run directly (never imported):
     uv run python scripts/spike_run_vm.py preflight
@@ -87,8 +81,7 @@ REFLINK_FILESYSTEMS = {"btrfs", "xfs"}
 
 KVM_DEVICE = Path("/dev/kvm")
 
-# Same launch contract as ShellBackend: the wrapper must write its pid within
-# this window or the launch is a failure.
+# ShellBackend's launch contract, the pid file must appear within this window.
 LAUNCH_TIMEOUT = 10.0
 POLL_INTERVAL = 0.5
 STOP_TIMEOUT = 30.0
@@ -126,7 +119,7 @@ class VmSpec:
     workdir_quota_mib: int
     cache_quota_mib: int
     no_network: bool
-    # None keeps the SDK default (private: host sees 0600/0700 plus an xattr).
+    # None keeps the SDK default, private, which shows the host 0600/0700 plus an xattr.
     host_permissions: HostPermissions | None
     stat_virtualization: StatVirtualization | None
     # Put the pixi env on the cache mount so pixi can hardlink from its cache.
@@ -159,8 +152,8 @@ class CheckResult:
 
 
 def _check_kvm() -> CheckResult:
-    # `os.access` alone is not enough: a sandboxed shell can pass it on a
-    # mode 666 node and still be refused at open(), which is what the VMM does.
+    # A sandboxed shell can pass os.access on a mode 666 node and still be
+    # refused at open(), which is what the VMM does.
     if not kvm_available(KVM_DEVICE):
         return CheckResult(
             name="kvm", ok=False, detail=f"{KVM_DEVICE} missing or not rw for this uid"
@@ -214,7 +207,7 @@ def _check_docker_buildx() -> CheckResult:
     if not result.ok:
         detail = _last_line(result.stderr) or f"exit {result.returncode}"
         return CheckResult(name="docker buildx", ok=False, detail=detail)
-    # `buildx version` never talks to the daemon; the build will.
+    # `buildx version` never talks to the daemon, the build will.
     daemon = run_command(
         ["docker", "info", "--format", "{{.ServerVersion}}"],
         cwd=REPO_ROOT,
@@ -335,12 +328,7 @@ def _read_text(path: Path) -> str | None:
 def _prepare_control_dir(
     workdir: Path, job_id: str, configfile: str, extra_args: tuple[str, ...]
 ) -> Path:
-    """`ShellBackend.create()` step for step, minus the transport.
-
-    Git probes first, then `git.json`, the plugin as a package, and `run.sh`
-    last (mode 0755) so its presence means the job exists. The wrapper text is
-    never hand-written: it comes from `build_wrapper_script`.
-    """
+    """`ShellBackend.create()` step for step, `run.sh` written last as the marker."""
     ctl = _control_dir(workdir, job_id)
     if (ctl / control.RUN_SCRIPT).exists():
         msg = f"job {job_id!r} already prepared under {workdir}, use destroy first"
@@ -390,10 +378,7 @@ def _wait_for_pid(workdir: Path, job_id: str) -> float:
 
 
 def _job_state(workdir: Path, job_id: str) -> tuple[State, int | None]:
-    """`ShellBackend.status` without the liveness probe: files only.
-
-    The guest pid is diagnostic; the driver never signals anything from it.
-    """
+    """`ShellBackend.status` from the control files alone, no pid signalling."""
     exit_text = _read_text(_control_file(workdir, job_id, control.EXIT_FILE))
     if exit_text is not None and exit_text.strip():
         return "exited", int(exit_text.strip())
@@ -407,12 +392,7 @@ def _job_state(workdir: Path, job_id: str) -> tuple[State, int | None]:
 
 
 def _volumes(workdir: Path, job_id: str, spec: VmSpec) -> dict[str, MountConfig]:
-    """The run VM's mount table, guest path -> host bind.
-
-    The workdir at its real path, `.pypsa-app` hidden behind an empty scratch
-    with only this run's control directory bound back in, `.git` read-only,
-    and the two shared caches at their real paths.
-    """
+    """The run VM's mount table, guest path to host bind."""
     shadow = SHADOW_ROOT / job_id / "app_dir"
     shadow.mkdir(parents=True, exist_ok=True)
     ctl = _control_dir(workdir, job_id)
@@ -502,8 +482,7 @@ async def _launch(workdir: Path, job_id: str, spec: VmSpec) -> None:
     volumes = _volumes(workdir, job_id, spec)
     env = dict(GUEST_ENV)
     if spec.detached_envs:
-        # pixi 0.69 reads the cache location from this variable; the
-        # detached-environments switch itself is a config.toml key.
+        # pixi 0.69 reads the location from this variable, the switch is a config key.
         env["PIXI_CACHE_DETACHED_ENVIRONMENTS_DIR"] = str(PIXI_CACHE / "envs")
     network = (
         Network.none()
@@ -537,8 +516,8 @@ async def _launch(workdir: Path, job_id: str, spec: VmSpec) -> None:
     boot_seconds = time.monotonic() - boot_started
     logger.info("sandbox %s booted in %.1fs", name, boot_seconds)
 
-    # The wrapper daemonises inside the guest so this exec session returns at
-    # once and the driver may exit; detached=True keeps the VM alive.
+    # The wrapper daemonises inside the guest, so the exec session returns at
+    # once and the driver may exit.
     run_sh = str(_control_file(workdir, job_id, control.RUN_SCRIPT))
     start = f"setsid bash {shlex.quote(run_sh)} </dev/null >/dev/null 2>&1 &"
     out = await sandbox.shell(start, cwd=str(workdir), timeout=30)
@@ -740,12 +719,7 @@ async def _metrics(job_id: str, f: TextIO, interval: float, *, header: bool) -> 
 
 
 def _bare(workdir: Path, job_id: str) -> None:
-    """The throughput baseline: the same wrapper spawned on the host.
-
-    Mirrors `ProcessTransport.spawn_detached`: `bash run.sh` in its own
-    session with stdio on devnull, `PIXI_CACHE_DIR` pointed at the same cache
-    the VMs use.
-    """
+    """The throughput baseline, the wrapper spawned on the host, no VM."""
     run_sh = _control_file(workdir, job_id, control.RUN_SCRIPT)
     bash = shutil.which("bash")
     if bash is None:
@@ -779,11 +753,7 @@ def _read_events(workdir: Path, job_id: str) -> list[RunEvent]:
 
 
 def _rules(workdir: Path, job_id: str, top: int) -> None:
-    """Per-rule durations from job_started to job_finished, slowest first.
-
-    Plus the wall clock the control files record (pid mtime to exitcode mtime)
-    and the span of the events file, so bare and VM runs compare like for like.
-    """
+    """Wall clock and per-rule durations from the control files and events."""
     events = _read_events(workdir, job_id)
     rule_of: dict[int, str] = {}
     started: dict[int, float] = {}
@@ -833,13 +803,7 @@ def _output_visible(workdir: Path, rel: str) -> bool:
 
 
 def _visibility(workdir: Path, job_id: str, out: Path, timeout_s: float) -> None:
-    """Host-side lag between a job_finished event and its outputs being readable.
-
-    Polls the events file once a second. A job's clock starts when its
-    job_finished line is first seen on the host and stops when every declared
-    output exists with non-zero size. Ends once the run has exited and nothing
-    is pending.
-    """
+    """Host-side lag from a job_finished event to its outputs being readable."""
     outputs_of: dict[int, list[str]] = {}
     rule_of: dict[int, str] = {}
     seen_finished: dict[int, float] = {}

@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
 # Builds one microVM guest image (Dockerfile's `sandbox` or `runner` stage)
 # and saves it as a Docker-loadable tarball at data/sandbox-images/<target>.tar.
-# `sandbox` (the default) is the agent's per-tool-call image; settings point
-# the agent's microVM runtime at that tarball (loaded at boot) or at a registry
-# reference. `runner` is the prototype workflow-run image the feasibility
-# spike boots by hand; nothing in the stack consumes it yet.
+# Only the agent consumes `sandbox` so far, `runner` is the spike's.
 #
 #   build_sandbox_images.sh [--check] [sandbox|runner]
 set -euo pipefail
@@ -33,8 +30,7 @@ done
 tarball="$out_dir/$target.tar"
 build_tag="pypsa-app-$target:build"
 
-# The build inputs whose mtime the --check compares against. The runner stage
-# has no requirements file, so the Dockerfile alone decides.
+# The runner stage has no requirements file, so the Dockerfile alone decides staleness.
 inputs=("$dockerfile")
 if [[ "$target" == sandbox ]]; then
   inputs+=("$repo_root/docker/sandbox/requirements.txt")

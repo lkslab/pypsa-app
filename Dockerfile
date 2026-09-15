@@ -119,13 +119,9 @@ CMD ["sleep", "infinity"]
 
 # Stage 5: Runner stage (prototype guest image for workflow-run microVMs)
 #
-# What a Snakemake run needs and nothing else: pixi (which brings the
-# workflow's own Python from pixi.lock, so this stage deliberately has no
-# interpreter of its own), git, bash, CA certificates and procps so the spike
-# can read the guest's process tree. No app code, no solver, no logger plugin:
-# the launch path deploys the plugin per run into the control directory. Same
-# base digest as `sandbox` so the two tarballs share layers; that, not the
-# interpreter, is why this is python:3.14-slim rather than a bare Debian.
+# Pixi brings the workflow's own Python, so no interpreter, app code or logger
+# plugin lives here, and the base digest matches `sandbox` so the tarballs
+# share layers.
 FROM python:3.14-slim@sha256:cad9a2c871761c413caa6fdd6441c783451e740a48aaeba60ae62a8b53525ef6 AS runner
 
 ARG PIXI_VERSION=0.69.0
@@ -138,8 +134,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     procps \
     && rm -rf /var/lib/apt/lists/*
 
-# The base image ships python3; drop it so a guest cannot mistake it for the
-# workflow's interpreter and so the runtime surface stays what pixi brings.
+# Drop the base image's python3 so nothing mistakes it for the workflow's interpreter.
 RUN apt-get purge -y python3 python3-minimal libpython3-stdlib 2>/dev/null; \
     rm -rf /usr/local/bin/python* /usr/local/lib/python* /usr/local/bin/pip* \
     && ! command -v python3
