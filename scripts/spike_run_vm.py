@@ -416,13 +416,15 @@ def _volumes(workdir: Path, job_id: str, spec: VmSpec) -> dict[str, MountConfig]
     ctl = _control_dir(workdir, job_id)
     hp = spec.host_permissions
     sv = spec.stat_virtualization
+    # The SDK refuses a mount owner together with stat_virtualization=OFF.
+    owner = None if sv is StatVirtualization.OFF else GUEST_UID
     return {
         str(workdir): MountConfig(
             kind=MountKind.BIND,
             bind=str(workdir),
             quota_mib=spec.workdir_quota_mib,
-            override_uid=GUEST_UID,
-            override_gid=GUEST_UID,
+            override_uid=owner,
+            override_gid=owner,
             host_permissions=hp,
             stat_virtualization=sv,
         ),
