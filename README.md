@@ -47,7 +47,10 @@ per-call libkrun microVMs: it gives the `agent` and `snakedispatch` containers t
 and group id, points the agent at the sandbox image `make sandbox-images` builds
 (`data/sandbox-images/sandbox.tar`), and sets `AGENT_EXEC_RUNTIME=microvm`. `make dev` picks it up
 automatically when `/dev/kvm` exists (`KVM_GID` in the `Makefile`); everywhere else the base
-stack is unchanged. Force it off on a KVM host with `KVM_GID= make dev`. See `CLAUDE.md`'s
+stack is unchanged. Force it off on a KVM host with `KVM_GID= make dev`. The same script
+also builds the prototype workflow-run guest image, `bash scripts/build_sandbox_images.sh runner`
+(`data/sandbox-images/runner.tar`, the Dockerfile's `runner` stage: pixi, git, CA certificates,
+no app code); only the run-VM feasibility spike boots it so far. See `CLAUDE.md`'s
 Common Commands section for more.
 
 ### Local mode

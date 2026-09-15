@@ -115,3 +115,38 @@ USER appuser
 WORKDIR /tmp
 
 CMD ["sleep", "infinity"]
+
+
+# Stage 5: Runner stage (prototype guest image for workflow-run microVMs)
+#
+# Pixi brings the workflow's own Python, so no interpreter, app code or logger
+# plugin lives here, and the base digest matches `sandbox` so the tarballs
+# share layers.
+FROM python:3.14-slim@sha256:cad9a2c871761c413caa6fdd6441c783451e740a48aaeba60ae62a8b53525ef6 AS runner
+
+ARG PIXI_VERSION=0.69.0
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    bash \
+    ca-certificates \
+    curl \
+    git \
+    procps \
+    && rm -rf /var/lib/apt/lists/*
+
+# Drop the base image's python3 so nothing mistakes it for the workflow's interpreter.
+RUN apt-get purge -y python3 python3-minimal libpython3-stdlib 2>/dev/null; \
+    rm -rf /usr/local/bin/python* /usr/local/lib/python* /usr/local/bin/pip* \
+    && ! command -v python3
+
+ADD https://pixi.sh/install.sh /pixi-installer.sh
+RUN PIXI_VERSION="$PIXI_VERSION" PIXI_NO_PATH_UPDATE=1 PIXI_HOME=/usr/local \
+    sh /pixi-installer.sh && rm /pixi-installer.sh
+
+RUN groupadd -r appuser -g 1000 && \
+    useradd -r -u 1000 -g appuser -m -s /bin/bash appuser
+
+USER appuser
+WORKDIR /tmp
+
+CMD ["sleep", "infinity"]
