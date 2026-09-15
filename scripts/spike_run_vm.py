@@ -129,6 +129,8 @@ class VmSpec:
     host_permissions: HostPermissions | None
     # Put the pixi env on the cache mount so pixi can hardlink from its cache.
     detached_envs: bool
+    # Keep the driver process alive and attached after launch (crash tests).
+    hold: bool
 
 
 def sandbox_name(job_id: str) -> str:
@@ -525,10 +527,15 @@ async def _launch(workdir: Path, job_id: str, spec: VmSpec) -> None:
         raise click.ClickException(msg)
     pid_seconds = await asyncio.to_thread(_wait_for_pid, workdir, job_id)
     logger.info("pid file appeared %.1fs after the wrapper started", pid_seconds)
-    await sandbox.detach()
     click.echo(name)
     click.echo(f"boot_seconds {boot_seconds:.2f}")
     click.echo(f"pid_seconds {pid_seconds:.2f}")
+    if spec.hold:
+        # Stay attached with the Sandbox object alive so a SIGKILL of this
+        # process is the launcher-crash scenario, not a clean detach.
+        click.echo(f"holding pid {os.getpid()}", err=True)
+        await asyncio.Event().wait()
+    await sandbox.detach()
 
 
 async def _handle_or_none(job_id: str) -> SandboxHandle | None:
@@ -930,6 +937,7 @@ def preflight() -> None:
     is_flag=True,
     help="PIXI_DETACHED_ENVIRONMENTS under the pixi cache mount.",
 )
+@click.option("--hold", is_flag=True, help="Stay attached after launch.")
 def launch(  # noqa: PLR0913 one option per knob the spike varies
     *,
     workdir: Path,
@@ -944,6 +952,7 @@ def launch(  # noqa: PLR0913 one option per knob the spike varies
     no_network: bool,
     host_permissions: str | None,
     detached_envs: bool,
+    hold: bool,
 ) -> None:
     """Prepare the control dir, boot the VM and start the wrapper in it."""
     spec = VmSpec(
@@ -957,6 +966,7 @@ def launch(  # noqa: PLR0913 one option per knob the spike varies
             HostPermissions(host_permissions) if host_permissions else None
         ),
         detached_envs=detached_envs,
+        hold=hold,
     )
     _prepare_control_dir(workdir, job_id, configfile, args)
     _run("launch", _launch(workdir, job_id, spec))
