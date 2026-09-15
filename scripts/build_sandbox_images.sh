@@ -53,6 +53,12 @@ docker buildx build \
 
 docker save "$build_tag" --output "$tmp_tarball"
 
+# `mktemp` creates the temp file mode 0600, so the tarball would be readable
+# only by the host builder uid. The agent container reads it bind-mounted as a
+# non-root `appuser` whose uid differs from the builder's, so it must be
+# world-readable; the image holds no secrets.
+chmod 0644 "$tmp_tarball"
+
 mv "$tmp_tarball" "$tarball"
 trap - EXIT
 
