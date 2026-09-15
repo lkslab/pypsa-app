@@ -608,10 +608,11 @@ async def _exec_in_guest(job_id: str, script: str, exec_timeout: float) -> int:
     """Run `script` under /bin/sh in the guest, relaying its streams."""
     sandbox = await _connect(job_id)
     out = await sandbox.exec("/bin/sh", ["-c", script], timeout=exec_timeout)
-    sys.stdout.write(out.stdout_text)
-    sys.stdout.flush()
-    if out.stderr_text:
-        click.echo(out.stderr_text.rstrip("\n"), err=True)
+    sys.stdout.buffer.write(out.stdout_bytes)
+    sys.stdout.buffer.flush()
+    if out.stderr_bytes:
+        sys.stderr.buffer.write(out.stderr_bytes)
+        sys.stderr.buffer.flush()
     return out.exit_code
 
 
