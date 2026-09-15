@@ -13,25 +13,53 @@ the VMs share, the shadow scratch dirs and the measurement notes.
 
 Run directly (never imported):
     uv run python scripts/spike_run_vm.py preflight
+    uv run python scripts/spike_run_vm.py launch WORKDIR --job-id ID --configfile PATH
+    uv run python scripts/spike_run_vm.py status WORKDIR --job-id ID
 """
 
 from __future__ import annotations
 
+import asyncio
+import csv
+import json
 import logging
 import os
+import shlex
 import shutil
+import subprocess
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal, TextIO
 
 import click
+from microsandbox import (
+    Image,
+    MetricsUnavailableError,
+    MicrosandboxError,
+    MountConfig,
+    MountKind,
+    Network,
+    NetworkProfile,
+    PullPolicy,
+    RootDisk,
+    Sandbox,
+    SandboxAlreadyExistsError,
+    SandboxHandle,
+    SandboxNotFoundError,
+    SandboxStatus,
+    SecurityProfile,
+)
 
 from agent.hostcheck import KERNEL_FLOOR, kernel_version, kvm_available
 from pypsa_app.backend.process.command import CommandError, run_command, run_git
+from snakedispatch import control
+from snakedispatch.plugin import DEPLOYED_PLUGIN_PATH, plugin_source
+from snakedispatch.wrapper import build_wrapper_script
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Coroutine
 
 logger = logging.getLogger("spike")
 
@@ -39,6 +67,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 SPIKE_ROOT = REPO_ROOT / "data" / "spike"
 PIXI_CACHE = SPIKE_ROOT / "pixi-cache"
 SNAKEMAKE_CACHE = SPIKE_ROOT / "snakemake-cache"
+SHADOW_ROOT = SPIKE_ROOT / "shadow"
 RUNNER_TARBALL = REPO_ROOT / "data" / "sandbox-images" / "runner.tar"
 RUNNER_TAG = "pypsa-app-runner:loaded"
 GUEST_UID = 1000
@@ -54,10 +83,53 @@ REFLINK_FILESYSTEMS = {"btrfs", "xfs"}
 
 KVM_DEVICE = Path("/dev/kvm")
 
+# Same launch contract as ShellBackend: the wrapper must write its pid within
+# this window or the launch is a failure.
+LAUNCH_TIMEOUT = 10.0
+POLL_INTERVAL = 0.5
+STOP_TIMEOUT = 30.0
+MAX_TAIL_LIMIT = 1 << 20
+
+# The run's whole guest environment. Nothing from the driver's own process.
+GUEST_HOME = "/home/appuser"
+GUEST_ENV = {
+    "HOME": GUEST_HOME,
+    "PATH": "/usr/local/bin:/usr/bin:/bin",
+    "LANG": "C.UTF-8",
+    "PIXI_CACHE_DIR": str(PIXI_CACHE),
+    "PYTHONUNBUFFERED": "1",
+}
+
+# The scratch that shadows `.pypsa-app` only has to hide a directory name.
+APP_DIR_SHADOW_QUOTA_MIB = 16
+# The control directory holds the console log and the spike's dd probe.
+CONTROL_DIR_QUOTA_MIB = 4096
+GIT_DIR = ".git"
+
+DEFAULT_SNAKEMAKE_ARGS = ["--cores", "all", "--keep-going"]
+
+State = Literal["queued", "running", "exited"]
+Stream = Literal["console", "events"]
+
+
+@dataclass(frozen=True, kw_only=True)
+class VmSpec:
+    """The run VM's size, disk budget and network policy."""
+
+    cpus: int
+    memory_mib: int
+    rootfs_mib: int
+    workdir_quota_mib: int
+    cache_quota_mib: int
+    no_network: bool
+
 
 def sandbox_name(job_id: str) -> str:
     """The sandbox a job runs in. Fixed prefix so `ps` can pick out run VMs."""
     return f"run-{job_id}"
+
+
+# --- preflight -----------------------------------------------------------------
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -221,6 +293,452 @@ PREFLIGHT_CHECKS: tuple[Callable[[], CheckResult], ...] = (
 )
 
 
+# --- control directory ---------------------------------------------------------
+
+
+def _control_dir(workdir: Path, job_id: str) -> Path:
+    return Path(control.control_dir(str(workdir), job_id))
+
+
+def _control_file(workdir: Path, job_id: str, name: str) -> Path:
+    return _control_dir(workdir, job_id) / name
+
+
+def _require_job(workdir: Path, job_id: str) -> Path:
+    """The control dir, or a usage error when `run.sh` (written last) is absent."""
+    ctl = _control_dir(workdir, job_id)
+    if not (ctl / control.RUN_SCRIPT).is_file():
+        msg = f"no such job {job_id!r} under {workdir}"
+        raise click.ClickException(msg)
+    return ctl
+
+
+def _read_text(path: Path) -> str | None:
+    if not path.is_file():
+        return None
+    return path.read_text(encoding="utf-8", errors="replace")
+
+
+def _prepare_control_dir(
+    workdir: Path, job_id: str, configfile: str, extra_args: tuple[str, ...]
+) -> Path:
+    """`ShellBackend.create()` step for step, minus the transport.
+
+    Git probes first, then `git.json`, the plugin as a package, and `run.sh`
+    last (mode 0755) so its presence means the job exists. The wrapper text is
+    never hand-written: it comes from `build_wrapper_script`.
+    """
+    ctl = _control_dir(workdir, job_id)
+    if (ctl / control.RUN_SCRIPT).exists():
+        msg = f"job {job_id!r} already prepared under {workdir}, use destroy first"
+        raise click.ClickException(msg)
+    try:
+        run_git(["rev-parse", "--is-inside-work-tree"], cwd=workdir, timeout=30)
+        sha = run_git(["rev-parse", "HEAD"], cwd=workdir, timeout=30).stdout.strip()
+        porcelain = run_git(["status", "--porcelain"], cwd=workdir, timeout=300)
+    except CommandError as exc:
+        msg = f"workdir is not a usable git checkout: {workdir}: {exc}"
+        raise click.ClickException(msg) from exc
+    dirty = any(line.strip() for line in porcelain.stdout.splitlines())
+
+    ctl.mkdir(parents=True, exist_ok=True)
+    (ctl / control.GIT_FILE).write_text(json.dumps({"sha": sha, "dirty": dirty}))
+
+    plugin_path = ctl / control.PLUGIN_DIR / DEPLOYED_PLUGIN_PATH
+    plugin_path.parent.mkdir(parents=True, exist_ok=True)
+    plugin_path.write_text(plugin_source())
+
+    SNAKEMAKE_CACHE.mkdir(parents=True, exist_ok=True)
+    PIXI_CACHE.mkdir(parents=True, exist_ok=True)
+    script = build_wrapper_script(
+        pixi_path="pixi",
+        control_dir=str(ctl),
+        configfile=configfile,
+        snakemake_args=[*DEFAULT_SNAKEMAKE_ARGS, *extra_args],
+        cache_dir=str(SNAKEMAKE_CACHE),
+    )
+    run_sh = ctl / control.RUN_SCRIPT
+    run_sh.write_text(script)
+    run_sh.chmod(0o755)
+    logger.info("control dir prepared", extra={"job_id": job_id, "ctl": str(ctl)})
+    return ctl
+
+
+def _wait_for_pid(workdir: Path, job_id: str) -> float:
+    """Seconds until the wrapper's pid file appears, or a ClickException."""
+    pid_path = _control_file(workdir, job_id, control.PID_FILE)
+    started = time.monotonic()
+    while time.monotonic() - started < LAUNCH_TIMEOUT:
+        if pid_path.is_file() and pid_path.read_text().strip():
+            return time.monotonic() - started
+        time.sleep(POLL_INTERVAL)
+    msg = "pid file never appeared"
+    raise click.ClickException(msg)
+
+
+def _job_state(workdir: Path, job_id: str) -> tuple[State, int | None]:
+    """`ShellBackend.status` without the liveness probe: files only.
+
+    The guest pid is diagnostic; the driver never signals anything from it.
+    """
+    exit_text = _read_text(_control_file(workdir, job_id, control.EXIT_FILE))
+    if exit_text is not None and exit_text.strip():
+        return "exited", int(exit_text.strip())
+    pid_text = _read_text(_control_file(workdir, job_id, control.PID_FILE))
+    if pid_text is not None and pid_text.strip():
+        return "running", None
+    return "queued", None
+
+
+# --- sandbox -------------------------------------------------------------------
+
+
+def _volumes(
+    workdir: Path, job_id: str, workdir_quota: int, cache_quota: int
+) -> dict[str, MountConfig]:
+    """The run VM's mount table, guest path -> host bind.
+
+    The workdir at its real path, `.pypsa-app` hidden behind an empty scratch
+    with only this run's control directory bound back in, `.git` read-only,
+    and the two shared caches at their real paths.
+    """
+    shadow = SHADOW_ROOT / job_id / "app_dir"
+    shadow.mkdir(parents=True, exist_ok=True)
+    ctl = _control_dir(workdir, job_id)
+    return {
+        str(workdir): MountConfig(
+            kind=MountKind.BIND,
+            bind=str(workdir),
+            quota_mib=workdir_quota,
+            override_uid=GUEST_UID,
+            override_gid=GUEST_UID,
+        ),
+        str(workdir / control.APP_DIR): MountConfig(
+            kind=MountKind.BIND,
+            bind=str(shadow),
+            quota_mib=APP_DIR_SHADOW_QUOTA_MIB,
+            noexec=True,
+            nosuid=True,
+            nodev=True,
+        ),
+        str(ctl): MountConfig(
+            kind=MountKind.BIND, bind=str(ctl), quota_mib=CONTROL_DIR_QUOTA_MIB
+        ),
+        str(workdir / GIT_DIR): MountConfig(
+            kind=MountKind.BIND,
+            bind=str(workdir / GIT_DIR),
+            readonly=True,
+            noexec=True,
+            nosuid=True,
+            nodev=True,
+        ),
+        str(PIXI_CACHE): MountConfig(
+            kind=MountKind.BIND, bind=str(PIXI_CACHE), quota_mib=cache_quota
+        ),
+        str(SNAKEMAKE_CACHE): MountConfig(
+            kind=MountKind.BIND, bind=str(SNAKEMAKE_CACHE), quota_mib=cache_quota
+        ),
+    }
+
+
+async def _load_runner_image() -> None:
+    if not RUNNER_TARBALL.is_file():
+        msg = (
+            f"runner tarball missing: {RUNNER_TARBALL} "
+            "(bash scripts/build_sandbox_images.sh runner)"
+        )
+        raise click.ClickException(msg)
+    started = time.monotonic()
+    await Image.load(str(RUNNER_TARBALL), tag=RUNNER_TAG)
+    handle = await Image.get(RUNNER_TAG)
+    logger.info(
+        "runner image loaded in %.1fs, digest %s",
+        time.monotonic() - started,
+        handle.manifest_digest,
+    )
+
+
+async def _launch(workdir: Path, job_id: str, spec: VmSpec) -> None:
+    await _load_runner_image()
+    volumes = _volumes(workdir, job_id, spec.workdir_quota_mib, spec.cache_quota_mib)
+    network = (
+        Network.none()
+        if spec.no_network
+        else Network.from_profiles(NetworkProfile.PUBLIC)
+    )
+    name = sandbox_name(job_id)
+    boot_started = time.monotonic()
+    try:
+        sandbox = await Sandbox.create(
+            name,
+            image=Image.oci(RUNNER_TAG, root_disk=RootDisk.managed(spec.rootfs_mib)),
+            cpus=spec.cpus,
+            memory=spec.memory_mib,
+            detached=True,
+            ephemeral=False,
+            replace=False,
+            user=f"{GUEST_UID}:{GUEST_UID}",
+            security=SecurityProfile.RESTRICTED,
+            workdir=str(workdir),
+            network=network,
+            env=GUEST_ENV,
+            volumes=volumes,
+            max_duration=None,
+            idle_timeout=None,
+            pull_policy=PullPolicy.NEVER,
+        )
+    except SandboxAlreadyExistsError as exc:
+        msg = "job already launched, use destroy first"
+        raise click.ClickException(msg) from exc
+    boot_seconds = time.monotonic() - boot_started
+    logger.info("sandbox %s booted in %.1fs", name, boot_seconds)
+
+    # The wrapper daemonises inside the guest so this exec session returns at
+    # once and the driver may exit; detached=True keeps the VM alive.
+    run_sh = str(_control_file(workdir, job_id, control.RUN_SCRIPT))
+    start = f"setsid bash {shlex.quote(run_sh)} </dev/null >/dev/null 2>&1 &"
+    out = await sandbox.shell(start, cwd=str(workdir), timeout=30)
+    if not out.success:
+        msg = (
+            f"starting the wrapper failed (exit {out.exit_code}): "
+            f"{out.stderr_text.strip()}"
+        )
+        raise click.ClickException(msg)
+    pid_seconds = await asyncio.to_thread(_wait_for_pid, workdir, job_id)
+    logger.info("pid file appeared %.1fs after the wrapper started", pid_seconds)
+    await sandbox.detach()
+    click.echo(name)
+    click.echo(f"boot_seconds {boot_seconds:.2f}")
+    click.echo(f"pid_seconds {pid_seconds:.2f}")
+
+
+async def _handle_or_none(job_id: str) -> SandboxHandle | None:
+    try:
+        return await Sandbox.get(sandbox_name(job_id))
+    except SandboxNotFoundError:
+        return None
+
+
+def _fmt_ts(value: float | None) -> str:
+    return f"{value:.3f}" if value is not None else "-"
+
+
+async def _status(workdir: Path, job_id: str) -> None:
+    _require_job(workdir, job_id)
+    state, exit_code = _job_state(workdir, job_id)
+    click.echo(f"state {state}")
+    click.echo(f"exit_code {exit_code if exit_code is not None else '-'}")
+    handle = await _handle_or_none(job_id)
+    if handle is None:
+        click.echo("sandbox absent")
+        return
+    click.echo(f"sandbox_status {handle.status.value}")
+    click.echo(f"sandbox_id {handle.id}")
+    click.echo(f"sandbox_created_at {_fmt_ts(handle.created_at)}")
+
+
+def _tail(workdir: Path, job_id: str, stream: Stream, offset: int, limit: int) -> None:
+    """One chunk, cut at the last newline while the job is still running."""
+    _require_job(workdir, job_id)
+    state, _ = _job_state(workdir, job_id)
+    path = _control_file(workdir, job_id, control.STREAM_FILES[stream])
+    raw = b""
+    if path.is_file():
+        with path.open("rb") as f:
+            f.seek(offset)
+            raw = f.read(max(0, min(limit, MAX_TAIL_LIMIT)))
+    if state == "exited":
+        kept = raw
+    else:
+        newline_at = raw.rfind(b"\n")
+        kept = b"" if newline_at == -1 else raw[: newline_at + 1]
+    sys.stdout.buffer.write(kept)
+    sys.stdout.buffer.flush()
+    click.echo(f"next_offset {offset + len(kept)}", err=True)
+    click.echo(f"exited {state == 'exited'}", err=True)
+
+
+async def _ps() -> None:
+    cursor: str | None = None
+    while True:
+        page = await Sandbox.list_with(cursor=cursor)
+        for handle in page.sandboxes:
+            if handle.name.startswith("run-"):
+                click.echo(
+                    f"{handle.name} {handle.status.value} {handle.id} "
+                    f"{_fmt_ts(handle.created_at)}"
+                )
+        cursor = page.next_cursor
+        if cursor is None:
+            return
+
+
+async def _connect(job_id: str) -> Sandbox:
+    handle = await Sandbox.get(sandbox_name(job_id))
+    return await handle.connect(timeout=30)
+
+
+async def _exec_in_guest(job_id: str, script: str, exec_timeout: float) -> int:
+    """Run `script` under /bin/sh in the guest, relaying its streams."""
+    sandbox = await _connect(job_id)
+    out = await sandbox.exec("/bin/sh", ["-c", script], timeout=exec_timeout)
+    sys.stdout.write(out.stdout_text)
+    sys.stdout.flush()
+    if out.stderr_text:
+        click.echo(out.stderr_text.rstrip("\n"), err=True)
+    return out.exit_code
+
+
+REATTACH_PROBE = "cat /proc/loadavg && ps -eo pid,pgid,etime,cmd | grep -c snakemake"
+
+
+async def _reattach(job_id: str) -> None:
+    sandbox = await _connect(job_id)
+    click.echo(f"owns_lifecycle {await sandbox.owns_lifecycle}")
+    out = await sandbox.exec("/bin/sh", ["-c", REATTACH_PROBE], timeout=30)
+    click.echo(out.stdout_text.rstrip("\n"))
+    if out.stderr_text:
+        click.echo(out.stderr_text.rstrip("\n"), err=True)
+    click.echo(f"probe_exit {out.exit_code}")
+
+
+def _locks_state(workdir: Path) -> str:
+    locks = workdir / ".snakemake" / "locks"
+    if not locks.is_dir():
+        return "absent"
+    return "empty" if not any(locks.iterdir()) else "held"
+
+
+async def _cancel(workdir: Path, job_id: str, *, force: bool) -> None:
+    _require_job(workdir, job_id)
+    handle = await Sandbox.get(sandbox_name(job_id))
+    started = time.monotonic()
+    if force:
+        await handle.kill(timeout=STOP_TIMEOUT)
+    else:
+        await handle.stop(timeout=STOP_TIMEOUT)
+    handle = await handle.refresh()
+    elapsed = time.monotonic() - started
+    click.echo(f"sandbox_status {handle.status.value}")
+    click.echo(f"stop_seconds {elapsed:.2f}")
+    _, exit_code = _job_state(workdir, job_id)
+    click.echo(f"exitcode_written {exit_code is not None}")
+    click.echo(f"snakemake_locks {_locks_state(workdir)}")
+
+
+async def _destroy(job_id: str) -> None:
+    handle = await _handle_or_none(job_id)
+    if handle is None:
+        click.echo("sandbox absent")
+    else:
+        await handle.destroy(force=True, timeout=STOP_TIMEOUT)
+        click.echo(f"destroyed {sandbox_name(job_id)}")
+    shadow = SHADOW_ROOT / job_id
+    if shadow.is_dir():
+        shutil.rmtree(shadow)
+
+
+METRICS_COLUMNS = (
+    "timestamp_ms",
+    "cpu_percent",
+    "memory_bytes",
+    "memory_host_resident_bytes",
+    "disk_read_bytes",
+    "disk_write_bytes",
+    "net_rx_bytes",
+    "net_tx_bytes",
+    "upper_used_bytes",
+    "uptime_ms",
+)
+
+LIVE_STATUSES = (SandboxStatus.STARTING, SandboxStatus.RUNNING)
+
+
+async def _metrics(job_id: str, f: TextIO, interval: float, *, header: bool) -> None:
+    """One `SandboxMetrics` row per interval until the sandbox stops."""
+    writer = csv.writer(f)
+    if header:
+        writer.writerow(METRICS_COLUMNS)
+        f.flush()
+    while True:
+        handle = await _handle_or_none(job_id)
+        if handle is None or handle.status not in LIVE_STATUSES:
+            status = handle.status.value if handle is not None else "absent"
+            logger.info("sandbox is %s, metrics sampling ends", status)
+            return
+        try:
+            m = await handle.metrics()
+        except MetricsUnavailableError:
+            logger.warning("metrics unavailable this tick", exc_info=True)
+        else:
+            writer.writerow(
+                [
+                    f"{m.timestamp_ms:.0f}",
+                    f"{m.cpu_percent:.2f}",
+                    m.memory_bytes,
+                    m.memory_host_resident_bytes,
+                    m.disk_read_bytes,
+                    m.disk_write_bytes,
+                    m.net_rx_bytes,
+                    m.net_tx_bytes,
+                    m.upper_used_bytes,
+                    m.uptime_ms,
+                ]
+            )
+            f.flush()
+        await asyncio.sleep(interval)
+
+
+def _bare(workdir: Path, job_id: str) -> None:
+    """The throughput baseline: the same wrapper spawned on the host.
+
+    Mirrors `ProcessTransport.spawn_detached`: `bash run.sh` in its own
+    session with stdio on devnull, `PIXI_CACHE_DIR` pointed at the same cache
+    the VMs use.
+    """
+    run_sh = _control_file(workdir, job_id, control.RUN_SCRIPT)
+    bash = shutil.which("bash")
+    if bash is None:
+        msg = "bash not found on PATH"
+        raise click.ClickException(msg)
+    proc = subprocess.Popen(  # noqa: S603 argv is fixed, the script path is ours
+        [bash, str(run_sh)],
+        cwd=workdir,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+        env={**os.environ, "PIXI_CACHE_DIR": str(PIXI_CACHE)},
+    )
+    pid_seconds = _wait_for_pid(workdir, job_id)
+    click.echo(f"host_pid {proc.pid}")
+    click.echo(f"pid_seconds {pid_seconds:.2f}")
+
+
+# --- cli -----------------------------------------------------------------------
+
+
+def _run(name: str, coro: Coroutine[object, object, None]) -> None:
+    """Drive one async subcommand, rendering SDK failures uniformly."""
+    try:
+        asyncio.run(coro)
+    except MicrosandboxError as exc:
+        msg = f"{name} failed: {type(exc).__name__}: {exc}"
+        raise click.ClickException(msg) from exc
+
+
+def _workdir_arg(value: str) -> Path:
+    path = Path(value).resolve()
+    if not path.is_dir():
+        msg = f"workdir is not a directory: {path}"
+        raise click.BadParameter(msg)
+    return path
+
+
+workdir_argument = click.argument("workdir", type=_workdir_arg)
+job_id_option = click.option("--job-id", required=True, type=control.validate_job_id)
+
+
 @click.group()
 @click.option("-v", "--verbose", is_flag=True, help="Debug logging on stderr.")
 def cli(*, verbose: bool) -> None:
@@ -242,6 +760,130 @@ def preflight() -> None:
     if failed:
         msg = f"preflight failed: {failed[0]}"
         raise click.ClickException(msg)
+
+
+@cli.command()
+@workdir_argument
+@job_id_option
+@click.option("--configfile", required=True, help="Config path relative to WORKDIR.")
+@click.option("--arg", "args", multiple=True, help="Extra snakemake argument.")
+@click.option("--cpus", default=8, show_default=True)
+@click.option("--memory-mib", default=16384, show_default=True)
+@click.option("--rootfs-mib", default=8192, show_default=True)
+@click.option("--workdir-quota-mib", default=51200, show_default=True)
+@click.option("--cache-quota-mib", default=51200, show_default=True)
+@click.option("--no-network", is_flag=True, help="Network none instead of public.")
+def launch(  # noqa: PLR0913 one option per knob the spike varies
+    *,
+    workdir: Path,
+    job_id: str,
+    configfile: str,
+    args: tuple[str, ...],
+    cpus: int,
+    memory_mib: int,
+    rootfs_mib: int,
+    workdir_quota_mib: int,
+    cache_quota_mib: int,
+    no_network: bool,
+) -> None:
+    """Prepare the control dir, boot the VM and start the wrapper in it."""
+    spec = VmSpec(
+        cpus=cpus,
+        memory_mib=memory_mib,
+        rootfs_mib=rootfs_mib,
+        workdir_quota_mib=workdir_quota_mib,
+        cache_quota_mib=cache_quota_mib,
+        no_network=no_network,
+    )
+    _prepare_control_dir(workdir, job_id, configfile, args)
+    _run("launch", _launch(workdir, job_id, spec))
+
+
+@cli.command()
+@workdir_argument
+@job_id_option
+def status(workdir: Path, job_id: str) -> None:
+    """The run's state from its control files plus the SDK handle."""
+    _run("status", _status(workdir, job_id))
+
+
+@cli.command()
+@workdir_argument
+@job_id_option
+@click.option("--stream", type=click.Choice(["console", "events"]), default="console")
+@click.option("--offset", default=0, show_default=True)
+@click.option("--limit", default=65536, show_default=True)
+def tail(workdir: Path, job_id: str, stream: Stream, offset: int, limit: int) -> None:
+    """One byte-offset chunk of the console or events log."""
+    _tail(workdir, job_id, stream, offset, limit)
+
+
+@cli.command()
+def ps() -> None:
+    """Every `run-*` sandbox the runtime knows: name status id created_at."""
+    _run("ps", _ps())
+
+
+@cli.command()
+@job_id_option
+def reattach(job_id: str) -> None:
+    """Connect to the run's VM from this fresh process and probe it."""
+    _run("reattach", _reattach(job_id))
+
+
+@cli.command(name="exec", context_settings={"ignore_unknown_options": True})
+@job_id_option
+@click.option("--timeout", default=600.0, show_default=True)
+@click.argument("script", nargs=-1, required=True)
+def exec_(job_id: str, timeout: float, script: tuple[str, ...]) -> None:
+    """Run a shell snippet inside the run's VM (for the measurements)."""
+    code = 0
+
+    async def go() -> None:
+        nonlocal code
+        code = await _exec_in_guest(job_id, " ".join(script), timeout)
+
+    _run("exec", go())
+    sys.exit(code)
+
+
+@cli.command()
+@workdir_argument
+@job_id_option
+@click.option("--force", is_flag=True, help="kill() instead of stop().")
+def cancel(workdir: Path, job_id: str, *, force: bool) -> None:
+    """Stop the run by stopping its named sandbox, then report what is left."""
+    _run("cancel", _cancel(workdir, job_id, force=force))
+
+
+@cli.command()
+@job_id_option
+def destroy(job_id: str) -> None:
+    """Remove the run's sandbox and its shadow scratch."""
+    _run("destroy", _destroy(job_id))
+
+
+@cli.command()
+@job_id_option
+@click.option("--out", required=True, type=click.Path(path_type=Path))
+@click.option("--interval", default=60.0, show_default=True)
+def metrics(job_id: str, out: Path, interval: float) -> None:
+    """Append one metrics row per interval to OUT until the sandbox stops."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    header = not out.exists() or out.stat().st_size == 0
+    with out.open("a", newline="") as f:
+        _run("metrics", _metrics(job_id, f, interval, header=header))
+
+
+@cli.command()
+@workdir_argument
+@job_id_option
+@click.option("--configfile", required=True, help="Config path relative to WORKDIR.")
+@click.option("--arg", "args", multiple=True, help="Extra snakemake argument.")
+def bare(workdir: Path, job_id: str, configfile: str, args: tuple[str, ...]) -> None:
+    """The same run on the host, no VM: the throughput baseline."""
+    _prepare_control_dir(workdir, job_id, configfile, args)
+    _bare(workdir, job_id)
 
 
 if __name__ == "__main__":
