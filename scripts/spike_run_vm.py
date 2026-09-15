@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Literal, TextIO
 
 import click
 from microsandbox import (
+    ExecOutput,
     HostPermissions,
     Image,
     MetricsUnavailableError,
@@ -331,7 +332,10 @@ def _prepare_control_dir(
     """`ShellBackend.create()` step for step, `run.sh` written last as the marker."""
     ctl = _control_dir(workdir, job_id)
     if (ctl / control.RUN_SCRIPT).exists():
-        msg = f"job {job_id!r} already prepared under {workdir}, use destroy first"
+        msg = (
+            f"job {job_id!r} already prepared, run destroy --job-id {job_id} "
+            f"--workdir {workdir} first"
+        )
         raise click.ClickException(msg)
     try:
         run_git(["rev-parse", "--is-inside-work-tree"], cwd=workdir, timeout=30)
@@ -341,6 +345,10 @@ def _prepare_control_dir(
         msg = f"workdir is not a usable git checkout: {workdir}: {exc}"
         raise click.ClickException(msg) from exc
     dirty = any(line.strip() for line in porcelain.stdout.splitlines())
+
+    if not (workdir / GIT_DIR).is_dir():
+        msg = f"{workdir / GIT_DIR} is not a directory (worktree or submodule checkout)"
+        raise click.ClickException(msg)
 
     ctl.mkdir(parents=True, exist_ok=True)
     (ctl / control.GIT_FILE).write_text(json.dumps({"sha": sha, "dirty": dirty}))
@@ -417,6 +425,8 @@ def _volumes(workdir: Path, job_id: str, spec: VmSpec) -> dict[str, MountConfig]
             noexec=True,
             nosuid=True,
             nodev=True,
+            host_permissions=hp,
+            stat_virtualization=sv,
         ),
         str(ctl): MountConfig(
             kind=MountKind.BIND,
@@ -432,6 +442,8 @@ def _volumes(workdir: Path, job_id: str, spec: VmSpec) -> dict[str, MountConfig]
             noexec=True,
             nosuid=True,
             nodev=True,
+            host_permissions=hp,
+            stat_virtualization=sv,
         ),
         str(PIXI_CACHE): MountConfig(
             kind=MountKind.BIND,
@@ -477,6 +489,15 @@ async def _load_runner_image() -> None:
     )
 
 
+def _check_started(out: ExecOutput) -> None:
+    if not out.success:
+        msg = (
+            f"starting the wrapper failed (exit {out.exit_code}): "
+            f"{out.stderr_text.strip()}"
+        )
+        raise click.ClickException(msg)
+
+
 async def _launch(workdir: Path, job_id: str, spec: VmSpec) -> None:
     await _load_runner_image()
     volumes = _volumes(workdir, job_id, spec)
@@ -511,7 +532,7 @@ async def _launch(workdir: Path, job_id: str, spec: VmSpec) -> None:
             pull_policy=PullPolicy.NEVER,
         )
     except SandboxAlreadyExistsError as exc:
-        msg = "job already launched, use destroy first"
+        msg = f"job already launched, run destroy --job-id {job_id} first"
         raise click.ClickException(msg) from exc
     boot_seconds = time.monotonic() - boot_started
     logger.info("sandbox %s booted in %.1fs", name, boot_seconds)
@@ -520,14 +541,15 @@ async def _launch(workdir: Path, job_id: str, spec: VmSpec) -> None:
     # once and the driver may exit.
     run_sh = str(_control_file(workdir, job_id, control.RUN_SCRIPT))
     start = f"setsid bash {shlex.quote(run_sh)} </dev/null >/dev/null 2>&1 &"
-    out = await sandbox.shell(start, cwd=str(workdir), timeout=30)
-    if not out.success:
-        msg = (
-            f"starting the wrapper failed (exit {out.exit_code}): "
-            f"{out.stderr_text.strip()}"
-        )
-        raise click.ClickException(msg)
-    pid_seconds = await asyncio.to_thread(_wait_for_pid, workdir, job_id)
+    try:
+        out = await sandbox.shell(start, cwd=str(workdir), timeout=30)
+        _check_started(out)
+        pid_seconds = await asyncio.to_thread(_wait_for_pid, workdir, job_id)
+    except (click.ClickException, MicrosandboxError):
+        # No wrapper pid exists yet, so nothing is lost by tearing the VM down.
+        await sandbox.destroy(force=True, timeout=STOP_TIMEOUT)
+        logger.info("sandbox %s destroyed after a failed launch", name)
+        raise
     logger.info("pid file appeared %.1fs after the wrapper started", pid_seconds)
     click.echo(name)
     click.echo(f"boot_seconds {boot_seconds:.2f}")
@@ -655,7 +677,7 @@ async def _cancel(workdir: Path, job_id: str, *, force: bool) -> None:
     click.echo(f"snakemake_locks {_locks_state(workdir)}")
 
 
-async def _destroy(job_id: str) -> None:
+async def _destroy(job_id: str, workdir: Path | None) -> None:
     handle = await _handle_or_none(job_id)
     if handle is None:
         click.echo("sandbox absent")
@@ -665,6 +687,11 @@ async def _destroy(job_id: str) -> None:
     shadow = SHADOW_ROOT / job_id
     if shadow.is_dir():
         shutil.rmtree(shadow)
+    if workdir is not None:
+        ctl = _control_dir(workdir, job_id)
+        if ctl.is_dir():
+            shutil.rmtree(ctl)
+            click.echo(f"removed {ctl}")
 
 
 METRICS_COLUMNS = (
@@ -793,13 +820,7 @@ def _rules(workdir: Path, job_id: str, top: int) -> None:
 
 
 def _output_visible(workdir: Path, rel: str) -> bool:
-    path = workdir / rel
-    if path.is_dir():
-        return True
-    try:
-        return path.stat().st_size > 0
-    except OSError:
-        return False
+    return (workdir / rel).exists()
 
 
 def _visibility(workdir: Path, job_id: str, out: Path, timeout_s: float) -> None:
@@ -923,7 +944,10 @@ def preflight() -> None:
 @click.option(
     "--detached-envs",
     is_flag=True,
-    help="PIXI_DETACHED_ENVIRONMENTS under the pixi cache mount.",
+    help=(
+        "Point PIXI_CACHE_DETACHED_ENVIRONMENTS_DIR at the pixi cache mount; only "
+        "effective when the workdir's .pixi/config.toml sets detached-environments."
+    ),
 )
 @click.option(
     "--stat-virtualization",
@@ -1047,9 +1071,15 @@ def cancel(workdir: Path, job_id: str, *, force: bool) -> None:
 
 @cli.command()
 @job_id_option
-def destroy(job_id: str) -> None:
-    """Remove the run's sandbox and its shadow scratch."""
-    _run("destroy", _destroy(job_id))
+@click.option(
+    "--workdir",
+    type=_workdir_arg,
+    default=None,
+    help="Also remove the run's control directory under this workdir.",
+)
+def destroy(job_id: str, workdir: Path | None) -> None:
+    """Remove the sandbox and shadow scratch, and the control dir with --workdir."""
+    _run("destroy", _destroy(job_id, workdir))
 
 
 @cli.command()
