@@ -91,12 +91,17 @@ opt-in overlay to `microvm`, picked up only on a host with `/dev/kvm`: the Makef
 `KVM_GID := $(shell test -e /dev/kvm && stat -c %g /dev/kvm)` (GNU `stat`; empty, hence no overlay,
 on any host without the device — including a Mac, where `stat -c` isn't even the right flag) and
 adds `-f compose/compose.sandbox.yaml` to `COMPOSE`/`COMPOSE_TEST`/`COMPOSE_ISO` whenever it is
-non-empty. On such a host `make dev` and `make test-stack-up` also depend on `make sandbox-images`
-first, so the agent has a tarball to load. The overlay gives the `agent` and `snakedispatch`
-containers `/dev/kvm` and `KVM_GID`; `entrypoint.sh` adds `appuser` to a group sharing that gid
-(creating one if the host's doesn't already exist in the container) before dropping to it via
-`gosu`, so the sandbox runtime opens the device without the container running as root or gaining
-capabilities.
+non-empty. The probe only runs when nothing already set `KVM_GID`, so an env var or a command-line
+override always wins — `KVM_GID= make dev` forces the base stack even on a KVM host. On a host
+where the overlay is in play, `make dev`, `make test-stack-up` and `make test-stack-up-isolated`
+also depend on `make sandbox-images`, which shells out to the build script's own `--check` first
+so a tarball that already reflects the current Dockerfile and pinned requirements isn't rebuilt on
+every invocation. The overlay gives the `agent` and `snakedispatch` containers `/dev/kvm` and
+`KVM_GID`; `entrypoint.sh` adds `appuser` to a group sharing that gid (creating one if the host's
+doesn't already exist in the container) before dropping to it via `gosu`, so the sandbox runtime
+opens the device without the container running as root or gaining capabilities. It refuses to
+boot instead if `KVM_GID=0` (the device is owned by the root group on the host) rather than put
+appuser in root.
 
 ### Test suites
 

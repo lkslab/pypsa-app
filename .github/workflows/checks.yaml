@@ -256,8 +256,11 @@ jobs:
     - name: Run integration suite
       run: make test-integration
 
-    # Same flags as the Makefile's COMPOSE_TEST, inlined so this file stays the
-    # only thing the CI jobs add.
+    # Base flags of the Makefile's COMPOSE_TEST, inlined so this file stays the
+    # only thing the CI jobs add - minus the conditional KVM overlay, since
+    # `docker compose logs`/`ps` target already-running containers by project
+    # name and don't need it, even on a runner that happens to expose
+    # /dev/kvm (COMPOSE_TEST would have added it when the stack came up).
     - name: Dump stack diagnostics
       if: failure()
       run: |

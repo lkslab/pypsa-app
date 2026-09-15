@@ -34,7 +34,7 @@ services:
 
   # snakedispatch stays unsafe-process (microvm lands there in a later phase),
   # but gets the same device, group id and tarball mount so this stack shape
-  # already matches what CI exercises.
+  # already renders the way phase 3 will run it.
   snakedispatch:
     devices:
     - /dev/kvm:/dev/kvm
