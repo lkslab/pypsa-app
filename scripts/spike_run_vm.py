@@ -364,6 +364,7 @@ def _prepare_control_dir(
         control_dir=str(ctl),
         configfile=configfile,
         snakemake_args=[*DEFAULT_SNAKEMAKE_ARGS, *extra_args],
+        job_id=job_id,
         cache_dir=str(SNAKEMAKE_CACHE),
     )
     run_sh = ctl / control.RUN_SCRIPT
