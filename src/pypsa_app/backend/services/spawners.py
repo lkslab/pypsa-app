@@ -6,7 +6,7 @@ launcher's own `snakedispatch.models.HealthResponse` into one shape this
 process reads regardless of which spawner reported it (`extra="ignore"`
 tolerates whichever spawner-specific fields the other doesn't have, e.g.
 `transport`). `probe_agent`/`probe_launcher` never raise, mirroring
-`ComputeBackend.health()` itself: an unreachable or unparseable spawner is a
+`ComputeBackend.health()` itself: an unreachable or unparsable spawner is a
 value, not an exception. `verify_agent_runtime` is the one function here that
 can raise, and only for a real mismatch between what this process is
 configured to expect and what the agent reports — an agent that simply isn't

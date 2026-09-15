@@ -22,8 +22,8 @@ from tests.helpers.waiting import wait_for
 
 
 def test_decode_capped_returns_text_and_truncated_flag() -> None:
-    text, truncated = decode_capped(bytearray(b"hello"), output_cap=3)
-    assert text == "hel"
+    text, truncated = decode_capped(bytearray(b"abcdef"), output_cap=3)
+    assert text == "abc"
     assert truncated is True
 
 

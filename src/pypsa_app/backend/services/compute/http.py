@@ -129,7 +129,7 @@ class HttpComputeBackend:
 
         `GET /health` answers 200 (ok) or 503 (degraded) with the same
         `HealthResponse` body either way, so both are parsed the same way. A
-        transport error or an unparseable body means the backend cannot be
+        transport error or an unparsable body means the backend cannot be
         evaluated at all, never raised as an error.
         """
         try:

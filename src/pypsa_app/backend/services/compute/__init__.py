@@ -92,7 +92,7 @@ class ComputeBackend(Protocol):
     def health(self) -> HealthResponse | None:
         """This backend's launcher-reported health, or `None` if unreachable.
 
-        Never raises: a transport failure or an unparseable response is
+        Never raises: a transport failure or an unparsable response is
         reported as `None`, the same as an adapter that never got an answer.
         """
         ...
