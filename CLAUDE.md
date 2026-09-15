@@ -76,6 +76,7 @@ make test-stack-down   # tear it down (-v, so the next boot starts empty)
 make check-compose  # render every compose stack shape (dev/test/isolated/sandbox/preview), Docker-only, not part of `make check`
 
 make sandbox-images  # build the agent's sandbox image, save it to data/sandbox-images/sandbox.tar
+bash scripts/build_sandbox_images.sh runner  # the prototype workflow-run guest image (data/sandbox-images/runner.tar), spike-only for now
 ```
 
 `make dev` is live: the `api` container bind-mounts `src/` and runs with `--reload`, and a
