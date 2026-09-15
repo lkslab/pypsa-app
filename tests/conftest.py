@@ -49,11 +49,11 @@ def _default_sandbox_image() -> str:
 def _is_path_like(image: str) -> bool:
     """True for a filesystem path (a tarball); false for a registry reference.
 
-    A bare reference like ``ghcr.io/example/sandbox:latest`` never exists as
-    a local file and needs none, unlike the tarball path `make sandbox-images`
+    A reference like ``ghcr.io/example/sandbox:latest`` never exists as a
+    local file and needs none, unlike the tarball path `make sandbox-images`
     produces.
     """
-    return os.sep in image or image.endswith(".tar")
+    return image.endswith(".tar") or Path(image).is_absolute()
 
 
 def _kvm_skip_reason() -> str | None:

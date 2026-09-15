@@ -265,7 +265,10 @@ class MicroVMExecutor:
                 )
                 return ExecResult(
                     stdout="",
-                    stderr=str(e),
+                    stderr=(
+                        "The command could not be started in the sandbox: "
+                        f"{type(e).__name__}"
+                    ),
                     exit_code=-1,
                     truncated=False,
                     timed_out=False,

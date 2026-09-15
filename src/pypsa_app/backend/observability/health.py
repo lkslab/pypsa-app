@@ -222,11 +222,12 @@ async def _check_snakedispatch(settings: Settings, registry: BackendRegistry) ->
     }
 
     unreachable = sorted(name for name, probe in probes.items() if not probe.reachable)
-    if unreachable:
-        return _unhealthy(f"unreachable: {', '.join(unreachable)}")
-
-    if hung:
-        return _unhealthy(f"timed out: {', '.join(hung)}")
+    failures = [
+        f"unreachable: {', '.join(unreachable)}" if unreachable else "",
+        f"timed out: {', '.join(hung)}" if hung else "",
+    ]
+    if any(failures):
+        return _unhealthy("; ".join(part for part in failures if part))
 
     degraded = sorted(
         name
