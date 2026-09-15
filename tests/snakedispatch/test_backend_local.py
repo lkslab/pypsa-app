@@ -186,6 +186,41 @@ class TestStatusAndTail:
         assert "line one" in console
         assert "line two" in console
 
+    async def test_unlock_output_is_never_truncated_by_the_main_invocation(
+        self, workdir: Path, pixi_dir: Path
+    ) -> None:
+        """The wrapper's `--unlock` line appends to the console log, and the
+        main invocation right after it must append too: truncating there
+        would corrupt the app's byte-offset tailing (an offset already past
+        the unlock output, then the file shrinking out from under it)."""
+        pixi = write_fake_pixi(
+            pixi_dir,
+            unlock_lines=["unlocking"],
+            lines=["line one", "line two"],
+            sleep=0.2,
+        )
+        backend = _backend(pixi)
+
+        await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+        console_path = _control_dir(workdir) / control.CONSOLE_LOG
+        sizes: list[int] = []
+        for _ in range(50):
+            if console_path.exists():
+                sizes.append(console_path.stat().st_size)
+            await asyncio.sleep(0.05)
+
+        final = await _wait_for_exit(backend, JOB_ID, str(workdir))
+        assert final.exit_code == 0
+
+        console = console_path.read_text()
+        assert "unlocking" in console
+        assert "line one" in console
+        assert "line two" in console
+        assert console.index("unlocking") < console.index("line one")
+        # Never shrinks: a truncating main invocation would drop the file
+        # back below the unlock output's size partway through.
+        assert sizes == sorted(sizes)
+
     async def test_nonzero_exit_code_surfaces(
         self, workdir: Path, pixi_dir: Path
     ) -> None:

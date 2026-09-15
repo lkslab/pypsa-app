@@ -113,6 +113,7 @@ def write_fake_pixi(
     *,
     exit_code: int = 0,
     lines: Sequence[str] = (),
+    unlock_lines: Sequence[str] = (),
     events_lines: Sequence[str] = (),
     sleep: float = 0.0,
     has_plugin: bool = True,
@@ -122,18 +123,22 @@ def write_fake_pixi(
 
     `pixi run python -c "import <module>"` (the wrapper's plugin probe)
     exits 0 when `has_plugin`, non-zero otherwise. `pixi run snakemake
-    --unlock ...` (the wrapper's unlock line) exits 0 at once, no output, no
-    sleep, no events, so it never doubles a test's console or events; when
-    `argv_log` is given it still logs its own argv first, ahead of the main
-    invocation's. `pixi run snakemake ...` (the main invocation) echoes
-    `lines` to stdout (captured by the wrapper into `stdout.log`), appends
-    `events_lines` to whatever path follows a `--logger-*-events` argument
-    (only present when the plugin probe succeeded), sleeps `sleep` seconds,
-    then exits `exit_code`. When `argv_log` is given, it also writes one line
-    per argument it received, followed by a final
+    --unlock ...` (the wrapper's unlock line) echoes `unlock_lines` to stdout
+    (captured by the wrapper into `stdout.log`, same as the main invocation's
+    own output) then exits 0 at once, no sleep, no events; when `argv_log` is
+    given it still logs its own argv first, ahead of the main invocation's.
+    `pixi run snakemake ...` (the main invocation) echoes `lines` to stdout
+    (captured by the wrapper into `stdout.log`), appends `events_lines` to
+    whatever path follows a `--logger-*-events` argument (only present when
+    the plugin probe succeeded), sleeps `sleep` seconds, then exits
+    `exit_code`. When `argv_log` is given, it also writes one line per
+    argument it received, followed by a final
     `SNAKEMAKE_OUTPUT_CACHE=<value or empty>` line, to that path.
     """
     echo_lines = "\n".join(f"echo {shlex.quote(line)}" for line in lines) or ":"
+    echo_unlock_lines = (
+        "\n".join(f"echo {shlex.quote(line)}" for line in unlock_lines) or ":"
+    )
     echo_events = (
         "\n".join(
             f'echo {shlex.quote(line)} >> "$events_path"' for line in events_lines
@@ -159,6 +164,7 @@ if [ "$cmd" = "snakemake" ]; then
     shift 2
     {log_argv}
     if [ "$1" = "--unlock" ]; then
+{echo_unlock_lines}
         exit 0
     fi
     events_path=""

@@ -110,5 +110,5 @@ if {pixi} run python -c "import {PLUGIN_MODULE}" >/dev/null 2>&1; then
 fi
 {unlock_line}
 {snakemake_line} \\
-    > "$CTL/{CONSOLE_LOG}" 2>&1
+    >> "$CTL/{CONSOLE_LOG}" 2>&1
 {exit_block}"""

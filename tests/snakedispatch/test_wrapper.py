@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 from snakedispatch.wrapper import PLUGIN_MODULE, PLUGIN_NAME, build_wrapper_script
 
 
@@ -91,7 +93,18 @@ class TestBuildWrapperScript:
 
     def test_stdout_redirected_to_console_log(self):
         script = self._build()
-        assert '> "$CTL/stdout.log" 2>&1' in script
+        assert '>> "$CTL/stdout.log" 2>&1' in script
+
+    def test_console_log_is_never_truncated(self):
+        # The unlock invocation runs first and appends its own output to the
+        # console log; if the main invocation truncated it (`>` instead of
+        # `>>`), the app's byte-offset tailing would corrupt the stream. A
+        # single, non-appending `>` redirect to the console log would match
+        # here (an `>>` doesn't, since the lookbehind excludes a `>`
+        # immediately before it).
+        script = self._build()
+        assert re.search(r'(?<!>)> "\$CTL/stdout\.log"', script) is None
+        assert script.count('>> "$CTL/stdout.log" 2>&1') == 2
 
     def test_starts_with_shebang(self):
         script = self._build()
@@ -113,7 +126,7 @@ class TestBuildWrapperScript:
             "fi\n"
             '/opt/pixi run snakemake --unlock >> "$CTL/stdout.log" 2>&1 || true\n'
             '/opt/pixi run snakemake "${LOGGER_ARGS[@]}" --rerun-incomplete \\\n'
-            '    > "$CTL/stdout.log" 2>&1\n'
+            '    >> "$CTL/stdout.log" 2>&1\n'
             'echo $? > "$CTL/exitcode"\n'
         )
 
