@@ -81,7 +81,7 @@ MIN_FREE_GIB = 60
 # sockaddr_un.sun_path on Linux, including the NUL terminator.
 UNIX_PATH_MAX = 108
 # Where msb keeps its state unless MSB_HOME says otherwise.
-DEFAULT_MSB_HOME = Path.home() / ".msb"
+DEFAULT_MSB_HOME = Path.home() / ".microsandbox"
 REFLINK_FILESYSTEMS = {"btrfs", "xfs"}
 
 KVM_DEVICE = Path("/dev/kvm")
