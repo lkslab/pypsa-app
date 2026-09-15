@@ -133,6 +133,7 @@ ARG PIXI_VERSION=0.69.0
 RUN apt-get update && apt-get install -y --no-install-recommends \
     bash \
     ca-certificates \
+    curl \
     git \
     procps \
     && rm -rf /var/lib/apt/lists/*
