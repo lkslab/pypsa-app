@@ -328,10 +328,14 @@ class TestCreateWithCache:
         lines = argv_log.read_text().splitlines()
         assert "--cache" in lines
         assert "--local-storage-prefix" in lines
-        assert str(cache_dir / "storage") in lines
+        assert str(cache_dir / "storage" / JOB_ID) in lines
         assert lines[-1] == f"SNAKEMAKE_OUTPUT_CACHE={cache_dir / 'output-cache'}"
         assert (cache_dir / "output-cache").is_dir()
+        # The wrapper removes its own per-job storage subdirectory once
+        # snakemake exits, so the shared parent survives empty rather than
+        # leaking a cancelled run's leftovers into the next one.
         assert (cache_dir / "storage").is_dir()
+        assert list((cache_dir / "storage").iterdir()) == []
 
     async def test_no_cache_flags_or_env_when_cache_dir_unset(
         self, workdir: Path, pixi_dir: Path, tmp_path: Path
