@@ -36,6 +36,7 @@ from typing import TYPE_CHECKING, Literal, TextIO
 
 import click
 from microsandbox import (
+    HostPermissions,
     Image,
     MetricsUnavailableError,
     MicrosandboxError,
@@ -124,6 +125,10 @@ class VmSpec:
     workdir_quota_mib: int
     cache_quota_mib: int
     no_network: bool
+    # None keeps the SDK default (private: host sees 0600/0700 plus an xattr).
+    host_permissions: HostPermissions | None
+    # Put the pixi env on the cache mount so pixi can hardlink from its cache.
+    detached_envs: bool
 
 
 def sandbox_name(job_id: str) -> str:
@@ -395,9 +400,7 @@ def _job_state(workdir: Path, job_id: str) -> tuple[State, int | None]:
 # --- sandbox -------------------------------------------------------------------
 
 
-def _volumes(
-    workdir: Path, job_id: str, workdir_quota: int, cache_quota: int
-) -> dict[str, MountConfig]:
+def _volumes(workdir: Path, job_id: str, spec: VmSpec) -> dict[str, MountConfig]:
     """The run VM's mount table, guest path -> host bind.
 
     The workdir at its real path, `.pypsa-app` hidden behind an empty scratch
@@ -407,13 +410,15 @@ def _volumes(
     shadow = SHADOW_ROOT / job_id / "app_dir"
     shadow.mkdir(parents=True, exist_ok=True)
     ctl = _control_dir(workdir, job_id)
+    hp = spec.host_permissions
     return {
         str(workdir): MountConfig(
             kind=MountKind.BIND,
             bind=str(workdir),
-            quota_mib=workdir_quota,
+            quota_mib=spec.workdir_quota_mib,
             override_uid=GUEST_UID,
             override_gid=GUEST_UID,
+            host_permissions=hp,
         ),
         str(workdir / control.APP_DIR): MountConfig(
             kind=MountKind.BIND,
@@ -424,7 +429,10 @@ def _volumes(
             nodev=True,
         ),
         str(ctl): MountConfig(
-            kind=MountKind.BIND, bind=str(ctl), quota_mib=CONTROL_DIR_QUOTA_MIB
+            kind=MountKind.BIND,
+            bind=str(ctl),
+            quota_mib=CONTROL_DIR_QUOTA_MIB,
+            host_permissions=hp,
         ),
         str(workdir / GIT_DIR): MountConfig(
             kind=MountKind.BIND,
@@ -435,10 +443,16 @@ def _volumes(
             nodev=True,
         ),
         str(PIXI_CACHE): MountConfig(
-            kind=MountKind.BIND, bind=str(PIXI_CACHE), quota_mib=cache_quota
+            kind=MountKind.BIND,
+            bind=str(PIXI_CACHE),
+            quota_mib=spec.cache_quota_mib,
+            host_permissions=hp,
         ),
         str(SNAKEMAKE_CACHE): MountConfig(
-            kind=MountKind.BIND, bind=str(SNAKEMAKE_CACHE), quota_mib=cache_quota
+            kind=MountKind.BIND,
+            bind=str(SNAKEMAKE_CACHE),
+            quota_mib=spec.cache_quota_mib,
+            host_permissions=hp,
         ),
     }
 
@@ -462,7 +476,10 @@ async def _load_runner_image() -> None:
 
 async def _launch(workdir: Path, job_id: str, spec: VmSpec) -> None:
     await _load_runner_image()
-    volumes = _volumes(workdir, job_id, spec.workdir_quota_mib, spec.cache_quota_mib)
+    volumes = _volumes(workdir, job_id, spec)
+    env = dict(GUEST_ENV)
+    if spec.detached_envs:
+        env["PIXI_DETACHED_ENVIRONMENTS"] = str(PIXI_CACHE / "envs")
     network = (
         Network.none()
         if spec.no_network
@@ -483,7 +500,7 @@ async def _launch(workdir: Path, job_id: str, spec: VmSpec) -> None:
             security=SecurityProfile.RESTRICTED,
             workdir=str(workdir),
             network=network,
-            env=GUEST_ENV,
+            env=env,
             volumes=volumes,
             max_duration=None,
             idle_timeout=None,
@@ -902,6 +919,17 @@ def preflight() -> None:
 @click.option("--workdir-quota-mib", default=51200, show_default=True)
 @click.option("--cache-quota-mib", default=51200, show_default=True)
 @click.option("--no-network", is_flag=True, help="Network none instead of public.")
+@click.option(
+    "--host-permissions",
+    type=click.Choice(["private", "mirror"]),
+    default=None,
+    help="virtio-fs host permission policy for every bind (default: SDK default).",
+)
+@click.option(
+    "--detached-envs",
+    is_flag=True,
+    help="PIXI_DETACHED_ENVIRONMENTS under the pixi cache mount.",
+)
 def launch(  # noqa: PLR0913 one option per knob the spike varies
     *,
     workdir: Path,
@@ -914,6 +942,8 @@ def launch(  # noqa: PLR0913 one option per knob the spike varies
     workdir_quota_mib: int,
     cache_quota_mib: int,
     no_network: bool,
+    host_permissions: str | None,
+    detached_envs: bool,
 ) -> None:
     """Prepare the control dir, boot the VM and start the wrapper in it."""
     spec = VmSpec(
@@ -923,6 +953,10 @@ def launch(  # noqa: PLR0913 one option per knob the spike varies
         workdir_quota_mib=workdir_quota_mib,
         cache_quota_mib=cache_quota_mib,
         no_network=no_network,
+        host_permissions=(
+            HostPermissions(host_permissions) if host_permissions else None
+        ),
+        detached_envs=detached_envs,
     )
     _prepare_control_dir(workdir, job_id, configfile, args)
     _run("launch", _launch(workdir, job_id, spec))
