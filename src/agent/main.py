@@ -46,7 +46,9 @@ def post_turn(turn_request: TurnRequest, request: Request) -> StreamingResponse:
     runtime: ExecRuntime = request.app.state.runtime
     if not runtime.exec_allowed:
         turn_request.exec = None
-        return StreamingResponse(turn_sse(turn_request), media_type="text/event-stream")
+    # Always the runtime's executor, never the loop's LocalExecutor default: a
+    # disabled runtime hands out a refusing executor, so a tool reaching
+    # `deps.executor` can never run on the host by accident.
     executor = runtime.executor_for(turn_request.user_id)
     return StreamingResponse(
         turn_sse(turn_request, executor=executor), media_type="text/event-stream"

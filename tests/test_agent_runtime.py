@@ -2,6 +2,9 @@
 agent service's lifespan/health/turns wiring on top of it."""
 
 import sys
+import types
+from collections.abc import AsyncIterator
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -50,6 +53,21 @@ async def test_build_runtime_microvm_raises_when_sandbox_import_fails(
     settings = AgentSettings(exec_runtime="microvm", sandbox_image="ghcr.io/x/y:1")
     with pytest.raises(RuntimeUnavailableError):
         build_runtime(settings)
+
+
+async def test_build_runtime_microvm_propagates_a_broken_sandbox_import(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An installed microsandbox missing a symbol agent.sandbox imports (an
+    SDK bump renaming one, say) is a bug, not the missing extra: it must not
+    come back as "install the sandbox extra"."""
+    monkeypatch.delitem(sys.modules, "agent.sandbox", raising=False)
+    monkeypatch.delattr("agent.sandbox", raising=False)
+    monkeypatch.setitem(sys.modules, "microsandbox", types.ModuleType("microsandbox"))
+    settings = AgentSettings(exec_runtime="microvm", sandbox_image="ghcr.io/x/y:1")
+    with pytest.raises(ImportError) as excinfo:
+        build_runtime(settings)
+    assert not isinstance(excinfo.value, ModuleNotFoundError)
 
 
 async def test_process_runtime_executor_is_local_executor() -> None:
@@ -137,6 +155,30 @@ def test_turns_hides_exec_tools_when_runtime_disabled(
     names = {t.name for t in model.last_model_request_parameters.function_tools}
     assert "run_python" not in names
     assert "run_shell" not in names
+
+
+def test_turns_wires_the_disabled_executor_when_runtime_disabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Hiding the tools is not the only guard: the loop's LocalExecutor
+    default must never be what a disabled runtime's turn runs against."""
+    monkeypatch.setenv("AGENT_EXEC_RUNTIME", "disabled")
+    seen: dict[str, Any] = {}
+
+    async def fake_turn_sse(
+        request: Any, *, executor: Any = None
+    ) -> AsyncIterator[str]:
+        seen["exec"] = request.exec
+        seen["executor"] = executor
+        yield "data: {}\n\n"
+
+    monkeypatch.setattr(agent_main, "turn_sse", fake_turn_sse)
+    with TestClient(agent_main.app) as client:
+        response = client.post("/turns", json=_turn_body(with_exec=True))
+        assert response.status_code == 200
+
+    assert seen["exec"] is None
+    assert isinstance(seen["executor"], DisabledExecutor)
 
 
 def test_turns_exposes_exec_tools_when_runtime_allows_exec(

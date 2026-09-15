@@ -242,7 +242,8 @@ def test_agent_unsafe_process_is_unsandboxed_but_overall_healthy(
                 200, json={"status": "ok", "runtime": "unsafe-process"}
             )
         )
-        response = TestClient(_with_agent()).get("/health")
+        app = _with_agent(agent_exec_runtime="unsafe-process")
+        response = TestClient(app).get("/health")
 
     assert response.status_code == 200
     body = response.json()
@@ -251,6 +252,28 @@ def test_agent_unsafe_process_is_unsandboxed_but_overall_healthy(
         "detail": "unsafe-process",
     }
     assert body["status"] == "healthy"
+
+
+def test_agent_runtime_mismatch_is_unhealthy_and_degrades_overall() -> None:
+    """Boot-time `verify_agent_runtime` only warns when the agent is not up
+    yet (the base compose stack does not order api after agent), so the
+    ongoing check has to be the place a mismatched pair surfaces."""
+    with respx.mock:
+        respx.get(f"{AGENT_URL}/health").mock(
+            return_value=httpx.Response(
+                200, json={"status": "ok", "runtime": "unsafe-process"}
+            )
+        )
+        app = _with_agent(agent_exec_runtime="microvm")
+        response = TestClient(app).get("/health")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["checks"]["agent"] == {
+        "status": "unhealthy",
+        "detail": "agent reports runtime unsafe-process, AGENT_EXEC_RUNTIME=microvm",
+    }
+    assert body["status"] == "degraded"
 
 
 def test_agent_microvm_with_digest_is_healthy() -> None:
@@ -265,7 +288,8 @@ def test_agent_microvm_with_digest_is_healthy() -> None:
                 },
             )
         )
-        response = TestClient(_with_agent()).get("/health")
+        app = _with_agent(agent_exec_runtime="microvm")
+        response = TestClient(app).get("/health")
 
     assert response.status_code == 200
     body = response.json()
@@ -283,7 +307,8 @@ def test_agent_microvm_without_digest_is_unhealthy() -> None:
                 json={"status": "ok", "runtime": "microvm", "image_digest": None},
             )
         )
-        response = TestClient(_with_agent()).get("/health")
+        app = _with_agent(agent_exec_runtime="microvm")
+        response = TestClient(app).get("/health")
 
     assert response.status_code == 200
     body = response.json()

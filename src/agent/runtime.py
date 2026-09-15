@@ -105,7 +105,12 @@ def build_runtime(settings: "AgentSettings") -> ExecRuntime:
     try:
         # Lazy: the sandbox extra is optional.
         from agent import sandbox  # noqa: PLC0415
-    except ImportError as e:
+    except ModuleNotFoundError as e:
+        # Only the missing extra is a deployment fact worth translating; a
+        # renamed SDK symbol or a broken import inside agent.sandbox is a bug
+        # and surfaces as itself.
+        if e.name != "microsandbox":
+            raise
         msg = "microsandbox is not installed, install the sandbox extra"
         raise RuntimeUnavailableError(msg) from e
     return sandbox.MicroVMRuntime(settings)
