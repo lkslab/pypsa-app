@@ -203,6 +203,53 @@ jobs:
     - name: Stop postgres
       if: always() && matrix.backend == 'postgres'
       run: docker rm -f "$CI_PG_NAME" 2>/dev/null || true
+
+  kvm:
+    name: Sandbox (KVM)
+    # Hosted ubuntu-latest, not blacksmith: nested virtualization (and thus
+    # /dev/kvm) is only exposed on Azure-backed GitHub-hosted runners.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+    # Hosted runners ship a KVM device the default user can't open; this is
+    # the standard opt-in udev rule for nested virt on such runners.
+    - name: Enable KVM device access
+      run: |
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+        sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+        test -w /dev/kvm
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1
+      with:
+        enable-cache: true
+        python-version: "3.13"
+
+    - name: Install dependencies
+      run: uv sync --extra dev --extra server --extra sandbox
+
+    - name: Build the sandbox image
+      run: bash scripts/build_sandbox_images.sh
+
+    # REQUIRE_KVM_TESTS=1 turns a would-be skip (missing device or image) into
+    # a failure, and pytest exits 5 when a marker collects nothing, so this
+    # job cannot pass by silently running zero sandbox tests.
+    - name: Run kvm-marked tests
+      env:
+        REQUIRE_KVM_TESTS: "1"
+        SANDBOX_TEST_IMAGE: ${{ github.workspace }}/data/sandbox-images/sandbox.tar
+      run: uv run --no-sync pytest -m kvm -v
+
+    # Unmarked and gated on `importorskip("microsandbox")`, so it never runs
+    # in the plain pytest job (no sandbox extra there); this is the one CI
+    # job with that extra installed, so it's the one place these SDK-mocked
+    # tests execute.
+    - name: Run sandbox runtime tests
+      run: uv run --no-sync pytest tests/test_agent_sandbox_runtime.py -v
+
   integration:
     name: Integration
     # This job boots the compose stack, so it needs a runner with a Docker daemon.

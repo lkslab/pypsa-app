@@ -126,6 +126,14 @@ any flow submission from one raises a RuntimeError telling you to add the marker
 helpers live in the `tests/helpers/` package (`git`, `wait_for`, flow/agent/network fixtures) —
 extend those instead of redefining per-file `_git`-style helpers.
 
+Sandbox tests carry `pytest.mark.kvm` and are gated the same way in `tests/conftest.py`: skipped
+locally without a usable `/dev/kvm` and a sandbox image, but `REQUIRE_KVM_TESTS=1` turns that skip
+into a failure. `.github/workflows/checks.yaml`'s `Sandbox (KVM)` job runs on hosted `ubuntu-latest`
+(the runner class with `/dev/kvm` nested-virt support) with that env var set, so a collection bug
+that silently drops every `kvm` test fails the job instead of passing green — pytest exits 5 when a
+marker selects nothing. That job is meant to be a required check; branch protection is configured
+out of band, not in this repo.
+
 Both stack suites bootstrap the *first admin* through `POST /api/v1/auth/setup`, which succeeds
 exactly once per database. So `BOOTSTRAP_USER` in `tests/integration/conftest.py` and `E2E_USER` in
 `e2e/helpers/api.ts` **must hold identical credentials** — whichever suite runs second falls through
