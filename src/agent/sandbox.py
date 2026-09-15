@@ -3,15 +3,21 @@
 The only module in the agent service allowed to import `microsandbox` (the
 `sandbox` extra). One ephemeral libkrun microVM per tool call: the workdir is
 bind-mounted at its real host path so file paths round-trip unchanged, and a
-tmpfs mounted at `<workdir>/.pypsa-app` hides the app-owned state directory
-from the guest without it ever existing inside. Network is disabled, the
-guest uid mirrors the host process, and admission is capped globally and per
-user through `agent.admission.SandboxAdmission`.
+throwaway empty directory is bind-mounted over `<workdir>/.pypsa-app` to hide
+the app-owned state directory -- the guest sees it empty and writable, its
+writes land in the throwaway scratch, and the scratch is discarded after the
+call so the real app state is never exposed or touched. (A tmpfs would keep
+those writes off the host disk entirely, but the SDK mounts one root-owned,
+leaving the non-root guest unable to write into its own shadow.) Network is
+disabled, the guest uid mirrors the host process, and admission is capped
+globally and per user through `agent.admission.SandboxAdmission`.
 """
 
 import asyncio
 import logging
 import os
+import shutil
+import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import uuid4
@@ -29,7 +35,6 @@ from microsandbox import (
     RootDisk,
     Sandbox,
     SecurityProfile,
-    Volume,
 )
 
 from agent.admission import SandboxAdmission
@@ -56,9 +61,10 @@ _SANDBOX_ENV = {
     "MPLBACKEND": "Agg",
 }
 
-# The tmpfs hiding the app-owned state directory from the guest. Small and
-# noexec: it only needs to shadow a directory name, never hold real content.
-_APP_DIR_TMPFS_MIB = 16
+# Write quota for the throwaway scratch that shadows the app-owned state
+# directory. Small: it only needs to shadow a directory name, never hold real
+# content.
+_APP_DIR_SHADOW_QUOTA_MIB = 16
 
 
 class MicroVMRuntime:
@@ -207,12 +213,17 @@ class MicroVMExecutor:
         sandbox_name = f"tool-{uuid4().hex[:12]}"
         sandbox: Sandbox | None = None
         handle: ExecHandle | None = None
+        app_dir_shadow: Path | None = None
         stdout_buf = bytearray()
         stderr_buf = bytearray()
         exit_code = -1
         timed_out = False
 
         try:
+            # Empty, host-uid-owned scratch bind-mounted over `.pypsa-app` so
+            # the guest sees the app-owned state dir empty and can write into
+            # its shadow; discarded in the finally so nothing survives the call.
+            app_dir_shadow = Path(tempfile.mkdtemp(prefix="pypsa-app-shadow-"))
             try:
                 sandbox = await Sandbox.create(
                     name=sandbox_name,
@@ -233,8 +244,13 @@ class MicroVMExecutor:
                             bind=str(cwd),
                             quota_mib=settings.sandbox_workdir_quota_mib,
                         ),
-                        str(cwd / APP_DIR): Volume.tmpfs(
-                            size_mib=_APP_DIR_TMPFS_MIB, noexec=True
+                        str(cwd / APP_DIR): MountConfig(
+                            kind=MountKind.BIND,
+                            bind=str(app_dir_shadow),
+                            quota_mib=_APP_DIR_SHADOW_QUOTA_MIB,
+                            noexec=True,
+                            nosuid=True,
+                            nodev=True,
                         ),
                     },
                     ephemeral=True,
@@ -297,6 +313,15 @@ class MicroVMExecutor:
                 except MicrosandboxError:
                     logger.warning(
                         "failed to destroy sandbox",
+                        exc_info=True,
+                        extra={"sandbox": sandbox_name},
+                    )
+            if app_dir_shadow is not None:
+                try:
+                    shutil.rmtree(app_dir_shadow)
+                except OSError:
+                    logger.warning(
+                        "failed to remove app-dir shadow",
                         exc_info=True,
                         extra={"sandbox": sandbox_name},
                     )
