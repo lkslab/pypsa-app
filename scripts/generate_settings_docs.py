@@ -1,7 +1,7 @@
 """Generate .env.example and markdown docs from Pydantic settings.
 
 Renders three settings classes: the app's own `Settings` (grouped by its
-per-field `category`, as before), then `agent.settings.AgentSettings` under
+per-field `category`), then `agent.settings.AgentSettings` under
 one `Agent service` heading with `AGENT_<FIELD>` names, then
 `snakedispatch.config.LauncherConfig` under one `Snakedispatch launcher`
 heading with `SNAKEDISPATCH_<FIELD>` names and nested

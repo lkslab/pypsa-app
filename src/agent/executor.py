@@ -55,8 +55,8 @@ class SandboxStartError(ExecutorError):
 def workdir_lock(cwd: Path) -> asyncio.Lock:
     """The per-workdir lock serializing execs against the same directory.
 
-    Reused by Task 5's microVM executor, which also runs one call at a time
-    per project directory.
+    The microVM executor reuses this so it also runs at most one call at a
+    time per project directory.
     """
     return _workdir_locks.setdefault(cwd, asyncio.Lock())
 

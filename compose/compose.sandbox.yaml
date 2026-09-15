@@ -32,9 +32,8 @@ services:
       agent:
         condition: service_healthy
 
-  # snakedispatch stays unsafe-process (microvm lands there in a later phase),
-  # but gets the same device, group id and tarball mount so this stack shape
-  # already renders the way phase 3 will run it.
+  # snakedispatch stays unsafe-process, but gets the same device, group id
+  # and tarball mount so switching it to microvm needs no compose changes.
   snakedispatch:
     devices:
     - /dev/kvm:/dev/kvm

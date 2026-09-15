@@ -3,8 +3,6 @@
 # as a Docker-loadable tarball at data/sandbox-images/sandbox.tar. Settings
 # point the agent's microVM runtime at that tarball (loaded at boot) or at a
 # registry reference; this script produces the tarball for local/dev use.
-#
-# Plural name: a later phase adds a second target's build here too.
 set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)

@@ -1,8 +1,8 @@
 """Sandbox admission: bounded, in-process global and per-user concurrency caps.
 
 Two layers of `asyncio.Semaphore` gate every sandbox call: a per-user one
-(lazily created, never evicted) and a global one. Single-replica, in-process
-by design — the epic's stated assumption for this runtime.
+(lazily created, never evicted) and a global one. These caps are in-process
+only and do not coordinate across replicas.
 """
 
 import asyncio

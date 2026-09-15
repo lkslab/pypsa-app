@@ -2,8 +2,8 @@
 
 `build_runtime` reads `AgentSettings.exec_runtime` and returns the matching
 `ExecRuntime`: `unsafe-process` wraps the existing unsandboxed `LocalExecutor`,
-`disabled` refuses every call, and `microvm` lazily imports `agent.sandbox` (a
-later task) so importing this module never requires the `sandbox` extra.
+`disabled` refuses every call, and `microvm` lazily imports `agent.sandbox` so
+importing this module never requires the `sandbox` extra.
 """
 
 from pathlib import Path
