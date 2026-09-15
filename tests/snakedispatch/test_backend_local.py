@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from snakedispatch import control
-from snakedispatch.backend import LaunchError, ShellBackend
+from snakedispatch.backend import LaunchError, ShellBackend, WorkdirBusyError
 from snakedispatch.config import LauncherConfig
 from snakedispatch.events import parse_events
 from snakedispatch.models import JobCreate
@@ -350,3 +350,46 @@ class TestCreateWithCache:
         lines = argv_log.read_text().splitlines()
         assert "--cache" not in lines
         assert lines[-1] == "SNAKEMAKE_OUTPUT_CACHE="
+
+    async def test_cancel_removes_the_storage_prefix(
+        self, workdir: Path, pixi_dir: Path, tmp_path: Path
+    ) -> None:
+        pixi = write_fake_pixi(pixi_dir, sleep=30.0)
+        cache_dir = tmp_path / "cache"
+        backend = _backend(pixi, cache_dir=str(cache_dir))
+        await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+        storage_dir = cache_dir / "storage" / JOB_ID
+        assert storage_dir.is_dir()
+
+        await backend.cancel(JOB_ID, str(workdir))
+
+        assert not storage_dir.exists()
+
+
+class TestCreateWorkdirBusyGuard:
+    async def test_second_job_is_refused_while_the_first_is_running(
+        self, workdir: Path, pixi_dir: Path
+    ) -> None:
+        pixi = write_fake_pixi(pixi_dir, sleep=30.0)
+        backend = _backend(pixi)
+        await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+
+        with pytest.raises(WorkdirBusyError):
+            await backend.create("job-2", JobCreate(workdir_path=str(workdir)))
+
+        await backend.cancel(JOB_ID, str(workdir))
+
+    async def test_proceeds_once_the_first_job_has_exited(
+        self, workdir: Path, pixi_dir: Path
+    ) -> None:
+        pixi = write_fake_pixi(pixi_dir, sleep=0.1)
+        backend = _backend(pixi)
+        await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+        await _wait_for_exit(backend, JOB_ID, str(workdir))
+
+        status, created = await backend.create(
+            "job-2", JobCreate(workdir_path=str(workdir))
+        )
+
+        assert created is True
+        assert status.job_id == "job-2"

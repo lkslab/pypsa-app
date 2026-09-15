@@ -12,7 +12,11 @@ block the next one. With `cache_dir` set, the run gets its own
 `--local-storage-prefix` subdirectory (keyed by `job_id`) that the script
 removes once snakemake exits, its exit code saved to a variable first so a
 later `rm` can never overwrite it, and before the exit-code file is written
-(still the script's last write).
+(still the script's last write). An `--unlock` invocation runs first,
+unconditionally, clearing whatever lock a cancelled or force-killed
+predecessor in this same workdir left behind, so it never blocks this run
+from starting (`ShellBackend.create` already refuses a second run while a
+sibling is still `running`, so this can never race a live one).
 """
 
 from __future__ import annotations
@@ -85,6 +89,10 @@ def build_wrapper_script(
             f'echo "$SNAKEMAKE_EXIT" > "$CTL/{EXIT_FILE}"\n'
         )
 
+    unlock_line = (
+        f'{pixi} run snakemake --unlock{configfile_arg} >> "$CTL/{CONSOLE_LOG}" 2>&1'
+        " || true"
+    )
     snakemake_line = (
         f'{pixi} run snakemake "${{LOGGER_ARGS[@]}}"'
         f"{cache_flags_part}{configfile_arg}{args_part} --rerun-incomplete"
@@ -100,6 +108,7 @@ if {pixi} run python -c "import {PLUGIN_MODULE}" >/dev/null 2>&1; then
         --logger {PLUGIN_NAME} --logger-{PLUGIN_NAME}-events "$CTL/{EVENTS_LOG}"
     )
 fi
+{unlock_line}
 {snakemake_line} \\
     > "$CTL/{CONSOLE_LOG}" 2>&1
 {exit_block}"""

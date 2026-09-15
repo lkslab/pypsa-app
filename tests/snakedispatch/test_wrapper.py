@@ -111,6 +111,7 @@ class TestBuildWrapperScript:
             '        --logger pypsa-app --logger-pypsa-app-events "$CTL/events.jsonl"\n'
             "    )\n"
             "fi\n"
+            '/opt/pixi run snakemake --unlock >> "$CTL/stdout.log" 2>&1 || true\n'
             '/opt/pixi run snakemake "${LOGGER_ARGS[@]}" --rerun-incomplete \\\n'
             '    > "$CTL/stdout.log" 2>&1\n'
             'echo $? > "$CTL/exitcode"\n'
@@ -124,6 +125,27 @@ class TestBuildWrapperScript:
     def test_no_rm_rf_when_cache_dir_unset(self):
         script = self._build()
         assert "rm -rf" not in script
+
+    def test_unlock_runs_before_the_main_invocation(self):
+        script = self._build()
+        unlock_index = script.index("--unlock")
+        main_index = script.index('"${LOGGER_ARGS[@]}" --rerun-incomplete')
+        assert unlock_index < main_index
+
+    def test_unlock_is_best_effort_and_appends_to_the_console_log(self):
+        script = self._build()
+        assert '--unlock >> "$CTL/stdout.log" 2>&1 || true' in script
+
+    def test_unlock_includes_configfile_when_set(self):
+        script = self._build(configfile="config/test/config.yaml")
+        assert "--unlock --configfile config/test/config.yaml" in script
+
+    def test_unlock_carries_no_logger_or_cache_or_snakemake_args(self):
+        script = self._build(snakemake_args=["--cores", "4"])
+        unlock_line = next(line for line in script.splitlines() if "--unlock" in line)
+        assert "LOGGER_ARGS" not in unlock_line
+        assert "--cores" not in unlock_line
+        assert "--rerun-incomplete" not in unlock_line
 
 
 class TestBuildWrapperScriptWithCache:

@@ -6,12 +6,22 @@ remote HPC head node over SSH. Swapping the transport swaps the target
 without touching orchestration code. `FakeTransport`
 (`tests/snakedispatch/fakes.py`) swaps it again for tests that need neither a
 real filesystem nor real processes.
+
+Liveness, termination and release take `(job_id, workdir)` rather than a raw
+pid: a microVM transport (a later phase) resolves a run to a named sandbox
+that never maps onto a host pid at all, while `ProcessTransport` and
+`SSHTransport` still read the pid the wrapper wrote into the run's control
+directory and signal the process group it names. `read_pid` is the one piece
+of that lookup every transport shares, so it is concrete here, built only
+from the file primitives every transport already implements.
 """
 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+
+from snakedispatch import control
 
 
 @dataclass(frozen=True)
@@ -54,6 +64,12 @@ class Transport(ABC):
     back as a `CommandResult`, never an exception.
     """
 
+    # Overridden by the microVM transport's `start()`, once it has actually
+    # resolved and started the guest image; every other transport reports
+    # both as `None` (see `snakedispatch.models.HealthResponse`).
+    image_digest: str | None = None
+    kvm_available: bool | None = None
+
     @abstractmethod
     async def run(
         self,
@@ -66,7 +82,14 @@ class Transport(ABC):
         ...
 
     @abstractmethod
-    async def spawn_detached(self, script: str, *, cwd: str) -> None:
+    async def spawn_detached(
+        self,
+        script: str,
+        *,
+        job_id: str,
+        workdir: str,
+        max_duration: float | None = None,
+    ) -> None:
         """Launch `script` in its own session, no stdio attached, return at once."""
         ...
 
@@ -91,10 +114,30 @@ class Transport(ABC):
         ...
 
     @abstractmethod
-    async def kill_group(self, pid: int, signal: int) -> bool:
-        """Send `signal` to the process group led by `pid`.
+    async def list_dir(self, path: str) -> list[str]:
+        """Names of `path`'s direct children, or `[]` if it does not exist."""
+        ...
 
-        Returns `False` when the process is already gone.
+    @abstractmethod
+    async def is_alive(self, job_id: str, workdir: str) -> bool:
+        """Whether this run's process (or sandbox) is still executing."""
+        ...
+
+    @abstractmethod
+    async def terminate(
+        self, job_id: str, workdir: str, *, force: bool = False
+    ) -> bool:
+        """Stop this run, `SIGKILL`-equivalent when `force`.
+
+        Returns `False` when there was nothing left to terminate.
+        """
+        ...
+
+    @abstractmethod
+    async def release(self, job_id: str, workdir: str) -> None:
+        """Free whatever execution resource this run held once it has exited.
+
+        A no-op for `ProcessTransport` and `SSHTransport`; idempotent.
         """
         ...
 
@@ -115,3 +158,28 @@ class Transport(ABC):
     async def probe(self) -> bool:
         """Check whether the transport is reachable and healthy. Never raises."""
         ...
+
+    async def start(self) -> None:  # noqa: B027 deliberately concrete, not abstract: most transports need no startup
+        """Prepare whatever this transport needs before it runs anything.
+
+        A no-op by default; the microVM transport resolves and loads its
+        guest image here.
+        """
+
+    async def stop(self) -> None:  # noqa: B027 deliberately concrete, see `start`
+        """Release whatever `start` acquired. A no-op by default."""
+
+    async def read_pid(self, job_id: str, workdir: str) -> int | None:
+        """The pid the wrapper wrote for this run, or `None` before it has.
+
+        Built only from `file_size`/`read_range`, so every transport gets it
+        for free; a transport whose runs never map onto a host pid (the
+        microVM one) does not need it and never calls it.
+        """
+        path = str(control.control_file(workdir, job_id, control.PID_FILE))
+        size = await self.file_size(path)
+        if size is None:
+            return None
+        data = await self.read_range(path, 0, size)
+        text = data.decode("utf-8", errors="replace").strip()
+        return int(text) if text else None

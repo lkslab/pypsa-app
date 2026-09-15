@@ -10,11 +10,12 @@ from __future__ import annotations
 
 import asyncio
 import json
-import signal
+import logging
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
 from snakedispatch import control
+from snakedispatch.caching import storage_prefix_path
 from snakedispatch.models import HealthResponse, JobStatusResponse, TailResponse
 from snakedispatch.plugin import DEPLOYED_PLUGIN_PATH, plugin_source
 from snakedispatch.transports.process import ProcessTransport
@@ -25,6 +26,8 @@ if TYPE_CHECKING:
     from snakedispatch.control import Stream
     from snakedispatch.models import JobCreate, JobState
     from snakedispatch.transport import Transport
+
+logger = logging.getLogger(__name__)
 
 # Cancel escalates SIGTERM -> SIGKILL after this long without the process
 # group going quiet.
@@ -45,6 +48,14 @@ class LocalRunsDisabledError(RuntimeError):
     """`transport` is `process` but `local_runtime` is `disabled`.
 
     Runs are refused outright rather than launched unsandboxed.
+    """
+
+
+class WorkdirBusyError(RuntimeError):
+    """Another job's control directory in the same workdir is still `running`.
+
+    One workdir is one git checkout; two runs mutating it at once would
+    corrupt each other's output, so `create` refuses a second one outright.
     """
 
 
@@ -94,6 +105,8 @@ class ShellBackend:
         if await self._transport.file_size(marker) is not None:
             return await self.status(job_id, workdir), False
 
+        await self._check_no_live_siblings(job_id, workdir)
+
         probe = await self._transport.run(
             "git rev-parse --is-inside-work-tree", cwd=workdir
         )
@@ -139,7 +152,7 @@ class ShellBackend:
         )
         await self._transport.write_file(marker, script, executable=True)
 
-        await self._transport.spawn_detached(marker, cwd=workdir)
+        await self._transport.spawn_detached(marker, job_id=job_id, workdir=workdir)
 
         pid_path = str(control.control_file(workdir, job_id, control.PID_FILE))
         elapsed = 0.0
@@ -153,6 +166,27 @@ class ShellBackend:
             raise LaunchError(msg)
 
         return await self.status(job_id, workdir), True
+
+    async def _check_no_live_siblings(self, job_id: str, workdir: str) -> None:
+        """Refuse a new run while another job's run is still `running` here.
+
+        A workdir is one git checkout; two runs mutating it at once would
+        corrupt each other's output. Every other job directory under this
+        workdir's control root is checked in turn, `status()`'d only when it
+        actually has a `run.sh` (a directory whose launch never got that far
+        is not a run at all).
+        """
+        runs_root = str(PurePosixPath(workdir) / control.APP_DIR / control.RUNS_DIR)
+        for sibling_id in await self._transport.list_dir(runs_root):
+            if sibling_id == job_id:
+                continue
+            sibling_marker = self._marker(workdir, sibling_id)
+            if await self._transport.file_size(sibling_marker) is None:
+                continue
+            sibling_status = await self.status(sibling_id, workdir)
+            if sibling_status.state == "running":
+                msg = "Another run is still active in this project"
+                raise WorkdirBusyError(msg)
 
     async def status(self, job_id: str, workdir: str) -> JobStatusResponse:
         """This run's current state, derived fresh from its control directory."""
@@ -168,11 +202,9 @@ class ShellBackend:
             state = "exited"
             exit_code = int(exit_text.strip())
         else:
-            pid_path = str(control.control_file(workdir, job_id, control.PID_FILE))
-            pid_text = await self._read_text(pid_path)
-            if pid_text is not None and pid_text.strip():
-                pid = int(pid_text.strip())
-                alive = await self._transport.kill_group(pid, 0)
+            pid = await self._transport.read_pid(job_id, workdir)
+            if pid is not None:
+                alive = await self._transport.is_alive(job_id, workdir)
                 if not alive:
                     # The wrapper may have written the exit file and exited
                     # between the read above and this liveness probe; give
@@ -184,6 +216,13 @@ class ShellBackend:
                 state = "running" if alive else "exited"
             else:
                 state = "queued"
+
+        if state == "exited":
+            # A terminal derivation, whether the exit file was already there
+            # or just appeared above, is this run's one chance to free
+            # whatever execution resource it held (a no-op for a plain
+            # process, real work for a sandbox).
+            await self._transport.release(job_id, workdir)
 
         git_sha: str | None = None
         git_dirty: bool | None = None
@@ -228,15 +267,27 @@ class ShellBackend:
             exited=exited,
         )
 
-    async def _read_pid(self, workdir: str, job_id: str) -> int | None:
-        pid_path = str(control.control_file(workdir, job_id, control.PID_FILE))
-        pid_text = await self._read_text(pid_path)
-        if pid_text is None or not pid_text.strip():
-            return None
-        return int(pid_text.strip())
+    async def _remove_storage_prefix(self, job_id: str) -> None:
+        """Best-effort removal of this run's per-job cache storage prefix.
+
+        The wrapper removes `<cache_dir>/storage/<job_id>` itself once
+        snakemake exits on its own, but a cancelled or force-killed run never
+        reaches that line, leaking the directory forever. `cancel` and
+        `delete` call this instead, idempotent and best-effort: a failure
+        here must never fail the caller's cancel or delete.
+        """
+        if self._config.cache_dir is None:
+            return
+        path = storage_prefix_path(self._config.cache_dir, job_id)
+        try:
+            await self._transport.remove_tree(path)
+        except Exception:
+            logger.warning(
+                "Failed to remove storage prefix for job %s", job_id, exc_info=True
+            )
 
     async def cancel(self, job_id: str, workdir: str) -> JobStatusResponse:
-        """Terminate the run's process group, escalating to SIGKILL if needed.
+        """Terminate the run, escalating to a forced kill if needed.
 
         A no-op, returning the current status, when the job already exited.
         """
@@ -244,21 +295,20 @@ class ShellBackend:
         if current.state == "exited":
             return current
 
-        pid = await self._read_pid(workdir, job_id)
-        if pid is not None:
-            await self._transport.kill_group(pid, signal.SIGTERM)
-            elapsed = 0.0
-            alive = True
-            while elapsed < _CANCEL_TIMEOUT:
-                await asyncio.sleep(_POLL_INTERVAL)
-                elapsed += _POLL_INTERVAL
-                alive = await self._transport.kill_group(pid, 0)
-                if not alive:
-                    break
-            if alive:
-                await self._transport.kill_group(pid, signal.SIGKILL)
+        await self._transport.terminate(job_id, workdir)
+        elapsed = 0.0
+        alive = True
+        while elapsed < _CANCEL_TIMEOUT:
+            await asyncio.sleep(_POLL_INTERVAL)
+            elapsed += _POLL_INTERVAL
+            alive = await self._transport.is_alive(job_id, workdir)
+            if not alive:
+                break
+        if alive:
+            await self._transport.terminate(job_id, workdir, force=True)
 
         await self._transport.cancel_scheduler_jobs(workdir)
+        await self._remove_storage_prefix(job_id)
         return await self.status(job_id, workdir)
 
     async def delete(self, job_id: str, workdir: str) -> None:
@@ -268,7 +318,17 @@ class ShellBackend:
         current = await self.status(job_id, workdir)
         if current.state != "exited":
             await self.cancel(job_id, workdir)
+        await self._transport.release(job_id, workdir)
+        await self._remove_storage_prefix(job_id)
         await self._transport.remove_tree(str(control.control_dir(workdir, job_id)))
+
+    async def start(self) -> None:
+        """Delegate to the transport's own startup (a no-op for process/SSH)."""
+        await self._transport.start()
+
+    async def stop(self) -> None:
+        """Delegate to the transport's own teardown (a no-op for process/SSH)."""
+        await self._transport.stop()
 
     async def health(self) -> HealthResponse:
         """This launcher's transport reachability plus its configured runtime.

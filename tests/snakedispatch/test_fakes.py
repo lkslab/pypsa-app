@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from tests.snakedispatch.fakes import FakeTransport
 
+JOB_ID = "job-1"
+
 
 class TestFakeTransportFileRoundTrip:
     async def test_write_then_read_range_and_file_size(self):
@@ -16,36 +18,69 @@ class TestFakeTransportFileRoundTrip:
         assert await transport.read_range("/work/missing.txt", 0, 10) == b""
 
 
-class TestFakeTransportKillGroup:
-    async def test_signal_zero_probes_liveness_without_killing(self):
+class TestFakeTransportListDir:
+    async def test_derives_names_from_file_keys(self):
         transport = FakeTransport()
-        transport.alive_pids.add(1234)
+        await transport.write_file("/work/runs/job-1/run.sh", "x")
+        await transport.write_file("/work/runs/job-1/pid", "1")
+        await transport.write_file("/work/runs/job-2/run.sh", "x")
 
-        assert await transport.kill_group(1234, 0) is True
-        # Still alive, a signal-0 probe never discards the pid.
-        assert await transport.kill_group(1234, 0) is True
-        assert transport.killed == [(1234, 0), (1234, 0)]
+        names = await transport.list_dir("/work/runs")
 
-    async def test_signal_zero_on_dead_pid_returns_false(self):
+        assert set(names) == {"job-1", "job-2"}
+
+    async def test_missing_directory_is_empty(self):
         transport = FakeTransport()
 
-        assert await transport.kill_group(1234, 0) is False
-        assert transport.killed == [(1234, 0)]
+        assert await transport.list_dir("/work/missing") == []
 
-    async def test_real_signal_terminates_then_reports_false(self):
+
+class TestFakeTransportIsAliveAndTerminate:
+    async def test_is_alive_reflects_alive_jobs(self):
         transport = FakeTransport()
-        transport.alive_pids.add(1234)
+        transport.alive_jobs.add(JOB_ID)
 
-        assert await transport.kill_group(1234, 15) is True
-        assert 1234 not in transport.alive_pids
-        assert await transport.kill_group(1234, 15) is False
-        assert transport.killed == [(1234, 15), (1234, 15)]
+        assert await transport.is_alive(JOB_ID, "/work") is True
+        assert await transport.is_alive("other-job", "/work") is False
 
-    async def test_probe_then_real_kill_still_terminates(self):
-        """A signal-0 probe must not desync from a later real kill."""
+    async def test_terminate_discards_a_live_job_and_records_the_call(self):
         transport = FakeTransport()
-        transport.alive_pids.add(1234)
+        transport.alive_jobs.add(JOB_ID)
 
-        assert await transport.kill_group(1234, 0) is True
-        assert await transport.kill_group(1234, 15) is True
-        assert await transport.kill_group(1234, 15) is False
+        assert await transport.terminate(JOB_ID, "/work") is True
+        assert JOB_ID not in transport.alive_jobs
+        assert await transport.is_alive(JOB_ID, "/work") is False
+        assert transport.terminated == [(JOB_ID, False)]
+
+    async def test_terminate_records_force_flag(self):
+        transport = FakeTransport()
+        transport.alive_jobs.add(JOB_ID)
+
+        await transport.terminate(JOB_ID, "/work", force=True)
+
+        assert transport.terminated == [(JOB_ID, True)]
+
+    async def test_terminate_is_false_for_a_job_that_was_never_alive(self):
+        transport = FakeTransport()
+
+        assert await transport.terminate(JOB_ID, "/work") is False
+        assert transport.terminated == [(JOB_ID, False)]
+
+
+class TestFakeTransportRelease:
+    async def test_records_one_entry_per_call(self):
+        transport = FakeTransport()
+
+        await transport.release(JOB_ID, "/work")
+        await transport.release(JOB_ID, "/work")
+
+        assert transport.released == [JOB_ID, JOB_ID]
+
+
+class TestFakeTransportSpawnDetached:
+    async def test_records_script_job_id_and_workdir(self):
+        transport = FakeTransport()
+
+        await transport.spawn_detached("run.sh", job_id=JOB_ID, workdir="/work")
+
+        assert transport.spawned == [("run.sh", JOB_ID, "/work")]
