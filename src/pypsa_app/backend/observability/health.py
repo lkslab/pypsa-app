@@ -19,6 +19,7 @@ from pypsa_app.backend.__version__ import __version__
 from pypsa_app.backend.cache import get_cache_service
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.services.backend_registry import BackendRegistry
+from pypsa_app.backend.services.compute import ComputeBackend
 from pypsa_app.backend.services.spawners import (
     SpawnerProbe,
     probe_agent,
@@ -154,8 +155,10 @@ async def _check_agent(settings: Settings) -> Check:
         return _SKIPPED
 
     probe = await probe_agent(settings)
-    if not probe.reachable or probe.health is None:
+    if not probe.reachable:
         return _unhealthy("agent service unreachable")
+    if probe.health is None:
+        return _unhealthy("agent service health payload is not understood")
 
     runtime = probe.health.runtime
     if runtime == "unsafe-process":
@@ -165,29 +168,61 @@ async def _check_agent(settings: Settings) -> Check:
     return _healthy("disabled")
 
 
-def _probe_all_backends(registry: BackendRegistry) -> dict[str, SpawnerProbe]:
-    """Sync fan-out over every registered backend's `health()`, one name each."""
-    probes: dict[str, SpawnerProbe] = {}
-    for backend_id, backend in registry.all_backends().items():
-        name = registry.get_name(backend_id) or str(backend_id)
-        probes[name] = probe_launcher(backend)
-    return probes
+# The same ~3s budget /health gives every other outbound probe (prefect,
+# worker). `HttpComputeBackend.health()` itself carries the adapter's much
+# longer request timeout (30s, `compute/http.py`'s DEFAULT_TIMEOUT), so a
+# packet-dropping launcher must not be allowed to hold /health open past what
+# the compose healthcheck's own client (5s) will wait for.
+SNAKEDISPATCH_PROBE_TIMEOUT = 3.0
+
+
+async def _probe_one_backend(
+    name: str, backend: ComputeBackend
+) -> tuple[str, SpawnerProbe]:
+    """One backend's `health()`, off the event loop (it is a blocking call)."""
+    probe = await asyncio.to_thread(probe_launcher, backend)
+    return name, probe
 
 
 async def _check_snakedispatch(settings: Settings, registry: BackendRegistry) -> Check:
-    """Every registered launcher backend: skipped with none configured,
-    `unhealthy` naming any that is unreachable, `unsandboxed` (not unhealthy)
-    naming any that honestly reports running unsafely, `healthy` with each
-    backend's reported runtime otherwise.
+    """Every registered launcher backend, probed concurrently: `unhealthy`
+    if the whole fan-out overruns its budget, or naming any backend that is
+    unreachable or reports a non-`ok` status; `unsandboxed` (not unhealthy)
+    naming any that honestly reports running unsafely; skipped with none
+    configured; `healthy` with each backend's reported runtime otherwise.
     """
-    if settings.is_local or not registry.all_backends():
+    backends = registry.all_backends()
+    if settings.is_local or not backends:
         return _SKIPPED
 
-    probes = await asyncio.to_thread(_probe_all_backends, registry)
+    try:
+        results = await asyncio.wait_for(
+            asyncio.gather(
+                *(
+                    _probe_one_backend(
+                        registry.get_name(backend_id) or str(backend_id), backend
+                    )
+                    for backend_id, backend in backends.items()
+                )
+            ),
+            timeout=SNAKEDISPATCH_PROBE_TIMEOUT,
+        )
+    except TimeoutError:
+        return _unhealthy("snakedispatch health check timed out")
+
+    probes = dict(results)
 
     unreachable = sorted(name for name, probe in probes.items() if not probe.reachable)
     if unreachable:
         return _unhealthy(f"unreachable: {', '.join(unreachable)}")
+
+    degraded = sorted(
+        name
+        for name, probe in probes.items()
+        if probe.health is not None and probe.health.status != "ok"
+    )
+    if degraded:
+        return _unhealthy(f"degraded: {', '.join(degraded)}")
 
     unsandboxed = sorted(
         name

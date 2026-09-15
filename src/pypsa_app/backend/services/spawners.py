@@ -18,7 +18,7 @@ import logging
 from typing import Literal, NamedTuple
 
 import httpx
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict
 
 from pypsa_app.backend.services.compute import ComputeBackend
 from pypsa_app.backend.settings import Settings
@@ -81,8 +81,11 @@ async def probe_agent(
             reachable=False, health=None, error=f"HTTP {response.status_code}"
         )
     try:
+        # `.json()` itself raises `json.JSONDecodeError` (a `ValueError`) on a
+        # non-JSON body, and pydantic's `ValidationError` also subclasses
+        # `ValueError`, so one except covers both malformed-body cases.
         health = SpawnerHealth.model_validate(response.json())
-    except ValidationError as exc:
+    except ValueError as exc:
         return SpawnerProbe(reachable=True, health=None, error=str(exc))
     return SpawnerProbe(reachable=True, health=health, error="")
 

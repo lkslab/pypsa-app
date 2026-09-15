@@ -9,6 +9,7 @@ report type. Prefect is never live, the worker check gets a fake
 import asyncio
 import re
 import time
+import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
@@ -278,15 +279,34 @@ def test_agent_unreachable_is_unhealthy_and_degrades_overall() -> None:
 
     assert response.status_code == 200
     body = response.json()
-    assert body["checks"]["agent"]["status"] == "unhealthy"
+    assert body["checks"]["agent"] == {
+        "status": "unhealthy",
+        "detail": "agent service unreachable",
+    }
     assert body["status"] == "degraded"
+
+
+def test_agent_unparseable_payload_is_unhealthy_with_a_distinct_detail() -> None:
+    """Reachable-but-garbled must read differently from plain unreachable: the
+    first names a config/wiring problem with the agent's response, the second
+    is a plain connectivity fact."""
+    with respx.mock:
+        respx.get(f"{AGENT_URL}/health").mock(
+            return_value=httpx.Response(200, json={"nonsense": True})
+        )
+        response = TestClient(_with_agent()).get("/health")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["checks"]["agent"] == {
+        "status": "unhealthy",
+        "detail": "agent service health payload is not understood",
+    }
 
 
 def _registry_with_backends(
     monkeypatch: pytest.MonkeyPatch, healths: dict[str, HealthResponse | None]
 ) -> BackendRegistry:
-    import uuid
-
     from pypsa_app.backend.services import backend_registry as backend_registry_module
 
     monkeypatch.setattr(
@@ -344,3 +364,122 @@ def test_snakedispatch_one_unsafe_process_backend_is_unsandboxed_naming_it(
     assert body["checks"]["snakedispatch"]["status"] == "unsandboxed"
     assert "cluster" in body["checks"]["snakedispatch"]["detail"]
     assert body["status"] == "healthy"
+
+
+def test_snakedispatch_one_degraded_backend_is_unhealthy_naming_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A launcher's own `status: "degraded"` must surface as unhealthy, not
+    be silently accepted because its runtime still parses."""
+    monkeypatch.setattr(
+        health_module, "get_cache_service", lambda: SimpleNamespace(ping=lambda: True)
+    )
+    registry = _registry_with_backends(
+        monkeypatch,
+        {
+            "cluster": HealthResponse(
+                status="degraded", transport=True, runtime="disabled"
+            ),
+        },
+    )
+    app = build_authenticated()
+    app.state.backend_registry = registry
+
+    body = TestClient(app).get("/health").json()
+
+    assert body["checks"]["snakedispatch"]["status"] == "unhealthy"
+    assert "cluster" in body["checks"]["snakedispatch"]["detail"]
+    assert body["status"] == "degraded"
+
+
+class _SlowBackend:
+    """A `ComputeBackend` double whose `health()` blocks for `delay` seconds,
+    the same way a packet-dropping launcher would hold `HttpComputeBackend`'s
+    30s adapter timeout open."""
+
+    def __init__(self, delay: float, health: HealthResponse) -> None:
+        self._delay = delay
+        self._health = health
+
+    def health(self) -> HealthResponse:
+        time.sleep(self._delay)
+        return self._health
+
+
+async def test_snakedispatch_check_times_out_on_a_hanging_backend(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The check must not wait out a stuck backend's own (much longer)
+    adapter timeout; it gives up on its own ~3s budget and reports unhealthy.
+
+    Calls `_check_snakedispatch` directly rather than through `TestClient`:
+    a `TestClient` request outside a `with` block tears its portal's event
+    loop down at the end of every call, and that teardown itself waits for
+    any still-running `asyncio.to_thread` worker to finish — which would
+    reintroduce, in the test's own wall clock, exactly the multi-second wait
+    the fix removes from `/health`'s real response. The route in
+    `main.py` awaits this same function, so the seam here is what actually
+    decides how long a caller waits.
+    """
+    monkeypatch.setattr(health_module, "SNAKEDISPATCH_PROBE_TIMEOUT", 0.1)
+    from pypsa_app.backend.services import backend_registry as backend_registry_module
+
+    slow = _SlowBackend(
+        2.0, HealthResponse(status="ok", transport=True, runtime="disabled")
+    )
+    monkeypatch.setattr(
+        backend_registry_module, "compute_backend_for", lambda _row: slow
+    )
+    registry = BackendRegistry()
+    registry.register(uuid.uuid4(), "cluster", "http://cluster.invalid")
+    settings = settings_module.Settings(
+        mode="server",
+        database_url="postgresql://x/y",
+        redis_url="redis://localhost:6379/0",
+    )
+
+    started = time.monotonic()
+    check = await health_module._check_snakedispatch(settings, registry)
+    elapsed = time.monotonic() - started
+
+    assert elapsed < 1.0, elapsed
+    assert check["status"] == "unhealthy"
+    assert "timed out" in check["detail"]
+
+
+def test_snakedispatch_check_probes_backends_concurrently(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two backends each answering after `delay` must add up to roughly one
+    `delay`, not two, proving the fan-out runs concurrently rather than
+    summing each backend's latency."""
+    monkeypatch.setattr(health_module, "SNAKEDISPATCH_PROBE_TIMEOUT", 5.0)
+    monkeypatch.setattr(
+        health_module, "get_cache_service", lambda: SimpleNamespace(ping=lambda: True)
+    )
+    from pypsa_app.backend.services import backend_registry as backend_registry_module
+
+    delay = 0.3
+    healths = {
+        "a": _SlowBackend(
+            delay, HealthResponse(status="ok", transport=True, runtime="disabled")
+        ),
+        "b": _SlowBackend(
+            delay, HealthResponse(status="ok", transport=True, runtime="disabled")
+        ),
+    }
+    monkeypatch.setattr(
+        backend_registry_module, "compute_backend_for", lambda row: healths[row.name]
+    )
+    registry = BackendRegistry()
+    for name in healths:
+        registry.register(uuid.uuid4(), name, f"http://{name}.invalid")
+    app = build_authenticated()
+    app.state.backend_registry = registry
+
+    started = time.monotonic()
+    body = TestClient(app).get("/health").json()
+    elapsed = time.monotonic() - started
+
+    assert elapsed < delay * 1.8, elapsed
+    assert body["checks"]["snakedispatch"]["status"] == "healthy"

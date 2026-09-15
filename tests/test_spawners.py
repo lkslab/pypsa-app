@@ -115,6 +115,22 @@ async def test_probe_agent_unparseable_payload_reports_no_health() -> None:
     assert probe.error != ""
 
 
+async def test_probe_agent_non_json_body_reports_no_health() -> None:
+    """A 200 with a non-JSON body (`response.json()` raising a bare
+    `json.JSONDecodeError`, not a pydantic `ValidationError`) must still come
+    back as a value, never propagate out of `probe_agent`."""
+    settings = _server_settings()
+    with respx.mock:
+        respx.get(f"{AGENT_URL}/health").mock(
+            return_value=httpx.Response(200, text="not json at all")
+        )
+        probe = await probe_agent(settings)
+
+    assert probe.reachable is True
+    assert probe.health is None
+    assert probe.error != ""
+
+
 # --- verify_agent_runtime --------------------------------------------------------
 
 
