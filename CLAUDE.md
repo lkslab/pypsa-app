@@ -131,8 +131,11 @@ locally without a usable `/dev/kvm` and a sandbox image, but `REQUIRE_KVM_TESTS=
 into a failure. `.github/workflows/checks.yaml`'s `Sandbox (KVM)` job runs on hosted `ubuntu-latest`
 (the runner class with `/dev/kvm` nested-virt support) with that env var set, so a collection bug
 that silently drops every `kvm` test fails the job instead of passing green — pytest exits 5 when a
-marker selects nothing. That job is meant to be a required check; branch protection is configured
-out of band, not in this repo.
+marker selects nothing. One sanctioned exception: hosted runners intermittently come up with no
+`/dev/kvm` at all, and the job then soft-passes with a warning, skipping the image build and the
+`kvm` tests (the SDK-mocked runtime tests still run). That is a stopgap to replace with a runner
+class that guarantees nested virt. That job is meant to be a required check; branch protection is
+configured out of band, not in this repo.
 
 Both stack suites bootstrap the *first admin* through `POST /api/v1/auth/setup`, which succeeds
 exactly once per database. So `BOOTSTRAP_USER` in `tests/integration/conftest.py` and `E2E_USER` in
