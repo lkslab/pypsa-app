@@ -133,6 +133,8 @@ class VmSpec:
     detached_envs: bool
     # Keep the driver process alive and attached after launch (crash tests).
     hold: bool
+    # Extra read-write binds, guest path -> host path, same quota as the caches.
+    binds: tuple[tuple[str, str], ...] = ()
 
 
 def sandbox_name(job_id: str) -> str:
@@ -465,6 +467,16 @@ def _volumes(workdir: Path, job_id: str, spec: VmSpec) -> dict[str, MountConfig]
             host_permissions=hp,
             stat_virtualization=sv,
         ),
+        **{
+            guest: MountConfig(
+                kind=MountKind.BIND,
+                bind=host,
+                quota_mib=spec.cache_quota_mib,
+                host_permissions=hp,
+                stat_virtualization=sv,
+            )
+            for guest, host in spec.binds
+        },
     }
 
 
@@ -490,7 +502,9 @@ async def _launch(workdir: Path, job_id: str, spec: VmSpec) -> None:
     volumes = _volumes(workdir, job_id, spec)
     env = dict(GUEST_ENV)
     if spec.detached_envs:
-        env["PIXI_DETACHED_ENVIRONMENTS"] = str(PIXI_CACHE / "envs")
+        # pixi 0.69 reads the cache location from this variable; the
+        # detached-environments switch itself is a config.toml key.
+        env["PIXI_CACHE_DETACHED_ENVIRONMENTS_DIR"] = str(PIXI_CACHE / "envs")
     network = (
         Network.none()
         if spec.no_network
@@ -954,6 +968,13 @@ def preflight() -> None:
     help="virtio-fs stat virtualisation policy for every bind (default: SDK default).",
 )
 @click.option("--hold", is_flag=True, help="Stay attached after launch.")
+@click.option(
+    "--bind",
+    "binds",
+    multiple=True,
+    metavar="GUEST=HOST",
+    help="Extra rw bind (host dir is created), repeatable.",
+)
 def launch(  # noqa: PLR0913 one option per knob the spike varies
     *,
     workdir: Path,
@@ -970,8 +991,18 @@ def launch(  # noqa: PLR0913 one option per knob the spike varies
     stat_virtualization: str | None,
     detached_envs: bool,
     hold: bool,
+    binds: tuple[str, ...],
 ) -> None:
     """Prepare the control dir, boot the VM and start the wrapper in it."""
+    parsed_binds: list[tuple[str, str]] = []
+    for item in binds:
+        guest, sep, host = item.partition("=")
+        if not sep or not guest.startswith("/"):
+            msg = f"--bind wants GUEST=HOST with an absolute guest path: {item!r}"
+            raise click.BadParameter(msg)
+        host_path = Path(host).resolve()
+        host_path.mkdir(parents=True, exist_ok=True)
+        parsed_binds.append((guest, str(host_path)))
     spec = VmSpec(
         cpus=cpus,
         memory_mib=memory_mib,
@@ -987,6 +1018,7 @@ def launch(  # noqa: PLR0913 one option per knob the spike varies
         ),
         detached_envs=detached_envs,
         hold=hold,
+        binds=tuple(parsed_binds),
     )
     _prepare_control_dir(workdir, job_id, configfile, args)
     _run("launch", _launch(workdir, job_id, spec))
