@@ -16,7 +16,7 @@ FOLLOW = nohup $(COMPOSE) logs -f > .compose.log 2>&1 & echo "logs -> .compose.l
 # after one `make dev` frontend edits are live (hard-refresh); backend uses --reload.
 WATCH = cd frontend/app && nohup npx vite build --watch > ../../.vite.log 2>&1 & echo "frontend watch -> .vite.log"
 
-.PHONY: dev knowledge check check-compose migration down logs test-stack-up test-stack-up-isolated test-stack-down test-stack-down-isolated test-integration test-e2e
+.PHONY: dev knowledge check check-compose migration down logs test-stack-up test-stack-up-isolated test-stack-down test-stack-down-isolated test-integration test-e2e sandbox-images
 
 # Regenerate the single squashed Alembic revision, bumping its id. Deletes the
 # current revision and autogenerates a fresh one from the models, then applies
@@ -65,6 +65,11 @@ check:
 # Docker-only, so kept out of `check`, which stays Docker-free.
 check-compose:
 	bash scripts/check_compose.sh
+
+# Builds the agent's sandbox image and saves it as data/sandbox-images/sandbox.tar
+# (settings load it at boot, or point at a registry reference instead).
+sandbox-images:
+	bash scripts/build_sandbox_images.sh
 
 # Stops the stack and the disowned frontend watcher.
 down:

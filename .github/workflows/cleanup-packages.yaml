@@ -18,12 +18,15 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       packages: write
+    strategy:
+      matrix:
+        package: [pypsa-app, pypsa-app-sandbox]
 
     steps:
-    - name: Prune old pypsa-app image versions
+    - name: Prune old ${{ matrix.package }} image versions
       uses: dataaxiom/ghcr-cleanup-action@d52806a0dc70b430571a37da1fde39733ffd640f  # v1.2.2
       with:
-        package: pypsa-app
+        package: ${{ matrix.package }}
         # Keep the newest tagged images; open-PR SHAs the preview reconciler
         # pulls are always recent, so they survive. main, latest and release
         # tags are never touched. Untagged manifests left dangling by this go

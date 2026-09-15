@@ -9,6 +9,7 @@
 !entrypoint.sh
 !src/
 !frontend/app/
+!docker/
 frontend/app/node_modules/
 **/__pycache__/
 src/pypsa_app.egg-info/

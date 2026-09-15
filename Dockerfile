@@ -41,13 +41,13 @@ COPY pyproject.toml uv.lock README.md ./
 ARG SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP
 RUN : "${SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP:?required build arg, compute it on the host}" \
     && export SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP \
-    && uv sync --frozen --extra server --no-dev --no-install-project
+    && uv sync --frozen --extra server --extra sandbox --no-dev --no-install-project
 
 COPY src/ src/
 COPY MANIFEST.in ./
 
 RUN export SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP \
-    && uv sync --frozen --extra server --no-dev
+    && uv sync --frozen --extra server --extra sandbox --no-dev
 
 # Stage 3: Runtime stage (pypsa-app backend)
 FROM python:3.14-slim@sha256:cad9a2c871761c413caa6fdd6441c783451e740a48aaeba60ae62a8b53525ef6 AS backend
@@ -97,3 +97,21 @@ EXPOSE 8000
 
 ENTRYPOINT ["/app/entrypoint.sh"]
 CMD ["pypsa-app"]
+
+# Stage 4: Sandbox stage (the agent's per-tool-call microVM image)
+#
+# Deliberately minimal: no pixi, no conda solver, no app code. Only the
+# scientific stack the agent's tools import at runtime, installed with plain
+# pip from a pinned top-level requirements file (docker/sandbox/requirements.txt).
+FROM python:3.14-slim@sha256:cad9a2c871761c413caa6fdd6441c783451e740a48aaeba60ae62a8b53525ef6 AS sandbox
+
+COPY docker/sandbox/requirements.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir -r /tmp/requirements.txt && rm /tmp/requirements.txt
+
+RUN groupadd -r appuser -g 1000 && \
+    useradd -r -u 1000 -g appuser -m -s /bin/bash appuser
+
+USER appuser
+WORKDIR /tmp
+
+CMD ["sleep", "infinity"]
