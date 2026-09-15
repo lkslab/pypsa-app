@@ -163,6 +163,55 @@ async def test_app_dir_is_hidden_and_guest_writes_never_reach_the_host(
     assert not (app_dir / "guest-write.txt").exists()
 
 
+async def test_git_dir_is_readable_but_never_writable_from_the_guest(
+    microvm_runtime, tmp_path: Path
+) -> None:
+    """The api process runs git in this checkout later, so a guest-written
+    hook or config key would execute on the host as the same uid."""
+    git_dir = tmp_path / ".git"
+    (git_dir / "hooks").mkdir(parents=True)
+    config = git_dir / "config"
+    config.write_text("[core]\n\tbare = false\n")
+    executor = microvm_runtime.executor_for("user-a")
+
+    read = await executor.run(
+        ["/bin/sh", "-c", "cat .git/config"], tmp_path, timeout=10, output_cap=1024
+    )
+    assert read.exit_code == 0
+    assert "bare = false" in read.stdout
+
+    write = await executor.run(
+        [
+            "/bin/sh",
+            "-c",
+            "echo hooksPath >> .git/config; echo bad > .git/hooks/pre-commit",
+        ],
+        tmp_path,
+        timeout=10,
+        output_cap=1024,
+    )
+    assert write.exit_code != 0
+    assert config.read_text() == "[core]\n\tbare = false\n"
+    assert not (git_dir / "hooks" / "pre-commit").exists()
+
+
+async def test_guest_cannot_plant_a_git_dir_before_the_clone(
+    microvm_runtime, tmp_path: Path
+) -> None:
+    executor = microvm_runtime.executor_for("user-a")
+
+    result = await executor.run(
+        ["/bin/sh", "-c", "mkdir -p .git/hooks && echo bad > .git/config"],
+        tmp_path,
+        timeout=10,
+        output_cap=1024,
+    )
+    assert result.exit_code != 0
+    # The mount point itself may get created on the host; nothing inside it may.
+    git_dir = tmp_path / ".git"
+    assert not git_dir.exists() or list(git_dir.iterdir()) == []
+
+
 async def test_sibling_project_directory_is_not_visible(
     microvm_runtime, tmp_path: Path
 ) -> None:
@@ -285,3 +334,29 @@ async def test_same_cwd_runs_are_serialized(microvm_runtime, tmp_path: Path) -> 
     assert lines[:2] in (["A-start", "A-end"], ["B-start", "B-end"])
     assert lines[2:4] in (["A-start", "A-end"], ["B-start", "B-end"])
     assert lines[:2] != lines[2:4]
+
+
+async def test_queued_same_cwd_call_holds_no_slot_while_waiting(
+    microvm_runtime, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With one slot in total, a second call on the same workdir must queue
+    on the workdir lock and take the slot only once the first is done, not
+    hold the slot while waiting (which would make it busy out instead)."""
+    monkeypatch.setattr(
+        microvm_runtime,
+        "admission",
+        SandboxAdmission(max_total=1, max_per_user=1, wait_seconds=0.5),
+    )
+    executor = microvm_runtime.executor_for("user-a")
+
+    results = await asyncio.gather(
+        executor.run(
+            ["/bin/sh", "-c", "sleep 2; echo a"], tmp_path, timeout=10, output_cap=1024
+        ),
+        executor.run(
+            ["/bin/sh", "-c", "echo b"], tmp_path, timeout=10, output_cap=1024
+        ),
+    )
+    assert [r.exit_code for r in results] == [0, 0]
+    assert results[0].stdout.strip() == "a"
+    assert results[1].stdout.strip() == "b"

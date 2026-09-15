@@ -19,6 +19,7 @@ import agent.sandbox as sandbox_module
 from agent.runtime import RuntimeUnavailableError
 from agent.sandbox import MicroVMRuntime
 from agent.settings import AgentSettings
+from snakedispatch.control import APP_DIR
 
 
 class _FakeProbeSandbox:
@@ -193,3 +194,49 @@ async def test_reference_selects_pull_policy_if_missing(
     assert fake_image.load_calls == []
     assert runtime.pull_policy == PullPolicy.IF_MISSING
     assert fake_sandbox.create_calls[0]["pull_policy"] == PullPolicy.IF_MISSING
+
+
+# --- mount table --------------------------------------------------------------
+
+
+def test_volumes_mounts_the_real_git_dir_read_only(tmp_path: Path) -> None:
+    cwd = tmp_path / "project"
+    (cwd / ".git").mkdir(parents=True)
+    shadow_root = tmp_path / "shadow"
+    shadow_root.mkdir()
+
+    volumes = sandbox_module._volumes(cwd, shadow_root, workdir_quota_mib=512)
+
+    workdir = volumes[str(cwd)]
+    assert workdir.bind == str(cwd)
+    assert workdir.readonly is False
+    assert workdir.quota_mib == 512
+
+    app_dir = volumes[str(cwd / APP_DIR)]
+    assert app_dir.bind == str(shadow_root / "app_dir")
+    assert (shadow_root / "app_dir").is_dir()
+    assert app_dir.readonly is False
+
+    git = volumes[str(cwd / ".git")]
+    assert git.bind == str(cwd / ".git")
+    assert git.readonly is True
+    assert (git.noexec, git.nosuid, git.nodev) == (True, True, True)
+
+
+def test_volumes_shadows_a_missing_git_dir_with_an_empty_read_only_scratch(
+    tmp_path: Path,
+) -> None:
+    """No checkout yet (a provisioned project before its workspace clone):
+    the guest must not be able to pre-plant a .git for the clone to inherit."""
+    cwd = tmp_path / "project"
+    cwd.mkdir()
+    shadow_root = tmp_path / "shadow"
+    shadow_root.mkdir()
+
+    volumes = sandbox_module._volumes(cwd, shadow_root, workdir_quota_mib=512)
+
+    git = volumes[str(cwd / ".git")]
+    assert git.bind == str(shadow_root / "git")
+    assert git.readonly is True
+    assert list((shadow_root / "git").iterdir()) == []
+    assert not (cwd / ".git").exists()

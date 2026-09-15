@@ -8,8 +8,10 @@ the app-owned state directory -- the guest sees it empty and writable, its
 writes land in the throwaway scratch, and the scratch is discarded after the
 call so the real app state is never exposed or touched. (A tmpfs would keep
 those writes off the host disk entirely, but the SDK mounts one root-owned,
-leaving the non-root guest unable to write into its own shadow.) Network is
-disabled, the guest uid mirrors the host process, and admission is capped
+leaving the non-root guest unable to write into its own shadow.) `<workdir>/.git`
+is bind-mounted read-only: the api process runs git in that same checkout
+later, so the guest must never be able to plant hooks or config there. Network
+is disabled, the guest uid mirrors the host process, and admission is capped
 globally and per user through `agent.admission.SandboxAdmission`.
 """
 
@@ -65,6 +67,54 @@ _SANDBOX_ENV = {
 # directory. Small: it only needs to shadow a directory name, never hold real
 # content.
 _APP_DIR_SHADOW_QUOTA_MIB = 16
+
+# Host-side name of the workflow checkout's git directory.
+_GIT_DIR = ".git"
+
+
+def _volumes(
+    cwd: Path, shadow_root: Path, workdir_quota_mib: int
+) -> dict[str, MountConfig]:
+    """The guest's mount table for one call, creating the scratch dirs it binds.
+
+    The workdir is mounted at its real path. `.pypsa-app` is shadowed by an
+    empty writable scratch under `shadow_root`. `.git` is the real directory
+    mounted read-only, so the model can inspect history but never write
+    `core.hooksPath`, `core.fsmonitor` or a hook that the api process would
+    then execute when it runs git in this checkout (`services/workdir_git.py`,
+    same uid, so git's ownership check would not trip). A workdir with no
+    checkout yet gets an empty read-only shadow instead, so the guest cannot
+    pre-plant a `.git` for the later clone to inherit.
+    """
+    app_dir_shadow = shadow_root / "app_dir"
+    app_dir_shadow.mkdir()
+    git_dir = cwd / _GIT_DIR
+    if not git_dir.is_dir():
+        git_dir = shadow_root / "git"
+        git_dir.mkdir()
+    return {
+        str(cwd): MountConfig(
+            kind=MountKind.BIND,
+            bind=str(cwd),
+            quota_mib=workdir_quota_mib,
+        ),
+        str(cwd / APP_DIR): MountConfig(
+            kind=MountKind.BIND,
+            bind=str(app_dir_shadow),
+            quota_mib=_APP_DIR_SHADOW_QUOTA_MIB,
+            noexec=True,
+            nosuid=True,
+            nodev=True,
+        ),
+        str(cwd / _GIT_DIR): MountConfig(
+            kind=MountKind.BIND,
+            bind=str(git_dir),
+            readonly=True,
+            noexec=True,
+            nosuid=True,
+            nodev=True,
+        ),
+    }
 
 
 class MicroVMRuntime:
@@ -196,10 +246,14 @@ class MicroVMExecutor:
         timeout: int,  # noqa: ASYNC109 asyncio, not trio/anyio
         output_cap: int,
     ) -> ExecResult:
-        async with self._runtime.admission.slot(self._user_id):
-            resolved_cwd = cwd.resolve()  # noqa: ASYNC240 single cheap local-FS resolve
-            async with workdir_lock(resolved_cwd):
-                return await self._run_locked(argv, resolved_cwd, timeout, output_cap)
+        resolved_cwd = cwd.resolve()  # noqa: ASYNC240 single cheap local-FS resolve
+        # Workdir lock first: a call queued behind another on the same project
+        # must not hold a VM slot while nothing of its own is running.
+        async with (
+            workdir_lock(resolved_cwd),
+            self._runtime.admission.slot(self._user_id),
+        ):
+            return await self._run_locked(argv, resolved_cwd, timeout, output_cap)
 
     async def _run_locked(
         self,
@@ -213,17 +267,18 @@ class MicroVMExecutor:
         sandbox_name = f"tool-{uuid4().hex[:12]}"
         sandbox: Sandbox | None = None
         handle: ExecHandle | None = None
-        app_dir_shadow: Path | None = None
+        shadow_root: Path | None = None
         stdout_buf = bytearray()
         stderr_buf = bytearray()
         exit_code = -1
         timed_out = False
 
         try:
-            # Empty, host-uid-owned scratch bind-mounted over `.pypsa-app` so
-            # the guest sees the app-owned state dir empty and can write into
-            # its shadow; discarded in the finally so nothing survives the call.
-            app_dir_shadow = Path(tempfile.mkdtemp(prefix="pypsa-app-shadow-"))
+            # Host-uid-owned scratch holding the empty dirs `_volumes` binds
+            # over `.pypsa-app` (and `.git` when there is no checkout yet);
+            # discarded in the finally so nothing survives the call.
+            shadow_root = Path(tempfile.mkdtemp(prefix="pypsa-app-shadow-"))
+            volumes = _volumes(cwd, shadow_root, settings.sandbox_workdir_quota_mib)
             try:
                 sandbox = await Sandbox.create(
                     name=sandbox_name,
@@ -238,21 +293,7 @@ class MicroVMExecutor:
                     network=Network.none(),
                     workdir=str(cwd),
                     env=_SANDBOX_ENV,
-                    volumes={
-                        str(cwd): MountConfig(
-                            kind=MountKind.BIND,
-                            bind=str(cwd),
-                            quota_mib=settings.sandbox_workdir_quota_mib,
-                        ),
-                        str(cwd / APP_DIR): MountConfig(
-                            kind=MountKind.BIND,
-                            bind=str(app_dir_shadow),
-                            quota_mib=_APP_DIR_SHADOW_QUOTA_MIB,
-                            noexec=True,
-                            nosuid=True,
-                            nodev=True,
-                        ),
-                    },
+                    volumes=volumes,
                     ephemeral=True,
                     max_duration=timeout + 30,
                     pull_policy=runtime.pull_policy,
@@ -316,12 +357,12 @@ class MicroVMExecutor:
                         exc_info=True,
                         extra={"sandbox": sandbox_name},
                     )
-            if app_dir_shadow is not None:
+            if shadow_root is not None:
                 try:
-                    shutil.rmtree(app_dir_shadow)
+                    shutil.rmtree(shadow_root)
                 except OSError:
                     logger.warning(
-                        "failed to remove app-dir shadow",
+                        "failed to remove sandbox shadow scratch",
                         exc_info=True,
                         extra={"sandbox": sandbox_name},
                     )
