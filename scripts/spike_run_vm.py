@@ -30,6 +30,7 @@ import subprocess
 import sys
 import time
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, TextIO
 
@@ -55,6 +56,7 @@ from microsandbox import (
 from agent.hostcheck import KERNEL_FLOOR, kernel_version, kvm_available
 from pypsa_app.backend.process.command import CommandError, run_command, run_git
 from snakedispatch import control
+from snakedispatch.events import RunEvent, parse_events
 from snakedispatch.plugin import DEPLOYED_PLUGIN_PATH, plugin_source
 from snakedispatch.wrapper import build_wrapper_script
 
@@ -715,6 +717,133 @@ def _bare(workdir: Path, job_id: str) -> None:
     click.echo(f"pid_seconds {pid_seconds:.2f}")
 
 
+# --- measurements over events.jsonl -----------------------------------------------
+
+
+def _parse_ts(value: str) -> float:
+    return datetime.fromisoformat(value).timestamp()
+
+
+def _read_events(workdir: Path, job_id: str) -> list[RunEvent]:
+    path = _control_file(workdir, job_id, control.EVENTS_LOG)
+    text = _read_text(path)
+    return parse_events(text) if text else []
+
+
+def _rules(workdir: Path, job_id: str, top: int) -> None:
+    """Per-rule durations from job_started to job_finished, slowest first.
+
+    Plus the wall clock the control files record (pid mtime to exitcode mtime)
+    and the span of the events file, so bare and VM runs compare like for like.
+    """
+    events = _read_events(workdir, job_id)
+    rule_of: dict[int, str] = {}
+    started: dict[int, float] = {}
+    finished: dict[int, float] = {}
+    for ev in events:
+        kind = ev.get("event")
+        if kind == "job_info":
+            rule_of[int(ev["jobid"])] = str(ev.get("rule"))
+        elif kind == "job_started":
+            for jobid in ev.get("jobs") or []:
+                started.setdefault(int(jobid), _parse_ts(ev["ts"]))
+        elif kind == "job_finished":
+            finished[int(ev["jobid"])] = _parse_ts(ev["ts"])
+    rows = sorted(
+        (
+            (finished[j] - started[j], rule_of.get(j, "?"), j)
+            for j in finished
+            if j in started
+        ),
+        reverse=True,
+    )
+    pid_path = _control_file(workdir, job_id, control.PID_FILE)
+    exit_path = _control_file(workdir, job_id, control.EXIT_FILE)
+    if pid_path.is_file() and exit_path.is_file():
+        wall = exit_path.stat().st_mtime - pid_path.stat().st_mtime
+        click.echo(f"wall_seconds {wall:.1f}")
+    if events:
+        span = _parse_ts(events[-1]["ts"]) - _parse_ts(events[0]["ts"])
+        click.echo(f"events_span_seconds {span:.1f}")
+        first = next((e for e in events if e.get("event") == "workflow_started"), None)
+        if first is not None and pid_path.is_file():
+            setup = _parse_ts(first["ts"]) - pid_path.stat().st_mtime
+            click.echo(f"setup_seconds {setup:.1f}")
+    click.echo(f"jobs_finished {len(finished)}")
+    for duration, rule, jobid in rows[:top]:
+        click.echo(f"{duration:8.1f}s  {rule} (job {jobid})")
+
+
+def _output_visible(workdir: Path, rel: str) -> bool:
+    path = workdir / rel
+    if path.is_dir():
+        return True
+    try:
+        return path.stat().st_size > 0
+    except OSError:
+        return False
+
+
+def _visibility(workdir: Path, job_id: str, out: Path, timeout_s: float) -> None:
+    """Host-side lag between a job_finished event and its outputs being readable.
+
+    Polls the events file once a second. A job's clock starts when its
+    job_finished line is first seen on the host and stops when every declared
+    output exists with non-zero size. Ends once the run has exited and nothing
+    is pending.
+    """
+    outputs_of: dict[int, list[str]] = {}
+    rule_of: dict[int, str] = {}
+    seen_finished: dict[int, float] = {}
+    resolved: set[int] = set()
+    max_lag = 0.0
+    with out.open("w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["jobid", "rule", "outputs", "lag_seconds"])
+        while True:
+            now = time.monotonic()
+            for ev in _read_events(workdir, job_id):
+                kind = ev.get("event")
+                if kind == "job_info":
+                    jobid = int(ev["jobid"])
+                    raw = ev.get("output") or []
+                    outputs_of[jobid] = [str(p) for p in raw]
+                    rule_of[jobid] = str(ev.get("rule"))
+                elif kind == "job_finished":
+                    seen_finished.setdefault(int(ev["jobid"]), now)
+            for jobid, t0 in seen_finished.items():
+                if jobid in resolved:
+                    continue
+                outputs = outputs_of.get(jobid, [])
+                if all(_output_visible(workdir, rel) for rel in outputs):
+                    lag = time.monotonic() - t0
+                    resolved.add(jobid)
+                    max_lag = max(max_lag, lag)
+                    writer.writerow(
+                        [jobid, rule_of.get(jobid, "?"), len(outputs), f"{lag:.2f}"]
+                    )
+                    f.flush()
+                elif time.monotonic() - t0 > timeout_s:
+                    resolved.add(jobid)
+                    missing = [r for r in outputs if not _output_visible(workdir, r)]
+                    writer.writerow(
+                        [
+                            jobid,
+                            rule_of.get(jobid, "?"),
+                            len(outputs),
+                            f"timeout:{missing}",
+                        ]
+                    )
+                    f.flush()
+                    logger.warning("job %s outputs never appeared: %s", jobid, missing)
+            state, _ = _job_state(workdir, job_id)
+            if state == "exited" and len(resolved) == len(seen_finished):
+                break
+            time.sleep(1.0)
+    click.echo(f"jobs {len(resolved)}")
+    click.echo(f"max_lag_seconds {max_lag:.2f}")
+
+
 # --- cli -----------------------------------------------------------------------
 
 
@@ -884,6 +1013,25 @@ def bare(workdir: Path, job_id: str, configfile: str, args: tuple[str, ...]) -> 
     """The same run on the host, no VM: the throughput baseline."""
     _prepare_control_dir(workdir, job_id, configfile, args)
     _bare(workdir, job_id)
+
+
+@cli.command()
+@workdir_argument
+@job_id_option
+@click.option("--top", default=5, show_default=True)
+def rules(workdir: Path, job_id: str, top: int) -> None:
+    """Wall clock and the slowest rules, from the control files and events."""
+    _rules(workdir, job_id, top)
+
+
+@cli.command()
+@workdir_argument
+@job_id_option
+@click.option("--out", required=True, type=click.Path(path_type=Path))
+@click.option("--timeout", "timeout_s", default=60.0, show_default=True)
+def visibility(workdir: Path, job_id: str, out: Path, timeout_s: float) -> None:
+    """Poll the host for each finished job's outputs and record the lag."""
+    _visibility(workdir, job_id, out, timeout_s)
 
 
 if __name__ == "__main__":
