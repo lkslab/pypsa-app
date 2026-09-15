@@ -30,6 +30,12 @@ check isolated \
   -f "$compose_dir/compose.yaml" -f "$compose_dir/compose.test.yaml" \
   -f "$compose_dir/compose.headless.yaml" --env-file "$compose_dir/.env.local"
 
+# KVM_GID=0 so this renders on any host, including ones with no /dev/kvm.
+KVM_GID=0 \
+  check sandbox \
+  -f "$compose_dir/compose.yaml" -f "$compose_dir/compose.test.yaml" \
+  -f "$compose_dir/compose.sandbox.yaml" --env-file "$compose_dir/.env.local"
+
 # Distinct project name so this never collides with a running dev/test stack.
 labels_file=$(mktemp)
 trap 'rm -f "$labels_file"' EXIT

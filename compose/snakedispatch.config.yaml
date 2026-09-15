@@ -2,7 +2,12 @@
 # Flat LauncherConfig fields (snakedispatch/config.py). SNAKEDISPATCH_* env vars
 # override any key here. Edits need a docker restart pypsa-app-snakedispatch.
 
-transport: local
+transport: process
+# local_runtime is one of three values: 'disabled' refuses to launch runs at
+# all, 'unsafe-process' runs them unsandboxed on this machine (what the dev
+# and test stacks use today), 'microvm' (not yet available) would run them in
+# an ephemeral microVM.
+local_runtime: unsafe-process
 pixi_path: pixi
 # Snakemake refuses to run without a core count. `--keep-going` lets jobs with
 # no dependency on a failed one run to completion instead of aborting the moment

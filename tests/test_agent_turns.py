@@ -259,6 +259,15 @@ def test_build_payload_exec_present_when_enabled(
     }
 
 
+def test_build_payload_carries_the_user_id(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    _, _, user_id, history, project_id, workdir = _build_payload_args()
+    payload = turns._build_payload(
+        uuid.uuid4(), uuid.uuid4(), user_id, history, project_id, workdir
+    )
+    assert payload["user_id"] == str(user_id)
+
+
 def test_build_payload_project_always_present(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -1,0 +1,43 @@
+# KVM overlay: opt-in, picked up only on a host with /dev/kvm (see the Makefile's
+# KVM_GID probe). Gives the agent and snakedispatch containers the KVM device and
+# lets entrypoint.sh add appuser to the host's KVM group, and points the agent at
+# the sandbox image tarball `make sandbox-images` builds. Stack default stays
+# unsafe-process; this overlay is what turns tool calls into microVMs.
+#
+#   docker compose -f compose/compose.yaml -f compose/compose.sandbox.yaml \
+#     --env-file compose/.env.local up --build
+
+name: pypsa-app
+
+services:
+  agent:
+    devices:
+    - /dev/kvm:/dev/kvm
+    environment:
+      KVM_GID: ${KVM_GID:?stat -c %g /dev/kvm}
+      AGENT_EXEC_RUNTIME: microvm
+      AGENT_SANDBOX_IMAGE: /sandbox-images/sandbox.tar
+    volumes:
+    - ../data/sandbox-images:/sandbox-images:ro
+    healthcheck:
+      start_period: 180s
+
+  # AGENT_EXEC_RUNTIME is one line feeding two containers (see compose.yaml):
+  # the api mirrors the agent's runtime so its boot check sees a live agent
+  # already reporting microvm.
+  api:
+    environment:
+      AGENT_EXEC_RUNTIME: microvm
+    depends_on:
+      agent:
+        condition: service_healthy
+
+  # snakedispatch stays unsafe-process, but gets the same device, group id
+  # and tarball mount so switching it to microvm needs no compose changes.
+  snakedispatch:
+    devices:
+    - /dev/kvm:/dev/kvm
+    environment:
+      KVM_GID: ${KVM_GID:?stat -c %g /dev/kvm}
+    volumes:
+    - ../data/sandbox-images:/sandbox-images:ro

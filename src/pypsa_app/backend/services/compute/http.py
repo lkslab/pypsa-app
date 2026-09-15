@@ -18,7 +18,7 @@ from pypsa_app.backend.services.compute import (
     validate_workdir,
 )
 from snakedispatch.control import validate_job_id
-from snakedispatch.models import JobStatusResponse, TailResponse
+from snakedispatch.models import HealthResponse, JobStatusResponse, TailResponse
 
 if TYPE_CHECKING:
     from snakedispatch.control import Stream
@@ -124,10 +124,19 @@ class HttpComputeBackend:
         _validate_workdir(workdir)
         self._request("DELETE", f"/jobs/{job_id}", params={"workdir": workdir})
 
-    def health(self) -> bool:
-        """True iff `GET /health` answers 200. Never raises."""
+    def health(self) -> HealthResponse | None:
+        """The launcher's health payload, or `None` if it could not be read.
+
+        `GET /health` answers 200 (ok) or 503 (degraded) with the same
+        `HealthResponse` body either way, so both are parsed the same way. A
+        transport error or an unparsable body means the backend cannot be
+        evaluated at all, never raised as an error.
+        """
         try:
             response = self._client.get("/health")
         except httpx.HTTPError:
-            return False
-        return response.status_code == HTTPStatus.OK
+            return None
+        try:
+            return HealthResponse.model_validate(response.json())
+        except ValueError:
+            return None

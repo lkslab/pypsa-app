@@ -37,8 +37,18 @@ make test-e2e          # Playwright browser journeys against that stack
 make test-stack-down   # tear it down (-v, so the next boot starts empty)
 ```
 
-The stack ships a stateless Snakedispatch launcher (local transport, `compose/snakedispatch.config.yaml`),
+The stack ships a stateless Snakedispatch launcher (process transport, `compose/snakedispatch.config.yaml`),
 so the runs feature is enabled by default (`SNAKEDISPATCH_BACKENDS` in `compose/compose.yaml`).
+
+By default the assistant's tool calls run unsandboxed (`AGENT_EXEC_RUNTIME=unsafe-process` in
+`compose/.env.local`, one line feeding both the `api` and `agent` containers). On a host with
+`/dev/kvm`, `compose/compose.sandbox.yaml` is an opt-in overlay that switches tool calls to
+per-call libkrun microVMs: it gives the `agent` and `snakedispatch` containers the KVM device
+and group id, points the agent at the sandbox image `make sandbox-images` builds
+(`data/sandbox-images/sandbox.tar`), and sets `AGENT_EXEC_RUNTIME=microvm`. `make dev` picks it up
+automatically when `/dev/kvm` exists (`KVM_GID` in the `Makefile`); everywhere else the base
+stack is unchanged. Force it off on a KVM host with `KVM_GID= make dev`. See `CLAUDE.md`'s
+Common Commands section for more.
 
 ### Local mode
 

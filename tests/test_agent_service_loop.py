@@ -8,6 +8,7 @@ import respx
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.models.test import TestModel
 
+from agent.executor import ExecResult
 from agent.loop import turn_events, turn_sse
 from agent.schemas import (
     AppConfig,
@@ -21,6 +22,19 @@ from agent.schemas import (
 from agent.tools import agent
 
 
+class _RecordingExecutor:
+    """Records every run call and returns a canned success result."""
+
+    def __init__(self) -> None:
+        self.calls: list[list[str]] = []
+
+    async def run(self, argv, cwd, timeout, output_cap):  # noqa: ASYNC109 matches the Executor protocol
+        self.calls.append(argv)
+        return ExecResult(
+            stdout="ok", stderr="", exit_code=0, truncated=False, timed_out=False
+        )
+
+
 def _request(
     prompt: str = "list my networks",
     history: list | None = None,
@@ -29,6 +43,7 @@ def _request(
     return TurnRequest(
         session_id="s1",
         message_id="m1",
+        user_id="u1",
         prompt=prompt,
         history=history or [],
         instructions=instructions,
@@ -45,6 +60,7 @@ def _exec_request(project: ProjectDirInfo | None = None) -> TurnRequest:
     return TurnRequest(
         session_id="s1",
         message_id="m1",
+        user_id="u1",
         prompt="run the workflow",
         model=ModelConfig(
             model="claude-sonnet-4-5",
@@ -508,6 +524,49 @@ async def test_snakemake_dry_run_emits_no_run_created() -> None:
     assert "run-created" not in names
 
 
+async def test_turn_events_uses_the_injected_executor(tmp_path: Path) -> None:
+    """`executor=` overrides TurnDeps' default LocalExecutor for the whole turn."""
+    project = ProjectDirInfo(
+        project_id="dead0000-0000-0000-0000-000000000000",
+        workflow_url="http://repo",
+        workdir=str(tmp_path),
+    )
+    executor = _RecordingExecutor()
+
+    async def stream_model(messages, info: AgentInfo):
+        if len(messages) == 1:
+            args = json.dumps({"command": "echo hi"})
+            yield {0: DeltaToolCall(name="run_shell", json_args=args)}
+        else:
+            yield "done"
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        [e async for e in turn_events(_exec_request(project), executor=executor)]
+
+    assert executor.calls == [["/bin/sh", "-c", "echo hi"]]
+
+
+async def test_turn_sse_forwards_the_injected_executor(tmp_path: Path) -> None:
+    project = ProjectDirInfo(
+        project_id="dead0000-0000-0000-0000-000000000000",
+        workflow_url="http://repo",
+        workdir=str(tmp_path),
+    )
+    executor = _RecordingExecutor()
+
+    async def stream_model(messages, info: AgentInfo):
+        if len(messages) == 1:
+            args = json.dumps({"command": "echo hi"})
+            yield {0: DeltaToolCall(name="run_shell", json_args=args)}
+        else:
+            yield "done"
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        [e async for e in turn_sse(_exec_request(project), executor=executor)]
+
+    assert executor.calls == [["/bin/sh", "-c", "echo hi"]]
+
+
 @respx.mock
 async def test_attach_figure_emits_figure_event(tmp_path: Path) -> None:
     project_id = "dead0000-0000-0000-0000-000000000000"
@@ -537,6 +596,7 @@ async def test_attach_figure_emits_figure_event(tmp_path: Path) -> None:
     request = TurnRequest(
         session_id="s1",
         message_id="m1",
+        user_id="u1",
         prompt="attach the chart",
         model=ModelConfig(
             model="claude-sonnet-4-5",
@@ -580,6 +640,7 @@ async def test_unreachable_endpoint_becomes_error_event() -> None:
     request = TurnRequest(
         session_id="s1",
         message_id="m1",
+        user_id="u1",
         prompt="hi",
         # Port 9 is unassigned locally, so the connection fails fast.
         model=ModelConfig(model="llama3", base_url="http://127.0.0.1:9/v1"),

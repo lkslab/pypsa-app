@@ -36,7 +36,32 @@ class Executor(Protocol):
     ) -> ExecResult: ...
 
 
-def _decode_capped(data: bytearray, output_cap: int) -> tuple[str, bool]:
+class ExecutorError(Exception):
+    """Base error the executor seam raises; `detail` is model-facing text."""
+
+    def __init__(self, detail: str) -> None:
+        super().__init__(detail)
+        self.detail = detail
+
+
+class SandboxBusyError(ExecutorError):
+    """Admission could not get a sandbox slot within the configured wait."""
+
+
+class SandboxStartError(ExecutorError):
+    """A sandbox failed to start."""
+
+
+def workdir_lock(cwd: Path) -> asyncio.Lock:
+    """The per-workdir lock serializing execs against the same directory.
+
+    The microVM executor reuses this so it also runs at most one call at a
+    time per project directory.
+    """
+    return _workdir_locks.setdefault(cwd, asyncio.Lock())
+
+
+def decode_capped(data: bytearray, output_cap: int) -> tuple[str, bool]:
     truncated = len(data) > output_cap
     return data[:output_cap].decode(errors="replace"), truncated
 
@@ -75,7 +100,7 @@ class LocalExecutor:
         output_cap: int,
     ) -> ExecResult:
         resolved_cwd = cwd.resolve()  # noqa: ASYNC240 single cheap local-FS resolve, acceptable
-        lock = _workdir_locks.setdefault(resolved_cwd, asyncio.Lock())
+        lock = workdir_lock(resolved_cwd)
         async with lock:
             return await self._run_locked(argv, cwd, timeout, output_cap)
 
@@ -134,8 +159,8 @@ class LocalExecutor:
 
         exit_code = -1 if timed_out else proc.returncode
 
-        stdout, stdout_truncated = _decode_capped(stdout_buf, output_cap)
-        stderr, stderr_truncated = _decode_capped(stderr_buf, output_cap)
+        stdout, stdout_truncated = decode_capped(stdout_buf, output_cap)
+        stderr, stderr_truncated = decode_capped(stderr_buf, output_cap)
 
         return ExecResult(
             stdout=stdout,

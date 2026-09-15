@@ -145,6 +145,7 @@ async def test_bundle_instructions_reach_the_model(project: ProjectDirInfo) -> N
     request = TurnRequest(
         session_id="s1",
         message_id="m1",
+        user_id="u1",
         prompt="submit the bundle",
         model=ModelConfig(
             model="claude-sonnet-4-5",

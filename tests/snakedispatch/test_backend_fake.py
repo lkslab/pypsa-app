@@ -13,7 +13,12 @@ import signal
 import pytest
 
 from snakedispatch import control
-from snakedispatch.backend import JobNotFoundError, LaunchError, ShellBackend
+from snakedispatch.backend import (
+    JobNotFoundError,
+    LaunchError,
+    LocalRunsDisabledError,
+    ShellBackend,
+)
 from snakedispatch.config import LauncherConfig
 from snakedispatch.models import JobCreate
 from snakedispatch.plugin import DEPLOYED_PLUGIN_PATH
@@ -25,6 +30,10 @@ JOB_ID = "job-1"
 
 
 def _config(**overrides: object) -> LauncherConfig:
+    # Most of this file's scenarios exercise `create`/`cancel`/`delete`, which
+    # need runs enabled; `TestLocalRunsDisabled` overrides `local_runtime`
+    # back to the real default to exercise the refusal itself.
+    overrides.setdefault("local_runtime", "unsafe-process")
     return LauncherConfig(**overrides)  # type: ignore[arg-type]
 
 
@@ -325,3 +334,43 @@ class TestDelete:
 
         assert _marker() not in transport.files
         assert f"{WORKDIR}/results/output.txt" in transport.files
+
+
+class TestLocalRunsDisabled:
+    async def test_create_raises_when_process_transport_is_disabled(self) -> None:
+        transport = FakeTransport()
+        backend = ShellBackend(
+            transport, LauncherConfig(transport="process", local_runtime="disabled")
+        )
+
+        with pytest.raises(LocalRunsDisabledError):
+            await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
+
+        assert transport.files == {}
+
+
+class TestHealth:
+    async def test_reports_transport_and_runtime(self) -> None:
+        transport = FakeTransport()
+        backend = ShellBackend(
+            transport,
+            LauncherConfig(transport="process", local_runtime="unsafe-process"),
+        )
+
+        result = await backend.health()
+
+        assert result.status == "ok"
+        assert result.transport is True
+        assert result.runtime == "unsafe-process"
+        assert result.image_digest is None
+        assert result.kvm_available is None
+
+    async def test_reports_disabled_runtime(self) -> None:
+        transport = FakeTransport()
+        backend = ShellBackend(
+            transport, LauncherConfig(transport="process", local_runtime="disabled")
+        )
+
+        result = await backend.health()
+
+        assert result.runtime == "disabled"

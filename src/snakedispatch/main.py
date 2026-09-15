@@ -39,7 +39,8 @@ def create_app(config: LauncherConfig | None = None) -> FastAPI:
         resolved = config if config is not None else load_config()
         app.state.launcher = build_backend(resolved)
         logger.info(
-            "Snakedispatch launcher started", extra={"transport": resolved.transport}
+            "Snakedispatch launcher started",
+            extra={"transport": resolved.transport, "runtime": resolved.local_runtime},
         )
         yield
 

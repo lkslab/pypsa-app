@@ -220,6 +220,7 @@ async def test_baseline_instructions_reach_the_model(
     request = TurnRequest(
         session_id="s1",
         message_id="m1",
+        user_id="u1",
         prompt="check the baseline",
         model=ModelConfig(
             model="claude-sonnet-4-5",

@@ -30,6 +30,7 @@ from pydantic_ai.messages import (
 
 from agent import telemetry
 from agent.deps import TurnDeps
+from agent.executor import Executor, LocalExecutor
 from agent.llm import build_model
 from agent.schemas import HistoryEntry, RecordedEntry, TextEntry, TurnRequest
 from agent.tools import agent
@@ -58,9 +59,11 @@ def _sse(event: str, data: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(data)}\n\n"
 
 
-async def turn_sse(request: TurnRequest) -> AsyncIterator[str]:
+async def turn_sse(
+    request: TurnRequest, *, executor: Executor | None = None
+) -> AsyncIterator[str]:
     """`turn_events`, framed as SSE for the HTTP service."""
-    async for event, data in turn_events(request):
+    async for event, data in turn_events(request, executor=executor):
         yield _sse(event, data)
 
 
@@ -84,12 +87,16 @@ def _summarize(content: object) -> str:
     return text[:200]
 
 
-async def turn_events(request: TurnRequest) -> AsyncIterator[TurnEvent]:
+async def turn_events(
+    request: TurnRequest, *, executor: Executor | None = None
+) -> AsyncIterator[TurnEvent]:
     """Run one turn and yield `(event, data)` pairs, ending with exactly one `done`.
 
     Building the model from the per-turn config runs inside the try along with the
     run itself, so a bad config (e.g. no API key) becomes an `error` event instead of
-    an unhandled exception on the stream.
+    an unhandled exception on the stream. `executor` is the seam the HTTP service
+    injects a runtime-built executor through; local mode leaves it unset, which
+    defaults to the in-process `LocalExecutor`.
     """
     telemetry.configure()
     with telemetry.turn_span(request.session_id, request.message_id) as span:
@@ -102,6 +109,7 @@ async def turn_events(request: TurnRequest) -> AsyncIterator[TurnEvent]:
                 project=request.project,
                 instructions=request.instructions,
                 knowledge=request.knowledge,
+                executor=executor or LocalExecutor(),
             )
             try:
                 model = build_model(request.model)
