@@ -1,6 +1,6 @@
-"""Transport implementations, local execution exposed eagerly, SSH lazily wired.
+"""Transport implementations, process execution exposed eagerly, SSH lazily wired.
 
-`LocalTransport` has no optional dependency and is exposed eagerly.
+`ProcessTransport` has no optional dependency and is exposed eagerly.
 `SSHTransport` needs `asyncssh` (the server extra), so it is reached through
 `ssh_transport()`, which imports the `transports.ssh` module, and therefore
 `asyncssh`, only when a caller actually wants an SSH transport.
@@ -10,13 +10,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from snakedispatch.transports.local import LocalTransport
+from snakedispatch.transports.process import ProcessTransport
 
 if TYPE_CHECKING:
     from snakedispatch.transport import SSHConfig
     from snakedispatch.transports.ssh import SSHTransport
 
-__all__ = ["LocalTransport", "ssh_transport"]
+__all__ = ["ProcessTransport", "ssh_transport"]
 
 
 def ssh_transport(config: SSHConfig) -> SSHTransport:

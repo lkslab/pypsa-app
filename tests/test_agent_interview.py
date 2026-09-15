@@ -46,6 +46,7 @@ def _full_request(stage: Stage) -> TurnRequest:
     return TurnRequest(
         session_id="s1",
         message_id="m1",
+        user_id="u1",
         prompt="hello",
         model=ModelConfig(
             model="claude-sonnet-4-5",

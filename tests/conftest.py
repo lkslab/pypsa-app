@@ -15,6 +15,7 @@ os.environ.setdefault(
 import pandas as pd
 import pypsa
 import pytest
+import pytest_asyncio
 import sqlalchemy as sa
 from fastapi import APIRouter, FastAPI
 from sqlalchemy import create_engine
@@ -22,6 +23,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 import pypsa_app.backend.settings as settings_module
+from agent.hostcheck import kvm_available
 from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.auth import oidc as oidc_module
@@ -33,6 +35,52 @@ from pypsa_app.backend.services.agent.turns import TurnRegistry
 from pypsa_app.backend.services.backend_registry import BackendRegistry
 from pypsa_app.backend.services.record import write_network_record
 from pypsa_app.backend.settings import settings
+
+# Repo root, used to resolve the default sandbox test image path below.
+_REPO_ROOT = Path(__file__).parent.parent
+
+
+def _default_sandbox_image() -> str:
+    return os.environ.get("SANDBOX_TEST_IMAGE") or str(
+        _REPO_ROOT / "data" / "sandbox-images" / "sandbox.tar"
+    )
+
+
+def _is_path_like(image: str) -> bool:
+    """True for a filesystem path (a tarball); false for a registry reference.
+
+    A reference like ``ghcr.io/example/sandbox:latest`` never exists as a
+    local file and needs none, unlike the tarball path `make sandbox-images`
+    produces.
+    """
+    return image.endswith(".tar") or Path(image).is_absolute()
+
+
+def _kvm_skip_reason() -> str | None:
+    """Why a `kvm`-marked test can't run here, or None when it can."""
+    if not kvm_available():
+        return "KVM device /dev/kvm is missing or not accessible"
+    image = _default_sandbox_image()
+    if _is_path_like(image) and not Path(image).exists():
+        return f"sandbox test image not found: {image}"
+    return None
+
+
+def pytest_runtest_setup(item: pytest.Item) -> None:
+    """Gate `kvm`-marked tests on a usable /dev/kvm and a sandbox image.
+
+    Skipped by default (this host has neither on macOS/most CI runners); the
+    dedicated KVM CI job sets REQUIRE_KVM_TESTS=1 so a missing device or image
+    fails loudly there instead of silently skipping the whole job.
+    """
+    if item.get_closest_marker("kvm") is None:
+        return
+    reason = _kvm_skip_reason()
+    if reason is None:
+        return
+    if os.environ.get("REQUIRE_KVM_TESTS") == "1":
+        pytest.fail(reason)
+    pytest.skip(reason)
 
 
 class FakeFlowRedis:
@@ -466,3 +514,44 @@ def _bundled_knowledge(monkeypatch: pytest.MonkeyPatch) -> None:
     from pypsa_app.backend import settings as settings_module
 
     monkeypatch.setattr(settings_module.settings, "knowledge_dir", None)
+
+
+@pytest.fixture(scope="session")
+def sandbox_image() -> str:
+    """Path or reference of the microVM image the `kvm` suite boots.
+
+    `SANDBOX_TEST_IMAGE` overrides it; otherwise the tarball
+    `make sandbox-images` (or the equivalent `docker buildx build` one-liner)
+    produces locally. `pytest_runtest_setup` above already skipped every
+    `kvm`-marked test before this fixture would be requested if the image is
+    missing, so a test that reaches this fixture can assume it exists.
+    """
+    return _default_sandbox_image()
+
+
+@pytest_asyncio.fixture(scope="session", loop_scope="session")
+async def microvm_runtime(sandbox_image: str):
+    """A started `MicroVMRuntime`, shared by the whole `kvm` session.
+
+    Imports `agent.sandbox` lazily so collecting this fixture never requires
+    the `sandbox` extra outside a `kvm`-marked test actually requesting it.
+    `loop_scope="session"` keeps it on the same event loop as the tests in
+    `tests/test_agent_sandbox_executor.py` (which pins the same scope via its
+    own `pytestmark`); pytest-asyncio's default function-scoped loop would
+    otherwise tear down between tests while this session-scoped fixture (and
+    the sandboxes/locks it holds) is still alive.
+    """
+    from agent.sandbox import MicroVMRuntime
+    from agent.settings import AgentSettings
+
+    settings = AgentSettings(
+        exec_runtime="microvm",
+        sandbox_image=sandbox_image,
+        sandbox_cpus=1,
+        sandbox_memory_mib=1024,
+        sandbox_admission_wait=1.0,
+    )
+    runtime = MicroVMRuntime(settings)
+    await runtime.start()
+    yield runtime
+    await runtime.stop()

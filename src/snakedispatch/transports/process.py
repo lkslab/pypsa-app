@@ -12,7 +12,7 @@ from pathlib import Path
 from snakedispatch.transport import CommandResult, Transport, TransportError
 
 
-class LocalTransport(Transport):
+class ProcessTransport(Transport):
     """Executes everything as a subprocess of the current machine."""
 
     def __init__(self) -> None:

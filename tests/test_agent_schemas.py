@@ -76,11 +76,19 @@ def _base_turn_request() -> dict:
     return {
         "session_id": "s1",
         "message_id": "m1",
+        "user_id": "u1",
         "prompt": "hi",
         "history": [{"kind": "text", "role": "user", "content": "earlier"}],
         "model": {"model": "claude", "base_url": "http://llm"},
         "app": {"base_url": "http://x", "turn_token": "t"},
     }
+
+
+def test_turn_request_requires_user_id() -> None:
+    raw = _base_turn_request()
+    del raw["user_id"]
+    with pytest.raises(ValidationError):
+        TurnRequest.model_validate(raw)
 
 
 def test_turn_request_parses_without_exec_and_project() -> None:

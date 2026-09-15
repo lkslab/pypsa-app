@@ -206,6 +206,7 @@ def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context i
     return {
         "session_id": str(session_id),
         "message_id": str(message_id),
+        "user_id": str(user_id),
         "prompt": prompt,
         "history": history,
         "instructions": instructions,

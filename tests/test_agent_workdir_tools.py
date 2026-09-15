@@ -11,7 +11,7 @@ from pydantic_ai.models.test import TestModel
 from pydantic_ai.usage import RunUsage
 
 from agent import tools, workdir
-from agent.executor import ExecResult, LocalExecutor
+from agent.executor import ExecResult, LocalExecutor, SandboxBusyError
 from agent.schemas import ExecConfig, ProjectDirInfo
 from agent.tools import TurnDeps
 from tests.helpers.agent import tool_names
@@ -178,6 +178,41 @@ class RecordingExecutor:
         return ExecResult(
             stdout="dry run", stderr="", exit_code=0, truncated=False, timed_out=False
         )
+
+
+class BusyExecutor:
+    """Always raises SandboxBusyError, simulating admission exhaustion."""
+
+    async def run(self, argv, cwd, timeout, output_cap):  # noqa: ASYNC109 matches the Executor protocol
+        raise SandboxBusyError("no sandbox slot available, try again shortly")
+
+
+async def test_run_python_reports_executor_error_as_error_dict(
+    deps: TurnDeps,
+) -> None:
+    deps.executor = BusyExecutor()
+
+    result = await workdir.run_python_impl(deps, "print(1)")
+
+    assert result == {"error": "no sandbox slot available, try again shortly"}
+
+
+async def test_run_shell_reports_executor_error_as_error_dict(deps: TurnDeps) -> None:
+    deps.executor = BusyExecutor()
+
+    result = await workdir.run_shell_impl(deps, "ls")
+
+    assert result == {"error": "no sandbox slot available, try again shortly"}
+
+
+async def test_snakemake_dry_run_reports_executor_error_as_error_dict(
+    deps: TurnDeps,
+) -> None:
+    deps.executor = BusyExecutor()
+
+    result = await workdir.snakemake_impl(deps, configfile="config.yaml")
+
+    assert result == {"error": "no sandbox slot available, try again shortly"}
 
 
 async def test_snakemake_dry_run_builds_argv_with_n_first(deps: TurnDeps) -> None:

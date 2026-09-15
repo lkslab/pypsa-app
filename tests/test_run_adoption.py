@@ -38,7 +38,7 @@ from pypsa_app.backend.tasks import run_flow
 from snakedispatch.backend import ShellBackend
 from snakedispatch.config import LauncherConfig
 from snakedispatch.models import JobCreate
-from snakedispatch.transports.local import LocalTransport
+from snakedispatch.transports.process import ProcessTransport
 from tests.helpers.compute import install_fake_backend
 from tests.helpers.git import git
 from tests.helpers.waiting import wait_for
@@ -83,8 +83,13 @@ def make_local_backend(tmp_path: Path):
         pixi_dir = tmp_path / "pixi_home"
         pixi_dir.mkdir(exist_ok=True)
         pixi = write_fake_pixi(pixi_dir, **pixi_kwargs)
-        config = LauncherConfig(pixi_path=str(pixi), launch_timeout=5.0)
-        return LocalComputeBackend(ShellBackend(LocalTransport(), config))
+        config = LauncherConfig(
+            transport="process",
+            local_runtime="unsafe-process",
+            pixi_path=str(pixi),
+            launch_timeout=5.0,
+        )
+        return LocalComputeBackend(ShellBackend(ProcessTransport(), config))
 
     return _make
 

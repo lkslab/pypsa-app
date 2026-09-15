@@ -8,8 +8,12 @@ import { cn } from "@/lib/utils"
 // `dark:` variant on `.dark` picks the right one without a theme prop here.
 const plugins = { code }
 
-// Download control adds noise in chat.
-const controls = { code: { download: false } }
+// Download control adds noise in chat. Tables stay plain markdown: no
+// copy/download/fullscreen toolbar (complex tables are a future concept).
+const controls = {
+  code: { download: false },
+  table: { copy: false, download: false, fullscreen: false },
+}
 
 interface ResponseProps {
   children: string

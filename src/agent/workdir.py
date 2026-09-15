@@ -19,7 +19,7 @@ from pydantic_ai import ModelRetry
 
 from agent.deps import TurnDeps, back_channel_error, json_dict
 from agent.deps import headers as _headers
-from agent.executor import ExecResult
+from agent.executor import ExecResult, ExecutorError
 from agent.schemas import ExecConfig, ProjectDirInfo
 
 logger = logging.getLogger(__name__)
@@ -64,6 +64,19 @@ def _safe_path(root: Path, user_path: str) -> Path:
 
 def _exec_result(result: ExecResult) -> dict[str, Any]:
     return result.model_dump()
+
+
+async def _run_exec(
+    deps: TurnDeps, exec_config: ExecConfig, argv: list[str], root: Path
+) -> dict[str, Any]:
+    """Run one exec-tool command, reporting an `ExecutorError` as `{"error": ...}`."""
+    try:
+        result = await deps.executor.run(
+            argv, root, exec_config.timeout, exec_config.output_cap
+        )
+    except ExecutorError as e:
+        return {"error": e.detail}
+    return _exec_result(result)
 
 
 # Re-exported for this module's other call sites. Canonical helper lives in
@@ -116,10 +129,7 @@ async def snakemake_impl(
             + (targets or [])
             + (["--configfile", configfile] if configfile else [])
         )
-        result = await deps.executor.run(
-            argv, root, exec_config.timeout, exec_config.output_cap
-        )
-        return _exec_result(result)
+        return await _run_exec(deps, exec_config, argv, root)
     try:
         response = await deps.http.post(
             f"{deps.app_base_url}/api/v1/agent/runs",
@@ -161,15 +171,9 @@ async def run_python_impl(deps: TurnDeps, script: str) -> dict[str, Any]:
     try:
         with tmp:
             tmp.write(script)
-        result = await deps.executor.run(
-            [exec_config.python, tmp.name],
-            root,
-            exec_config.timeout,
-            exec_config.output_cap,
-        )
+        return await _run_exec(deps, exec_config, [exec_config.python, tmp.name], root)
     finally:
         Path(tmp.name).unlink(missing_ok=True)  # noqa: ASYNC240 cheap local-FS call
-    return _exec_result(result)
 
 
 # split on whitespace and shell separators so snakemake matches as a whole token
@@ -207,10 +211,7 @@ async def run_shell_impl(deps: TurnDeps, command: str) -> dict[str, Any]:
             "error": "Refusing to run a full snakemake workflow in the shell. Use the "
             "snakemake tool (execute=True to dispatch, or execute=False for a dry-run)."
         }
-    result = await deps.executor.run(
-        ["/bin/sh", "-c", command], root, exec_config.timeout, exec_config.output_cap
-    )
-    return _exec_result(result)
+    return await _run_exec(deps, exec_config, ["/bin/sh", "-c", command], root)
 
 
 async def read_file_impl(deps: TurnDeps, path: str) -> str:

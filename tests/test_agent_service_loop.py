@@ -5,9 +5,12 @@ from pathlib import Path
 
 import httpx
 import respx
+from pydantic_ai.messages import ModelResponse, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.models.test import TestModel
 
+from agent.diagnostician import diagnostician_agent
+from agent.executor import ExecResult
 from agent.interview import STUDY_CORE, STUDY_STAGES
 from agent.loop import turn_events, turn_sse
 from agent.schemas import (
@@ -23,6 +26,19 @@ from agent.schemas import (
 from agent.tools import agent
 
 
+class _RecordingExecutor:
+    """Records every run call and returns a canned success result."""
+
+    def __init__(self) -> None:
+        self.calls: list[list[str]] = []
+
+    async def run(self, argv, cwd, timeout, output_cap):  # noqa: ASYNC109 matches the Executor protocol
+        self.calls.append(argv)
+        return ExecResult(
+            stdout="ok", stderr="", exit_code=0, truncated=False, timed_out=False
+        )
+
+
 def _request(
     prompt: str = "list my networks",
     history: list | None = None,
@@ -31,6 +47,7 @@ def _request(
     return TurnRequest(
         session_id="s1",
         message_id="m1",
+        user_id="u1",
         prompt=prompt,
         history=history or [],
         instructions=instructions,
@@ -50,6 +67,7 @@ def _exec_request(
     return TurnRequest(
         session_id="s1",
         message_id="m1",
+        user_id="u1",
         prompt="run the workflow",
         model=ModelConfig(
             model="claude-sonnet-4-5",
@@ -463,6 +481,86 @@ async def test_submit_bundle_with_no_runs_emits_no_chip() -> None:
     assert "run-created" not in [n for n, _ in events]
 
 
+def _diagnose_project(tmp_path: Path) -> ProjectDirInfo:
+    """A post-oracle project on a real workdir, where diagnose_run shows."""
+    return ProjectDirInfo(
+        project_id="dead0000-0000-0000-0000-000000000000",
+        workflow_url="http://repo",
+        workdir=str(tmp_path),
+        stage="post-oracle",
+    )
+
+
+async def _consultant_dispatches_diagnose(messages, info: AgentInfo):
+    """Consultant script: dispatch the diagnostician once, then answer."""
+    if len(messages) == 1:
+        args = json.dumps({"run_id": "r1"})
+        yield {0: DeltaToolCall(name="diagnose_run", json_args=args)}
+    else:
+        yield "done"
+
+
+def _diagnostician_runs_shell(messages, info: AgentInfo) -> ModelResponse:
+    """Diagnostician script: run one shell command, then return a diagnosis.
+
+    The injected executor is only reached through the diagnostician subagent's
+    run_shell, so driving it end-to-end is how the loop's `executor=` seam is
+    exercised.
+    """
+    for message in reversed(messages):
+        for part in getattr(message, "parts", []):
+            if isinstance(part, ToolReturnPart) and part.tool_name == "run_shell":
+                tool = next(
+                    t.name for t in info.output_tools if t.name.endswith("Diagnosis")
+                )
+                return ModelResponse(
+                    parts=[
+                        ToolCallPart(
+                            tool_name=tool,
+                            args={
+                                "run_id": "r1",
+                                "cause": "checked",
+                                "plain_summary": "Looked at the run.",
+                            },
+                        )
+                    ]
+                )
+    return ModelResponse(
+        parts=[ToolCallPart(tool_name="run_shell", args={"command": "echo hi"})]
+    )
+
+
+async def test_turn_events_uses_the_injected_executor(tmp_path: Path) -> None:
+    """`executor=` overrides TurnDeps' default LocalExecutor for the whole turn."""
+    executor = _RecordingExecutor()
+    request = _exec_request(_diagnose_project(tmp_path))
+
+    with (
+        agent.override(
+            model=FunctionModel(stream_function=_consultant_dispatches_diagnose)
+        ),
+        diagnostician_agent.override(model=FunctionModel(_diagnostician_runs_shell)),
+    ):
+        [e async for e in turn_events(request, executor=executor)]
+
+    assert executor.calls == [["/bin/sh", "-c", "echo hi"]]
+
+
+async def test_turn_sse_forwards_the_injected_executor(tmp_path: Path) -> None:
+    executor = _RecordingExecutor()
+    request = _exec_request(_diagnose_project(tmp_path))
+
+    with (
+        agent.override(
+            model=FunctionModel(stream_function=_consultant_dispatches_diagnose)
+        ),
+        diagnostician_agent.override(model=FunctionModel(_diagnostician_runs_shell)),
+    ):
+        [e async for e in turn_sse(request, executor=executor)]
+
+    assert executor.calls == [["/bin/sh", "-c", "echo hi"]]
+
+
 @respx.mock
 async def test_attach_figure_emits_figure_event(tmp_path: Path) -> None:
     project_id = "dead0000-0000-0000-0000-000000000000"
@@ -492,6 +590,7 @@ async def test_attach_figure_emits_figure_event(tmp_path: Path) -> None:
     request = TurnRequest(
         session_id="s1",
         message_id="m1",
+        user_id="u1",
         prompt="attach the chart",
         model=ModelConfig(
             model="claude-sonnet-4-5",
@@ -552,6 +651,7 @@ async def test_show_assumptions_emits_figure_event(tmp_path: Path) -> None:
     request = TurnRequest(
         session_id="s1",
         message_id="m1",
+        user_id="u1",
         prompt="show me the assumptions",
         model=ModelConfig(
             model="claude-sonnet-4-5",
@@ -598,6 +698,7 @@ async def test_unreachable_endpoint_becomes_error_event() -> None:
     request = TurnRequest(
         session_id="s1",
         message_id="m1",
+        user_id="u1",
         prompt="hi",
         # Port 9 is unassigned locally, so the connection fails fast.
         model=ModelConfig(model="llama3", base_url="http://127.0.0.1:9/v1"),

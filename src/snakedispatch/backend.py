@@ -15,9 +15,9 @@ from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
 from snakedispatch import control
-from snakedispatch.models import JobStatusResponse, TailResponse
+from snakedispatch.models import HealthResponse, JobStatusResponse, TailResponse
 from snakedispatch.plugin import DEPLOYED_PLUGIN_PATH, plugin_source
-from snakedispatch.transports.local import LocalTransport
+from snakedispatch.transports.process import ProcessTransport
 from snakedispatch.wrapper import build_wrapper_script
 
 if TYPE_CHECKING:
@@ -39,6 +39,13 @@ class JobNotFoundError(LookupError):
 
 class LaunchError(RuntimeError):
     """A run failed to launch, not a git checkout, or the pid file never appeared."""
+
+
+class LocalRunsDisabledError(RuntimeError):
+    """`transport` is `process` but `local_runtime` is `disabled`.
+
+    Runs are refused outright rather than launched unsandboxed.
+    """
 
 
 class ShellBackend:
@@ -75,6 +82,13 @@ class ShellBackend:
         Idempotent on `job_id`. A control directory that already exists is
         never touched again, so a retried request is safe.
         """
+        if (
+            self._config.transport == "process"
+            and self._config.local_runtime == "disabled"
+        ):
+            msg = "Local runs are disabled on this launcher"
+            raise LocalRunsDisabledError(msg)
+
         workdir = spec.workdir_path
         marker = self._marker(workdir, job_id)
         if await self._transport.file_size(marker) is not None:
@@ -255,16 +269,24 @@ class ShellBackend:
             await self.cancel(job_id, workdir)
         await self._transport.remove_tree(str(control.control_dir(workdir, job_id)))
 
-    async def health(self) -> bool:
-        """Whether this backend's transport is reachable."""
-        return await self._transport.probe()
+    async def health(self) -> HealthResponse:
+        """This launcher's transport reachability plus its configured runtime.
+
+        `image_digest` and `kvm_available` are always `None` in this phase.
+        """
+        transport_ok = await self._transport.probe()
+        return HealthResponse(
+            status="ok" if transport_ok else "degraded",
+            transport=transport_ok,
+            runtime=self._config.local_runtime,
+        )
 
 
 def build_backend(config: LauncherConfig) -> ShellBackend:
     """Build the `ShellBackend` for `config.transport`."""
     transport: Transport
-    if config.transport == "local":
-        transport = LocalTransport()
+    if config.transport == "process":
+        transport = ProcessTransport()
     else:
         # Deferred, transports.ssh (and the asyncssh it needs) is imported
         # only once the ssh transport is actually selected.

@@ -57,6 +57,7 @@ class KnowledgeConfig(BaseModel):
 class TurnRequest(BaseModel):
     session_id: str
     message_id: str
+    user_id: str
     prompt: str = Field(min_length=1)
     history: list[HistoryEntry] = Field(default_factory=list)
     instructions: str | None = None

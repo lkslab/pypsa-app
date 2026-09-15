@@ -202,6 +202,7 @@ async def test_stream_turn_local_uses_the_in_process_agent(
     payload = {
         "session_id": "s",
         "message_id": "m",
+        "user_id": "u1",
         "prompt": "who are you",
         "model": {"model": "m", "api_key": "k", "base_url": "http://llm"},
         "app": {"base_url": "http://app", "turn_token": "t"},

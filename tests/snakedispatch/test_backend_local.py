@@ -1,4 +1,4 @@
-"""`ShellBackend` over a real `LocalTransport`, real bash `run.sh`, fake `pixi`.
+"""`ShellBackend` over a real `ProcessTransport`, real bash `run.sh`, fake `pixi`.
 
 Every test runs the actual wrapper script (`build_wrapper_script`) as a real
 subprocess against a temporary git checkout. Only `pixi` itself is faked
@@ -22,7 +22,7 @@ from snakedispatch.config import LauncherConfig
 from snakedispatch.events import parse_events
 from snakedispatch.models import JobCreate
 from snakedispatch.plugin import DEPLOYED_PLUGIN_PATH
-from snakedispatch.transports.local import LocalTransport
+from snakedispatch.transports.process import ProcessTransport
 from tests.helpers.git import git
 from tests.snakedispatch.fakes import write_fake_pixi
 
@@ -47,8 +47,9 @@ def _control_dir(workdir: Path) -> Path:
 
 
 def _backend(pixi_path: Path, **overrides: object) -> ShellBackend:
+    overrides.setdefault("local_runtime", "unsafe-process")
     config = LauncherConfig(pixi_path=str(pixi_path), launch_timeout=5.0, **overrides)  # type: ignore[arg-type]
-    return ShellBackend(LocalTransport(), config)
+    return ShellBackend(ProcessTransport(), config)
 
 
 async def _wait_for_exit(

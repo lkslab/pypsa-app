@@ -2,6 +2,8 @@
 
 Environment variables for PyPSA App.
 
+The Mode column reads `both` or `server` for the app's own settings (read from the app's own env file); `agent` marks a variable read by the separate agent service (`AGENT_` prefix) and `snakedispatch` one read by the separate launcher process (`SNAKEDISPATCH_` prefix) — neither is set through the app's env file.
+
 ## Application
 
 | Variable | Description | Default | Mode |
@@ -90,7 +92,7 @@ Environment variables for PyPSA App.
 | `AGENT_LLM_API_KEY` | API key for the LLM provider. Optional for local endpoints. | - | server |
 | `AGENT_LLM_BASE_URL` | OpenAI-compatible API base URL. OpenRouter by default, which reaches every provider through one key. OpenAI: https://api.openai.com/v1/. Ollama: http://localhost:11434/v1. A non-default value with no configured model list makes the assistant discover its models from this endpoint's /models. | `https://openrouter.ai/api/v1` | server |
 | `AGENT_TURN_TIMEOUT` | Wall clock limit in seconds for one agent turn. | `600` | server |
-| `AGENT_EXEC_ENABLED` | Enable agent code execution tools (unsandboxed, keep off on multi-user deployments). Unset defaults on in local mode, off in server mode. | - | server |
+| `AGENT_EXEC_RUNTIME` | Runtime the assistant's tool calls execute under. Must equal the agent service's own AGENT_EXEC_RUNTIME setting. unsafe-process runs model code unsandboxed on the host, keep off shared or public deployments; disabled refuses every tool call. | `disabled` | server |
 | `AGENT_EXEC_TIMEOUT` | Wall clock limit in seconds for one execution tool call. | `120` | server |
 | `AGENT_EXEC_OUTPUT_CAP` | Max bytes of combined stdout/stderr kept per execution call. | `32768` | server |
 | `AGENT_EXEC_PYTHON` | Interpreter used for the run_python tool. | `python3` | server |
@@ -126,3 +128,32 @@ Environment variables for PyPSA App.
 | `SMTP_PASSWORD` | SMTP authentication password | - | server |
 | `SMTP_USE_TLS` | Use TLS/STARTTLS for SMTP connection | `true` | server |
 | `SMTP_FROM_ADDRESS` | Sender email address for notifications | `noreply@pypsa-app.local` | server |
+
+## Agent service
+
+| Variable | Description | Default | Mode |
+|----------|-------------|---------|------|
+| `AGENT_SANDBOX_IMAGE` | Registry reference or saved tarball of the tool-call sandbox image. Required when exec_runtime is microvm. | - | agent |
+| `AGENT_SANDBOX_CPUS` | vCPUs allotted to each tool-call sandbox. | `2` | agent |
+| `AGENT_SANDBOX_MEMORY_MIB` | Memory in MiB allotted to each tool-call sandbox. | `4096` | agent |
+| `AGENT_SANDBOX_ROOTFS_MIB` | Root filesystem size in MiB for each tool-call sandbox. | `2048` | agent |
+| `AGENT_SANDBOX_WORKDIR_QUOTA_MIB` | Quota in MiB for the project workdir mounted into each sandbox. | `204800` | agent |
+| `AGENT_SANDBOX_MAX_VMS` | Global cap on concurrently running tool-call sandboxes. | `4` | agent |
+| `AGENT_SANDBOX_MAX_VMS_PER_USER` | Per-user cap on concurrently running tool-call sandboxes. | `2` | agent |
+| `AGENT_SANDBOX_ADMISSION_WAIT` | Seconds a tool call waits for a free sandbox admission slot before failing. | `30.0` | agent |
+
+## Snakedispatch launcher
+
+| Variable | Description | Default | Mode |
+|----------|-------------|---------|------|
+| `SNAKEDISPATCH_TRANSPORT` | Where a run's commands actually execute: 'process' runs them as a subprocess of this launcher, 'ssh' runs them on a remote HPC head node over SSH (see `ssh`). | `process` | snakedispatch |
+| `SNAKEDISPATCH_LOCAL_RUNTIME` | The sandbox a 'process'-transport run executes under: 'disabled' refuses to launch runs at all, 'unsafe-process' runs them unsandboxed on this machine, 'microvm' (not yet available) would run them in an ephemeral microVM. Ignored when transport is 'ssh', where it must stay 'disabled'. | `disabled` | snakedispatch |
+| `SNAKEDISPATCH_PIXI_PATH` | Path to the `pixi` binary. | `pixi` | snakedispatch |
+| `SNAKEDISPATCH_DEFAULT_SNAKEMAKE_ARGS` | Snakemake CLI args prepended to every run's own args. | `[]` | snakedispatch |
+| `SNAKEDISPATCH_LAUNCH_TIMEOUT` | Seconds to wait for a launched run's pid file to appear. | `10.0` | snakedispatch |
+| `SNAKEDISPATCH_CACHE_DIR` | Absolute path to Snakemake's shared output cache and local storage prefix. Unset disables the shared cache. | - | snakedispatch |
+| `SNAKEDISPATCH_SSH__HOST` | Hostname or IP of the HPC head node. | - | snakedispatch |
+| `SNAKEDISPATCH_SSH__USER` | SSH username on the HPC head node. | - | snakedispatch |
+| `SNAKEDISPATCH_SSH__KEY_PATH` | Path to the SSH private key. | `~/.ssh/id_rsa` | snakedispatch |
+| `SNAKEDISPATCH_SSH__PROXY_JUMP` | Optional `ssh -J` jump host. | - | snakedispatch |
+| `SNAKEDISPATCH_SSH__COMMAND_TIMEOUT` | Timeout in seconds for a single SSH command. | `120.0` | snakedispatch |
