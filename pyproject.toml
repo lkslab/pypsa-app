@@ -153,6 +153,7 @@ markers = [
     "prefect: submits or executes Prefect flows and needs the harness",
     "prefect_serve: drives the real serve loop instead of the eager test seam",
     "eval: runs a real model, needs EVAL_MODEL_URL",
+    "kvm: boots microVMs, needs /dev/kvm and a sandbox image",
 ]
 # tests/integration talks to a live stack and tests/evals talks to a real
 # model, so both stay out of a plain run. `pytest tests/integration -m

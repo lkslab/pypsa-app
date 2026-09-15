@@ -38,6 +38,14 @@ async def test_build_runtime_returns_disabled_runtime_by_default() -> None:
 async def test_build_runtime_microvm_raises_when_sandbox_import_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # agent.sandbox may already be imported by another test module (e.g.
+    # test_agent_sandbox_runtime.py at collection time), in which case
+    # `from agent import sandbox` below would resolve straight from the
+    # `agent` package's cached `sandbox` attribute -- checked before sys.modules
+    # -- without ever re-touching `microsandbox`. Clear both so build_runtime's
+    # lazy import re-executes agent/sandbox.py and hits the poisoned entry below.
+    monkeypatch.delitem(sys.modules, "agent.sandbox", raising=False)
+    monkeypatch.delattr("agent.sandbox", raising=False)
     monkeypatch.setitem(sys.modules, "microsandbox", None)
     settings = AgentSettings(exec_runtime="microvm", sandbox_image="ghcr.io/x/y:1")
     with pytest.raises(RuntimeUnavailableError):

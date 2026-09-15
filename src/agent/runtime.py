@@ -104,8 +104,8 @@ def build_runtime(settings: "AgentSettings") -> ExecRuntime:
         return DisabledRuntime()
     try:
         # Lazy: the sandbox extra is optional.
-        from agent import sandbox  # type: ignore[attr-defined]  # noqa: PLC0415
+        from agent import sandbox  # noqa: PLC0415
     except ImportError as e:
         msg = "microsandbox is not installed, install the sandbox extra"
         raise RuntimeUnavailableError(msg) from e
-    return sandbox.MicroVMRuntime(settings)  # type: ignore[no-any-return]
+    return sandbox.MicroVMRuntime(settings)

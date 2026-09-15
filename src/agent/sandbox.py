@@ -1,0 +1,269 @@
+"""The microVM runtime: `ExecRuntime` and `Executor` over the microsandbox SDK.
+
+The only module in the agent service allowed to import `microsandbox` (the
+`sandbox` extra). One ephemeral libkrun microVM per tool call: the workdir is
+bind-mounted at its real host path so file paths round-trip unchanged, and a
+tmpfs mounted at `<workdir>/.pypsa-app` hides the app-owned state directory
+from the guest without it ever existing inside. Network is disabled, the
+guest uid mirrors the host process, and admission is capped globally and per
+user through `agent.admission.SandboxAdmission`.
+"""
+
+import asyncio
+import contextlib
+import logging
+import os
+from pathlib import Path
+from typing import TYPE_CHECKING
+from uuid import uuid4
+
+from microsandbox import (
+    ExecEventType,
+    ExecHandle,
+    ExecTimeoutError,
+    Image,
+    MicrosandboxError,
+    MountConfig,
+    MountKind,
+    Network,
+    PullPolicy,
+    RootDisk,
+    Sandbox,
+    SecurityProfile,
+    Volume,
+)
+
+from agent.admission import SandboxAdmission
+from agent.executor import ExecResult, SandboxStartError, decode_capped, workdir_lock
+from agent.hostcheck import KERNEL_FLOOR, kernel_version, kvm_available
+from agent.runtime import Runtime, RuntimeHealth, RuntimeUnavailableError
+from snakedispatch.control import APP_DIR
+
+if TYPE_CHECKING:
+    from agent.settings import AgentSettings
+
+logger = logging.getLogger(__name__)
+
+# The tag a loaded tarball is given so start() and every call use the same
+# reference regardless of what the tarball's own image name is.
+_LOADED_TAG = "pypsa-app-sandbox:loaded"
+
+# The tool-call sandbox's whole guest environment; nothing is inherited from
+# the agent process.
+_SANDBOX_ENV = {
+    "HOME": "/tmp",  # noqa: S108 guest-side path, not a host tempfile
+    "LANG": "C.UTF-8",
+    "PYTHONUNBUFFERED": "1",
+    "MPLBACKEND": "Agg",
+}
+
+# The tmpfs hiding the app-owned state directory from the guest. Small and
+# noexec: it only needs to shadow a directory name, never hold real content.
+_APP_DIR_TMPFS_MIB = 16
+
+
+class MicroVMRuntime:
+    """The `microvm` runtime: KVM/kernel/image checks, health, executor factory."""
+
+    name: Runtime = "microvm"
+    exec_allowed = True
+
+    def __init__(self, settings: "AgentSettings") -> None:
+        self.settings = settings
+        self.image_ref = ""
+        self.image_digest: str | None = None
+        self.pull_policy: PullPolicy = PullPolicy.IF_MISSING
+        self.admission = SandboxAdmission(
+            settings.sandbox_max_vms,
+            settings.sandbox_max_vms_per_user,
+            settings.sandbox_admission_wait,
+        )
+
+    async def start(self) -> None:
+        """Validate KVM, the kernel floor and the sandbox image, in that order.
+
+        Each failure raises `RuntimeUnavailableError` naming what is missing,
+        so app boot (which surfaces this message) tells the operator exactly
+        what to fix.
+        """
+        if not kvm_available():
+            msg = "KVM device /dev/kvm is missing or not accessible"
+            raise RuntimeUnavailableError(msg)
+
+        major, minor = kernel_version()
+        if (major, minor) < KERNEL_FLOOR:
+            floor_major, floor_minor = KERNEL_FLOOR
+            msg = f"kernel {major}.{minor} is older than {floor_major}.{floor_minor}"
+            raise RuntimeUnavailableError(msg)
+
+        image_setting = self.settings.sandbox_image
+        if image_setting is None:
+            # AgentSettings already enforces this at construction when
+            # exec_runtime == "microvm"; reaching here would be a config bug.
+            msg = "AGENT_SANDBOX_IMAGE is required when AGENT_EXEC_RUNTIME=microvm"
+            raise RuntimeUnavailableError(msg)
+
+        if Path(image_setting).is_file():  # noqa: ASYNC240 single cheap local-FS stat
+            self.image_ref = _LOADED_TAG
+            self.pull_policy = PullPolicy.NEVER
+        else:
+            self.image_ref = image_setting
+            self.pull_policy = PullPolicy.IF_MISSING
+
+        try:
+            if self.pull_policy is PullPolicy.NEVER:
+                await Image.load(image_setting, tag=_LOADED_TAG)
+
+            probe = await Sandbox.create(
+                name=f"tool-boot-probe-{uuid4().hex[:12]}",
+                image=Image.oci(
+                    self.image_ref,
+                    root_disk=RootDisk.managed(self.settings.sandbox_rootfs_mib),
+                ),
+                cpus=self.settings.sandbox_cpus,
+                memory=self.settings.sandbox_memory_mib,
+                network=Network.none(),
+                ephemeral=True,
+                pull_policy=self.pull_policy,
+            )
+            try:
+                await probe.exec("/bin/sh", ["-c", "true"])
+            finally:
+                await probe.destroy(force=True)
+        except MicrosandboxError as e:
+            msg = (
+                f"sandbox image {self.image_ref} could not be loaded or "
+                f"booted: {type(e).__name__}"
+            )
+            raise RuntimeUnavailableError(msg) from e
+
+        handle = await Image.get(self.image_ref)
+        self.image_digest = handle.manifest_digest
+
+    async def stop(self) -> None:
+        # Every sandbox is ephemeral and self-destroys at the end of the call
+        # that created it (MicroVMExecutor.run's finally); nothing to release.
+        return
+
+    def health(self) -> RuntimeHealth:
+        return RuntimeHealth(
+            runtime="microvm", image_digest=self.image_digest, kvm_available=True
+        )
+
+    def executor_for(self, user_id: str) -> "MicroVMExecutor":
+        return MicroVMExecutor(self, user_id)
+
+
+class MicroVMExecutor:
+    """One ephemeral libkrun microVM per `run` call, scoped to one user."""
+
+    def __init__(self, runtime: MicroVMRuntime, user_id: str) -> None:
+        self._runtime = runtime
+        self._user_id = user_id
+
+    async def run(
+        self,
+        argv: list[str],
+        cwd: Path,
+        timeout: int,  # noqa: ASYNC109 asyncio, not trio/anyio
+        output_cap: int,
+    ) -> ExecResult:
+        async with self._runtime.admission.slot(self._user_id):
+            resolved_cwd = cwd.resolve()  # noqa: ASYNC240 single cheap local-FS resolve
+            async with workdir_lock(resolved_cwd):
+                return await self._run_locked(argv, resolved_cwd, timeout, output_cap)
+
+    async def _run_locked(
+        self,
+        argv: list[str],
+        cwd: Path,
+        timeout: int,  # noqa: ASYNC109 asyncio, not trio/anyio
+        output_cap: int,
+    ) -> ExecResult:
+        runtime = self._runtime
+        settings = runtime.settings
+        sandbox_name = f"tool-{uuid4().hex[:12]}"
+        sandbox: Sandbox | None = None
+        handle: ExecHandle | None = None
+        stdout_buf = bytearray()
+        stderr_buf = bytearray()
+        exit_code = -1
+        timed_out = False
+
+        try:
+            try:
+                sandbox = await Sandbox.create(
+                    name=sandbox_name,
+                    image=Image.oci(
+                        runtime.image_ref,
+                        root_disk=RootDisk.managed(settings.sandbox_rootfs_mib),
+                    ),
+                    cpus=settings.sandbox_cpus,
+                    memory=settings.sandbox_memory_mib,
+                    security=SecurityProfile.RESTRICTED,
+                    user=f"{os.getuid()}:{os.getgid()}",
+                    network=Network.none(),
+                    workdir=str(cwd),
+                    env=_SANDBOX_ENV,
+                    volumes={
+                        str(cwd): MountConfig(
+                            kind=MountKind.BIND,
+                            bind=str(cwd),
+                            quota_mib=settings.sandbox_workdir_quota_mib,
+                        ),
+                        str(cwd / APP_DIR): Volume.tmpfs(
+                            size_mib=_APP_DIR_TMPFS_MIB, noexec=True
+                        ),
+                    },
+                    ephemeral=True,
+                    max_duration=timeout + 30,
+                    pull_policy=runtime.pull_policy,
+                )
+                handle = await sandbox.exec_stream(
+                    argv[0], argv[1:], cwd=str(cwd), timeout=timeout
+                )
+            except MicrosandboxError:
+                logger.warning(
+                    "sandbox failed to start",
+                    exc_info=True,
+                    extra={"sandbox": sandbox_name},
+                )
+                msg = "The sandbox failed to start"
+                raise SandboxStartError(msg) from None
+
+            try:
+                async with asyncio.timeout(timeout):
+                    async for event in handle:
+                        if event.event_type == ExecEventType.STDOUT:
+                            if event.data and len(stdout_buf) <= output_cap:
+                                stdout_buf.extend(event.data)
+                        elif event.event_type == ExecEventType.STDERR:
+                            if event.data and len(stderr_buf) <= output_cap:
+                                stderr_buf.extend(event.data)
+                        elif event.event_type == ExecEventType.EXITED:
+                            exit_code = event.code if event.code is not None else -1
+                            break
+                        elif event.event_type == ExecEventType.FAILED:
+                            exit_code = -1
+                            if event.data:
+                                stderr_buf.extend(event.data)
+                            break
+            except (TimeoutError, ExecTimeoutError):
+                timed_out = True
+                exit_code = -1
+                with contextlib.suppress(MicrosandboxError):
+                    await handle.kill()
+        finally:
+            if sandbox is not None:
+                with contextlib.suppress(MicrosandboxError):
+                    await sandbox.destroy(force=True)
+
+        stdout, stdout_truncated = decode_capped(stdout_buf, output_cap)
+        stderr, stderr_truncated = decode_capped(stderr_buf, output_cap)
+        return ExecResult(
+            stdout=stdout,
+            stderr=stderr,
+            exit_code=exit_code,
+            truncated=stdout_truncated or stderr_truncated,
+            timed_out=timed_out,
+        )
