@@ -23,7 +23,6 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 import pypsa_app.backend.settings as settings_module
-from agent.hostcheck import kvm_available
 from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.error_handlers import install_exception_handlers
 from pypsa_app.backend.auth import oidc as oidc_module
@@ -35,6 +34,7 @@ from pypsa_app.backend.services.agent.turns import TurnRegistry
 from pypsa_app.backend.services.backend_registry import BackendRegistry
 from pypsa_app.backend.services.record import write_network_record
 from pypsa_app.backend.settings import settings
+from snakedispatch.vmhost import kvm_available
 
 # Repo root, used to resolve the default sandbox test image path below.
 _REPO_ROOT = Path(__file__).parent.parent

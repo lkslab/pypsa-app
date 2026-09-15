@@ -1,9 +1,13 @@
 """Unit tests for MicroVMRuntime.start()/health(), the SDK monkeypatched.
 
 No KVM and no real microVM boot: every microsandbox symbol `agent.sandbox`
-calls is replaced with an in-process fake, so these run in the plain unit
-suite. Still skipped entirely (via importorskip) when the `sandbox` extra
-isn't installed, since `agent.sandbox` imports microsandbox at module level.
+calls is replaced with an in-process fake, and the shared host/image helpers
+(`snakedispatch.vmhost.check_vm_host`, `snakedispatch.vmimage.prepare_image`)
+are monkeypatched directly rather than the lower-level pieces they wrap --
+their own behaviour is covered by tests/snakedispatch/test_vmhost.py and
+test_vmimage.py. Still skipped entirely (via importorskip) when the `sandbox`
+extra isn't installed, since `agent.sandbox` imports microsandbox at module
+level.
 """
 
 from pathlib import Path
@@ -20,6 +24,14 @@ from agent.runtime import RuntimeUnavailableError
 from agent.sandbox import MicroVMRuntime
 from agent.settings import AgentSettings
 from snakedispatch.control import APP_DIR
+from snakedispatch.vmhost import VmHostError
+from snakedispatch.vmimage import PreparedImage, VmImageError
+
+_DEFAULT_PREPARED = PreparedImage(
+    ref="ghcr.io/example/sandbox:latest",
+    pull_policy=PullPolicy.IF_MISSING,
+    digest="sha256:deadbeef",
+)
 
 
 class _FakeProbeSandbox:
@@ -41,11 +53,6 @@ class _FakeProbeSandbox:
         self.destroyed = True
 
 
-class _FakeImageHandle:
-    def __init__(self, manifest_digest: str | None) -> None:
-        self.manifest_digest = manifest_digest
-
-
 class _FakeSandbox:
     """Stand-in for `microsandbox.Sandbox`, recording every `create` call."""
 
@@ -59,29 +66,11 @@ class _FakeSandbox:
 
 
 class _FakeImage:
-    """Stand-in for `microsandbox.Image`."""
-
-    def __init__(
-        self, *, digest: str | None = "sha256:deadbeef", fail_get: bool = False
-    ) -> None:
-        self.load_calls: list[dict[str, Any]] = []
-        self.digest = digest
-        self.fail_get = fail_get
+    """Stand-in for `microsandbox.Image`; only `oci()` runs post-`prepare_image`."""
 
     def oci(self, reference: str, **kwargs: Any) -> str:
         del kwargs
         return f"oci:{reference}"
-
-    async def load(self, input_path: str, *, tag: str | None = None) -> list[Any]:
-        self.load_calls.append({"input_path": input_path, "tag": tag})
-        return [_FakeImageHandle(manifest_digest=self.digest)]
-
-    async def get(self, reference: str) -> _FakeImageHandle:
-        del reference
-        if self.fail_get:
-            msg = "digest lookup failed"
-            raise MicrosandboxError(msg)
-        return _FakeImageHandle(manifest_digest=self.digest)
 
 
 def _settings(**overrides: Any) -> AgentSettings:
@@ -95,33 +84,49 @@ def _settings(**overrides: Any) -> AgentSettings:
     return AgentSettings(**values)
 
 
-def _patch_healthy_sdk(
-    monkeypatch: pytest.MonkeyPatch, *, fail_exec: bool = False, fail_get: bool = False
-) -> tuple[_FakeSandbox, _FakeImage]:
+def _patch_healthy_start(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    fail_exec: bool = False,
+    prepared: PreparedImage = _DEFAULT_PREPARED,
+) -> _FakeSandbox:
+    """Patch `check_vm_host`, `prepare_image` and the SDK so `start()` reaches
+    (and, unless `fail_exec`, passes) the boot probe."""
     fake_sandbox = _FakeSandbox(fail_exec=fail_exec)
-    fake_image = _FakeImage(fail_get=fail_get)
-    monkeypatch.setattr(sandbox_module, "kvm_available", lambda: True)
-    monkeypatch.setattr(sandbox_module, "kernel_version", lambda: (5, 10))
+
+    async def fake_prepare_image(setting: str, *, loaded_tag: str) -> PreparedImage:
+        del setting, loaded_tag
+        return prepared
+
+    monkeypatch.setattr(sandbox_module, "check_vm_host", lambda: None)
+    monkeypatch.setattr(sandbox_module, "prepare_image", fake_prepare_image)
     monkeypatch.setattr(sandbox_module, "Sandbox", fake_sandbox)
-    monkeypatch.setattr(sandbox_module, "Image", fake_image)
-    return fake_sandbox, fake_image
+    monkeypatch.setattr(sandbox_module, "Image", _FakeImage())
+    return fake_sandbox
 
 
-async def test_start_raises_kvm_message_when_kvm_unavailable(
+async def test_start_raises_kvm_message_when_check_vm_host_reports_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(sandbox_module, "kvm_available", lambda: False)
+    def fake_check_vm_host() -> None:
+        msg = "KVM device /dev/kvm is missing or not accessible"
+        raise VmHostError(msg)
+
+    monkeypatch.setattr(sandbox_module, "check_vm_host", fake_check_vm_host)
     runtime = MicroVMRuntime(_settings())
 
     with pytest.raises(RuntimeUnavailableError, match="KVM device /dev/kvm"):
         await runtime.start()
 
 
-async def test_start_raises_kernel_message_when_kernel_too_old(
+async def test_start_raises_kernel_message_when_check_vm_host_reports_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(sandbox_module, "kvm_available", lambda: True)
-    monkeypatch.setattr(sandbox_module, "kernel_version", lambda: (5, 4))
+    def fake_check_vm_host() -> None:
+        msg = "kernel 5.4 is older than 5.6"
+        raise VmHostError(msg)
+
+    monkeypatch.setattr(sandbox_module, "check_vm_host", fake_check_vm_host)
     runtime = MicroVMRuntime(_settings())
 
     with pytest.raises(
@@ -130,23 +135,28 @@ async def test_start_raises_kernel_message_when_kernel_too_old(
         await runtime.start()
 
 
-async def test_start_raises_image_message_when_boot_probe_fails(
+async def test_start_raises_when_prepare_image_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _patch_healthy_sdk(monkeypatch, fail_exec=True)
+    async def fake_prepare_image(setting: str, *, loaded_tag: str) -> PreparedImage:
+        del loaded_tag
+        msg = f"sandbox image {setting} could not be loaded: MicrosandboxError"
+        raise VmImageError(msg)
+
+    monkeypatch.setattr(sandbox_module, "check_vm_host", lambda: None)
+    monkeypatch.setattr(sandbox_module, "prepare_image", fake_prepare_image)
     runtime = MicroVMRuntime(_settings())
 
-    with pytest.raises(RuntimeUnavailableError, match="could not be loaded or booted"):
+    with pytest.raises(
+        RuntimeUnavailableError, match=r"sandbox image .* could not be loaded"
+    ):
         await runtime.start()
 
 
-async def test_start_raises_image_message_when_digest_lookup_fails(
+async def test_start_raises_image_message_when_boot_probe_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A `MicrosandboxError` from the post-boot digest lookup (`Image.get`)
-    must translate the same way a boot-probe failure does, not escape as a
-    raw SDK exception."""
-    _patch_healthy_sdk(monkeypatch, fail_get=True)
+    _patch_healthy_start(monkeypatch, fail_exec=True)
     runtime = MicroVMRuntime(_settings())
 
     with pytest.raises(RuntimeUnavailableError, match="could not be loaded or booted"):
@@ -156,7 +166,7 @@ async def test_start_raises_image_message_when_digest_lookup_fails(
 async def test_health_after_successful_start_carries_digest(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _patch_healthy_sdk(monkeypatch)
+    _patch_healthy_start(monkeypatch)
     runtime = MicroVMRuntime(_settings())
 
     await runtime.start()
@@ -167,33 +177,26 @@ async def test_health_after_successful_start_carries_digest(
     assert health.kvm_available is True
 
 
-async def test_tarball_path_selects_image_load_and_pull_policy_never(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    tarball = tmp_path / "sandbox.tar"
-    tarball.write_bytes(b"not a real tarball")
-    fake_sandbox, fake_image = _patch_healthy_sdk(monkeypatch)
-    runtime = MicroVMRuntime(_settings(sandbox_image=str(tarball)))
-
-    await runtime.start()
-
-    assert len(fake_image.load_calls) == 1
-    assert fake_image.load_calls[0]["input_path"] == str(tarball)
-    assert runtime.pull_policy == PullPolicy.NEVER
-    assert fake_sandbox.create_calls[0]["pull_policy"] == PullPolicy.NEVER
-
-
-async def test_reference_selects_pull_policy_if_missing(
+async def test_start_adopts_the_ref_and_pull_policy_prepare_image_returns(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    fake_sandbox, fake_image = _patch_healthy_sdk(monkeypatch)
-    runtime = MicroVMRuntime(_settings(sandbox_image="ghcr.io/example/sandbox:latest"))
+    """`start()` must carry `prepare_image`'s resolution through unchanged:
+    the tarball-vs-registry decision itself is exercised in
+    tests/snakedispatch/test_vmimage.py, not here."""
+    prepared = PreparedImage(
+        ref="pypsa-app-sandbox:loaded",
+        pull_policy=PullPolicy.NEVER,
+        digest="sha256:cafef00d",
+    )
+    fake_sandbox = _patch_healthy_start(monkeypatch, prepared=prepared)
+    runtime = MicroVMRuntime(_settings(sandbox_image="/some/tarball.tar"))
 
     await runtime.start()
 
-    assert fake_image.load_calls == []
-    assert runtime.pull_policy == PullPolicy.IF_MISSING
-    assert fake_sandbox.create_calls[0]["pull_policy"] == PullPolicy.IF_MISSING
+    assert runtime.image_ref == "pypsa-app-sandbox:loaded"
+    assert runtime.pull_policy == PullPolicy.NEVER
+    assert runtime.image_digest == "sha256:cafef00d"
+    assert fake_sandbox.create_calls[0]["pull_policy"] == PullPolicy.NEVER
 
 
 # --- mount table --------------------------------------------------------------

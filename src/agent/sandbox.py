@@ -41,9 +41,10 @@ from microsandbox import (
 
 from agent.admission import SandboxAdmission
 from agent.executor import ExecResult, SandboxStartError, decode_capped, workdir_lock
-from agent.hostcheck import KERNEL_FLOOR, kernel_version, kvm_available
 from agent.runtime import Runtime, RuntimeHealth, RuntimeUnavailableError
 from snakedispatch.control import APP_DIR
+from snakedispatch.vmhost import VmHostError, check_vm_host
+from snakedispatch.vmimage import VmImageError, prepare_image
 
 if TYPE_CHECKING:
     from agent.settings import AgentSettings
@@ -135,21 +136,18 @@ class MicroVMRuntime:
         )
 
     async def start(self) -> None:
-        """Validate KVM, the kernel floor and the sandbox image, in that order.
+        """Validate the host, resolve the sandbox image, then boot-probe it.
 
-        Each failure raises `RuntimeUnavailableError` naming what is missing,
-        so app boot (which surfaces this message) tells the operator exactly
-        what to fix.
+        Host and image resolution failures (`VmHostError`/`VmImageError`,
+        from the shared `snakedispatch.vmhost`/`vmimage` helpers) translate to
+        `RuntimeUnavailableError` so app boot (which surfaces this message)
+        tells the operator exactly what to fix; the boot probe's own failure
+        keeps its own message.
         """
-        if not kvm_available():
-            msg = "KVM device /dev/kvm is missing or not accessible"
-            raise RuntimeUnavailableError(msg)
-
-        major, minor = kernel_version()
-        if (major, minor) < KERNEL_FLOOR:
-            floor_major, floor_minor = KERNEL_FLOOR
-            msg = f"kernel {major}.{minor} is older than {floor_major}.{floor_minor}"
-            raise RuntimeUnavailableError(msg)
+        try:
+            check_vm_host()
+        except VmHostError as e:
+            raise RuntimeUnavailableError(str(e)) from e
 
         image_setting = self.settings.sandbox_image
         if image_setting is None:
@@ -158,17 +156,16 @@ class MicroVMRuntime:
             msg = "AGENT_SANDBOX_IMAGE is required when AGENT_EXEC_RUNTIME=microvm"
             raise RuntimeUnavailableError(msg)
 
-        if Path(image_setting).is_file():  # noqa: ASYNC240 single cheap local-FS stat
-            self.image_ref = _LOADED_TAG
-            self.pull_policy = PullPolicy.NEVER
-        else:
-            self.image_ref = image_setting
-            self.pull_policy = PullPolicy.IF_MISSING
+        try:
+            prepared = await prepare_image(image_setting, loaded_tag=_LOADED_TAG)
+        except VmImageError as e:
+            raise RuntimeUnavailableError(str(e)) from e
+
+        self.image_ref = prepared.ref
+        self.pull_policy = prepared.pull_policy
+        self.image_digest = prepared.digest
 
         try:
-            if self.pull_policy is PullPolicy.NEVER:
-                await Image.load(image_setting, tag=_LOADED_TAG)
-
             probe = await Sandbox.create(
                 name=f"tool-boot-probe-{uuid4().hex[:12]}",
                 image=Image.oci(
@@ -185,8 +182,6 @@ class MicroVMRuntime:
                 await probe.exec("/bin/sh", ["-c", "true"])
             finally:
                 await probe.destroy(force=True)
-            handle = await Image.get(self.image_ref)
-            self.image_digest = handle.manifest_digest
         except MicrosandboxError as e:
             msg = (
                 f"sandbox image {self.image_ref} could not be loaded or "
