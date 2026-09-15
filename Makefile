@@ -1,12 +1,27 @@
-COMPOSE := docker compose -f compose/compose.yaml --env-file compose/.env.local
+# KVM_GID is the host's /dev/kvm group id, empty when there is no device (e.g.
+# this Mac) or `stat` isn't the GNU flavour that understands `-c`. Either way an
+# empty value is the correct "no KVM here" answer, so this is deliberately not
+# hardened further. Exported so docker compose (invoked below) can interpolate
+# it for compose.sandbox.yaml.
+KVM_GID := $(shell test -e /dev/kvm && stat -c %g /dev/kvm 2>/dev/null)
+export KVM_GID
+
+# The KVM overlay, picked up only when KVM_GID is non-empty.
+SANDBOX_OVERLAY := $(if $(KVM_GID),-f compose/compose.sandbox.yaml,)
+
+# Depend on the sandbox image tarball only on a KVM host; elsewhere the overlay
+# isn't in play and nothing needs it.
+SANDBOX_DEP := $(if $(KVM_GID),sandbox-images,)
+
+COMPOSE := docker compose -f compose/compose.yaml $(SANDBOX_OVERLAY) --env-file compose/.env.local
 
 # The same stack plus the fixture git server and the test-only env overrides.
-COMPOSE_TEST := docker compose -f compose/compose.yaml -f compose/compose.test.yaml --env-file compose/.env.local
+COMPOSE_TEST := docker compose -f compose/compose.yaml -f compose/compose.test.yaml $(SANDBOX_OVERLAY) --env-file compose/.env.local
 
 # The test stack isolated for side-by-side runs: reset container names, publish
 # only the API on $$APP_PORT. jarvis-dev headless runs set COMPOSE_PROJECT_NAME
 # and APP_PORT per run so two coexist on one host.
-COMPOSE_ISO := docker compose -f compose/compose.yaml -f compose/compose.test.yaml -f compose/compose.headless.yaml --env-file compose/.env.local
+COMPOSE_ISO := docker compose -f compose/compose.yaml -f compose/compose.test.yaml -f compose/compose.headless.yaml $(SANDBOX_OVERLAY) --env-file compose/.env.local
 
 # Follows every service into .compose.log (truncated each time). Disowned so
 # closing the terminal does not stop it.
@@ -39,7 +54,7 @@ knowledge:
 # into the image build, so the container never needs .git.
 SCM_VERSION = uv run --quiet --with setuptools-scm --no-project python -c 'from setuptools_scm import get_version; print(get_version())'
 
-dev: knowledge
+dev: knowledge $(SANDBOX_DEP)
 	cd frontend/app && [ -d node_modules ] || npm ci
 	cd frontend/app && npx vite build
 	PYPSA_APP_VERSION="$$($(SCM_VERSION))" $(COMPOSE) up -d --build --wait
@@ -82,7 +97,7 @@ logs:
 # Boots the stack the integration and e2e suites run against: `dev` without the
 # log follower and frontend watcher, plus the fixture workflow repo the gitserver
 # container serves.
-test-stack-up: knowledge
+test-stack-up: knowledge $(SANDBOX_DEP)
 	scripts/build_fixture_repo.sh
 	cd frontend/app && [ -d node_modules ] || npm ci
 	cd frontend/app && npx vite build

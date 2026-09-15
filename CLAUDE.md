@@ -73,7 +73,9 @@ make test-integration  # black-box HTTP suite against that stack
 make test-e2e          # Playwright browser journeys against that stack
 make test-stack-down   # tear it down (-v, so the next boot starts empty)
 
-make check-compose  # render every compose stack shape (dev/test/isolated/preview), Docker-only, not part of `make check`
+make check-compose  # render every compose stack shape (dev/test/isolated/sandbox/preview), Docker-only, not part of `make check`
+
+make sandbox-images  # build the agent's sandbox image, save it to data/sandbox-images/sandbox.tar
 ```
 
 `make dev` is live: the `api` container bind-mounts `src/` and runs with `--reload`, and a
@@ -81,6 +83,20 @@ make check-compose  # render every compose stack shape (dev/test/isolated/previe
 and hard-refresh the browser. No need to re-run `make dev` after a change. App at http://localhost:8000.
 
 Raw compose (what the Makefile wraps): `docker compose -f compose/compose.yaml --env-file compose/.env.local up --build`.
+
+`AGENT_EXEC_RUNTIME` (`compose/.env.local`) is one line feeding two containers: the `api` and the
+`agent` both read it, and the app refuses to boot on a mismatch with the agent's own report. It
+defaults to `unsafe-process` (tool calls run unsandboxed). `compose/compose.sandbox.yaml` is an
+opt-in overlay to `microvm`, picked up only on a host with `/dev/kvm`: the Makefile probes
+`KVM_GID := $(shell test -e /dev/kvm && stat -c %g /dev/kvm)` (GNU `stat`; empty, hence no overlay,
+on any host without the device — including a Mac, where `stat -c` isn't even the right flag) and
+adds `-f compose/compose.sandbox.yaml` to `COMPOSE`/`COMPOSE_TEST`/`COMPOSE_ISO` whenever it is
+non-empty. On such a host `make dev` and `make test-stack-up` also depend on `make sandbox-images`
+first, so the agent has a tarball to load. The overlay gives the `agent` and `snakedispatch`
+containers `/dev/kvm` and `KVM_GID`; `entrypoint.sh` adds `appuser` to a group sharing that gid
+(creating one if the host's doesn't already exist in the container) before dropping to it via
+`gosu`, so the sandbox runtime opens the device without the container running as root or gaining
+capabilities.
 
 ### Test suites
 
