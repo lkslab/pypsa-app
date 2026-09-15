@@ -24,9 +24,12 @@ from sqlalchemy.exc import OperationalError
 
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.observability import health as health_module
+from pypsa_app.backend.services.backend_registry import BackendRegistry
+from snakedispatch.models import HealthResponse
 from tests.test_app_wiring import build, build_authenticated
 
 PREFECT_URL = "http://prefect:4200/api"
+AGENT_URL = "http://agent:9000"
 
 
 @pytest.fixture(autouse=True)
@@ -204,3 +207,140 @@ def test_server_health_no_backends_skips_prefect_and_worker() -> None:
     body = response.json()
     assert body["checks"]["prefect"] == {"status": "skipped", "detail": ""}
     assert body["checks"]["worker"] == {"status": "skipped", "detail": ""}
+
+
+# --- agent / snakedispatch -----------------------------------------------------
+
+
+def test_local_health_skips_agent_and_snakedispatch() -> None:
+    body = TestClient(build()).get("/health").json()
+
+    assert body["checks"]["agent"] == {"status": "skipped", "detail": ""}
+    assert body["checks"]["snakedispatch"] == {"status": "skipped", "detail": ""}
+
+
+def _with_agent(**overrides: object) -> Any:
+    # No snakedispatch_backends/prefect_api_url: runs stay disabled, so the
+    # prefect/worker checks are skipped and this test only has the agent
+    # probe to mock.
+    return build_authenticated(
+        agent_service_url=AGENT_URL, agent_service_secret="s", **overrides
+    )
+
+
+def test_agent_unsafe_process_is_unsandboxed_but_overall_healthy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        health_module, "get_cache_service", lambda: SimpleNamespace(ping=lambda: True)
+    )
+    with respx.mock:
+        respx.get(f"{AGENT_URL}/health").mock(
+            return_value=httpx.Response(
+                200, json={"status": "ok", "runtime": "unsafe-process"}
+            )
+        )
+        response = TestClient(_with_agent()).get("/health")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["checks"]["agent"] == {
+        "status": "unsandboxed",
+        "detail": "unsafe-process",
+    }
+    assert body["status"] == "healthy"
+
+
+def test_agent_microvm_with_digest_is_healthy() -> None:
+    with respx.mock:
+        respx.get(f"{AGENT_URL}/health").mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "status": "ok",
+                    "runtime": "microvm",
+                    "image_digest": "sha256:abc",
+                },
+            )
+        )
+        response = TestClient(_with_agent()).get("/health")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["checks"]["agent"]["status"] == "healthy"
+    assert "sha256:abc" in body["checks"]["agent"]["detail"]
+
+
+def test_agent_unreachable_is_unhealthy_and_degrades_overall() -> None:
+    with respx.mock:
+        respx.get(f"{AGENT_URL}/health").mock(side_effect=httpx.ConnectError("refused"))
+        response = TestClient(_with_agent()).get("/health")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["checks"]["agent"]["status"] == "unhealthy"
+    assert body["status"] == "degraded"
+
+
+def _registry_with_backends(
+    monkeypatch: pytest.MonkeyPatch, healths: dict[str, HealthResponse | None]
+) -> BackendRegistry:
+    import uuid
+
+    from pypsa_app.backend.services import backend_registry as backend_registry_module
+
+    monkeypatch.setattr(
+        backend_registry_module,
+        "compute_backend_for",
+        lambda row: _StubBackend(healths[row.name]),
+    )
+    registry = BackendRegistry()
+    for name in healths:
+        registry.register(uuid.uuid4(), name, f"http://{name}.invalid")
+    return registry
+
+
+class _StubBackend:
+    def __init__(self, health: HealthResponse | None) -> None:
+        self._health = health
+
+    def health(self) -> HealthResponse | None:
+        return self._health
+
+
+def test_snakedispatch_one_backend_unreachable_is_unhealthy_naming_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    registry = _registry_with_backends(monkeypatch, {"cluster": None})
+    app = build_authenticated()
+    app.state.backend_registry = registry
+
+    body = TestClient(app).get("/health").json()
+
+    assert body["checks"]["snakedispatch"]["status"] == "unhealthy"
+    assert "cluster" in body["checks"]["snakedispatch"]["detail"]
+
+
+def test_snakedispatch_one_unsafe_process_backend_is_unsandboxed_naming_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        health_module, "get_cache_service", lambda: SimpleNamespace(ping=lambda: True)
+    )
+    registry = _registry_with_backends(
+        monkeypatch,
+        {
+            "cluster": HealthResponse(
+                status="ok", transport=True, runtime="unsafe-process"
+            ),
+            "hpc": HealthResponse(status="ok", transport=True, runtime="disabled"),
+        },
+    )
+    app = build_authenticated()
+    app.state.backend_registry = registry
+
+    body = TestClient(app).get("/health").json()
+
+    assert body["checks"]["snakedispatch"]["status"] == "unsandboxed"
+    assert "cluster" in body["checks"]["snakedispatch"]["detail"]
+    assert body["status"] == "healthy"

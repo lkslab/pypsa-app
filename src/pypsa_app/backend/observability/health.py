@@ -18,12 +18,22 @@ from sqlalchemy import text
 from pypsa_app.backend.__version__ import __version__
 from pypsa_app.backend.cache import get_cache_service
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.services.backend_registry import BackendRegistry
+from pypsa_app.backend.services.spawners import (
+    SpawnerProbe,
+    probe_agent,
+    probe_launcher,
+)
 from pypsa_app.backend.settings import Settings
 from pypsa_app.backend.tasks.serving import RUN_DEPLOYMENT_NAME, LocalPrefect
 
 logger = logging.getLogger(__name__)
 
-CheckStatus = Literal["healthy", "unhealthy", "skipped"]
+# "unsandboxed" is informational, not a failure: `unsafe-process` is a
+# deliberate, honestly-reported deployment choice (see `agent_exec_runtime`'s
+# own description), so it never degrades the aggregate `status` the way
+# `unhealthy` does.
+CheckStatus = Literal["healthy", "unhealthy", "skipped", "unsandboxed"]
 
 WORKER_STALE_AFTER = timedelta(seconds=60)
 
@@ -48,6 +58,10 @@ def _healthy(detail: str = "") -> Check:
 
 def _unhealthy(detail: str) -> Check:
     return {"status": "unhealthy", "detail": detail}
+
+
+def _unsandboxed(detail: str) -> Check:
+    return {"status": "unsandboxed", "detail": detail}
 
 
 def _check_database_sync() -> Check:
@@ -132,20 +146,86 @@ async def _check_worker(
     return await _check_worker_deployments(settings)
 
 
+async def _check_agent(settings: Settings) -> Check:
+    """The assistant's exec spawner: skipped where there is none to ask,
+    `unsandboxed` (not unhealthy) when it honestly reports running unsafely.
+    """
+    if settings.is_local or not settings.agent_enabled:
+        return _SKIPPED
+
+    probe = await probe_agent(settings)
+    if not probe.reachable or probe.health is None:
+        return _unhealthy("agent service unreachable")
+
+    runtime = probe.health.runtime
+    if runtime == "unsafe-process":
+        return _unsandboxed("unsafe-process")
+    if runtime == "microvm":
+        return _healthy(f"microvm {probe.health.image_digest}")
+    return _healthy("disabled")
+
+
+def _probe_all_backends(registry: BackendRegistry) -> dict[str, SpawnerProbe]:
+    """Sync fan-out over every registered backend's `health()`, one name each."""
+    probes: dict[str, SpawnerProbe] = {}
+    for backend_id, backend in registry.all_backends().items():
+        name = registry.get_name(backend_id) or str(backend_id)
+        probes[name] = probe_launcher(backend)
+    return probes
+
+
+async def _check_snakedispatch(settings: Settings, registry: BackendRegistry) -> Check:
+    """Every registered launcher backend: skipped with none configured,
+    `unhealthy` naming any that is unreachable, `unsandboxed` (not unhealthy)
+    naming any that honestly reports running unsafely, `healthy` with each
+    backend's reported runtime otherwise.
+    """
+    if settings.is_local or not registry.all_backends():
+        return _SKIPPED
+
+    probes = await asyncio.to_thread(_probe_all_backends, registry)
+
+    unreachable = sorted(name for name, probe in probes.items() if not probe.reachable)
+    if unreachable:
+        return _unhealthy(f"unreachable: {', '.join(unreachable)}")
+
+    unsandboxed = sorted(
+        name
+        for name, probe in probes.items()
+        if probe.health is not None and probe.health.runtime == "unsafe-process"
+    )
+    if unsandboxed:
+        return _unsandboxed(f"unsandboxed: {', '.join(unsandboxed)}")
+
+    detail = ", ".join(
+        f"{name}={probe.health.runtime}"
+        for name, probe in sorted(probes.items())
+        if probe.health is not None
+    )
+    return _healthy(detail)
+
+
 async def check_health(
-    settings: Settings, *, local_prefect: LocalPrefect | None
+    settings: Settings,
+    *,
+    local_prefect: LocalPrefect | None,
+    backend_registry: BackendRegistry,
 ) -> HealthReport:
     """The report `/health` publishes, one status per dependency plus an overall status.
 
     `unhealthy` when the database is down, `degraded` when only some other
-    check failed, `healthy` otherwise. `checks` never disagrees with `status`
-    about whether the app can serve requests.
+    check failed, `healthy` otherwise. `unsandboxed` is informational (an
+    honestly reported unsafe runtime, not a failure) and never degrades the
+    aggregate. `checks` never disagrees with `status` about whether the app
+    can serve requests.
     """
     checks: dict[str, Check] = {
         "database": await _check_database(),
         "cache": _check_cache(settings),
         "prefect": await _check_prefect(settings),
         "worker": await _check_worker(settings, local_prefect),
+        "agent": await _check_agent(settings),
+        "snakedispatch": await _check_snakedispatch(settings, backend_registry),
     }
 
     if checks["database"]["status"] == "unhealthy":

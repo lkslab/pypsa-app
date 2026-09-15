@@ -23,6 +23,7 @@ from prefect.client.schemas.objects import StateType
 from prefect.states import State
 from sqlalchemy import select
 
+import pypsa_app.backend.main as main_module
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
@@ -51,6 +52,7 @@ from pypsa_app.backend.services.run_status import (
     REASON_TIMED_OUT,
     REASON_WORKER_LOST,
 )
+from pypsa_app.backend.services.spawners import SpawnerMismatchError
 from pypsa_app.backend.tasks.serving import LocalPrefect
 from snakedispatch.models import JobStatusResponse
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
@@ -1167,3 +1169,27 @@ def test_lifespan_exposes_reconcile_health_on_app_state(app_factory) -> None:
         )
     assert local_row is not None
     assert registry.get_name(local_row.id) == LOCAL_BACKEND_NAME
+
+
+def test_lifespan_refuses_to_boot_on_a_spawner_mismatch(
+    app_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`verify_agent_runtime` raising during the lifespan (right after the
+    backend-registry sync) must stop the app from ever serving, the same
+    `RuntimeError` idiom the rate-limit storage check already uses."""
+    app_factory()  # isolated sqlite db, migrated, settings patched onto tmp_path
+
+    async def _raise(_settings: object) -> None:
+        msg = (
+            "AGENT_EXEC_RUNTIME=microvm but the agent service reports runtime disabled"
+        )
+        raise SpawnerMismatchError(msg)
+
+    monkeypatch.setattr(main_module, "verify_agent_runtime", _raise)
+
+    app = create_app(settings_module.settings)
+    with (
+        pytest.raises(RuntimeError, match="AGENT_EXEC_RUNTIME"),
+        TestClient(app),
+    ):
+        pass

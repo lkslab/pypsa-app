@@ -59,6 +59,7 @@ from pypsa_app.backend.services.backend_registry import (
     sync_local_backend,
 )
 from pypsa_app.backend.services.run_reconcile import ReconcileHealth, run_reconcile_loop
+from pypsa_app.backend.services.spawners import verify_agent_runtime
 from pypsa_app.backend.settings import API_V1_PREFIX, Settings
 from pypsa_app.backend.settings import settings as default_settings
 from pypsa_app.backend.tasks.serving import LocalPrefect
@@ -221,6 +222,12 @@ def _make_lifespan(
 
         await _sync_backend_registry(app, settings)
 
+        # Refuses to boot on a mismatch between this process's own runtime
+        # setting and what the agent service itself reports (an unreachable
+        # agent only warns; see services/spawners.py), the same RuntimeError
+        # idiom the rate-limit storage check above already uses.
+        await verify_agent_runtime(settings)
+
         # One reconcile loop in both modes: every run executes as a Prefect
         # flow now, local or HPC, so the crash net that catches a flow that
         # never got to report its own terminal status applies either way.
@@ -349,7 +356,9 @@ def _add_service_routes(app: FastAPI, settings: Settings) -> None:
     @app.get("/health")
     async def health_check(request: Request) -> Response:
         report = await check_health(
-            settings, local_prefect=request.app.state.local_prefect
+            settings,
+            local_prefect=request.app.state.local_prefect,
+            backend_registry=request.app.state.backend_registry,
         )
         status_code = 503 if report["status"] == "unhealthy" else 200
         return JSONResponse(report, status_code=status_code)
