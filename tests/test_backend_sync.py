@@ -27,6 +27,7 @@ from pypsa_app.backend.services.backend_registry import (
 )
 from pypsa_app.backend.services.compute import ComputeBackend
 from snakedispatch.models import HealthResponse
+from tests.helpers.compute import FakeComputeBackend
 
 
 @pytest.fixture
@@ -151,16 +152,6 @@ def test_load_on_an_unrelated_backend_id_is_a_noop() -> None:
 # --- probe_backends ------------------------------------------------------------
 
 
-class _StubBackend:
-    """A `ComputeBackend` double whose `health()` answer is fixed at construction."""
-
-    def __init__(self, health: HealthResponse | None) -> None:
-        self._health = health
-
-    def health(self) -> HealthResponse | None:
-        return self._health
-
-
 def _registry_with(
     monkeypatch: pytest.MonkeyPatch, backend: ComputeBackend, name: str = "stub"
 ) -> BackendRegistry:
@@ -176,7 +167,9 @@ def test_probe_backends_logs_the_reported_runtime(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     health = HealthResponse(status="ok", transport=True, runtime="unsafe-process")
-    registry = _registry_with(monkeypatch, _StubBackend(health), name="stub")
+    registry = _registry_with(
+        monkeypatch, FakeComputeBackend(health_response=health), name="stub"
+    )
 
     with caplog.at_level(logging.INFO, logger=backend_registry_module.__name__):
         probe_backends(registry)
@@ -188,12 +181,29 @@ def test_probe_backends_logs_the_reported_runtime(
 def test_probe_backends_does_not_raise_when_backend_returns_none(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    registry = _registry_with(monkeypatch, _StubBackend(None), name="stub")
+    registry = _registry_with(
+        monkeypatch, FakeComputeBackend(health_response=None), name="stub"
+    )
 
     with caplog.at_level(logging.WARNING, logger=backend_registry_module.__name__):
         probe_backends(registry)
 
     assert "unreachable" in caplog.text
+
+
+def test_probe_backends_warns_on_degraded_status(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    health = HealthResponse(status="degraded", transport=True, runtime="unsafe-process")
+    registry = _registry_with(
+        monkeypatch, FakeComputeBackend(health_response=health), name="stub"
+    )
+
+    with caplog.at_level(logging.WARNING, logger=backend_registry_module.__name__):
+        probe_backends(registry)
+
+    assert "degraded" in caplog.text
+    assert "stub" in caplog.text
 
 
 def test_probe_backends_warns_on_microvm_runtime_without_image_digest(
@@ -202,7 +212,9 @@ def test_probe_backends_warns_on_microvm_runtime_without_image_digest(
     health = HealthResponse(
         status="ok", transport=True, runtime="microvm", image_digest=None
     )
-    registry = _registry_with(monkeypatch, _StubBackend(health), name="stub")
+    registry = _registry_with(
+        monkeypatch, FakeComputeBackend(health_response=health), name="stub"
+    )
 
     with caplog.at_level(logging.WARNING, logger=backend_registry_module.__name__):
         probe_backends(registry)

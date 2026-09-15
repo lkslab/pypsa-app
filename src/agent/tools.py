@@ -173,16 +173,10 @@ def _exec_result(result: ExecResult) -> dict[str, Any]:
     return result.model_dump()
 
 
-async def _run_exec(deps: TurnDeps, argv: list[str], root: Path) -> dict[str, Any]:
-    """Run one exec-tool command, reporting an `ExecutorError` as `{"error": ...}`.
-
-    Callers reach this only after `_require_project_dir` has already confirmed
-    an exec config is present, so `deps.exec_config` is never None here.
-    """
-    exec_config = deps.exec_config
-    if exec_config is None:  # pragma: no cover, callers already checked
-        msg = "Code execution is disabled."
-        raise ModelRetry(msg)
+async def _run_exec(
+    deps: TurnDeps, exec_config: ExecConfig, argv: list[str], root: Path
+) -> dict[str, Any]:
+    """Run one exec-tool command, reporting an `ExecutorError` as `{"error": ...}`."""
     try:
         result = await deps.executor.run(
             argv, root, exec_config.timeout, exec_config.output_cap
@@ -232,7 +226,7 @@ async def snakemake_impl(
 ) -> dict[str, Any]:
     """Dry-run snakemake locally, or dispatch a real run through the app."""
     if not execute:
-        _, root = _require_project_dir(deps)
+        exec_config, root = _require_project_dir(deps)
         # -n is owned by the tool and prepended, so a bare no-dry-run call is impossible
         argv = (
             ["snakemake", "-n"]
@@ -240,7 +234,7 @@ async def snakemake_impl(
             + (extra_args or [])
             + (targets or [])
         )
-        return await _run_exec(deps, argv, root)
+        return await _run_exec(deps, exec_config, argv, root)
     try:
         response = await deps.http.post(
             f"{deps.app_base_url}/api/v1/agent/runs",
@@ -282,7 +276,7 @@ async def run_python_impl(deps: TurnDeps, script: str) -> dict[str, Any]:
     try:
         with tmp:
             tmp.write(script)
-        return await _run_exec(deps, [exec_config.python, tmp.name], root)
+        return await _run_exec(deps, exec_config, [exec_config.python, tmp.name], root)
     finally:
         Path(tmp.name).unlink(missing_ok=True)  # noqa: ASYNC240 cheap local-FS call
 
@@ -316,13 +310,13 @@ def _is_foreground_snakemake(command: str) -> bool:
 
 async def run_shell_impl(deps: TurnDeps, command: str) -> dict[str, Any]:
     """Run a shell command with the project dir as working directory."""
-    _, root = _require_project_dir(deps)
+    exec_config, root = _require_project_dir(deps)
     if _is_foreground_snakemake(command):
         return {
             "error": "Refusing to run a full snakemake workflow in the shell. Use the "
             "snakemake tool (execute=True to dispatch, or execute=False for a dry-run)."
         }
-    return await _run_exec(deps, ["/bin/sh", "-c", command], root)
+    return await _run_exec(deps, exec_config, ["/bin/sh", "-c", command], root)
 
 
 async def read_file_impl(deps: TurnDeps, path: str) -> str:

@@ -182,6 +182,14 @@ def generate_docs() -> str:
         "",
         "Environment variables for PyPSA App.",
         "",
+        (
+            "The Mode column reads `both` or `server` for the app's own settings "
+            "(read from the app's own env file); `agent` marks a variable read by "
+            "the separate agent service (`AGENT_` prefix) and `snakedispatch` one "
+            "read by the separate launcher process (`SNAKEDISPATCH_` prefix) — "
+            "neither is set through the app's env file."
+        ),
+        "",
     ]
     for cat, fields in grouped_fields().items():
         rows = [

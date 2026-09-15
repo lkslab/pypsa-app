@@ -246,7 +246,7 @@ def test_default_workflow_ref_and_token_construct_in_server_mode() -> None:
     assert s.workflow_repo_token == "tok"
 
 
-def test_agent_exec_active_defaults_by_mode_and_explicit_wins() -> None:
+def test_agent_exec_runtime_resolves_per_mode_and_explicit_wins() -> None:
     """agent_exec_runtime is server-only, so explicit overrides only apply
     in server mode; local mode always resolves to unsafe-process."""
     assert Settings().agent_exec_active is True

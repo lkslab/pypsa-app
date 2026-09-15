@@ -160,7 +160,8 @@ def probe_backends(registry: BackendRegistry) -> None:
 
     ``health()`` never raises by contract — each adapter reports an
     unreachable backend as a ``None`` return, not an exception — so this
-    only branches on that: WARNING when unreachable, INFO with the reported
+    only branches on that: WARNING when unreachable, WARNING naming a
+    degraded (non-``"ok"``) launcher status, INFO with the reported
     ``runtime`` otherwise, plus an extra WARNING when a backend reports
     ``runtime == "microvm"`` with no ``image_digest`` (a launcher that
     should be able to verify its image but hasn't). Either way the app still
@@ -173,7 +174,17 @@ def probe_backends(registry: BackendRegistry) -> None:
         if health is None:
             logger.warning("Compute backend %s unreachable at startup", name)
             continue
-        logger.info("Compute backend %s connected (runtime=%s)", name, health.runtime)
+        if health.status != "ok":
+            logger.warning(
+                "Compute backend %s degraded at startup (status=%s, runtime=%s)",
+                name,
+                health.status,
+                health.runtime,
+            )
+        else:
+            logger.info(
+                "Compute backend %s connected (runtime=%s)", name, health.runtime
+            )
         if health.runtime == "microvm" and health.image_digest is None:
             logger.warning(
                 "Compute backend %s reports runtime=microvm with no image_digest",

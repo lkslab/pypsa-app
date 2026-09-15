@@ -19,7 +19,6 @@ from pypsa_app.backend.__version__ import __version__
 from pypsa_app.backend.cache import get_cache_service
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.services.backend_registry import BackendRegistry
-from pypsa_app.backend.services.compute import ComputeBackend
 from pypsa_app.backend.services.spawners import (
     SpawnerProbe,
     probe_agent,
@@ -147,6 +146,18 @@ async def _check_worker(
     return await _check_worker_deployments(settings)
 
 
+def _agent_runtime_check(runtime: str, image_digest: str | None) -> Check:
+    """The reported-runtime half of `_check_agent`, split out to keep the
+    return-statement count in either function low."""
+    if runtime == "unsafe-process":
+        return _unsandboxed("unsafe-process")
+    if runtime == "microvm":
+        if image_digest is None:
+            return _unhealthy("microvm runtime reports no image digest")
+        return _healthy(f"microvm {image_digest}")
+    return _healthy("disabled")
+
+
 async def _check_agent(settings: Settings) -> Check:
     """The assistant's exec spawner: skipped where there is none to ask,
     `unsandboxed` (not unhealthy) when it honestly reports running unsafely.
@@ -160,12 +171,7 @@ async def _check_agent(settings: Settings) -> Check:
     if probe.health is None:
         return _unhealthy("agent service health payload is not understood")
 
-    runtime = probe.health.runtime
-    if runtime == "unsafe-process":
-        return _unsandboxed("unsafe-process")
-    if runtime == "microvm":
-        return _healthy(f"microvm {probe.health.image_digest}")
-    return _healthy("disabled")
+    return _agent_runtime_check(probe.health.runtime, probe.health.image_digest)
 
 
 # The same ~3s budget /health gives every other outbound probe (prefect,
@@ -176,18 +182,10 @@ async def _check_agent(settings: Settings) -> Check:
 SNAKEDISPATCH_PROBE_TIMEOUT = 3.0
 
 
-async def _probe_one_backend(
-    name: str, backend: ComputeBackend
-) -> tuple[str, SpawnerProbe]:
-    """One backend's `health()`, off the event loop (it is a blocking call)."""
-    probe = await asyncio.to_thread(probe_launcher, backend)
-    return name, probe
-
-
 async def _check_snakedispatch(settings: Settings, registry: BackendRegistry) -> Check:
     """Every registered launcher backend, probed concurrently: `unhealthy`
-    if the whole fan-out overruns its budget, or naming any backend that is
-    unreachable or reports a non-`ok` status; `unsandboxed` (not unhealthy)
+    naming any backend still hanging past the budget, any that is unreachable,
+    or any that reports a non-`ok` status; `unsandboxed` (not unhealthy)
     naming any that honestly reports running unsafely; skipped with none
     configured; `healthy` with each backend's reported runtime otherwise.
     """
@@ -195,26 +193,40 @@ async def _check_snakedispatch(settings: Settings, registry: BackendRegistry) ->
     if settings.is_local or not backends:
         return _SKIPPED
 
-    try:
-        results = await asyncio.wait_for(
-            asyncio.gather(
-                *(
-                    _probe_one_backend(
-                        registry.get_name(backend_id) or str(backend_id), backend
-                    )
-                    for backend_id, backend in backends.items()
-                )
-            ),
-            timeout=SNAKEDISPATCH_PROBE_TIMEOUT,
-        )
-    except TimeoutError:
-        return _unhealthy("snakedispatch health check timed out")
+    names = [
+        registry.get_name(backend_id) or str(backend_id) for backend_id in backends
+    ]
+    tasks = [
+        asyncio.create_task(asyncio.to_thread(probe_launcher, backend))
+        for backend in backends.values()
+    ]
+    done, pending = await asyncio.wait(tasks, timeout=SNAKEDISPATCH_PROBE_TIMEOUT)
 
-    probes = dict(results)
+    hung = sorted(
+        name for name, task in zip(names, tasks, strict=True) if task in pending
+    )
+    if hung:
+        for task in pending:
+            task.cancel()
+        logger.warning(
+            "snakedispatch health check exceeded its %.1fs budget, still "
+            "waiting on: %s",
+            SNAKEDISPATCH_PROBE_TIMEOUT,
+            ", ".join(hung),
+        )
+
+    probes: dict[str, SpawnerProbe] = {
+        name: task.result()
+        for name, task in zip(names, tasks, strict=True)
+        if task in done
+    }
 
     unreachable = sorted(name for name, probe in probes.items() if not probe.reachable)
     if unreachable:
         return _unhealthy(f"unreachable: {', '.join(unreachable)}")
+
+    if hung:
+        return _unhealthy(f"timed out: {', '.join(hung)}")
 
     degraded = sorted(
         name
@@ -254,13 +266,29 @@ async def check_health(
     aggregate. `checks` never disagrees with `status` about whether the app
     can serve requests.
     """
+    database_check = await _check_database()
+    cache_check = _check_cache(settings)
+    # Each of these carries its own ~3s outbound budget; run them concurrently
+    # so an unreachable agent and a hanging launcher don't sum past the
+    # compose healthcheck's own 5s client timeout.
+    (
+        prefect_check,
+        worker_check,
+        agent_check,
+        snakedispatch_check,
+    ) = await asyncio.gather(
+        _check_prefect(settings),
+        _check_worker(settings, local_prefect),
+        _check_agent(settings),
+        _check_snakedispatch(settings, backend_registry),
+    )
     checks: dict[str, Check] = {
-        "database": await _check_database(),
-        "cache": _check_cache(settings),
-        "prefect": await _check_prefect(settings),
-        "worker": await _check_worker(settings, local_prefect),
-        "agent": await _check_agent(settings),
-        "snakedispatch": await _check_snakedispatch(settings, backend_registry),
+        "database": database_check,
+        "cache": cache_check,
+        "prefect": prefect_check,
+        "worker": worker_check,
+        "agent": agent_check,
+        "snakedispatch": snakedispatch_check,
     }
 
     if checks["database"]["status"] == "unhealthy":

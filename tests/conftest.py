@@ -15,6 +15,7 @@ os.environ.setdefault(
 import pandas as pd
 import pypsa
 import pytest
+import pytest_asyncio
 import sqlalchemy as sa
 from fastapi import APIRouter, FastAPI
 from sqlalchemy import create_engine
@@ -45,12 +46,22 @@ def _default_sandbox_image() -> str:
     )
 
 
+def _is_path_like(image: str) -> bool:
+    """True for a filesystem path (a tarball); false for a registry reference.
+
+    A bare reference like ``ghcr.io/example/sandbox:latest`` never exists as
+    a local file and needs none, unlike the tarball path `make sandbox-images`
+    produces.
+    """
+    return os.sep in image or image.endswith(".tar")
+
+
 def _kvm_skip_reason() -> str | None:
     """Why a `kvm`-marked test can't run here, or None when it can."""
     if not kvm_available():
         return "KVM device /dev/kvm is missing or not accessible"
     image = _default_sandbox_image()
-    if not Path(image).exists():
+    if _is_path_like(image) and not Path(image).exists():
         return f"sandbox test image not found: {image}"
     return None
 
@@ -509,12 +520,17 @@ def sandbox_image() -> str:
     return _default_sandbox_image()
 
 
-@pytest.fixture(scope="session")
+@pytest_asyncio.fixture(scope="session", loop_scope="session")
 async def microvm_runtime(sandbox_image: str):
     """A started `MicroVMRuntime`, shared by the whole `kvm` session.
 
     Imports `agent.sandbox` lazily so collecting this fixture never requires
     the `sandbox` extra outside a `kvm`-marked test actually requesting it.
+    `loop_scope="session"` keeps it on the same event loop as the tests in
+    `tests/test_agent_sandbox_executor.py` (which pins the same scope via its
+    own `pytestmark`); pytest-asyncio's default function-scoped loop would
+    otherwise tear down between tests while this session-scoped fixture (and
+    the sandboxes/locks it holds) is still alive.
     """
     from agent.sandbox import MicroVMRuntime
     from agent.settings import AgentSettings

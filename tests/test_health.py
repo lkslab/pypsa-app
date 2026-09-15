@@ -27,6 +27,7 @@ import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.observability import health as health_module
 from pypsa_app.backend.services.backend_registry import BackendRegistry
 from snakedispatch.models import HealthResponse
+from tests.helpers.compute import FakeComputeBackend
 from tests.test_app_wiring import build, build_authenticated
 
 PREFECT_URL = "http://prefect:4200/api"
@@ -272,6 +273,25 @@ def test_agent_microvm_with_digest_is_healthy() -> None:
     assert "sha256:abc" in body["checks"]["agent"]["detail"]
 
 
+def test_agent_microvm_without_digest_is_unhealthy() -> None:
+    """`verify_agent_runtime` refuses to boot on this at startup; the ongoing
+    `/health` check must not quietly accept it once running."""
+    with respx.mock:
+        respx.get(f"{AGENT_URL}/health").mock(
+            return_value=httpx.Response(
+                200,
+                json={"status": "ok", "runtime": "microvm", "image_digest": None},
+            )
+        )
+        response = TestClient(_with_agent()).get("/health")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["checks"]["agent"]["status"] == "unhealthy"
+    assert "digest" in body["checks"]["agent"]["detail"]
+    assert body["status"] == "degraded"
+
+
 def test_agent_unreachable_is_unhealthy_and_degrades_overall() -> None:
     with respx.mock:
         respx.get(f"{AGENT_URL}/health").mock(side_effect=httpx.ConnectError("refused"))
@@ -312,20 +332,12 @@ def _registry_with_backends(
     monkeypatch.setattr(
         backend_registry_module,
         "compute_backend_for",
-        lambda row: _StubBackend(healths[row.name]),
+        lambda row: FakeComputeBackend(health_response=healths[row.name]),
     )
     registry = BackendRegistry()
     for name in healths:
         registry.register(uuid.uuid4(), name, f"http://{name}.invalid")
     return registry
-
-
-class _StubBackend:
-    def __init__(self, health: HealthResponse | None) -> None:
-        self._health = health
-
-    def health(self) -> HealthResponse | None:
-        return self._health
 
 
 def test_snakedispatch_one_backend_unreachable_is_unhealthy_naming_it(
@@ -459,7 +471,7 @@ def test_snakedispatch_check_probes_backends_concurrently(
     )
     from pypsa_app.backend.services import backend_registry as backend_registry_module
 
-    delay = 0.3
+    delay = 0.5
     healths = {
         "a": _SlowBackend(
             delay, HealthResponse(status="ok", transport=True, runtime="disabled")
@@ -483,3 +495,46 @@ def test_snakedispatch_check_probes_backends_concurrently(
 
     assert elapsed < delay * 1.8, elapsed
     assert body["checks"]["snakedispatch"]["status"] == "healthy"
+
+
+async def test_check_health_runs_prefect_worker_agent_snakedispatch_concurrently(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each of these checks carries its own ~3s outbound budget; summing them
+    (an unreachable agent stacked on a hanging launcher, say) would overrun
+    the compose healthcheck's 5s client. `check_health` must run them
+    concurrently, and the published `checks` mapping must still list every
+    dependency in the same, deterministic order."""
+    delay = 0.3
+
+    async def _fast_check(*_args: object, **_kwargs: object) -> health_module.Check:
+        return {"status": "healthy", "detail": ""}
+
+    async def _slow_check(*_args: object, **_kwargs: object) -> health_module.Check:
+        await asyncio.sleep(delay)
+        return {"status": "healthy", "detail": ""}
+
+    monkeypatch.setattr(health_module, "_check_database", _fast_check)
+    monkeypatch.setattr(health_module, "_check_prefect", _slow_check)
+    monkeypatch.setattr(health_module, "_check_worker", _slow_check)
+    monkeypatch.setattr(health_module, "_check_agent", _slow_check)
+    monkeypatch.setattr(health_module, "_check_snakedispatch", _slow_check)
+
+    # local mode: `_check_cache` resolves synchronously with no I/O either way.
+    settings = settings_module.Settings(mode="local")
+
+    started = time.monotonic()
+    report = await health_module.check_health(
+        settings, local_prefect=None, backend_registry=BackendRegistry()
+    )
+    elapsed = time.monotonic() - started
+
+    assert elapsed < delay * 1.8, elapsed
+    assert list(report["checks"]) == [
+        "database",
+        "cache",
+        "prefect",
+        "worker",
+        "agent",
+        "snakedispatch",
+    ]

@@ -10,7 +10,6 @@ user through `agent.admission.SandboxAdmission`.
 """
 
 import asyncio
-import contextlib
 import logging
 import os
 from pathlib import Path
@@ -130,15 +129,14 @@ class MicroVMRuntime:
                 await probe.exec("/bin/sh", ["-c", "true"])
             finally:
                 await probe.destroy(force=True)
+            handle = await Image.get(self.image_ref)
+            self.image_digest = handle.manifest_digest
         except MicrosandboxError as e:
             msg = (
                 f"sandbox image {self.image_ref} could not be loaded or "
                 f"booted: {type(e).__name__}"
             )
             raise RuntimeUnavailableError(msg) from e
-
-        handle = await Image.get(self.image_ref)
-        self.image_digest = handle.manifest_digest
 
     async def stop(self) -> None:
         # Every sandbox is ephemeral and self-destroys at the end of the call
@@ -152,6 +150,30 @@ class MicroVMRuntime:
 
     def executor_for(self, user_id: str) -> "MicroVMExecutor":
         return MicroVMExecutor(self, user_id)
+
+
+async def _drain_events(
+    handle: ExecHandle, output_cap: int, stdout_buf: bytearray, stderr_buf: bytearray
+) -> int:
+    """Consume one exec's event stream into the caller's buffers.
+
+    Returns the process's exit code, or -1 once it reports FAILED (mirroring
+    a shell's convention for a signal-killed command).
+    """
+    async for event in handle:
+        if event.event_type == ExecEventType.STDOUT:
+            if event.data and len(stdout_buf) <= output_cap:
+                stdout_buf.extend(event.data)
+        elif event.event_type == ExecEventType.STDERR:
+            if event.data and len(stderr_buf) <= output_cap:
+                stderr_buf.extend(event.data)
+        elif event.event_type == ExecEventType.EXITED:
+            return event.code if event.code is not None else -1
+        elif event.event_type == ExecEventType.FAILED:
+            if event.data:
+                stderr_buf.extend(event.data)
+            return -1
+    return -1
 
 
 class MicroVMExecutor:
@@ -219,9 +241,6 @@ class MicroVMExecutor:
                     max_duration=timeout + 30,
                     pull_policy=runtime.pull_policy,
                 )
-                handle = await sandbox.exec_stream(
-                    argv[0], argv[1:], cwd=str(cwd), timeout=timeout
-                )
             except MicrosandboxError:
                 logger.warning(
                     "sandbox failed to start",
@@ -232,31 +251,52 @@ class MicroVMExecutor:
                 raise SandboxStartError(msg) from None
 
             try:
+                handle = await sandbox.exec_stream(
+                    argv[0], argv[1:], cwd=str(cwd), timeout=timeout
+                )
+            except MicrosandboxError as e:
+                # The sandbox itself booted; only the exec inside it failed to
+                # start, the same shape as LocalExecutor's missing-binary
+                # OSError branch, so it comes back as a result, not a raise.
+                logger.warning(
+                    "sandbox exec failed to start",
+                    exc_info=True,
+                    extra={"sandbox": sandbox_name},
+                )
+                return ExecResult(
+                    stdout="",
+                    stderr=str(e),
+                    exit_code=-1,
+                    truncated=False,
+                    timed_out=False,
+                )
+
+            try:
                 async with asyncio.timeout(timeout):
-                    async for event in handle:
-                        if event.event_type == ExecEventType.STDOUT:
-                            if event.data and len(stdout_buf) <= output_cap:
-                                stdout_buf.extend(event.data)
-                        elif event.event_type == ExecEventType.STDERR:
-                            if event.data and len(stderr_buf) <= output_cap:
-                                stderr_buf.extend(event.data)
-                        elif event.event_type == ExecEventType.EXITED:
-                            exit_code = event.code if event.code is not None else -1
-                            break
-                        elif event.event_type == ExecEventType.FAILED:
-                            exit_code = -1
-                            if event.data:
-                                stderr_buf.extend(event.data)
-                            break
+                    exit_code = await _drain_events(
+                        handle, output_cap, stdout_buf, stderr_buf
+                    )
             except (TimeoutError, ExecTimeoutError):
                 timed_out = True
                 exit_code = -1
-                with contextlib.suppress(MicrosandboxError):
+                try:
                     await handle.kill()
+                except MicrosandboxError:
+                    logger.warning(
+                        "failed to kill timed-out sandbox exec",
+                        exc_info=True,
+                        extra={"sandbox": sandbox_name},
+                    )
         finally:
             if sandbox is not None:
-                with contextlib.suppress(MicrosandboxError):
+                try:
                     await sandbox.destroy(force=True)
+                except MicrosandboxError:
+                    logger.warning(
+                        "failed to destroy sandbox",
+                        exc_info=True,
+                        extra={"sandbox": sandbox_name},
+                    )
 
         stdout, stdout_truncated = decode_capped(stdout_buf, output_cap)
         stderr, stderr_truncated = decode_capped(stderr_buf, output_cap)

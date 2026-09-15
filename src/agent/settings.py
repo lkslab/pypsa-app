@@ -77,6 +77,7 @@ class AgentSettings(BaseSettings):
     )
     sandbox_admission_wait: float = Field(
         default=30.0,
+        ge=0,
         description=(
             "Seconds a tool call waits for a free sandbox admission slot "
             "before failing."

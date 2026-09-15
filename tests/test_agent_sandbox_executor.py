@@ -23,7 +23,14 @@ from agent.admission import SandboxAdmission
 from agent.executor import SandboxBusyError
 from snakedispatch.control import APP_DIR
 
-pytestmark = pytest.mark.kvm
+pytestmark = [
+    pytest.mark.kvm,
+    # Shares the session-scoped `microvm_runtime` fixture's event loop
+    # (`loop_scope="session"` on that fixture in conftest.py); otherwise
+    # pytest-asyncio's default function-scoped loop would tear down between
+    # tests while the fixture's sandboxes and admission locks are still live.
+    pytest.mark.asyncio(loop_scope="session"),
+]
 
 
 async def test_captures_stdout_and_exit_code(microvm_runtime, tmp_path: Path) -> None:

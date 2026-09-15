@@ -60,9 +60,12 @@ class _FakeSandbox:
 class _FakeImage:
     """Stand-in for `microsandbox.Image`."""
 
-    def __init__(self, *, digest: str | None = "sha256:deadbeef") -> None:
+    def __init__(
+        self, *, digest: str | None = "sha256:deadbeef", fail_get: bool = False
+    ) -> None:
         self.load_calls: list[dict[str, Any]] = []
         self.digest = digest
+        self.fail_get = fail_get
 
     def oci(self, reference: str, **kwargs: Any) -> str:
         del kwargs
@@ -74,6 +77,9 @@ class _FakeImage:
 
     async def get(self, reference: str) -> _FakeImageHandle:
         del reference
+        if self.fail_get:
+            msg = "digest lookup failed"
+            raise MicrosandboxError(msg)
         return _FakeImageHandle(manifest_digest=self.digest)
 
 
@@ -89,10 +95,10 @@ def _settings(**overrides: Any) -> AgentSettings:
 
 
 def _patch_healthy_sdk(
-    monkeypatch: pytest.MonkeyPatch, *, fail_exec: bool = False
+    monkeypatch: pytest.MonkeyPatch, *, fail_exec: bool = False, fail_get: bool = False
 ) -> tuple[_FakeSandbox, _FakeImage]:
     fake_sandbox = _FakeSandbox(fail_exec=fail_exec)
-    fake_image = _FakeImage()
+    fake_image = _FakeImage(fail_get=fail_get)
     monkeypatch.setattr(sandbox_module, "kvm_available", lambda: True)
     monkeypatch.setattr(sandbox_module, "kernel_version", lambda: (5, 10))
     monkeypatch.setattr(sandbox_module, "Sandbox", fake_sandbox)
@@ -127,6 +133,19 @@ async def test_start_raises_image_message_when_boot_probe_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _patch_healthy_sdk(monkeypatch, fail_exec=True)
+    runtime = MicroVMRuntime(_settings())
+
+    with pytest.raises(RuntimeUnavailableError, match="could not be loaded or booted"):
+        await runtime.start()
+
+
+async def test_start_raises_image_message_when_digest_lookup_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A `MicrosandboxError` from the post-boot digest lookup (`Image.get`)
+    must translate the same way a boot-probe failure does, not escape as a
+    raw SDK exception."""
+    _patch_healthy_sdk(monkeypatch, fail_get=True)
     runtime = MicroVMRuntime(_settings())
 
     with pytest.raises(RuntimeUnavailableError, match="could not be loaded or booted"):

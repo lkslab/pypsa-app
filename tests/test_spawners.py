@@ -20,16 +20,9 @@ from pypsa_app.backend.services.spawners import (
 )
 from pypsa_app.backend.settings import Settings
 from snakedispatch.models import HealthResponse
+from tests.helpers.compute import FakeComputeBackend
 
 AGENT_URL = "http://agent:9000"
-
-
-class _StubBackend:
-    def __init__(self, health: HealthResponse | None) -> None:
-        self._health = health
-
-    def health(self) -> HealthResponse | None:
-        return self._health
 
 
 def _server_settings(**overrides: object) -> Settings:
@@ -50,7 +43,7 @@ def test_probe_launcher_wraps_a_reported_health() -> None:
     health = HealthResponse(
         status="ok", transport=True, runtime="microvm", image_digest="sha256:abc"
     )
-    probe = probe_launcher(_StubBackend(health))
+    probe = probe_launcher(FakeComputeBackend(health_response=health))
 
     assert probe.reachable is True
     assert probe.health == SpawnerHealth(
@@ -60,7 +53,7 @@ def test_probe_launcher_wraps_a_reported_health() -> None:
 
 
 def test_probe_launcher_none_is_unreachable() -> None:
-    probe = probe_launcher(_StubBackend(None))
+    probe = probe_launcher(FakeComputeBackend(health_response=None))
 
     assert probe.reachable is False
     assert probe.health is None
