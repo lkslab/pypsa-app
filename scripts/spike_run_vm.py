@@ -52,6 +52,7 @@ from microsandbox import (
     SandboxNotFoundError,
     SandboxStatus,
     SecurityProfile,
+    StatVirtualization,
 )
 
 from agent.hostcheck import KERNEL_FLOOR, kernel_version, kvm_available
@@ -127,6 +128,7 @@ class VmSpec:
     no_network: bool
     # None keeps the SDK default (private: host sees 0600/0700 plus an xattr).
     host_permissions: HostPermissions | None
+    stat_virtualization: StatVirtualization | None
     # Put the pixi env on the cache mount so pixi can hardlink from its cache.
     detached_envs: bool
     # Keep the driver process alive and attached after launch (crash tests).
@@ -413,6 +415,7 @@ def _volumes(workdir: Path, job_id: str, spec: VmSpec) -> dict[str, MountConfig]
     shadow.mkdir(parents=True, exist_ok=True)
     ctl = _control_dir(workdir, job_id)
     hp = spec.host_permissions
+    sv = spec.stat_virtualization
     return {
         str(workdir): MountConfig(
             kind=MountKind.BIND,
@@ -421,6 +424,7 @@ def _volumes(workdir: Path, job_id: str, spec: VmSpec) -> dict[str, MountConfig]
             override_uid=GUEST_UID,
             override_gid=GUEST_UID,
             host_permissions=hp,
+            stat_virtualization=sv,
         ),
         str(workdir / control.APP_DIR): MountConfig(
             kind=MountKind.BIND,
@@ -435,6 +439,7 @@ def _volumes(workdir: Path, job_id: str, spec: VmSpec) -> dict[str, MountConfig]
             bind=str(ctl),
             quota_mib=CONTROL_DIR_QUOTA_MIB,
             host_permissions=hp,
+            stat_virtualization=sv,
         ),
         str(workdir / GIT_DIR): MountConfig(
             kind=MountKind.BIND,
@@ -449,12 +454,14 @@ def _volumes(workdir: Path, job_id: str, spec: VmSpec) -> dict[str, MountConfig]
             bind=str(PIXI_CACHE),
             quota_mib=spec.cache_quota_mib,
             host_permissions=hp,
+            stat_virtualization=sv,
         ),
         str(SNAKEMAKE_CACHE): MountConfig(
             kind=MountKind.BIND,
             bind=str(SNAKEMAKE_CACHE),
             quota_mib=spec.cache_quota_mib,
             host_permissions=hp,
+            stat_virtualization=sv,
         ),
     }
 
@@ -938,6 +945,12 @@ def preflight() -> None:
     is_flag=True,
     help="PIXI_DETACHED_ENVIRONMENTS under the pixi cache mount.",
 )
+@click.option(
+    "--stat-virtualization",
+    type=click.Choice(["strict", "relaxed", "off"]),
+    default=None,
+    help="virtio-fs stat virtualisation policy for every bind (default: SDK default).",
+)
 @click.option("--hold", is_flag=True, help="Stay attached after launch.")
 def launch(  # noqa: PLR0913 one option per knob the spike varies
     *,
@@ -952,6 +965,7 @@ def launch(  # noqa: PLR0913 one option per knob the spike varies
     cache_quota_mib: int,
     no_network: bool,
     host_permissions: str | None,
+    stat_virtualization: str | None,
     detached_envs: bool,
     hold: bool,
 ) -> None:
@@ -965,6 +979,9 @@ def launch(  # noqa: PLR0913 one option per knob the spike varies
         no_network=no_network,
         host_permissions=(
             HostPermissions(host_permissions) if host_permissions else None
+        ),
+        stat_virtualization=(
+            StatVirtualization(stat_virtualization) if stat_virtualization else None
         ),
         detached_envs=detached_envs,
         hold=hold,
