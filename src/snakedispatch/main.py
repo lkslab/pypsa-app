@@ -44,13 +44,12 @@ def create_app(config: LauncherConfig | None = None) -> FastAPI:
         # other transport's start() is a no-op.
         await backend.start()
         app.state.launcher = backend
-        health = await backend.health()
         logger.info(
             "Snakedispatch launcher started",
             extra={
                 "transport": resolved.transport,
                 "runtime": resolved.local_runtime,
-                "image_digest": health.image_digest,
+                "image_digest": backend.image_digest,
             },
         )
         try:

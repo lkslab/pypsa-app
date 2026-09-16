@@ -369,4 +369,5 @@ async def test_max_vms_one_blocks_a_second_workdirs_run(
         with pytest.raises(LauncherBusyError):
             await backend.create("job-2", JobCreate(workdir_path=str(other_workdir)))
     finally:
+        await backend.cancel(JOB_ID, str(workdir))
         await backend.stop()

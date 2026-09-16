@@ -167,7 +167,18 @@ class ShellBackend:
         )
         await self._transport.write_file(marker, script, executable=True)
 
-        await self._transport.spawn_detached(marker, job_id=job_id, workdir=workdir)
+        try:
+            await self._transport.spawn_detached(marker, job_id=job_id, workdir=workdir)
+        except Exception:
+            # `marker` (`run.sh`) is this backend's proof a job exists (see
+            # `_marker`): a spawn that never started (the launcher's `max_vms`
+            # cap, a sandbox image that failed to boot, ...) must not leave it
+            # behind, or a retried `create()` would short-circuit at the top
+            # and report `queued` forever with nothing ever launched.
+            # Removing the whole control dir clears that proof and lets the
+            # retry actually relaunch.
+            await self._transport.remove_tree(control_dir)
+            raise
 
         pid_path = str(control.control_file(workdir, job_id, control.PID_FILE))
         elapsed = 0.0
@@ -344,6 +355,17 @@ class ShellBackend:
     async def stop(self) -> None:
         """Delegate to the transport's own teardown (a no-op for process/SSH)."""
         await self._transport.stop()
+
+    @property
+    def image_digest(self) -> str | None:
+        """The transport's resolved guest image digest, set by `start()`.
+
+        `None` for every transport but the microVM one. A cheap attribute
+        read, unlike `health()`, which also probes the transport itself
+        (an SSH round trip for the SSH transport) -- callers that only want
+        the digest (the boot log) should read this instead.
+        """
+        return self._transport.image_digest
 
     async def health(self) -> HealthResponse:
         """This launcher's transport reachability plus its configured runtime.

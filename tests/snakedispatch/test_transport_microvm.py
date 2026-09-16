@@ -19,6 +19,8 @@ on either one (`status`, `config`, `stop`, `kill`, `destroy`, `detach`,
 
 from __future__ import annotations
 
+import builtins
+import logging
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -38,7 +40,7 @@ from microsandbox import (
 )
 
 from snakedispatch import control
-from snakedispatch.backend import LauncherBusyError
+from snakedispatch.backend import LauncherBusyError, LaunchError, build_backend
 from snakedispatch.config import LauncherConfig
 from snakedispatch.transports import microvm
 from snakedispatch.vmhost import VmHostError
@@ -135,20 +137,30 @@ class FakeSandboxHandle:
 
 
 class FakeSandboxPage:
-    def __init__(self, sandboxes: list[FakeSandboxHandle]) -> None:
+    def __init__(
+        self, sandboxes: list[FakeSandboxHandle], *, next_cursor: str | None = None
+    ) -> None:
         self.sandboxes = sandboxes
-        self.next_cursor: str | None = None
+        self.next_cursor = next_cursor
 
 
 class FakeSandboxSDK:
     """Stand-in for `microsandbox.Sandbox`, an object bound to the module
     name `Sandbox` (every call site uses it exactly as the real static
-    class, `Sandbox.create(...)`/`.get(...)`/`.list_with(...)`)."""
+    class, `Sandbox.create(...)`/`.get(...)`/`.list_with(...)`).
 
-    def __init__(self) -> None:
+    `page_size`, when set, splits `list_with`'s matches across that many
+    pages instead of always answering in one, so a test can drive a
+    paginating caller (`_sweep`, `_count_live_run_sandboxes`) past its first
+    `Sandbox.list_with` call.
+    """
+
+    def __init__(self, *, page_size: int | None = None) -> None:
         self.handles: dict[str, FakeSandboxHandle] = {}
         self.create_calls: list[dict[str, Any]] = []
         self.create_error: type[BaseException] | None = None
+        self.page_size = page_size
+        self.list_with_cursors: list[str | None] = []
 
     async def create(self, name: str, **kwargs: Any) -> FakeSandboxHandle:
         self.create_calls.append({"name": name, **kwargs})
@@ -182,14 +194,31 @@ class FakeSandboxSDK:
         limit: int | None = None,
         labels: dict[str, str] | None = None,
     ) -> FakeSandboxPage:
-        del cursor, limit
-        matching = [
-            h
-            for h in self.handles.values()
-            if labels is None
-            or all(h.config().get("labels", {}).get(k) == v for k, v in labels.items())
-        ]
-        return FakeSandboxPage(matching)
+        del limit
+        self.list_with_cursors.append(cursor)
+        matching = sorted(
+            (
+                h
+                for h in self.handles.values()
+                if labels is None
+                or all(
+                    h.config().get("labels", {}).get(k) == v for k, v in labels.items()
+                )
+            ),
+            key=lambda h: h.name,
+        )
+        # A name-based cursor (the last name a caller has seen), not an
+        # index: recomputed fresh from the live dict on every call, so it
+        # stays correct even when the caller destroys sandboxes between
+        # pages (as `_sweep` does) -- an index would skip or repeat entries
+        # once earlier ones are removed out from under it.
+        if cursor is not None:
+            matching = [h for h in matching if h.name > cursor]
+        if self.page_size is None:
+            return FakeSandboxPage(matching)
+        page_items = matching[: self.page_size]
+        next_cursor = page_items[-1].name if len(matching) > self.page_size else None
+        return FakeSandboxPage(page_items, next_cursor=next_cursor)
 
 
 class FakeImage:
@@ -371,10 +400,13 @@ class TestSpawnDetached:
     async def test_running_duplicate_is_treated_as_success(
         self, fake_sandbox: FakeSandboxSDK, fake_image: FakeImage, tmp_path: Path
     ) -> None:
+        """At the default `max_vms=1`: this job's own live sandbox must not
+        count against the cap it is not actually consuming a new slot for,
+        or an idempotent relaunch of an already-running job would wrongly
+        raise `LauncherBusyError` instead of succeeding as a no-op.
+        """
         del fake_image
-        # max_vms=2 so the pre-existing duplicate itself does not trip the
-        # cap check ahead of the duplicate-handling this test targets.
-        transport = _started_transport(_config(max_vms=2))
+        transport = _started_transport(_config(max_vms=1))
         name = microvm.sandbox_name(JOB_ID)
         fake_sandbox.handles[name] = FakeSandboxHandle(
             fake_sandbox,
@@ -395,7 +427,7 @@ class TestSpawnDetached:
         self, fake_sandbox: FakeSandboxSDK, fake_image: FakeImage, tmp_path: Path
     ) -> None:
         del fake_image
-        transport = _started_transport(_config(max_vms=2))
+        transport = _started_transport(_config(max_vms=1))
         name = microvm.sandbox_name(JOB_ID)
         stale = FakeSandboxHandle(
             fake_sandbox,
@@ -412,6 +444,59 @@ class TestSpawnDetached:
         assert stale.destroy_calls == 1
         assert len(fake_sandbox.create_calls) == 2
         assert fake_sandbox.handles[name].status == SandboxStatus.RUNNING
+
+    async def test_generic_microsandbox_error_becomes_launch_error_with_warning(
+        self,
+        fake_sandbox: FakeSandboxSDK,
+        fake_image: FakeImage,
+        tmp_path: Path,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        del fake_image
+        fake_sandbox.create_error = MicrosandboxError
+        transport = _started_transport()
+
+        with (
+            caplog.at_level(logging.WARNING),
+            pytest.raises(LaunchError, match="The run sandbox failed to start"),
+        ):
+            await transport.spawn_detached(
+                str(tmp_path / "run.sh"), job_id=JOB_ID, workdir=WORKDIR
+            )
+
+        [record] = [r for r in caplog.records if r.levelno == logging.WARNING]
+        assert record.job_id == JOB_ID
+        assert record.exc_info is not None
+
+    async def test_generic_microsandbox_error_on_recreate_becomes_launch_error(
+        self,
+        fake_sandbox: FakeSandboxSDK,
+        fake_image: FakeImage,
+        tmp_path: Path,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """The same mapping applies to the recreate attempt in
+        `_replace_stale_sandbox`, reached via a stale duplicate's `create`
+        raising `SandboxAlreadyExistsError` first."""
+        del fake_image
+        name = microvm.sandbox_name(JOB_ID)
+        fake_sandbox.handles[name] = FakeSandboxHandle(
+            fake_sandbox, name=name, status=SandboxStatus.STOPPED
+        )
+        fake_sandbox.create_error = MicrosandboxError
+        transport = _started_transport()
+
+        with (
+            caplog.at_level(logging.WARNING),
+            pytest.raises(LaunchError, match="The run sandbox failed to start"),
+        ):
+            await transport.spawn_detached(
+                str(tmp_path / "run.sh"), job_id=JOB_ID, workdir=WORKDIR
+            )
+
+        [record] = [r for r in caplog.records if r.levelno == logging.WARNING]
+        assert record.job_id == JOB_ID
+        assert record.exc_info is not None
 
 
 # --- is_alive / terminate / release --------------------------------------------
@@ -504,6 +589,33 @@ class TestRelease:
         del fake_sandbox
         transport = _started_transport()
         await transport.release(JOB_ID, WORKDIR)
+
+    async def test_swallows_a_microsandbox_error_from_destroy_with_a_warning(
+        self, fake_sandbox: FakeSandboxSDK, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        class _FailingDestroyHandle(FakeSandboxHandle):
+            async def destroy(
+                self,
+                *,
+                force: bool = False,
+                timeout: float | None = None,  # noqa: ASYNC109 matches the real SDK's signature
+            ) -> None:
+                del force, timeout
+                msg = "destroy failed"
+                raise MicrosandboxError(msg)
+
+        transport = _started_transport()
+        name = microvm.sandbox_name(JOB_ID)
+        fake_sandbox.handles[name] = _FailingDestroyHandle(
+            fake_sandbox, name=name, status=SandboxStatus.STOPPED
+        )
+
+        with caplog.at_level(logging.WARNING):
+            await transport.release(JOB_ID, WORKDIR)  # must not raise
+
+        [record] = [r for r in caplog.records if r.levelno == logging.WARNING]
+        assert record.job_id == JOB_ID
+        assert record.exc_info is not None
 
 
 # --- start(): refusals ----------------------------------------------------------
@@ -686,3 +798,82 @@ class TestStartSweep:
 
         assert transport.image_digest == "sha256:cafe"
         assert transport.kvm_available is True
+
+
+# --- pagination ----------------------------------------------------------------
+
+
+class TestPagination:
+    async def test_sweep_walks_every_page(
+        self, fake_sandbox: FakeSandboxSDK, fake_image: FakeImage
+    ) -> None:
+        del fake_image
+        fake_sandbox.page_size = 1
+        for i in range(3):
+            name = f"run-old-{i}"
+            fake_sandbox.handles[name] = FakeSandboxHandle(
+                fake_sandbox,
+                name=name,
+                status=SandboxStatus.STOPPED,
+                labels={microvm.LABEL_KIND: "run"},
+            )
+        transport = microvm.MicroVMTransport(_config())
+
+        await transport.start()
+
+        # Every one of the three handles, split across three one-item pages,
+        # was destroyed: the sweep did not stop after the first page.
+        assert fake_sandbox.handles == {}
+        assert len(fake_sandbox.list_with_cursors) >= 3
+
+    async def test_count_live_sandboxes_walks_every_page(
+        self,
+        fake_sandbox: FakeSandboxSDK,
+        fake_image: FakeImage,
+        tmp_path: Path,
+    ) -> None:
+        """`max_vms=3` with three pre-existing live sandboxes, split one per
+        page: the cap only fires if `_count_live_run_sandboxes` totals every
+        page rather than stopping at the first.
+        """
+        del fake_image
+        fake_sandbox.page_size = 1
+        for i in range(3):
+            name = f"run-other-{i}"
+            fake_sandbox.handles[name] = FakeSandboxHandle(
+                fake_sandbox,
+                name=name,
+                status=SandboxStatus.RUNNING,
+                labels={microvm.LABEL_KIND: "run"},
+            )
+        transport = _started_transport(_config(max_vms=3))
+
+        with pytest.raises(LauncherBusyError):
+            await transport.spawn_detached(
+                str(tmp_path / "run.sh"), job_id=JOB_ID, workdir=WORKDIR
+            )
+
+
+# --- build_backend ---------------------------------------------------------------
+
+
+class TestBuildBackend:
+    def test_missing_microsandbox_raises_launch_error(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """`build_backend`'s deferred `snakedispatch.transports.microvm`
+        import failing (the `sandbox` extra not installed) must surface as
+        the same `LaunchError` vocabulary as every other launch failure, not
+        a raw `ModuleNotFoundError`.
+        """
+        real_import = builtins.__import__
+
+        def _fake_import(name: str, *args: Any, **kwargs: Any) -> Any:
+            if name == "snakedispatch.transports.microvm":
+                raise ModuleNotFoundError(name)
+            return real_import(name, *args, **kwargs)
+
+        monkeypatch.setattr(builtins, "__import__", _fake_import)
+
+        with pytest.raises(LaunchError, match="microsandbox is not installed"):
+            build_backend(_config())

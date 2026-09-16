@@ -8,31 +8,20 @@ launcher process reads and writes them exactly as it would for a plain
 process run. Only the lifecycle methods -- `spawn_detached`, `is_alive`,
 `terminate`, `release`, `start`, `stop`, `probe` -- are overridden, resolving
 a run to its named sandbox (`run-<job_id>`) through the microsandbox SDK
-instead of a host pid.
+instead of a host pid. `start()` checks the host, boot-probes the guest
+image and reconciles every sandbox this launcher already owns (a dead one
+destroyed, an orphan missing its `run.sh` marker stopped and destroyed,
+everything else reattached); `spawn_detached` launches the wrapper script as
+the sandbox's own main command (`cmd=["bash", script]`, `detached=True`), so
+the VM's lifetime is the run's lifetime, and `release` tears down whatever
+is left once a run has exited. An `asyncio.Lock` held from the busy-count
+through sandbox creation keeps two concurrent `spawn_detached` calls from
+both passing the `max_vms` cap and over-committing the host.
 
-The wrapper script is launched as the sandbox's own main command
-(`cmd=["bash", script]`, `detached=True`), so the VM's lifetime is the run's
-lifetime: it reaches `STOPPED` on its own once the wrapper exits, and
-`release` (called from `ShellBackend.status` once a run is `exited`) tears
-down whatever is left. This is the primary path the spike's own `Sandbox.create`
-call did not exercise (it started the wrapper with a `sandbox.shell(...)
-setsid ... &` command against the image's `sleep infinity` and relied on
-`release` alone to end the VM); this module ships `cmd` instead because the
-installed SDK's `Sandbox.create` accepts it directly. `tests/snakedispatch/
-test_transport_microvm_kvm.py`, run by CI's `Sandbox (KVM)` job, is what
-actually proves `cmd` runs the wrapper as the VM's main process end to end
-(this repository's own dev host has no `/dev/kvm`, so that proof could not be
-run here); if `cmd` turns out not to behave that way, the fallback is the
-spike's `sandbox.shell("setsid bash <run.sh> </dev/null >/dev/null 2>&1 &")`
-on the image's `sleep infinity`, with `release` doing the only teardown.
-
-One fact this module could not verify without a real KVM host: whether
-`SandboxHandle.config()` echoes back the `labels` a sandbox was created with.
-`start()`'s reattach sweep reads `LABEL_JOB`/`LABEL_WORKDIR` from `config()`
-and falls back to the sandbox name's `run-` suffix and `config()["workdir"]`
-when they are not there, per the task spec; both branches are covered by the
-SDK-monkeypatched unit tests, but which branch the real SDK takes is only
-settled by the `kvm` suite.
+The `cmd` path shipped over the spike's `sandbox.shell("setsid bash ...")`
+fallback because the installed SDK's `Sandbox.create` accepts it directly;
+`tests/snakedispatch/test_transport_microvm_kvm.py`, run by CI's
+`Sandbox (KVM)` job, is what validates it against a real guest.
 """
 
 from __future__ import annotations
@@ -209,7 +198,6 @@ def run_env(config: LauncherConfig) -> dict[str, str]:
 
 def _make_shadow_dirs(shadow_root: Path) -> None:
     (shadow_root / "app_dir").mkdir(parents=True, exist_ok=True)
-    (shadow_root / "git").mkdir(parents=True, exist_ok=True)
 
 
 class MicroVMTransport(ProcessTransport):
@@ -225,6 +213,10 @@ class MicroVMTransport(ProcessTransport):
         super().__init__()
         self._config = config
         self.image: PreparedImage | None = None
+        # Held from the busy-count through sandbox creation (including the
+        # stale-replace path), so two concurrent `spawn_detached` calls
+        # cannot both pass the `max_vms` cap and over-commit the host.
+        self._spawn_lock = asyncio.Lock()
 
     def _image_setting(self) -> str:
         if self._config.image is None:
@@ -334,12 +326,22 @@ class MicroVMTransport(ProcessTransport):
     async def probe(self) -> bool:
         return kvm_available()
 
-    async def _count_live_run_sandboxes(self) -> int:
+    async def _count_live_run_sandboxes(self, *, exclude: str | None = None) -> int:
+        """Live `run`-labelled sandboxes against the `max_vms` cap.
+
+        `exclude` (this job's own sandbox name) is left out: an idempotent
+        relaunch of an already-live sandbox must not count against the cap
+        it is not actually consuming a new slot for.
+        """
         count = 0
         cursor: str | None = None
         while True:
             page = await Sandbox.list_with(cursor=cursor, labels=_RUN_LABEL_FILTER)
-            count += sum(1 for h in page.sandboxes if h.status in _LIVE_STATUSES)
+            count += sum(
+                1
+                for h in page.sandboxes
+                if h.status in _LIVE_STATUSES and h.name != exclude
+            )
             cursor = page.next_cursor
             if cursor is None:
                 return count
@@ -424,33 +426,35 @@ class MicroVMTransport(ProcessTransport):
         max_duration: float | None = None,
     ) -> None:
         image = self._started_image()
-        live = await self._count_live_run_sandboxes()
-        if live >= self._config.max_vms:
-            raise LauncherBusyError
-
-        shadow_root = _shadow_root(job_id)
-        await asyncio.to_thread(_make_shadow_dirs, shadow_root)
-
         name = sandbox_name(job_id)
-        sandbox: Sandbox | None
-        try:
-            sandbox = await self._create_sandbox(
-                name, image, script, job_id, workdir, max_duration, shadow_root
-            )
-        except SandboxAlreadyExistsError:
-            sandbox = await self._replace_stale_sandbox(
-                name, image, script, job_id, workdir, max_duration, shadow_root
-            )
-            if sandbox is None:
-                return
-        except MicrosandboxError as e:
-            logger.warning(
-                "run sandbox failed to start",
-                exc_info=True,
-                extra={"job_id": job_id},
-            )
-            msg = "The run sandbox failed to start"
-            raise LaunchError(msg) from e
+
+        async with self._spawn_lock:
+            live = await self._count_live_run_sandboxes(exclude=name)
+            if live >= self._config.max_vms:
+                raise LauncherBusyError
+
+            shadow_root = _shadow_root(job_id)
+            await asyncio.to_thread(_make_shadow_dirs, shadow_root)
+
+            sandbox: Sandbox | None
+            try:
+                sandbox = await self._create_sandbox(
+                    name, image, script, job_id, workdir, max_duration, shadow_root
+                )
+            except SandboxAlreadyExistsError:
+                sandbox = await self._replace_stale_sandbox(
+                    name, image, script, job_id, workdir, max_duration, shadow_root
+                )
+                if sandbox is None:
+                    return
+            except MicrosandboxError as e:
+                logger.warning(
+                    "run sandbox failed to start",
+                    exc_info=True,
+                    extra={"job_id": job_id},
+                )
+                msg = "The run sandbox failed to start"
+                raise LaunchError(msg) from e
 
         await sandbox.detach()
 

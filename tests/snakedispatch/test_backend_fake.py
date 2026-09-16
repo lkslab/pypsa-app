@@ -13,6 +13,7 @@ import pytest
 from snakedispatch import control
 from snakedispatch.backend import (
     JobNotFoundError,
+    LauncherBusyError,
     LaunchError,
     LocalRunsDisabledError,
     ShellBackend,
@@ -88,6 +89,30 @@ class _RecordingTransport(FakeTransport):
         pid_path = script.rsplit("/", 1)[0] + f"/{control.PID_FILE}"
         self.files[pid_path] = b"4242"
         self.alive_jobs.add(job_id)
+
+
+class _FailsOnceSpawnTransport(_RecordingTransport):
+    """`spawn_detached` raises once (a busy launcher, a boot failure, ...),
+    then behaves like `_RecordingTransport` on every later call."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.spawn_attempts = 0
+
+    async def spawn_detached(
+        self,
+        script: str,
+        *,
+        job_id: str,
+        workdir: str,
+        max_duration: float | None = None,
+    ) -> None:
+        self.spawn_attempts += 1
+        if self.spawn_attempts == 1:
+            raise LauncherBusyError
+        await super().spawn_detached(
+            script, job_id=job_id, workdir=workdir, max_duration=max_duration
+        )
 
 
 class _SlowToDieTransport(FakeTransport):
@@ -198,6 +223,32 @@ class TestCreate:
         # Nothing was written. An unborn-HEAD or lock-contended probe leaves
         # no half-launched control directory behind.
         assert transport.files == {}
+
+    async def test_spawn_failure_removes_the_marker_so_a_retry_relaunches(
+        self,
+    ) -> None:
+        """`run.sh` is written before `spawn_detached`, so a launch that
+        never started (the microVM cap, a boot failure, ...) must not leave
+        it behind: `create`'s own idempotency check at the top would
+        otherwise see it on a retry, short-circuit to `status()`, and report
+        `queued` forever with nothing ever launched.
+        """
+        transport = _FailsOnceSpawnTransport()
+        transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
+        transport.responses["status --porcelain"] = CommandResult(0, "", "")
+        backend = ShellBackend(transport, _config())
+
+        with pytest.raises(LauncherBusyError):
+            await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
+
+        cdir = str(control.control_dir(WORKDIR, JOB_ID))
+        assert not any(key.startswith(cdir) for key in transport.files)
+
+        status, created = await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
+
+        assert created is True
+        assert status.state == "running"
+        assert transport.spawn_attempts == 2
 
 
 class TestCreateWorkdirBusyGuard:
