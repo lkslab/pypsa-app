@@ -282,7 +282,9 @@ jobs:
     # job with that extra installed, so it's the one place these SDK-mocked
     # tests execute.
     - name: Run sandbox runtime tests
-      run: uv run --no-sync pytest tests/test_agent_sandbox_runtime.py -v
+      run: |
+        uv run --no-sync pytest tests/test_agent_sandbox_runtime.py -v
+        uv run --no-sync pytest tests/snakedispatch/test_transport_microvm.py tests/snakedispatch/test_vmimage.py -v
 
   integration:
     name: Integration

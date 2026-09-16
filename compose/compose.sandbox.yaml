@@ -17,8 +17,16 @@ services:
       KVM_GID: ${KVM_GID:?stat -c %g /dev/kvm}
       AGENT_EXEC_RUNTIME: microvm
       AGENT_SANDBOX_IMAGE: /sandbox-images/sandbox.tar
+      # The run VM guest image, for the agent's dry-run job class. Shares the
+      # host-side pixi/download caches snakedispatch's run VMs warm below, so
+      # a dry-run and a real run of the same workflow both hit a warm cache.
+      AGENT_RUNNER_IMAGE: /sandbox-images/runner.tar
+      AGENT_PIXI_CACHE_DIR: /data/pixi-cache
+      AGENT_DOWNLOAD_CACHE_DIR: /data/download-cache
     volumes:
     - ../data/sandbox-images:/sandbox-images:ro
+    - ../data/snakedispatch/pixi-cache:/data/pixi-cache
+    - ../data/snakedispatch/download-cache:/data/download-cache
     healthcheck:
       start_period: 180s
 
@@ -31,13 +39,25 @@ services:
     depends_on:
       agent:
         condition: service_healthy
+      snakedispatch:
+        condition: service_healthy
 
-  # snakedispatch stays unsafe-process, but gets the same device, group id
-  # and tarball mount so switching it to microvm needs no compose changes.
+  # snakedispatch's run VMs, boot from the same runner tarball. The pixi and
+  # download caches are host-side bind mounts (see compose.yaml's own
+  # PIXI_CACHE_DIR), so they must be warm before the first run: a cold cache
+  # measured 48x slower in the spike this transport replaced (README/CLAUDE.md
+  # document how to warm it). The healthcheck's start_period is widened
+  # because the first probe now prepares (pulls/loads) the run VM image.
   snakedispatch:
     devices:
     - /dev/kvm:/dev/kvm
     environment:
       KVM_GID: ${KVM_GID:?stat -c %g /dev/kvm}
+      SNAKEDISPATCH_LOCAL_RUNTIME: microvm
+      SNAKEDISPATCH_IMAGE: /sandbox-images/runner.tar
+      SNAKEDISPATCH_PIXI_CACHE_DIR: /data/pixi-cache
+      SNAKEDISPATCH_DOWNLOAD_CACHE_DIR: /data/download-cache
     volumes:
     - ../data/sandbox-images:/sandbox-images:ro
+    healthcheck:
+      start_period: 180s

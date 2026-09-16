@@ -117,12 +117,13 @@ WORKDIR /tmp
 CMD ["sleep", "infinity"]
 
 
-# Stage 5: Runner stage (prototype guest image for workflow-run microVMs)
+# Stage 5: Runner stage (guest image for workflow-run microVMs)
 #
 # Pixi brings the workflow's own Python, so no interpreter, app code or logger
-# plugin lives here, and the base digest matches `sandbox` so the tarballs
-# share layers.
-FROM python:3.14-slim@sha256:cad9a2c871761c413caa6fdd6441c783451e740a48aaeba60ae62a8b53525ef6 AS runner
+# plugin lives here. Built straight off the Debian release `python:3.14-slim`
+# itself is built on (see the `backend`/`sandbox` stages), not off that image,
+# so no PYTHON_VERSION/PYTHON_SHA256 env or interpreter ever reaches the guest.
+FROM debian:trixie-slim@sha256:d7e12182ce18b85b93007c1dedf31f2d29e01ccf3182cc4017c709b6259bc132 AS runner
 
 ARG PIXI_VERSION=0.69.0
 
@@ -133,11 +134,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     git \
     procps \
     && rm -rf /var/lib/apt/lists/*
-
-# Drop the base image's python3 so nothing mistakes it for the workflow's interpreter.
-RUN apt-get purge -y python3 python3-minimal libpython3-stdlib 2>/dev/null; \
-    rm -rf /usr/local/bin/python* /usr/local/lib/python* /usr/local/bin/pip* \
-    && ! command -v python3
 
 ADD https://pixi.sh/install.sh /pixi-installer.sh
 RUN PIXI_VERSION="$PIXI_VERSION" PIXI_NO_PATH_UPDATE=1 PIXI_HOME=/usr/local \
