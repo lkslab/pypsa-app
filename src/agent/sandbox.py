@@ -57,6 +57,7 @@ from agent.executor import (
 )
 from agent.runtime import Runtime, RuntimeHealth, RuntimeUnavailableError
 from snakedispatch.control import APP_DIR
+from snakedispatch.transports.microvm import GUEST_HOME as _RUNNER_HOME
 from snakedispatch.vmhost import VmHostError, check_vm_host
 from snakedispatch.vmimage import PreparedImage, VmImageError, prepare_image
 
@@ -79,10 +80,6 @@ _SANDBOX_ENV = {
     "MPLBACKEND": "Agg",
 }
 
-# Guest-side home directory in the runner image, matching the launcher's own
-# run-VM guest (`snakedispatch.transports.microvm.GUEST_HOME`).
-_RUNNER_HOME = "/home/appuser"
-
 # Write quota for the throwaway scratch that shadows the app-owned state
 # directory. Small: it only needs to shadow a directory name, never hold real
 # content.
@@ -92,6 +89,24 @@ _APP_DIR_SHADOW_QUOTA_MIB = 16
 _GIT_DIR = ".git"
 
 
+def _pixi_cache_dir(settings: "AgentSettings") -> str:
+    """`settings.pixi_cache_dir`, required by both the dry-run env and its
+    mount table.
+
+    `AgentSettings` enforces this at construction whenever `exec_runtime ==
+    "microvm"`, the only runtime that ever builds either, so the raise below
+    never actually fires; it is a `SandboxStartError` rather than
+    `RuntimeUnavailableError` (a bare `RuntimeError`) so a call that somehow
+    reaches it anyway still fails the one call through `_run_exec`'s `except
+    ExecutorError`, not the whole turn.
+    """
+    pixi_cache_dir = settings.pixi_cache_dir
+    if pixi_cache_dir is None:  # pragma: no cover - AgentSettings enforces this
+        msg = "AGENT_PIXI_CACHE_DIR is required when AGENT_EXEC_RUNTIME=microvm"
+        raise SandboxStartError(msg)
+    return pixi_cache_dir
+
+
 def dryrun_env(settings: "AgentSettings") -> dict[str, str]:
     """The dry-run sandbox's whole guest environment.
 
@@ -99,12 +114,7 @@ def dryrun_env(settings: "AgentSettings") -> dict[str, str]:
     depends on `settings.pixi_cache_dir`, so it is built per call rather than
     held as a module constant.
     """
-    pixi_cache_dir = settings.pixi_cache_dir
-    if pixi_cache_dir is None:
-        # AgentSettings enforces this at construction when exec_runtime ==
-        # "microvm", the only runtime that ever builds a dry-run env.
-        msg = "AGENT_PIXI_CACHE_DIR is required when AGENT_EXEC_RUNTIME=microvm"
-        raise RuntimeUnavailableError(msg)
+    pixi_cache_dir = _pixi_cache_dir(settings)
     return {
         "HOME": _RUNNER_HOME,
         "PATH": "/usr/local/bin:/usr/bin:/bin",
@@ -170,12 +180,7 @@ def dryrun_volumes(
     cache (and, when set, the shared download cache).
     """
     volumes = tool_volumes(cwd, shadow_root, settings.sandbox_workdir_quota_mib)
-    pixi_cache_dir = settings.pixi_cache_dir
-    if pixi_cache_dir is None:
-        # AgentSettings enforces this at construction when exec_runtime ==
-        # "microvm", the only runtime that ever builds dry-run volumes.
-        msg = "AGENT_PIXI_CACHE_DIR is required when AGENT_EXEC_RUNTIME=microvm"
-        raise RuntimeUnavailableError(msg)
+    pixi_cache_dir = _pixi_cache_dir(settings)
     volumes[pixi_cache_dir] = MountConfig(
         kind=MountKind.BIND,
         bind=pixi_cache_dir,
@@ -225,11 +230,7 @@ class MicroVMRuntime:
         except VmHostError as e:
             raise RuntimeUnavailableError(str(e)) from e
 
-        (
-            self.image_ref,
-            self.pull_policy,
-            self.image_digest,
-        ) = await self._prepare_and_probe(
+        prepared = await self._prepare_and_probe(
             self.settings.sandbox_image,
             _LOADED_TAG,
             "AGENT_SANDBOX_IMAGE",
@@ -237,17 +238,17 @@ class MicroVMRuntime:
             self.settings.sandbox_cpus,
             self.settings.sandbox_memory_mib,
         )
+        self.image_ref = prepared.ref
+        self.pull_policy = prepared.pull_policy
+        self.image_digest = prepared.digest
 
-        runner_ref, runner_pull_policy, runner_digest = await self._prepare_and_probe(
+        self.runner = await self._prepare_and_probe(
             self.settings.runner_image,
             _RUNNER_LOADED_TAG,
             "AGENT_RUNNER_IMAGE",
             self.settings.dryrun_rootfs_mib,
             self.settings.dryrun_cpus,
             self.settings.dryrun_memory_mib,
-        )
-        self.runner = PreparedImage(
-            ref=runner_ref, pull_policy=runner_pull_policy, digest=runner_digest
         )
 
     async def _prepare_and_probe(
@@ -258,9 +259,8 @@ class MicroVMRuntime:
         rootfs_mib: int,
         cpus: int,
         memory_mib: int,
-    ) -> tuple[str, PullPolicy, str | None]:
-        """Resolve `image_setting` to a booted image, returning
-        `(ref, pull_policy, digest)`.
+    ) -> PreparedImage:
+        """Resolve `image_setting` to a booted image.
 
         Shared by the tool-call sandbox and the dry-run runner at `start()`.
         `env_var` only names the setting in a config-bug message that AgentSettings
@@ -305,7 +305,7 @@ class MicroVMRuntime:
             )
             raise RuntimeUnavailableError(msg) from e
 
-        return image_ref, pull_policy, digest
+        return PreparedImage(ref=image_ref, pull_policy=pull_policy, digest=digest)
 
     async def stop(self) -> None:
         # Every sandbox is ephemeral and self-destroys at the end of the call

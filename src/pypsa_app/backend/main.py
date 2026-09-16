@@ -54,7 +54,6 @@ from pypsa_app.backend.services.agent.resume import heal_orphaned_streaming
 from pypsa_app.backend.services.agent.turns import TurnRegistry
 from pypsa_app.backend.services.backend_registry import (
     BackendRegistry,
-    probe_backends,
     sync_backends,
     sync_local_backend,
 )
@@ -177,7 +176,8 @@ async def _sync_backend_registry(app: FastAPI, settings: Settings) -> None:
         app.state.backend_registry.load(sync_backends(db, configured))
     finally:
         db.close()
-    await asyncio.to_thread(probe_backends, app.state.backend_registry)
+    # The startup health probe itself runs later, in `verify_launcher_runtimes`
+    # (it also enforces RUN_VM_SLOTS), so backends are probed once, not twice.
 
 
 def _make_lifespan(

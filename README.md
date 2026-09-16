@@ -63,7 +63,9 @@ just run once with `local_runtime: unsafe-process` first. microsandbox's own sta
 (`/home/appuser/.microsandbox` inside each spawner container) is not persisted, so it dies with the
 container: restarting `agent` or `snakedispatch` ends every run VM it held, and the reconcile
 poller then marks those runs crashed. `RUN_VM_SLOTS`/`RUN_VM_PER_USER` cap how many run VMs may
-exist on the host, and per user, at once. See `CLAUDE.md`'s Common Commands section for more.
+exist on the host, and per user, at once; raising `RUN_VM_SLOTS` above a microvm launcher's own
+`SNAKEDISPATCH_MAX_VMS` refuses to boot rather than overcommit the host. See `CLAUDE.md`'s Common
+Commands section for more.
 
 ### Local mode
 

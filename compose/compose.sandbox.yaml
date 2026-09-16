@@ -2,7 +2,8 @@
 # KVM_GID probe). Gives the agent and snakedispatch containers the KVM device and
 # lets entrypoint.sh add appuser to the host's KVM group, and points the agent at
 # the sandbox image tarball `make sandbox-images` builds. Stack default stays
-# unsafe-process; this overlay is what turns tool calls into microVMs.
+# unsafe-process; this overlay turns both tool calls and workflow runs into
+# microVMs (it also flips snakedispatch's own runtime to microvm).
 #
 #   docker compose -f compose/compose.yaml -f compose/compose.sandbox.yaml \
 #     --env-file compose/.env.local up --build
@@ -46,8 +47,9 @@ services:
   # download caches are host-side bind mounts (see compose.yaml's own
   # PIXI_CACHE_DIR), so they must be warm before the first run. A cold cache
   # measured 48x slower (README/CLAUDE.md documents how to warm it). The
-  # healthcheck's start_period is widened because the first probe now prepares
-  # (pulls/loads) the run VM image.
+  # healthcheck's start_period is widened because the run VM image is
+  # prepared and boot-probed in the lifespan's `backend.start()`, before the
+  # app serves at all -- not in the health probe itself.
   snakedispatch:
     devices:
     - /dev/kvm:/dev/kvm

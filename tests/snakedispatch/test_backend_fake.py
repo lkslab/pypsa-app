@@ -209,6 +209,22 @@ class TestCreate:
         assert transport.commands == []
         assert status.git_sha == "deadbeef"
 
+    async def test_max_duration_seconds_reaches_the_transport(self) -> None:
+        """The VM-level lifetime cap lives on `spec.max_duration_seconds`;
+        `create` must forward it to `spawn_detached` or the cap is silently
+        dead on every backend that acts on it (the microVM transport).
+        """
+        transport = _RecordingTransport()
+        transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
+        transport.responses["status --porcelain"] = CommandResult(0, "", "")
+        backend = ShellBackend(transport, _config())
+        spec = JobCreate(workdir_path=WORKDIR, max_duration_seconds=3600)
+
+        await backend.create(JOB_ID, spec)
+
+        [(_, _, _, max_duration)] = transport.spawned
+        assert max_duration == 3600
+
     async def test_git_probe_failure_raises_launch_error(self) -> None:
         transport = _RecordingTransport()
         transport.responses["rev-parse HEAD"] = CommandResult(

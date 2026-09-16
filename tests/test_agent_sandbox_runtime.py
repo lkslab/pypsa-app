@@ -23,7 +23,9 @@ import agent.sandbox as sandbox_module
 from agent.runtime import RuntimeUnavailableError
 from agent.sandbox import MicroVMRuntime
 from agent.settings import AgentSettings
+from snakedispatch.config import LauncherConfig
 from snakedispatch.control import APP_DIR
+from snakedispatch.transports import microvm
 from snakedispatch.vmhost import VmHostError
 from snakedispatch.vmimage import PreparedImage, VmImageError
 
@@ -409,6 +411,35 @@ def test_dryrun_env_carries_the_pixi_cache_dir() -> None:
         "PIXI_CACHE_DIR": "/cache/pixi",
         "PYTHONUNBUFFERED": "1",
     }
+
+
+def test_runner_home_matches_the_launchers_guest_home() -> None:
+    """`agent.sandbox` imports its runner-image HOME straight from the
+    launcher's own microVM transport (`_RUNNER_HOME = microvm.GUEST_HOME`),
+    rather than duplicating the constant, so the two guest images can never
+    silently drift apart.
+    """
+    assert sandbox_module._RUNNER_HOME == microvm.GUEST_HOME
+
+
+def test_dryrun_env_keys_match_the_launchers_run_env_keys() -> None:
+    """`dryrun_env` mirrors `run_env`'s shape by hand; this pins the two
+    dicts to the same key set so a future change to one is caught here
+    instead of drifting silently.
+    """
+    agent_settings = _settings(pixi_cache_dir="/cache/pixi")
+    launcher_config = LauncherConfig(
+        transport="process",
+        local_runtime="microvm",
+        image="runner:loaded",
+        pixi_cache_dir="/cache/pixi",
+        vm_cpus=2,
+        vm_memory_mib=2048,
+    )  # type: ignore[call-arg]
+
+    assert set(sandbox_module.dryrun_env(agent_settings)) == set(
+        microvm.run_env(launcher_config)
+    )
 
 
 # --- MicroVMExecutor.run: job-class dispatch -----------------------------------

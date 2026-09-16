@@ -16,11 +16,12 @@ import logging
 import os
 import re
 import shutil
+import stat
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from pypsa_app.backend.errors import DomainError, UnsupportedSourceError
-from pypsa_app.backend.services.guest_stat import guest_symlink_target
+from pypsa_app.backend.services.guest_stat import guest_symlink_target, read_guest_stat
 from pypsa_app.backend.services.network_import import (
     check_source_suffix,
     import_network_file,
@@ -280,6 +281,18 @@ def _resolve_guest_target(leaf: Path, raw_target: str) -> Path:
     return joined.resolve()
 
 
+def _is_pseudo_symlink_terminus(path: Path) -> bool:
+    """Whether `path` is a target `_resolve_pseudo_symlink` may terminate at.
+
+    Only a plain, existing regular file qualifies: a directory or a target
+    that is itself a pseudo-symlink is refused instead of followed, so a
+    pseudo-symlink resolves at most one hop deep. No multi-hop chains.
+    """
+    if not path.is_file():
+        return False
+    return guest_symlink_target(path) is None
+
+
 def _resolve_pseudo_symlink(
     root: Path, leaf: Path, raw_target: str, *, must_exist: bool
 ) -> Path:
@@ -288,12 +301,14 @@ def _resolve_pseudo_symlink(
     Checked against the same two containments a real link gets, the shared
     snakemake cache or back inside root itself (re-checked for a dot-hidden
     segment, since unlike a real symlink this never gets a free
-    `Path.resolve()` follow-through). Anything else 404s, like a dangling link.
+    `Path.resolve()` follow-through). A target that is itself a directory or
+    another pseudo-symlink refuses the same way a dangling link does — see
+    `_is_pseudo_symlink_terminus`. Anything else 404s too.
     """
     target = _resolve_guest_target(leaf, raw_target)
     cache_root = snakemake_cache_dir().resolve()
     if target.is_relative_to(cache_root):
-        if must_exist and not target.exists():
+        if must_exist and not _is_pseudo_symlink_terminus(target):
             raise InvalidPathError(404, f"File not found: {leaf.name}")
         return target
 
@@ -301,7 +316,7 @@ def _resolve_pseudo_symlink(
     if target.is_relative_to(root_resolved):
         hidden = target.relative_to(root_resolved).parts
         if not any(part.startswith(".") for part in hidden) and (
-            not must_exist or target.exists()
+            not must_exist or _is_pseudo_symlink_terminus(target)
         ):
             return target
 
@@ -370,7 +385,7 @@ def _entry_size(root: Path, child: os.DirEntry[str]) -> int:
         return child.stat().st_size
     try:
         target = _resolve_pseudo_symlink(root, leaf, raw_target, must_exist=True)
-    except InvalidPathError:
+    except (InvalidPathError, OSError):
         return 0
     try:
         return target.stat().st_size
@@ -438,7 +453,9 @@ def write_workdir_file(
     rel = Path(rel_path)
     path = root.resolve() / rel
     path.parent.mkdir(parents=True, exist_ok=True)
-    if path.is_symlink() or guest_symlink_target(path) is not None:
+    guest_stat = read_guest_stat(path)
+    is_pseudo_symlink = guest_stat is not None and stat.S_ISLNK(guest_stat.mode)
+    if path.is_symlink() or is_pseudo_symlink:
         path.unlink()
     try:
         size = stream_to_file_with_limit(chunks, path, max_bytes)

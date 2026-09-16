@@ -10,8 +10,8 @@ tolerates whichever spawner-specific fields the other doesn't have, e.g.
 value, not an exception. `verify_agent_runtime` is the one function here that
 can raise, and only for a real mismatch between what this process is
 configured to expect and what the agent reports — an agent that simply isn't
-reachable yet only warns, the same way `probe_backends` treats an unreachable
-launcher as a deployment fact rather than a boot failure.
+reachable yet only warns, the same way `verify_launcher_runtimes` treats an
+unreachable launcher as a deployment fact rather than a boot failure.
 """
 
 import logging
@@ -153,14 +153,19 @@ async def verify_agent_runtime(settings: Settings) -> None:
 
 
 def verify_launcher_runtimes(settings: Settings, registry: "BackendRegistry") -> None:
-    """Refuse to boot when a compute backend's own reported capacity cannot
-    honor `settings.run_vm_slots`.
+    """The one boot-time probe over every compute backend: logs each one's
+    reachability and reported runtime, then refuses to boot when a `microvm`
+    backend's own reported capacity cannot honor `settings.run_vm_slots`.
+
+    Used to be two round-trips per backend — a `probe_backends` health check
+    logging INFO/WARNING, immediately followed by this function's own probe
+    for the capacity check — so this now owns both, probing each backend once.
 
     No-op in local mode (there are no compute backends to ask) and when the
     registry holds none. Unreachable only warns, the same deployment-fact
     treatment `verify_agent_runtime` gives an agent that isn't up yet. Only a
-    `microvm` backend is checked for capacity. Every other reported runtime is
-    left alone (`probe_backends` already logs those at INFO/WARNING).
+    `microvm` backend is checked for capacity; every other reported runtime
+    only gets the reachability/status logging above.
     """
     if settings.is_local:
         return
@@ -173,28 +178,51 @@ def verify_launcher_runtimes(settings: Settings, registry: "BackendRegistry") ->
                 "Compute backend %s unreachable at startup: %s", name, probe.error
             )
             continue
-        if probe.health is None or probe.health.runtime != "microvm":
-            continue
 
         health = probe.health
+        if health is None:  # pragma: no cover - reachable implies a parsed payload
+            continue
+        if health.status != "ok":
+            logger.warning(
+                "Compute backend %s degraded at startup (status=%s, runtime=%s)",
+                name,
+                health.status,
+                health.runtime,
+            )
+        else:
+            logger.info(
+                "Compute backend %s connected (runtime=%s)", name, health.runtime
+            )
+
+        if health.runtime != "microvm":
+            continue
+
         if health.image_digest is None:
             msg = f"Compute backend {name} reports runtime microvm with no image digest"
             raise SpawnerMismatchError(msg)
 
         slots = settings.run_vm_slots
-        if health.max_vms is not None and slots > health.max_vms:
+        if health.max_vms is None:
+            msg = f"Compute backend {name} reports runtime microvm with no max_vms"
+            raise SpawnerMismatchError(msg)
+        if slots > health.max_vms:
             msg = (
                 f"RUN_VM_SLOTS={slots} exceeds the hard cap "
                 f"max_vms={health.max_vms} of compute backend {name}"
             )
             raise SpawnerMismatchError(msg)
 
-        if health.vm_memory_mib is not None and health.host_memory_mib is not None:
-            headroom = vm_headroom_mib(slots)
-            if slots * health.vm_memory_mib > health.host_memory_mib - headroom:
-                msg = (
-                    f"RUN_VM_SLOTS={slots} x {health.vm_memory_mib} MiB exceeds "
-                    f"{health.host_memory_mib} MiB minus {headroom} MiB headroom "
-                    f"on compute backend {name}"
-                )
-                raise SpawnerMismatchError(msg)
+        if health.vm_memory_mib is None or health.host_memory_mib is None:
+            msg = (
+                f"Compute backend {name} reports runtime microvm with no "
+                "vm_memory_mib/host_memory_mib"
+            )
+            raise SpawnerMismatchError(msg)
+        headroom = vm_headroom_mib(slots)
+        if slots * health.vm_memory_mib > health.host_memory_mib - headroom:
+            msg = (
+                f"RUN_VM_SLOTS={slots} x {health.vm_memory_mib} MiB exceeds "
+                f"{health.host_memory_mib} MiB minus {headroom} MiB headroom "
+                f"on compute backend {name}"
+            )
+            raise SpawnerMismatchError(msg)

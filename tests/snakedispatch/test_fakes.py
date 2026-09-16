@@ -83,4 +83,13 @@ class TestFakeTransportSpawnDetached:
 
         await transport.spawn_detached("run.sh", job_id=JOB_ID, workdir="/work")
 
-        assert transport.spawned == [("run.sh", JOB_ID, "/work")]
+        assert transport.spawned == [("run.sh", JOB_ID, "/work", None)]
+
+    async def test_records_max_duration(self):
+        transport = FakeTransport()
+
+        await transport.spawn_detached(
+            "run.sh", job_id=JOB_ID, workdir="/work", max_duration=3600
+        )
+
+        assert transport.spawned == [("run.sh", JOB_ID, "/work", 3600)]

@@ -94,7 +94,7 @@ check-compose:
 # invocation would rebuild and re-export the multi-hundred-MB tarballs even
 # when they already reflect the current Dockerfile and pinned requirements.
 sandbox-images:
-	for t in sandbox runner; do bash scripts/build_sandbox_images.sh --check $$t || bash scripts/build_sandbox_images.sh $$t; done
+	for t in sandbox runner; do bash scripts/build_sandbox_images.sh --check $$t || bash scripts/build_sandbox_images.sh $$t || exit 1; done
 
 # Stops the stack and the disowned frontend watcher.
 down:

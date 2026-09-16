@@ -27,7 +27,7 @@ class FakeTransport(Transport):
         self.alive_jobs: set[str] = set()
         self.terminated: list[tuple[str, bool]] = []
         self.released: list[str] = []
-        self.spawned: list[tuple[str, str, str]] = []
+        self.spawned: list[tuple[str, str, str, float | None]] = []
 
     async def run(
         self,
@@ -50,7 +50,7 @@ class FakeTransport(Transport):
         workdir: str,
         max_duration: float | None = None,
     ) -> None:
-        self.spawned.append((script, job_id, workdir))
+        self.spawned.append((script, job_id, workdir, max_duration))
 
     async def write_file(
         self, path: str, content: str, *, executable: bool = False

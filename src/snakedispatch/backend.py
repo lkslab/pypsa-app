@@ -168,7 +168,12 @@ class ShellBackend:
         await self._transport.write_file(marker, script, executable=True)
 
         try:
-            await self._transport.spawn_detached(marker, job_id=job_id, workdir=workdir)
+            await self._transport.spawn_detached(
+                marker,
+                job_id=job_id,
+                workdir=workdir,
+                max_duration=spec.max_duration_seconds,
+            )
         except Exception:
             # `marker` is this backend's only proof a job exists (see
             # `_marker`). A spawn that never started must not leave it behind,

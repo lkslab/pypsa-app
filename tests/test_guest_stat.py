@@ -9,21 +9,17 @@ xattr (`OSError(ENOTSUP)`), and only really run in CI.
 
 from __future__ import annotations
 
-import errno
-import os
 import struct
 from typing import TYPE_CHECKING
 
-import pytest
-
 from pypsa_app.backend.services.guest_stat import (
-    GUEST_STAT_XATTR,
     GuestStat,
     _decode_guest_stat,
     _decode_symlink_target,
     guest_symlink_target,
     read_guest_stat,
 )
+from tests.helpers.xattr import plant_guest_stat as _plant_guest_stat
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -31,23 +27,6 @@ if TYPE_CHECKING:
 # The recorded guest value from the task spec, version=1, uid=1000, gid=1000,
 # mode=0o120777 (S_IFLNK | 0o777), reserved=0.
 _RECORDED_SYMLINK_VALUE = bytes.fromhex("01000000e8030000e8030000ffa1000000000000")
-
-
-def _plant_guest_stat(path: Path, *, uid: int, gid: int, mode: int) -> None:
-    """Write a real guest-stat xattr onto `path`, skipping where unsupported.
-
-    Skips outright on a platform with no `os.setxattr` (Darwin), and on a
-    Linux filesystem that refuses xattrs (`OSError(ENOTSUP)`).
-    """
-    if not hasattr(os, "setxattr"):
-        pytest.skip("platform has no os.setxattr (non-Linux)")
-    raw = struct.pack("<5I", 1, uid, gid, mode, 0)
-    try:
-        os.setxattr(path, GUEST_STAT_XATTR, raw, follow_symlinks=False)
-    except OSError as exc:
-        if exc.errno == errno.ENOTSUP:
-            pytest.skip("filesystem does not support xattrs")
-        raise
 
 
 # --- pure decode, runs on every platform ------------------------------------
