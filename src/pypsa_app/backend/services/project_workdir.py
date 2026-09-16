@@ -354,18 +354,25 @@ def _resolve_visible(root: Path, rel_path: str, *, must_exist: bool) -> Path:
     return path
 
 
-def _entry_size(child: os.DirEntry[str]) -> int:
+def _entry_size(root: Path, child: os.DirEntry[str]) -> int:
     """A listed file's reported size, following a pseudo-symlink to its target.
 
     A real symlink already reports the target's size through `child.stat()`,
     which follows it transparently. A pseudo-symlink is a regular file from the
-    filesystem's point of view, so it needs its own lookup; `0` when the
-    target is missing, matching a dangling real symlink's usual read failure.
+    filesystem's point of view, so it needs its own lookup, resolved through
+    the same containment `_resolve_pseudo_symlink` enforces everywhere else: a
+    listing must never become a metadata oracle for a guest-controlled target
+    string reading `/etc/shadow` or another project's tree. `0` for anything
+    that containment check refuses, the same as a missing target.
     """
-    raw_target = guest_symlink_target(Path(child.path))
+    leaf = Path(child.path)
+    raw_target = guest_symlink_target(leaf)
     if raw_target is None:
         return child.stat().st_size
-    target = _resolve_guest_target(Path(child.path), raw_target)
+    try:
+        target = _resolve_pseudo_symlink(root, leaf, raw_target, must_exist=True)
+    except InvalidPathError:
+        return 0
     try:
         return target.stat().st_size
     except OSError:
@@ -398,7 +405,7 @@ def list_workdir(project: Project, rel_path: str = "") -> list[WorkdirEntry]:
                     entries.append(WorkdirEntry(child.name, path, "dir", None))
                 elif child.is_file():
                     entries.append(
-                        WorkdirEntry(child.name, path, "file", _entry_size(child))
+                        WorkdirEntry(child.name, path, "file", _entry_size(root, child))
                     )
             except OSError:
                 # A live run can remove an entry between the scandir and the stat.

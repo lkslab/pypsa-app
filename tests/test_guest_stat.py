@@ -20,6 +20,7 @@ from pypsa_app.backend.services.guest_stat import (
     GUEST_STAT_XATTR,
     GuestStat,
     _decode_guest_stat,
+    _decode_symlink_target,
     guest_symlink_target,
     read_guest_stat,
 )
@@ -68,6 +69,18 @@ def test_decode_rejects_the_wrong_length() -> None:
     raw = struct.pack("<3I", 1, 1000, 1000)
 
     assert _decode_guest_stat(raw) is None
+
+
+def test_decode_symlink_target_rejects_an_embedded_nul_byte() -> None:
+    """`Path(...).resolve()` raises `ValueError: embedded null character` on
+    a string carrying a NUL, so a guest-controlled target text must never
+    reach path resolution with one still inside it.
+    """
+    assert _decode_symlink_target(b"foo\x00bar") is None
+
+
+def test_decode_symlink_target_strips_and_decodes_plain_text() -> None:
+    assert _decode_symlink_target(b"results/net.nc\n") == "results/net.nc"
 
 
 # --- read_guest_stat, needs a real xattr ------------------------------------

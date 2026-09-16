@@ -67,10 +67,25 @@ def read_guest_stat(path: Path) -> GuestStat | None:
     return _decode_guest_stat(raw)
 
 
+def _decode_symlink_target(raw: bytes) -> str | None:
+    """Decode a pseudo-symlink's raw file content to its target string.
+
+    `None` for text carrying an embedded NUL: `Path(...).resolve()` raises
+    `ValueError: embedded null character` on such a string, which is neither
+    the `OSError` callers already guard against nor a `DomainError`, so this
+    refuses it before it ever reaches path resolution. Factored out of
+    `guest_symlink_target` as its own seam: pure bytes-in, str-out, so it can
+    be tested without a real xattr (and so on Darwin, which has none).
+    """
+    text = raw[:_MAX_TARGET_BYTES].decode("utf-8", errors="replace").strip()
+    return None if "\x00" in text else text
+
+
 def guest_symlink_target(path: Path) -> str | None:
     """The pseudo-symlink target text recorded at `path`, or `None` when it
     isn't one: not a regular file (a real symlink is a real symlink, and a
-    missing path has no guest stat), or a guest stat whose mode isn't a link.
+    missing path has no guest stat), a guest stat whose mode isn't a link, or
+    text that couldn't safely decode to a target string.
     """
     try:
         leaf_stat = path.lstat()
@@ -85,4 +100,4 @@ def guest_symlink_target(path: Path) -> str | None:
         raw = path.read_bytes()
     except OSError:
         return None
-    return raw[:_MAX_TARGET_BYTES].decode("utf-8", errors="replace").strip()
+    return _decode_symlink_target(raw)

@@ -520,6 +520,22 @@ def test_list_shows_zero_size_for_a_pseudo_symlink_with_a_missing_target(
     ]
 
 
+def test_list_shows_zero_size_for_a_pseudo_symlink_outside_containment(
+    store_env,
+) -> None:
+    """A listing must never become a metadata oracle: a guest-controlled
+    target string pointing at a host path outside both the project root and
+    the shared cache (here `/etc/passwd`) reports as size 0, not the real
+    file's size or existence, the same as a missing target.
+    """
+    _db, _user, project = store_env
+    pseudo_link(project, "results/escape.txt", "/etc/passwd")
+
+    assert list_workdir(project, "results") == [
+        WorkdirEntry("escape.txt", "results/escape.txt", "file", 0)
+    ]
+
+
 def test_write_to_a_pseudo_symlink_replaces_it_without_touching_the_cache(
     store_env,
 ) -> None:
