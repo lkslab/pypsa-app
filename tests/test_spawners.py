@@ -254,7 +254,7 @@ def test_verify_launcher_runtimes_noop_in_local_mode(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     settings = Settings(mode="local")
-    # No backend registered at all: a lookup would raise if this weren't a
+    # No backend registered at all. A lookup would raise if this weren't a
     # no-op, proving local mode never even inspects the registry.
     registry = _registry_with(monkeypatch, "cluster", None)
     verify_launcher_runtimes(settings, registry)

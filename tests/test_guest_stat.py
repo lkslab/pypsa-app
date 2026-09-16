@@ -2,8 +2,8 @@
 
 The pure decode path (`_decode_guest_stat`) runs on every platform, so it
 carries the byte-shape tests. `read_guest_stat`/`guest_symlink_target` need a
-real xattr, which Darwin (the dev host) has no `os.setxattr` for at all;
-those tests skip cleanly there and on any Linux filesystem that rejects the
+real xattr, which Darwin (the dev host) has no `os.setxattr` for at all.
+Those tests skip cleanly there and on any Linux filesystem that rejects the
 xattr (`OSError(ENOTSUP)`), and only really run in CI.
 """
 
@@ -28,7 +28,7 @@ from pypsa_app.backend.services.guest_stat import (
 if TYPE_CHECKING:
     from pathlib import Path
 
-# The recorded guest value from the task spec: version=1, uid=1000, gid=1000,
+# The recorded guest value from the task spec, version=1, uid=1000, gid=1000,
 # mode=0o120777 (S_IFLNK | 0o777), reserved=0.
 _RECORDED_SYMLINK_VALUE = bytes.fromhex("01000000e8030000e8030000ffa1000000000000")
 

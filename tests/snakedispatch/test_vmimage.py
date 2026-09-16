@@ -138,7 +138,7 @@ async def test_registry_reference_not_yet_local_returns_digest_none(
 ) -> None:
     """`Image` has no pull operation, so a registry ref that the local store
     doesn't hold yet (the first boot with a fresh `AGENT_SANDBOX_IMAGE`) must
-    resolve with `digest=None` rather than raise -- the caller's boot probe is
+    resolve with `digest=None` rather than raise. The caller's boot probe is
     what pulls it under the returned `IF_MISSING` policy."""
     fake_image = _patch_image(monkeypatch, fail_get_not_found=True)
 
@@ -159,7 +159,7 @@ async def test_tarball_path_image_not_found_on_get_still_raises(
 ) -> None:
     """The tarball path is local by construction (just loaded), so
     `ImageNotFoundError` there is not the not-yet-pulled case the registry
-    path special-cases -- it stays a `VmImageError` like any other SDK
+    path special-cases. It stays a `VmImageError` like any other SDK
     failure."""
     tarball = tmp_path / "sandbox.tar"
     tarball.write_bytes(b"not a real tarball")

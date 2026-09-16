@@ -8,8 +8,7 @@ Once inside the backend, `JobNotFoundError` -> 404, `LaunchError` -> 500 with
 its message, `TransportError` -> 503, `LocalRunsDisabledError` -> 503 with a
 client-facing detail, `LauncherBusyError` -> 503 with a client-facing detail
 (the app's `TRANSIENT_STATUSES` retries it), `WorkdirBusyError` -> 409 with a
-client-facing detail.
-A `ValueError` raised from parsing a
+client-facing detail. A `ValueError` raised from parsing a
 corrupt control file (a partially written `exitcode` or `pid`, a truncated
 `git.json`) is a launcher-side bug, not a bad request, and is left to fall
 through to FastAPI's default 500 rather than misreported as 422. Error

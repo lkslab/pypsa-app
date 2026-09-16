@@ -42,12 +42,12 @@ services:
       snakedispatch:
         condition: service_healthy
 
-  # snakedispatch's run VMs, boot from the same runner tarball. The pixi and
+  # snakedispatch's run VMs boot from the same runner tarball. The pixi and
   # download caches are host-side bind mounts (see compose.yaml's own
-  # PIXI_CACHE_DIR), so they must be warm before the first run: a cold cache
-  # measured 48x slower in the spike this transport replaced (README/CLAUDE.md
-  # document how to warm it). The healthcheck's start_period is widened
-  # because the first probe now prepares (pulls/loads) the run VM image.
+  # PIXI_CACHE_DIR), so they must be warm before the first run. A cold cache
+  # measured 48x slower (README/CLAUDE.md documents how to warm it). The
+  # healthcheck's start_period is widened because the first probe now prepares
+  # (pulls/loads) the run VM image.
   snakedispatch:
     devices:
     - /dev/kvm:/dev/kvm

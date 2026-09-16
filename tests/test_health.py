@@ -438,7 +438,7 @@ def test_snakedispatch_microvm_backend_detail_carries_digest_size_and_cap(
 def test_snakedispatch_non_microvm_backend_detail_is_unchanged(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A non-microvm runtime keeps its plain `name=runtime` detail; only
+    """A non-microvm runtime keeps its plain `name=runtime` detail. Only
     `microvm` gains the digest/size/cap detail."""
     monkeypatch.setattr(
         health_module, "get_cache_service", lambda: SimpleNamespace(ping=lambda: True)

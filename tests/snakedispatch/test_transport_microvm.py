@@ -1,6 +1,6 @@
 """Unit tests for `MicroVMTransport`, the microsandbox SDK monkeypatched.
 
-`microvm.py` imports `microsandbox` at module level -- the module itself is
+`microvm.py` imports `microsandbox` at module level. The module itself is
 only ever imported once `local_runtime == "microvm"` is selected, deferred
 from `build_backend`, so a top-level import there does not cost a local-mode
 install anything (see the module's own docstring). These tests therefore
@@ -12,7 +12,7 @@ exercises real SDK types (`MountConfig`, `SandboxStatus`, `MicrosandboxError`,
 
 `FakeSandboxHandle` stands in for both `Sandbox` (the live handle `create`
 and the boot probe return) and `SandboxHandle` (what `get`/`list_with`
-return): the real SDK has two classes, but every method this transport calls
+return). The real SDK has two classes, but every method this transport calls
 on either one (`status`, `config`, `stop`, `kill`, `destroy`, `detach`,
 `exec`) is common to both, so one fake covers both roles.
 """
@@ -208,9 +208,9 @@ class FakeSandboxSDK:
             key=lambda h: h.name,
         )
         # A name-based cursor (the last name a caller has seen), not an
-        # index: recomputed fresh from the live dict on every call, so it
+        # index. Recomputed fresh from the live dict on every call, so it
         # stays correct even when the caller destroys sandboxes between
-        # pages (as `_sweep` does) -- an index would skip or repeat entries
+        # pages (as `_sweep` does). An index would skip or repeat entries
         # once earlier ones are removed out from under it.
         if cursor is not None:
             matching = [h for h in matching if h.name > cursor]
@@ -263,7 +263,7 @@ def fake_image(monkeypatch: pytest.MonkeyPatch) -> FakeImage:
 
 @pytest.fixture(autouse=True)
 def _ok_host_and_image(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Every test starts from a host and image that check out; a test that
+    """Every test starts from a host and image that check out. A test that
     exercises a refusal overrides one of these two names itself."""
     monkeypatch.setattr(microvm, "check_vm_host", lambda: None)
 
@@ -323,7 +323,7 @@ class TestRunVolumes:
     def test_control_dir_is_the_only_real_path_under_app_dir(
         self, tmp_path: Path
     ) -> None:
-        """`.pypsa-app` itself is shadowed by a throwaway scratch; only the
+        """`.pypsa-app` itself is shadowed by a throwaway scratch. Only the
         run's own control dir nested under it binds back to a real host
         path, which is what makes it the one path under `.pypsa-app` a write
         actually persists through.
@@ -400,7 +400,7 @@ class TestSpawnDetached:
     async def test_running_duplicate_is_treated_as_success(
         self, fake_sandbox: FakeSandboxSDK, fake_image: FakeImage, tmp_path: Path
     ) -> None:
-        """At the default `max_vms=1`: this job's own live sandbox must not
+        """At the default `max_vms=1`, this job's own live sandbox must not
         count against the cap it is not actually consuming a new slot for,
         or an idempotent relaunch of an already-running job would wrongly
         raise `LauncherBusyError` instead of succeeding as a no-op.
@@ -419,7 +419,7 @@ class TestSpawnDetached:
             str(tmp_path / "run.sh"), job_id=JOB_ID, workdir=WORKDIR
         )
 
-        # The first create attempt failed with "already exists"; no second
+        # The first create attempt failed with "already exists". No second
         # attempt was made for a duplicate that is already live.
         assert len(fake_sandbox.create_calls) == 1
 
@@ -761,7 +761,7 @@ class TestStartSweep:
     async def test_falls_back_to_name_suffix_and_workdir_key_when_labels_absent(
         self, fake_sandbox: FakeSandboxSDK, fake_image: FakeImage, tmp_path: Path
     ) -> None:
-        """Only `LABEL_KIND` (what `list_with` filters on) is set; the job id
+        """Only `LABEL_KIND` (what `list_with` filters on) is set. The job id
         and workdir must come from the name's `run-` suffix and
         `config()["workdir"]` instead, per the SDK-echo uncertainty this
         module's docstring records."""
@@ -822,7 +822,7 @@ class TestPagination:
         await transport.start()
 
         # Every one of the three handles, split across three one-item pages,
-        # was destroyed: the sweep did not stop after the first page.
+        # was destroyed. The sweep did not stop after the first page.
         assert fake_sandbox.handles == {}
         assert len(fake_sandbox.list_with_cursors) >= 3
 
@@ -833,7 +833,7 @@ class TestPagination:
         tmp_path: Path,
     ) -> None:
         """`max_vms=3` with three pre-existing live sandboxes, split one per
-        page: the cap only fires if `_count_live_run_sandboxes` totals every
+        page. The cap only fires if `_count_live_run_sandboxes` totals every
         page rather than stopping at the first.
         """
         del fake_image

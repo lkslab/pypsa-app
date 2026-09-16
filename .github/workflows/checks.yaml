@@ -256,7 +256,7 @@ jobs:
       run: uv sync --extra dev --extra server --extra sandbox
 
     # Only the steps that need the device are gated; the SDK-mocked runtime
-    # tests below still run on a runner without it. Both images: the agent's
+    # tests below still run on a runner without it. Both images, the agent's
     # tool-call sandbox and the dry-run/run-VM runner.
     - name: Build the sandbox images
       if: steps.kvm.outputs.available == 'true'

@@ -271,7 +271,7 @@ def delete_project_dir(project: Project) -> None:
 def _resolve_guest_target(leaf: Path, raw_target: str) -> Path:
     """Resolve a pseudo-symlink's recorded target text against its own dir.
 
-    Pure path math: an absolute target is used as-is, a relative one is joined
+    Pure path math. An absolute target is used as-is, a relative one is joined
     onto the pseudo-link's own parent, mirroring how a real symlink's relative
     target resolves. No existence or containment check here.
     """
@@ -285,10 +285,10 @@ def _resolve_pseudo_symlink(
 ) -> Path:
     """Resolve a guest-written pseudo-symlink at leaf to its target.
 
-    Same two containments a real link gets: the shared snakemake cache, or
-    back inside root itself (re-checked for a dot-hidden segment, since unlike
-    a real symlink this never gets a free `Path.resolve()` follow-through).
-    Anything else 404s, like a dangling link.
+    Checked against the same two containments a real link gets, the shared
+    snakemake cache or back inside root itself (re-checked for a dot-hidden
+    segment, since unlike a real symlink this never gets a free
+    `Path.resolve()` follow-through). Anything else 404s, like a dangling link.
     """
     target = _resolve_guest_target(leaf, raw_target)
     cache_root = snakemake_cache_dir().resolve()
@@ -357,13 +357,12 @@ def _resolve_visible(root: Path, rel_path: str, *, must_exist: bool) -> Path:
 def _entry_size(root: Path, child: os.DirEntry[str]) -> int:
     """A listed file's reported size, following a pseudo-symlink to its target.
 
-    A real symlink already reports the target's size through `child.stat()`,
-    which follows it transparently. A pseudo-symlink is a regular file from the
-    filesystem's point of view, so it needs its own lookup, resolved through
-    the same containment `_resolve_pseudo_symlink` enforces everywhere else: a
-    listing must never become a metadata oracle for a guest-controlled target
-    string reading `/etc/shadow` or another project's tree. `0` for anything
-    that containment check refuses, the same as a missing target.
+    A real symlink's size comes through `child.stat()` already. A
+    pseudo-symlink is a regular file to the filesystem, so its target needs
+    its own lookup through the same containment `_resolve_pseudo_symlink`
+    enforces, so a listing can't become a metadata oracle for a
+    guest-controlled target string. Returns `0` when that containment check
+    refuses, the same as a missing target.
     """
     leaf = Path(child.path)
     raw_target = guest_symlink_target(leaf)

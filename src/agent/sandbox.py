@@ -2,11 +2,11 @@
 
 The only module in the agent service allowed to import `microsandbox` (the
 `sandbox` extra). One ephemeral libkrun microVM per call, in one of two job
-classes: `tool` (every tool call but the snakemake dry-run) boots the tool
-sandbox image with no network, `dryrun` (the snakemake dry-run) boots the
+classes. `tool` (every tool call but the snakemake dry-run) boots the tool
+sandbox image with no network, and `dryrun` (the snakemake dry-run) boots the
 runner image instead, with the PUBLIC network profile and the shared pixi
 cache bind-mounted in, so it resolves the project's own `pixi.lock`
-environment. Both share the same workdir isolation: the workdir is
+environment. Both share the same workdir isolation. The workdir is
 bind-mounted at its real host path so file paths round-trip unchanged, and a
 throwaway empty directory is bind-mounted over `<workdir>/.pypsa-app` to hide
 the app-owned state directory -- the guest sees it empty and writable, its
@@ -166,7 +166,7 @@ def tool_volumes(
 def dryrun_volumes(
     cwd: Path, shadow_root: Path, settings: "AgentSettings"
 ) -> dict[str, MountConfig]:
-    """The dry-run sandbox's mount table: `tool_volumes` plus the shared pixi
+    """The dry-run sandbox's mount table, `tool_volumes` plus the shared pixi
     cache (and, when set, the shared download cache).
     """
     volumes = tool_volumes(cwd, shadow_root, settings.sandbox_workdir_quota_mib)
@@ -211,13 +211,13 @@ class MicroVMRuntime:
         )
 
     async def start(self) -> None:
-        """Validate the host, then resolve and boot-probe both images: the
+        """Validate the host, then resolve and boot-probe both images, the
         tool-call sandbox and the dry-run runner.
 
         Host and image resolution failures (`VmHostError`/`VmImageError`,
         from the shared `snakedispatch.vmhost`/`vmimage` helpers) translate to
         `RuntimeUnavailableError` so app boot (which surfaces this message)
-        tells the operator exactly what to fix; the boot probe's own failure
+        tells the operator exactly what to fix. The boot probe's own failure
         keeps its own message.
         """
         try:
@@ -259,9 +259,10 @@ class MicroVMRuntime:
         cpus: int,
         memory_mib: int,
     ) -> tuple[str, PullPolicy, str | None]:
-        """Resolve `image_setting` to a booted image: `(ref, pull_policy, digest)`.
+        """Resolve `image_setting` to a booted image, returning
+        `(ref, pull_policy, digest)`.
 
-        Shared by the tool-call sandbox and the dry-run runner at `start()`;
+        Shared by the tool-call sandbox and the dry-run runner at `start()`.
         `env_var` only names the setting in a config-bug message that AgentSettings
         already prevents at construction.
         """
@@ -294,7 +295,7 @@ class MicroVMRuntime:
                 await probe.destroy(force=True)
             if digest is None:
                 # prepare_image couldn't report a digest for a registry ref
-                # that wasn't yet local (see vmimage.prepare_image); the probe
+                # that wasn't yet local (see vmimage.prepare_image). The probe
                 # above just pulled it, so it is now.
                 digest = (await Image.get(image_ref)).manifest_digest
         except MicrosandboxError as e:
@@ -386,7 +387,7 @@ class MicroVMExecutor:
             return await self._run_locked(argv, resolved_cwd, timeout, output_cap, job)
 
     def _sandbox_spec(self, job: JobClass) -> "_SandboxSpec":
-        """The per-job-class inputs to `Sandbox.create`: everything else
+        """The per-job-class inputs to `Sandbox.create`. Everything else
         (admission, workdir lock, ephemeral, max_duration, exec_stream, output
         cap, destroy in `finally`) is shared by every job class."""
         runtime = self._runtime
@@ -440,7 +441,7 @@ class MicroVMExecutor:
         try:
             # Host-uid-owned scratch holding the empty dirs `tool_volumes`/
             # `dryrun_volumes` bind over `.pypsa-app` (and `.git` when there is
-            # no checkout yet); discarded in the finally so nothing survives
+            # no checkout yet). Discarded in the finally so nothing survives
             # the call.
             shadow_root = Path(tempfile.mkdtemp(prefix="pypsa-app-shadow-"))
             volumes = (

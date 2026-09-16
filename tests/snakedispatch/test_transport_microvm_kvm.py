@@ -1,24 +1,24 @@
 """Behavioral tests for `MicroVMTransport`, run against real microVMs.
 
-The seam under test (spec's Testing Decisions, epic #55): spawn a
+The seam under test (spec's Testing Decisions, epic #55). Spawn a
 wrapper-shaped script, observe its control files from the host, terminate it
 by job id, reattach after a simulated restart, and show that a forged or
-stale guest pid file cannot signal a host process -- none of which a plain
+stale guest pid file cannot signal a host process, none of which a plain
 `ProcessTransport` test can exercise, since there the pid *is* the signal.
 
 Every test is `kvm`-marked and skips on a host without a usable `/dev/kvm`
 (`tests/conftest.py`'s `pytest_runtest_setup`) or the runner image
-(`runner_image`, also in `tests/conftest.py`); the dedicated `Sandbox (KVM)`
+(`runner_image`, also in `tests/conftest.py`). The dedicated `Sandbox (KVM)`
 CI job is where these run for real. No import in this module touches
-`microsandbox` at module scope -- `snakedispatch.backend` and
+`microsandbox` at module scope. `snakedispatch.backend` and
 `snakedispatch.config` are SDK-free, and `snakedispatch.transports.microvm`
 (which is not) is only ever reached once `build_backend` is actually called
-inside a running, already-gated test -- so this file collects fine even
+inside a running, already-gated test, so this file collects fine even
 without the `sandbox` extra installed, exactly like
 `tests/test_agent_sandbox_executor.py`.
 
 Every job here runs a fake `pixi` (`write_fake_pixi`) placed inside the
-workdir itself, at `<workdir>/pixi`: the guest only ever sees the paths
+workdir itself, at `<workdir>/pixi`. The guest only ever sees the paths
 `run_volumes` actually binds in, so the wrapper's `pixi_path` must resolve to
 one of them.
 """
@@ -128,8 +128,8 @@ async def test_create_reaches_running_then_exited_with_owned_output(
     grows meanwhile, `status` reaches `exited` with exit code 0, every
     control file plus a `results/` output (standing in for whatever the real
     workflow would have produced) are owned by this process's own uid on the
-    host -- the guest runs as `user=f"{uid}:{gid}"`, never a different owner
-    -- and the sandbox is gone from a `run`-labelled listing once release ran.
+    host (the guest runs as `user=f"{uid}:{gid}"`, never a different owner),
+    and the sandbox is gone from a `run`-labelled listing once release ran.
     """
     (workdir / "results").mkdir()
     argv_log = workdir / "results" / "argv.log"
@@ -180,8 +180,8 @@ async def test_pypsa_app_shadow_hides_real_state_but_not_the_run_control_dir(
 ) -> None:
     """A host-side marker under the real `.pypsa-app` (`project.json`, what
     the app writes there before any workflow checkout exists) must never be
-    visible to the guest, while the run's own `.pypsa-app/runs/<job_id>` --
-    bound back in separately as the real control dir -- is.
+    visible to the guest, while the run's own `.pypsa-app/runs/<job_id>`
+    (bound back in separately as the real control dir) is.
     """
     (workdir / ".pypsa-app").mkdir(exist_ok=True)
     (workdir / ".pypsa-app" / "project.json").write_text("{}")
@@ -223,7 +223,7 @@ exit 1
 async def test_cancel_on_a_sleeping_run_leaves_no_sandbox_and_a_retry_succeeds(
     workdir: Path, runner_image: str, tmp_path: Path
 ) -> None:
-    """`cancel` reaches `exited` within 30s and leaves no sandbox behind; a
+    """`cancel` reaches `exited` within 30s and leaves no sandbox behind. A
     later run in the same workdir then succeeds, proving the wrapper's
     unconditional `--unlock` line and launcher-owned `--rerun-incomplete`
     cleared whatever the cancelled run left locked.
@@ -263,7 +263,7 @@ async def test_forged_pid_file_cannot_signal_the_test_process(
     workdir: Path, runner_image: str, tmp_path: Path
 ) -> None:
     """Overwriting the control dir's `pid` file with this test process's own
-    pid must not let `cancel` touch it: `MicroVMTransport` resolves liveness
+    pid must not let `cancel` touch it. `MicroVMTransport` resolves liveness
     and termination through the sandbox name, never `read_pid`.
     """
     pixi = write_fake_pixi(workdir, sleep=300.0)
@@ -279,7 +279,7 @@ async def test_forged_pid_file_cannot_signal_the_test_process(
         result = await backend.cancel(JOB_ID, str(workdir))
 
         assert result.state == "exited"
-        # Still alive: a dead pid would raise ProcessLookupError here.
+        # Still alive. A dead pid would raise ProcessLookupError here.
         os.kill(os.getpid(), 0)
 
         from microsandbox import Sandbox
@@ -298,7 +298,7 @@ async def test_reattach_keeps_a_running_sandbox_and_cancel_works_through_a_new_b
     """A second `MicroVMTransport` built on the same config, simulating a
     launcher restart, must find the still-running sandbox in its own boot
     sweep (a live `run.sh` marker on the host) and reattach rather than
-    tear it down; `status` and `cancel` through that second backend must
+    tear it down. `status` and `cancel` through that second backend must
     both work exactly as they would through the original one.
     """
     pixi = write_fake_pixi(workdir, sleep=300.0)
@@ -325,7 +325,7 @@ async def test_a_new_start_stops_and_destroys_an_orphan_missing_its_control_dir(
 ) -> None:
     """The control dir vanishing mid-run (nothing on the host can prove the
     sandbox belongs to a live run any more) must not leave the sandbox
-    running forever: the next boot's sweep stops and destroys it.
+    running forever. The next boot's sweep stops and destroys it.
     """
     pixi = write_fake_pixi(workdir, sleep=300.0)
     backend1 = _backend(workdir, pixi, runner_image, tmp_path)
@@ -352,7 +352,7 @@ async def test_a_new_start_stops_and_destroys_an_orphan_missing_its_control_dir(
 async def test_max_vms_one_blocks_a_second_workdirs_run(
     workdir: Path, runner_image: str, tmp_path: Path
 ) -> None:
-    """`max_vms=1`: a second `create`, in a different workdir, while the
+    """With `max_vms=1`, a second `create`, in a different workdir, while the
     first run is still live raises `LauncherBusyError` instead of booting a
     second VM.
     """

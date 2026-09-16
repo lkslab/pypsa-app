@@ -21,7 +21,7 @@ env:
   # The agent's per-tool-call microVM image (Dockerfile's `sandbox` stage),
   # published alongside the app image on the same tag rules.
   SANDBOX_IMAGE_NAME: ghcr.io/lkslab/pypsa-app-sandbox
-  # The run VM guest image (Dockerfile's `runner` stage): the launcher's
+  # The run VM guest image (Dockerfile's `runner` stage). The launcher's
   # microvm transport and the agent's dry-run job class both boot it.
   RUNNER_IMAGE_NAME: ghcr.io/lkslab/pypsa-app-runner
 
@@ -130,7 +130,7 @@ jobs:
         provenance: mode=max
         sbom: true
 
-    # Same as sandbox: no knowledge tree or SPA needed, the runner stage
+    # Same as sandbox, no knowledge tree or SPA needed, the runner stage
     # references neither.
     - name: Build and push runner image
       uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a  # v7.3.0

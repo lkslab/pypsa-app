@@ -6,12 +6,12 @@ isolation guarantees (workdir visibility, the hidden app dir, no network, no
 inherited env or fds) and, for the `dryrun` job class, the runner image's own
 guarantees (PUBLIC network, the workdir still visible, `pixi` on PATH). Every
 test is `kvm`-marked and skips on a host without a usable `/dev/kvm` and a
-sandbox image (see `tests/conftest.py`'s `pytest_runtest_setup`); the
+sandbox image (see `tests/conftest.py`'s `pytest_runtest_setup`). The
 dedicated KVM CI job is where these run for real. `microvm_runtime` also
 depends on its own `runner_image` fixture, so a `dryrun`-job test additionally
 needs that image present. None of this module's own imports touch
 `microsandbox`, so it collects fine even without the `sandbox` extra
-installed -- only the `microvm_runtime` fixture (defined in conftest.py)
+installed. Only the `microvm_runtime` fixture (defined in conftest.py)
 imports `agent.sandbox` lazily, and only once a `kvm`-marked test actually
 runs.
 """
@@ -147,7 +147,7 @@ async def test_workdir_visible_at_real_path_with_correct_ownership(
 async def test_tool_job_file_write_is_mirror_permissions_on_host(
     microvm_runtime, tmp_path: Path
 ) -> None:
-    """MIRROR host permissions: a guest write lands with the same mode a host
+    """MIRROR host permissions. A guest write lands with the same mode a host
     process creating the file would get (0o644 for a plain redirect)."""
     executor = microvm_runtime.executor_for("user-a")
 

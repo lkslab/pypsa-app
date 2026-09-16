@@ -120,7 +120,7 @@ def link_cached_output(project: Project, rel_path: str, cache_file: Path) -> Pat
 
 
 def pseudo_link(project: Project, rel_path: str, target: str) -> Path:
-    """A guest-written pseudo-symlink in the workdir: a regular file whose
+    """A guest-written pseudo-symlink in the workdir, a regular file whose
     xattr says S_ISLNK, holding `target` as its text, as a run microVM's file
     layer leaves behind a guest-created symlink.
 
@@ -442,7 +442,7 @@ def test_resolve_missing_file_raises(store_env) -> None:
 
 def test_resolve_follows_a_pseudo_symlink_into_the_cache(store_env) -> None:
     """A run microVM records a guest symlink as a regular file carrying an
-    xattr rather than a real symlink; it must resolve exactly like the real
+    xattr rather than a real symlink. It must resolve exactly like the real
     cache-hit symlink case.
     """
     _db, _user, project = store_env
@@ -523,7 +523,7 @@ def test_list_shows_zero_size_for_a_pseudo_symlink_with_a_missing_target(
 def test_list_shows_zero_size_for_a_pseudo_symlink_outside_containment(
     store_env,
 ) -> None:
-    """A listing must never become a metadata oracle: a guest-controlled
+    """A listing must never become a metadata oracle. A guest-controlled
     target string pointing at a host path outside both the project root and
     the shared cache (here `/etc/passwd`) reports as size 0, not the real
     file's size or existence, the same as a missing target.

@@ -4,10 +4,10 @@
 `--local-storage-prefix <dir>` right after and callers insert the pair as a
 unit, before `--configfile`. The subdirs named here (`output-cache`, `storage`)
 under one `cache_dir` are the layout both sides resolve against, so neither
-imports the other. `output-cache` is shared across every run; `storage` is
+imports the other. `output-cache` is shared across every run. `storage` is
 scoped one level deeper, per `job_id`, so a cancelled run's leftovers (and its
 `.snakemake/incomplete` markers under the old shared prefix) can never leak
-into the next one — the wrapper owns removing its own subdirectory once the
+into the next one. The wrapper owns removing its own subdirectory once the
 run exits.
 """
 

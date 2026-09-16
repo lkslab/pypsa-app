@@ -57,7 +57,7 @@ UNSAFE_PROCESS_HEALTH = HealthResponse(
     status="ok", transport=True, runtime="unsafe-process"
 )
 
-# A single terminal entry: FakeComputeBackend holds on the last entry once
+# A single terminal entry. FakeComputeBackend holds on the last entry once
 # exhausted, so every call (create, and every monitor status tick) returns
 # this immediately, ending the flow in one tick with no artificial delay.
 IMMEDIATE_EXIT = [JobStatusResponse(job_id="x", state="exited", exit_code=0)]
@@ -108,7 +108,7 @@ async def test_ensure_run_vm_limits_lowers_an_existing_limit() -> None:
 async def test_ensure_run_vm_limits_without_a_user_only_touches_the_shared_limit() -> (
     None
 ):
-    """The lifespan's own call shape: no per-user limit to size yet."""
+    """The lifespan's own call shape, no per-user limit to size yet."""
     await ensure_run_vm_limits(slots=4)
 
     assert (await _read_limit(RUN_VM_SLOTS_LIMIT)).limit == 4
@@ -152,7 +152,7 @@ def test_hold_run_vm_slot_blocks_a_second_holder_until_the_first_releases() -> N
 
 
 def test_hold_run_vm_slot_two_holders_overlap_when_capacity_allows_it() -> None:
-    """The counterpart to the blocking test above: two users, each with
+    """The counterpart to the blocking test above. Two users, each with
     their own per-user headroom, both hold the shared limit at once once its
     capacity allows it (2), rather than queuing behind one another."""
     user_a, user_b = uuid.uuid4(), uuid.uuid4()
@@ -211,7 +211,7 @@ def test_run_vm_slots_and_per_user_reject_zero() -> None:
 
 @pytest.fixture
 def app(app_factory):
-    """A migrated database plus the admin user; no HTTP router needed."""
+    """A migrated database plus the admin user, no HTTP router needed."""
     return app_factory()
 
 
@@ -266,7 +266,7 @@ def _execute(run: Run) -> None:
 def test_flow_holds_the_configured_slot_for_the_runs_owner_on_microvm(
     app, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`_launch_and_monitor` wires the flow to the real `run_limits` seam:
+    """`_launch_and_monitor` wires the flow to the real `run_limits` seam.
     `ensure_run_vm_limits_sync` upserts with the run's own settings, and
     `hold_run_vm_slot` wraps launch+monitor for the run's owner.
 
@@ -277,7 +277,7 @@ def test_flow_holds_the_configured_slot_for_the_runs_owner_on_microvm(
     tests would need to, via `prefect.flow_engine.run_flow` on two threads)
     serialize on Prefect's own shared sync-to-async bridge the moment either
     flow body itself blocks inside a `with hold_run_vm_slot(...)` span,
-    regardless of the concurrency limit's actual capacity — confirmed by
+    regardless of the concurrency limit's actual capacity, confirmed by
     reproducing it with a bare `@flow` calling only `hold_run_vm_slot` and
     `time.sleep`, no `run_limits`/`run_flow` code involved. That is a
     property of running two flows in one test process, never of production

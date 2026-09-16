@@ -2,26 +2,21 @@
 
 `MicroVMTransport` subclasses `ProcessTransport` for the host-side file
 operations (`run`, `write_file`, `read_range`, `file_size`, `list_dir`,
-`remove_tree`, `cancel_scheduler_jobs`): a run's control directory and
+`remove_tree`, `cancel_scheduler_jobs`). A run's control directory and
 workdir are bind-mounted into the guest at their real host paths, so the
 launcher process reads and writes them exactly as it would for a plain
-process run. Only the lifecycle methods -- `spawn_detached`, `is_alive`,
-`terminate`, `release`, `start`, `stop`, `probe` -- are overridden, resolving
+process run. Only the lifecycle methods (`spawn_detached`, `is_alive`,
+`terminate`, `release`, `start`, `stop`, `probe`) are overridden, resolving
 a run to its named sandbox (`run-<job_id>`) through the microsandbox SDK
 instead of a host pid. `start()` checks the host, boot-probes the guest
 image and reconciles every sandbox this launcher already owns (a dead one
 destroyed, an orphan missing its `run.sh` marker stopped and destroyed,
-everything else reattached); `spawn_detached` launches the wrapper script as
+everything else reattached). `spawn_detached` launches the wrapper script as
 the sandbox's own main command (`cmd=["bash", script]`, `detached=True`), so
 the VM's lifetime is the run's lifetime, and `release` tears down whatever
 is left once a run has exited. An `asyncio.Lock` held from the busy-count
 through sandbox creation keeps two concurrent `spawn_detached` calls from
 both passing the `max_vms` cap and over-committing the host.
-
-The `cmd` path shipped over the spike's `sandbox.shell("setsid bash ...")`
-fallback because the installed SDK's `Sandbox.create` accepts it directly;
-`tests/snakedispatch/test_transport_microvm_kvm.py`, run by CI's
-`Sandbox (KVM)` job, is what validates it against a real guest.
 """
 
 from __future__ import annotations
@@ -64,8 +59,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# Sandbox labels: what a run-VM sandbox is (LABEL_KIND, always "run" for one
-# of these), and the job/workdir it belongs to -- read back by the reattach
+# Sandbox labels, what a run-VM sandbox is (LABEL_KIND, always "run" for one
+# of these), and the job/workdir it belongs to, read back by the reattach
 # sweep in `start()`.
 LABEL_KIND = "pypsa-app.kind"
 LABEL_JOB = "pypsa-app.job"
@@ -86,8 +81,8 @@ STOP_TIMEOUT = 30.0
 _RUN_PREFIX = "run-"
 _LIVE_STATUSES = (SandboxStatus.STARTING, SandboxStatus.RUNNING)
 
-# The scratch that shadows `.pypsa-app` only has to hide a directory name;
-# the control dir bind (the run's own subdirectory of it) needs real room for
+# The scratch that shadows `.pypsa-app` only has to hide a directory name.
+# The control dir bind (the run's own subdirectory of it) needs real room for
 # the console log and events file.
 _APP_DIR_SHADOW_QUOTA_MIB = 16
 _CONTROL_DIR_QUOTA_MIB = 4096
@@ -105,7 +100,7 @@ def _shadow_root(job_id: str) -> Path:
 
 
 def _pixi_cache_dir(config: LauncherConfig) -> str:
-    """`config.pixi_cache_dir`, guaranteed set: required whenever a
+    """`config.pixi_cache_dir`, guaranteed set. Required whenever a
     `MicroVMTransport` exists (`LauncherConfig` enforces it for
     `local_runtime == "microvm"`, the only runtime this transport serves).
     """
@@ -121,7 +116,7 @@ def run_volumes(
     """The run VM's mount table, guest path to host bind.
 
     `<workdir>` itself, the run's own control directory and the caches are
-    read-write; the shadow over `.pypsa-app` hides the app-owned state
+    read-write. The shadow over `.pypsa-app` hides the app-owned state
     directory from the guest (its own control dir is bound back in
     separately, read-write) and `.git` is read-only, so the guest can inspect
     history but never plant a hook the host-side git invocations would run.
@@ -203,8 +198,8 @@ def _make_shadow_dirs(shadow_root: Path) -> None:
 class MicroVMTransport(ProcessTransport):
     """Runs each job in its own named, detached microVM.
 
-    Host-side file operations are inherited from `ProcessTransport` as-is:
-    a run's control directory and workdir are real host paths, bind-mounted
+    Host-side file operations are inherited from `ProcessTransport` as-is.
+    A run's control directory and workdir are real host paths, bind-mounted
     into the guest unchanged. Only the lifecycle methods below resolve a run
     to its sandbox instead of a host pid.
     """
@@ -234,8 +229,8 @@ class MicroVMTransport(ProcessTransport):
         """Check the host, resolve and boot-probe the guest image, then
         reconcile every sandbox this launcher already owns.
 
-        Any failure -- a bad host, an image that will not load or boot, or
-        an error walking the existing sandboxes -- propagates out of this
+        Any failure (a bad host, an image that will not load or boot, or
+        an error walking the existing sandboxes) propagates out of this
         call. `main.py`'s lifespan calls it before serving any request, so
         that propagation is the app's boot refusal.
         """
@@ -246,7 +241,7 @@ class MicroVMTransport(ProcessTransport):
         digest = image.digest
         if digest is None:
             # `prepare_image` reports no digest for a registry ref not yet in
-            # the local store (`Image` has no pull operation of its own); the
+            # the local store (`Image` has no pull operation of its own). The
             # boot probe above just pulled it under the same policy, so it is
             # now.
             digest = (await Image.get(image.ref)).manifest_digest
@@ -282,7 +277,7 @@ class MicroVMTransport(ProcessTransport):
 
     async def _sweep(self) -> None:
         """Reconcile every `run`-labelled sandbox against this run's control
-        directory: a dead one is destroyed, an orphan missing its `run.sh`
+        directory. A dead one is destroyed, an orphan missing its `run.sh`
         marker is stopped and destroyed, everything else is left running.
         """
         cursor: str | None = None
@@ -321,7 +316,7 @@ class MicroVMTransport(ProcessTransport):
         )
 
     async def stop(self) -> None:
-        """A no-op: detached sandboxes outlive the launcher by design."""
+        """A no-op. Detached sandboxes outlive the launcher by design."""
 
     async def probe(self) -> bool:
         return kvm_available()
@@ -329,7 +324,7 @@ class MicroVMTransport(ProcessTransport):
     async def _count_live_run_sandboxes(self, *, exclude: str | None = None) -> int:
         """Live `run`-labelled sandboxes against the `max_vms` cap.
 
-        `exclude` (this job's own sandbox name) is left out: an idempotent
+        `exclude` (this job's own sandbox name) is left out. An idempotent
         relaunch of an already-live sandbox must not count against the cap
         it is not actually consuming a new slot for.
         """
@@ -395,7 +390,7 @@ class MicroVMTransport(ProcessTransport):
         max_duration: float | None,
         shadow_root: Path,
     ) -> Sandbox | None:
-        """Handle `SandboxAlreadyExistsError`: `None` for an idempotent
+        """Handle `SandboxAlreadyExistsError`. `None` for an idempotent
         relaunch of a still-live duplicate, otherwise the freshly created
         sandbox once the stale one is destroyed.
         """
@@ -489,8 +484,8 @@ class MicroVMTransport(ProcessTransport):
     ) -> None:
         """Destroy the run's sandbox, if any, and drop its shadow scratch.
 
-        Idempotent: a missing sandbox is not an error. A `MicrosandboxError`
-        destroying it is logged and swallowed rather than raised -- the next
+        Idempotent, a missing sandbox is not an error. A `MicrosandboxError`
+        destroying it is logged and swallowed rather than raised. The next
         boot's sweep is the net that eventually cleans up a sandbox this
         could not.
         """

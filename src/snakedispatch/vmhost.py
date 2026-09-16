@@ -1,4 +1,4 @@
-"""Pure host facts for the microVM runtime: KVM device access, kernel floor,
+"""Pure host facts for the microVM runtime, KVM device access, kernel floor,
 CPU count and memory.
 
 No microsandbox import here, so these run unconditionally in the unit suite
@@ -12,21 +12,21 @@ import os
 from pathlib import Path
 
 # The microvm runtime needs kernel-level virtio-vsock and pidfd support that
-# only lands at 5.6; check_vm_host names this floor when a host fails it.
+# only lands at 5.6. check_vm_host names this floor when a host fails it.
 KERNEL_FLOOR = (5, 6)
 
 _MEMINFO_PATH = Path("/proc/meminfo")
 
 
 class VmHostError(RuntimeError):
-    """This host cannot run a microVM; the message names which check failed."""
+    """This host cannot run a microVM. The message names which check failed."""
 
 
 def kvm_available(device: Path = Path("/dev/kvm")) -> bool:
     """True when the KVM device node exists, this process can read and write
     it per `os.access`, and a real read-write open of it also succeeds.
 
-    `os.access` alone is not enough: it can report a path as read-write
+    `os.access` alone is not enough. It can report a path as read-write
     accessible where a real `open()` is still refused, so this also performs
     (and immediately closes) a real open.
     """
@@ -67,10 +67,10 @@ def host_memory_mib() -> int:
 
 
 def check_vm_host(device: Path = Path("/dev/kvm")) -> None:
-    """Raise `VmHostError` naming the first failing check: KVM device access,
+    """Raise `VmHostError` naming the first failing check, KVM device access
     then the kernel floor.
 
-    Callers translate this into their own vocabulary: the agent re-raises it
+    Callers translate this into their own vocabulary. The agent re-raises it
     as `RuntimeUnavailableError`, the launcher as its own boot refusal.
     """
     if not kvm_available(device):

@@ -1,7 +1,7 @@
 """The two Prefect global concurrency limits that meter run VMs.
 
 Every `microvm` run holds one slot from each of two named limits for the
-whole launch+monitor window (`tasks/run_flow.py`): `RUN_VM_SLOTS_LIMIT`
+whole launch+monitor window (`tasks/run_flow.py`). `RUN_VM_SLOTS_LIMIT`
 caps how many run VMs exist on the launcher's host at once, and
 `run_vm_user_limit` caps one user's own share of that host. Both are
 upserted (never appended to) so a settings change takes effect on the next
@@ -72,7 +72,7 @@ async def ensure_run_vm_limits(
 ) -> None:
     """Upsert the host-wide limit, and the caller's per-user limit when given.
 
-    The lifespan calls this with `per_user`/`user_id` unset: only the
+    The lifespan calls this with `per_user`/`user_id` unset. Only the
     host-wide limit needs to exist before the app serves. A run flow calls
     it (through the sync wrapper below) with both, ahead of a specific
     user's own hold, since a per-user limit only ever needs to exist once
@@ -94,7 +94,7 @@ def ensure_run_vm_limits_sync(
 
     The flow engine runs `prepare`/`launch`/`monitor` on a plain worker
     thread with no event loop of its own, so `asyncio.run` is the common
-    path; the thread fallback covers a caller that somehow already has one
+    path. The thread fallback covers a caller that somehow already has one
     running, mirroring `run_control._cancel_prefect_run_blocking`.
     """
     coro = ensure_run_vm_limits(slots=slots, per_user=per_user, user_id=user_id)

@@ -192,9 +192,9 @@ SNAKEDISPATCH_PROBE_TIMEOUT = 3.0
 
 
 def _snakedispatch_entry(name: str, health: SpawnerHealth) -> str:
-    """One backend's `healthy`-detail entry: a `microvm` backend's carries its
+    """One backend's `healthy`-detail entry. A `microvm` backend's carries its
     digest, size and cap so an operator can read capacity off `/health`
-    without a separate launcher query; every other runtime stays the plain
+    without a separate launcher query. Every other runtime stays the plain
     `name=runtime` this check has always reported."""
     if health.runtime == "microvm":
         return (

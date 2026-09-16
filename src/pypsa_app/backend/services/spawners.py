@@ -51,7 +51,7 @@ class SpawnerHealth(BaseModel):
 
     `vm_cpus`, `vm_memory_mib`, `max_vms` and `host_memory_mib` are only ever
     set by a launcher (`snakedispatch.models.HealthResponse`), and only for a
-    `microvm` runtime; the agent's own `/health` payload never carries them.
+    `microvm` runtime. The agent's own `/health` payload never carries them.
     """
 
     model_config = ConfigDict(extra="ignore")
@@ -159,7 +159,7 @@ def verify_launcher_runtimes(settings: Settings, registry: "BackendRegistry") ->
     No-op in local mode (there are no compute backends to ask) and when the
     registry holds none. Unreachable only warns, the same deployment-fact
     treatment `verify_agent_runtime` gives an agent that isn't up yet. Only a
-    `microvm` backend is checked for capacity; every other reported runtime is
+    `microvm` backend is checked for capacity. Every other reported runtime is
     left alone (`probe_backends` already logs those at INFO/WARNING).
     """
     if settings.is_local:

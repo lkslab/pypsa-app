@@ -55,7 +55,7 @@ class LocalRunsDisabledError(RuntimeError):
 class WorkdirBusyError(RuntimeError):
     """Another job's control directory in the same workdir is still `running`.
 
-    One workdir is one git checkout; two runs mutating it at once would
+    One workdir is one git checkout. Two runs mutating it at once would
     corrupt each other's output, so `create` refuses a second one outright.
     """
 
@@ -63,8 +63,8 @@ class WorkdirBusyError(RuntimeError):
 class LauncherBusyError(RuntimeError):
     """Every run VM slot this launcher is configured for is already held.
 
-    Raised by the microVM transport (a later phase) when `max_vms` sandboxes
-    are already live; `routes.py` maps it to 503 so the app's own retry on
+    Raised by the microVM transport when `max_vms` sandboxes are already
+    live. `routes.py` maps it to 503 so the app's own retry on
     `TRANSIENT_STATUSES` gives a slot time to free up.
     """
 
@@ -170,13 +170,11 @@ class ShellBackend:
         try:
             await self._transport.spawn_detached(marker, job_id=job_id, workdir=workdir)
         except Exception:
-            # `marker` (`run.sh`) is this backend's proof a job exists (see
-            # `_marker`): a spawn that never started (the launcher's `max_vms`
-            # cap, a sandbox image that failed to boot, ...) must not leave it
-            # behind, or a retried `create()` would short-circuit at the top
-            # and report `queued` forever with nothing ever launched.
-            # Removing the whole control dir clears that proof and lets the
-            # retry actually relaunch.
+            # `marker` is this backend's only proof a job exists (see
+            # `_marker`). A spawn that never started must not leave it behind,
+            # or a retried `create()` would report `queued` forever with
+            # nothing launched. Remove the control dir so the retry can
+            # actually relaunch.
             await self._transport.remove_tree(control_dir)
             raise
 
@@ -196,7 +194,7 @@ class ShellBackend:
     async def _check_no_live_siblings(self, job_id: str, workdir: str) -> None:
         """Refuse a new run while another job's run is still `running` here.
 
-        A workdir is one git checkout; two runs mutating it at once would
+        A workdir is one git checkout. Two runs mutating it at once would
         corrupt each other's output. Every other job directory under this
         workdir's control root is checked in turn, `status()`'d only when it
         actually has a `run.sh` (a directory whose launch never got that far
@@ -299,7 +297,7 @@ class ShellBackend:
         The wrapper removes `<cache_dir>/storage/<job_id>` itself once
         snakemake exits on its own, but a cancelled or force-killed run never
         reaches that line, leaking the directory forever. `cancel` and
-        `delete` call this instead, idempotent and best-effort: a failure
+        `delete` call this instead, idempotent and best-effort. A failure
         here must never fail the caller's cancel or delete.
         """
         if self._config.cache_dir is None:
@@ -362,7 +360,7 @@ class ShellBackend:
 
         `None` for every transport but the microVM one. A cheap attribute
         read, unlike `health()`, which also probes the transport itself
-        (an SSH round trip for the SSH transport) -- callers that only want
+        (an SSH round trip for the SSH transport). Callers that only want
         the digest (the boot log) should read this instead.
         """
         return self._transport.image_digest
@@ -373,7 +371,7 @@ class ShellBackend:
         `image_digest` and `kvm_available` come from the transport, `None`
         for every transport but the microVM one. `vm_cpus`, `vm_memory_mib`,
         `max_vms` and `host_memory_mib` are only filled when `local_runtime`
-        is `microvm`; every other runtime leaves them `None`.
+        is `microvm`. Every other runtime leaves them `None`.
         """
         transport_ok = await self._transport.probe()
         is_microvm = self._config.local_runtime == "microvm"

@@ -190,7 +190,7 @@ class TestStatusAndTail:
         self, workdir: Path, pixi_dir: Path
     ) -> None:
         """The wrapper's `--unlock` line appends to the console log, and the
-        main invocation right after it must append too: truncating there
+        main invocation right after it must append too. Truncating there
         would corrupt the app's byte-offset tailing (an offset already past
         the unlock output, then the file shrinking out from under it)."""
         pixi = write_fake_pixi(
@@ -217,7 +217,7 @@ class TestStatusAndTail:
         assert "line one" in console
         assert "line two" in console
         assert console.index("unlocking") < console.index("line one")
-        # Never shrinks: a truncating main invocation would drop the file
+        # Never shrinks. A truncating main invocation would drop the file
         # back below the unlock output's size partway through.
         assert sizes == sorted(sizes)
 

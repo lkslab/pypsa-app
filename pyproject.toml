@@ -140,7 +140,7 @@ ignore = "W002,W004,W009"
 [tool.mypy]
 python_version = "3.13"
 # The app only ever runs in Linux containers (Docker stack, run/tool
-# microVMs); pinning this keeps typeshed's platform-conditional stubs (e.g.
+# microVMs). Pinning this keeps typeshed's platform-conditional stubs (e.g.
 # os.sched_getaffinity) resolved the same way on every contributor's machine
 # and in CI, regardless of what OS mypy itself happens to run on.
 platform = "linux"

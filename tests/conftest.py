@@ -531,12 +531,12 @@ def runner_image() -> str:
     """Path or reference of the runner-stage image the launcher's `kvm`
     transport tests boot.
 
-    `RUNNER_TEST_IMAGE` overrides it; otherwise the tarball
+    `RUNNER_TEST_IMAGE` overrides it, otherwise the tarball
     `bash scripts/build_sandbox_images.sh runner` produces locally. This is a
     separate image from `sandbox_image` (the agent's tool-call sandbox), so
     it is missing or present independently of it and gates itself here
     rather than through `pytest_runtest_setup`, which only checks the
-    latter: skipped, or failed under `REQUIRE_KVM_TESTS=1`, when the path is
+    latter. Skipped, or failed under `REQUIRE_KVM_TESTS=1`, when the path is
     missing.
     """
     image = _default_runner_image()

@@ -1,11 +1,11 @@
-"""Transport implementations: process execution exposed eagerly, SSH and
+"""Transport implementations, process execution exposed eagerly, SSH and
 microVM wired lazily behind their own optional dependency.
 
 `ProcessTransport` has no optional dependency and is exposed eagerly.
 `SSHTransport` needs `asyncssh` (the server extra), so it is reached through
 `ssh_transport()`, which imports the `transports.ssh` module, and therefore
 `asyncssh`, only when a caller actually wants an SSH transport. `MicroVMTransport`
-needs `microsandbox` (the `sandbox` extra); `snakedispatch.backend.build_backend`
+needs `microsandbox` (the `sandbox` extra). `snakedispatch.backend.build_backend`
 imports `snakedispatch.transports.microvm` directly, and only when
 `local_runtime` is `"microvm"`, so importing this package never touches the
 SDK either.

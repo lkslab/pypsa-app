@@ -8,12 +8,12 @@ without touching orchestration code. `FakeTransport`
 real filesystem nor real processes.
 
 Liveness, termination and release take `(job_id, workdir)` rather than a raw
-pid: a microVM transport (a later phase) resolves a run to a named sandbox
-that never maps onto a host pid at all, while `ProcessTransport` and
-`SSHTransport` still read the pid the wrapper wrote into the run's control
-directory and signal the process group it names. `read_pid` is the one piece
-of that lookup every transport shares, so it is concrete here, built only
-from the file primitives every transport already implements.
+pid. The microVM transport resolves a run to a named sandbox that never maps
+onto a host pid at all, while `ProcessTransport` and `SSHTransport` still read
+the pid the wrapper wrote into the run's control directory and signal the
+process group it names. `read_pid` is the one piece of that lookup every
+transport shares, so it is concrete here, built only from the file primitives
+every transport already implements.
 """
 
 from __future__ import annotations
@@ -65,7 +65,7 @@ class Transport(ABC):
     """
 
     # Overridden by the microVM transport's `start()`, once it has actually
-    # resolved and started the guest image; every other transport reports
+    # resolved and started the guest image. Every other transport reports
     # both as `None` (see `snakedispatch.models.HealthResponse`).
     image_digest: str | None = None
     kvm_available: bool | None = None
@@ -137,7 +137,7 @@ class Transport(ABC):
     async def release(self, job_id: str, workdir: str) -> None:
         """Free whatever execution resource this run held once it has exited.
 
-        A no-op for `ProcessTransport` and `SSHTransport`; idempotent.
+        A no-op for `ProcessTransport` and `SSHTransport`. Idempotent.
         """
         ...
 
@@ -159,10 +159,10 @@ class Transport(ABC):
         """Check whether the transport is reachable and healthy. Never raises."""
         ...
 
-    async def start(self) -> None:  # noqa: B027 deliberately concrete, not abstract: most transports need no startup
+    async def start(self) -> None:  # noqa: B027 deliberately concrete, most transports need no startup
         """Prepare whatever this transport needs before it runs anything.
 
-        A no-op by default; the microVM transport resolves and loads its
+        A no-op by default. The microVM transport resolves and loads its
         guest image here.
         """
 
@@ -173,7 +173,7 @@ class Transport(ABC):
         """The pid the wrapper wrote for this run, or `None` before it has.
 
         Built only from `file_size`/`read_range`, so every transport gets it
-        for free; a transport whose runs never map onto a host pid (the
+        for free. A transport whose runs never map onto a host pid (the
         microVM one) does not need it and never calls it.
         """
         path = str(control.control_file(workdir, job_id, control.PID_FILE))

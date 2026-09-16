@@ -419,7 +419,7 @@ def _launch_and_monitor(spec: RunSpec, backend: ComputeBackend) -> JobStatusResp
     """Run `launch`+`monitor`, holding a run VM slot around both when the
     backend reports `microvm`.
 
-    No timeout on the wait: a run with no free slot stays QUEUED, which
+    No timeout on the wait. A run with no free slot stays QUEUED, which
     `RUN_MAX_QUEUE_AGE` only punishes once no worker is alive to eventually
     pick it up (`services/run_reconcile.py`).
     """

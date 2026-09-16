@@ -2,7 +2,7 @@
 launcher's microVM transport, over the microsandbox SDK.
 
 `microsandbox` is imported lazily, inside `prepare_image` itself, never at
-module level: importing `snakedispatch.vmimage` must never require the
+module level. Importing `snakedispatch.vmimage` must never require the
 `sandbox` extra, since the launcher and settings modules that reference this
 package are loaded in every install, local mode included.
 """
@@ -18,13 +18,13 @@ if TYPE_CHECKING:
 
 
 class VmImageError(RuntimeError):
-    """The configured sandbox image could not be resolved; the message names
+    """The configured sandbox image could not be resolved. The message names
     the setting and the SDK failure."""
 
 
 @dataclass(frozen=True)
 class PreparedImage:
-    """A resolved sandbox image: the reference to boot, its pull policy, and
+    """A resolved sandbox image, the reference to boot, its pull policy, and
     the manifest digest reported after resolution."""
 
     ref: str
@@ -40,9 +40,9 @@ async def prepare_image(setting: str, *, loaded_tag: str) -> PreparedImage:
     `loaded_tag` with `PullPolicy.NEVER`, so both start() and every later
     call reference the same tag regardless of the tarball's own image name.
     Anything else is treated as a registry reference with
-    `PullPolicy.IF_MISSING`; the SDK has no pull operation on `Image` itself
+    `PullPolicy.IF_MISSING`. The SDK has no pull operation on `Image` itself
     (pulling only happens inside `Sandbox.create`'s own pull policy), so a
-    registry ref that is not yet in the local store reports no digest here --
+    registry ref that is not yet in the local store reports no digest here,
     the caller's boot probe is what pulls it. Any other `MicrosandboxError`,
     from either the load or the digest lookup, raises `VmImageError` naming
     `setting`.
@@ -69,9 +69,9 @@ async def prepare_image(setting: str, *, loaded_tag: str) -> PreparedImage:
         try:
             digest = (await Image.get(ref)).manifest_digest
         except ImageNotFoundError:
-            # Not yet in the local store: `Image` has no pull operation, so
-            # this is expected on a first boot. digest=None; the caller's
-            # boot probe pulls the image under this same IF_MISSING policy.
+            # Not yet in the local store. `Image` has no pull operation, so
+            # this is expected on a first boot. The caller's boot probe pulls
+            # the image under this same IF_MISSING policy.
             digest = None
         except MicrosandboxError as e:
             msg = f"sandbox image {setting} could not be loaded: {type(e).__name__}"

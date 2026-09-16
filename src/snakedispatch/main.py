@@ -39,8 +39,8 @@ def create_app(config: LauncherConfig | None = None) -> FastAPI:
         resolved = config if config is not None else load_config()
         backend = build_backend(resolved)
         # The microVM transport resolves and boot-probes its guest image
-        # here, and reconciles any sandbox left over from a previous process;
-        # any failure propagates out of this call, refusing to boot. Every
+        # here, and reconciles any sandbox left over from a previous process.
+        # Any failure propagates out of this call, refusing to boot. Every
         # other transport's start() is a no-op.
         await backend.start()
         app.state.launcher = backend

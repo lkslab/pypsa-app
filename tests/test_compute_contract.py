@@ -233,7 +233,7 @@ def test_create_while_a_sibling_run_is_still_running_reports_workdir_busy(
 def test_local_create_while_a_sibling_run_is_still_running_raises_409(
     tmp_path: Path, workdir: Path
 ) -> None:
-    """Local mode specifically: the mapping must be a client-facing 409, not
+    """Local mode specifically, the mapping must be a client-facing 409, not
     an unmapped `RuntimeError` that a caller renders as "An unexpected error
     occurred"."""
     pixi_dir = tmp_path / "pixi_home"

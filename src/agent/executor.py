@@ -13,10 +13,9 @@ from typing import Literal, Protocol
 
 from pydantic import BaseModel
 
-# "tool" is every tool call's own sandbox (no network); "dryrun" is the
-# snakemake dry-run tool, which runs in the runner image with PUBLIC network
-# and the shared pixi cache instead. LocalExecutor and DisabledExecutor
-# ignore it -- only MicroVMExecutor picks a different sandbox shape per job.
+# "dryrun" jobs run in the runner image with network and the shared pixi
+# cache. "tool" jobs stay isolated with no network. Only MicroVMExecutor
+# tells the two apart.
 JobClass = Literal["tool", "dryrun"]
 
 # ponytail: in-process lock dict, fine for single-process agent service
@@ -107,7 +106,7 @@ class LocalExecutor:
         timeout: int,  # noqa: ASYNC109 asyncio, not trio/anyio
         output_cap: int,
         *,
-        job: JobClass = "tool",  # noqa: ARG002 Executor protocol, unused: one job class only
+        job: JobClass = "tool",  # noqa: ARG002 required by Executor protocol, unused here
     ) -> ExecResult:
         resolved_cwd = cwd.resolve()  # noqa: ASYNC240 single cheap local-FS resolve, acceptable
         lock = workdir_lock(resolved_cwd)

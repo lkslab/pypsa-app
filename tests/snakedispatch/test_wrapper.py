@@ -97,7 +97,7 @@ class TestBuildWrapperScript:
 
     def test_console_log_is_never_truncated(self):
         # The unlock invocation runs first and appends its own output to the
-        # console log; if the main invocation truncated it (`>` instead of
+        # console log. If the main invocation truncated it (`>` instead of
         # `>>`), the app's byte-offset tailing would corrupt the stream. A
         # single, non-appending `>` redirect to the console log would match
         # here (an `>>` doesn't, since the lookbehind excludes a `>`

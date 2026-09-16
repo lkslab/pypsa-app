@@ -226,10 +226,9 @@ def _make_lifespan(
 
         await _sync_backend_registry(app, settings)
 
-        # A run VM slot no Prefect limit backs would let every microvm run
-        # through uncounted (hold_run_vm_slot's strict=True only protects
-        # against that once a limit actually exists), so an unreachable
-        # Prefect API refuses to boot rather than serving unmetered.
+        # hold_run_vm_slot's strict=True only enforces the limit once it
+        # exists, so an unreachable Prefect API must fail boot here instead of
+        # letting every microvm run through uncounted.
         if not settings.is_local and settings.runs_enabled:
             try:
                 await ensure_run_vm_limits(slots=settings.run_vm_slots)
@@ -247,7 +246,7 @@ def _make_lifespan(
         await verify_agent_runtime(settings)
 
         # Refuses to boot when a compute backend's own reported capacity
-        # cannot honor RUN_VM_SLOTS (see services/spawners.py); an
+        # cannot honor RUN_VM_SLOTS (see services/spawners.py). An
         # unreachable backend only warns, the same RuntimeError idiom as
         # the check above.
         await asyncio.to_thread(

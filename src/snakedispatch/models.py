@@ -18,8 +18,8 @@ from snakedispatch.control import (
 )
 
 # The launcher's own run VM sizing headroom, kept apart from whatever the run
-# itself needs: a flat base plus one increment per slot the launcher may hold
-# open at once, so the host never runs out of memory to the scheduler, the
+# itself needs. A flat base plus one increment per slot the launcher may hold
+# open at once, so the host always has memory left for the scheduler, the
 # guest agent and every other concurrent VM's own share of headroom.
 RUN_VM_HEADROOM_BASE_MIB = 2048
 RUN_VM_HEADROOM_PER_SLOT_MIB = 512
@@ -98,7 +98,7 @@ class HealthResponse(BaseModel):
     """Launcher-level health: transport reachability plus the configured runtime.
 
     `vm_cpus`, `vm_memory_mib`, `max_vms` and `host_memory_mib` are only
-    filled when `runtime` is `microvm`; every other runtime leaves all four
+    filled when `runtime` is `microvm`. Every other runtime leaves all four
     (and `image_digest`/`kvm_available`) as `None`.
     """
 

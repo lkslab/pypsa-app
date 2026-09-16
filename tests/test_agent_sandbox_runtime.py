@@ -3,8 +3,8 @@
 No KVM and no real microVM boot: every microsandbox symbol `agent.sandbox`
 calls is replaced with an in-process fake, and the shared host/image helpers
 (`snakedispatch.vmhost.check_vm_host`, `snakedispatch.vmimage.prepare_image`)
-are monkeypatched directly rather than the lower-level pieces they wrap --
-their own behaviour is covered by tests/snakedispatch/test_vmhost.py and
+are monkeypatched directly rather than the lower-level pieces they wrap.
+Their own behaviour is covered by tests/snakedispatch/test_vmhost.py and
 test_vmimage.py. Still skipped entirely (via importorskip) when the `sandbox`
 extra isn't installed, since `agent.sandbox` imports microsandbox at module
 level.
@@ -71,7 +71,7 @@ class _FakeSandbox:
 
 
 class _FakeImage:
-    """Stand-in for `microsandbox.Image`; only `oci()` runs post-`prepare_image`."""
+    """Stand-in for `microsandbox.Image`. Only `oci()` runs post-`prepare_image`."""
 
     def oci(self, reference: str, **kwargs: Any) -> str:
         del kwargs
@@ -220,7 +220,7 @@ async def test_start_reads_digest_after_probe_when_prepare_image_reports_none(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A not-yet-local registry ref makes `prepare_image` report
-    `digest=None` (see test_vmimage.py); `start()` must read the digest after
+    `digest=None` (see test_vmimage.py). `start()` must read the digest after
     its own boot probe has pulled the image, rather than leave it None."""
     prepared = PreparedImage(
         ref="ghcr.io/example/sandbox:latest",
@@ -266,8 +266,8 @@ async def test_start_raises_when_late_digest_read_fails(
 async def test_start_adopts_the_ref_and_pull_policy_prepare_image_returns(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`start()` must carry `prepare_image`'s resolution through unchanged:
-    the tarball-vs-registry decision itself is exercised in
+    """`start()` must carry `prepare_image`'s resolution through unchanged.
+    The tarball-vs-registry decision itself is exercised in
     tests/snakedispatch/test_vmimage.py, not here."""
     prepared = PreparedImage(
         ref="pypsa-app-sandbox:loaded",
@@ -464,8 +464,8 @@ class _FakeRunSandbox:
 
 
 class _FakeExecutorSandboxSDK:
-    """Stand-in for `microsandbox.Sandbox` as `MicroVMExecutor` calls it:
-    records every `create` call and hands back a canned successful exec."""
+    """Stand-in for `microsandbox.Sandbox` as `MicroVMExecutor` calls it.
+    Records every `create` call and hands back a canned successful exec."""
 
     def __init__(self) -> None:
         self.create_calls: list[dict[str, Any]] = []
@@ -476,7 +476,7 @@ class _FakeExecutorSandboxSDK:
 
 
 class _FakeNetwork:
-    """Stand-in for `microsandbox.Network`: returns identifiable sentinels
+    """Stand-in for `microsandbox.Network`. Returns identifiable sentinels
     instead of relying on the real SDK's `Network` supporting equality."""
 
     NONE = "network:none"

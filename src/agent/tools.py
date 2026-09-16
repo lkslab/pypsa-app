@@ -184,7 +184,7 @@ async def _run_exec(
 ) -> dict[str, Any]:
     """Run one exec-tool command, reporting an `ExecutorError` as `{"error": ...}`.
 
-    `timeout` defaults to the tool-call timeout; the dry-run job class passes
+    `timeout` defaults to the tool-call timeout. The dry-run job class passes
     its own (`exec_config.dryrun_timeout`) instead.
     """
     try:
@@ -242,10 +242,8 @@ async def snakemake_impl(
     if not execute:
         exec_config, root = _require_project_dir(deps)
         # -n is owned by the tool and prepended, so a bare no-dry-run call is
-        # impossible. Run through pixi so the dry-run sees the project's own
-        # pixi.lock environment, in the dry-run job class's own sandbox
-        # (runner image, network on, the shared pixi cache) or, under
-        # unsafe-process, pixi from the agent container's own PATH.
+        # impossible. Run through pixi so the dry-run resolves the project's
+        # own pixi.lock environment.
         argv = (
             ["pixi", "run", "snakemake", "-n"]
             + (["--configfile", configfile] if configfile else [])

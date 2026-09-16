@@ -229,7 +229,7 @@ class TestCreate:
     ) -> None:
         """`run.sh` is written before `spawn_detached`, so a launch that
         never started (the microVM cap, a boot failure, ...) must not leave
-        it behind: `create`'s own idempotency check at the top would
+        it behind. `create`'s own idempotency check at the top would
         otherwise see it on a retry, short-circuit to `status()`, and report
         `queued` forever with nothing ever launched.
         """
@@ -345,7 +345,7 @@ class TestStatus:
         transport = _ExitsDuringLivenessProbeTransport()
         transport.files[_marker()] = b"#!/bin/bash\n"
         transport.files[_pid_path()] = b"777"
-        # Not in alive_jobs: the liveness probe reports the job gone, racing
+        # Not in alive_jobs. The liveness probe reports the job gone, racing
         # with the exit file that appears in that same call.
         backend = ShellBackend(transport, _config())
 

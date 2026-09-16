@@ -26,7 +26,7 @@ def test_kvm_unavailable_for_a_path_that_cannot_be_opened_read_write(
     must also attempt a real read-write open, not stop at `os.access`."""
     device = tmp_path / "kvm"
     device.write_text("")
-    device.chmod(stat.S_IRUSR)  # read-only: os.access(R_OK|W_OK) already fails
+    device.chmod(stat.S_IRUSR)  # read-only, os.access(R_OK|W_OK) already fails
 
     assert kvm_available(device) is False
 

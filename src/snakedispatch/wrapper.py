@@ -62,7 +62,7 @@ def build_wrapper_script(
     environment never does), inserts the cache flags after the logger args
     and before `--configfile`, and removes the per-job storage subdir after
     snakemake exits and before the exit-code file is written (still the
-    script's last write) — snakemake's own exit status is saved to a shell
+    script's last write). Snakemake's own exit status is saved to a shell
     variable first, so the cleanup's own exit status can never overwrite it.
     """
     pixi = shlex.quote(pixi_path)

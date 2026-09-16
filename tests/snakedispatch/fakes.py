@@ -82,9 +82,9 @@ class FakeTransport(Transport):
     async def terminate(
         self, job_id: str, workdir: str, *, force: bool = False
     ) -> bool:
-        """Record the call; any termination signal kills the job at once.
+        """Record the call. Any termination signal kills the job at once.
 
-        Matches both real transports for the base case: only a scenario that
+        Matches both real transports for the base case. Only a scenario that
         needs a job to resist `SIGTERM` gets its own subclass overriding this.
         """
         self.terminated.append((job_id, force))
@@ -125,7 +125,7 @@ def write_fake_pixi(
     exits 0 when `has_plugin`, non-zero otherwise. `pixi run snakemake
     --unlock ...` (the wrapper's unlock line) echoes `unlock_lines` to stdout
     (captured by the wrapper into `stdout.log`, same as the main invocation's
-    own output) then exits 0 at once, no sleep, no events; when `argv_log` is
+    own output) then exits 0 at once, no sleep, no events. When `argv_log` is
     given it still logs its own argv first, ahead of the main invocation's.
     `pixi run snakemake ...` (the main invocation) echoes `lines` to stdout
     (captured by the wrapper into `stdout.log`), appends `events_lines` to
