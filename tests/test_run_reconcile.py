@@ -1196,6 +1196,28 @@ def test_lifespan_refuses_to_boot_on_a_spawner_mismatch(
         pass
 
 
+def test_lifespan_refuses_to_boot_on_a_launcher_capacity_mismatch(
+    app_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`verify_launcher_runtimes` raising during the lifespan (right after
+    `verify_agent_runtime`) must stop the app from ever serving, the same
+    `RuntimeError` idiom the spawner-mismatch check already uses."""
+    app_factory()  # isolated sqlite db, migrated, settings patched onto tmp_path
+
+    def _raise(_settings: object, _registry: object) -> None:
+        msg = "RUN_VM_SLOTS=2 exceeds the hard cap max_vms=1 of compute backend cluster"
+        raise SpawnerMismatchError(msg)
+
+    monkeypatch.setattr(main_module, "verify_launcher_runtimes", _raise)
+
+    app = create_app(settings_module.settings)
+    with (
+        pytest.raises(RuntimeError, match="RUN_VM_SLOTS"),
+        TestClient(app),
+    ):
+        pass
+
+
 def test_lifespan_refuses_to_boot_when_run_vm_limits_cannot_be_created(
     app_factory,
     monkeypatch: pytest.MonkeyPatch,

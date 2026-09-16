@@ -60,7 +60,10 @@ from pypsa_app.backend.services.backend_registry import (
 )
 from pypsa_app.backend.services.run_limits import ensure_run_vm_limits
 from pypsa_app.backend.services.run_reconcile import ReconcileHealth, run_reconcile_loop
-from pypsa_app.backend.services.spawners import verify_agent_runtime
+from pypsa_app.backend.services.spawners import (
+    verify_agent_runtime,
+    verify_launcher_runtimes,
+)
 from pypsa_app.backend.settings import API_V1_PREFIX, Settings
 from pypsa_app.backend.settings import settings as default_settings
 from pypsa_app.backend.tasks.serving import LocalPrefect
@@ -242,6 +245,14 @@ def _make_lifespan(
         # agent only warns; see services/spawners.py), the same RuntimeError
         # idiom the rate-limit storage check above already uses.
         await verify_agent_runtime(settings)
+
+        # Refuses to boot when a compute backend's own reported capacity
+        # cannot honor RUN_VM_SLOTS (see services/spawners.py); an
+        # unreachable backend only warns, the same RuntimeError idiom as
+        # the check above.
+        await asyncio.to_thread(
+            verify_launcher_runtimes, settings, app.state.backend_registry
+        )
 
         # One reconcile loop in both modes: every run executes as a Prefect
         # flow now, local or HPC, so the crash net that catches a flow that

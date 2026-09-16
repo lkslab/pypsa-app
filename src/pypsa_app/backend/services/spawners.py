@@ -15,13 +15,17 @@ launcher as a deployment fact rather than a boot failure.
 """
 
 import logging
-from typing import Literal, NamedTuple
+from typing import TYPE_CHECKING, Literal, NamedTuple
 
 import httpx
 from pydantic import BaseModel, ConfigDict
 
 from pypsa_app.backend.services.compute import ComputeBackend
 from pypsa_app.backend.settings import Settings
+from snakedispatch.models import vm_headroom_mib
+
+if TYPE_CHECKING:
+    from pypsa_app.backend.services.backend_registry import BackendRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -38,11 +42,17 @@ __all__ = [
     "probe_agent",
     "probe_launcher",
     "verify_agent_runtime",
+    "verify_launcher_runtimes",
 ]
 
 
 class SpawnerHealth(BaseModel):
-    """The health fields this process cares about, from either spawner."""
+    """The health fields this process cares about, from either spawner.
+
+    `vm_cpus`, `vm_memory_mib`, `max_vms` and `host_memory_mib` are only ever
+    set by a launcher (`snakedispatch.models.HealthResponse`), and only for a
+    `microvm` runtime; the agent's own `/health` payload never carries them.
+    """
 
     model_config = ConfigDict(extra="ignore")
 
@@ -50,6 +60,10 @@ class SpawnerHealth(BaseModel):
     runtime: Runtime
     image_digest: str | None = None
     kvm_available: bool | None = None
+    vm_cpus: int | None = None
+    vm_memory_mib: int | None = None
+    max_vms: int | None = None
+    host_memory_mib: int | None = None
 
 
 class SpawnerProbe(NamedTuple):
@@ -136,3 +150,51 @@ async def verify_agent_runtime(settings: Settings) -> None:
     if reported == "microvm" and probe.health.image_digest is None:
         msg = "AGENT_EXEC_RUNTIME=microvm but the agent service reports no image digest"
         raise SpawnerMismatchError(msg)
+
+
+def verify_launcher_runtimes(settings: Settings, registry: "BackendRegistry") -> None:
+    """Refuse to boot when a compute backend's own reported capacity cannot
+    honor `settings.run_vm_slots`.
+
+    No-op in local mode (there are no compute backends to ask) and when the
+    registry holds none. Unreachable only warns, the same deployment-fact
+    treatment `verify_agent_runtime` gives an agent that isn't up yet. Only a
+    `microvm` backend is checked for capacity; every other reported runtime is
+    left alone (`probe_backends` already logs those at INFO/WARNING).
+    """
+    if settings.is_local:
+        return
+
+    for backend_id, backend in registry.all_backends().items():
+        name = registry.get_name(backend_id) or str(backend_id)
+        probe = probe_launcher(backend)
+        if not probe.reachable:
+            logger.warning(
+                "Compute backend %s unreachable at startup: %s", name, probe.error
+            )
+            continue
+        if probe.health is None or probe.health.runtime != "microvm":
+            continue
+
+        health = probe.health
+        if health.image_digest is None:
+            msg = f"Compute backend {name} reports runtime microvm with no image digest"
+            raise SpawnerMismatchError(msg)
+
+        slots = settings.run_vm_slots
+        if health.max_vms is not None and slots > health.max_vms:
+            msg = (
+                f"RUN_VM_SLOTS={slots} exceeds the hard cap "
+                f"max_vms={health.max_vms} of compute backend {name}"
+            )
+            raise SpawnerMismatchError(msg)
+
+        if health.vm_memory_mib is not None and health.host_memory_mib is not None:
+            headroom = vm_headroom_mib(slots)
+            if slots * health.vm_memory_mib > health.host_memory_mib - headroom:
+                msg = (
+                    f"RUN_VM_SLOTS={slots} x {health.vm_memory_mib} MiB exceeds "
+                    f"{health.host_memory_mib} MiB minus {headroom} MiB headroom "
+                    f"on compute backend {name}"
+                )
+                raise SpawnerMismatchError(msg)
