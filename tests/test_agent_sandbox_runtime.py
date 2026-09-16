@@ -17,7 +17,7 @@ import pytest
 
 pytest.importorskip("microsandbox")
 
-from microsandbox import MicrosandboxError, PullPolicy
+from microsandbox import ExecEventType, MicrosandboxError, PullPolicy
 
 import agent.sandbox as sandbox_module
 from agent.runtime import RuntimeUnavailableError
@@ -31,6 +31,11 @@ _DEFAULT_PREPARED = PreparedImage(
     ref="ghcr.io/example/sandbox:latest",
     pull_policy=PullPolicy.IF_MISSING,
     digest="sha256:deadbeef",
+)
+_DEFAULT_RUNNER_PREPARED = PreparedImage(
+    ref="ghcr.io/example/runner:latest",
+    pull_policy=PullPolicy.IF_MISSING,
+    digest="sha256:runnerbeef",
 )
 
 
@@ -84,6 +89,10 @@ def _settings(**overrides: Any) -> AgentSettings:
         "sandbox_image": "ghcr.io/example/sandbox:latest",
         "sandbox_cpus": 1,
         "sandbox_memory_mib": 512,
+        "runner_image": "ghcr.io/example/runner:latest",
+        "pixi_cache_dir": "/cache/pixi",
+        "dryrun_cpus": 1,
+        "dryrun_memory_mib": 512,
     }
     values.update(overrides)
     return AgentSettings(**values)
@@ -94,13 +103,21 @@ def _patch_healthy_start(
     *,
     fail_exec: bool = False,
     prepared: PreparedImage = _DEFAULT_PREPARED,
+    runner_prepared: PreparedImage = _DEFAULT_RUNNER_PREPARED,
 ) -> _FakeSandbox:
     """Patch `check_vm_host`, `prepare_image` and the SDK so `start()` reaches
-    (and, unless `fail_exec`, passes) the boot probe."""
+    (and, unless `fail_exec`, passes) both boot probes.
+
+    `fake_prepare_image` tells the sandbox and runner images apart by
+    `loaded_tag`, the same way `MicroVMRuntime.start()` calls `prepare_image`
+    with a different tag for each.
+    """
     fake_sandbox = _FakeSandbox(fail_exec=fail_exec)
 
     async def fake_prepare_image(setting: str, *, loaded_tag: str) -> PreparedImage:
-        del setting, loaded_tag
+        del setting
+        if loaded_tag == sandbox_module._RUNNER_LOADED_TAG:
+            return runner_prepared
         return prepared
 
     monkeypatch.setattr(sandbox_module, "check_vm_host", lambda: None)
@@ -179,7 +196,24 @@ async def test_health_after_successful_start_carries_digest(
     health = runtime.health()
     assert health.runtime == "microvm"
     assert health.image_digest == "sha256:deadbeef"
+    assert health.runner_image_digest == "sha256:runnerbeef"
     assert health.kvm_available is True
+
+
+async def test_start_prepares_both_images(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`start()` boot-probes the tool sandbox and the dry-run runner, so a
+    call that only checks one image is missing coverage of the other."""
+    fake_sandbox = _patch_healthy_start(monkeypatch)
+    runtime = MicroVMRuntime(_settings())
+
+    await runtime.start()
+
+    assert runtime.image_ref == "ghcr.io/example/sandbox:latest"
+    assert runtime.runner is not None
+    assert runtime.runner.ref == "ghcr.io/example/runner:latest"
+    assert runtime.runner.digest == "sha256:runnerbeef"
+    # One boot probe per image.
+    assert len(fake_sandbox.create_calls) == 2
 
 
 async def test_start_reads_digest_after_probe_when_prepare_image_reports_none(
@@ -254,13 +288,13 @@ async def test_start_adopts_the_ref_and_pull_policy_prepare_image_returns(
 # --- mount table --------------------------------------------------------------
 
 
-def test_volumes_mounts_the_real_git_dir_read_only(tmp_path: Path) -> None:
+def test_tool_volumes_mounts_the_real_git_dir_read_only(tmp_path: Path) -> None:
     cwd = tmp_path / "project"
     (cwd / ".git").mkdir(parents=True)
     shadow_root = tmp_path / "shadow"
     shadow_root.mkdir()
 
-    volumes = sandbox_module._volumes(cwd, shadow_root, workdir_quota_mib=512)
+    volumes = sandbox_module.tool_volumes(cwd, shadow_root, workdir_quota_mib=512)
 
     workdir = volumes[str(cwd)]
     assert workdir.bind == str(cwd)
@@ -278,7 +312,7 @@ def test_volumes_mounts_the_real_git_dir_read_only(tmp_path: Path) -> None:
     assert (git.noexec, git.nosuid, git.nodev) == (True, True, True)
 
 
-def test_volumes_shadows_a_missing_git_dir_with_an_empty_read_only_scratch(
+def test_tool_volumes_shadows_a_missing_git_dir_with_an_empty_read_only_scratch(
     tmp_path: Path,
 ) -> None:
     """No checkout yet (a provisioned project before its workspace clone):
@@ -288,10 +322,226 @@ def test_volumes_shadows_a_missing_git_dir_with_an_empty_read_only_scratch(
     shadow_root = tmp_path / "shadow"
     shadow_root.mkdir()
 
-    volumes = sandbox_module._volumes(cwd, shadow_root, workdir_quota_mib=512)
+    volumes = sandbox_module.tool_volumes(cwd, shadow_root, workdir_quota_mib=512)
 
     git = volumes[str(cwd / ".git")]
     assert git.bind == str(shadow_root / "git")
     assert git.readonly is True
     assert list((shadow_root / "git").iterdir()) == []
     assert not (cwd / ".git").exists()
+
+
+def test_tool_volumes_every_bind_is_mirror(tmp_path: Path) -> None:
+    cwd = tmp_path / "project"
+    (cwd / ".git").mkdir(parents=True)
+    shadow_root = tmp_path / "shadow"
+    shadow_root.mkdir()
+
+    volumes = sandbox_module.tool_volumes(cwd, shadow_root, workdir_quota_mib=512)
+
+    assert volumes
+    for mount in volumes.values():
+        assert mount.host_permissions == sandbox_module.HostPermissions.MIRROR
+
+
+def test_dryrun_volumes_adds_the_pixi_cache_bind(tmp_path: Path) -> None:
+    cwd = tmp_path / "project"
+    cwd.mkdir()
+    shadow_root = tmp_path / "shadow"
+    shadow_root.mkdir()
+    settings = _settings(pixi_cache_dir=str(tmp_path / "pixi-cache"))
+
+    volumes = sandbox_module.dryrun_volumes(cwd, shadow_root, settings)
+
+    pixi_mount = volumes[str(tmp_path / "pixi-cache")]
+    assert pixi_mount.bind == str(tmp_path / "pixi-cache")
+    assert pixi_mount.quota_mib == settings.cache_quota_mib
+    assert pixi_mount.host_permissions == sandbox_module.HostPermissions.MIRROR
+    # tool_volumes' own three entries plus the pixi cache.
+    assert len(volumes) == 4
+
+
+def test_dryrun_volumes_adds_the_download_cache_bind_when_set(tmp_path: Path) -> None:
+    cwd = tmp_path / "project"
+    cwd.mkdir()
+    shadow_root = tmp_path / "shadow"
+    shadow_root.mkdir()
+    settings = _settings(
+        pixi_cache_dir=str(tmp_path / "pixi-cache"),
+        download_cache_dir=str(tmp_path / "downloads"),
+    )
+
+    volumes = sandbox_module.dryrun_volumes(cwd, shadow_root, settings)
+
+    download_mount = volumes["/home/appuser/.cache"]
+    assert download_mount.bind == str(tmp_path / "downloads")
+    assert download_mount.quota_mib == settings.cache_quota_mib
+    assert download_mount.host_permissions == sandbox_module.HostPermissions.MIRROR
+    assert len(volumes) == 5
+
+
+def test_dryrun_volumes_every_bind_is_mirror(tmp_path: Path) -> None:
+    cwd = tmp_path / "project"
+    cwd.mkdir()
+    shadow_root = tmp_path / "shadow"
+    shadow_root.mkdir()
+    settings = _settings(
+        pixi_cache_dir=str(tmp_path / "pixi-cache"),
+        download_cache_dir=str(tmp_path / "downloads"),
+    )
+
+    volumes = sandbox_module.dryrun_volumes(cwd, shadow_root, settings)
+
+    assert volumes
+    for mount in volumes.values():
+        assert mount.host_permissions == sandbox_module.HostPermissions.MIRROR
+
+
+def test_dryrun_env_carries_the_pixi_cache_dir() -> None:
+    settings = _settings(pixi_cache_dir="/cache/pixi")
+
+    env = sandbox_module.dryrun_env(settings)
+
+    assert env == {
+        "HOME": "/home/appuser",
+        "PATH": "/usr/local/bin:/usr/bin:/bin",
+        "LANG": "C.UTF-8",
+        "PIXI_CACHE_DIR": "/cache/pixi",
+        "PYTHONUNBUFFERED": "1",
+    }
+
+
+# --- MicroVMExecutor.run: job-class dispatch -----------------------------------
+
+
+class _FakeExecEvent:
+    def __init__(
+        self,
+        event_type: ExecEventType,
+        data: bytes | None = None,
+        code: int | None = None,
+    ) -> None:
+        self.event_type = event_type
+        self.data = data
+        self.code = code
+
+
+class _FakeExecHandle:
+    """A canned, immediately-successful `ExecHandle`."""
+
+    def __init__(self, events: list[_FakeExecEvent]) -> None:
+        self._events = events
+
+    def __aiter__(self):
+        return self._iter()
+
+    async def _iter(self):
+        for event in self._events:
+            yield event
+
+    async def kill(self) -> None:
+        return None
+
+
+class _FakeRunSandbox:
+    """Stand-in for the object `Sandbox.create(...)` returns to the executor."""
+
+    def __init__(self) -> None:
+        self.destroyed = False
+
+    async def exec_stream(self, *args: Any, **kwargs: Any) -> _FakeExecHandle:
+        del args, kwargs
+        return _FakeExecHandle(
+            [
+                _FakeExecEvent(ExecEventType.STDOUT, data=b"ok"),
+                _FakeExecEvent(ExecEventType.EXITED, code=0),
+            ]
+        )
+
+    async def destroy(self, *, force: bool = False) -> None:
+        del force
+        self.destroyed = True
+
+
+class _FakeExecutorSandboxSDK:
+    """Stand-in for `microsandbox.Sandbox` as `MicroVMExecutor` calls it:
+    records every `create` call and hands back a canned successful exec."""
+
+    def __init__(self) -> None:
+        self.create_calls: list[dict[str, Any]] = []
+
+    async def create(self, name: str, **kwargs: Any) -> _FakeRunSandbox:
+        self.create_calls.append({"name": name, **kwargs})
+        return _FakeRunSandbox()
+
+
+class _FakeNetwork:
+    """Stand-in for `microsandbox.Network`: returns identifiable sentinels
+    instead of relying on the real SDK's `Network` supporting equality."""
+
+    NONE = "network:none"
+
+    def none(self) -> str:
+        return self.NONE
+
+    def from_profiles(self, *profiles: Any) -> tuple[str, ...]:
+        return ("network:profiles", *(str(p) for p in profiles))
+
+
+async def _started_runtime(monkeypatch: pytest.MonkeyPatch) -> MicroVMRuntime:
+    _patch_healthy_start(monkeypatch)
+    runtime = MicroVMRuntime(_settings())
+    await runtime.start()
+    return runtime
+
+
+async def test_tool_run_boots_the_sandbox_image_with_no_network(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    runtime = await _started_runtime(monkeypatch)
+    exec_sdk = _FakeExecutorSandboxSDK()
+    fake_network = _FakeNetwork()
+    monkeypatch.setattr(sandbox_module, "Sandbox", exec_sdk)
+    monkeypatch.setattr(sandbox_module, "Network", fake_network)
+    executor = runtime.executor_for("user-1")
+
+    result = await executor.run(["echo", "hi"], tmp_path, timeout=5, output_cap=1024)
+
+    assert result.exit_code == 0
+    [call] = exec_sdk.create_calls
+    assert call["image"] == f"oci:{runtime.image_ref}"
+    assert call["network"] == fake_network.NONE
+    assert call["env"] == sandbox_module._SANDBOX_ENV
+
+
+async def test_dryrun_run_boots_the_runner_image_with_public_network_and_pixi_cache(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    runtime = await _started_runtime(monkeypatch)
+    exec_sdk = _FakeExecutorSandboxSDK()
+    fake_network = _FakeNetwork()
+    monkeypatch.setattr(sandbox_module, "Sandbox", exec_sdk)
+    monkeypatch.setattr(sandbox_module, "Network", fake_network)
+    executor = runtime.executor_for("user-1")
+
+    result = await executor.run(
+        ["pixi", "run", "snakemake", "-n"],
+        tmp_path,
+        timeout=5,
+        output_cap=1024,
+        job="dryrun",
+    )
+
+    assert result.exit_code == 0
+    [call] = exec_sdk.create_calls
+    assert runtime.runner is not None
+    assert call["image"] == f"oci:{runtime.runner.ref}"
+    expected_network = fake_network.from_profiles(sandbox_module.NetworkProfile.PUBLIC)
+    assert call["network"] == expected_network
+    assert call["env"] == sandbox_module.dryrun_env(runtime.settings)
+    pixi_cache_dir = runtime.settings.pixi_cache_dir
+    assert pixi_cache_dir is not None
+    volumes = call["volumes"]
+    mirror = sandbox_module.HostPermissions.MIRROR
+    assert volumes[pixi_cache_dir].bind == pixi_cache_dir
+    assert volumes[pixi_cache_dir].host_permissions == mirror

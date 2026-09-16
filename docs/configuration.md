@@ -97,6 +97,7 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `AGENT_EXEC_TIMEOUT` | Wall clock limit in seconds for one execution tool call. | `120` | server |
 | `AGENT_EXEC_OUTPUT_CAP` | Max bytes of combined stdout/stderr kept per execution call. | `32768` | server |
 | `AGENT_EXEC_PYTHON` | Interpreter used for the run_python tool. | `python3` | server |
+| `AGENT_DRYRUN_TIMEOUT` | Wall clock limit in seconds for one snakemake dry-run call. | `300` | server |
 | `KNOWLEDGE_REPO_TOKEN` | GitHub token for cloning the private knowledge base repo. Unset relies on ambient git credentials. | - | server |
 | `AGENT_DEFAULT_WORKFLOW_REPO` | Default workflow repo the agent checks out for a new workdir. | `https://github.com/PyPSA/pypsa-eur` | server |
 
@@ -142,6 +143,13 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `AGENT_SANDBOX_MAX_VMS` | Global cap on concurrently running tool-call sandboxes. | `4` | agent |
 | `AGENT_SANDBOX_MAX_VMS_PER_USER` | Per-user cap on concurrently running tool-call sandboxes. | `2` | agent |
 | `AGENT_SANDBOX_ADMISSION_WAIT` | Seconds a tool call waits for a free sandbox admission slot before failing. | `30.0` | agent |
+| `AGENT_RUNNER_IMAGE` | Registry reference or saved tarball of the dry-run runner image. Required when exec_runtime is microvm. | - | agent |
+| `AGENT_PIXI_CACHE_DIR` | Absolute path to the pixi package cache shared across dry-run sandboxes. Required when exec_runtime is microvm. | - | agent |
+| `AGENT_DOWNLOAD_CACHE_DIR` | Absolute path to Snakemake's shared download cache, mounted into each dry-run sandbox. | - | agent |
+| `AGENT_DRYRUN_CPUS` | vCPUs allotted to each dry-run sandbox. | `2` | agent |
+| `AGENT_DRYRUN_MEMORY_MIB` | Memory in MiB allotted to each dry-run sandbox. | `4096` | agent |
+| `AGENT_DRYRUN_ROOTFS_MIB` | Root filesystem size in MiB for each dry-run sandbox. | `2048` | agent |
+| `AGENT_CACHE_QUOTA_MIB` | Quota in MiB for a dry-run sandbox's cache bind mounts. | `512000` | agent |
 
 ## Snakedispatch launcher
 

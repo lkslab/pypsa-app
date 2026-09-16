@@ -576,6 +576,16 @@ class Settings(BaseSettings):
             "depends_on": "agent_service_url",
         },
     )
+    agent_dryrun_timeout: int = Field(
+        default=300,
+        ge=1,
+        description="Wall clock limit in seconds for one snakemake dry-run call.",
+        json_schema_extra={
+            "server_only": True,
+            "category": "Agent",
+            "depends_on": "agent_service_url",
+        },
+    )
     knowledge_repo_token: str | None = Field(
         default=None,
         description=(

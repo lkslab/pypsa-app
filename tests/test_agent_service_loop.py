@@ -28,7 +28,7 @@ class _RecordingExecutor:
     def __init__(self) -> None:
         self.calls: list[list[str]] = []
 
-    async def run(self, argv, cwd, timeout, output_cap):  # noqa: ASYNC109 matches the Executor protocol
+    async def run(self, argv, cwd, timeout, output_cap, *, job="tool"):  # noqa: ASYNC109 matches the Executor protocol
         self.calls.append(argv)
         return ExecResult(
             stdout="ok", stderr="", exit_code=0, truncated=False, timed_out=False
@@ -73,6 +73,7 @@ def _exec_request(project: ProjectDirInfo | None = None) -> TurnRequest:
             timeout=30,
             output_cap=4096,
             default_repo_url="http://repo",
+            dryrun_timeout=300,
         ),
         project=project
         or ProjectDirInfo(
@@ -609,6 +610,7 @@ async def test_attach_figure_emits_figure_event(tmp_path: Path) -> None:
             timeout=30,
             output_cap=4096,
             default_repo_url="http://repo",
+            dryrun_timeout=300,
         ),
         project=ProjectDirInfo(
             project_id=project_id, workflow_url="http://repo", workdir=str(project_dir)

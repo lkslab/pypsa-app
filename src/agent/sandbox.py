@@ -1,7 +1,12 @@
 """The microVM runtime: `ExecRuntime` and `Executor` over the microsandbox SDK.
 
 The only module in the agent service allowed to import `microsandbox` (the
-`sandbox` extra). One ephemeral libkrun microVM per tool call: the workdir is
+`sandbox` extra). One ephemeral libkrun microVM per call, in one of two job
+classes: `tool` (every tool call but the snakemake dry-run) boots the tool
+sandbox image with no network, `dryrun` (the snakemake dry-run) boots the
+runner image instead, with the PUBLIC network profile and the shared pixi
+cache bind-mounted in, so it resolves the project's own `pixi.lock`
+environment. Both share the same workdir isolation: the workdir is
 bind-mounted at its real host path so file paths round-trip unchanged, and a
 throwaway empty directory is bind-mounted over `<workdir>/.pypsa-app` to hide
 the app-owned state directory -- the guest sees it empty and writable, its
@@ -10,9 +15,9 @@ call so the real app state is never exposed or touched. (A tmpfs would keep
 those writes off the host disk entirely, but the SDK mounts one root-owned,
 leaving the non-root guest unable to write into its own shadow.) `<workdir>/.git`
 is bind-mounted read-only: the api process runs git in that same checkout
-later, so the guest must never be able to plant hooks or config there. Network
-is disabled, the guest uid mirrors the host process, and admission is capped
-globally and per user through `agent.admission.SandboxAdmission`.
+later, so the guest must never be able to plant hooks or config there. The
+guest uid mirrors the host process, and admission is capped globally and per
+user through `agent.admission.SandboxAdmission`.
 """
 
 import asyncio
@@ -20,6 +25,7 @@ import logging
 import os
 import shutil
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import uuid4
@@ -28,11 +34,13 @@ from microsandbox import (
     ExecEventType,
     ExecHandle,
     ExecTimeoutError,
+    HostPermissions,
     Image,
     MicrosandboxError,
     MountConfig,
     MountKind,
     Network,
+    NetworkProfile,
     PullPolicy,
     RootDisk,
     Sandbox,
@@ -40,20 +48,27 @@ from microsandbox import (
 )
 
 from agent.admission import SandboxAdmission
-from agent.executor import ExecResult, SandboxStartError, decode_capped, workdir_lock
+from agent.executor import (
+    ExecResult,
+    JobClass,
+    SandboxStartError,
+    decode_capped,
+    workdir_lock,
+)
 from agent.runtime import Runtime, RuntimeHealth, RuntimeUnavailableError
 from snakedispatch.control import APP_DIR
 from snakedispatch.vmhost import VmHostError, check_vm_host
-from snakedispatch.vmimage import VmImageError, prepare_image
+from snakedispatch.vmimage import PreparedImage, VmImageError, prepare_image
 
 if TYPE_CHECKING:
     from agent.settings import AgentSettings
 
 logger = logging.getLogger(__name__)
 
-# The tag a loaded tarball is given so start() and every call use the same
+# The tags a loaded tarball is given so start() and every call use the same
 # reference regardless of what the tarball's own image name is.
 _LOADED_TAG = "pypsa-app-sandbox:loaded"
+_RUNNER_LOADED_TAG = "pypsa-app-runner:loaded"
 
 # The tool-call sandbox's whole guest environment; nothing is inherited from
 # the agent process.
@@ -64,6 +79,10 @@ _SANDBOX_ENV = {
     "MPLBACKEND": "Agg",
 }
 
+# Guest-side home directory in the runner image, matching the launcher's own
+# run-VM guest (`snakedispatch.transports.microvm.GUEST_HOME`).
+_RUNNER_HOME = "/home/appuser"
+
 # Write quota for the throwaway scratch that shadows the app-owned state
 # directory. Small: it only needs to shadow a directory name, never hold real
 # content.
@@ -73,10 +92,33 @@ _APP_DIR_SHADOW_QUOTA_MIB = 16
 _GIT_DIR = ".git"
 
 
-def _volumes(
+def dryrun_env(settings: "AgentSettings") -> dict[str, str]:
+    """The dry-run sandbox's whole guest environment.
+
+    Nothing is inherited from the agent process. Unlike `_SANDBOX_ENV`, this
+    depends on `settings.pixi_cache_dir`, so it is built per call rather than
+    held as a module constant.
+    """
+    pixi_cache_dir = settings.pixi_cache_dir
+    if pixi_cache_dir is None:
+        # AgentSettings enforces this at construction when exec_runtime ==
+        # "microvm", the only runtime that ever builds a dry-run env.
+        msg = "AGENT_PIXI_CACHE_DIR is required when AGENT_EXEC_RUNTIME=microvm"
+        raise RuntimeUnavailableError(msg)
+    return {
+        "HOME": _RUNNER_HOME,
+        "PATH": "/usr/local/bin:/usr/bin:/bin",
+        "LANG": "C.UTF-8",
+        "PIXI_CACHE_DIR": pixi_cache_dir,
+        "PYTHONUNBUFFERED": "1",
+    }
+
+
+def tool_volumes(
     cwd: Path, shadow_root: Path, workdir_quota_mib: int
 ) -> dict[str, MountConfig]:
-    """The guest's mount table for one call, creating the scratch dirs it binds.
+    """The tool-call sandbox's mount table for one call, creating the scratch
+    dirs it binds.
 
     The workdir is mounted at its real path. `.pypsa-app` is shadowed by an
     empty writable scratch under `shadow_root`. `.git` is the real directory
@@ -98,6 +140,7 @@ def _volumes(
             kind=MountKind.BIND,
             bind=str(cwd),
             quota_mib=workdir_quota_mib,
+            host_permissions=HostPermissions.MIRROR,
         ),
         str(cwd / APP_DIR): MountConfig(
             kind=MountKind.BIND,
@@ -106,6 +149,7 @@ def _volumes(
             noexec=True,
             nosuid=True,
             nodev=True,
+            host_permissions=HostPermissions.MIRROR,
         ),
         str(cwd / _GIT_DIR): MountConfig(
             kind=MountKind.BIND,
@@ -114,8 +158,38 @@ def _volumes(
             noexec=True,
             nosuid=True,
             nodev=True,
+            host_permissions=HostPermissions.MIRROR,
         ),
     }
+
+
+def dryrun_volumes(
+    cwd: Path, shadow_root: Path, settings: "AgentSettings"
+) -> dict[str, MountConfig]:
+    """The dry-run sandbox's mount table: `tool_volumes` plus the shared pixi
+    cache (and, when set, the shared download cache).
+    """
+    volumes = tool_volumes(cwd, shadow_root, settings.sandbox_workdir_quota_mib)
+    pixi_cache_dir = settings.pixi_cache_dir
+    if pixi_cache_dir is None:
+        # AgentSettings enforces this at construction when exec_runtime ==
+        # "microvm", the only runtime that ever builds dry-run volumes.
+        msg = "AGENT_PIXI_CACHE_DIR is required when AGENT_EXEC_RUNTIME=microvm"
+        raise RuntimeUnavailableError(msg)
+    volumes[pixi_cache_dir] = MountConfig(
+        kind=MountKind.BIND,
+        bind=pixi_cache_dir,
+        quota_mib=settings.cache_quota_mib,
+        host_permissions=HostPermissions.MIRROR,
+    )
+    if settings.download_cache_dir is not None:
+        volumes[f"{_RUNNER_HOME}/.cache"] = MountConfig(
+            kind=MountKind.BIND,
+            bind=settings.download_cache_dir,
+            quota_mib=settings.cache_quota_mib,
+            host_permissions=HostPermissions.MIRROR,
+        )
+    return volumes
 
 
 class MicroVMRuntime:
@@ -129,6 +203,7 @@ class MicroVMRuntime:
         self.image_ref = ""
         self.image_digest: str | None = None
         self.pull_policy: PullPolicy = PullPolicy.IF_MISSING
+        self.runner: PreparedImage | None = None
         self.admission = SandboxAdmission(
             settings.sandbox_max_vms,
             settings.sandbox_max_vms_per_user,
@@ -136,7 +211,8 @@ class MicroVMRuntime:
         )
 
     async def start(self) -> None:
-        """Validate the host, resolve the sandbox image, then boot-probe it.
+        """Validate the host, then resolve and boot-probe both images: the
+        tool-call sandbox and the dry-run runner.
 
         Host and image resolution failures (`VmHostError`/`VmImageError`,
         from the shared `snakedispatch.vmhost`/`vmimage` helpers) translate to
@@ -149,50 +225,86 @@ class MicroVMRuntime:
         except VmHostError as e:
             raise RuntimeUnavailableError(str(e)) from e
 
-        image_setting = self.settings.sandbox_image
-        if image_setting is None:
-            # AgentSettings already enforces this at construction when
-            # exec_runtime == "microvm"; reaching here would be a config bug.
-            msg = "AGENT_SANDBOX_IMAGE is required when AGENT_EXEC_RUNTIME=microvm"
+        (
+            self.image_ref,
+            self.pull_policy,
+            self.image_digest,
+        ) = await self._prepare_and_probe(
+            self.settings.sandbox_image,
+            _LOADED_TAG,
+            "AGENT_SANDBOX_IMAGE",
+            self.settings.sandbox_rootfs_mib,
+            self.settings.sandbox_cpus,
+            self.settings.sandbox_memory_mib,
+        )
+
+        runner_ref, runner_pull_policy, runner_digest = await self._prepare_and_probe(
+            self.settings.runner_image,
+            _RUNNER_LOADED_TAG,
+            "AGENT_RUNNER_IMAGE",
+            self.settings.dryrun_rootfs_mib,
+            self.settings.dryrun_cpus,
+            self.settings.dryrun_memory_mib,
+        )
+        self.runner = PreparedImage(
+            ref=runner_ref, pull_policy=runner_pull_policy, digest=runner_digest
+        )
+
+    async def _prepare_and_probe(
+        self,
+        image_setting: str | None,
+        loaded_tag: str,
+        env_var: str,
+        rootfs_mib: int,
+        cpus: int,
+        memory_mib: int,
+    ) -> tuple[str, PullPolicy, str | None]:
+        """Resolve `image_setting` to a booted image: `(ref, pull_policy, digest)`.
+
+        Shared by the tool-call sandbox and the dry-run runner at `start()`;
+        `env_var` only names the setting in a config-bug message that AgentSettings
+        already prevents at construction.
+        """
+        if image_setting is None:  # pragma: no cover, AgentSettings enforces this
+            msg = f"{env_var} is required when AGENT_EXEC_RUNTIME=microvm"
             raise RuntimeUnavailableError(msg)
 
         try:
-            prepared = await prepare_image(image_setting, loaded_tag=_LOADED_TAG)
+            prepared = await prepare_image(image_setting, loaded_tag=loaded_tag)
         except VmImageError as e:
             raise RuntimeUnavailableError(str(e)) from e
 
-        self.image_ref = prepared.ref
-        self.pull_policy = prepared.pull_policy
-        self.image_digest = prepared.digest
+        image_ref = prepared.ref
+        pull_policy = prepared.pull_policy
+        digest = prepared.digest
 
         try:
             probe = await Sandbox.create(
-                name=f"tool-boot-probe-{uuid4().hex[:12]}",
-                image=Image.oci(
-                    self.image_ref,
-                    root_disk=RootDisk.managed(self.settings.sandbox_rootfs_mib),
-                ),
-                cpus=self.settings.sandbox_cpus,
-                memory=self.settings.sandbox_memory_mib,
+                name=f"boot-probe-{uuid4().hex[:12]}",
+                image=Image.oci(image_ref, root_disk=RootDisk.managed(rootfs_mib)),
+                cpus=cpus,
+                memory=memory_mib,
                 network=Network.none(),
                 ephemeral=True,
-                pull_policy=self.pull_policy,
+                pull_policy=pull_policy,
             )
             try:
                 await probe.exec("/bin/sh", ["-c", "true"])
             finally:
                 await probe.destroy(force=True)
-            if self.image_digest is None:
+            if digest is None:
                 # prepare_image couldn't report a digest for a registry ref
                 # that wasn't yet local (see vmimage.prepare_image); the probe
                 # above just pulled it, so it is now.
-                self.image_digest = (await Image.get(self.image_ref)).manifest_digest
+                digest = (await Image.get(image_ref)).manifest_digest
         except MicrosandboxError as e:
             msg = (
-                f"sandbox image {self.image_ref} could not be loaded or "
+                f"sandbox image {image_ref} could not be loaded or "
                 f"booted: {type(e).__name__}"
             )
             raise RuntimeUnavailableError(msg) from e
+
+        return image_ref, pull_policy, digest
 
     async def stop(self) -> None:
         # Every sandbox is ephemeral and self-destroys at the end of the call
@@ -201,7 +313,10 @@ class MicroVMRuntime:
 
     def health(self) -> RuntimeHealth:
         return RuntimeHealth(
-            runtime="microvm", image_digest=self.image_digest, kvm_available=True
+            runtime="microvm",
+            image_digest=self.image_digest,
+            runner_image_digest=self.runner.digest if self.runner else None,
+            kvm_available=True,
         )
 
     def executor_for(self, user_id: str) -> "MicroVMExecutor":
@@ -232,6 +347,19 @@ async def _drain_events(
     return -1
 
 
+@dataclass(frozen=True)
+class _SandboxSpec:
+    """The per-job-class shape of one `Sandbox.create` call."""
+
+    image_ref: str
+    pull_policy: PullPolicy
+    cpus: int
+    memory_mib: int
+    rootfs_mib: int
+    network: Network
+    env: dict[str, str]
+
+
 class MicroVMExecutor:
     """One ephemeral libkrun microVM per `run` call, scoped to one user."""
 
@@ -245,6 +373,8 @@ class MicroVMExecutor:
         cwd: Path,
         timeout: int,  # noqa: ASYNC109 asyncio, not trio/anyio
         output_cap: int,
+        *,
+        job: JobClass = "tool",
     ) -> ExecResult:
         resolved_cwd = cwd.resolve()  # noqa: ASYNC240 single cheap local-FS resolve
         # Workdir lock first: a call queued behind another on the same project
@@ -253,7 +383,39 @@ class MicroVMExecutor:
             workdir_lock(resolved_cwd),
             self._runtime.admission.slot(self._user_id),
         ):
-            return await self._run_locked(argv, resolved_cwd, timeout, output_cap)
+            return await self._run_locked(argv, resolved_cwd, timeout, output_cap, job)
+
+    def _sandbox_spec(self, job: JobClass) -> "_SandboxSpec":
+        """The per-job-class inputs to `Sandbox.create`: everything else
+        (admission, workdir lock, ephemeral, max_duration, exec_stream, output
+        cap, destroy in `finally`) is shared by every job class."""
+        runtime = self._runtime
+        settings = runtime.settings
+        if job == "dryrun":
+            runner = runtime.runner
+            if runner is None:  # pragma: no cover, unreachable under microvm
+                # AgentSettings requires runner_image whenever exec_runtime is
+                # microvm, and start() always populates this from it.
+                msg = "The dry-run runner image is not available"
+                raise SandboxStartError(msg)
+            return _SandboxSpec(
+                image_ref=runner.ref,
+                pull_policy=runner.pull_policy,
+                cpus=settings.dryrun_cpus,
+                memory_mib=settings.dryrun_memory_mib,
+                rootfs_mib=settings.dryrun_rootfs_mib,
+                network=Network.from_profiles(NetworkProfile.PUBLIC),
+                env=dryrun_env(settings),
+            )
+        return _SandboxSpec(
+            image_ref=runtime.image_ref,
+            pull_policy=runtime.pull_policy,
+            cpus=settings.sandbox_cpus,
+            memory_mib=settings.sandbox_memory_mib,
+            rootfs_mib=settings.sandbox_rootfs_mib,
+            network=Network.none(),
+            env=_SANDBOX_ENV,
+        )
 
     async def _run_locked(
         self,
@@ -261,10 +423,12 @@ class MicroVMExecutor:
         cwd: Path,
         timeout: int,  # noqa: ASYNC109 asyncio, not trio/anyio
         output_cap: int,
+        job: JobClass,
     ) -> ExecResult:
         runtime = self._runtime
         settings = runtime.settings
-        sandbox_name = f"tool-{uuid4().hex[:12]}"
+        spec = self._sandbox_spec(job)
+        sandbox_name = f"{job}-{uuid4().hex[:12]}"
         sandbox: Sandbox | None = None
         handle: ExecHandle | None = None
         shadow_root: Path | None = None
@@ -274,29 +438,34 @@ class MicroVMExecutor:
         timed_out = False
 
         try:
-            # Host-uid-owned scratch holding the empty dirs `_volumes` binds
-            # over `.pypsa-app` (and `.git` when there is no checkout yet);
-            # discarded in the finally so nothing survives the call.
+            # Host-uid-owned scratch holding the empty dirs `tool_volumes`/
+            # `dryrun_volumes` bind over `.pypsa-app` (and `.git` when there is
+            # no checkout yet); discarded in the finally so nothing survives
+            # the call.
             shadow_root = Path(tempfile.mkdtemp(prefix="pypsa-app-shadow-"))
-            volumes = _volumes(cwd, shadow_root, settings.sandbox_workdir_quota_mib)
+            volumes = (
+                dryrun_volumes(cwd, shadow_root, settings)
+                if job == "dryrun"
+                else tool_volumes(cwd, shadow_root, settings.sandbox_workdir_quota_mib)
+            )
             try:
                 sandbox = await Sandbox.create(
                     name=sandbox_name,
                     image=Image.oci(
-                        runtime.image_ref,
-                        root_disk=RootDisk.managed(settings.sandbox_rootfs_mib),
+                        spec.image_ref,
+                        root_disk=RootDisk.managed(spec.rootfs_mib),
                     ),
-                    cpus=settings.sandbox_cpus,
-                    memory=settings.sandbox_memory_mib,
+                    cpus=spec.cpus,
+                    memory=spec.memory_mib,
                     security=SecurityProfile.RESTRICTED,
                     user=f"{os.getuid()}:{os.getgid()}",
-                    network=Network.none(),
+                    network=spec.network,
                     workdir=str(cwd),
-                    env=_SANDBOX_ENV,
+                    env=spec.env,
                     volumes=volumes,
                     ephemeral=True,
                     max_duration=timeout + 30,
-                    pull_policy=runtime.pull_policy,
+                    pull_policy=spec.pull_policy,
                 )
             except MicrosandboxError:
                 logger.warning(

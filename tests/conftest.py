@@ -549,7 +549,11 @@ def runner_image() -> str:
 
 
 @pytest_asyncio.fixture(scope="session", loop_scope="session")
-async def microvm_runtime(sandbox_image: str):
+async def microvm_runtime(
+    sandbox_image: str,
+    runner_image: str,
+    tmp_path_factory: pytest.TempPathFactory,
+):
     """A started `MicroVMRuntime`, shared by the whole `kvm` session.
 
     Imports `agent.sandbox` lazily so collecting this fixture never requires
@@ -558,17 +562,23 @@ async def microvm_runtime(sandbox_image: str):
     `tests/test_agent_sandbox_executor.py` (which pins the same scope via its
     own `pytestmark`); pytest-asyncio's default function-scoped loop would
     otherwise tear down between tests while this session-scoped fixture (and
-    the sandboxes/locks it holds) is still alive.
+    the sandboxes/locks it holds) is still alive. `runner_image` gates this
+    fixture on its own image being present, independently of `sandbox_image`.
     """
     from agent.sandbox import MicroVMRuntime
     from agent.settings import AgentSettings
 
+    pixi_cache_dir = tmp_path_factory.mktemp("pixi-cache")
     settings = AgentSettings(
         exec_runtime="microvm",
         sandbox_image=sandbox_image,
         sandbox_cpus=1,
         sandbox_memory_mib=1024,
         sandbox_admission_wait=1.0,
+        runner_image=runner_image,
+        pixi_cache_dir=str(pixi_cache_dir),
+        dryrun_cpus=1,
+        dryrun_memory_mib=1024,
     )
     runtime = MicroVMRuntime(settings)
     await runtime.start()

@@ -31,6 +31,7 @@ def exec_config() -> ExecConfig:
         timeout=30,
         output_cap=4096,
         default_repo_url="http://repo",
+        dryrun_timeout=300,
     )
 
 
@@ -103,6 +104,16 @@ async def test_run_python_executes_in_the_project(deps: TurnDeps) -> None:
     assert list(path.glob("*.py")) == []
 
 
+async def test_run_python_runs_as_the_tool_job_class(deps: TurnDeps) -> None:
+    rec = RecordingExecutor()
+    deps.executor = rec
+
+    await tools.run_python_impl(deps, "print(1)")
+
+    assert rec.calls[0]["job"] == "tool"
+    assert rec.calls[0]["timeout"] == deps.exec_config.timeout
+
+
 async def test_run_python_output_cap_truncates(deps: TurnDeps) -> None:
     deps.exec_config.output_cap = 64
 
@@ -168,9 +179,15 @@ class RecordingExecutor:
     def __init__(self) -> None:
         self.calls: list[dict] = []
 
-    async def run(self, argv, cwd, timeout, output_cap):  # noqa: ASYNC109 matches the Executor protocol
+    async def run(self, argv, cwd, timeout, output_cap, *, job="tool"):  # noqa: ASYNC109 matches the Executor protocol
         self.calls.append(
-            {"argv": argv, "cwd": cwd, "timeout": timeout, "output_cap": output_cap}
+            {
+                "argv": argv,
+                "cwd": cwd,
+                "timeout": timeout,
+                "output_cap": output_cap,
+                "job": job,
+            }
         )
         return ExecResult(
             stdout="dry run", stderr="", exit_code=0, truncated=False, timed_out=False
@@ -180,7 +197,7 @@ class RecordingExecutor:
 class BusyExecutor:
     """Always raises SandboxBusyError, simulating admission exhaustion."""
 
-    async def run(self, argv, cwd, timeout, output_cap):  # noqa: ASYNC109 matches the Executor protocol
+    async def run(self, argv, cwd, timeout, output_cap, *, job="tool"):  # noqa: ASYNC109 matches the Executor protocol
         raise SandboxBusyError("no sandbox slot available, try again shortly")
 
 
@@ -221,7 +238,16 @@ async def test_snakemake_dry_run_builds_argv_with_n_first(deps: TurnDeps) -> Non
     )
 
     argv = rec.calls[0]["argv"]
-    assert argv == ["snakemake", "-n", "--configfile", "config.yaml", "-p", "all"]
+    assert argv == [
+        "pixi",
+        "run",
+        "snakemake",
+        "-n",
+        "--configfile",
+        "config.yaml",
+        "-p",
+        "all",
+    ]
     assert result["exit_code"] == 0
 
 
@@ -234,18 +260,22 @@ async def test_snakemake_dry_run_keeps_n_even_with_conflicting_args(
     await tools.snakemake_impl(deps, extra_args=["--forceall", "--cores", "8"])
 
     argv = rec.calls[0]["argv"]
-    assert argv[:2] == ["snakemake", "-n"]
-    assert argv == ["snakemake", "-n", "--forceall", "--cores", "8"]
+    assert argv[:4] == ["pixi", "run", "snakemake", "-n"]
+    assert argv == ["pixi", "run", "snakemake", "-n", "--forceall", "--cores", "8"]
 
 
-async def test_snakemake_dry_run_uses_exec_timeout(deps: TurnDeps) -> None:
+async def test_snakemake_dry_run_uses_dryrun_timeout_and_job_class(
+    deps: TurnDeps,
+) -> None:
     rec = RecordingExecutor()
     deps.executor = rec
     deps.exec_config.timeout = 42
+    deps.exec_config.dryrun_timeout = 99
 
     await tools.snakemake_impl(deps)
 
-    assert rec.calls[0]["timeout"] == 42
+    assert rec.calls[0]["timeout"] == 99
+    assert rec.calls[0]["job"] == "dryrun"
     assert rec.calls[0]["cwd"] == _project_path(deps)
 
 
