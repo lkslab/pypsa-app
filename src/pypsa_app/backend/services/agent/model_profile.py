@@ -235,30 +235,40 @@ def deep_merge(base: Mapping[str, Any], overlay: Mapping[str, Any]) -> dict[str,
     return out
 
 
-def effective_config(workdir: Path, overlay_text: str) -> dict[str, Any]:
+def _first_text(
+    workdir: Path, candidates: tuple[str, ...], files: Mapping[str, str] | None
+) -> str | None:
+    """The text of the first candidate path that exists, the stitched
+    overlay's version ahead of the file on disk."""
+    for rel in candidates:
+        if files is not None and rel in files:
+            return files[rel]
+        path = workdir / rel
+        if path.is_file():
+            return path.read_text()
+    return None
+
+
+def effective_config(
+    workdir: Path, overlay_text: str, *, files: Mapping[str, str] | None = None
+) -> dict[str, Any]:
     """The config a workflow run in `workdir` will actually see, layered the
     way snakemake layers it: `config.default.yaml` (fallback root-level),
     then the installed `config.yaml` (fallback root-level) when present,
-    then the overlay.
+    then the overlay text. `files` is the submission's stitched overlay,
+    path to text: a payload that patches the default config introduces
+    keys the checkout alone does not have, and a target template may name
+    one.
     """
     cfg: dict[str, Any] = {}
-    for candidate in (
-        workdir / "config" / "config.default.yaml",
-        workdir / "config.default.yaml",
-    ):
-        if candidate.is_file():
-            cfg = yaml.safe_load(candidate.read_text()) or {}
-            break
-    installed = next(
-        (
-            p
-            for p in (workdir / "config" / "config.yaml", workdir / "config.yaml")
-            if p.is_file()
-        ),
-        None,
+    default = _first_text(
+        workdir, ("config/config.default.yaml", "config.default.yaml"), files
     )
+    if default is not None:
+        cfg = yaml.safe_load(default) or {}
+    installed = _first_text(workdir, ("config/config.yaml", "config.yaml"), files)
     if installed is not None:
-        cfg = deep_merge(cfg, yaml.safe_load(installed.read_text()) or {})
+        cfg = deep_merge(cfg, yaml.safe_load(installed) or {})
     return deep_merge(cfg, yaml.safe_load(overlay_text) or {})
 
 

@@ -9,17 +9,27 @@
 import { useEffect, useRef, useState } from "react"
 import type { ECharts, EChartsOption as FullEChartsOption } from "echarts"
 import { useIsDark } from "@/stores/theme"
+import { HOUSE_DEFAULTS } from "./house-style"
 import { loadEcharts, type EchartsModule } from "./load-echarts"
 
 export type EChartsOption = FullEChartsOption
 
 export function EChart({
   option,
+  maps,
   className,
   onInit,
   onOptionSet,
+  onError,
 }: {
   option: EChartsOption
+  /**
+   * GeoJSON maps the option's geo component names, registered before the
+   * option applies. ECharts keeps a registration for the page's lifetime, so
+   * a name it already knows (the content hash `bindFigure` gives every map)
+   * is left alone.
+   */
+  maps?: Record<string, unknown>
   className?: string
   /** The live instance, for callers that need to reach past the option (PNG export). */
   onInit?: (chart: ECharts | null) => void
@@ -30,6 +40,13 @@ export function EChart({
    * that needs a rendered chart belongs here, never in `onInit`.
    */
   onOptionSet?: (chart: ECharts) => void
+  /**
+   * `setOption` itself threw on `option` (a sankey with a cycle, a series
+   * ECharts cannot lay out). Called with the message instead of letting the
+   * throw escape the effect, which would unmount whatever boundary is above
+   * the chart, or the whole pane where there is none.
+   */
+  onError?: (error: string) => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const chartRef = useRef<ECharts | null>(null)
@@ -39,6 +56,8 @@ export function EChart({
   onInitRef.current = onInit
   const onOptionSetRef = useRef(onOptionSet)
   onOptionSetRef.current = onOptionSet
+  const onErrorRef = useRef(onError)
+  onErrorRef.current = onError
 
   useEffect(() => {
     let cancelled = false
@@ -74,10 +93,18 @@ export function EChart({
     // module loads after mount), so this must also fire the moment it exists,
     // not just when `option`/`isDark` themselves change afterwards.
     const chart = chartRef.current
-    if (!chart) return
-    chart.setOption({ backgroundColor: "transparent", ...option }, true)
+    if (!chart || !echarts) return
+    try {
+      for (const [name, geojson] of Object.entries(maps ?? {})) {
+        if (!echarts.getMap(name)) echarts.registerMap(name, geojson as Parameters<typeof echarts.registerMap>[1])
+      }
+      chart.setOption({ ...HOUSE_DEFAULTS, ...option }, true)
+    } catch (error) {
+      onErrorRef.current?.(error instanceof Error ? error.message : String(error))
+      return
+    }
     onOptionSetRef.current?.(chart)
-  }, [option, isDark, echarts])
+  }, [option, maps, isDark, echarts])
 
   // Nothing to draw into until the module has loaded and the init effect above has run.
   if (!echarts) return null

@@ -100,13 +100,30 @@ def clone_workspace(project_id: uuid.UUID, workflow_url: str, ref: str | None) -
         project.workflow_url = workflow_url
         project.workflow_ref = project.workflow_ref or ref
         project.workflow_sha = sha
+        project.workspace_error = None
         db.commit()
         return sha
 
 
-def workspace_status(project: Project) -> Literal["absent", "ready"]:
-    """Report "ready" once the workflow clone exists on disk, else "absent"."""
-    return "ready" if project_workdir.has_workflow_clone(project) else "absent"
+WorkspaceStatus = Literal["absent", "pending", "ready", "failed"]
+
+
+def workspace_status(project: Project) -> WorkspaceStatus:
+    """Where the project's workflow clone stands.
+
+    "ready" once the clone exists on disk. Otherwise "failed" when the last
+    clone attempt recorded an error (`fail_workspace`), "pending" when a
+    workflow is pinned but its clone has not landed yet (the request-time pin
+    of `pin_workspace_workflow` marks a clone in flight), and "absent" for a
+    project nothing was ever requested for.
+    """
+    if project_workdir.has_workflow_clone(project):
+        return "ready"
+    if project.workspace_error is not None:
+        return "failed"
+    if project.workflow_url is not None:
+        return "pending"
+    return "absent"
 
 
 def ensure_ground_truth(db: Session, project: Project) -> str | None:
@@ -193,7 +210,10 @@ def pin_workspace_workflow(
             ref = settings.default_workflow_ref
         project.workflow_url = workflow_url
         project.workflow_ref = effective_ref
-        db.commit()
+    # A new request supersedes the last attempt's failure, so the project reads
+    # "pending" again while this clone runs.
+    project.workspace_error = None
+    db.commit()
     return workflow_url, project.workflow_ref
 
 
@@ -217,4 +237,21 @@ def unpin_workspace_workflow(db: Session, project: Project) -> None:
         return
     project.workflow_url = None
     project.workflow_ref = None
+    db.commit()
+
+
+def fail_workspace(db: Session, project: Project, error: str) -> None:
+    """Record why a clone failed and clear its request-time pin.
+
+    The clone flow's failure path. The pin goes (`unpin_workspace_workflow`),
+    so a retry, with the same or another workflow, is accepted again; the
+    error stays on the row, so the project reads "failed" with the reason
+    rather than looking like one nothing was ever requested for. `error` is
+    client-facing text (a sanitized task error), never a filesystem path. A
+    no-op when a clone landed after all.
+    """
+    if project.workflow_sha is not None or project_workdir.has_workflow_clone(project):
+        return
+    unpin_workspace_workflow(db, project)
+    project.workspace_error = error
     db.commit()

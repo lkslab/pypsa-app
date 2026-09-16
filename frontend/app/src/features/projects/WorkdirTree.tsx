@@ -6,7 +6,7 @@
  * file offers to be promoted into a project-owned network. Mounted on a run
  * page it passes the run id along, so the network records where it came from.
  */
-import { useMemo } from "react"
+import { useEffect, useMemo } from "react"
 import {
   ChevronRight,
   Download,
@@ -29,7 +29,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { Empty as PanelEmpty, ErrorState, Row } from "@/components/list-rows"
 import { formatBytes } from "@/lib/format"
 import { cn } from "@/lib/utils"
-import { usePromoteNetwork, useWorkdirDir } from "@/lib/api/queries"
+import { useProjectWorkspace, usePromoteNetwork, useWorkdirDir } from "@/lib/api/queries"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 
 interface WorkdirEntry {
@@ -163,7 +163,11 @@ function DirNode({
   if (isLoading) return <Spinner className="py-2" />
   if (error) return <ErrorState error={error} onRetry={() => refetch()} />
   if (!data || data.entries.length === 0)
-    return <PanelEmpty>{path === "" ? "No files yet." : "Empty"}</PanelEmpty>
+    return path === "" ? (
+      <WorkspaceEmpty projectId={projectId} onReady={() => void refetch()} />
+    ) : (
+      <PanelEmpty>Empty</PanelEmpty>
+    )
 
   return (
     <>
@@ -176,6 +180,36 @@ function DirNode({
       )}
     </>
   )
+}
+
+/**
+ * The root's empty state, worded from the workspace status: a clone still in
+ * flight or one that failed is not "no files yet". The status query polls while
+ * pending, and the listing is refetched once the clone lands.
+ */
+function WorkspaceEmpty({ projectId, onReady }: { projectId: string; onReady: () => void }) {
+  const { data } = useProjectWorkspace(projectId)
+  const status = data?.status
+  useEffect(() => {
+    if (status === "ready") onReady()
+  }, [status, onReady])
+
+  if (status === "pending")
+    return (
+      <PanelEmpty>
+        <span className="inline-flex items-center gap-2">
+          <Spinner className="size-3" />
+          Cloning the workflow…
+        </span>
+      </PanelEmpty>
+    )
+  if (status === "failed")
+    return (
+      <div className="px-5 py-2 text-panel text-destructive" role="alert">
+        Workflow clone failed{data?.error ? `: ${data.error}` : "."}
+      </div>
+    )
+  return <PanelEmpty>No files yet.</PanelEmpty>
 }
 
 export function WorkdirTree({

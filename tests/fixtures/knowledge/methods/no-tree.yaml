@@ -1,0 +1,15 @@
+id: no-tree
+title: A method whose payload entry ships no tree
+family: tooling-and-reproducibility
+what: >-
+  Declares a payload but ships no payload/pypsa-eur/ directory.
+when_to_use:
+- never here
+models:
+- model: pypsa-eur
+  version_anchor:
+    ref: abc123
+    date: '2026-01-01'
+  execution:
+  - kind: payload
+    note: promised, never shipped.

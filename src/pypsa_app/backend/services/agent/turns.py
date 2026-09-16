@@ -35,6 +35,7 @@ from pypsa_app.backend.services.workdir_git import (
     diff_summary,
     snapshot_tree,
 )
+from pypsa_app.backend.services.workspace import workspace_status
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 
@@ -197,11 +198,16 @@ def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context i
             "default_repo_url": settings.default_workflow_repo,
         }
     # Every session lives in a project, so this block is never absent.
+    project = db.get(Project, project_id) if db is not None else None
     project_info = {
         "project_id": str(project_id),
         "workflow_url": workflow_url,
         "workdir": str(workdir),
         "stage": _stage(db, project_id, session_id),
+        # Read here rather than passed in, so a resumed turn sees the clone as
+        # it stands now, not as it stood when the turn was started.
+        "workspace_status": workspace_status(project) if project else "absent",
+        "workspace_error": project.workspace_error if project else None,
     }
     return {
         "session_id": str(session_id),

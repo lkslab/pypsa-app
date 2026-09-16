@@ -6,12 +6,18 @@ run.
 """
 
 import asyncio
+import json
 from pathlib import Path
 
 import httpx
 import pytest
 import respx
-from pydantic_ai.messages import ModelResponse, ToolCallPart, ToolReturnPart
+from pydantic_ai.messages import (
+    ModelResponse,
+    RetryPromptPart,
+    ToolCallPart,
+    ToolReturnPart,
+)
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.usage import RunUsage
 
@@ -423,3 +429,110 @@ def test_the_analyst_is_registered_for_the_context_tab() -> None:
     # The chart contract rides with the instructions.
     assert "figure.json" in RESULTS_INSTRUCTIONS
     assert "datasetId" in RESULTS_INSTRUCTIONS
+
+
+def _mock_draw() -> respx.Route:
+    def respond(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        if body["kind"] == "sankey":
+            return httpx.Response(
+                422,
+                json={"detail": "the flows form a cycle (a -> b -> a); a sankey ..."},
+            )
+        return httpx.Response(
+            201,
+            json={
+                "figure_id": CHART_ID,
+                "name": body["name"],
+                "caption": body["caption"],
+                "media_type": "application/json",
+            },
+        )
+
+    return respx.post(f"{BASE}/figures/draw").mock(side_effect=respond)
+
+
+@respx.mock
+async def test_draw_figure_posts_the_numbers_and_announces_the_chip(
+    deps: TurnDeps,
+) -> None:
+    respx.get(RUNS_URL + RUN_ID).mock(
+        return_value=httpx.Response(200, json=_status(RUN_ID, [("study", True)]))
+    )
+    draw = _mock_draw()
+    calls = {"n": 0}
+    seen: dict[str, object] = {}
+    data = {
+        "categories": ["onwind", "solar"],
+        "series": [{"name": "study", "data": [91.2, 40.0]}],
+        "unit": "GW",
+    }
+
+    def model_fn(messages, info: AgentInfo) -> ModelResponse:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return _call("get_scenarios")
+        if calls["n"] == 2:
+            return _call(
+                "draw_figure",
+                kind="grouped_bars",
+                data=data,
+                name="fig-result",
+                caption="Optimised capacity of the study.",
+            )
+        if calls["n"] == 3:
+            seen["draw"] = _last_part(messages, "draw_figure", ToolReturnPart).content
+            return _call(
+                "draw_figure",
+                kind="sankey",
+                data={"links": []},
+                name="fig-energy-flows",
+                caption="Energy balance.",
+            )
+        seen["retry"] = _last_part(messages, "draw_figure", RetryPromptPart)
+        return _final(
+            info,
+            "ResultsBrief",
+            {
+                "run_id": RUN_ID,
+                "primary_scenario": "study",
+                "scenarios": ["study"],
+                "figures": [
+                    {
+                        "anchor": "fig-result",
+                        "figure_id": seen["draw"]["figure_id"],
+                        "caption": seen["draw"]["caption"],
+                    }
+                ],
+                "headline_numbers": {"onwind_gw": 91.2},
+                "draft_bullets": ["Onshore wind reaches 91 GW."],
+                "gaps": ["fig-energy-flows: refused twice"],
+                "plain_summary": "Wind carries the study.",
+            },
+        )
+
+    with results_agent.override(model=FunctionModel(model_fn)):
+        outcome = await run_results_analyst(
+            deps, run_id=RUN_ID, usage=RunUsage(), parent_id="analyse-2"
+        )
+
+    assert isinstance(outcome, ResultsBrief)
+    assert outcome.figures[0].figure_id == CHART_ID
+    # The first draw posted the kind, the numbers and the anchor as JSON.
+    first = json.loads(draw.calls[0].request.content)
+    assert first["kind"] == "grouped_bars"
+    assert first["data"] == data
+    assert first["name"] == "fig-result"
+    assert "figure_id" not in first
+    # The refused draw reached the model as a retry carrying the reason.
+    assert "cycle" in str(seen["retry"].content)
+    chips = [d for n, d in _drain(deps) if n == "figure"]
+    assert [d["figure_id"] for d in chips] == [CHART_ID]
+    assert chips[0]["name"] == "fig-result"
+
+
+def test_the_analyst_instructions_name_the_draw_kinds() -> None:
+    for kind in ("grouped_bars", "capacity_map", "sankey", "energy_balance"):
+        assert kind in RESULTS_INSTRUCTIONS
+    assert "regions_file" in RESULTS_INSTRUCTIONS
+    assert "never by nice name" in RESULTS_INSTRUCTIONS

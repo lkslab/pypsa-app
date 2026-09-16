@@ -1,0 +1,20 @@
+id: prose-code
+title: A method described in prose only
+family: tooling-and-reproducibility
+what: >-
+  Carries a code entry that tells a human what to edit, which nothing can
+  apply; the card has to ship it as a payload first.
+when_to_use:
+- never here
+models:
+- model: pypsa-eur
+  version_anchor:
+    ref: abc123
+    date: '2026-01-01'
+  execution:
+  - kind: config
+    key: solving.options.load_shedding
+    value: true
+  - kind: code
+    where: scripts/solve_network.py:extra_functionality
+    do: add the constraint by hand.

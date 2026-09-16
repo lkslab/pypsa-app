@@ -244,6 +244,18 @@ export function useFigureSpec(sessionId: string, figureId: string) {
 }
 
 /**
+ * The figure gallery: every chart the app can draw, each under a few plausible
+ * production inputs. Static fixtures, so it never goes stale within a page.
+ */
+export function useFigureGallery() {
+  return useQuery({
+    queryKey: keys.agentFigureGallery(),
+    queryFn: async () => unwrap(await api.GET("/api/v1/agent/figures/gallery")),
+    staleTime: Infinity,
+  })
+}
+
+/**
  * Tells the session a figure.json failed to render client-side (e.g. the
  * tooltip probe threw), so the next turn's history carries the failure. A
  * quiet beacon: no success toast, and a failed report shouldn't itself pop an

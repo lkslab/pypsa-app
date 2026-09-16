@@ -212,7 +212,13 @@ def test_subagents_index_names_each_with_its_tools() -> None:
     ]
     assert rows[3] == {
         "name": "results_analyst",
-        "tools": ["get_scenarios", "run_python", "write_file", "attach_figure"],
+        "tools": [
+            "get_scenarios",
+            "run_python",
+            "write_file",
+            "draw_figure",
+            "attach_figure",
+        ],
     }
     assert "get_topic_card" in rows[0]["tools"]
     assert "list_carriers" in rows[0]["tools"]
@@ -238,6 +244,7 @@ def test_a_subagents_tools_index_and_one_definition_render_as_documents() -> Non
         "get_scenarios",
         "run_python",
         "write_file",
+        "draw_figure",
         "attach_figure",
     ]
     assert one.path == "subagents/results_analyst/tools/attach_figure"
@@ -279,6 +286,7 @@ def test_session_subagents_list_the_analyst_with_its_tools() -> None:
         "get_scenarios",
         "run_python",
         "write_file",
+        "draw_figure",
         "attach_figure",
     ]
 

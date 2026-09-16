@@ -33,7 +33,7 @@ from pypsa_app.backend.services.statistics import (
 from pypsa_app.backend.services.uploads import make_temp_path, stream_to_file_with_limit
 from pypsa_app.backend.services.workspace import (
     clone_workspace,
-    unpin_workspace_workflow,
+    fail_workspace,
 )
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.errors import sanitize_task_error
@@ -210,22 +210,24 @@ def _import_from_url(*, url: str, user_id: str, project_id: str) -> dict[str, An
 def _clone_workspace_unwinding_pin(
     *, project_id: _uuid.UUID, workflow_url: str, ref: str | None
 ) -> str:
-    """Clone the workflow, clearing the request-time pin if the clone fails.
+    """Clone the workflow, recording the failure on the project if it fails.
 
     `pin_workspace_workflow` commits `workflow_url`/`workflow_ref` before this
     flow is even queued, so nothing else ever clears it once `clone_workspace`
     raises. Cleanup-then-reraise: the caller (`_execute`) formats the error
-    response, this only unwinds the pin first.
+    response, this first unwinds the pin and leaves the sanitized reason on
+    the row (`fail_workspace`), so the workspace reads "failed" to the
+    project's status route and the assistant instead of silently untouched.
     """
     try:
         return clone_workspace(
             project_id=project_id, workflow_url=workflow_url, ref=ref
         )
-    except Exception:
+    except Exception as exc:
         with new_session() as db:
             project = db.get(Project, project_id)
             if project is not None:
-                unpin_workspace_workflow(db, project)
+                fail_workspace(db, project, sanitize_task_error(exc))
         raise
 
 

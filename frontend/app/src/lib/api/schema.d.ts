@@ -712,6 +712,95 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent/figures/draw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Draw Agent Figure
+         * @description Draw a results chart from the analyst's numbers through a figure template.
+         *
+         *     The template owns the layout, so the model never writes an ECharts option
+         *     for a standard chart; a refused payload is a 422 whose detail names what
+         *     to fix. `figure_id` replaces a chart of this session in place.
+         */
+        post: operations["draw_agent_figure_api_v1_agent_figures_draw_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/figures/gallery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Figure Gallery
+         * @description One row per chart the assistant can produce, each with a few variants
+         *     under plausible production inputs; static fixtures, the same for every user.
+         */
+        get: operations["get_figure_gallery_api_v1_agent_figures_gallery_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Agent Files
+         * @description Every file the session has written, session-relative.
+         */
+        get: operations["list_agent_files_api_v1_agent_files_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/files/{path}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Agent File
+         * @description Read one session file.
+         */
+        get: operations["get_agent_file_api_v1_agent_files__path__get"];
+        /**
+         * Put Agent File
+         * @description Write one session file, whole; a bundle `data` change names it as its source.
+         */
+        put: operations["put_agent_file_api_v1_agent_files__path__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/networks": {
         parameters: {
             query?: never;
@@ -2238,6 +2327,8 @@ export interface components {
             findings?: components["schemas"]["Finding"][];
             /** Model */
             model?: ("pypsa-eur" | "pypsa-earth") | null;
+            /** Overlay Files */
+            overlay_files?: components["schemas"]["AgentOverlayFile"][];
             /** Passed */
             passed: boolean;
             /** Run Names */
@@ -2272,6 +2363,8 @@ export interface components {
             model: "pypsa-eur" | "pypsa-earth";
             /** Name */
             name: string;
+            /** Overlay Files */
+            overlay_files?: components["schemas"]["AgentOverlayFile"][];
             /**
              * Run Id
              * Format: uuid
@@ -2287,6 +2380,29 @@ export interface components {
             submission: number;
             /** Targets */
             targets: string[];
+        };
+        /**
+         * AgentDrawFigureRequest
+         * @description A results chart drawn by a figure template from the analyst's numbers.
+         */
+        AgentDrawFigureRequest: {
+            /**
+             * Caption
+             * @default
+             */
+            caption: string;
+            /** Data */
+            data: {
+                [key: string]: unknown;
+            };
+            /** Figure Id */
+            figure_id?: string | null;
+            /** Kind */
+            kind: string;
+            /** Name */
+            name: string;
+            /** Regions File */
+            regions_file?: string | null;
         };
         /** AgentFigureCreatedResponse */
         AgentFigureCreatedResponse: {
@@ -2315,6 +2431,36 @@ export interface components {
             media_type: string;
             /** Name */
             name: string;
+        };
+        /**
+         * AgentGalleryRow
+         * @description One chart the app can draw, with its variants; the Figures tab's row.
+         */
+        AgentGalleryRow: {
+            /** Description */
+            description: string;
+            /** Name */
+            name: string;
+            /** Variants */
+            variants: components["schemas"]["AgentGalleryVariant"][];
+        };
+        /**
+         * AgentGalleryVariant
+         * @description One rendering of a gallery chart under a plausible production input.
+         */
+        AgentGalleryVariant: {
+            /** Error */
+            error?: string | null;
+            /** Label */
+            label: string;
+            /** Quirk */
+            quirk: string;
+            /** Spec */
+            spec?: {
+                [key: string]: unknown;
+            } | null;
+            /** Validated */
+            validated: boolean;
         };
         /** AgentLLMSettingsResponse */
         AgentLLMSettingsResponse: {
@@ -2397,6 +2543,19 @@ export interface components {
              */
             network_id: string;
         };
+        /**
+         * AgentOverlayFile
+         * @description One file a submission stitches onto the checkout: a method payload's
+         *     rule or script, or the bundle's own code, rule or data change.
+         */
+        AgentOverlayFile: {
+            /** Mode */
+            mode: string;
+            /** Origin */
+            origin: string;
+            /** Path */
+            path: string;
+        };
         /** AgentReportCreate */
         AgentReportCreate: {
             /** Markdown */
@@ -2470,6 +2629,8 @@ export interface components {
             log_tail?: string | null;
             /** Model */
             model?: string | null;
+            /** Overlay Files */
+            overlay_files?: components["schemas"]["AgentOverlayFile"][];
             /**
              * Run Id
              * Format: uuid
@@ -4105,6 +4266,37 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** SessionFileContent */
+        SessionFileContent: {
+            /** Content */
+            content: string;
+            /** Path */
+            path: string;
+        };
+        /** SessionFileEntry */
+        SessionFileEntry: {
+            /** Path */
+            path: string;
+            /** Size */
+            size: number;
+        };
+        /** SessionFileList */
+        SessionFileList: {
+            /** Files */
+            files: components["schemas"]["SessionFileEntry"][];
+        };
+        /** SessionFileWrite */
+        SessionFileWrite: {
+            /** Content */
+            content: string;
+        };
+        /** SessionFileWritten */
+        SessionFileWritten: {
+            /** Bytes Written */
+            bytes_written: number;
+            /** Path */
+            path: string;
+        };
         /**
          * SetupRequest
          * @description Body for the first-run admin bootstrap.
@@ -4550,14 +4742,20 @@ export interface components {
         };
         /**
          * WorkspaceStatusResponse
-         * @description Whether a project's workflow clone exists, and its pinned workflow.
+         * @description Where a project's workflow clone stands, and its pinned workflow.
+         *
+         *     ``absent`` when no clone was ever requested, ``pending`` while one runs,
+         *     ``ready`` once the checkout exists, ``failed`` when the last attempt
+         *     failed, with the reason in ``error``.
          */
         WorkspaceStatusResponse: {
+            /** Error */
+            error?: string | null;
             /**
              * Status
              * @enum {string}
              */
-            status: "absent" | "ready";
+            status: "absent" | "pending" | "ready" | "failed";
             /** Workflow Ref */
             workflow_ref?: string | null;
             /** Workflow Sha */
@@ -5769,6 +5967,162 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentAssumptionsFigureResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    draw_agent_figure_api_v1_agent_figures_draw_post: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentDrawFigureRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentFigureCreatedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_figure_gallery_api_v1_agent_figures_gallery_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentGalleryRow"][];
+                };
+            };
+        };
+    };
+    list_agent_files_api_v1_agent_files_get: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionFileList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_agent_file_api_v1_agent_files__path__get: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path: {
+                path: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionFileContent"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_agent_file_api_v1_agent_files__path__put: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path: {
+                path: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SessionFileWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionFileWritten"];
                 };
             };
             /** @description Validation Error */

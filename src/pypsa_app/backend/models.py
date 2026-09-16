@@ -266,6 +266,10 @@ class Project(Base):
     workflow_sha: Mapped[str | None] = mapped_column(String(40))
     # Ref the pin was resolved from, kept for display only.
     workflow_ref: Mapped[str | None] = mapped_column(String(255))
+    # Why the last workspace clone failed, client-facing text. Set by the clone
+    # flow's failure path, cleared when a clone is requested again or lands, so
+    # a project reads "failed" instead of looking untouched after a bad clone.
+    workspace_error: Mapped[str | None] = mapped_column(Text)
 
     # When true, every active user without a membership row gets implicit
     # VIEWER access.

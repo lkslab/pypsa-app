@@ -598,3 +598,113 @@ def test_series_types_cover_expected_names() -> None:
         "custom",
     }
     assert expected <= SERIES_TYPES
+
+
+# --- height and maps ---------------------------------------------------------
+
+
+def _regions() -> dict[str, Any]:
+    return {
+        "type": "FeatureCollection",
+        "features": [
+            {
+                "type": "Feature",
+                "properties": {"name": "DE"},
+                "geometry": {
+                    "type": "Polygon",
+                    "coordinates": [[[6, 47], [15, 47], [15, 55], [6, 55], [6, 47]]],
+                },
+            }
+        ],
+    }
+
+
+def test_height_is_read_and_defaulted() -> None:
+    assert validate_figure(_encode(_figure()), max_bytes=MAX_BYTES).height == 360
+    assert (
+        validate_figure(_encode(_figure(height=480)), max_bytes=MAX_BYTES).height == 480
+    )
+
+
+@pytest.mark.parametrize("height", [100, 721, 300.0, True, "360"])
+def test_rejects_a_height_out_of_range_or_of_the_wrong_type(height: Any) -> None:
+    findings = _findings(_figure(height=height))
+    assert "240 and 720" in _by_path(findings, "height").message
+
+
+def test_maps_are_returned_and_a_map_series_must_name_one() -> None:
+    option = {
+        "geo": {"map": "study"},
+        "series": [{"type": "map", "map": "study", "geoIndex": 0, "data": []}],
+    }
+    spec = validate_figure(
+        _encode(
+            {
+                "version": 1,
+                "option": option,
+                "datasets": {},
+                "maps": {"study": _regions()},
+            }
+        ),
+        max_bytes=MAX_BYTES,
+    )
+    assert set(spec.maps) == {"study"}
+
+    findings = _findings({"version": 1, "option": option, "datasets": {}})
+    assert (
+        "not one of the figure's maps" in _by_path(findings, "option.geo.map").message
+    )
+    assert _by_path(findings, "option.series[0].map")
+
+
+def test_a_geo_series_needs_a_geo_component() -> None:
+    option = {
+        "series": [
+            {"type": "pie", "coordinateSystem": "geo", "center": [10, 50], "data": []}
+        ]
+    }
+    findings = _findings({"version": 1, "option": option, "datasets": {}})
+    assert _by_path(findings, "option.series[0].coordinateSystem")
+
+
+def test_rejects_a_map_that_is_not_polygons_with_names() -> None:
+    bad = {
+        "type": "FeatureCollection",
+        "features": [
+            {
+                "type": "Feature",
+                "properties": {},
+                "geometry": {"type": "Point", "coordinates": [1, 2]},
+            },
+            {
+                "type": "Feature",
+                "properties": {"name": 3},
+                "geometry": {"type": "Polygon", "coordinates": []},
+            },
+        ],
+    }
+    findings = _findings(
+        {"version": 1, "option": {}, "datasets": {}, "maps": {"m": bad, "n": []}}
+    )
+    assert _by_path(findings, "maps.m.features[0]")
+    assert _by_path(findings, "maps.m.features[1].properties.name")
+    assert _by_path(findings, "maps.n")
+
+
+def test_rejects_maps_over_the_point_cap() -> None:
+    ring = [[i * 0.001, 0.0] for i in range(300_001)]
+    huge = {
+        "type": "FeatureCollection",
+        "features": [
+            {
+                "type": "Feature",
+                "properties": {"name": "x"},
+                "geometry": {"type": "Polygon", "coordinates": [ring]},
+            }
+        ],
+    }
+    findings = _findings(
+        {"version": 1, "option": {}, "datasets": {}, "maps": {"m": huge}},
+        max_bytes=64 << 20,
+    )
+    assert "coordinate pairs" in _by_path(findings, "maps").message

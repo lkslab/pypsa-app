@@ -298,6 +298,7 @@ def get_project_workspace(
         workflow_url=project.workflow_url,
         workflow_ref=project.workflow_ref,
         workflow_sha=project.workflow_sha,
+        error=project.workspace_error,
     )
 
 

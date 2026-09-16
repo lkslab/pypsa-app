@@ -21,22 +21,29 @@ sit on the card's `boundary` ladder for this model (FAIL if the ladder omits
 it, WARN if the card carries no ladder at all). The `methods` book resolves
 the method card and requires the bundle to list it under `methods`, so its
 own entries are folded in. The `tracker` book is a study-frame citation,
-checked against the tracker by referee.frame, not here. method_payload
-changes are citation-checked through load_method; their payload
-materialization is not implemented, so each emits a SKIP naming that.
+checked against the tracker by referee.frame, not here.
+
+The config surface is the checkout plus the `overlay`: the staged files a
+submission stitches onto the checkout (method payloads, the bundle's own
+code, rule and data changes), as a mapping of workdir-relative path to
+text. A payload that patches `config/config.default.yaml` or ships a rule
+introduces keys and consumers the checkout alone does not have, so the
+overlay is read first and shadows the file on disk (zygon's
+payload_patched_config and grep_payload_consumers, over text the caller
+already staged instead of a temp copy and a subprocess).
 
 Ported from zygon's referee/check_config.py and referee/common.py
 (type_compatible, grep_consumers, lever_covers, the boundary-ladder half of
 citation_check, find_carrier). Not ported: the kind-rung matrix half of
 citation_check (already enforced bundle-wide in bundle.py's
-kind-rung-mismatch check), payload_patched_config and
-grep_payload_consumers (method payload materialization), check_anchor_drift
-(the anchor check lives in referee.citations, over the project's recorded
-workflow sha), and the CLI/--json surface.
+kind-rung-mismatch check), check_anchor_drift (the anchor check lives in
+referee.citations, over the project's recorded workflow sha), and the
+CLI/--json surface.
 """
 
 import json
 import re
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, cast
 
@@ -45,8 +52,6 @@ import yaml
 from pypsa_app.backend.referee.bundle import (
     Bundle,
     ConfigChange,
-    MethodPayloadChange,
-    ModelName,
     effective_scenarios,
     fold,
     fold_scenario,
@@ -136,18 +141,27 @@ def _deep_get(cfg: Any, dotted: str) -> Any:
     return node
 
 
-def _load_default_config(model_root: Path, verdict: Verdict) -> dict[str, Any] | None:
-    """The model's default config: config/ for eur, the repo root for earth.
+_DEFAULT_CONFIG_PATHS = ("config/config.default.yaml", "config.default.yaml")
+
+
+def _load_default_config(
+    model_root: Path, verdict: Verdict, overlay: Mapping[str, str]
+) -> dict[str, Any] | None:
+    """The model's default config: config/ for eur, the repo root for earth,
+    the overlay's text ahead of the file on disk.
 
     Ported from zygon's common.load_model_config, over an explicit root
     instead of a bundle-derived one.
     """
-    for rel in ("config/config.default.yaml", "config.default.yaml"):
-        candidate = model_root / rel
-        if not candidate.is_file():
-            continue
+    for rel in _DEFAULT_CONFIG_PATHS:
+        text = overlay.get(rel)
+        if text is None:
+            candidate = model_root / rel
+            if not candidate.is_file():
+                continue
+            text = candidate.read_text()
         try:
-            doc = yaml.safe_load(candidate.read_text())
+            doc = yaml.safe_load(text)
         except yaml.YAMLError as e:
             verdict.fail("config-default-unparseable", f"{rel}: {e}")
             return None
@@ -220,15 +234,43 @@ def _schema_allows(node: dict[str, Any], value: Any) -> bool:
     return False
 
 
-def _grep_consumers(model_root: Path, token: str, cap: int = _GREP_CAP) -> list[str]:
+def _is_consumer_path(rel: str) -> bool:
+    """Whether a workdir-relative path is one the dead-key grep reads: the
+    Snakefile, and .py/.smk files under scripts/ or rules/."""
+    if rel == "Snakefile":
+        return True
+    top = rel.split("/", 1)[0]
+    return top in ("scripts", "rules") and (
+        rel.endswith((".py", ".smk")) or rel.rsplit("/", 1)[-1] == "Snakefile"
+    )
+
+
+def _grep_consumers(
+    model_root: Path,
+    token: str,
+    overlay: Mapping[str, str] | None = None,
+    cap: int = _GREP_CAP,
+) -> list[str]:
     """Model-relative paths of files that read `token` (word-boundary), the
     dead-key oracle -- the worst silent failure is a config key nothing
-    reads.
+    reads. The overlay's texts are searched first and shadow the same paths
+    on disk, so a key only a stitched rule reads is live.
 
     Ported from zygon's common.grep_consumers. Pure Python file reads, no
     shelling out and no glob-as-subprocess.
     """
     pattern = re.compile(r"\b" + re.escape(token) + r"\b")
+    hits: list[str] = []
+    shadowed: set[str] = set()
+    for rel, text in sorted((overlay or {}).items()):
+        if not _is_consumer_path(rel):
+            continue
+        shadowed.add(rel)
+        if pattern.search(text):
+            hits.append(rel)
+            if len(hits) >= cap:
+                return hits
+
     files: list[Path] = []
     snakefile = model_root / "Snakefile"
     if snakefile.is_file():
@@ -243,25 +285,31 @@ def _grep_consumers(model_root: Path, token: str, cap: int = _GREP_CAP) -> list[
                 and (p.suffix in (".py", ".smk") or p.name == "Snakefile")
             )
 
-    hits: list[str] = []
     for f in files:
+        rel = str(f.relative_to(model_root))
+        if rel in shadowed:
+            continue
         try:
             text = f.read_text(errors="ignore")
         except OSError:
             continue
         if pattern.search(text):
-            hits.append(str(f.relative_to(model_root)))
+            hits.append(rel)
             if len(hits) >= cap:
                 break
     return hits
 
 
 class _Model:
-    """The model checkout's default config and schema, loaded once."""
+    """The model checkout's default config and schema, loaded once, with the
+    overlay's files shadowing the checkout's."""
 
-    def __init__(self, model_root: Path, verdict: Verdict) -> None:
+    def __init__(
+        self, model_root: Path, verdict: Verdict, overlay: Mapping[str, str] | None
+    ) -> None:
         self.root = model_root
-        self.default_cfg = _load_default_config(model_root, verdict)
+        self.overlay: Mapping[str, str] = overlay or {}
+        self.default_cfg = _load_default_config(model_root, verdict, self.overlay)
         self.schema = _load_default_schema(model_root)
 
     def check_key(self, addr: str, key: str, value: Any, verdict: Verdict) -> None:
@@ -286,9 +334,9 @@ class _Model:
                         f"new value {value!r} is {type(value).__name__}",
                     )
 
-        if self.root.is_dir():
+        if self.root.is_dir() or self.overlay:
             leaf = key.rsplit(".", maxsplit=1)[-1] if key else ""
-            hits = _grep_consumers(self.root, leaf) if leaf else []
+            hits = _grep_consumers(self.root, leaf, self.overlay) if leaf else []
             if not hits:
                 verdict.fail(
                     "dead-key",
@@ -366,45 +414,6 @@ def _check_citation(
         )
 
 
-def _check_method_payload_change(
-    addr: str,
-    change: MethodPayloadChange,
-    model: ModelName,
-    knowledge_root: Path | None,
-    workflow_sha: str | None,
-    verdict: Verdict,
-) -> None:
-    if change.payload.method != change.justified_by.card:
-        verdict.fail(
-            "payload-method-mismatch",
-            f"{addr}: method_payload materializes '{change.payload.method}' but "
-            f"cites '{change.justified_by.card}' -- they must be the same spec",
-        )
-
-    if not knowledge_available(knowledge_root):
-        verdict.skip(
-            "citation-skip",
-            f"{addr}: citation not checked -- knowledge base unavailable",
-        )
-        return
-
-    section = resolve_method_section(
-        addr,
-        change.justified_by,
-        model,
-        cast("Path", knowledge_root),
-        verdict,
-        workflow_sha,
-    )
-    if section is not None:
-        verdict.ok("citation", f"{addr}: methods/{change.justified_by.card} resolves")
-    verdict.skip(
-        "payload-deferred",
-        f"{addr}: payload materialization and patch application for "
-        f"'{change.payload.method}' are not implemented",
-    )
-
-
 def bundle_config_changes(bundle: Bundle) -> list[tuple[str, ConfigChange]]:
     """Every config change the bundle itself would apply: the common fold
     plus every effective scenario's fold, in that order."""
@@ -421,14 +430,12 @@ def check_config_static(
     knowledge_root: Path | None,
     *,
     workflow_sha: str | None = None,
+    overlay: Mapping[str, str] | None = None,
 ) -> Verdict:
-    """Validate the folded bundle's config surface. Pure: bundle + roots in,
-    verdict out."""
+    """Validate the folded bundle's config surface. Pure: bundle, roots and
+    the staged overlay in, verdict out."""
     verdict = Verdict(checker="config-static")
     config_changes = bundle_config_changes(bundle)
-    payload_changes = [
-        (a, c) for a, c in fold(bundle) if isinstance(c, MethodPayloadChange)
-    ]
 
     method_changes: list[tuple[str, ConfigChange]] = []
     if bundle.methods:
@@ -443,13 +450,11 @@ def check_config_static(
                 "method entries not checked -- knowledge base unavailable",
             )
 
-    if not config_changes and not method_changes and not payload_changes:
-        verdict.skip(
-            "no-config-changes", "nothing of kind 'config' or 'method_payload' in scope"
-        )
+    if not config_changes and not method_changes:
+        verdict.skip("no-config-changes", "nothing of kind 'config' in scope")
         return verdict
 
-    model = _Model(model_root, verdict)
+    model = _Model(model_root, verdict, overlay)
 
     bundle_keys = {change.payload.key for _addr, change in config_changes}
     for addr, change in method_changes:
@@ -463,10 +468,5 @@ def check_config_static(
     for addr, change in config_changes:
         model.check_key(addr, change.payload.key, change.payload.value, verdict)
         _check_citation(addr, change, bundle, knowledge_root, workflow_sha, verdict)
-
-    for addr, payload_change in payload_changes:
-        _check_method_payload_change(
-            addr, payload_change, bundle.model, knowledge_root, workflow_sha, verdict
-        )
 
     return verdict

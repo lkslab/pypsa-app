@@ -109,6 +109,17 @@ def test_a_turns_instruction_text_is_under_the_line_budget(stage: Stage) -> None
     assert per_turn < 130
 
 
+def test_scoping_dispatches_once_and_narrows_a_follow_up() -> None:
+    """The brief stands for the stage: a sectors change never re-dispatches,
+    a named carrier goes back only after carriers_needed, with the topic id."""
+    block = STUDY_STAGES["scoping"]
+
+    assert "dispatch `scope_question` once" in block
+    assert "narrowing sectors never\n   re-dispatches" in block
+    assert "only then does a named technology" in block
+    assert "topic_id" in block
+
+
 @pytest.mark.parametrize("stage", STAGES)
 def test_each_stage_block_names_its_stage(stage: Stage) -> None:
     assert STUDY_STAGES[stage].startswith(f"Stage: {stage}.")

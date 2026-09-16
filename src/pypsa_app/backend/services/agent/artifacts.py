@@ -4,7 +4,9 @@ Each artifact is a plain file the agent reads, writes, and edits through the
 back-channel. Every write runs the matching referee check, so the returned
 Verdict tells the caller whether the file it just wrote passes -- the write
 itself always persists, even on a failing verdict, so the agent can fix the
-file in a follow-up edit.
+file in a follow-up edit. A bundle write also stages the overlay the bundle
+needs (`services/agent/overlay.py`), so a stale payload patch or a missing
+data source surfaces here, at write time, not at submit.
 """
 
 from __future__ import annotations
@@ -12,9 +14,15 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.referee.bundle import check_bundle
 from pypsa_app.backend.referee.bundle_static import check_bundle_static
 from pypsa_app.backend.referee.report import check_report, report_scaffold
 from pypsa_app.backend.referee.tracker import check_tracker, tracker_scaffold
+from pypsa_app.backend.services.agent.overlay import (
+    empty_overlay,
+    needs_overlay,
+    stage_overlay,
+)
 from pypsa_app.backend.services.project_workdir import project_dir, session_dir
 from pypsa_app.backend.settings import settings
 
@@ -77,13 +85,29 @@ def _check(
         return check_report(sdir, stage, knowledge_root=settings.knowledge_path)
     if name == "tracker.yaml":
         return check_tracker(sdir, stage)
+    # The overlay (method payloads, code/rule/data changes) is staged
+    # against the checkout first, so the config surface the static check
+    # reads includes what the submission would stitch in. A config-only
+    # bundle never touches git.
+    parsed, parse_verdict = check_bundle(text)
+    if parsed is None:
+        return parse_verdict
+    if needs_overlay(parsed):
+        overlay, overlay_verdict = stage_overlay(
+            project, session_id, parsed, settings.knowledge_path
+        )
+    else:
+        overlay, overlay_verdict = empty_overlay(""), None
     _bundle, verdict = check_bundle_static(
         text,
         peek_artifact(project, session_id, "tracker.yaml"),
         project_dir(project),
         settings.knowledge_path,
         project.workflow_sha,
+        overlay=overlay.texts(),
     )
+    if overlay_verdict is not None:
+        verdict.merge(overlay_verdict)
     return verdict
 
 

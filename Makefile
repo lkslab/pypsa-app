@@ -18,7 +18,7 @@ FOLLOW = nohup $(COMPOSE) logs -f > .compose.log 2>&1 & echo "logs -> .compose.l
 # after one `make dev` frontend edits are live (hard-refresh); backend uses --reload.
 WATCH = cd frontend/app && nohup npx vite build --watch > ../../.vite.log 2>&1 & echo "frontend watch -> .vite.log"
 
-.PHONY: dev knowledge check check-compose migration down logs test-stack-up test-stack-up-isolated test-stack-down test-stack-down-isolated test-integration test-e2e
+.PHONY: dev knowledge check check-compose migration render-gallery down logs test-stack-up test-stack-up-isolated test-stack-down test-stack-down-isolated test-integration test-e2e
 
 # Regenerate the single squashed Alembic revision, bumping its id. Deletes the
 # current revision and autogenerates a fresh one from the models, then applies
@@ -63,6 +63,14 @@ check:
 	cd frontend/app && npm run gen:echarts-keys -- --check
 	cd frontend/app && npm run lint
 	cd frontend/app && npm run build
+
+# Every chart of the assistant's figure gallery as PNGs, light and dark, for
+# judging the charts by eye without a browser session: the backend dumps the
+# rows, node renders them with ECharts' SVG renderer, headless Chrome
+# rasterises. Output under frontend/screenshots/gallery/ (gitignored).
+render-gallery:
+	uv run --no-sync python scripts/dump_gallery.py frontend/screenshots/gallery.json
+	cd frontend/app && node scripts/render-gallery.mjs
 
 # Docker-only, so kept out of `check`, which stays Docker-free.
 check-compose:

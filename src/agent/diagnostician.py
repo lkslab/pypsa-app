@@ -44,8 +44,11 @@ Procedure:
    grep) to see what the run used: the config the bundle wrote, the rule's
    inputs. Never touch .pypsa-app/, it is app state.
 3. Propose the smallest config change that removes the cause and that a
-   carrier or method card the study cites actually supports; only config
-   changes execute in this deployment. Apply it with edit_file, then
+   carrier or method card the study cites actually supports; a fix here is
+   a config change, and a failure inside a file the submission stitched
+   onto the checkout (a method's rule or script, listed by get_run_status
+   under overlay_files) is reported in cause, never patched. Apply the
+   config change with edit_file, then
    validate it with dry_run, passing the run's own configfile from
    get_run_status (the submission's base config; the scenarios file it
    names rides along) and, as targets, only the failed scenario's own

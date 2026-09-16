@@ -980,3 +980,163 @@ def test_replace_with_a_non_json_filename_is_422(
 
     assert r.status_code == 422
     assert "json" in r.json()["detail"].lower()
+
+
+# --- the draw route -----------------------------------------------------------
+
+
+def _draw(agent_client: TestClient, token: str, **body):
+    payload = {
+        "name": "fig-result",
+        "caption": "Optimised capacity, base against no_nuclear.",
+        "kind": "grouped_bars",
+        "data": {
+            "categories": ["onwind", "solar"],
+            "series": [
+                {"name": "base", "data": [10, 20]},
+                {"name": "no_nuclear", "data": [12, 25]},
+            ],
+            "unit": "GW",
+        },
+        **body,
+    }
+    return agent_client.post(
+        f"{AGENT_PREFIX}/figures/draw",
+        json=payload,
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+
+def test_draw_stores_the_templates_figure_and_serves_it(
+    app: FastAPI, agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    token, session = mint_turn(db, user, project)
+
+    r = _draw(agent_client, token)
+
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert body["name"] == "fig-result"
+    assert body["media_type"] == "application/json"
+    got = _client_as(app, user).get(
+        f"{AGENT_PREFIX}/sessions/{session.id}/figures/{body['figure_id']}"
+    )
+    assert got.status_code == 200
+    figure = got.json()
+    assert figure["version"] == 1
+    assert figure["height"] == 360
+    assert figure["option"]["legend"]["data"] == ["base", "no_nuclear"]
+
+
+def test_draw_replaces_in_place_with_a_figure_id(
+    app: FastAPI, agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    token, session = mint_turn(db, user, project)
+    first = _draw(agent_client, token).json()["figure_id"]
+
+    r = _draw(
+        agent_client,
+        token,
+        figure_id=first,
+        kind="sankey",
+        data={"links": [{"source": "onwind", "target": "electricity", "value": 3}]},
+    )
+
+    assert r.status_code == 201, r.text
+    assert r.json()["figure_id"] == first
+    got = _client_as(app, user).get(
+        f"{AGENT_PREFIX}/sessions/{session.id}/figures/{first}"
+    )
+    assert got.json()["option"]["series"][0]["type"] == "sankey"
+
+
+def test_draw_refusal_is_422_naming_the_problem(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    token, _session = mint_turn(db, user, project)
+
+    r = _draw(
+        agent_client,
+        token,
+        kind="sankey",
+        data={
+            "links": [
+                {"source": "a", "target": "b", "value": 1},
+                {"source": "b", "target": "a", "value": 1},
+            ]
+        },
+    )
+
+    assert r.status_code == 422
+    assert "a -> b -> a" in r.json()["detail"]
+
+
+def test_draw_reads_regions_from_the_charts_dir_only(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    token, _session = mint_turn(db, user, project)
+    charts = project_dir(project) / ".pypsa-app" / "charts"
+    charts.mkdir(parents=True, exist_ok=True)
+    regions = {
+        "type": "FeatureCollection",
+        "features": [
+            {
+                "type": "Feature",
+                "properties": {"name": "DE"},
+                "geometry": {
+                    "type": "Polygon",
+                    "coordinates": [[[6, 47], [15, 47], [15, 55], [6, 55], [6, 47]]],
+                },
+            }
+        ],
+    }
+    (charts / "regions.geojson").write_text(json.dumps(regions))
+    data = {
+        "buses": [{"name": "DE", "lon": 10.4, "lat": 51.1, "capacity": {"onwind": 5}}],
+        "region_values": {"DE": 61.2},
+        "region_label": "Average price",
+    }
+
+    ok = _draw(
+        agent_client,
+        token,
+        name="fig-capacity-map",
+        kind="capacity_map",
+        data=data,
+        regions_file=".pypsa-app/charts/regions.geojson",
+    )
+    assert ok.status_code == 201, ok.text
+
+    elsewhere = _draw(
+        agent_client,
+        token,
+        name="fig-capacity-map",
+        kind="capacity_map",
+        data=data,
+        regions_file="config/config.yaml",
+    )
+    assert elsewhere.status_code == 422
+    assert ".pypsa-app/charts/" in elsewhere.json()["detail"]
+
+    missing = _draw(
+        agent_client,
+        token,
+        name="fig-capacity-map",
+        kind="capacity_map",
+        data=data,
+        regions_file=".pypsa-app/charts/nope.geojson",
+    )
+    assert missing.status_code == 422
+    assert "could not read" in missing.json()["detail"]

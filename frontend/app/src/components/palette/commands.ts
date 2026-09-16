@@ -2,6 +2,7 @@ import {
   ArrowLeftToLine,
   ArrowRightLeft,
   ArrowRightToLine,
+  ChartColumn,
   Columns2,
   FileText,
   Folder,
@@ -166,6 +167,17 @@ export const commands: Command[] = [
     enabled: inWorkspace,
     run: () => {
       if (useTabStore.getState().activeProjectId) openTab({ kind: "changes" })
+    },
+  },
+  {
+    id: "view.figures",
+    label: "Open figure gallery",
+    group: "View",
+    icon: ChartColumn,
+    // The gallery is a workspace tab, so it needs a project to open into.
+    enabled: inWorkspace,
+    run: () => {
+      if (useTabStore.getState().activeProjectId) openTab({ kind: "figures" })
     },
   },
   {

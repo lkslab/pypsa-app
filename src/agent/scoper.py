@@ -3,8 +3,8 @@
 The consultant never opens a card itself. It hands the user's question and
 the countries the study covers to the scoper, which works the retrieval
 discipline (data quality first, one topic card, the carrier cards the
-question names, only the methods that card names) and returns a typed
-brief: the grades, what the
+question names, only the methods that card names, read in one call) and
+returns a typed brief: the grades, what the
 cards name, the limitations they carry, and a plain summary the consultant
 relays. Every topic can be modelled; the brief says how and what to design
 around. The rules that keep model claims tied to cards live here, in the
@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from pydantic import BaseModel, Field
-from pydantic_ai import Agent, RunContext
+from pydantic_ai import Agent, ModelRetry, RunContext
 from pydantic_ai.usage import RunUsage
 
 from agent.deps import TurnDeps
@@ -50,14 +50,8 @@ consultant to state once, later. Retrieval discipline:
    per-family roll-up (worst grade, countries by grade) for many. Grades A
    and B are native or continental data. C is a borrowed number (a proxy or
    a default) the model runs on routinely: it is never a flag on its own.
-   D means the feature silently disappears for that country. A flag is a D
-   on a family the answer rests on for the studied countries: the fleet,
-   the load, the grid and renewables-land for a power question; the
-   sector's own demand family for a sector question; gas, hydrogen and CO2
-   infrastructure only when the question is about them. One sentence per
-   flag, naming the family and the countries; expect none for a mainstream
-   question on pypsa-eur's full set. Always fill families with every
-   family's worst grade, so the consultant can answer a data question.
+   D means the feature silently disappears for that country. If the consultant
+   or user wonders about data gaps, report these back.
 2. Call list_topics, pick the one topic whose question and when_to_use
    match the question, and open it with get_topic_card. Read approach,
    trade_offs and limitations before anything else: approach is how the
@@ -69,24 +63,33 @@ consultant to state once, later. Retrieval discipline:
    conversion route, a load) and are not tied to a topic. Call
    list_carriers and open, through get_carrier, the cards for the carriers
    the dispatch names under Carriers: and the ones the question itself
-   names, at most three. A card's boundary ladder gives its rungs; only L0
-   and L1 execute in this deployment, so a carrier is executable when its
-   ladder holds one of those. Report that per card in carriers; it is a
-   note, never a refusal. When neither the dispatch nor the question names a
+   names, at most three. A card's boundary ladder gives its rungs: L0 and
+   L1 execute as config changes, L2 to L5 as code, data or rule changes
+   the Runner writes, so a carrier with any rung on its ladder is
+   executable. Report the rungs per card in carriers; it is a note, never
+   a refusal. When neither the dispatch nor the question names a
    carrier, open none: set carriers_needed true and put up to five titles
    from list_carriers that fit the topic into carrier_options, for the
    consultant to offer the user. The options span the sectors the dispatch
    names under Sectors: (the demand book too, heat and transport included
    when they are in), never five power technologies by default.
-4. Fetch every method the card names for this model with get_method and
-   carry its id, family, what and notes into methods verbatim. A method
-   exists only once get_method returned it; when the card names co2-budget,
-   its notes are what the consultant settles the emissions target against.
-5. Never open a method the topic does not name, never carry a section over
-   from another model, and never state a mechanism the cards do not: a
+4. Fetch every method the card names for this model in one get_methods
+   call and carry each id, family, what and notes into methods verbatim. A
+   method exists only once get_methods returned it; when the card names
+   co2-budget, its notes are what the consultant settles the emissions
+   target against.
+5. get_methods refuses a method the topic does not name; never carry a
+   section over from another model, and never state a mechanism the cards do not: a
    generation or "clean" share is no mechanism any card states, so relay
    the co2-budget note instead of designing one. If no topic fits, return
    ScopingFailure naming the nearest topic.
+
+A dispatch that names a Topic: line is a follow-up to a brief the consultant
+already holds. Skip get_data_quality, list_topics and get_methods: open that
+card once with get_topic_card to carry its approach, trade_offs and
+limitations, open only the carriers the dispatch names (list_carriers first
+only when a name is not an id), and return the brief with data_quality and
+methods empty. The consultant keeps the first brief's grades and methods.
 
 plain_summary is two to four sentences for a lay reader: how the model
 treats the question, in general terms, as the affirmation the consultant
@@ -134,12 +137,13 @@ class CarrierNote(BaseModel):
     title: str = ""
     summary: str = ""
     rungs: list[str] = Field(default_factory=list)
-    # True when the ladder holds L0 or L1, the rungs this deployment executes.
+    # True when the ladder holds any rung: L0/L1 execute as config, the rest
+    # as code, data or rule changes.
     executable: bool = False
 
 
 class MethodNote(BaseModel):
-    """One method the card names, as get_method returned it."""
+    """One method the card names, as get_methods returned it."""
 
     id: str
     family: str = ""
@@ -187,6 +191,12 @@ class ScoperDeps:
     carriers: list[str] = field(default_factory=list)
     # The sectors the study couples: "all" (the model default), or a list.
     sectors: Sectors = ALL_SECTORS
+    # The topic an earlier brief picked: a follow-up dispatch that opens only
+    # the carriers named and skips the rest of the discipline.
+    topic_id: str | None = None
+    # The method ids the opened card names for this model, filled by
+    # get_topic_card; get_methods reads nothing outside them.
+    card_methods: list[str] = field(default_factory=list)
 
 
 scoper_agent: Agent[ScoperDeps, ScopingBrief | ScopingFailure] = Agent(
@@ -226,9 +236,15 @@ async def get_topic_card(ctx: RunContext[ScoperDeps], topic_id: str) -> dict[str
     names.
 
     Args:
-        topic_id: The topic's id from list_topics.
+        topic_id: The topic's id from list_topics, or the dispatch's Topic: line.
     """
-    return await get_topic_card_impl(ctx.deps.turn, ctx.deps.model, topic_id)
+    card = await get_topic_card_impl(ctx.deps.turn, ctx.deps.model, topic_id)
+    ctx.deps.card_methods = [
+        str(row["id"])
+        for row in card.get("methods") or []
+        if isinstance(row, dict) and row.get("id")
+    ]
+    return card
 
 
 @scoper_agent.tool
@@ -258,14 +274,33 @@ async def get_carrier(
     return await get_carrier_impl(ctx.deps.turn, ctx.deps.model, carrier_id, book)
 
 
-@scoper_agent.tool
-async def get_method(ctx: RunContext[ScoperDeps], method_id: str) -> dict[str, Any]:
-    """Fetch one method the topic card names, reduced to the study's model.
+@scoper_agent.tool(retries=2)
+async def get_methods(
+    ctx: RunContext[ScoperDeps], method_ids: list[str]
+) -> list[dict[str, Any]]:
+    """Fetch the methods the topic card names, reduced to the study's model,
+    in one call.
+
+    Only ids the opened card names are read; any other is refused, so open
+    the card first and pass its methods' ids.
 
     Args:
-        method_id: The method's id from the topic card.
+        method_ids: The methods' ids from the topic card.
     """
-    return await get_method_impl(ctx.deps.turn, ctx.deps.model, method_id)
+    if not ctx.deps.card_methods:
+        msg = "No topic card is open; call get_topic_card before get_methods."
+        raise ModelRetry(msg)
+    strays = [m for m in method_ids if m not in ctx.deps.card_methods]
+    if strays:
+        msg = (
+            f"The topic card does not name {', '.join(strays)}; "
+            f"it names {', '.join(ctx.deps.card_methods)}."
+        )
+        raise ModelRetry(msg)
+    return [
+        await get_method_impl(ctx.deps.turn, ctx.deps.model, method_id)
+        for method_id in method_ids
+    ]
 
 
 def _dispatch_prompt(deps: ScoperDeps) -> str:
@@ -277,6 +312,8 @@ def _dispatch_prompt(deps: ScoperDeps) -> str:
     lines.append(f"Sectors: {render_sectors(deps.sectors)}")
     if deps.carriers:
         lines.append(f"Carriers: {', '.join(deps.carriers)}")
+    if deps.topic_id:
+        lines.append(f"Topic: {deps.topic_id} (already scoped)")
     return "\n".join(lines)
 
 
@@ -303,10 +340,15 @@ async def run_scoper(  # noqa: PLR0913 the dispatch's full framing, keyword-only
     model: Model,
     carriers: list[str] | None = None,
     sectors: Sectors = ALL_SECTORS,
+    topic_id: str | None = None,
     usage: RunUsage,
     parent_id: str | None = None,
 ) -> ScopingBrief | ScopingFailure:
-    """Scope one question, returning the brief or why none could be made."""
+    """Scope one question, returning the brief or why none could be made.
+
+    `topic_id` marks a follow-up: the scoper opens that card and the carriers
+    named, nothing else.
+    """
     scoper_deps = ScoperDeps(
         turn=deps,
         question=question,
@@ -314,6 +356,7 @@ async def run_scoper(  # noqa: PLR0913 the dispatch's full framing, keyword-only
         model=model,
         carriers=[c.strip() for c in carriers or [] if c.strip()],
         sectors=normalize_sectors(sectors),
+        topic_id=(topic_id or "").strip() or None,
     )
     return await run_nested(
         scoper_agent,
@@ -325,6 +368,7 @@ async def run_scoper(  # noqa: PLR0913 the dispatch's full framing, keyword-only
         parent_id=parent_id,
         on_failure=lambda message: ScopingFailure(error=message),
         # Data quality, the topic list, the card, the carrier list, up to three
-        # cards, the methods, the brief: more calls than the default budget.
+        # cards, the methods in one call, the brief, plus a retry or two:
+        # more calls than the default budget.
         request_limit=16,
     )

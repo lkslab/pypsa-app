@@ -12,7 +12,10 @@ Charts. A chart is a `figure.json` file: version 1, an Apache ECharts option
 references by id. For a dataset-driven chart, never put row data inside the
 option — a dataset entry in the option names only an id; the client fills
 it from the matching dataset as a header row plus rows. Every series'
-datasetId must resolve to one of those ids. Example:
+datasetId must resolve to one of those ids. Two optional keys beside them:
+`height`, the chart's height in px (240 to 720, default 360) for a chart
+that needs the room, and `maps`, named GeoJSON FeatureCollections a `geo`
+component or a `map` series refers to by name. Example:
 
 ```json
 {
@@ -41,12 +44,14 @@ Recommended option shapes, all a dataset plus an encode block rather than
 inline per-series data: line, bar, area (a line series with an areaStyle),
 scatter, heatmap, pie. Sankey is the one exception: its series does not
 read a dataset, so give it nodes and links directly as series data, inline
-in the option (within the option's own size cap). The tooltip's trigger is
-"axis" for a shared axis tooltip or "item" for one series or point; both
-take a template formatter string. Add a legend when there is more than one
-series. A dataZoom of type "slider" lets the user scrub a long time series;
-give it room with grid.bottom of 80 or so, or the axis labels draw on top
-of the slider and turn illegible in dark mode.
+in the option (within the option's own size cap), and it must be a
+directed acyclic graph. The tooltip's trigger is "axis" for a shared axis
+tooltip or "item" for one series or point; both take a template formatter
+string. Add a legend when there is more than one series. Name the value
+axis with its unit ("GW", "TWh"); the tooltip shows it. A dataZoom of type
+"slider" lets the user scrub a long time series; give it room with
+grid.bottom of 80 or so. Never rotate category labels: with more than
+eight categories or long names put the categories on the y axis instead.
 A visualMap maps a value to color, e.g. for a heatmap. Two series with
 different units share a chart via yAxisIndex and a second yAxis entry. Use
 an axis of type "log" when it spans orders of magnitude.
@@ -56,7 +61,8 @@ Never write a function or a string at a function-only key such as
 every time. Express any formatting through `tooltip.formatter` template
 strings instead, e.g. "{b}: {c} GW". Size symbols (symbolSize, scatter
 point radius) relative to the data's own range, never as an absolute pixel
-guess. Leave colours to the client's theme unless the user asks for
-specific ones — it merges dark/light and carrier colours onto the option at
-render time.
+guess. Name series and categories by carrier id (onwind, CCGT), never by
+a display name, and leave colours to the client unless the user asks for
+specific ones: it merges dark/light, the carrier colours and the display
+names onto the option at render time.
 """

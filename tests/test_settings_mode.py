@@ -44,6 +44,7 @@ EXPECTED_SERVER_ONLY = {
     "agent_exec_timeout",
     "agent_exec_output_cap",
     "agent_exec_python",
+    "agent_session_file_max_bytes",
     "knowledge_repo_token",
     "agent_default_workflow_repo",
     "redis_url",
@@ -82,6 +83,7 @@ NEWLY_SERVER_ONLY = [
     "agent_exec_timeout",
     "agent_exec_output_cap",
     "agent_exec_python",
+    "agent_session_file_max_bytes",
 ]
 
 NEWLY_SERVER_ONLY_VALUES: dict[str, object] = {
@@ -98,6 +100,7 @@ NEWLY_SERVER_ONLY_VALUES: dict[str, object] = {
     "agent_exec_timeout": 30,
     "agent_exec_output_cap": 1024,
     "agent_exec_python": "python3.13",
+    "agent_session_file_max_bytes": 1024,
 }
 
 

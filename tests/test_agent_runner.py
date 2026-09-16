@@ -546,6 +546,8 @@ async def test_card_tools_hide_without_a_knowledge_base(deps: TurnDeps) -> None:
         "write_bundle",
         "edit_bundle",
         "preview_submission",
+        "write_session_file",
+        "read_session_file",
     }
 
 

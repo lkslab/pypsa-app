@@ -111,11 +111,11 @@ async def test_submit_bundle_422_raises_model_retry_with_detail(
 ) -> None:
     respx.post(BUNDLE_SUBMIT_BACKCHANNEL).mock(
         return_value=httpx.Response(
-            422, json={"detail": "bundle.yaml: [FAIL] kind-not-executable"}
+            422, json={"detail": "bundle.yaml: [FAIL] overlay-registered-project"}
         )
     )
 
-    with pytest.raises(ModelRetry, match="kind-not-executable"):
+    with pytest.raises(ModelRetry, match="overlay-registered-project"):
         await bundle_tools.submit_bundle_impl(deps)
 
 

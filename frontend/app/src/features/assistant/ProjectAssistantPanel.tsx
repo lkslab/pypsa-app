@@ -13,7 +13,7 @@
  */
 import { useEffect, useState } from "react"
 import { useNavigate } from "react-router"
-import { FolderOpen, History, Settings } from "lucide-react"
+import { ChartColumn, FolderOpen, History, Settings } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   Empty,
@@ -161,6 +161,13 @@ export default function ProjectAssistantPanel({
             <FolderOpen className="size-4" />
           </IconButton>
         )}
+        <IconButton
+          label="Figures"
+          hint="Every chart the assistant can draw, under production inputs"
+          onClick={() => openInProject({ kind: "figures" })}
+        >
+          <ChartColumn className="size-4" />
+        </IconButton>
         <IconButton label="Session history" onClick={() => setShowHistory(true)}>
           <History className="size-4" />
         </IconButton>

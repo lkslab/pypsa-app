@@ -126,3 +126,6 @@ scorecard.png
 /external/
 # Machine-local compose override layered onto `make dev` when present.
 compose/compose.local.yaml
+
+# Rendered design references and the figure gallery (make render-gallery)
+frontend/screenshots/

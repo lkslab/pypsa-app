@@ -15,6 +15,7 @@ from pypsa_app.backend.api.routes.agent.backchannel.auth import (
 from pypsa_app.backend.schemas.agent import (
     AgentBundlePreviewResponse,
     AgentBundleSubmitResponse,
+    AgentOverlayFile,
     AgentSharedResources,
     AgentVerifyPath,
 )
@@ -28,6 +29,13 @@ from pypsa_app.backend.settings import settings
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+
+def _overlay_files(submission: BundleSubmission) -> list[AgentOverlayFile]:
+    return [
+        AgentOverlayFile(path=f.path, mode=f.mode, origin=f.origin)
+        for f in submission.overlay.files.values()
+    ]
 
 
 def _shared_resources(submission: BundleSubmission) -> AgentSharedResources:
@@ -76,6 +84,7 @@ async def create_agent_bundle_submit(
         targets=submission.targets,
         shared_resources=_shared_resources(submission),
         manifest_path=submitted.manifest_path,
+        overlay_files=_overlay_files(submission),
     )
 
 
@@ -114,4 +123,5 @@ def get_agent_bundle_preview(
         },
         shared_resources=_shared_resources(submission),
         snakemake_args=submission.snakemake_args,
+        overlay_files=_overlay_files(submission),
     )

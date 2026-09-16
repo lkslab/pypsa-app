@@ -47,6 +47,7 @@ from pypsa_app.backend.services.project_workdir import (
     WorkspaceNotReadyError,
     project_dir,
 )
+from pypsa_app.backend.services.workspace import workspace_status
 from pypsa_app.backend.settings import settings
 
 logger = logging.getLogger(__name__)
@@ -172,7 +173,14 @@ def instructions_text(session: AgentSession, stage: Stage = "scoping") -> str:
             # No checkout yet, so a turn would not carry the sentence either.
             root = None
         if root is not None:
-            blocks.append(project_instructions_text(root, project.workflow_url))
+            blocks.append(
+                project_instructions_text(
+                    root,
+                    project.workflow_url,
+                    workspace_status(project),
+                    project.workspace_error,
+                )
+            )
         blocks.append(study_text(stage))
     if session.instructions:
         blocks.append(session.instructions)

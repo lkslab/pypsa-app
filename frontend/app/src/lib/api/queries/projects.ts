@@ -168,6 +168,25 @@ export function usePromoteNetwork(projectId: string) {
 }
 
 /**
+ * Where the project's workflow clone stands: absent, pending, ready, or failed
+ * with the reason. Polls while a clone is pending, so an empty tree turns into
+ * files the moment the checkout lands.
+ */
+export function useProjectWorkspace(projectId: string | undefined) {
+  return useQuery({
+    queryKey: keys.projectWorkspace(projectId),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/projects/{project_id}/workspace", {
+          params: { path: { project_id: projectId! } },
+        }),
+      ),
+    enabled: !!projectId,
+    refetchInterval: (query) => (query.state.data?.status === "pending" ? 3000 : false),
+  })
+}
+
+/**
  * The cumulative workflow diff against the ground-truth pin. A project with no
  * workspace yet answers 404, a definitive "none" that is not retried.
  */

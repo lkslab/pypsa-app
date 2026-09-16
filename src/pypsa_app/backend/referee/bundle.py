@@ -29,13 +29,14 @@ SCENARIO_SLUG_RE = r"^[a-z0-9][a-z0-9-]{0,39}$"
 DEFAULT_SCENARIO = "study"
 
 # Which boundary-ladder rungs legitimately justify which change kind. Ported
-# verbatim from zygon referee/common.py KIND_RUNGS (there a dict of sets).
+# from zygon referee/common.py KIND_RUNGS (there a dict of sets) minus
+# `method_payload`: a cited method's payload tree arrives through the fold,
+# like its config entries, never as a bundle change.
 KIND_RUNGS: dict[str, tuple[Rung, ...]] = {
     "config": ("L0", "L1"),
     "code": ("L2", "L4", "L5"),
     "rule": ("L4",),
     "data": ("L3",),
-    "method_payload": ("L4", "L5"),
 }
 
 
@@ -82,10 +83,6 @@ class DataPayload(BaseModel):
     source: str
 
 
-class MethodPayloadPayload(BaseModel):
-    method: str
-
-
 class ConfigChange(BaseModel):
     kind: Literal["config"]
     payload: ConfigPayload
@@ -114,15 +111,8 @@ class DataChange(BaseModel):
     supersedes: str | None = None
 
 
-class MethodPayloadChange(BaseModel):
-    kind: Literal["method_payload"]
-    payload: MethodPayloadPayload
-    justified_by: Justification
-    supersedes: str | None = None
-
-
 Change = Annotated[
-    ConfigChange | CodeChange | RuleChange | DataChange | MethodPayloadChange,
+    ConfigChange | CodeChange | RuleChange | DataChange,
     Field(discriminator="kind"),
 ]
 

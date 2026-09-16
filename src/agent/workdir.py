@@ -96,6 +96,54 @@ async def create_workspace_impl(
     return {"error": detail}
 
 
+async def workspace_status_impl(deps: TurnDeps) -> dict[str, Any]:
+    """The project's clone status through the app: pending, ready, failed or absent."""
+    try:
+        response = await deps.http.get(
+            f"{deps.app_base_url}/api/v1/agent/workspace", headers=_headers(deps)
+        )
+    except httpx.HTTPError as e:
+        return {"error": f"Could not read the workspace status: {e}"}
+    if not response.is_success:
+        return {"error": _back_channel_error(response)}
+    body = json_dict(response)
+    result: dict[str, Any] = {"status": body.get("status")}
+    if body.get("error"):
+        result["error"] = body["error"]
+    return result
+
+
+async def write_session_file_impl(
+    deps: TurnDeps, path: str, content: str
+) -> dict[str, Any]:
+    """Write a session file through the app, the source of a bundle `data`
+    change. The path is session-relative, as the change's `source` names it."""
+    try:
+        response = await deps.http.put(
+            f"{deps.app_base_url}/api/v1/agent/files/{path}",
+            headers=_headers(deps),
+            json={"content": content},
+        )
+    except httpx.HTTPError as e:
+        return {"error": f"Could not write session file {path!r}: {e}"}
+    if not response.is_success:
+        return {"error": _back_channel_error(response)}
+    return json_dict(response)
+
+
+async def read_session_file_impl(deps: TurnDeps, path: str) -> str:
+    """A session file's text through the app, or the error naming why not."""
+    try:
+        response = await deps.http.get(
+            f"{deps.app_base_url}/api/v1/agent/files/{path}", headers=_headers(deps)
+        )
+    except httpx.HTTPError as e:
+        return f"Could not read session file {path!r}: {e}"
+    if not response.is_success:
+        return _back_channel_error(response)
+    return str(json_dict(response).get("content", ""))
+
+
 async def snakemake_impl(
     deps: TurnDeps,
     targets: list[str] | None = None,
@@ -340,5 +388,46 @@ async def attach_figure_impl(
     if not response.is_success:
         # A 422 carries one rejection finding per line (JSON path plus fix),
         # the figure.json validator's output verbatim.
+        raise ModelRetry(_back_channel_error(response))
+    return json_dict(response)
+
+
+async def draw_figure_impl(
+    deps: TurnDeps,
+    *,
+    kind: str,
+    data: dict[str, Any],
+    name: str,
+    caption: str = "",
+    figure_id: str | None = None,
+    regions_file: str | None = None,
+) -> dict[str, Any]:
+    """Have the app draw a standard chart from numbers, returning its reference.
+
+    The figure template on the back-channel owns the layout; a refused
+    payload comes back as a retry carrying what to fix. `figure_id` names a
+    chart of this session to replace in place.
+    """
+    _require_project_dir(deps)
+    body: dict[str, Any] = {
+        "kind": kind,
+        "data": data,
+        "name": name,
+        "caption": caption,
+    }
+    if figure_id is not None:
+        body["figure_id"] = figure_id
+    if regions_file is not None:
+        body["regions_file"] = regions_file
+    try:
+        response = await deps.http.post(
+            f"{deps.app_base_url}/api/v1/agent/figures/draw",
+            headers=_headers(deps),
+            json=body,
+        )
+    except httpx.HTTPError as e:
+        msg = f"Could not draw the figure: {e}"
+        raise ModelRetry(msg) from e
+    if not response.is_success:
         raise ModelRetry(_back_channel_error(response))
     return json_dict(response)

@@ -566,6 +566,18 @@ class Settings(BaseSettings):
             "depends_on": "agent_service_url",
         },
     )
+    agent_session_file_max_bytes: int = Field(
+        default=2 * 1024 * 1024,
+        description=(
+            "Max size of one file an agent writes into its session's files "
+            "dir, the sources of a bundle's data changes."
+        ),
+        json_schema_extra={
+            "server_only": True,
+            "category": "Agent",
+            "depends_on": "agent_service_url",
+        },
+    )
     knowledge_repo_token: str | None = Field(
         default=None,
         description=(

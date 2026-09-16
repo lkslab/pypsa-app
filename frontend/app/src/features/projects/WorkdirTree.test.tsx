@@ -21,6 +21,7 @@ const PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 const RUN_ID = "22222222-2222-2222-2222-222222222222"
 const WORKDIR = `/api/v1/projects/${PROJECT_ID}/workdir`
 const PROMOTE = `/api/v1/projects/${PROJECT_ID}/promote`
+const WORKSPACE = `/api/v1/projects/${PROJECT_ID}/workspace`
 
 let http: FetchStub
 
@@ -247,6 +248,27 @@ describe("WorkdirTree", () => {
       expect(screen.queryByRole("menuitem", { name: /promote to network/i })).not.toBeInTheDocument()
       await userEvent.keyboard("{Escape}")
     }
+  })
+
+  it("names a failed clone, with its reason, instead of an empty tree", async () => {
+    routeDirs({ "": [] })
+    http.route(WORKSPACE, {
+      status: "failed",
+      workflow_url: null,
+      error: "fatal: could not read Username for 'https://github.com'",
+    })
+    mount()
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Workflow clone failed: fatal: could not read Username for 'https://github.com'",
+    )
+    expect(screen.queryByText(/no files yet/i)).not.toBeInTheDocument()
+  })
+
+  it("says the workflow is being cloned while the workspace is pending", async () => {
+    routeDirs({ "": [] })
+    http.route(WORKSPACE, { status: "pending", workflow_url: "https://example.com/wf.git" })
+    mount()
+    expect(await screen.findByText(/cloning the workflow/i)).toBeInTheDocument()
   })
 
   it("shows an empty label inside an empty directory", async () => {

@@ -3,7 +3,10 @@
 from pathlib import Path
 
 from pypsa_app.backend.referee.bundle import Bundle
-from pypsa_app.backend.referee.methods import method_config_changes
+from pypsa_app.backend.referee.methods import (
+    method_config_changes,
+    method_payload_specs,
+)
 from pypsa_app.backend.referee.verdict import Verdict
 
 KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
@@ -47,14 +50,53 @@ def test_invocation_entries_are_notes_only() -> None:
     assert len(changes) == 1
 
 
-def test_a_method_needing_a_payload_is_not_executable() -> None:
+def test_a_method_with_a_payload_folds_its_config_entries() -> None:
     changes, verdict = method_config_changes(_bundle(["patched"]), KNOWLEDGE_ROOT)
+
+    assert not verdict.failed
+    assert [addr for addr, _ in changes] == ["methods/patched/0"]
+    ok = [f for f in verdict.findings if f.code == "method-ok"]
+    assert "and a payload" in ok[0].msg
+
+
+def test_a_method_with_a_prose_code_entry_is_not_executable() -> None:
+    changes, verdict = method_config_changes(_bundle(["prose-code"]), KNOWLEDGE_ROOT)
 
     assert changes == []
     fails = [f for f in verdict.findings if f.code == "method-not-executable"]
     assert len(fails) == 1
-    assert "payload" in fails[0].msg
-    assert "patched" in fails[0].msg
+    assert "code" in fails[0].msg
+    assert "ship it as a payload" in fails[0].msg
+
+
+def test_payload_specs_resolve_own_and_shared_trees_once() -> None:
+    specs, verdict = method_payload_specs(
+        _bundle(["patched", "shared", "load-shedding"]), KNOWLEDGE_ROOT
+    )
+
+    assert not verdict.failed
+    assert [(s.method, s.source) for s in specs] == [("patched", "patched")]
+    assert specs[0].payload_dir == (
+        KNOWLEDGE_ROOT / "methods" / "patched" / "payload" / "pypsa-eur"
+    )
+    assert "payload-shared" in _codes(verdict, "pass")
+
+
+def test_payload_specs_fail_for_a_promised_tree_that_is_not_shipped() -> None:
+    specs, verdict = method_payload_specs(_bundle(["no-tree"]), KNOWLEDGE_ROOT)
+
+    assert specs == []
+    fails = [f for f in verdict.findings if f.code == "payload-missing"]
+    assert len(fails) == 1
+    assert "no-tree" in fails[0].msg
+    assert "not executable here" in fails[0].msg
+
+
+def test_payload_specs_skip_a_method_the_config_check_already_reported() -> None:
+    specs, verdict = method_payload_specs(_bundle(["nope"]), KNOWLEDGE_ROOT)
+
+    assert specs == []
+    assert verdict.findings == []
 
 
 def test_an_unknown_method_is_unresolvable() -> None:

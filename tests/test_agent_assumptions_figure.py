@@ -218,14 +218,41 @@ def test_build_figure_validates_with_one_series_per_horizon_and_panel() -> None:
     figure = af.build_assumptions_figure(tables, ["onwind", "CCGT", "battery storage"])
 
     spec = validate_figure(json.dumps(figure).encode(), max_bytes=1 << 20)
-    assert spec is not None
-    assert len(figure["option"]["series"]) == 4 * 2
+    assert spec.height >= 240
+    # Five panels the data provides (investment per kW and per kWh, efficiency,
+    # lifetime, fuel), one bar series per horizon on each.
+    assert [(t["text"], t["subtext"]) for t in figure["option"]["title"]] == [
+        ("Investment", "EUR/kW"),
+        ("Storage", "EUR/kWh"),
+        ("Efficiency", "per unit"),
+        ("Lifetime", "years"),
+        ("Fuel cost", "EUR/MWh th"),
+    ]
+    assert len(figure["option"]["series"]) == 5 * 2
     assert set(figure["datasets"]) == {"h2030", "h2040"}
-    rows = {r[0]: r for r in figure["datasets"]["h2040"]["rows"]}
-    assert rows["onwind"][1] == pytest.approx(1200.0)  # capex back in EUR/kW
-    assert rows["battery storage"][1] == pytest.approx(120.0)
-    assert rows["CCGT"][4] == pytest.approx(28.4158)  # fuel EUR/MWh_th
+    columns = figure["datasets"]["h2040"]["columns"]
+    rows = {
+        r[0]: dict(zip(columns, r, strict=True))
+        for r in figure["datasets"]["h2040"]["rows"]
+    }
+    assert rows["onwind"]["capex_eur_per_kw"] == pytest.approx(1200.0)
+    assert rows["onwind"]["capex_eur_per_kwh"] is None  # not a store
+    assert rows["battery storage"]["capex_eur_per_kwh"] == pytest.approx(120.0)
+    assert rows["battery storage"]["capex_eur_per_kw"] is None
+    assert rows["CCGT"]["fuel_eur_per_mwh_th"] == pytest.approx(28.4158)
+    # onwind has no efficiency or fuel row: fill values draw no bar.
+    assert rows["onwind"]["efficiency"] is None
+    assert rows["onwind"]["fuel_eur_per_mwh_th"] is None
     assert figure["option"]["legend"]["data"] == ["2030", "2040"]
+
+
+def test_build_figure_drops_panels_the_data_does_not_provide() -> None:
+    tables = {2030: af.prepare_costs_table(_raw(2030), COSTS_CFG)}
+
+    figure = af.build_assumptions_figure(tables, ["onwind", "solar"])
+
+    assert [t["text"] for t in figure["option"]["title"]] == ["Investment", "Lifetime"]
+    assert len(figure["option"]["series"]) == 2
 
 
 def test_technology_numbers_are_json_friendly() -> None:

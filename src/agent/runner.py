@@ -46,6 +46,11 @@ from agent.knowledge_tools import (
     list_carriers_impl,
 )
 from agent.subagent import run_nested
+from agent.workdir import (
+    read_file_impl,
+    read_session_file_impl,
+    write_session_file_impl,
+)
 
 RUNNER_INSTRUCTIONS = """\
 You write bundle.yaml, the recipe one submission runs, and return a typed
@@ -57,8 +62,9 @@ the brief; never invent a key or a value.
 Read tracker.yaml first (your card tools take the model from it), then
 bundle.yaml unless the purpose is initial. Open the topic card, every card
 under the tracker's carriers key and every method under methods: a carrier
-section's levers name the config keys, its boundary ladder the rungs, and
-only L0 and L1 execute.
+section's levers name the config keys, its boundary ladder the rungs. L0
+and L1 execute as config changes; a higher rung executes as a code, data
+or rule change (below), never as config.
 
 The bundle: schema_version "1", problem (the question), model,
 version_anchor from the topic card, methods equal to the tracker's,
@@ -73,13 +79,33 @@ whole {year: fraction} mapping or null when uncapped (null still needs the
 change), sector.enabled plus each sector.<toggle> only when sectors is
 narrowed, one costs.overwrites entry per assumptions line. A lever cites
 its carrier card (book, id, a ladder rung) or a method (book: methods); a
-method's own entries arrive through the fold, never transcribe them. Each
-tracker scenario becomes a scenarios entry, same names and order, holding
-only the changes its varies sentence names; a scenario never sets
-foresight, planning_horizons or data.*. Never write run.*: the harness
-owns it (run.name, run.scenarios, run.shared_resources). Every tracker
-note becomes a cited change, or a notes_handled line saying why it needs
-none.
+method's own entries arrive through the fold, never transcribe them: its
+config entries fold into the base config and its payload (a rule, scripts,
+patches the card ships) is stitched onto the checkout at submit, so a
+method that ships one is executable as it stands. A method's invocation
+note names what the bundle's invocation block declares: extra_targets and
+verify_networks, as templates with {dotted.key} placeholders over the
+effective config ({run.name}, {planning_horizons}, a list-valued key fans
+out one path per element). Each tracker scenario becomes a scenarios
+entry, same names and order, holding only the config changes its varies
+sentence names; a scenario never sets foresight, planning_horizons or
+data.*. Never write run.*: the harness owns it (run.name, run.scenarios,
+run.shared_resources). Every tracker note becomes a cited change, or a
+notes_handled line saying why it needs none.
+
+Beyond config, in the common changes only, when a note or the brief needs
+what no config key gives: a data change replaces one model input file
+wholesale (read the original with read_workdir_file, write the whole new
+file with write_session_file, then {kind: data, payload: {target: <the
+model-relative path>, source: <the session file>}} citing the carrier
+ladder's L3); a code change writes one whole file, typically a new
+custom constraint script at data/custom_extra_functionality.py with
+solving.options.custom_extra_functionality set alongside ({kind: code,
+payload: {file, content, anchor}} at L2, L4 or L5 from the ladder); a rule
+change adds one .smk file ({kind: rule, payload: {file, rule_name,
+content}} at L4). Whole files always, never a diff, never a partial file,
+never inside a scenario. A later code or rule revision of the same file
+supersedes the earlier change.
 
 Later iterations never edit an earlier one. A fix goes into the failed
 scenario's changes when the cause is that case's alone, else into common
@@ -93,20 +119,32 @@ Write with write_bundle, then clear every [FAIL] with edit_bundle: schema,
 frame-missing (a settled key without its change), frame-mismatch (value
 differs from the tracker), frame-not-tracker (a frame key citing a card),
 scenarios-mismatch and methods-mismatch (names or order), run-key-reserved,
-scenario-key-global, kind-rung-mismatch (config above L1), key-not-in-schema
-and dead-key (take the card's lever key). Call preview_submission once and
-read the fold: targets, the sharing policy with its reason, any gate line
+scenario-key-global, kind-rung-mismatch (config above L1, or a code, data
+or rule change on the wrong rung), key-not-in-schema and dead-key (take
+the card's lever key), data-source-missing (write the session file first),
+diff-payload and rule-name-missing (whole file, defining the named rule),
+overlay-path-refused (a plain workdir-relative path). Some fails are not
+yours to clear and go into open_findings as they stand: payload-stale or
+payload-missing (the card's payload does not fit this checkout, or ships
+none), method-not-executable (the card carries a prose code or data entry),
+overlay-registered-project (this project runs the user's own directory,
+which nothing stitches into). Call preview_submission once and read the
+fold: targets, the sharing policy with its reason, overlay_files (what
+submit stitches onto the checkout, with each file's origin), any gate line
 still failing. Return BundleBrief: the frame in words, per scenario its
-changes with the card each cites, methods, notes_handled, targets,
+changes with the card each cites, methods, notes_handled, stitched_files
+(one line per overlay file: its path and where it comes from), targets,
 sharing_policy and sharing_reason, open_findings (warn lines and any fail
 you could not clear) and a plain_summary of two to four sentences for a
 lay reader.
 """
 
 # The tracker read, the bundle read, the topic card, up to three carriers,
-# two methods, the write, the preview, up to three edits, the brief, with
-# two requests to spare.
-RUNNER_REQUEST_LIMIT = 16
+# two methods, the write, the preview, up to three edits, the brief (16),
+# plus, for a study that replaces an input or adds a constraint file, a
+# workdir read or two, a session file write, a read-back and one more edit
+# round for the overlay fail codes, with three requests to spare.
+RUNNER_REQUEST_LIMIT = 24
 
 RunnerArtifact = Literal["tracker.yaml", "bundle.yaml"]
 Purpose = Literal["initial", "fix", "refinement", "sensitivity"]
@@ -134,6 +172,9 @@ class BundleBrief(BaseModel):
     methods: list[str] = Field(default_factory=list)
     # "<note> -> <how it was handled>", one per tracker note.
     notes_handled: list[str] = Field(default_factory=list)
+    # "<path> (<origin>)" per file submit stitches onto the checkout: a
+    # method payload's rule or script, the bundle's own code/data/rule change.
+    stitched_files: list[str] = Field(default_factory=list)
     targets: list[str] = Field(default_factory=list)
     sharing_policy: str = ""
     sharing_reason: str = ""
@@ -189,7 +230,8 @@ async def preview_submission_impl(deps: TurnDeps) -> dict[str, Any]:
     A non-2xx answer is information for the Runner (the gate refused the
     bundle, or nothing exists yet), never a retry; it comes back under
     `error`. A 2xx body gains `fix`, every failing finding as a
-    '[FAIL] code: msg' line.
+    '[FAIL] code: msg' line, and carries `overlay_files`, what submit
+    would stitch onto the checkout.
     """
     try:
         response = await deps.http.get(
@@ -296,11 +338,55 @@ async def get_method(ctx: RunContext[RunnerDeps], method_id: str) -> dict[str, A
 async def preview_submission(ctx: RunContext[RunnerDeps]) -> dict[str, Any]:
     """Fold the bundle the way submit will: the base config with run.* set
     by the harness, the scenarios file, every scenario's targets and verify
-    paths, the sharing policy with its reason, and the gate's remaining
-    fail lines under fix. Dispatches nothing. Call it once, after the
-    verdict is clean.
+    paths, the sharing policy with its reason, the overlay files submit
+    stitches onto the checkout (path, added or modified, origin), and the
+    gate's remaining fail lines under fix. Dispatches nothing. Call it
+    once, after the verdict is clean.
     """
     return await preview_submission_impl(ctx.deps.turn)
+
+
+async def _workdir_enabled(
+    ctx: RunContext[RunnerDeps], tool_def: ToolDefinition
+) -> ToolDefinition | None:
+    """Hide the checkout read when the turn has no exec config: the read
+    goes through the project directory the exec tools operate in."""
+    turn = ctx.deps.turn
+    return tool_def if turn.exec_config is not None and turn.project else None
+
+
+@runner_agent.tool(prepare=_workdir_enabled)
+async def read_workdir_file(ctx: RunContext[RunnerDeps], path: str) -> str:
+    """Read a file of the workflow checkout, workdir-relative: the model
+    input a data change replaces, or the file a code change revises.
+    Capped at the exec output size.
+
+    Args:
+        path: The workdir-relative path, e.g. data/agg_p_nom_minmax.csv.
+    """
+    return await read_file_impl(ctx.deps.turn, path)
+
+
+@runner_agent.tool
+async def write_session_file(
+    ctx: RunContext[RunnerDeps], path: str, content: str
+) -> dict[str, Any]:
+    """Write one whole file into the session's files dir, the source of a
+    bundle data change: the change names it under payload.source and the
+    submission copies it onto payload.target. Session-relative path, plain
+    text, the complete file.
+
+    Args:
+        path: A session-relative name, e.g. agg_p_nom_minmax.csv.
+        content: The whole file.
+    """
+    return await write_session_file_impl(ctx.deps.turn, path, content)
+
+
+@runner_agent.tool
+async def read_session_file(ctx: RunContext[RunnerDeps], path: str) -> str:
+    """Read back a session file written earlier, by its session-relative path."""
+    return await read_session_file_impl(ctx.deps.turn, path)
 
 
 def _prompt(

@@ -17,10 +17,12 @@ from pypsa_app.backend.models import Project
 from pypsa_app.backend.schemas.agent import (
     AgentAssumptionsFigureResponse,
     AgentAssumptionsRequest,
+    AgentDrawFigureRequest,
     AgentFigureCreatedResponse,
     AgentFigureListed,
 )
 from pypsa_app.backend.services.agent.assumptions_figure import show_assumptions
+from pypsa_app.backend.services.agent.figure_draw import draw_and_store
 from pypsa_app.backend.services.agent.figures import (
     FIGURE_MEDIA,
     list_session_figures,
@@ -58,6 +60,36 @@ def create_agent_figure(
     media_type = FIGURE_MEDIA[Path(stored_id).suffix]
     return AgentFigureCreatedResponse(
         figure_id=stored_id, name=name, caption=caption, media_type=media_type
+    )
+
+
+@router.post("/figures/draw", status_code=201)
+def draw_agent_figure(
+    context: Annotated[TurnContext, Depends(require_editor)],
+    body: AgentDrawFigureRequest,
+) -> AgentFigureCreatedResponse:
+    """Draw a results chart from the analyst's numbers through a figure template.
+
+    The template owns the layout, so the model never writes an ECharts option
+    for a standard chart; a refused payload is a 422 whose detail names what
+    to fix. `figure_id` replaces a chart of this session in place.
+    """
+    session = context.turn.session
+    max_bytes = settings.max_upload_size_mb * 1024 * 1024
+    stored_id = draw_and_store(
+        context.project,
+        session.id,
+        kind=body.kind,
+        data=body.data,
+        figure_id=body.figure_id,
+        regions_file=body.regions_file,
+        max_bytes=max_bytes,
+    )
+    return AgentFigureCreatedResponse(
+        figure_id=stored_id,
+        name=body.name,
+        caption=body.caption,
+        media_type=FIGURE_MEDIA[".json"],
     )
 
 

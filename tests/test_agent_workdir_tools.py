@@ -12,6 +12,7 @@ from pydantic_ai.usage import RunUsage
 
 from agent import tools, workdir
 from agent.executor import ExecResult, LocalExecutor
+from agent.interview import project_instructions_text
 from agent.schemas import ExecConfig, ProjectDirInfo
 from agent.tools import TurnDeps
 from tests.helpers.agent import tool_names
@@ -645,3 +646,82 @@ async def test_tools_require_a_project(deps: TurnDeps) -> None:
     ):
         with pytest.raises(ModelRetry, match="no project"):
             await call
+
+
+async def test_workspace_status_shows_with_a_project_only(deps: TurnDeps) -> None:
+    """Like create_workspace, it only reads app state, so exec off is no bar."""
+    deps.exec_config = None
+    assert "workspace_status" in await tool_names(deps)
+
+    deps.project = None
+    assert "workspace_status" not in await tool_names(deps)
+
+
+@respx.mock
+async def test_workspace_status_relays_a_failed_clone(deps: TurnDeps) -> None:
+    respx.get(WORKSPACE_BACKCHANNEL).mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "status": "failed",
+                "workflow_url": None,
+                "error": "fatal: could not read Username for 'https://github.com'",
+            },
+        )
+    )
+
+    result = await workdir.workspace_status_impl(deps)
+
+    assert result == {
+        "status": "failed",
+        "error": "fatal: could not read Username for 'https://github.com'",
+    }
+
+
+@respx.mock
+async def test_workspace_status_reports_ready_without_an_error_key(
+    deps: TurnDeps,
+) -> None:
+    respx.get(WORKSPACE_BACKCHANNEL).mock(
+        return_value=httpx.Response(
+            200, json={"status": "ready", "workflow_url": "http://repo", "error": None}
+        )
+    )
+
+    assert await workdir.workspace_status_impl(deps) == {"status": "ready"}
+
+
+def test_project_instructions_branch_on_the_workspace_state(tmp_path: Path) -> None:
+    """A failed clone is relayed with its reason and never retried on the
+    model's own; a pending one is checked, not re-queued; a ready one needs
+    no clone talk at all; an absent one asks for the clone."""
+    root = tmp_path / "wd"
+
+    failed = project_instructions_text(
+        root, None, "failed", "fatal: could not read Username"
+    )
+    assert "fatal: could not read Username" in failed
+    assert "do not retry" in failed
+    assert "call create_workspace to clone" not in failed
+
+    pending = project_instructions_text(root, "http://repo", "pending")
+    assert "workspace_status" in pending
+    assert "Do not call create_workspace" in pending
+
+    ready = project_instructions_text(root, "http://repo", "ready")
+    assert "checkout of http://repo" in ready
+    assert "create_workspace" not in ready
+    assert "workspace_status" not in ready
+
+    absent = project_instructions_text(root, None)
+    assert "call create_workspace" in absent
+
+
+async def test_instructions_carry_the_failed_clone_reason(deps: TurnDeps) -> None:
+    assert deps.project is not None
+    deps.project.workspace_status = "failed"
+    deps.project.workspace_error = "fatal: could not read Username"
+
+    instructions = tools.project_instructions(_run_context(deps))
+
+    assert "fatal: could not read Username" in instructions

@@ -22,7 +22,7 @@ RAW_TOOLS = {
     "get_topic_card",
     "list_carriers",
     "get_carrier",
-    "get_method",
+    "get_methods",
     "get_data_quality",
     "query_policy",
 }
@@ -164,10 +164,16 @@ async def test_scope_question_forwards_carriers(
     monkeypatch.setattr("agent.scope_tools.run_scoper", fake_run_scoper)
 
     result = await scope_question(
-        _Ctx(deps), "wind?", ["DE"], carriers=["wind"], sectors=["electricity"]
+        _Ctx(deps),
+        "wind?",
+        ["DE"],
+        carriers=["wind"],
+        sectors=["electricity"],
+        topic_id="alpha",
     )
 
     assert seen["carriers"] == ["wind"]
     assert seen["sectors"] == ["electricity"]
+    assert seen["topic_id"] == "alpha"
     assert result["carriers"][0]["id"] == "wind"
     assert result["carriers_needed"] is False

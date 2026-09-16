@@ -1,4 +1,5 @@
-"""Schemas for the agent artifact back-channel: report.md, tracker.yaml, bundle.yaml."""
+"""Schemas for the agent artifact back-channel: report.md, tracker.yaml,
+bundle.yaml, and the session's authored files."""
 
 from pydantic import BaseModel, Field
 
@@ -22,3 +23,27 @@ class ArtifactEdit(BaseModel):
 class ArtifactVerdict(BaseModel):
     name: str
     verdict: Verdict
+
+
+class SessionFileWrite(BaseModel):
+    content: str = Field(max_length=4_000_000)
+
+
+class SessionFileContent(BaseModel):
+    # Session-relative, as the bundle's `data` changes name it under `source`.
+    path: str
+    content: str
+
+
+class SessionFileEntry(BaseModel):
+    path: str
+    size: int
+
+
+class SessionFileWritten(BaseModel):
+    path: str
+    bytes_written: int
+
+
+class SessionFileList(BaseModel):
+    files: list[SessionFileEntry]

@@ -2,9 +2,10 @@ id: patched
 title: A method that patches the workflow
 family: tooling-and-reproducibility
 what: >-
-  Needs a new rule in the workflow, which this deployment cannot apply.
+  Adds a rule to the workflow through its payload: rules/patched.smk plus a
+  Snakefile include.
 when_to_use:
-- never here
+- a study that needs the patched rule
 models:
 - model: pypsa-eur
   version_anchor:

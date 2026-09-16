@@ -26,6 +26,7 @@ from agent.figure_guide import FIGURE_GUIDE
 from agent.subagent import run_nested
 from agent.workdir import (
     attach_figure_impl,
+    draw_figure_impl,
     get_run_status_impl,
     run_python_impl,
     write_file_impl,
@@ -50,27 +51,50 @@ energy_balance, supply, capex and opex, and n.snapshot_weightings for
 totals), and print one compact JSON object of exactly what a chart needs,
 in GW, TWh, bn EUR and Mt CO2, rounded to two decimals. Keep printed
 output small: aggregate before printing, never print a whole time series
-longer than a few hundred rows.
+longer than a few hundred rows. Key everything by carrier id (n.carriers'
+index, e.g. onwind, CCGT), never by nice name: the app colours and labels
+carriers from the id.
 
-Then write each chart as a figure.json under .pypsa-app/charts/<anchor>.json
-with write_file, following the figure guide below, and attach it with
-attach_figure, name set to the anchor exactly, one line of caption naming
-the scenario(s) and the quantity. The four results charts, in this order:
-1. fig-result: with more than one scenario, the scenario comparison,
-   grouped bars per carrier with one series per scenario in scenario
-   order, of the quantity the question asks (optimised capacity unless it
-   asks for energy, cost or emissions); with one scenario, the chart that
-   answers the question on it.
-2. fig-capacity-map: the primary scenario's optimised fleet, stacked bars
-   of optimal capacity by carrier per region (the bus's country or its name).
-3. fig-energy-flows: the primary scenario's energy balance as a sankey,
-   supply carriers on the left, demand and losses on the right, links in TWh.
-4. fig-dispatch-weeks: the primary scenario's dispatch, a stacked area of
-   supply by carrier over the snapshots (every snapshot when there are a
-   few hundred at most, else one representative week) with a slider.
+The four results charts are drawn by the app from your numbers with
+draw_figure(kind, data, name, caption): the layout, colours and display
+names are the app's, you hand over the data. name is the anchor exactly,
+caption one line naming the scenario(s) and the quantity. A refused call
+names what to fix; a re-draw with the returned figure_id replaces the
+chart in place. The four, in this order:
+1. fig-result, kind grouped_bars: with more than one scenario, the
+   scenario comparison of the quantity the question asks (optimised
+   capacity unless it asks for energy, cost or emissions), data
+   {"categories": [carrier ids], "series": [{"name": scenario, "data":
+   [one value per category]} in scenario order], "unit": "GW"}; with one
+   scenario, the chart that answers the question on it.
+2. fig-capacity-map, kind capacity_map: the primary scenario's optimised
+   fleet on a map, data {"buses": [{"name", "lon", "lat", "capacity":
+   {carrier: GW}}], "unit": "GW"} from n.buses x/y and optimal_capacity
+   grouped by bus and carrier. When the checkout has
+   resources/onshore_regions.geojson, read it with geopandas, keep the
+   name column, simplify(0.02), write it to .pypsa-app/charts/regions.geojson
+   and pass regions_file=".pypsa-app/charts/regions.geojson", optionally
+   with "region_values": {region name: value}, "region_label" and
+   "region_unit" (a marginal price, a curtailment share) to shade them.
+3. fig-energy-flows, kind sankey: the primary scenario's energy balance,
+   data {"links": [{"source", "target", "value" in TWh}], "unit": "TWh"},
+   supply carriers into the electricity node, the node into demand,
+   losses and storage charging. A sankey is a directed acyclic graph:
+   a store is a charging sink and a discharging source, never one node
+   with a link each way.
+4. fig-dispatch-weeks, kind energy_balance: the primary scenario's
+   energy balance over time, data {"snapshots": [ISO timestamps],
+   "supply": {carrier: [GW per snapshot]}, "withdrawal": {carrier: [GW]},
+   "unit": "GW"}, both sides positive (withdrawal is demand, storage
+   charging, exports), from n.statistics.energy_balance(aggregate_time=False)
+   split by sign. At most 4000 snapshots: aggregate to three-hourly, or
+   take a representative fortnight, for a longer year.
 When the prompt carries a request instead, draw that one chart at anchor
-fig-extra and skip the series. A chart that is rejected twice or whose
-numbers cannot be computed is reported in gaps, not faked.
+fig-extra with draw_figure when one of its kinds fits (stacked_bars is
+the fifth, one stacked series per carrier over categories), else write a
+figure.json following the figure guide below and attach it with
+attach_figure. A chart that is rejected twice or whose numbers cannot be
+computed is reported in gaps, not faked.
 
 headline_numbers holds the figures your scripts printed, keyed plainly;
 with several scenarios, lead with the deltas against the reference
@@ -81,8 +105,8 @@ section. plain_summary is two to four sentences for a lay reader.
 
 RESULTS_INSTRUCTIONS = _RESULTS_METHOD + "\n" + FIGURE_GUIDE
 
-# get_scenarios, then per chart a script, a write and an attach, four charts, with
-# a rejected chart's rewrite and re-attach to spare.
+# get_scenarios, then per chart a script and a draw, four charts, with a
+# refused chart's re-draw and a free-form fig-extra's write and attach to spare.
 RESULTS_REQUEST_LIMIT = 24
 
 # The chart file the analyst writes, checkout-relative.
@@ -192,6 +216,40 @@ async def write_file(
 ) -> dict[str, Any]:
     """Write a chart's figure.json in the checkout, under .pypsa-app/charts/."""
     return await write_file_impl(ctx.deps.turn, path, content)
+
+
+@results_agent.tool(retries=2)
+async def draw_figure(
+    ctx: RunContext[ResultsDeps],
+    kind: str,
+    data: dict[str, Any],
+    name: str,
+    caption: str = "",
+    figure_id: str | None = None,
+    regions_file: str | None = None,
+) -> dict[str, Any]:
+    """Have the app draw a standard chart from numbers and attach it under its anchor.
+
+    `kind` is grouped_bars, stacked_bars, energy_balance, sankey or
+    capacity_map; `data` the kind's payload as the instructions describe;
+    `name` the anchor. A refused call says what to fix. Pass the
+    `figure_id` of a prior draw to replace it in place, and `regions_file`
+    (a GeoJSON under .pypsa-app/charts/) for a capacity map's regions.
+    Returns the figure's id, the reference the report embeds.
+    """
+    deps = ctx.deps
+    result = await draw_figure_impl(
+        deps.turn,
+        kind=kind,
+        data=data,
+        name=name,
+        caption=caption,
+        figure_id=figure_id,
+        regions_file=regions_file,
+    )
+    if "figure_id" in result and deps.turn.events is not None:
+        await deps.turn.events.put(("figure", result))
+    return result
 
 
 @results_agent.tool(retries=2)

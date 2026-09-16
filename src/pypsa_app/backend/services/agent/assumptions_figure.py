@@ -31,7 +31,7 @@ import pandas as pd
 
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.referee.tracker import settled_value
-from pypsa_app.backend.services.agent.figure_spec import validate_figure
+from pypsa_app.backend.services.agent import figure_templates
 from pypsa_app.backend.services.agent.figures import store_figure
 from pypsa_app.backend.services.agent.model_profile import effective_config
 from pypsa_app.backend.services.project_workdir import (
@@ -53,15 +53,9 @@ FIGURE_NAME = "fig-assumptions"
 _FETCH_TIMEOUT_S = 60.0
 _SOURCE_MAX_CHARS = 160
 
-# The raw parameters the figure and the numbers carry, and the columns that
-# come out of the preparation.
+# The raw parameters the figure and the numbers carry; the preparation adds
+# a `has_<attr>` flag per parameter saying whether the data provided it.
 _RAW_ATTRS = ("investment", "lifetime", "FOM", "VOM", "efficiency", "fuel")
-_PANELS: tuple[tuple[str, str, str], ...] = (
-    ("capex_eur_per_kw", "Investment", "EUR/kW (EUR/kWh for storage)"),
-    ("efficiency", "Efficiency", "per unit"),
-    ("lifetime_years", "Lifetime", "years"),
-    ("fuel_eur_per_mwh_th", "Fuel cost", "EUR/MWh thermal"),
-)
 
 # Electricity carriers in the config against the technology-data rows that
 # price them; a carrier absent here is its own technology name.
@@ -177,6 +171,22 @@ def _annuity(lifetime: pd.Series, rate: pd.Series) -> pd.Series:
     return with_rate.where(rate > 0, 1.0 / lifetime)
 
 
+def _apply_overwrites(
+    table: pd.DataFrame, overwrites: dict[str, Any], attrs: tuple[str, ...]
+) -> None:
+    """Config `overwrites` onto the table, in place; a raw attribute overwritten
+    counts as provided."""
+    for attr in attrs:
+        values = overwrites.get(attr)
+        if not values:
+            continue
+        series = pd.Series(values, dtype=float)
+        idx = series.index.intersection(table.index)
+        table.loc[idx, attr] = series.loc[idx]
+        if f"has_{attr}" in table.columns:
+            table.loc[idx, f"has_{attr}"] = True
+
+
 def prepare_costs_table(raw: pd.DataFrame, costs_cfg: dict[str, Any]) -> pd.DataFrame:
     """One technology per row with the raw attributes and the derived costs.
 
@@ -206,33 +216,28 @@ def prepare_costs_table(raw: pd.DataFrame, costs_cfg: dict[str, Any]) -> pd.Data
     for attr in (*_RAW_ATTRS, "discount rate"):
         if attr not in table.columns:
             table[attr] = float("nan")
+    # Which cells the data (or an overwrite) actually provides, before the
+    # fill values paper over the gaps: the figure draws no bar for a fill.
+    for attr in _RAW_ATTRS:
+        table[f"has_{attr}"] = table[attr].notna()
     table = table.fillna(fill_values)
     overwrites = dict(costs_cfg.get("overwrites") or {})
     for key in ("capital_cost", "marginal_cost"):
         if costs_cfg.get(key):
             overwrites[key] = costs_cfg[key]
-    for attr in ("investment", "lifetime", "FOM", "VOM", "efficiency", "fuel"):
-        values = overwrites.get(attr)
-        if values:
-            series = pd.Series(values, dtype=float)
-            idx = series.index.intersection(table.index)
-            table.loc[idx, attr] = series.loc[idx]
+    _apply_overwrites(table, overwrites, _RAW_ATTRS)
     factor = _annuity(table["lifetime"], table["discount rate"]) + table["FOM"] / 100.0
     table["capital_cost"] = factor * table["investment"]
     if "gas" in table.index:
         for tech in ("OCGT", "CCGT"):
             if tech in table.index:
                 table.loc[tech, "fuel"] = table.loc["gas", "fuel"]
+                table.loc[tech, "has_fuel"] = bool(table.loc["gas", "has_fuel"])
     table["marginal_cost"] = table["VOM"] + table["fuel"] / table["efficiency"]
     if "solar" in table.index and "solar-utility" in table.index:
         table.loc["solar", "capital_cost"] = table.loc["solar-utility", "capital_cost"]
     table = table.rename(index={"solar-utility single-axis tracking": "solar-hsat"})
-    for attr in ("capital_cost", "marginal_cost"):
-        values = overwrites.get(attr)
-        if values:
-            series = pd.Series(values, dtype=float)
-            idx = series.index.intersection(table.index)
-            table.loc[idx, attr] = series.loc[idx]
+    _apply_overwrites(table, overwrites, ("capital_cost", "marginal_cost"))
     table["investment_unit"] = investment_rows["investment_unit"].reindex(table.index)
     table["source"] = (
         investment_rows.get("source", pd.Series(dtype=str))
@@ -292,77 +297,9 @@ def technology_numbers(table: pd.DataFrame, tech: str) -> dict[str, float | str 
 def build_assumptions_figure(
     tables: dict[int, pd.DataFrame], technologies: list[str]
 ) -> dict[str, Any]:
-    """A figure.json: four panels (capex, efficiency, lifetime, fuel), one bar
-    series per horizon per panel over a shared technology axis, one dataset
-    per horizon. Validated before it is returned.
-    """
-    columns = ["technology", *(key for key, _title, _unit in _PANELS), "source"]
-    datasets: dict[str, Any] = {}
-    for horizon, table in tables.items():
-        rows = []
-        for tech in technologies:
-            numbers = technology_numbers(table, tech) if tech in table.index else {}
-            rows.append(
-                [
-                    tech,
-                    *(numbers.get(key) for key, _t, _u in _PANELS),
-                    numbers.get("source", ""),
-                ]
-            )
-        datasets[f"h{horizon}"] = {"columns": columns, "rows": rows}
-    grids: list[dict[str, Any]] = []
-    x_axes: list[dict[str, Any]] = []
-    y_axes: list[dict[str, Any]] = []
-    titles: list[dict[str, Any]] = []
-    series: list[dict[str, Any]] = []
-    positions = (("6%", "56%"), ("56%", "6%"), ("6%", "56%"), ("56%", "6%"))
-    for index, (key, title, unit) in enumerate(_PANELS):
-        left, right = positions[index]
-        top_row = index < 2  # noqa: PLR2004 two rows of two panels
-        grids.append(
-            {
-                "left": left,
-                "right": right,
-                "top": "8%" if top_row else "56%",
-                "bottom": "56%" if top_row else "8%",
-            }
-        )
-        x_axes.append(
-            {"type": "category", "gridIndex": index, "axisLabel": {"rotate": 30}}
-        )
-        y_axes.append({"type": "value", "gridIndex": index, "name": unit})
-        titles.append(
-            {
-                "text": title,
-                "left": left,
-                "top": "0%" if top_row else "50%",
-                "textStyle": {"fontSize": 13},
-            }
-        )
-        series.extend(
-            {
-                "type": "bar",
-                "name": str(horizon),
-                "datasetId": f"h{horizon}",
-                "xAxisIndex": index,
-                "yAxisIndex": index,
-                "encode": {"x": "technology", "y": key},
-            }
-            for horizon in tables
-        )
-    option = {
-        "title": titles,
-        "grid": grids,
-        "xAxis": x_axes,
-        "yAxis": y_axes,
-        "dataset": [{"id": ds_id} for ds_id in datasets],
-        "legend": {"data": [str(h) for h in tables], "bottom": "0%"},
-        "tooltip": {"trigger": "axis"},
-        "series": series,
-    }
-    figure = {"version": 1, "option": option, "datasets": datasets}
-    validate_figure(json.dumps(figure).encode(), max_bytes=8 * 1024 * 1024)
-    return figure
+    """A figure.json of the prepared tables: the `assumptions` template, one
+    panel per quantity the data provides, one bar series per horizon."""
+    return figure_templates.assumptions(tables, technologies)
 
 
 def _caption(technologies: list[str], horizons: list[int], source: str) -> str:

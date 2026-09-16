@@ -11,7 +11,6 @@ import asyncio
 import json
 import os
 import shutil
-import subprocess
 import uuid
 from pathlib import Path
 from typing import Any
@@ -66,6 +65,7 @@ from pypsa_app.backend.services.project_workdir import (
 )
 from pypsa_app.backend.settings import API_V1_PREFIX, settings
 from pypsa_app.backend.utils.agent_token import mint_turn_token
+from tests.helpers.git import MODEL_SNAKEFILE, clone_into, git, init_repo
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
@@ -270,30 +270,18 @@ name = cfg["run"]["name"]
 
 
 def _local_git_repo(tmp_path: Path) -> Path:
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    for args in (
-        ["git", "init", "-b", "main"],
-        ["git", "config", "user.email", "t@example.invalid"],
-        ["git", "config", "user.name", "t"],
-    ):
-        subprocess.run(args, cwd=repo, check=True, capture_output=True)
-    (repo / "Snakefile").write_text("rule all:\n    shell: 'true'\n")
-    (repo / "config").mkdir()
-    (repo / "config" / "config.default.yaml").write_text(
-        yaml.safe_dump(_DEFAULT_CONFIG)
+    return init_repo(
+        tmp_path / "repo",
+        {
+            "Snakefile": MODEL_SNAKEFILE,
+            "config/config.default.yaml": yaml.safe_dump(_DEFAULT_CONFIG),
+            "config/schema.default.json": json.dumps(_DEFAULT_SCHEMA),
+            "scripts/build_renewable_profiles.py": (
+                "cap = cfg['renewable']['onwind']['capacity_per_sqkm']\n"
+            ),
+            "scripts/_helpers.py": _CONSUMERS,
+        },
     )
-    (repo / "config" / "schema.default.json").write_text(json.dumps(_DEFAULT_SCHEMA))
-    (repo / "scripts").mkdir()
-    (repo / "scripts" / "build_renewable_profiles.py").write_text(
-        "cap = cfg['renewable']['onwind']['capacity_per_sqkm']\n"
-    )
-    (repo / "scripts" / "_helpers.py").write_text(_CONSUMERS)
-    subprocess.run(["git", "add", "-A"], cwd=repo, check=True, capture_output=True)
-    subprocess.run(
-        ["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True
-    )
-    return repo
 
 
 _PIXI_SHIM = """#!/bin/bash
@@ -371,6 +359,34 @@ def _system_session(db: Session, tmp_path: Path) -> tuple[User, Project, AgentSe
     return user, project, session
 
 
+def _provisioned_project(db: Session, user: User, repo: Path) -> Project:
+    """An app-provisioned project whose checkout is a clone of `repo`,
+    pinned at its HEAD: the only kind of project an overlay is applied to."""
+    project = Project(user_id=user.id, name="p", path=None)
+    project.members.append(ProjectMember(user_id=user.id, role=ProjectRole.OWNER))
+    db.add(project)
+    db.commit()
+    db.refresh(project)
+    sha = clone_into(repo, project_dir(project))
+    project.workflow_url = str(repo)
+    project.workflow_sha = sha
+    db.commit()
+    db.refresh(project)
+    return project
+
+
+def _provisioned_session(
+    db: Session, tmp_path: Path
+) -> tuple[User, Project, AgentSession]:
+    user = db.scalar(select(User).where(User.username == "system"))
+    repo = _local_git_repo(tmp_path)
+    project = _provisioned_project(db, user, repo)
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    return user, project, session
+
+
 def _mint_turn(db: Session, user: User, project: Project) -> tuple[str, AgentSession]:
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
@@ -410,9 +426,10 @@ def test_gate_bundle_missing_bundle_yaml_raises_artifact_error(
         gate_bundle(project, session.id)
 
 
-def test_gate_bundle_code_change_fails_kind_not_executable(
+def test_gate_bundle_code_change_in_a_registered_project_fails(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
+    """A registered directory is the user's: nothing is stitched into it."""
     _user, project, session = _system_session(db, tmp_path)
     sdir = create_session_dir(project, session.id)
     extra_changes = [
@@ -428,8 +445,33 @@ def test_gate_bundle_code_change_fails_kind_not_executable(
     ]
     _write_passing_session(sdir, _bundle_text(extra_changes=extra_changes))
 
-    with pytest.raises(BundleError, match="kind-not-executable"):
+    with pytest.raises(BundleError, match="overlay-registered-project"):
         gate_bundle(project, session.id)
+
+
+def test_gate_bundle_code_change_in_a_provisioned_project_stages_it(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    _user, project, session = _provisioned_session(db, tmp_path)
+    sdir = create_session_dir(project, session.id)
+    extra_changes = [
+        {
+            "kind": "code",
+            "payload": {"file": "scripts/x.py", "content": "x = 1\n"},
+            "justified_by": {
+                "book": "generation_conversion",
+                "card": "wind",
+                "rung": "L2",
+            },
+        }
+    ]
+    _write_passing_session(sdir, _bundle_text(extra_changes=extra_changes))
+
+    gated = gate_bundle(project, session.id)
+
+    assert list(gated.overlay.files) == ["scripts/x.py"]
+    assert gated.overlay.files["scripts/x.py"].mode == "added"
+    assert gated.overlay.files["scripts/x.py"].origin == "1/7"
 
 
 def test_gate_bundle_frame_missing_fails(
@@ -735,17 +777,95 @@ def test_build_submission_folds_method_entries_under_the_bundle(
     assert submission.methods == ["load-shedding"]
 
 
-def test_gate_bundle_method_needing_a_payload_fails(
+def test_build_submission_stages_a_method_payload(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
-    _user, project, session = _system_session(db, tmp_path)
+    """A cited method's payload arrives through the fold like its config
+    entries: the new rule verbatim, the Snakefile patched at the pin."""
+    _user, project, session = _provisioned_session(db, tmp_path)
     sdir = create_session_dir(project, session.id)
     _write_passing_session(
         sdir, _bundle_text(methods=["patched"]), _tracker(methods=["patched"])
     )
 
+    submission = build_submission(project, session.id, KNOWLEDGE_ROOT, index=1)
+
+    assert submission.config["solving"]["options"]["load_shedding"] is True
+    files = submission.overlay.files
+    assert list(files) == ["Snakefile", "rules/patched.smk"]
+    assert files["Snakefile"].mode == "modified"
+    assert 'include: "rules/patched.smk"' in files["Snakefile"].content
+    assert files["rules/patched.smk"].mode == "added"
+    assert files["rules/patched.smk"].origin == "methods/patched/payload"
+    assert submission.overlay.sha == project.workflow_sha
+    # Staging never writes.
+    assert not (project_dir(project) / "rules").exists()
+    assert git("status", "--porcelain", cwd=project_dir(project)) == ""
+
+
+def test_build_submission_applies_a_shared_payload_once(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    _user, project, session = _provisioned_session(db, tmp_path)
+    sdir = create_session_dir(project, session.id)
+    methods = ["patched", "shared"]
+    _write_passing_session(
+        sdir, _bundle_text(methods=methods), _tracker(methods=methods)
+    )
+
+    submission = build_submission(project, session.id, KNOWLEDGE_ROOT, index=1)
+
+    assert list(submission.overlay.files) == ["Snakefile", "rules/patched.smk"]
+
+
+def test_gate_bundle_method_with_a_prose_code_entry_fails(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    _user, project, session = _provisioned_session(db, tmp_path)
+    sdir = create_session_dir(project, session.id)
+    _write_passing_session(
+        sdir, _bundle_text(methods=["prose-code"]), _tracker(methods=["prose-code"])
+    )
+
     with pytest.raises(BundleError, match="method-not-executable"):
         gate_bundle(project, session.id)
+
+
+def test_gate_bundle_method_without_a_payload_tree_fails(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    _user, project, session = _provisioned_session(db, tmp_path)
+    sdir = create_session_dir(project, session.id)
+    _write_passing_session(
+        sdir, _bundle_text(methods=["no-tree"]), _tracker(methods=["no-tree"])
+    )
+
+    with pytest.raises(BundleError, match="payload-missing"):
+        gate_bundle(project, session.id)
+
+
+def test_gate_bundle_data_change_needs_its_session_file(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    _user, project, session = _provisioned_session(db, tmp_path)
+    sdir = create_session_dir(project, session.id)
+    data_change = {
+        "kind": "data",
+        "payload": {"target": "data/minmax.csv", "source": "minmax.csv"},
+        "justified_by": {"book": "generation_conversion", "card": "wind", "rung": "L3"},
+    }
+    _write_passing_session(sdir, _bundle_text(extra_changes=[data_change]))
+
+    with pytest.raises(BundleError, match="data-source-missing"):
+        gate_bundle(project, session.id)
+
+    (sdir / "files").mkdir()
+    (sdir / "files" / "minmax.csv").write_text("country,carrier,min\nES,solar,76000\n")
+
+    gated = gate_bundle(project, session.id)
+
+    assert gated.overlay.files["data/minmax.csv"].content.startswith("country,")
+    assert gated.overlay.files["data/minmax.csv"].mode == "added"
 
 
 def test_build_submission_renders_invocation_extra_targets(
@@ -812,7 +932,12 @@ async def test_submit_bundle_dispatches_one_run_for_the_whole_set(
     }
 
     manifest = read_manifest(project, session.id, 1)
-    assert manifest["version"] == 3
+    assert manifest["version"] == 4
+    assert manifest["overlay"] == {
+        "sha": "",
+        "digest": submission.overlay.digest(),
+        "files": [],
+    }
     assert manifest["run_id"] == str(run.id)
     assert manifest["run_names"] == ["reference", "tight"]
     assert manifest["shared_resources"]["policy"] == "base"
@@ -833,6 +958,85 @@ async def test_submit_bundle_dispatches_one_run_for_the_whole_set(
     assert second.run.configfile == (
         f".pypsa-app/sessions/{session.id}/runs/2/config.yaml"
     )
+
+
+@pytest.mark.prefect
+async def test_submit_bundle_stitches_the_overlay_and_a_later_one_replaces_it(
+    app: FastAPI, db: Session, tmp_path: Path, pixi: None
+) -> None:
+    """The checkout is set to exactly the submission's overlay: the payload
+    lands, is recorded, and a config-only submission from another session
+    takes it off again."""
+    user, project, session = _provisioned_session(db, tmp_path)
+    sdir = create_session_dir(project, session.id)
+    _write_passing_session(
+        sdir, _bundle_text(methods=["patched"]), _tracker(methods=["patched"])
+    )
+    _add_backend(db)
+    workdir = project_dir(project)
+
+    submitted = await submit_bundle(db, user=user, session=session, project=project)
+
+    assert (workdir / "rules" / "patched.smk").is_file()
+    assert 'include: "rules/patched.smk"' in (workdir / "Snakefile").read_text()
+    record = json.loads((workdir / ".pypsa-app" / "overlay.json").read_text())
+    assert record["sha"] == project.workflow_sha
+    assert [f["path"] for f in record["files"]] == ["Snakefile", "rules/patched.smk"]
+    manifest = read_manifest(project, session.id, 1)
+    assert [f["path"] for f in manifest["overlay"]["files"]] == [
+        "Snakefile",
+        "rules/patched.smk",
+    ]
+    assert manifest["overlay"]["digest"] == submitted.submission.overlay.digest()
+    assert {
+        line.strip() for line in git("status", "--porcelain", cwd=workdir).splitlines()
+    } == {"M Snakefile", "?? rules/"}
+
+    # A submission cannot re-stitch under a live run.
+    other = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(other)
+    db.commit()
+    other_dir = create_session_dir(project, other.id)
+    _write_passing_session(other_dir, _bundle_text())
+    submitted.run.status = RunStatus.RUNNING
+    db.commit()
+    with pytest.raises(BundleError, match="project-busy"):
+        await submit_bundle(db, user=user, session=other, project=project)
+
+    submitted.run.status = RunStatus.COMPLETED
+    db.commit()
+    await submit_bundle(db, user=user, session=other, project=project)
+
+    assert not (workdir / "rules").exists()
+    assert (workdir / "Snakefile").read_text() == MODEL_SNAKEFILE
+    assert not (workdir / ".pypsa-app" / "overlay.json").exists()
+    assert git("status", "--porcelain", cwd=workdir) == ""
+
+
+@pytest.mark.prefect
+async def test_submit_bundle_refuses_to_revert_a_hand_edited_stitched_file(
+    app: FastAPI, db: Session, tmp_path: Path, pixi: None
+) -> None:
+    user, project, session = _provisioned_session(db, tmp_path)
+    sdir = create_session_dir(project, session.id)
+    _write_passing_session(
+        sdir, _bundle_text(methods=["patched"]), _tracker(methods=["patched"])
+    )
+    _add_backend(db)
+    submitted = await submit_bundle(db, user=user, session=session, project=project)
+    submitted.run.status = RunStatus.FAILED
+    db.commit()
+    workdir = project_dir(project)
+    (workdir / "rules" / "patched.smk").write_text("rule patched:\n    shell: 'x'\n")
+
+    other = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(other)
+    db.commit()
+    _write_passing_session(create_session_dir(project, other.id), _bundle_text())
+
+    with pytest.raises(BundleError, match="overlay-tree-modified"):
+        await submit_bundle(db, user=user, session=other, project=project)
+    assert (workdir / "rules" / "patched.smk").read_text().endswith("'x'\n")
 
 
 async def test_submit_bundle_on_hpc_backend_raises(
@@ -913,6 +1117,36 @@ def test_preview_route_reports_the_gate_and_the_fold(
     assert body["shared_resources"]["policy"] == "base"
     assert body["snakemake_args"][: len(FLAGS)] == FLAGS
     assert not (sdir / "runs").exists()
+
+
+def test_preview_route_lists_the_overlay_files(
+    client: TestClient, db: Session, tmp_path: Path
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    repo = _local_git_repo(tmp_path)
+    project = _provisioned_project(db, user, repo)
+    token, session = _mint_turn(db, user, project)
+    sdir = create_session_dir(project, session.id)
+    _write_passing_session(
+        sdir, _bundle_text(methods=["patched"]), _tracker(methods=["patched"])
+    )
+
+    r = client.get(
+        f"{AGENT_PREFIX}/bundle/preview", headers={"Authorization": f"Bearer {token}"}
+    )
+
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["passed"] is True
+    assert body["overlay_files"] == [
+        {"path": "Snakefile", "mode": "modified", "origin": "methods/patched/payload"},
+        {
+            "path": "rules/patched.smk",
+            "mode": "added",
+            "origin": "methods/patched/payload",
+        },
+    ]
+    assert git("status", "--porcelain", cwd=project_dir(project)) == ""
 
 
 def test_preview_route_without_a_bundle_is_422(
@@ -1043,11 +1277,11 @@ def _write_manifest(
     key: BundleRunKey = STUDY,
     scenarios: dict[str, list[dict]] | None = None,
 ) -> None:
-    """A v3 manifest: `verify` is the one `study` scenario's unless
+    """A v4 manifest: `verify` is the one `study` scenario's unless
     `scenarios` maps names to their verify lists."""
     per_scenario = scenarios if scenarios is not None else {"study": verify}
     manifest = {
-        "version": 3,
+        "version": 4,
         "run_id": str(run.id),
         "submission": key.submission,
         "model": MODEL,

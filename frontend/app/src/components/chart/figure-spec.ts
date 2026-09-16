@@ -1,7 +1,12 @@
 /**
  * Binds an assistant-authored figure.json (option plus data kept beside it,
  * never inline) into a concrete ECharts option. The stored option is the
- * agent's words. This is the one place that turns a dataset id into rows.
+ * agent's words: series names and category values are carrier ids. This is
+ * the one place that turns a dataset id into rows, a carrier id into its
+ * colour, and an id into the display name the reader sees (legend, axis,
+ * tooltip, labels) without renaming anything in the option, so the id keeps
+ * driving the colour binding. Plain module, no React or DOM, so the headless
+ * gallery renderer imports it as-is.
  */
 import type { ECharts, EChartsOption } from "echarts"
 
@@ -9,7 +14,25 @@ export interface FigureSpec {
   version: 1
   option: Record<string, unknown>
   datasets: Record<string, { columns: string[]; rows: unknown[][] }>
+  /** The chart slot height in px the figure asks the card for. */
+  height?: number
+  /** GeoJSON FeatureCollections the option's geo component and map series name. */
+  maps?: Record<string, unknown>
 }
+
+export interface FigureStyle {
+  colorFor: (name: string) => string | undefined
+  nameFor: (name: string) => string
+}
+
+export interface BoundFigure {
+  option: EChartsOption
+  height: number
+  /** Maps to register before `setOption`, keyed by the content-hashed names the option now uses. */
+  maps: Record<string, unknown>
+}
+
+export const DEFAULT_FIGURE_HEIGHT = 360
 
 interface DatasetEntry {
   id?: string
@@ -17,28 +40,186 @@ interface DatasetEntry {
   [key: string]: unknown
 }
 
-interface SeriesEntry {
+interface StyledItem {
   name?: string
-  color?: unknown
   itemStyle?: { color?: unknown; [key: string]: unknown }
-  lineStyle?: { color?: unknown; [key: string]: unknown }
-  areaStyle?: { color?: unknown; [key: string]: unknown }
   [key: string]: unknown
 }
 
-/** `option.dataset`/`option.series` accept either one entry or an array of them. */
+interface SeriesEntry extends StyledItem {
+  type?: string
+  color?: unknown
+  colorBy?: string
+  lineStyle?: { color?: unknown; [key: string]: unknown }
+  areaStyle?: { color?: unknown; [key: string]: unknown }
+  label?: { formatter?: unknown; [key: string]: unknown }
+  data?: unknown
+  map?: string
+  datasetId?: unknown
+  encode?: unknown
+}
+
+interface AxisEntry {
+  type?: string
+  name?: string
+  axisLabel?: { formatter?: unknown; [key: string]: unknown }
+  [key: string]: unknown
+}
+
+/** `option.dataset`/`option.series`/axes accept either one entry or an array of them. */
 function asList<T>(value: unknown): T[] {
   if (Array.isArray(value)) return value as T[]
   return value ? [value as T] : []
 }
 
+function hasOwnColor(series: SeriesEntry): boolean {
+  return (
+    series.color !== undefined ||
+    series.itemStyle?.color !== undefined ||
+    series.lineStyle?.color !== undefined ||
+    series.areaStyle?.color !== undefined
+  )
+}
+
+/** Colours each named data item (pie slices, sankey nodes, per-carrier bars) that has none of its own. */
+function colourItems(items: unknown, colorFor: FigureStyle["colorFor"]) {
+  for (const item of asList<StyledItem>(items)) {
+    if (!item || typeof item !== "object" || !item.name || item.itemStyle?.color !== undefined) continue
+    const color = colorFor(item.name)
+    if (color) item.itemStyle = { ...item.itemStyle, color }
+  }
+}
+
+/**
+ * A pie that reads a dataset has no data items to colour, so its slices
+ * would take ECharts' palette by index. Turn the encoded rows into named
+ * items (the dataset stays bound for the Source view) so each slice gets
+ * its carrier's colour like an inline pie.
+ */
+function materialisePie(series: SeriesEntry, spec: FigureSpec) {
+  const datasetId = series.datasetId
+  if (series.data !== undefined || typeof datasetId !== "string") return
+  const bound = spec.datasets[datasetId]
+  if (!bound) return
+  const encode = (series.encode ?? {}) as { itemName?: unknown; value?: unknown }
+  const column = (key: unknown, fallback: number) => {
+    const first = Array.isArray(key) ? key[0] : key
+    if (typeof first === "number") return first
+    if (typeof first === "string") return bound.columns.indexOf(first)
+    return fallback
+  }
+  const nameCol = column(encode.itemName, 0)
+  const valueCol = column(encode.value, 1)
+  if (nameCol < 0 || valueCol < 0) return
+  series.data = bound.rows.map((row) => ({ name: String(row[nameCol]), value: row[valueCol] }))
+  delete series.datasetId
+  delete series.encode
+}
+
+/** A short stable name for a map's content, so identical maps share one ECharts registration. */
+function hashName(text: string): string {
+  let h = 2166136261
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  return `map-${(h >>> 0).toString(16)}`
+}
+
+const escapeHtml = (text: string) =>
+  text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
+
+const formatNumber = (value: unknown): string => {
+  if (typeof value !== "number" || !Number.isFinite(value)) return value == null ? "" : String(value)
+  return value.toLocaleString("en-US", { maximumFractionDigits: 2 })
+}
+
+interface TooltipParams {
+  seriesName?: string
+  seriesType?: string
+  name?: string
+  value?: unknown
+  percent?: number
+  marker?: string
+  axisValueLabel?: string
+  axisType?: string
+  dimensionNames?: string[]
+  encode?: Record<string, number[]>
+  data?: unknown
+}
+
+/** The numbers of one point: the encoded value dimensions of a dataset row, or the value itself. */
+function pointValues(p: TooltipParams): unknown[] {
+  const value = p.value
+  if (!Array.isArray(value)) return [value]
+  const dims = [...(p.encode?.value ?? []), ...(p.encode?.y ?? []), ...(p.encode?.x ?? [])]
+  const numbers = dims.map((d) => value[d]).filter((v) => typeof v === "number")
+  if (numbers.length) return numbers.length > 2 ? numbers.slice(0, 1) : numbers
+  return value.filter((v) => typeof v === "number")
+}
+
+function itemName(p: TooltipParams): string {
+  if (p.name) return p.name
+  const value = p.value
+  const dims = p.encode?.x ?? p.encode?.y ?? []
+  if (Array.isArray(value) && dims.length) {
+    const named = value[dims[0]]
+    if (typeof named === "string") return named
+  }
+  return ""
+}
+
+/**
+ * Renders a tooltip the way ECharts' default does (a header, one marker
+ * line per series), but with display names for every id and the value
+ * axis unit beside the number, so ids never reach the reader. A template the
+ * figure carried ("{b}: {c} TWh ({d}%)") is honoured with the same
+ * substitutions, since it names the unit the client cannot know.
+ */
+function tooltipFormatter(
+  template: string | undefined,
+  unitFor: (p: TooltipParams) => string,
+  nameFor: FigureStyle["nameFor"],
+) {
+  const fill = (p: TooltipParams) => {
+    const values = pointValues(p)
+    const number = values.map(formatNumber).join(" / ")
+    const series = escapeHtml(nameFor(p.seriesName ?? ""))
+    const name = escapeHtml(nameFor(itemName(p)))
+    if (template) {
+      return template
+        .replace(/\{a\}/g, series)
+        .replace(/\{b\}/g, name)
+        .replace(/\{c\}/g, number)
+        .replace(/\{d\}/g, p.percent == null ? "" : formatNumber(p.percent))
+        .replace(/\n/g, "<br/>")
+    }
+    const unit = unitFor(p)
+    const amount = `<b>${number}</b>${unit ? ` ${escapeHtml(unit)}` : ""}`
+    if (p.percent != null) return `${p.marker ?? ""}${name} ${amount} (${formatNumber(p.percent)}%)`
+    const label = series && name && series !== name ? `${series} · ${name}` : series || name
+    return `${p.marker ?? ""}${label ? `${label} ` : ""}${amount}`
+  }
+  return (params: TooltipParams | TooltipParams[]) => {
+    if (!Array.isArray(params)) return fill(params)
+    if (!params.length) return ""
+    const first = params[0]
+    const header = first.axisType?.startsWith("category")
+      ? escapeHtml(nameFor(first.axisValueLabel ?? ""))
+      : escapeHtml(first.axisValueLabel ?? "")
+    return [header, ...params.map(fill)].filter(Boolean).join("<br/>")
+  }
+}
+
 /**
  * Deep-copies the option, fills every `dataset[i]` that has an `id` and no
- * `source` from `datasets[id]`, and colours every series whose `name` resolves
- * through `colorFor` and that carries no colour of its own.
+ * `source` from `datasets[id]`, colours every series (and named data item)
+ * that carries no colour of its own, installs display-name formatters, and
+ * renames the maps to content hashes for a shared ECharts registration.
  */
-export function bindFigure(spec: FigureSpec, colorFor: (name: string) => string | undefined): EChartsOption {
+export function bindFigure(spec: FigureSpec, style: FigureStyle): BoundFigure {
   const option = structuredClone(spec.option)
+  const { colorFor, nameFor } = style
 
   for (const dataset of asList<DatasetEntry>(option.dataset)) {
     if (!dataset.id || dataset.source !== undefined) continue
@@ -52,20 +233,74 @@ export function bindFigure(spec: FigureSpec, colorFor: (name: string) => string 
     dataset.source = [bound.columns, ...bound.rows]
   }
 
-  for (const series of asList<SeriesEntry>(option.series)) {
-    if (!series.name) continue
-    const hasOwnColor =
-      series.color !== undefined ||
-      series.itemStyle?.color !== undefined ||
-      series.lineStyle?.color !== undefined ||
-      series.areaStyle?.color !== undefined
-    if (hasOwnColor) continue
-    const color = colorFor(series.name)
-    if (!color) continue
-    series.itemStyle = { ...series.itemStyle, color }
+  // Maps: ECharts keeps registrations for the page's lifetime with no way to
+  // drop one, so the name is the content's hash and identical maps share it.
+  const maps: Record<string, unknown> = {}
+  const renamed = new Map<string, string>()
+  for (const [name, geojson] of Object.entries(spec.maps ?? {})) {
+    const hashed = hashName(JSON.stringify(geojson))
+    maps[hashed] = geojson
+    renamed.set(name, hashed)
+  }
+  for (const geo of asList<{ map?: string }>(option.geo)) {
+    if (geo.map && renamed.has(geo.map)) geo.map = renamed.get(geo.map)
   }
 
-  return option as unknown as EChartsOption
+  const series = asList<SeriesEntry>(option.series)
+  for (const entry of series) {
+    if (entry.type === "map" && entry.map && renamed.has(entry.map)) entry.map = renamed.get(entry.map)
+    if (entry.type === "pie") materialisePie(entry, spec)
+    const perItem = entry.type === "pie" || entry.type === "sankey" || entry.colorBy === "data"
+    if (perItem) {
+      colourItems(entry.data, colorFor)
+    } else if (entry.name && !hasOwnColor(entry)) {
+      const color = colorFor(entry.name)
+      if (color) {
+        entry.itemStyle = { ...entry.itemStyle, color }
+        if (entry.type === "line") {
+          entry.lineStyle = { ...entry.lineStyle, color }
+          if (entry.areaStyle) entry.areaStyle = { ...entry.areaStyle, color }
+        }
+      }
+    }
+    if ((entry.type === "pie" || entry.type === "sankey") && entry.label?.formatter === undefined) {
+      entry.label = { ...entry.label, formatter: (p: { name?: string }) => nameFor(p.name ?? "") }
+    }
+  }
+
+  const legend = option.legend as { formatter?: unknown; type?: string; [key: string]: unknown } | undefined
+  if (legend && legend.formatter === undefined) legend.formatter = (name: string) => nameFor(name)
+  if (legend && legend.type === undefined) legend.type = "scroll"
+
+  const axes = [...asList<AxisEntry>(option.xAxis), ...asList<AxisEntry>(option.yAxis)]
+  for (const axis of axes) {
+    if (axis.type === "category" && axis.axisLabel?.formatter === undefined) {
+      axis.axisLabel = { ...axis.axisLabel, formatter: (value: unknown) => nameFor(String(value)) }
+    }
+  }
+
+  // The unit of a point is the name of the value axis its series reads.
+  const valueAxisNames = axes.filter((a) => a.type === "value" || a.type === "log").map((a) => a.name ?? "")
+  const unitFor = (p: TooltipParams) => {
+    if (p.seriesType === "pie" || p.seriesType === "sankey") return ""
+    return valueAxisNames.find(Boolean) ?? ""
+  }
+  const tooltip = option.tooltip as { formatter?: unknown; [key: string]: unknown } | undefined
+  if (tooltip && typeof tooltip.formatter !== "function") {
+    const template = typeof tooltip.formatter === "string" ? tooltip.formatter : undefined
+    tooltip.formatter = tooltipFormatter(template, unitFor, nameFor)
+  }
+
+  // Light house defaults for a model-authored option that set none.
+  if (option.grid === undefined && (option.xAxis !== undefined || option.yAxis !== undefined)) {
+    option.grid = { left: 8, right: 24, top: legend ? 40 : 24, bottom: 8, containLabel: true }
+  }
+
+  return {
+    option: option as unknown as EChartsOption,
+    height: spec.height ?? DEFAULT_FIGURE_HEIGHT,
+    maps,
+  }
 }
 
 /**

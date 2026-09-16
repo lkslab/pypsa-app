@@ -229,6 +229,19 @@ class AgentSharedResources(BaseModel):
     unshared_keys: list[str] = Field(default_factory=list)
 
 
+class AgentOverlayFile(BaseModel):
+    """One file a submission stitches onto the checkout: a method payload's
+    rule or script, or the bundle's own code, rule or data change."""
+
+    # Workdir-relative.
+    path: str
+    # "added" when the pinned commit has no such file, "modified" when it
+    # replaces one.
+    mode: str
+    # "methods/<id>/payload" or the bundle address of the change.
+    origin: str
+
+
 class AgentRunScenario(BaseModel):
     """One scenario of a bundle run's submission."""
 
@@ -264,6 +277,9 @@ class AgentRunStatusResponse(BaseModel):
     configfile: str | None = None
     scenarios_file: str | None = None
     shared_resources: AgentSharedResources | None = None
+    # The files the submission stitched onto the checkout; empty for a
+    # config-only submission and for any other run.
+    overlay_files: list[AgentOverlayFile] = Field(default_factory=list)
     # Set only when a forced terminal fires, null for a run that ended
     # through its own natural report.
     status_reason: str | None = None
@@ -339,6 +355,42 @@ class FigureRenderFailure(BaseModel):
     error: str = Field(max_length=2000)
 
 
+class AgentGalleryVariant(BaseModel):
+    """One rendering of a gallery chart under a plausible production input."""
+
+    label: str
+    # What this variant shows going wrong, or that it is the intended shape.
+    quirk: str
+    # False only for the failure row's spec the server would refuse.
+    validated: bool
+    # The figure, or None when the template refused the input, in which case
+    # `error` carries the refusal the analyst would have seen.
+    spec: dict[str, Any] | None = None
+    error: str | None = None
+
+
+class AgentDrawFigureRequest(BaseModel):
+    """A results chart drawn by a figure template from the analyst's numbers."""
+
+    name: str = Field(min_length=1, max_length=255)
+    caption: str = Field(default="", max_length=2000)
+    kind: str
+    data: dict[str, Any]
+    # An existing chart of this session to replace in place.
+    figure_id: str | None = None
+    # A project-dir-relative GeoJSON the analyst wrote (under
+    # `.pypsa-app/charts/`), loaded into `data.regions` for a capacity map.
+    regions_file: str | None = None
+
+
+class AgentGalleryRow(BaseModel):
+    """One chart the app can draw, with its variants; the Figures tab's row."""
+
+    name: str
+    description: str
+    variants: list[AgentGalleryVariant]
+
+
 class AgentArtifactCheckResponse(BaseModel):
     """The report and tracker checks' verdicts at one stage of the harness."""
 
@@ -363,6 +415,7 @@ class AgentBundleSubmitResponse(BaseModel):
     targets: list[str]
     shared_resources: AgentSharedResources
     manifest_path: str
+    overlay_files: list[AgentOverlayFile] = Field(default_factory=list)
 
 
 class AgentVerifyPath(BaseModel):
@@ -392,3 +445,5 @@ class AgentBundlePreviewResponse(BaseModel):
     verify: dict[str, list[AgentVerifyPath]] = Field(default_factory=dict)
     shared_resources: AgentSharedResources | None = None
     snakemake_args: list[str] = Field(default_factory=list)
+    # The files submit would stitch onto the checkout before dispatching.
+    overlay_files: list[AgentOverlayFile] = Field(default_factory=list)

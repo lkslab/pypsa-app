@@ -24,10 +24,16 @@ export type Membership = "member" | "stranger" | "unreachable" | "pending"
 export type MemberCheck = (desc: TabDescriptor) => Membership
 
 export function memberOf(contents: ProjectContentsResponse | undefined, desc: TabDescriptor): boolean | undefined {
-  // The changes and context views are the project's own, not artifacts it may
-  // or may not hold; a file tab speaks for a path in the project's own workdir,
-  // a knowledge tab for a document one of its sessions read.
-  if (desc.kind === "changes" || desc.kind === "file" || desc.kind === "context" || desc.kind === "knowledge") {
+  // The changes, context and figures views are the project's own, not
+  // artifacts it may or may not hold; a file tab speaks for a path in the
+  // project's own workdir, a knowledge tab for a document one of its sessions read.
+  if (
+    desc.kind === "changes" ||
+    desc.kind === "figures" ||
+    desc.kind === "file" ||
+    desc.kind === "context" ||
+    desc.kind === "knowledge"
+  ) {
     return true
   }
   if (!contents) return undefined
@@ -94,6 +100,7 @@ export const projectPath = (projectId: string, desc: TabDescriptor): string => {
   if (desc.kind === "network") return `${base}/networks/${desc.networkId}`
   if (desc.kind === "report") return `${base}/reports/${desc.reportId}`
   if (desc.kind === "file") return `${base}/files/${encodePath(desc.path)}`
+  if (desc.kind === "figures") return `${base}/figures`
   return `${base}/changes`
 }
 

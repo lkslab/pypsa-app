@@ -1,0 +1,17 @@
+id: shared
+title: A method that shares the patched payload
+family: tooling-and-reproducibility
+what: >-
+  Reads the rule the `patched` method ships; its payload entry names that
+  card as its source, so the tree is applied once for both.
+when_to_use:
+- alongside patched
+models:
+- model: pypsa-eur
+  version_anchor:
+    ref: abc123
+    date: '2026-01-01'
+  execution:
+  - kind: payload
+    source: patched
+    note: shares patched's rules/patched.smk.

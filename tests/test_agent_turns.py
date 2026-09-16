@@ -284,8 +284,11 @@ def test_build_payload_project_maps_fields(monkeypatch: pytest.MonkeyPatch) -> N
         "project_id": str(project_id),
         "workflow_url": "https://github.com/PyPSA/pypsa-eur",
         "workdir": "/data/projects/x",
-        # No db to read the tracker from, so the stage is the first one.
+        # No db to read the tracker from, so the stage is the first one and
+        # the workspace reads absent.
         "stage": "scoping",
+        "workspace_status": "absent",
+        "workspace_error": None,
     }
 
 
@@ -559,6 +562,9 @@ async def test_start_turn_passes_session_project_into_payload(
         "workflow_url": "https://github.com/PyPSA/pypsa-eur",
         "workdir": str(project_dir(project)),
         "stage": "scoping",
+        # Pinned but never cloned, so the clone reads as in flight.
+        "workspace_status": "pending",
+        "workspace_error": None,
     }
 
 

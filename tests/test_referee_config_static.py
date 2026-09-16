@@ -21,8 +21,6 @@ from pypsa_app.backend.referee.bundle import (
     ConfigPayload,
     Iteration,
     Justification,
-    MethodPayloadChange,
-    MethodPayloadPayload,
     Scenario,
     Trigger,
     VersionAnchor,
@@ -196,20 +194,6 @@ def test_unfetched_knowledge_root_yields_skips_and_no_fails(
     assert "citation-skip" in [f.code for f in verdict.findings if f.level == "skip"]
 
 
-def test_method_payload_change_defers_to_phase_4(model_root: Path) -> None:
-    change = MethodPayloadChange(
-        kind="method_payload",
-        payload=MethodPayloadPayload(method="flat"),
-        justified_by=Justification(book="methods", card="flat", rung="L4"),
-    )
-    bundle = _bundle([change])
-
-    verdict = check_config_static(bundle, model_root, KNOWLEDGE_ROOT)
-
-    assert verdict.failed is False
-    assert "payload-deferred" in [f.code for f in verdict.findings if f.level == "skip"]
-
-
 def test_lever_match_on_real_shaped_card_passes(model_root: Path) -> None:
     """wind.yaml's pypsa-eur section carries a real `levers: [{key: ...}]`
     list, not a flat list of strings -- lever_covers must read it."""
@@ -288,19 +272,6 @@ def test_card_without_boundary_warns_ladder_missing(model_root: Path) -> None:
 
     assert verdict.failed is False
     assert "ladder-missing" in [f.code for f in verdict.findings if f.level == "warn"]
-
-
-def test_method_payload_mismatched_card_fails(model_root: Path) -> None:
-    change = MethodPayloadChange(
-        kind="method_payload",
-        payload=MethodPayloadPayload(method="flat"),
-        justified_by=Justification(book="methods", card="other-method", rung="L4"),
-    )
-    bundle = _bundle([change])
-
-    verdict = check_config_static(bundle, model_root, KNOWLEDGE_ROOT)
-
-    assert "payload-method-mismatch" in _fail_codes(verdict)
 
 
 def test_non_mapping_default_config_warns_and_skips_key_checks(
@@ -443,14 +414,64 @@ def test_a_method_key_the_bundle_also_sets_warns(model_root: Path) -> None:
     assert "method-key-overridden" in warns
 
 
-def test_a_non_executable_method_fails_the_static_check(model_root: Path) -> None:
+def test_a_method_with_a_prose_code_entry_fails_the_static_check(
+    model_root: Path,
+) -> None:
+    verdict = check_config_static(
+        _bundle([_config_change(CONSUMED_KEY, 4.0)], methods=["prose-code"]),
+        model_root,
+        KNOWLEDGE_ROOT,
+    )
+
+    assert "method-not-executable" in _fail_codes(verdict)
+
+
+def test_a_method_with_a_payload_entry_folds_its_config_entries(
+    model_root: Path,
+) -> None:
     verdict = check_config_static(
         _bundle([_config_change(CONSUMED_KEY, 4.0)], methods=["patched"]),
         model_root,
         KNOWLEDGE_ROOT,
     )
 
-    assert "method-not-executable" in _fail_codes(verdict)
+    assert "method-not-executable" not in _fail_codes(verdict)
+    assert "method-ok" in [f.code for f in verdict.findings if f.level == "pass"]
+
+
+def test_overlay_texts_shadow_the_checkout_for_keys_and_consumers(
+    model_root: Path,
+) -> None:
+    """A payload that patches the default config and ships a rule makes a
+    key exist and a consumer live that the checkout alone lacks."""
+    patched_default = (model_root / "config" / "config.default.yaml").read_text()
+    patched_default += "zygon_extra:\n  window: none\n"
+    overlay = {
+        "config/config.default.yaml": patched_default,
+        "rules/zygon_extra.smk": 'w = config["zygon_extra"]["window"]\n',
+    }
+    bundle = _bundle(
+        [
+            ConfigChange(
+                kind="config",
+                payload=ConfigPayload(key="zygon_extra.window", value="hour"),
+                justified_by=Justification(book="methods", card="flat", rung="L1"),
+            )
+        ],
+        methods=["flat"],
+    )
+
+    without = check_config_static(bundle, model_root, KNOWLEDGE_ROOT)
+    with_overlay = check_config_static(
+        bundle, model_root, KNOWLEDGE_ROOT, overlay=overlay
+    )
+
+    assert "key-not-in-schema" in _fail_codes(without)
+    assert "key-not-in-schema" not in _fail_codes(with_overlay)
+    assert "dead-key" not in _fail_codes(with_overlay)
+    assert "live-consumer" in [
+        f.code for f in with_overlay.findings if f.level == "pass"
+    ]
 
 
 def test_anchor_mismatch_warns_when_the_checkout_differs(model_root: Path) -> None:

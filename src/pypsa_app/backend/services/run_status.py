@@ -28,6 +28,8 @@ import logging
 import uuid
 
 from prefect.client.schemas.objects import StateType
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Run, RunStatus, utcnow
@@ -44,6 +46,21 @@ TERMINAL_STATUSES = frozenset(
         RunStatus.CRASHED,
     }
 )
+
+
+def active_run_ids(
+    db: Session, project_id: uuid.UUID
+) -> list[tuple[uuid.UUID, RunStatus]]:
+    """The runs of a project that have not reached a terminal status, oldest
+    first, with their status. A bundle submission refuses to touch the
+    checkout while one exists."""
+    rows = db.execute(
+        select(Run.id, Run.status)
+        .where(Run.project_id == project_id, Run.status.notin_(TERMINAL_STATUSES))
+        .order_by(Run.created_at.asc())
+    ).all()
+    return [(row[0], row[1]) for row in rows]
+
 
 # Client-facing reason strings for forced terminals, written to
 # ``Run.status_reason`` by the reconcile loop's two caps and by the flows'

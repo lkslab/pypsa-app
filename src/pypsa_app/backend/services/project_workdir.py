@@ -172,6 +172,36 @@ def create_session_dir(project: Project, session_id: uuid.UUID) -> Path:
 
 SESSION_RUNS_DIR = "runs"
 
+# Files a session's agents author for the workflow to read: the sources of a
+# bundle's `data` changes, copied onto their model-relative targets when the
+# submission's overlay is applied. Session-relative, never visible through
+# the workdir file API (the session dir sits under the dot-prefixed app dir).
+SESSION_FILES_DIR = "files"
+
+
+def session_files_dir(project: Project, session_id: uuid.UUID) -> Path:
+    """The dir a session's authored files live in. Pure path math, no I/O."""
+    return session_dir(project, session_id) / SESSION_FILES_DIR
+
+
+def session_file_path(project: Project, session_id: uuid.UUID, rel_path: str) -> Path:
+    """Resolve a session-relative file key inside the session's files dir.
+
+    Refuses absolute keys, `..` and dot-prefixed segments up front, then the
+    resolved parent has to sit inside the files dir (a symlink planted there
+    cannot point out). Existence is the caller's question.
+    """
+    parts = PurePosixPath(rel_path).parts
+    if not parts or PurePosixPath(rel_path).is_absolute():
+        raise InvalidPathError(422, f"not a session-relative file: {rel_path!r}")
+    if any(part == ".." or part.startswith(".") for part in parts):
+        raise InvalidPathError(422, f"not a session-relative file: {rel_path!r}")
+    files = session_files_dir(project, session_id)
+    candidate = files / rel_path
+    validate_path(candidate.parent, base_dir=files, must_exist=False)
+    return candidate
+
+
 # The files one submission writes next to its manifest: the folded base
 # config snakemake reads through --configfile, and the scenarios file it
 # names under run.scenarios.file, both workdir-relative.

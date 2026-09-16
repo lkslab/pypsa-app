@@ -18,9 +18,8 @@ asks, and the consultant only dispatches them.
 want the full text. Ported from zygon's context/CONTEXT.md and reworded
 around this app's own tools, dropping narration lines, the AskUserQuestion
 prohibition, the baseline.txt and SESSION COMPLETE sentinels, the
-compute-envelope gate, the baseline run itself (every network a figure reads
-is one of the study's own scenario runs), and every bundle change kind
-besides config, since that is all this deployment executes.
+compute-envelope gate and the baseline run itself (every network a figure
+reads is one of the study's own scenario runs).
 """
 
 from pathlib import Path
@@ -28,7 +27,7 @@ from pathlib import Path
 from pydantic_ai import RunContext
 
 from agent.deps import TurnDeps
-from agent.schemas import Stage
+from agent.schemas import Stage, WorkspaceStatus
 
 CONSULTANT = """\
 You are the PyPSA study consultant. You help users turn an energy question
@@ -61,16 +60,13 @@ its closing sentence; one or two sentences, never softened and never added to
 beyond the brief. Data quality comes up when the brief flags a gap, or when
 the user asks, answered from the brief's family grades.
 
-When the brief says carriers_needed, the question named no technology: ask
-which technology or demand the user cares about, offering the brief's
-carrier_options in plain words or none in particular; a named one goes back
-to `scope_question` as carriers, none needs no second call. When the brief
-reports no fitting topic, say that plainly and name the nearest topic it
-gives instead of improvising. A brief that comes back as an error is a
+When the brief reports no fitting topic, say that plainly and name the nearest
+topic it gives instead of improvising. A brief that comes back as an error is a
 dispatch that did not complete: tell the user so in a sentence, never carry
 on as if the question had been checked, dispatch once more narrowed to what
-matters, and if that fails too go on with what the user knows. Every factual
-claim about the model names the topic, carrier or method card the brief
+matters, and if that fails too go on with what the user knows.
+
+Every factual claim about the model names the topic, carrier or method card the brief
 cites, and a follow-up the brief does not answer goes back to
 `scope_question` rather than to your memory. Policy facts (targets, mandates,
 subsidies, phase-outs) come from `research_policy` the same way.
@@ -107,31 +103,34 @@ every specialist's brief and its gaps plainly; you never do their work.
 
 _SCOPING = """\
 Stage: scoping. Nothing runs yet; settle what the study is, one agreement at
-a time. First dispatch `scope_question` with the question, the countries (all
-the model covers unless the user narrowed them) and the model by geography:
-pypsa-eur for Europe (GB, Norway, Switzerland and the Balkans included),
-pypsa-earth elsewhere. Affirm the study in a sentence from the brief's
-approach, relay a data-quality flag only when the brief carries one, and move
-on: let us scope out what the modelling should cover.
+a time. First dispatch `scope_question` once with the question, the countries
+(all the model covers unless the user narrowed them) and the model by
+geography: pypsa-eur for Europe (GB, Norway, Switzerland and the Balkans
+included), pypsa-earth elsewhere. Affirm the study in a sentence from the
+brief's approach, relay a data-quality flag only when the brief carries one,
+and move on: let us scope out what the modelling should cover. The brief
+stands for the stage: dispatch again only for a follow-up it does not answer
+or the carriers_needed case below, with its topic id as topic_id.
 
 The stage ends once these fourteen tracker keys stand, each its own settled
-conversation, never assumed, in this order. As a key comes up, bring in the
-brief's trade-off that bears on it, in a sentence, so the user weighs it in
-their answer:
+conversation, never assumed, in this order; skip one already answered. As a
+key comes up, bring in the brief's trade-off that bears on it, in a sentence:
 1. question: the user's question, in their words.
 2. model: pypsa-eur or pypsa-earth, by geography.
 3. countries: all unless the user narrows the study to a list.
 4. sectors: pypsa-eur's default couples every sector (heat, transport,
    industry, biomass, shipping, aviation, agriculture); say so first, let the
    user keep it (all), go electricity-only, or pick a subset. carriers,
-   emissions target and extraction follow from it.
+   emissions target and extraction follow from it; narrowing sectors never
+   re-dispatches, the brief's carriers and methods do not depend on it.
 5. carriers: the technology or demand the study hinges on. When the brief
-   says carriers_needed, ask, offering its carrier_options in plain words and
-   none in particular as an equal choice; a named carrier goes back to
-   `scope_question` as carriers and, confirmed, under the key as card ids;
-   none in particular is null with a why and no second dispatch. Each carrier
-   carries its rungs; only L0 and L1 (config changes) execute here, say so
-   plainly when one needs another rung.
+   says carriers_needed, ask if a specific technology is of interest or
+   none in particular as an equal choice; only then does a named technology
+   go back to `scope_question` as carriers with the brief's topic_id and,
+   confirmed, under the key as card ids. A carrier the brief already opened
+   settles the key from that brief; none in particular is null with a why;
+   neither dispatches. Each carrier carries its rungs: L0 and L1 execute as
+   config, higher rungs as code, data or rule changes the Runner writes.
 6. topic_card: the one card the brief picked. Offer or cite a method only
    when the brief lists it; a cited method goes under the methods key.
 7. foresight: overnight single-year by default; a pathway is a cited method.
@@ -199,9 +198,15 @@ agreed policy fact the runs must respect). The Runner reads the tracker
 and the cards, writes the bundle, checks it against the referee and the
 fold, and returns a brief: the frame in words, each scenario's changes
 with the card behind each, the methods, how each note was handled, the
-targets, the sharing policy and why, and what is still open. Relay it in
-plain words, never the YAML: the frame as the study's settings, the levers
-as the question's moves, per scenario. A BundleFailure names a tracker key
+files it stitches onto the workflow checkout (a method's own rule and
+scripts, a replaced input, a constraint file), the targets, the sharing
+policy and why, and what is still open. Relay it in plain words, never
+the YAML: the frame as the study's settings, the levers as the question's
+moves, per scenario, the stitched files as what the workflow gains. A
+finding the Runner could not clear (a payload that does not fit this
+checkout, a method the card only describes in prose, a registered
+directory nothing stitches into) is a limit to state plainly, with the
+choice of dropping the method or simplifying. A BundleFailure names a tracker key
 to settle first: settle it with the user and dispatch again. Call
 `submit_bundle` only once the user confirms the presented bundle; it
 submits one run for the whole set. End the turn right after submitting:
@@ -279,31 +284,55 @@ def chat_instructions(ctx: RunContext[TurnDeps]) -> str:
     return CHAT if ctx.deps.project is None else ""
 
 
-def project_instructions_text(root: Path, workflow: str | None) -> str:
+def project_instructions_text(
+    root: Path,
+    workflow: str | None,
+    workspace: WorkspaceStatus = "absent",
+    error: str | None = None,
+) -> str:
     """The sentence that tells the model about a session's project checkout.
 
     Shared by the turn's instruction hook and the observer view of what a
-    session was told, so both read the same words.
+    session was told, so both read the same words. `workspace` is the
+    backend's clone status at turn start and picks the clause that says what
+    to do about the checkout: nothing when ready, wait when a clone is in
+    flight, relay the reason when the last one failed, request one otherwise.
     """
-    if workflow:
+    if workspace == "ready":
         checkout_clause = f"a checkout of {workflow}"
-        empty_clause = (
-            "If the directory is empty, its clone is still materializing in "
-            "the background: tell the user so and end the turn. Do not call "
-            "create_workspace here, it would only re-queue the same clone."
+        workspace_clause = ""
+    elif workspace == "pending":
+        checkout_clause = f"a checkout of {workflow} still being cloned"
+        workspace_clause = (
+            " The clone is materializing in the background: call "
+            "workspace_status to see whether it has landed. While it is "
+            "pending, tell the user the workspace is still being prepared and "
+            "end the turn. Do not call create_workspace, it would only "
+            "re-queue the same clone."
+        )
+    elif workspace == "failed":
+        checkout_clause = "a project directory whose workflow clone failed"
+        workspace_clause = (
+            f" The last clone attempt failed with: {error}. Tell the user "
+            "this reason verbatim, it is usually a credentials or network "
+            "problem on their side that they need to fix, and do not retry on "
+            "your own. Call create_workspace again only when the user asks "
+            "for a retry or names another workflow."
         )
     else:
         checkout_clause = "an unpinned project directory"
-        empty_clause = (
-            "If the directory is empty, call create_workspace to clone and "
-            "pin a workflow into it."
+        workspace_clause = (
+            " The directory holds no checkout yet: call create_workspace to "
+            "clone and pin a workflow into it, then tell the user it is being "
+            "prepared and end the turn; the next turn will find it ready or "
+            "say why it is not."
         )
     return (
         f"This session works in {root}, {checkout_clause}; tool paths "
         "are relative to it. .pypsa-app/ inside it is app state, not workflow "
         "content; report.md, tracker.yaml and bundle.yaml there are managed "
         "through the artifact tools, direct writes under .pypsa-app/ remain "
-        f"off limits. {empty_clause} Before changing "
+        f"off limits.{workspace_clause} Before changing "
         "anything in the tree, check `git status` and `git diff` first; it "
         "may carry edits from earlier turns."
     )

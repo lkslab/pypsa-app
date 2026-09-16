@@ -1,6 +1,9 @@
 import { useMemo } from "react"
 import type { ComponentDataResponse, NetworkResponse } from "@/lib/api/client"
 import { useComponentData, useNetwork } from "@/lib/api/queries"
+import { hashColor, staticStyle } from "./style"
+
+export { hashColor }
 
 export interface CarrierInfo {
   color: string
@@ -8,14 +11,6 @@ export interface CarrierInfo {
 }
 
 export type CarrierMap = Record<string, CarrierInfo>
-
-/** Deterministic fallback color for carriers without one (hash -> HSL). */
-export function hashColor(name: string): string {
-  let h = 0
-  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) | 0
-  const hue = ((h % 360) + 360) % 360
-  return `hsl(${hue}, 55%, 50%)`
-}
 
 function isValidColor(c: unknown): c is string {
   return typeof c === "string" && c.trim() !== "" && c !== "nan" && c !== "None"
@@ -53,9 +48,24 @@ export function buildCarrierMap(network: NetworkResponse | undefined, table: Com
 }
 
 /**
- * Carrier -> {color, niceName}: facets first, refined by the Carrier table, hash
- * fallback. Takes only the id, so every panel showing the same network agrees on
- * a carrier's colour — both queries are cached, so no caller pays for the lookup.
+ * A carrier's colour and display name: the network's own table first, then
+ * pypsa-eur's static style (so a session without a focused network still
+ * shows pypsa-eur's colours and names), then a hash colour and the id itself.
+ */
+export function resolveCarrier(map: CarrierMap, name: string | null | undefined): CarrierInfo {
+  if (!name) return { color: hashColor("unknown"), niceName: "" }
+  const own = map[name]
+  if (own) return own
+  const fallback = staticStyle(name)
+  if (fallback) return fallback
+  return { color: hashColor(name), niceName: name }
+}
+
+/**
+ * Carrier -> {color, niceName}: facets first, refined by the Carrier table,
+ * then the static pypsa-eur style, then a hash fallback. Takes only the id, so
+ * every panel showing the same network agrees on a carrier's colour — both
+ * queries are cached, so no caller pays for the lookup.
  */
 export function useCarrierColors(networkId: string | undefined) {
   const { data: network } = useNetwork(networkId)
@@ -72,9 +82,8 @@ export function useCarrierColors(networkId: string | undefined) {
     const map = buildCarrierMap(network, table)
     return {
       carriers: map,
-      colorFor: (name: string | null | undefined) =>
-        name && map[name] ? map[name].color : hashColor(name ?? "unknown"),
-      nameFor: (name: string) => map[name]?.niceName ?? name,
+      colorFor: (name: string | null | undefined) => resolveCarrier(map, name).color,
+      nameFor: (name: string) => resolveCarrier(map, name).niceName,
     }
   }, [network, table])
 }

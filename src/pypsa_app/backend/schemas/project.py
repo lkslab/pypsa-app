@@ -141,12 +141,18 @@ class WorkspaceCreateRequest(BaseModel):
 
 
 class WorkspaceStatusResponse(BaseModel):
-    """Whether a project's workflow clone exists, and its pinned workflow."""
+    """Where a project's workflow clone stands, and its pinned workflow.
 
-    status: Literal["absent", "ready"]
+    ``absent`` when no clone was ever requested, ``pending`` while one runs,
+    ``ready`` once the checkout exists, ``failed`` when the last attempt
+    failed, with the reason in ``error``.
+    """
+
+    status: Literal["absent", "pending", "ready", "failed"]
     workflow_url: str | None = None
     workflow_ref: str | None = None
     workflow_sha: str | None = None
+    error: str | None = None
 
 
 class DiffFileEntry(BaseModel):

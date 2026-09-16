@@ -25,6 +25,8 @@ export type TabDescriptor =
   | { kind: "network"; networkId: string }
   | { kind: "report"; reportId: string }
   | { kind: "changes" }
+  /** The gallery of every chart the assistant can draw. One tab per project. */
+  | { kind: "figures" }
   | { kind: "file"; path: string; sessionId?: string }
   /** The files one assistant session read and wrote. One tab per session. */
   | { kind: "context"; sessionId: string }
@@ -76,7 +78,9 @@ export const tabKey = (d: TabDescriptor): string =>
           ? `context:${d.sessionId}`
           : d.kind === "knowledge"
             ? `knowledge:${d.sessionId}:${d.path}${d.query ? `?${d.query}` : ""}`
-            : "changes"
+            : d.kind === "figures"
+              ? "figures"
+              : "changes"
 
 /** Encode each segment but keep the slashes, so the path stays a real path. */
 export const encodePath = (path: string): string => path.split("/").map(encodeURIComponent).join("/")
@@ -89,6 +93,7 @@ const PUSH_FIELDS: Record<TabDescriptor["kind"], AddressableField[]> = {
   network: ["view"],
   report: ["mode"],
   changes: [],
+  figures: [],
   file: [],
   context: [],
   knowledge: [],
@@ -109,6 +114,7 @@ export function tabPath(projectId: string, entry: TabEntry): string {
   const { desc, state } = entry
   const base = `/projects/${projectId}`
   if (desc.kind === "changes") return `${base}/changes`
+  if (desc.kind === "figures") return `${base}/figures`
   if (desc.kind === "context") return `${base}/context/${encodeURIComponent(desc.sessionId)}`
   if (desc.kind === "knowledge") {
     const path = `${base}/knowledge/${encodeURIComponent(desc.sessionId)}/${encodePath(desc.path)}`
@@ -153,6 +159,10 @@ export function resolveTab(pathname: string, search = ""): ResolvedTab | null {
   const changes = matchPath("/projects/:projectId/changes", pathname)
   if (changes?.params.projectId) {
     return { projectId: changes.params.projectId, desc: { kind: "changes" }, addressable: {} }
+  }
+  const figures = matchPath("/projects/:projectId/figures", pathname)
+  if (figures?.params.projectId) {
+    return { projectId: figures.params.projectId, desc: { kind: "figures" }, addressable: {} }
   }
   const context = matchPath("/projects/:projectId/context/:sessionId", pathname)
   if (context?.params.projectId && context.params.sessionId) {

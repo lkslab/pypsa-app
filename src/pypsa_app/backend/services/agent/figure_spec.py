@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import importlib.resources
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, cast
 
 from pypsa_app.backend.errors import DomainError
@@ -60,6 +60,14 @@ SERIES_TYPES: frozenset[str] = frozenset(
 _MAX_OPTION_BYTES = 256 * 1024
 _MAX_TOTAL_CELLS = 200_000
 _MAX_SERIES = 50
+# The chart slot height a figure may ask the card for, in px.
+MIN_HEIGHT = 240
+MAX_HEIGHT = 720
+DEFAULT_HEIGHT = 360
+# Coordinate pairs across every map a figure carries; a clustered pypsa-eur
+# regions file simplified for the web is a few thousand.
+_MAX_MAP_POINTS = 300_000
+_GEOMETRY_TYPES = frozenset({"Polygon", "MultiPolygon"})
 # Well below Python's default recursion limit, so the walker's own recursive
 # descent never risks a RecursionError -- it just stops descending and files
 # one finding instead.
@@ -105,10 +113,13 @@ class Dataset:
 
 @dataclass(frozen=True)
 class FigureSpec:
-    """A figure.json that passed every rule: the option plus its datasets."""
+    """A figure.json that passed every rule: the option, its datasets, the
+    chart height it asks for and the GeoJSON maps the client registers."""
 
     option: dict[str, Any]
     datasets: dict[str, Dataset]
+    height: int = DEFAULT_HEIGHT
+    maps: dict[str, Any] = field(default_factory=dict)
 
 
 class FigureSpecError(DomainError):
@@ -558,6 +569,170 @@ def _validate_datasets(
     return datasets, total_cells
 
 
+def _check_height(root: dict[str, Any], findings: list[Finding]) -> int:
+    """The chart height the figure asks for, defaulted; a finding when malformed."""
+    height = root.get("height")
+    if height is None:
+        return DEFAULT_HEIGHT
+    if (
+        isinstance(height, int)
+        and not isinstance(height, bool)
+        and MIN_HEIGHT <= height <= MAX_HEIGHT
+    ):
+        return height
+    findings.append(
+        Finding(
+            "height",
+            f"height must be an integer between {MIN_HEIGHT} and {MAX_HEIGHT}, "
+            f"got {height!r}",
+            "set height in px within that range, or omit it",
+        )
+    )
+    return DEFAULT_HEIGHT
+
+
+def _count_points(coords: Any) -> int:
+    """Coordinate pairs in a (Multi)Polygon coordinates array."""
+    if not isinstance(coords, list):
+        return 0
+    if coords and isinstance(coords[0], (int, float)):
+        return 1
+    return sum(_count_points(c) for c in coords)
+
+
+def _validate_maps(maps_raw: dict[str, Any], findings: list[Finding]) -> dict[str, Any]:
+    """The `maps` block: named GeoJSON FeatureCollections the client registers.
+
+    Every feature must be a Polygon or MultiPolygon carrying a `properties.name`
+    string, the key a `map` series' data and the tooltip refer to a region by.
+    """
+    maps: dict[str, Any] = {}
+    total_points = 0
+    for name, collection in maps_raw.items():
+        base = f"maps.{name}"
+        if (
+            not isinstance(collection, dict)
+            or collection.get("type") != "FeatureCollection"
+            or not isinstance(collection.get("features"), list)
+        ):
+            findings.append(
+                Finding(
+                    base,
+                    "map must be a GeoJSON FeatureCollection",
+                    'provide {"type": "FeatureCollection", "features": [...]}',
+                )
+            )
+            continue
+        ok = True
+        for index, feature in enumerate(collection["features"]):
+            path = f"{base}.features[{index}]"
+            geometry = feature.get("geometry") if isinstance(feature, dict) else None
+            props = feature.get("properties") if isinstance(feature, dict) else None
+            if (
+                not isinstance(geometry, dict)
+                or geometry.get("type") not in _GEOMETRY_TYPES
+            ):
+                findings.append(
+                    Finding(
+                        path,
+                        "feature geometry must be a Polygon or MultiPolygon",
+                        "drop the feature or convert its geometry",
+                    )
+                )
+                ok = False
+                continue
+            if not isinstance(props, dict) or not isinstance(props.get("name"), str):
+                findings.append(
+                    Finding(
+                        f"{path}.properties.name",
+                        "feature must carry a string properties.name",
+                        "name every region; map series data matches on it",
+                    )
+                )
+                ok = False
+            total_points += _count_points(geometry.get("coordinates"))
+        if ok:
+            maps[name] = collection
+    if total_points > _MAX_MAP_POINTS:
+        findings.append(
+            Finding(
+                "maps",
+                f"maps carry {total_points} coordinate pairs, over the "
+                f"{_MAX_MAP_POINTS} cap",
+                "simplify the geometry (shapely simplify) before writing it",
+            )
+        )
+    return maps
+
+
+def _check_map_references(
+    option: dict[str, Any], maps: dict[str, Any], findings: list[Finding]
+) -> None:
+    """Every map name the option uses must be one the figure carries, and a
+    series placed on the geo coordinate system needs a geo component."""
+    for root_path, root_option in _option_roots(option, []):
+        geo_entries = root_option.get("geo")
+        geo_list = (
+            geo_entries
+            if isinstance(geo_entries, list)
+            else [geo_entries]
+            if isinstance(geo_entries, dict)
+            else []
+        )
+        has_geo = bool(geo_list)
+        for index, entry in enumerate(geo_list):
+            path = (
+                f"{root_path}.geo[{index}].map"
+                if isinstance(geo_entries, list)
+                else f"{root_path}.geo.map"
+            )
+            _check_map_name(entry, path, maps, findings)
+        raw_series = root_option.get("series")
+        series_list = (
+            raw_series
+            if isinstance(raw_series, list)
+            else [raw_series]
+            if isinstance(raw_series, dict)
+            else []
+        )
+        for index, item in enumerate(series_list):
+            if not isinstance(item, dict):
+                continue
+            path = (
+                f"{root_path}.series[{index}]"
+                if isinstance(raw_series, list)
+                else f"{root_path}.series"
+            )
+            if item.get("type") == "map":
+                _check_map_name(item, f"{path}.map", maps, findings)
+            if item.get("coordinateSystem") == "geo" and not has_geo:
+                findings.append(
+                    Finding(
+                        f"{path}.coordinateSystem",
+                        "series uses the geo coordinate system but the option "
+                        "has no geo component",
+                        "add option.geo naming one of the figure's maps",
+                    )
+                )
+
+
+def _check_map_name(
+    entry: Any, path: str, maps: dict[str, Any], findings: list[Finding]
+) -> None:
+    if not isinstance(entry, dict):
+        return
+    name = entry.get("map")
+    if (name is None and path.endswith(".geo.map")) or name in maps:
+        return
+    findings.append(
+        Finding(
+            path,
+            f"map {name!r} is not one of the figure's maps",
+            "add the GeoJSON under maps.<name> at the top level of the figure",
+        )
+    )
+
+
 def _check_version(root: dict[str, Any], findings: list[Finding]) -> None:
     # bool is an int subclass in Python (`True == 1`), so an isinstance guard
     # is needed to keep both it and floats like 1.0 out.
@@ -677,8 +852,22 @@ def validate_figure(data: bytes, *, max_bytes: int) -> FigureSpec:
 
     datasets, total_cells = _validate_datasets(datasets_raw, findings)
 
+    raw_maps = root.get("maps", {})
+    maps_raw: dict[str, Any] = raw_maps if isinstance(raw_maps, dict) else {}
+    if not isinstance(raw_maps, dict):
+        findings.append(
+            Finding(
+                "maps",
+                "maps must be an object",
+                "provide maps as an object of {name: FeatureCollection}",
+            )
+        )
+    maps = _validate_maps(maps_raw, findings)
+    height = _check_height(root, findings)
+
     depth_exceeded = _walk_option(option, findings)
     _check_series_and_datasets(option, datasets, findings)
+    _check_map_references(option, maps, findings)
 
     if total_cells > _MAX_TOTAL_CELLS:
         findings.append(
@@ -694,4 +883,4 @@ def validate_figure(data: bytes, *, max_bytes: int) -> FigureSpec:
     if findings:
         raise FigureSpecError(findings)
 
-    return FigureSpec(option=option, datasets=datasets)
+    return FigureSpec(option=option, datasets=datasets, height=height, maps=maps)

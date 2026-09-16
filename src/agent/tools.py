@@ -37,6 +37,7 @@ from agent.workdir import (
     promote_network_impl,
     read_file_impl,
     show_assumptions_impl,
+    workspace_status_impl,
 )
 
 logger = logging.getLogger(__name__)
@@ -129,7 +130,10 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
     if deps.project is None:
         return ""
     return project_instructions_text(
-        _project_dir_path(deps.project), deps.project.workflow_url
+        _project_dir_path(deps.project),
+        deps.project.workflow_url,
+        deps.project.workspace_status,
+        deps.project.workspace_error,
     )
 
 
@@ -170,6 +174,18 @@ async def create_workspace(
     checkout is not there yet.
     """
     return await create_workspace_impl(ctx.deps, workflow, ref)
+
+
+@agent.tool(prepare=_project_present)
+async def workspace_status(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
+    """Where the project's workflow clone stands.
+
+    Returns {"status": ...} with "pending" while a clone runs, "ready" once the
+    checkout exists, "failed" with the reason under "error" when the last clone
+    attempt failed, or "absent" when none was requested. Call it to check on a
+    clone create_workspace queued, before reading files from the checkout.
+    """
+    return await workspace_status_impl(ctx.deps)
 
 
 @agent.tool(prepare=_exec_enabled)

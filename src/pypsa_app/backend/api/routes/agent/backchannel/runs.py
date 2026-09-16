@@ -15,6 +15,7 @@ from pypsa_app.backend.api.routes.agent.backchannel.auth import (
 )
 from pypsa_app.backend.models import Run
 from pypsa_app.backend.schemas.agent import (
+    AgentOverlayFile,
     AgentRunCreate,
     AgentRunCreatedResponse,
     AgentRunScenario,
@@ -123,6 +124,10 @@ def get_agent_run(
         shared_resources=AgentSharedResources.model_validate(shared)
         if shared
         else None,
+        overlay_files=[
+            AgentOverlayFile.model_validate(f)
+            for f in (bundle.overlay_files if bundle else [])
+        ],
         status_reason=run.status_reason,
         error=run.error,
         failed_job=run.failed_job,

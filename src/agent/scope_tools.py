@@ -38,8 +38,14 @@ async def scope_question(
     model: Model = DEFAULT_MODEL,
     carriers: list[str] | None = None,
     sectors: Sectors = ALL_SECTORS,
+    topic_id: str | None = None,
 ) -> dict[str, Any]:
     """Scope an energy question against the knowledge base.
+
+    Call it once per question. Call it again only when the brief said
+    carriers_needed and the user names a technology, or for a follow-up the
+    brief does not answer; pass the brief's topic id as topic_id both times,
+    so the scoper opens only the carriers named and skips the rest.
 
     A nested scoper reads the studied countries' data quality, picks the one topic
     card that fits, opens the carrier cards the question or `carriers` name
@@ -53,8 +59,7 @@ async def scope_question(
     each executes
     here, carriers_needed (true when no carrier was named: ask the user
     which technology they care about, offering carrier_options or none in
-    particular, and call again with carriers only when they name one),
-    methods, and a
+    particular), methods, and a
     plain_summary to relay. Or {"error": ..., "nearest_topic": ...} when no
     card fits.
 
@@ -70,6 +75,8 @@ async def scope_question(
             default, every sector on), ["electricity"] for power only, or the
             coupled sectors (transport, heating, biomass, industry, shipping,
             aviation, agriculture, fossil_fuels); the carrier options follow it.
+        topic_id: The topic id an earlier brief picked; set on every call
+            after the first, so the scoper opens only the carriers named.
     """
     if ctx.deps.model is None:
         return {"error": _NO_MODEL}
@@ -80,6 +87,7 @@ async def scope_question(
         model=model,
         carriers=carriers,
         sectors=sectors,
+        topic_id=topic_id,
         usage=ctx.usage,
         parent_id=ctx.tool_call_id,
     )

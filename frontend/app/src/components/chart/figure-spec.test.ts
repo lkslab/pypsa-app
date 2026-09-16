@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from "vitest"
 import type { ECharts } from "echarts"
-import { bindFigure, probeTooltip, type FigureSpec } from "./figure-spec"
+import { bindFigure, probeTooltip, type FigureSpec, type FigureStyle } from "./figure-spec"
+
+const plain: FigureStyle = { colorFor: () => undefined, nameFor: (name) => name }
+const styled = (color: string | undefined, name?: string): FigureStyle => ({
+  colorFor: (n) => (name === undefined || n === name ? color : undefined),
+  nameFor: (n) => n,
+})
 
 const spec = (overrides: Partial<FigureSpec> = {}): FigureSpec => ({
   version: 1,
@@ -16,7 +22,7 @@ const spec = (overrides: Partial<FigureSpec> = {}): FigureSpec => ({
 
 describe("bindFigure", () => {
   it("fills a dataset entry that has an id and no source", () => {
-    const out = bindFigure(spec(), () => undefined)
+    const out = bindFigure(spec(), plain).option
     expect(out.dataset).toEqual([
       { id: "ldc", source: [["hour", "load"], [1, 98.2], [2, 97.9]] },
     ])
@@ -29,7 +35,7 @@ describe("bindFigure", () => {
         series: [],
       },
     })
-    const out = bindFigure(inline, () => undefined)
+    const out = bindFigure(inline, plain).option
     expect(out.dataset).toEqual([{ id: "ldc", source: [["x"], [1]] }])
   })
 
@@ -40,17 +46,17 @@ describe("bindFigure", () => {
         series: [],
       },
     })
-    const out = bindFigure(single, () => undefined)
+    const out = bindFigure(single, plain).option
     expect(out.dataset).toEqual({ id: "ldc", source: [["hour", "load"], [1, 98.2], [2, 97.9]] })
   })
 
   it("throws on an unknown dataset id", () => {
     const bad = spec({ option: { dataset: [{ id: "missing" }], series: [] } })
-    expect(() => bindFigure(bad, () => undefined)).toThrow(/missing/)
+    expect(() => bindFigure(bad, plain)).toThrow(/missing/)
   })
 
   it("applies the carrier colour to a series with no colour of its own", () => {
-    const out = bindFigure(spec(), (name) => (name === "solar" ? "#f5a623" : undefined))
+    const out = bindFigure(spec(), styled("#f5a623", "solar")).option
     const series = (out.series as Array<{ name: string; itemStyle?: { color?: string } }>)[0]
     expect(series.itemStyle?.color).toBe("#f5a623")
   })
@@ -62,7 +68,7 @@ describe("bindFigure", () => {
         series: [{ type: "line", name: "solar", itemStyle: { color: "#000000" } }],
       },
     })
-    const out = bindFigure(owned, () => "#f5a623")
+    const out = bindFigure(owned, styled("#f5a623")).option
     const series = (out.series as Array<{ itemStyle?: { color?: string } }>)[0]
     expect(series.itemStyle?.color).toBe("#000000")
   })
@@ -74,7 +80,7 @@ describe("bindFigure", () => {
         series: [{ type: "line", name: "solar", color: "#000000" }],
       },
     })
-    const out = bindFigure(owned, () => "#f5a623")
+    const out = bindFigure(owned, styled("#f5a623")).option
     const series = (out.series as Array<{ color?: string }>)[0]
     expect(series.color).toBe("#000000")
   })
@@ -86,7 +92,7 @@ describe("bindFigure", () => {
         series: [{ type: "line", name: "solar", lineStyle: { color: "#000000" } }],
       },
     })
-    const out = bindFigure(owned, () => "#f5a623")
+    const out = bindFigure(owned, styled("#f5a623")).option
     const series = (out.series as Array<{ itemStyle?: { color?: string } }>)[0]
     expect(series.itemStyle).toBeUndefined()
   })
@@ -98,7 +104,7 @@ describe("bindFigure", () => {
         series: [{ type: "line", name: "solar", areaStyle: { color: "#000000" } }],
       },
     })
-    const out = bindFigure(owned, () => "#f5a623")
+    const out = bindFigure(owned, styled("#f5a623")).option
     const series = (out.series as Array<{ itemStyle?: { color?: string } }>)[0]
     expect(series.itemStyle).toBeUndefined()
   })
@@ -110,13 +116,13 @@ describe("bindFigure", () => {
         series: { type: "line", name: "solar" },
       },
     })
-    const out = bindFigure(single, (name) => (name === "solar" ? "#f5a623" : undefined))
+    const out = bindFigure(single, styled("#f5a623", "solar")).option
     const series = out.series as { itemStyle?: { color?: string } }
     expect(series.itemStyle?.color).toBe("#f5a623")
   })
 
   it("skips a series whose name colorFor does not resolve", () => {
-    const out = bindFigure(spec(), () => undefined)
+    const out = bindFigure(spec(), plain).option
     const series = (out.series as Array<{ itemStyle?: { color?: string } }>)[0]
     expect(series.itemStyle).toBeUndefined()
   })
@@ -124,7 +130,7 @@ describe("bindFigure", () => {
   it("does not mutate the input spec", () => {
     const input = spec()
     const before = JSON.parse(JSON.stringify(input.option))
-    bindFigure(input, (name) => (name === "solar" ? "#f5a623" : undefined))
+    bindFigure(input, styled("#f5a623", "solar"))
     expect(input.option).toEqual(before)
   })
 
@@ -134,7 +140,7 @@ describe("bindFigure", () => {
     // can be the bulk of a figure's payload) since nothing here mutates a row
     // or column in place.
     const input = spec()
-    const out = bindFigure(input, () => undefined)
+    const out = bindFigure(input, plain).option
     const source = (out.dataset as Array<{ source?: unknown[] }>)[0]?.source
     expect(source?.[0]).toBe(input.datasets.ldc.columns)
     expect(source?.[1]).toBe(input.datasets.ldc.rows[0])
@@ -165,5 +171,128 @@ describe("probeTooltip", () => {
       throw new Error("no series at index 0")
     })
     expect(probeTooltip(chart(boom))).toBe("no series at index 0")
+  })
+})
+
+describe("bindFigure display names, item colours and maps", () => {
+  const style: FigureStyle = {
+    colorFor: (n) => ({ onwind: "#235ebc", solar: "#f9d002" })[n],
+    nameFor: (n) => ({ onwind: "Onshore Wind", solar: "Solar" })[n] ?? n,
+  }
+
+  it("installs name formatters on the legend, category axes and labels without renaming anything", () => {
+    const input = spec({
+      option: {
+        legend: { data: ["onwind"] },
+        xAxis: { type: "category", data: ["onwind", "solar"] },
+        yAxis: { type: "value", name: "GW" },
+        tooltip: { trigger: "axis" },
+        series: [{ type: "bar", name: "onwind", data: [1, 2] }],
+      },
+      datasets: {},
+    })
+    const out = bindFigure(input, style).option as Record<string, unknown>
+    const legend = out.legend as { data: string[]; formatter: (n: string) => string; type: string }
+    expect(legend.data).toEqual(["onwind"])
+    expect(legend.formatter("onwind")).toBe("Onshore Wind")
+    expect(legend.type).toBe("scroll")
+    const axis = out.xAxis as { data: string[]; axisLabel: { formatter: (v: unknown) => string } }
+    expect(axis.data).toEqual(["onwind", "solar"])
+    expect(axis.axisLabel.formatter("solar")).toBe("Solar")
+    const tooltip = out.tooltip as { formatter: (p: unknown) => string }
+    const html = tooltip.formatter([
+      { seriesName: "onwind", name: "solar", value: 12.345, marker: "", axisValueLabel: "solar", axisType: "category" },
+    ])
+    expect(html).toContain("Solar")
+    expect(html).toContain("Onshore Wind")
+    expect(html).toContain("12.35")
+    expect(html).toContain("GW")
+    expect(html).not.toContain("onwind")
+  })
+
+  it("honours a template tooltip with display names substituted", () => {
+    const input = spec({
+      option: { tooltip: { trigger: "item", formatter: "{b}: {c} TWh ({d}%)" }, series: [] },
+      datasets: {},
+    })
+    const out = bindFigure(input, style).option as { tooltip: { formatter: (p: unknown) => string } }
+    expect(out.tooltip.formatter({ name: "onwind", value: 3, percent: 40 })).toBe("Onshore Wind: 3 TWh (40%)")
+  })
+
+  it("colours pie slices, sankey nodes and per-category bars by item name", () => {
+    const input = spec({
+      option: {
+        series: [
+          { type: "pie", data: [{ name: "onwind", value: 1 }, { name: "solar", value: 2 }] },
+          { type: "sankey", data: [{ name: "onwind" }], links: [] },
+          { type: "bar", colorBy: "data", name: "base", data: [{ name: "solar", value: 1 }] },
+        ],
+      },
+      datasets: {},
+    })
+    const out = bindFigure(input, style).option as { series: Array<{ data: Array<{ itemStyle?: { color?: string } }> }> }
+    expect(out.series[0].data.map((d) => d.itemStyle?.color)).toEqual(["#235ebc", "#f9d002"])
+    expect(out.series[1].data[0].itemStyle?.color).toBe("#235ebc")
+    expect(out.series[2].data[0].itemStyle?.color).toBe("#f9d002")
+  })
+
+  it("materialises a dataset-driven pie into coloured items", () => {
+    const input = spec({
+      option: {
+        dataset: [{ id: "mix" }],
+        series: [{ type: "pie", datasetId: "mix", encode: { itemName: "carrier", value: "twh" } }],
+      },
+      datasets: { mix: { columns: ["carrier", "twh"], rows: [["onwind", 5], ["solar", 7]] } },
+    })
+    const out = bindFigure(input, style).option as {
+      series: Array<{ datasetId?: string; data: Array<{ name: string; value: unknown; itemStyle?: { color?: string } }> }>
+    }
+    expect(out.series[0].datasetId).toBeUndefined()
+    expect(out.series[0].data).toEqual([
+      { name: "onwind", value: 5, itemStyle: { color: "#235ebc" } },
+      { name: "solar", value: 7, itemStyle: { color: "#f9d002" } },
+    ])
+  })
+
+  it("colours a line's stroke and area too", () => {
+    const input = spec({
+      option: { series: [{ type: "line", name: "onwind", areaStyle: { opacity: 0.8 } }] },
+      datasets: {},
+    })
+    const out = bindFigure(input, style).option as {
+      series: Array<{ itemStyle: { color: string }; lineStyle: { color: string }; areaStyle: { color: string; opacity: number } }>
+    }
+    expect(out.series[0].lineStyle.color).toBe("#235ebc")
+    expect(out.series[0].areaStyle).toEqual({ opacity: 0.8, color: "#235ebc" })
+  })
+
+  it("renames maps to a content hash and returns them for registration", () => {
+    const regions = { type: "FeatureCollection", features: [] }
+    const input = spec({
+      option: {
+        geo: { map: "study" },
+        series: [{ type: "map", map: "study", data: [] }],
+      },
+      datasets: {},
+      maps: { study: regions },
+      height: 480,
+    })
+    const out = bindFigure(input, style)
+    const [hashed] = Object.keys(out.maps)
+    expect(hashed).toMatch(/^map-[0-9a-f]+$/)
+    expect(out.maps[hashed]).toBe(regions)
+    expect((out.option as { geo: { map: string } }).geo.map).toBe(hashed)
+    expect((out.option as { series: Array<{ map: string }> }).series[0].map).toBe(hashed)
+    expect(out.height).toBe(480)
+    // The same content always gets the same name.
+    expect(Object.keys(bindFigure(input, style).maps)).toEqual([hashed])
+  })
+
+  it("defaults the height and adds a grid only where axes exist without one", () => {
+    const withAxes = bindFigure(spec({ option: { xAxis: {}, yAxis: {}, series: [] }, datasets: {} }), plain)
+    expect(withAxes.height).toBe(360)
+    expect((withAxes.option as { grid: { containLabel: boolean } }).grid.containLabel).toBe(true)
+    const pie = bindFigure(spec({ option: { series: [{ type: "pie", data: [] }] }, datasets: {} }), plain)
+    expect((pie.option as { grid?: unknown }).grid).toBeUndefined()
   })
 })
