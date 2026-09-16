@@ -58,6 +58,7 @@ from pypsa_app.backend.services.backend_registry import (
     sync_backends,
     sync_local_backend,
 )
+from pypsa_app.backend.services.run_limits import ensure_run_vm_limits
 from pypsa_app.backend.services.run_reconcile import ReconcileHealth, run_reconcile_loop
 from pypsa_app.backend.services.spawners import verify_agent_runtime
 from pypsa_app.backend.settings import API_V1_PREFIX, Settings
@@ -221,6 +222,20 @@ def _make_lifespan(
             logger.info("In-process agent enabled")
 
         await _sync_backend_registry(app, settings)
+
+        # A run VM slot no Prefect limit backs would let every microvm run
+        # through uncounted (hold_run_vm_slot's strict=True only protects
+        # against that once a limit actually exists), so an unreachable
+        # Prefect API refuses to boot rather than serving unmetered.
+        if not settings.is_local and settings.runs_enabled:
+            try:
+                await ensure_run_vm_limits(slots=settings.run_vm_slots)
+            except Exception as exc:
+                msg = (
+                    "Prefect API unreachable, cannot create the run VM "
+                    "concurrency limits"
+                )
+                raise RuntimeError(msg) from exc
 
         # Refuses to boot on a mismatch between this process's own runtime
         # setting and what the agent service itself reports (an unreachable

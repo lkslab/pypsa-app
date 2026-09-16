@@ -30,6 +30,8 @@ EXPECTED_SERVER_ONLY = {
     "run_sync_interval",
     "run_max_queue_age",
     "run_max_duration",
+    "run_vm_slots",
+    "run_vm_per_user",
     "snakedispatch_backends",
     "callback_url_allowed_domains",
     "workflow_default_config",

@@ -72,6 +72,9 @@ class FakeComputeBackend:
         self._events_calls = 0
         self._current: JobStatusResponse | None = None
         self.created: list[tuple[str, JobCreate]] = []
+        # One `time.monotonic()` reading per `create` call, in order, so a
+        # test can prove one run's launch happened only after another's.
+        self.created_at: list[float] = []
         self.cancelled: list[str] = []
         self.deleted: list[str] = []
         # Every (stream, offset) a tail call was made with, in order, so a
@@ -90,6 +93,7 @@ class FakeComputeBackend:
 
     def create(self, job_id: str, spec: JobCreate) -> JobStatusResponse:
         self.created.append((job_id, spec))
+        self.created_at.append(time.monotonic())
         return self._next(job_id)
 
     def status(self, job_id: str, workdir: str) -> JobStatusResponse:

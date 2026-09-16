@@ -380,6 +380,26 @@ class Settings(BaseSettings):
         ),
         json_schema_extra={"server_only": True, "category": "Runs"},
     )
+    run_vm_slots: int = Field(
+        default=1,
+        ge=1,
+        description=(
+            "Size of the 'run-vm-slots' Prefect global concurrency limit: how "
+            "many run VMs may exist on the launcher's host at once. Applies "
+            "only to backends reporting the microvm runtime."
+        ),
+        json_schema_extra={"server_only": True, "category": "Runs"},
+    )
+    run_vm_per_user: int = Field(
+        default=1,
+        ge=1,
+        description=(
+            "Size of each user's 'run-vm-user-<id>' Prefect global "
+            "concurrency limit: how many run VMs one user may hold at once. "
+            "Applies only to backends reporting the microvm runtime."
+        ),
+        json_schema_extra={"server_only": True, "category": "Runs"},
+    )
     callback_url_allowed_domains: str = Field(
         default="",
         description=(
