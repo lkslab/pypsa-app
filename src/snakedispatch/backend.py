@@ -372,7 +372,17 @@ def build_backend(config: LauncherConfig) -> ShellBackend:
     """Build the `ShellBackend` for `config.transport`."""
     transport: Transport
     if config.transport == "process":
-        transport = ProcessTransport()
+        if config.local_runtime == "microvm":
+            try:
+                from snakedispatch.transports.microvm import (  # noqa: PLC0415
+                    MicroVMTransport,
+                )
+            except ModuleNotFoundError as exc:
+                msg = "microsandbox is not installed, install the sandbox extra"
+                raise LaunchError(msg) from exc
+            transport = MicroVMTransport(config)
+        else:
+            transport = ProcessTransport()
     else:
         # Deferred, transports.ssh (and the asyncssh it needs) is imported
         # only once the ssh transport is actually selected.

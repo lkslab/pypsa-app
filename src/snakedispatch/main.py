@@ -37,12 +37,26 @@ def create_app(config: LauncherConfig | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         resolved = config if config is not None else load_config()
-        app.state.launcher = build_backend(resolved)
+        backend = build_backend(resolved)
+        # The microVM transport resolves and boot-probes its guest image
+        # here, and reconciles any sandbox left over from a previous process;
+        # any failure propagates out of this call, refusing to boot. Every
+        # other transport's start() is a no-op.
+        await backend.start()
+        app.state.launcher = backend
+        health = await backend.health()
         logger.info(
             "Snakedispatch launcher started",
-            extra={"transport": resolved.transport, "runtime": resolved.local_runtime},
+            extra={
+                "transport": resolved.transport,
+                "runtime": resolved.local_runtime,
+                "image_digest": health.image_digest,
+            },
         )
-        yield
+        try:
+            yield
+        finally:
+            await backend.stop()
 
     app = FastAPI(title="Snakedispatch launcher", lifespan=lifespan)
     app.include_router(router)

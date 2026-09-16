@@ -46,6 +46,12 @@ def _default_sandbox_image() -> str:
     )
 
 
+def _default_runner_image() -> str:
+    return os.environ.get("RUNNER_TEST_IMAGE") or str(
+        _REPO_ROOT / "data" / "sandbox-images" / "runner.tar"
+    )
+
+
 def _is_path_like(image: str) -> bool:
     """True for a filesystem path (a tarball); false for a registry reference.
 
@@ -518,6 +524,28 @@ def sandbox_image() -> str:
     missing, so a test that reaches this fixture can assume it exists.
     """
     return _default_sandbox_image()
+
+
+@pytest.fixture(scope="session")
+def runner_image() -> str:
+    """Path or reference of the runner-stage image the launcher's `kvm`
+    transport tests boot.
+
+    `RUNNER_TEST_IMAGE` overrides it; otherwise the tarball
+    `bash scripts/build_sandbox_images.sh runner` produces locally. This is a
+    separate image from `sandbox_image` (the agent's tool-call sandbox), so
+    it is missing or present independently of it and gates itself here
+    rather than through `pytest_runtest_setup`, which only checks the
+    latter: skipped, or failed under `REQUIRE_KVM_TESTS=1`, when the path is
+    missing.
+    """
+    image = _default_runner_image()
+    if _is_path_like(image) and not Path(image).exists():
+        reason = f"runner test image not found: {image}"
+        if os.environ.get("REQUIRE_KVM_TESTS") == "1":
+            pytest.fail(reason)
+        pytest.skip(reason)
+    return image
 
 
 @pytest_asyncio.fixture(scope="session", loop_scope="session")
