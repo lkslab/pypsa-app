@@ -6,8 +6,12 @@ escape guards, the dotfile-hiding listing, the size-limited write, the app-owned
 create/delete wiring around it.
 """
 
+import errno
 import json
+import os
 import shutil
+import stat
+import struct
 import uuid
 from pathlib import Path
 
@@ -20,6 +24,7 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import PayloadTooLargeError, UnsupportedSourceError
 from pypsa_app.backend.models import Project, Run, User
 from pypsa_app.backend.services.backend_registry import BackendRegistry
+from pypsa_app.backend.services.guest_stat import GUEST_STAT_XATTR
 from pypsa_app.backend.services.network_queries import delete_network_and_record
 from pypsa_app.backend.services.project import delete_project_cascade
 from pypsa_app.backend.services.project_workdir import (
@@ -112,6 +117,30 @@ def link_cached_output(project: Project, rel_path: str, cache_file: Path) -> Pat
     link.parent.mkdir(parents=True, exist_ok=True)
     link.symlink_to(cache_file)
     return link
+
+
+def pseudo_link(project: Project, rel_path: str, target: str) -> Path:
+    """A guest-written pseudo-symlink in the workdir: a regular file whose
+    xattr says S_ISLNK, holding `target` as its text, as a run microVM's file
+    layer leaves behind a guest-created symlink.
+
+    Skips the calling test outright where xattrs aren't available at all (the
+    Darwin dev host has no `os.setxattr`) or where the filesystem under
+    `tmp_path` rejects them (`OSError(ENOTSUP)`).
+    """
+    if not hasattr(os, "setxattr"):
+        pytest.skip("platform has no os.setxattr (non-Linux)")
+    path = project_dir(project) / rel_path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(target)
+    raw = struct.pack("<5I", 1, os.getuid(), os.getgid(), stat.S_IFLNK | 0o777, 0)
+    try:
+        os.setxattr(path, GUEST_STAT_XATTR, raw, follow_symlinks=False)
+    except OSError as exc:
+        if exc.errno == errno.ENOTSUP:
+            pytest.skip("filesystem does not support xattrs")
+        raise
+    return path
 
 
 def _detached(**kwargs) -> Project:
@@ -406,6 +435,107 @@ def test_resolve_missing_file_raises(store_env) -> None:
 
     with pytest.raises(InvalidPathError):
         resolve_workdir_file(project, "data/nope.csv")
+
+
+# --- pseudo-symlinks (guest-written, xattr-carrying regular files) ---------
+
+
+def test_resolve_follows_a_pseudo_symlink_into_the_cache(store_env) -> None:
+    """A run microVM records a guest symlink as a regular file carrying an
+    xattr rather than a real symlink; it must resolve exactly like the real
+    cache-hit symlink case.
+    """
+    _db, _user, project = store_env
+    cache_file = put_cache_file("output-cache/abc123")
+    pseudo_link(project, "results/shared.txt", str(cache_file))
+
+    resolved = resolve_workdir_file(project, "results/shared.txt")
+
+    assert resolved == cache_file.resolve()
+    assert resolved.read_bytes() == b"cached bytes"
+
+
+def test_resolve_follows_a_relative_pseudo_symlink_into_a_sibling_file(
+    store_env,
+) -> None:
+    _db, _user, project = store_env
+    put_file(project, "results/other.txt", b"sibling bytes")
+    pseudo_link(project, "results/alias.txt", "other.txt")
+
+    resolved = resolve_workdir_file(project, "results/alias.txt")
+
+    assert resolved == project_dir(project) / "results" / "other.txt"
+    assert resolved.read_bytes() == b"sibling bytes"
+
+
+def test_resolve_rejects_a_pseudo_symlink_pointing_outside_both_containments(
+    store_env,
+) -> None:
+    _db, _user, project = store_env
+    pseudo_link(project, "leaf.txt", "/etc/passwd")
+
+    with pytest.raises(InvalidPathError):
+        resolve_workdir_file(project, "leaf.txt")
+
+
+def test_resolve_rejects_a_pseudo_symlink_pointing_at_a_missing_target(
+    store_env,
+) -> None:
+    _db, _user, project = store_env
+    pseudo_link(project, "leaf.txt", "results/nope.txt")
+
+    with pytest.raises(InvalidPathError):
+        resolve_workdir_file(project, "leaf.txt")
+
+
+def test_resolve_rejects_a_pseudo_symlink_aliasing_the_hidden_tree(
+    store_env,
+) -> None:
+    _db, _user, project = store_env
+    ensure_app_dir(project)
+    pseudo_link(project, "sub/alias.json", "../.pypsa-app/project.json")
+
+    with pytest.raises(InvalidPathError):
+        resolve_workdir_file(project, "sub/alias.json")
+
+
+def test_list_shows_a_pseudo_symlinks_target_size(store_env) -> None:
+    _db, _user, project = store_env
+    cache_file = put_cache_file("output-cache/abc123")
+    pseudo_link(project, "results/shared.txt", str(cache_file))
+
+    assert list_workdir(project, "results") == [
+        WorkdirEntry("shared.txt", "results/shared.txt", "file", len(b"cached bytes"))
+    ]
+
+
+def test_list_shows_zero_size_for_a_pseudo_symlink_with_a_missing_target(
+    store_env,
+) -> None:
+    _db, _user, project = store_env
+    pseudo_link(project, "results/dangling.txt", "results/nope.txt")
+
+    assert list_workdir(project, "results") == [
+        WorkdirEntry("dangling.txt", "results/dangling.txt", "file", 0)
+    ]
+
+
+def test_write_to_a_pseudo_symlink_replaces_it_without_touching_the_cache(
+    store_env,
+) -> None:
+    _db, _user, project = store_env
+    cache_file = put_cache_file("output-cache/abc123")
+    pseudo_link(project, "results/shared.txt", str(cache_file))
+
+    entry = write_workdir_file(
+        project, "results/shared.txt", [b"new bytes"], max_bytes=100
+    )
+
+    assert entry == WorkdirEntry("shared.txt", "results/shared.txt", "file", 9)
+    assert cache_file.read_bytes() == b"cached bytes"
+    written = project_dir(project) / "results" / "shared.txt"
+    assert not written.is_symlink()
+    assert written.read_bytes() == b"new bytes"
 
 
 # --- sessions ---------------------------------------------------------------
@@ -862,6 +992,22 @@ def test_promotion_through_a_cache_symlink_uses_the_key_as_the_display_name(
 
     assert network.filename == "cached.nc"
     assert network.source_path == "results/cached.nc"
+
+
+def test_promotion_through_a_pseudo_symlink_imports_the_targets_bytes(
+    store_env, nc_file: Path
+) -> None:
+    db, user, project = store_env
+    cache_file = snakemake_cache_dir() / "output-cache" / "opaque-cache-key"
+    cache_file.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(nc_file, cache_file)
+    pseudo_link(project, "results/cached.nc", str(cache_file))
+
+    network = promote_network(db, project, "results/cached.nc", user)
+
+    assert network.filename == "cached.nc"
+    assert network.source_path == "results/cached.nc"
+    assert Path(network.record_path).is_dir()
 
 
 def test_promotion_inside_a_registered_directory(registered_env, nc_file: Path) -> None:
