@@ -191,8 +191,20 @@ def run_env(config: LauncherConfig) -> dict[str, str]:
     }
 
 
-def _make_shadow_dirs(shadow_root: Path) -> None:
+def _make_run_bind_dirs(shadow_root: Path, config: LauncherConfig) -> None:
+    """Create the host bind targets a run VM needs that are not guaranteed to
+    exist yet: the `.pypsa-app` shadow scratch and, when set, the shared
+    output-cache root (`cache_dir`).
+
+    A microVM bind mount requires its host path to exist before the VM boots.
+    The wrapper `mkdir -p`s the cache subdirs, but that runs inside the guest
+    after boot -- too late for the mount, and under `unsafe-process` (no bind)
+    it is the only thing that creates the tree. The pixi and download caches
+    are operator-warmed host mounts, so they are left alone.
+    """
     (shadow_root / "app_dir").mkdir(parents=True, exist_ok=True)
+    if config.cache_dir is not None:
+        Path(config.cache_dir).mkdir(parents=True, exist_ok=True)
 
 
 class MicroVMTransport(ProcessTransport):
@@ -429,7 +441,7 @@ class MicroVMTransport(ProcessTransport):
                 raise LauncherBusyError
 
             shadow_root = _shadow_root(job_id)
-            await asyncio.to_thread(_make_shadow_dirs, shadow_root)
+            await asyncio.to_thread(_make_run_bind_dirs, shadow_root, self._config)
 
             sandbox: Sandbox | None
             try:

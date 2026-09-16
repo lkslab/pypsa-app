@@ -76,12 +76,18 @@ def _backend(
 ) -> ShellBackend:
     overrides.setdefault("vm_cpus", 1)
     overrides.setdefault("vm_memory_mib", 1024)
+    # The pixi cache is an operator-warmed host mount in a real deployment (a
+    # compose bind mount), so it exists before any run; mirror that here since
+    # a microVM bind mount requires its host path to exist. The output cache
+    # (`cache_dir`) is deliberately left absent: the transport creates it.
+    pixi_cache_dir = tmp_path / "pixi-cache"
+    pixi_cache_dir.mkdir(exist_ok=True)
     config = LauncherConfig(
         transport="process",
         local_runtime="microvm",
         image=runner_image,
         pixi_path=str(pixi),
-        pixi_cache_dir=str(tmp_path / "pixi-cache"),
+        pixi_cache_dir=str(pixi_cache_dir),
         cache_dir=str(tmp_path / "cache"),
         **overrides,
     )  # type: ignore[arg-type]
