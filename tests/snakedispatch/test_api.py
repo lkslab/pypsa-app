@@ -308,6 +308,10 @@ class TestHealth:
                 "runtime": "unsafe-process",
                 "image_digest": None,
                 "kvm_available": None,
+                "vm_cpus": None,
+                "vm_memory_mib": None,
+                "max_vms": None,
+                "host_memory_mib": None,
             }
 
     async def test_degraded_when_transport_probe_fails(
@@ -343,6 +347,25 @@ class TestLocalRunsDisabled:
             )
             assert resp.status_code == 503
             assert resp.json()["detail"] == "Local runs are disabled on this launcher"
+
+
+class TestLauncherBusy:
+    async def test_create_job_is_503_with_client_facing_detail(
+        self, tmp_path: Path, workdir: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from snakedispatch.backend import LauncherBusyError, ShellBackend
+
+        async def _raises_busy(self: ShellBackend, job_id: str, spec: object) -> None:
+            raise LauncherBusyError
+
+        monkeypatch.setattr(ShellBackend, "create", _raises_busy)
+
+        async with _launcher_client(tmp_path) as client:
+            resp = await client.put(
+                f"/jobs/{JOB_ID}", json={"workdir_path": str(workdir)}
+            )
+            assert resp.status_code == 503
+            assert resp.json()["detail"] == "All run VM slots on this launcher are busy"
 
 
 class TestLifespan:

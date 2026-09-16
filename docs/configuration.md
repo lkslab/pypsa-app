@@ -151,6 +151,15 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `SNAKEDISPATCH_DEFAULT_SNAKEMAKE_ARGS` | Snakemake CLI args prepended to every run's own args. | `[]` | snakedispatch |
 | `SNAKEDISPATCH_LAUNCH_TIMEOUT` | Seconds to wait for a launched run's pid file to appear. | `10.0` | snakedispatch |
 | `SNAKEDISPATCH_CACHE_DIR` | Absolute path to Snakemake's shared output cache and local storage prefix. Unset disables the shared cache. | - | snakedispatch |
+| `SNAKEDISPATCH_IMAGE` | Run VM guest image, a tarball path or a registry reference. Required when local_runtime is 'microvm'. | - | snakedispatch |
+| `SNAKEDISPATCH_VM_CPUS` | vCPUs for a run VM. Unset resolves to the host's core count minus one (see resolved_vm_cpus). | - | snakedispatch |
+| `SNAKEDISPATCH_VM_MEMORY_MIB` | Memory in MiB for a run VM. Unset resolves to the host's memory minus headroom for max_vms concurrent VMs (see resolved_vm_memory_mib). | - | snakedispatch |
+| `SNAKEDISPATCH_VM_ROOTFS_MIB` | Root filesystem size in MiB for a run VM's guest disk. | `8192` | snakedispatch |
+| `SNAKEDISPATCH_WORKDIR_QUOTA_MIB` | Quota in MiB for a run VM's workdir bind mount. | `204800` | snakedispatch |
+| `SNAKEDISPATCH_CACHE_QUOTA_MIB` | Quota in MiB for a run VM's shared cache bind mount. | `512000` | snakedispatch |
+| `SNAKEDISPATCH_MAX_VMS` | Maximum number of run VMs this launcher may hold open at once. | `1` | snakedispatch |
+| `SNAKEDISPATCH_PIXI_CACHE_DIR` | Absolute path to the pixi package cache shared across run VMs. Required when local_runtime is 'microvm'. | - | snakedispatch |
+| `SNAKEDISPATCH_DOWNLOAD_CACHE_DIR` | Absolute path to Snakemake's shared download cache, mounted into each run VM. | - | snakedispatch |
 | `SNAKEDISPATCH_SSH__HOST` | Hostname or IP of the HPC head node. | - | snakedispatch |
 | `SNAKEDISPATCH_SSH__USER` | SSH username on the HPC head node. | - | snakedispatch |
 | `SNAKEDISPATCH_SSH__KEY_PATH` | Path to the SSH private key. | `~/.ssh/id_rsa` | snakedispatch |

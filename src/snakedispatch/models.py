@@ -11,11 +11,23 @@ from __future__ import annotations
 from pathlib import PurePath, PurePosixPath
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from snakedispatch.control import (
     Stream,  # noqa: TC001 pydantic resolves this annotation at runtime, not just for type-checking
 )
+
+# The launcher's own run VM sizing headroom, kept apart from whatever the run
+# itself needs: a flat base plus one increment per slot the launcher may hold
+# open at once, so the host never runs out of memory to the scheduler, the
+# guest agent and every other concurrent VM's own share of headroom.
+RUN_VM_HEADROOM_BASE_MIB = 2048
+RUN_VM_HEADROOM_PER_SLOT_MIB = 512
+
+
+def vm_headroom_mib(slots: int) -> int:
+    """Memory in MiB to reserve for the host, given `slots` concurrent run VMs."""
+    return RUN_VM_HEADROOM_BASE_MIB + RUN_VM_HEADROOM_PER_SLOT_MIB * slots
 
 
 class JobCreate(BaseModel):
@@ -27,6 +39,7 @@ class JobCreate(BaseModel):
     configfile: str | None = None
     snakemake_args: list[str] | None = None
     extra_files: dict[str, str] | None = None
+    max_duration_seconds: int | None = Field(default=None, ge=1)
 
     @field_validator("workdir_path")
     @classmethod
@@ -84,8 +97,9 @@ class TailResponse(BaseModel):
 class HealthResponse(BaseModel):
     """Launcher-level health: transport reachability plus the configured runtime.
 
-    `image_digest` and `kvm_available` are always `None` in this phase, they
-    are wired once the launcher can actually verify a `microvm` runtime.
+    `vm_cpus`, `vm_memory_mib`, `max_vms` and `host_memory_mib` are only
+    filled when `runtime` is `microvm`; every other runtime leaves all four
+    (and `image_digest`/`kvm_available`) as `None`.
     """
 
     status: Literal["ok", "degraded"]
@@ -93,3 +107,7 @@ class HealthResponse(BaseModel):
     runtime: Runtime
     image_digest: str | None = None
     kvm_available: bool | None = None
+    vm_cpus: int | None = None
+    vm_memory_mib: int | None = None
+    max_vms: int | None = None
+    host_memory_mib: int | None = None

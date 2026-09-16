@@ -19,6 +19,7 @@ from snakedispatch.caching import storage_prefix_path
 from snakedispatch.models import HealthResponse, JobStatusResponse, TailResponse
 from snakedispatch.plugin import DEPLOYED_PLUGIN_PATH, plugin_source
 from snakedispatch.transports.process import ProcessTransport
+from snakedispatch.vmhost import host_memory_mib
 from snakedispatch.wrapper import build_wrapper_script
 
 if TYPE_CHECKING:
@@ -57,6 +58,20 @@ class WorkdirBusyError(RuntimeError):
     One workdir is one git checkout; two runs mutating it at once would
     corrupt each other's output, so `create` refuses a second one outright.
     """
+
+
+class LauncherBusyError(RuntimeError):
+    """Every run VM slot this launcher is configured for is already held.
+
+    Raised by the microVM transport (a later phase) when `max_vms` sandboxes
+    are already live; `routes.py` maps it to 503 so the app's own retry on
+    `TRANSIENT_STATUSES` gives a slot time to free up.
+    """
+
+    def __init__(
+        self, message: str = "All run VM slots on this launcher are busy"
+    ) -> None:
+        super().__init__(message)
 
 
 class ShellBackend:
@@ -333,13 +348,23 @@ class ShellBackend:
     async def health(self) -> HealthResponse:
         """This launcher's transport reachability plus its configured runtime.
 
-        `image_digest` and `kvm_available` are always `None` in this phase.
+        `image_digest` and `kvm_available` come from the transport, `None`
+        for every transport but the microVM one. `vm_cpus`, `vm_memory_mib`,
+        `max_vms` and `host_memory_mib` are only filled when `local_runtime`
+        is `microvm`; every other runtime leaves them `None`.
         """
         transport_ok = await self._transport.probe()
+        is_microvm = self._config.local_runtime == "microvm"
         return HealthResponse(
             status="ok" if transport_ok else "degraded",
             transport=transport_ok,
             runtime=self._config.local_runtime,
+            image_digest=self._transport.image_digest,
+            kvm_available=self._transport.kvm_available,
+            vm_cpus=self._config.resolved_vm_cpus if is_microvm else None,
+            vm_memory_mib=self._config.resolved_vm_memory_mib if is_microvm else None,
+            max_vms=self._config.max_vms if is_microvm else None,
+            host_memory_mib=host_memory_mib() if is_microvm else None,
         )
 
 

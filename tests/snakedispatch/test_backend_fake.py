@@ -460,6 +460,57 @@ class TestHealth:
 
         assert result.runtime == "disabled"
 
+    async def test_fills_image_digest_and_kvm_available_from_the_transport(
+        self,
+    ) -> None:
+        transport = FakeTransport()
+        transport.image_digest = "sha256:x"
+        transport.kvm_available = True
+        backend = ShellBackend(
+            transport,
+            LauncherConfig(transport="process", local_runtime="unsafe-process"),
+        )
+
+        result = await backend.health()
+
+        assert result.image_digest == "sha256:x"
+        assert result.kvm_available is True
+        # unsafe-process never reports VM sizing fields, even with a
+        # transport that happens to carry image/kvm data.
+        assert result.vm_cpus is None
+        assert result.vm_memory_mib is None
+        assert result.max_vms is None
+        assert result.host_memory_mib is None
+
+    async def test_microvm_runtime_fills_vm_sizing_fields(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr("snakedispatch.backend.host_memory_mib", lambda: 65536)
+        transport = FakeTransport()
+        transport.image_digest = "sha256:x"
+        transport.kvm_available = True
+        backend = ShellBackend(
+            transport,
+            LauncherConfig(
+                transport="process",
+                local_runtime="microvm",
+                image="ghcr.io/example/runner:latest",
+                pixi_cache_dir="/data/pixi-cache",
+                vm_cpus=4,
+                vm_memory_mib=8192,
+                max_vms=2,
+            ),
+        )
+
+        result = await backend.health()
+
+        assert result.image_digest == "sha256:x"
+        assert result.kvm_available is True
+        assert result.vm_cpus == 4
+        assert result.vm_memory_mib == 8192
+        assert result.max_vms == 2
+        assert result.host_memory_mib == 65536
+
 
 class TestStartAndStop:
     async def test_delegate_to_the_transport(self) -> None:
