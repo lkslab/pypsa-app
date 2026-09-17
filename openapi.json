@@ -5258,37 +5258,6 @@
     "title": "UserListResponse",
     "type": "object"
    },
-   "UserPublicResponse": {
-    "description": "Minimal public user info for embedding in other responses",
-    "properties": {
-     "avatar_url": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Avatar Url"
-     },
-     "id": {
-      "format": "uuid",
-      "title": "Id",
-      "type": "string"
-     },
-     "username": {
-      "title": "Username",
-      "type": "string"
-     }
-    },
-    "required": [
-     "id",
-     "username"
-    ],
-    "title": "UserPublicResponse",
-    "type": "object"
-   },
    "UserResponse": {
     "description": "Full user information response",
     "properties": {
