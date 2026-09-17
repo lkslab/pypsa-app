@@ -472,6 +472,9 @@ class MicroVMTransport(ProcessTransport):
 
             live = await self._count_live_run_sandboxes(exclude=name)
             if live >= self._config.max_vms:
+                # This attempt never reaches the post-create tombstone check
+                # below, the one place that would otherwise consume it.
+                self._cancelled_during_launch.discard(job_id)
                 raise LauncherBusyError
 
             shadow_root = _shadow_root(job_id)
@@ -489,6 +492,9 @@ class MicroVMTransport(ProcessTransport):
                 if sandbox is None:
                     return
             except MicrosandboxError as e:
+                # This attempt never reaches the post-create tombstone check
+                # below, the one place that would otherwise consume it.
+                self._cancelled_during_launch.discard(job_id)
                 logger.warning(
                     "run sandbox failed to start",
                     exc_info=True,
@@ -503,7 +509,14 @@ class MicroVMTransport(ProcessTransport):
                 # still wins: tear down the sandbox this call just created
                 # before anything (the wrapper launch below) starts using it.
                 self._cancelled_during_launch.discard(job_id)
-                await sandbox.destroy(force=True, timeout=STOP_TIMEOUT)
+                try:
+                    await sandbox.destroy(force=True, timeout=STOP_TIMEOUT)
+                except MicrosandboxError:
+                    logger.warning(
+                        "failed to destroy run sandbox after a cancel during launch",
+                        exc_info=True,
+                        extra={"job_id": job_id},
+                    )
                 msg = "The run was cancelled while its sandbox was starting"
                 raise LaunchError(msg)
 
@@ -567,7 +580,14 @@ class MicroVMTransport(ProcessTransport):
         destroying it is logged and swallowed rather than raised. The next
         boot's sweep is the net that eventually cleans up a sandbox this
         could not.
+
+        Every run reaches this eventually (`status` calls it once a run goes
+        terminal, `delete` calls it directly), so it also doubles as the
+        backstop that bounds `_cancelled_during_launch`: a tombstone a
+        `spawn_detached` failure path did not already discard is cleared
+        here instead of living forever.
         """
+        self._cancelled_during_launch.discard(job_id)
         try:
             handle = await self._get_or_none(sandbox_name(job_id))
             if handle is not None:
