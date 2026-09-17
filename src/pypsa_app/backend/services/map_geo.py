@@ -22,6 +22,7 @@ from pypsa_app.backend.services.record import connection_table, static_table
 from pypsa_app.backend.utils.serializers import is_nonfinite_float
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
 BRANCH_COMPONENTS = ("Line", "Link", "Transformer")
@@ -47,6 +48,20 @@ class UnknownBusCarrierError(DomainError):
     """`bus_carrier` was asked for but no bus in the network carries it."""
 
     status_code = 404
+
+
+def resolve_bus_carrier(names: Sequence[str], requested: str | None) -> str:
+    """`requested`, resolved against the bus carriers `names` actually holds.
+
+    `None` resolves to `"AC"` when present, else the first name. Raises
+    `UnknownBusCarrierError` when `requested` is given and not in `names`.
+    """
+    if requested is None:
+        return "AC" if "AC" in names else names[0]
+    if requested in names:
+        return requested
+    msg = f"Carrier '{requested}' has no buses"
+    raise UnknownBusCarrierError(msg)
 
 
 class MapCarrier(TypedDict):
@@ -126,13 +141,7 @@ def network_map(record_path: Path, bus_carrier: str | None) -> MapGeo:
     names = [c["name"] for c in carriers]
     if not names:
         return _empty_map()
-    if bus_carrier is None:
-        resolved = "AC" if "AC" in names else names[0]
-    elif bus_carrier in names:
-        resolved = bus_carrier
-    else:
-        msg = f"Carrier '{bus_carrier}' has no buses"
-        raise UnknownBusCarrierError(msg)
+    resolved = resolve_bus_carrier(names, bus_carrier)
 
     loc_of_bus = dict(zip(buses["name"], buses["_location"], strict=True))
 

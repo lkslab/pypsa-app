@@ -34,12 +34,14 @@ from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.network import (
     ComponentDataResponse,
     MapGeoResponse,
+    MapMetricsResponse,
     NetworkListResponse,
     NetworkRegisterRequest,
     NetworkResponse,
     NetworkUpdate,
 )
 from pypsa_app.backend.services.map_geo import network_map
+from pypsa_app.backend.services.map_metrics import network_map_metrics
 from pypsa_app.backend.services.network_load import load_network
 from pypsa_app.backend.services.network_queries import (
     delete_network_and_record,
@@ -168,6 +170,21 @@ def get_network_map(
         raise HTTPException(404, "Network record not found")
     payload = network_map(Path(auth.model.record_path), carrier)
     return MapGeoResponse(**payload)
+
+
+@router.get("/{network_id}/map/metrics")
+def get_network_map_metrics(
+    auth: Annotated[Authorized[Network], Depends(require_network())],
+    carrier: Annotated[str | None, Query()] = None,
+) -> MapMetricsResponse:
+    """One bus carrier's capacity statistics, read straight from the record.
+
+    No network is built for this either, and nothing here is cached server-side.
+    """
+    if auth.model.record_missing:
+        raise HTTPException(404, "Network record not found")
+    payload = network_map_metrics(Path(auth.model.record_path), carrier)
+    return MapMetricsResponse(**payload)
 
 
 def _export_filename(name: str | None) -> str:

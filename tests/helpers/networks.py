@@ -5,16 +5,19 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING
 
-from pypsa_app.backend.models import Network
+from sqlalchemy import select
+
+from pypsa_app.backend.database import new_session
+from pypsa_app.backend.models import Network, Project, User
+from pypsa_app.backend.services.record import write_network_record
 from tests.helpers.waiting import wait_for
 
 if TYPE_CHECKING:
     from pathlib import Path
 
+    import pypsa
     from fastapi.testclient import TestClient
     from sqlalchemy.orm import Session
-
-    from pypsa_app.backend.models import Project, User
 
 
 def add_network(
@@ -44,6 +47,33 @@ def add_network(
     db.commit()
     db.refresh(network)
     return network
+
+
+def write_record_network(network: pypsa.Network, tmp_path: Path) -> uuid.UUID:
+    """Write ``network`` as a record under ``tmp_path`` and register it.
+
+    Adds a project and a ``Network`` row owned by the single ``User`` the test
+    database seeds, and returns the network id. For tests that want a record on
+    disk without an upload/import round trip.
+    """
+    record_path = tmp_path / "records" / uuid.uuid4().hex
+    record_path.parent.mkdir(parents=True, exist_ok=True)
+    write_network_record(network, record_path)
+
+    with new_session() as db:
+        owner = db.scalars(select(User)).one()
+        project = Project(user_id=owner.id, name="p")
+        db.add(project)
+        db.flush()
+        row = Network(
+            user_id=owner.id,
+            project_id=project.id,
+            filename="grid.nc",
+            record_path=str(record_path),
+        )
+        db.add(row)
+        db.commit()
+        return row.id
 
 
 def upload(client: TestClient, path: Path, project_id: str | None = None) -> str:

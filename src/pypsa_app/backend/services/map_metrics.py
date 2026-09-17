@@ -1,0 +1,364 @@
+"""The map lens' capacity metrics, per bus/carrier and per transmission branch.
+
+Pure pandas over `services.record.record_sql`, the only door onto the record's
+DuckDB connection. Never builds a `pypsa.Network`, proven equal to
+`n.statistics.installed_capacity` for the fixtures in `tests/test_map_metrics.py`.
+
+Vocabulary, matching the parity contract this module is built against: `X` is
+the resolved bus carrier, `T(X)` its transmission carriers (the own `carrier`
+of a `Line`/`Link` member with more than one port on an `X` bus - `Transformer`
+carries no `carrier` attribute at all, so it never contributes to `T(X)`, and a
+member with no `carrier` value is never "in" `T(X)` either). A member
+contributes to the bus-side table at each port on an `X` bus, when active and
+its own carrier is not in `T(X)`. The branch-side table lists the transmission
+branches themselves (active `Line`/`Link`/`Transformer` members with more than
+one port on an `X` bus), independent of `T(X)` membership.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, TypedDict
+
+import pandas as pd
+
+from pypsa_app.backend.services.map_geo import (
+    UnknownBusCarrierError,
+    resolve_bus_carrier,
+)
+from pypsa_app.backend.services.record import record_sql
+from pypsa_app.backend.utils.serializers import is_nonfinite_float
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from pypsa_app.backend.services.record import RecordSQL
+
+__all__ = [
+    "MapBranchMetrics",
+    "MapBusMetrics",
+    "MapMetrics",
+    "UnknownBusCarrierError",
+    "network_map_metrics",
+]
+
+# Own nominal-capacity attribute per one-port component. `Load` has none and
+# never contributes to a capacity metric.
+_ONE_PORT_NOMINAL: dict[str, str] = {
+    "Generator": "p_nom",
+    "StorageUnit": "p_nom",
+    "Store": "e_nom",
+}
+
+# Own nominal-capacity attribute per branch component.
+_BRANCH_NOMINAL: dict[str, str] = {
+    "Line": "s_nom",
+    "Transformer": "s_nom",
+    "Link": "p_nom",
+}
+
+BRANCH_COMPONENTS = tuple(_BRANCH_NOMINAL)
+ONE_PORT_COMPONENTS = tuple(_ONE_PORT_NOMINAL)
+
+UNITS: dict[str, str] = {
+    "installed_capacity": "MW",
+    "optimal_capacity": "MW",
+    "expanded_capacity": "MW",
+    "capex": "currency",
+    "nominal_capacity": "MW",
+}
+
+# A record holding any of these output frames has been solved.
+_RESULT_OUTPUTS = frozenset({"p_nom_opt", "s_nom_opt", "e_nom_opt", "p", "p0"})
+
+
+class MapBusMetrics(TypedDict):
+    bus: list[str]
+    carrier: list[str]
+    installed_capacity: list[float | None]
+    optimal_capacity: list[float | None] | None
+    expanded_capacity: list[float | None] | None
+    capex: list[float | None] | None
+
+
+class MapBranchMetrics(TypedDict):
+    name: list[str]
+    component: list[str]
+    carrier: list[str | None]
+    nominal_capacity: list[float | None]
+    optimal_capacity: list[float | None] | None
+    expanded_capacity: list[float | None] | None
+
+
+class MapMetrics(TypedDict):
+    carrier: str | None
+    has_results: bool
+    units: dict[str, str]
+    transmission_carriers: list[str]
+    buses: MapBusMetrics
+    branches: MapBranchMetrics
+
+
+def network_map_metrics(record_path: Path, bus_carrier: str | None) -> MapMetrics:
+    """Capacity statistics for one bus carrier of the record at `record_path`.
+
+    `bus_carrier=None` resolves to AC when the record has AC buses, else the
+    first carrier by name. Raises `UnknownBusCarrierError` when `bus_carrier`
+    is given and no bus carries it. A record with no buses returns the empty
+    payload.
+
+    Results-only columns (`optimal_capacity`, `expanded_capacity`, `capex`) are
+    `None` here regardless of solvedness - a later task fills them.
+    """
+    with record_sql(record_path) as sql:
+        has_results = bool(sql.outputs & _RESULT_OUTPUTS)
+        if "Bus" not in sql.components:
+            return _empty_metrics()
+
+        # The view name is our own `static_Bus`, never request input.
+        buses = sql.query(f"SELECT name, carrier FROM {sql.static('Bus')}")  # noqa: S608
+        names = sorted(buses["carrier"].dropna().unique())
+        if not names:
+            return _empty_metrics()
+        resolved = resolve_bus_carrier(names, bus_carrier)
+
+        carrier_of_bus = dict(zip(buses["name"], buses["carrier"], strict=True))
+        ports = _branch_ports(sql, carrier_of_bus)
+        member_ports = _member_port_counts(ports, resolved)
+
+        transmitting = member_ports.loc[member_ports["x_ports"] > 1, "own_carrier"]
+        transmission_carriers = sorted(transmitting.dropna().unique())
+
+        one_port = _one_port_contributions(sql, carrier_of_bus, resolved)
+        branch_contrib = _branch_contributions(sql, ports, resolved)
+        bus_metrics = _bus_metrics(one_port, branch_contrib, transmission_carriers)
+        branch_metrics = _branch_metrics(member_ports)
+
+        return MapMetrics(
+            carrier=resolved,
+            has_results=has_results,
+            units=UNITS,
+            transmission_carriers=transmission_carriers,
+            buses=bus_metrics,
+            branches=branch_metrics,
+        )
+
+
+def _empty_metrics() -> MapMetrics:
+    return MapMetrics(
+        carrier=None,
+        has_results=False,
+        units=UNITS,
+        transmission_carriers=[],
+        buses=MapBusMetrics(
+            bus=[],
+            carrier=[],
+            installed_capacity=[],
+            optimal_capacity=None,
+            expanded_capacity=None,
+            capex=None,
+        ),
+        branches=MapBranchMetrics(
+            name=[],
+            component=[],
+            carrier=[],
+            nominal_capacity=[],
+            optimal_capacity=None,
+            expanded_capacity=None,
+        ),
+    )
+
+
+def _branch_ports(sql: RecordSQL, carrier_of_bus: dict[str, str]) -> pd.DataFrame:
+    """One row per port of every present branch member.
+
+    Columns: `component`, `name`, `bus`, `role`, `bus_carrier`, `own_carrier`
+    (`None` for a component with no `carrier` attribute, such as `Transformer`),
+    `nom`, `active`.
+    """
+    frames = []
+    for component in BRANCH_COMPONENTS:
+        if component not in sql.connections or component not in sql.components:
+            continue
+        # View names are our own `conn_<component>`/`static_<component>`, one
+        # of the fixed component types above, never request input.
+        conn_view = sql.connections_of(component)
+        conns = sql.query(f"SELECT name, bus, role FROM {conn_view}")  # noqa: S608
+        if conns.empty:
+            continue
+        static_view = sql.static(component)
+        statics = sql.query(f"SELECT * FROM {static_view}")  # noqa: S608
+        nom_col = _BRANCH_NOMINAL[component]
+        statics = statics.assign(
+            own_carrier=statics["carrier"] if "carrier" in statics.columns else None,
+            active=statics["active"] if "active" in statics.columns else True,
+            nom=statics[nom_col],
+        )[["name", "own_carrier", "active", "nom"]]
+        merged = conns.merge(statics, on="name", how="left")
+        merged["active"] = merged["active"].fillna(value=True)
+        merged["bus_carrier"] = merged["bus"].map(carrier_of_bus)
+        merged["component"] = component
+        frames.append(merged)
+    if not frames:
+        return pd.DataFrame(
+            columns=[
+                "component",
+                "name",
+                "bus",
+                "role",
+                "own_carrier",
+                "active",
+                "nom",
+                "bus_carrier",
+            ]
+        )
+    return pd.concat(frames, ignore_index=True)
+
+
+def _member_port_counts(ports: pd.DataFrame, resolved: str) -> pd.DataFrame:
+    """One row per branch member, its `x_ports` count and its own attributes."""
+    if ports.empty:
+        return pd.DataFrame(
+            columns=["component", "name", "own_carrier", "active", "nom", "x_ports"]
+        )
+    counted = ports.assign(_on_x=ports["bus_carrier"] == resolved)
+    counts = counted.groupby(["component", "name"])["_on_x"].sum()
+    members = ports.drop_duplicates(subset=["component", "name"]).set_index(
+        ["component", "name"]
+    )
+    members = members.assign(x_ports=counts)
+    return members.reset_index()[
+        ["component", "name", "own_carrier", "active", "nom", "x_ports"]
+    ]
+
+
+def _link_output_factors(sql: RecordSQL) -> dict[tuple[str, str], float]:
+    """`(name, bus) -> efficiency` for every link output port with a static value."""
+    view = sql.attribute("efficiency")  # our own `input_efficiency`, not request input
+    query = f"SELECT name, bus, value FROM {view} WHERE snapshot IS NULL"  # noqa: S608
+    frame = sql.query(query)
+    keys = zip(frame["name"], frame["bus"], strict=True)
+    return dict(zip(keys, frame["value"], strict=True))
+
+
+def _one_port_contributions(
+    sql: RecordSQL, carrier_of_bus: dict[str, str], resolved: str
+) -> pd.DataFrame:
+    """`(bus, carrier, active, value)` rows, one per port on an `X` bus."""
+    frames = []
+    for component, nom_col in _ONE_PORT_NOMINAL.items():
+        if component not in sql.connections or component not in sql.components:
+            continue
+        # View names are our own, built from the fixed component list above,
+        # never request input.
+        conn_view = sql.connections_of(component)
+        conn_query = f"SELECT name, bus FROM {conn_view} WHERE role = 'attached'"  # noqa: S608
+        conns = sql.query(conn_query)
+        if conns.empty:
+            continue
+        static_view = sql.static(component)
+        static_query = (
+            f"SELECT name, carrier, active, {nom_col} AS nom FROM {static_view}"  # noqa: S608
+        )
+        statics = sql.query(static_query)
+        merged = conns.merge(statics, on="name", how="left")
+        merged["active"] = merged["active"].fillna(value=True)
+        merged = merged[merged["bus"].map(carrier_of_bus) == resolved]
+        merged["value"] = merged["nom"]
+        frames.append(merged[["bus", "carrier", "active", "value"]])
+    if not frames:
+        return pd.DataFrame(columns=["bus", "carrier", "active", "value"])
+    return pd.concat(frames, ignore_index=True)
+
+
+def _branch_contributions(
+    sql: RecordSQL, ports: pd.DataFrame, resolved: str
+) -> pd.DataFrame:
+    """`(bus, carrier, active, value)` rows, one per branch port on an `X` bus."""
+    on_x = ports[ports["bus_carrier"] == resolved]
+    if on_x.empty:
+        return pd.DataFrame(columns=["bus", "carrier", "active", "value"])
+    factors = _link_output_factors(sql)
+
+    def _factor(row: pd.Series) -> float:
+        if row["component"] == "Link":
+            if row["role"] == "input":
+                return -1.0
+            return factors.get((row["name"], row["bus"]), 1.0)
+        return -1.0 if row["role"] == "input" else 1.0
+
+    out = on_x.copy()
+    out["value"] = out["nom"] * out.apply(_factor, axis=1)
+    return out.rename(columns={"own_carrier": "carrier"})[
+        ["bus", "carrier", "active", "value"]
+    ]
+
+
+def _bus_metrics(
+    one_port: pd.DataFrame,
+    branch: pd.DataFrame,
+    transmission_carriers: list[str],
+) -> MapBusMetrics:
+    combined = pd.concat([one_port, branch], ignore_index=True)
+    if combined.empty:
+        return MapBusMetrics(
+            bus=[],
+            carrier=[],
+            installed_capacity=[],
+            optimal_capacity=None,
+            expanded_capacity=None,
+            capex=None,
+        )
+    active = combined["active"].astype(bool)
+    excluded = combined["carrier"].isin(transmission_carriers)
+    kept = combined[active & ~excluded].copy()
+    kept["carrier"] = kept["carrier"].fillna(value="")
+    grouped = (
+        kept.groupby(["bus", "carrier"], dropna=False)["value"]
+        .sum()
+        .reset_index()
+        .sort_values(["bus", "carrier"])
+    )
+    grouped = grouped[grouped["value"] != 0]
+    return MapBusMetrics(
+        bus=list(grouped["bus"]),
+        carrier=list(grouped["carrier"]),
+        installed_capacity=[_clean(v) for v in grouped["value"]],
+        optimal_capacity=None,
+        expanded_capacity=None,
+        capex=None,
+    )
+
+
+def _branch_metrics(member_ports: pd.DataFrame) -> MapBranchMetrics:
+    if member_ports.empty:
+        return MapBranchMetrics(
+            name=[],
+            component=[],
+            carrier=[],
+            nominal_capacity=[],
+            optimal_capacity=None,
+            expanded_capacity=None,
+        )
+    active = member_ports["active"].astype(bool)
+    transmission = member_ports[(member_ports["x_ports"] > 1) & active].sort_values(
+        ["component", "name"]
+    )
+    return MapBranchMetrics(
+        name=list(transmission["name"]),
+        component=list(transmission["component"]),
+        carrier=[None if pd.isna(v) else str(v) for v in transmission["own_carrier"]],
+        nominal_capacity=[_clean(v) for v in transmission["nom"]],
+        optimal_capacity=None,
+        expanded_capacity=None,
+    )
+
+
+def _clean(value: object) -> float | None:
+    """`value` as a JSON-safe float, `None` for anything null, NaN or inf."""
+    if value is None or (isinstance(value, float) and pd.isna(value)):
+        return None
+    try:
+        number = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+    return None if is_nonfinite_float(number) else number
