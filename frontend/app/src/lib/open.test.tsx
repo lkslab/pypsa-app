@@ -1,28 +1,33 @@
-/**
- * Opening an artifact from a global list is standalone navigation. It never
- * lands in a project workspace, whatever the tab store happens to hold.
- */
-import { act, renderHook } from "@testing-library/react"
-import { useLocation } from "react-router"
 import { describe, expect, it } from "vitest"
-import { testQueryClient, wrapper } from "@/test/query-harness"
-import { useOpenStandalone } from "./open"
+import type { ProjectContentsResponse } from "@/lib/api/client"
+import { memberOf, projectPath } from "./open"
 
-const setup = () => {
-  const Wrapper = wrapper(testQueryClient(), ["/networks"])
-  return renderHook(() => ({ open: useOpenStandalone(), location: useLocation() }), { wrapper: Wrapper })
-}
+const contents = (over: Partial<ProjectContentsResponse> = {}): ProjectContentsResponse => ({
+  networks: [],
+  reports: [],
+  runs: [],
+  sessions: [],
+  ...over,
+})
 
-describe("useOpenStandalone", () => {
-  it("sends a network to its own page", () => {
-    const { result } = setup()
-    act(() => result.current.open({ kind: "network", networkId: "n1" }))
-    expect(result.current.location.pathname).toBe("/networks/n1")
+describe("memberOf", () => {
+  it("says true for a run the project holds", () => {
+    expect(memberOf(contents({ runs: [{ id: "r1" } as ProjectContentsResponse["runs"][number]] }), { kind: "run", runId: "r1" })).toBe(
+      true,
+    )
   })
 
-  it("sends a report to the projects list, having no page of its own", () => {
-    const { result } = setup()
-    act(() => result.current.open({ kind: "report", reportId: "r1" }))
-    expect(result.current.location.pathname).toBe("/projects")
+  it("says false for a run the project does not hold", () => {
+    expect(memberOf(contents({ runs: [] }), { kind: "run", runId: "r1" })).toBe(false)
+  })
+
+  it("is undefined without contents", () => {
+    expect(memberOf(undefined, { kind: "run", runId: "r1" })).toBeUndefined()
+  })
+})
+
+describe("projectPath", () => {
+  it("addresses a run inside the project", () => {
+    expect(projectPath("p1", { kind: "run", runId: "r1" })).toBe("/projects/p1/runs/r1")
   })
 })

@@ -27,9 +27,9 @@ export function memberOf(contents: ProjectContentsResponse | undefined, desc: Ta
   // The changes view is the project's own, not an artifact it may or may not hold.
   if (desc.kind === "changes") return true
   if (!contents) return undefined
-  return desc.kind === "network"
-    ? contents.networks.some((n) => n.id === desc.networkId)
-    : contents.reports.some((r) => r.id === desc.reportId)
+  if (desc.kind === "network") return contents.networks.some((n) => n.id === desc.networkId)
+  if (desc.kind === "run") return contents.runs.some((r) => r.id === desc.runId)
+  return contents.reports.some((r) => r.id === desc.reportId)
 }
 
 /**
@@ -89,6 +89,7 @@ export const projectPath = (projectId: string, desc: TabDescriptor): string => {
   const base = `/projects/${projectId}`
   if (desc.kind === "network") return `${base}/networks/${desc.networkId}`
   if (desc.kind === "report") return `${base}/reports/${desc.reportId}`
+  if (desc.kind === "run") return `${base}/runs/${desc.runId}`
   return `${base}/changes`
 }
 

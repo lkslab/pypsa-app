@@ -21,9 +21,10 @@ export type TabDescriptor =
   | { kind: "network"; networkId: string }
   | { kind: "report"; reportId: string }
   | { kind: "changes" }
+  | { kind: "run"; runId: string }
 
 /** Per-tab state keys that mirror the URL, as opposed to the store-only rest. */
-export type AddressableField = "component" | "row" | "mode" | "view" | "carrier"
+export type AddressableField = "component" | "row" | "mode" | "view" | "carrier" | "section" | "job"
 
 export interface TabEntry {
   key: string
@@ -52,7 +53,13 @@ export interface ProjectTabs {
 }
 
 export const tabKey = (d: TabDescriptor): string =>
-  d.kind === "network" ? `network:${d.networkId}` : d.kind === "report" ? `report:${d.reportId}` : "changes"
+  d.kind === "network"
+    ? `network:${d.networkId}`
+    : d.kind === "report"
+      ? `report:${d.reportId}`
+      : d.kind === "run"
+        ? `run:${d.runId}`
+        : "changes"
 
 /**
  * Addressable fields whose change is a history entry (like switching a page),
@@ -62,6 +69,7 @@ const PUSH_FIELDS: Record<TabDescriptor["kind"], AddressableField[]> = {
   network: ["view"],
   report: ["mode"],
   changes: [],
+  run: [],
 }
 
 /** Derived, so a new kind missed here cannot silently drop its persisted tabs. */
@@ -85,6 +93,15 @@ export function tabPath(projectId: string, entry: TabEntry): string {
     if (mode && mode !== "live") params.set("mode", mode)
     const query = params.toString()
     return query ? `${base}/reports/${desc.reportId}?${query}` : `${base}/reports/${desc.reportId}`
+  }
+  if (desc.kind === "run") {
+    const section = str(state.section)
+    const job = str(state.job)
+    const params = new URLSearchParams()
+    if (section) params.set("section", section)
+    if (job) params.set("job", job)
+    const query = params.toString()
+    return query ? `${base}/runs/${desc.runId}?${query}` : `${base}/runs/${desc.runId}`
   }
   const params = new URLSearchParams()
   const component = str(state.component)
@@ -121,6 +138,14 @@ export function resolveTab(pathname: string, search = ""): ResolvedTab | null {
       projectId: report.params.projectId,
       desc: { kind: "report", reportId: report.params.id },
       addressable: { mode: q.get("mode") },
+    }
+  }
+  const run = matchPath("/projects/:projectId/runs/:id", pathname)
+  if (run?.params.projectId && run.params.id) {
+    return {
+      projectId: run.params.projectId,
+      desc: { kind: "run", runId: run.params.id },
+      addressable: { section: q.get("section"), job: q.get("job") },
     }
   }
   const network = matchPath("/projects/:projectId/networks/:id", pathname)

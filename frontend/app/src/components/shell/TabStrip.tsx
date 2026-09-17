@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react"
-import { FileText, GitCompareArrows, X, type LucideIcon } from "lucide-react"
+import { Activity, FileText, GitCompareArrows, X, type LucideIcon } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import { PypsaIcon } from "@/components/PypsaIcon"
 import {
@@ -32,6 +32,7 @@ const ICONS: Record<TabDescriptor["kind"], LucideIcon> = {
   network: PypsaIcon,
   report: FileText,
   changes: GitCompareArrows,
+  run: Activity,
 }
 
 function NetworkName({ networkId }: { networkId: string }) {
