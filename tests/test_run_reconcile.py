@@ -108,15 +108,13 @@ def add_run(
     project_id: uuid.UUID | None = None,
     backend_id: uuid.UUID | None = None,
 ) -> Run:
-    owner = add_user(db)
     if project_id is None:
-        project = Project(user_id=owner.id, name="p")
+        project = Project(name="p")
         db.add(project)
         db.flush()
         project_id = project.id
     run = Run(
         id=run_id or uuid.uuid4(),
-        user_id=owner.id,
         project_id=project_id,
         workflow="pypsa-eur",
         status=status,
@@ -131,8 +129,7 @@ def add_run(
 
 def add_project_and_backend(db: Session) -> tuple[Project, SnakedispatchBackend]:
     """A project (for the probe's workdir) and a backend row to resolve."""
-    user = add_user(db)
-    project = Project(name=f"p-{uuid.uuid4().hex[:8]}", user_id=user.id)
+    project = Project(name=f"p-{uuid.uuid4().hex[:8]}")
     backend = SnakedispatchBackend(
         name=f"b-{uuid.uuid4().hex[:6]}", url="http://backend.invalid", is_active=True
     )
@@ -967,7 +964,7 @@ async def test_run_reconcile_loop_resumes_a_settled_agent_run(
     """Once reconcile_runs settles a linked run, the same loop iteration claims
     and resumes it."""
     user = add_user(db)
-    project = Project(user_id=user.id, name="p")
+    project = Project(name="p")
     db.add(project)
     db.flush()
 
@@ -979,7 +976,6 @@ async def test_run_reconcile_loop_resumes_a_settled_agent_run(
     await _set_state(flow_run_id, StateType.COMPLETED)
     run = Run(
         id=flow_run_id,
-        user_id=user.id,
         project_id=project.id,
         workflow="pypsa-eur",
         status=RunStatus.RUNNING,

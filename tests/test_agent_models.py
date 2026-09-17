@@ -10,6 +10,8 @@ from pypsa_app.backend.models import (
     AgentMessage,
     AgentSession,
     Project,
+    ProjectMember,
+    ProjectRole,
     User,
     UserRole,
     UserStatus,
@@ -33,7 +35,8 @@ def add_user(
 
 
 def add_project(db: Session, owner: User) -> Project:
-    project = Project(user_id=owner.id, name="p")
+    project = Project(name="p")
+    project.members.append(ProjectMember(user_id=owner.id, role=ProjectRole.OWNER))
     db.add(project)
     db.commit()
     return project

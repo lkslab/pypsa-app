@@ -199,7 +199,7 @@ def _prepare_resume(
         return {
             "session_id": session.id,
             "message_id": assistant_message.id,
-            "user_id": run.user_id or session.user_id,
+            "user_id": session.user_id,
             "history": history,
             "prompt": text,
             "project_id": session.project_id,

@@ -54,13 +54,6 @@ const COLUMNS: ListColumn<RunSummary>[] = [
     cell: (r) => <ProjectCell projectId={r.project_id} />,
   },
   {
-    value: "owner",
-    label: "Owner",
-    className: "hidden md:table-cell",
-    cellClassName: "text-sm",
-    cell: (r) => r.owner.username,
-  },
-  {
     value: "created",
     label: "Created",
     sortField: "created_at",

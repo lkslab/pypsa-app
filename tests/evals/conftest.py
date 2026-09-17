@@ -30,7 +30,7 @@ import uvicorn
 from sqlalchemy import select
 
 from pypsa_app.backend.api.routes.agent import router as agent_router
-from pypsa_app.backend.models import Project, User
+from pypsa_app.backend.models import Project, ProjectMember, ProjectRole, User
 from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.settings import API_V1_PREFIX
 
@@ -158,7 +158,8 @@ def project(
     assert owner is not None, "app_factory always seeds the 'system' admin"
     workdir = tmp_path / "project"
     workdir.mkdir()
-    project_row = Project(user_id=owner.id, name="eval-prompts", path=str(workdir))
+    project_row = Project(name="eval-prompts", path=str(workdir))
+    project_row.members.append(ProjectMember(user_id=owner.id, role=ProjectRole.OWNER))
     db.add(project_row)
     db.commit()
     db.refresh(project_row)

@@ -11,10 +11,9 @@ import uuid
 from typing import TYPE_CHECKING
 
 import pytest
-from sqlalchemy import select
 
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import Project, Run, RunJobStatus, RunStatus, User
+from pypsa_app.backend.models import Project, Run, RunJobStatus, RunStatus
 from pypsa_app.backend.services.run_record import (
     apply_events,
     failed_job_of,
@@ -34,13 +33,11 @@ def app(app_factory) -> FastAPI:
 
 
 def _run(db: Session, **kwargs: object) -> Run:
-    user = db.scalar(select(User).where(User.username == "system"))
-    project = Project(user_id=user.id, name="p")
+    project = Project(name="p")
     db.add(project)
     db.flush()
     run = Run(
         id=uuid.uuid4(),
-        user_id=user.id,
         project_id=project.id,
         workflow="pypsa-eur",
         status=RunStatus.RUNNING,

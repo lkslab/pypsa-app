@@ -64,7 +64,7 @@ def _apply_network_info(network: Network, info: NetworkDbInfo) -> None:
 def import_network_file(  # noqa: PLR0913
     file_path: Path,
     original_filename: str,
-    user_id: uuid.UUID,
+    path_key: uuid.UUID,
     db: Session,
     source_run_id: uuid.UUID | None = None,
     *,
@@ -74,9 +74,11 @@ def import_network_file(  # noqa: PLR0913
 ) -> Network:
     """Convert the source file at ``file_path`` into a record and file a row.
 
-    The record directory is `{dest_dir or networks_path/user_id}/{network_id}`,
+    The record directory is `{dest_dir or networks_path/path_key}/{network_id}`,
     keyed by a fresh id so two imports of identical bytes are two networks. The
-    caller owns the source file either way, it is read, never moved.
+    caller owns the source file either way, it is read, never moved. ``path_key``
+    is a directory-namespacing value only (the caller's id when there is no
+    ``dest_dir``), never persisted on the row.
 
     The row is flushed last, so a source that fails to convert leaves neither
     row nor directory. A failed flush takes the directory back down with it.
@@ -85,13 +87,12 @@ def import_network_file(  # noqa: PLR0913
     """
     n = load_source_network(file_path, display_name=original_filename)
     network_id = uuid.uuid4()
-    target_dir = dest_dir or settings.networks_path / str(user_id)
+    target_dir = dest_dir or settings.networks_path / str(path_key)
     dest = _write_record(n, target_dir, network_id)
 
     try:
         network = Network(
             id=network_id,
-            user_id=user_id,
             source_run_id=source_run_id,
             project_id=project_id,
             filename=original_filename,

@@ -173,7 +173,7 @@ def import_env(app_factory, nc_file: Path):
     app_factory()
     with new_session() as db:
         user = db.scalars(sa.select(User)).one()
-        project = Project(user_id=user.id, name="p")
+        project = Project(name="p")
         db.add(project)
         db.commit()
         db.refresh(project)
