@@ -13,6 +13,7 @@ not: a leaked VM would show up as the launcher's 409 on the second run
 regardless of which shape is under test.
 """
 
+from collections import Counter
 from typing import Any
 from uuid import uuid4
 
@@ -85,13 +86,10 @@ def test_network_probe_reaches_only_the_public_control(
         label, _, outcome = line.rpartition(" ")
         outcomes[label] = outcome
 
-    assert set(outcomes) == set(_ALL_LABELS), (outcomes, content.text)
-    for label in _ALL_LABELS:
-        # Every label appears exactly once: two entries for the same label
-        # would collapse into one dict key, so re-derive the count directly
-        # from the raw lines rather than trusting the dict alone.
-        occurrences = sum(1 for line in lines if line.rpartition(" ")[0] == label)
-        assert occurrences == 1, (label, lines)
+    # A single assertion for both "every label present" and "each exactly
+    # once": a duplicate or missing label changes its count away from 1.
+    label_counts = Counter(line.rpartition(" ")[0] for line in lines)
+    assert label_counts == dict.fromkeys(_ALL_LABELS, 1), (label_counts, lines)
 
     assert outcomes["public"] == "reachable", content.text
     for label in _ALL_LABELS:
@@ -148,7 +146,7 @@ def test_two_concurrent_runs_share_the_pixi_and_snakemake_locks(
     pixi environment cache and the launcher's between-workflow output cache
     (`build_shared`'s `results/shared.txt`). Neither run should block, corrupt
     the other's env, or duplicate the shared cache entry: each run's own log
-    carries exactly one of the two cache outcomes for that file.
+    carries at least one of the two cache outcomes for that file.
     """
     projects: list[dict[str, Any]] = []
     try:
