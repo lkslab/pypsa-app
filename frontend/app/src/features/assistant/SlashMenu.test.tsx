@@ -39,6 +39,7 @@ afterEach(() => {
 })
 
 const ACTIVATE_PATH = "/api/v1/agent/sessions/s1/activate-skill"
+const MESSAGES_PATH = "/api/v1/agent/sessions/s1/messages"
 
 const session = (over: Partial<AgentSession> = {}): AgentSession => ({
   id: "s1",
@@ -100,7 +101,7 @@ describe("SlashMenu", () => {
     )
     const activation = http.requests.find((r) => r.path === ACTIVATE_PATH)
     expect(activation?.body).toEqual({ skill: "study" })
-    expect(box).toHaveValue("")
+    await waitFor(() => expect(box).toHaveValue(""))
   })
 
   it("shows an already-active study as active and disabled, and does not re-activate it", async () => {
@@ -113,6 +114,22 @@ describe("SlashMenu", () => {
 
     await userEvent.click(option)
     expect(http.requests.some((r) => r.path === ACTIVATE_PATH)).toBe(false)
+  })
+
+  it("selects the highlighted entry on ArrowDown+Enter without submitting the composer", async () => {
+    setup()
+    const box = await composer()
+    await userEvent.type(box, "/")
+    await screen.findByRole("listbox", { name: "Slash commands" })
+
+    await userEvent.keyboard("{ArrowDown}{Enter}")
+
+    await waitFor(() =>
+      expect(http.requests.some((r) => r.method === "POST" && r.path === ACTIVATE_PATH)).toBe(
+        true,
+      ),
+    )
+    expect(http.requests.some((r) => r.method === "POST" && r.path === MESSAGES_PATH)).toBe(false)
   })
 
   it("closes on Escape", async () => {

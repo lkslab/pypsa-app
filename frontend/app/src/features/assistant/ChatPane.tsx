@@ -14,6 +14,7 @@ import { type AgentTurnStatus, useAgentTurn } from "@/lib/api/agent-stream"
 import type { AgentMessageResponse } from "@/lib/api/client"
 import {
   isTerminalRun,
+  keys,
   useActivateSkill,
   useActiveRunSummaries,
   useAgentMessages,
@@ -111,7 +112,7 @@ export function ChatPane({
     if (turn.status !== "done" && turn.status !== "error" && turn.status !== "cancelled") return
     finishedRef.current.add(liveMessageId)
     if (turn.error) liveErrorsRef.current.set(liveMessageId, turn.error)
-    qc.invalidateQueries({ queryKey: ["agent-sessions"] })
+    qc.invalidateQueries({ queryKey: keys.agentSessions() })
     refetch().then(() => setLiveMessageId((cur) => (cur === liveMessageId ? null : cur)))
   }, [turn.status, turn.error, refetch, liveMessageId, qc])
 
@@ -240,12 +241,13 @@ export function ChatPane({
   }
 
   // A skill already active is not offered, so this never re-triggers it.
+  // Only a successful activation clears the composer, matching `submit`'s
+  // convention: a failed one (422/network) keeps the typed text.
   const handleSlashSelect = (command: string) => {
     if (command === activeSkill) return
-    setInput("")
     setSlashDismissed(false)
     setSlashHighlight(0)
-    activateSkill.mutate(command)
+    activateSkill.mutate(command, { onSuccess: () => setInput("") })
   }
 
   // No-op when the menu is closed, so normal Enter-to-submit passes through.
