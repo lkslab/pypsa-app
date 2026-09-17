@@ -58,10 +58,7 @@ def parse_directive(text: str) -> ToolCall | None:
         return ToolCall(name="run_python", arguments={"script": rest})
 
     if first_line.startswith("!dryrun "):
-        parts = first_line.removeprefix("!dryrun ").split()
-        if not parts:
-            return None
-        configfile, *extra_args = parts
+        configfile, *extra_args = first_line.removeprefix("!dryrun ").split()
         return ToolCall(
             name="snakemake",
             arguments={
@@ -194,10 +191,13 @@ class _Handler(BaseHTTPRequestHandler):
             self.end_headers()
             return
 
-        length = int(self.headers.get("Content-Length", 0))
-        raw = self.rfile.read(length) if length else b""
-        body = json.loads(raw) if raw else {}
-        messages = body.get("messages", [])
+        # A test double should fail loud on a malformed request (missing
+        # Content-Length, a body that fails to parse, no `messages`) rather
+        # than paper over a wiring bug with a green "ok" turn.
+        length = int(self.headers["Content-Length"])
+        raw = self.rfile.read(length)
+        body = json.loads(raw)
+        messages = body["messages"]
         model = body.get("model") or MODEL_ID
         reply = reply_for(messages)
 

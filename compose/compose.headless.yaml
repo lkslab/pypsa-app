@@ -29,3 +29,6 @@ services:
   dex:
     container_name: !reset null
     ports: !reset []
+  # From compose.fakellm.yaml, which test-stack-up stacks in.
+  fakellm:
+    container_name: !reset null
