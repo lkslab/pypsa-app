@@ -188,7 +188,7 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
 New screens must match one of these (`src/App.tsx` route table):
 
 - `/projects` list page: `features/projects/ProjectsListPage.tsx`
-- `/runs/:runId` detail page: `features/runs/RunDetailPage.tsx`
+- `/projects/:projectId/runs/:runId` run tab: `features/runs/RunTab.tsx`
 - `/settings` form page: `features/settings/SettingsPage.tsx`
 
 Screenshots (`frontend/screenshots/<route>-{light,dark}.png`, 1440px wide) are captured once the code

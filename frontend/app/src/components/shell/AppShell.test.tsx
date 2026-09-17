@@ -27,6 +27,11 @@ describe("ShellBreadcrumbs", () => {
     expect(root).toHaveAttribute("href", "/networks")
   })
 
+  it("roots the runs section at All runs", () => {
+    renderCrumbs("/runs")
+    expect(screen.getByRole("link", { name: "All runs" })).toHaveAttribute("href", "/runs")
+  })
+
   it("falls back to Home for unknown sections", () => {
     renderCrumbs("/whatever")
     expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/")

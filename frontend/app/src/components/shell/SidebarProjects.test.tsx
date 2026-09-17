@@ -296,7 +296,7 @@ describe("SidebarProjects tree rows", () => {
     expect(marked[0]).toHaveTextContent("Base case")
   })
 
-  it("labels a run by its config file and navigates to its page", async () => {
+  it("labels a run by its config file and opens it as a tab, marking the row active", async () => {
     fetchStub.route(
       "/api/v1/projects/A/contents",
       contents({
@@ -314,7 +314,9 @@ describe("SidebarProjects tree rows", () => {
     renderProjects("A")
 
     await userEvent.click(await screen.findByText("config.validator.yaml"))
-    expect(path()).toBe("/runs/j1")
+
+    expect(groupsOf(useTabStore.getState())[0].entries.map((e) => e.key)).toEqual(["run:j1"])
+    expect(useTabStore.getState().projects.A.groups[0].activeKey).toBe("run:j1")
   })
 
   it("falls back to the repo name when a run has no config file", async () => {

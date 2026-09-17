@@ -996,7 +996,7 @@ describe("ChatPane waiting on a run", () => {
 
     expect(await screen.findByText(/waiting for run to finish/i)).toBeInTheDocument()
     await waitFor(() =>
-      expect(screen.getByRole("link")).toHaveAttribute("href", "/runs/run-1"),
+      expect(screen.getByRole("link")).toHaveAttribute("href", "/projects/p1/runs/run-1"),
     )
   })
 

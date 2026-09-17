@@ -38,7 +38,8 @@ import {
 } from "@/stores/tabs"
 import { useThemeStore } from "@/stores/theme"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
-import { standalonePath } from "@/lib/open"
+import { projectPath, standalonePath } from "@/lib/open"
+import { runLabel } from "@/lib/run-label"
 
 export interface CommandCtx {
   /** Set when the focused workspace tab is a network. */
@@ -134,7 +135,7 @@ export const commands: Command[] = [
   { id: "nav.networks", label: "Networks", group: "Navigation", icon: Network, run: (c) => c.navigate("/networks") },
   {
     id: "nav.runs",
-    label: "Runs",
+    label: "All runs",
     group: "Navigation",
     icon: Play,
     enabled: (c) => !!c.runsEnabled,
@@ -331,13 +332,15 @@ export function projectCommands(projects: { id: string; name: string }[]): Comma
   }))
 }
 
-export function runCommands(runs: { id: string; workflow: string }[]): Command[] {
+export function runCommands(
+  runs: { id: string; workflow: string; configfile?: string | null; project_id: string }[],
+): Command[] {
   return runs.map((r) => ({
     id: `run.${r.id}`,
-    label: r.workflow,
+    label: runLabel(r.configfile, r.workflow),
     group: "Open run",
     icon: Play,
-    run: (c) => c.navigate(`/runs/${r.id}`),
+    run: (c) => c.navigate(projectPath(r.project_id, { kind: "run", runId: r.id })),
   }))
 }
 

@@ -175,6 +175,17 @@ describe("AppRoutes", () => {
     setup("/nonsense")
     await waitFor(() => expect(document.title).toBe("Not found · PyPSA App"))
   })
+
+  it("says so on the withdrawn standalone run route", async () => {
+    setup("/runs/j1")
+    expect(await screen.findByText(/page not found/i)).toBeInTheDocument()
+    expect(location()).toBe("/runs/j1")
+  })
+
+  it("titles the runs list All runs", async () => {
+    setup("/runs")
+    await waitFor(() => expect(document.title).toBe("All runs · PyPSA App"), { timeout: 5000 })
+  })
 })
 
 describe("AppRoutes mis-filed artifacts", () => {
@@ -357,6 +368,31 @@ describe("AppRoutes run tabs", () => {
 
     // Job 1's rule as the opened drawer's sheet title.
     expect(await screen.findByRole("heading", { name: "per_sample" })).toBeInTheDocument()
+  })
+
+  it("holds exactly two breadcrumb items for a run tab, Projects and the project name", async () => {
+    setup(`/projects/p1/runs/${RUN_ID}`, (h) => {
+      h.route("/api/v1/version/", { ...VERSION, runs_enabled: true })
+      h.route(`/api/v1/runs/${RUN_ID}`, RUN)
+      h.route("/api/v1/projects/p1", {
+        id: "p1",
+        name: "Acme",
+        effective_role: "owner",
+        instance_visible: false,
+        is_personal: false,
+        via_admin: false,
+        path_missing: false,
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+      })
+      h.route("/api/v1/projects/p1/contents", { ...EMPTY_CONTENTS, runs: [runRef()] })
+    })
+
+    await screen.findAllByText("pypsa-eur")
+    const nav = screen.getByRole("navigation", { name: /breadcrumb/i })
+    await waitFor(() => expect(within(nav).getAllByRole("listitem")).toHaveLength(2))
+    expect(within(nav).getByRole("link", { name: "Projects" })).toBeInTheDocument()
+    expect(within(nav).getByText("Acme")).toBeInTheDocument()
   })
 
   it("titles the tab from the run's config basename", async () => {
