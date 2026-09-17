@@ -42,12 +42,12 @@ const CONFIG_LENSES: LensOption<ConfigLens>[] = [
 /**
  * The config file captured when the run was created. Two lenses. The knobs that
  * deviate from stock defaults (the default) and the raw snapshot. Also diffs
- * against another of the owner's snapshotted runs. A compare run overrides the
+ * against another snapshotted run the caller can see. A compare run overrides the
  * lens. Clearing it restores the lens.
  * Runs from before snapshots existed answer 404 and get an empty state instead.
  */
 export function ConfigTab({ runId }: { runId: string }) {
-  const { runsEnabled, user } = useAuth()
+  const { runsEnabled } = useAuth()
   const isDark = useIsDark()
   const [compareId, setCompareId] = useState<string | null>(null)
   const [lens, setLens] = useState<ConfigLens>("deviations")
@@ -58,7 +58,7 @@ export function ConfigTab({ runId }: { runId: string }) {
   const { data: runs } = useRuns(CONFIG_COMPARE_PARAMS, runsEnabled)
 
   const candidates = (runs?.data ?? []).filter(
-    (r) => r.has_config_snapshot && r.id !== runId && (!user || r.owner.username === user.username),
+    (r) => r.has_config_snapshot && r.id !== runId,
   )
   const currentSummary = runs?.data.find((r) => r.id === runId)
   const currentLabel = currentSummary ? runLabel(currentSummary) : `config · ${runId.slice(0, 8)}`

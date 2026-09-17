@@ -211,13 +211,10 @@ def resolve_owner_project(
 
 
 def load_network(db: Session, network_id: UUID) -> Network | None:
-    """A network with its owner and its project's membership rows loaded."""
+    """A network with its project's membership rows loaded."""
     return db.scalars(
         select(Network)
-        .options(
-            joinedload(Network.owner),
-            joinedload(Network.project).selectinload(Project.members),
-        )
+        .options(joinedload(Network.project).selectinload(Project.members))
         .where(Network.id == network_id)
     ).first()
 
@@ -289,12 +286,11 @@ def load_networks(
 
 
 def load_report(db: Session, report_id: UUID) -> Report | None:
-    """A report with its owner, its project's membership rows, and its networks."""
+    """A report with its project's membership rows and its networks."""
     return (
         db.scalars(
             select(Report)
             .options(
-                joinedload(Report.owner),
                 joinedload(Report.project).selectinload(Project.members),
                 joinedload(Report.networks),
             )
@@ -343,7 +339,6 @@ def load_run(db: Session, run_id: UUID) -> Run | None:
         db.scalars(
             select(Run)
             .options(
-                joinedload(Run.owner),
                 joinedload(Run.backend),
                 joinedload(Run.networks),
                 joinedload(Run.project).selectinload(Project.members),

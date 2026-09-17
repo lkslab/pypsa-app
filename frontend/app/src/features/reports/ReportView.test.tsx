@@ -42,7 +42,6 @@ let http: FetchStub
 const report = (partial: Partial<ReportResponse> = {}): ReportResponse => ({
   id: "r1",
   name: "Overview",
-  owner: { id: "u1", username: "ada" },
   network_ids: [],
   content: { sections: [{ id: "s1", title: "Intro", blocks: [] }] },
   created_at: "2026-08-04T10:00:00",

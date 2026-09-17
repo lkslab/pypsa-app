@@ -21,13 +21,15 @@ SANDBOX_DEP := $(if $(KVM_GID),sandbox-images,)
 # stack only (e.g. to bind-mount a sibling knowledge checkout over the submodule).
 COMPOSE := docker compose -f compose/compose.yaml $(if $(wildcard compose/compose.local.yaml),-f compose/compose.local.yaml) $(SANDBOX_OVERLAY) --env-file compose/.env.local
 
-# The same stack plus the fixture git server and the test-only env overrides.
-COMPOSE_TEST := docker compose -f compose/compose.yaml -f compose/compose.test.yaml $(SANDBOX_OVERLAY) --env-file compose/.env.local
+# The same stack plus the fixture git server, the test-only env overrides and
+# the scripted fake model (compose.fakellm.yaml) that lets the integration
+# suite drive an assistant turn without a real provider key.
+COMPOSE_TEST := docker compose -f compose/compose.yaml -f compose/compose.test.yaml -f compose/compose.fakellm.yaml $(SANDBOX_OVERLAY) --env-file compose/.env.local
 
 # The test stack isolated for side-by-side runs: reset container names, publish
 # only the API on $$APP_PORT. jarvis-dev headless runs set COMPOSE_PROJECT_NAME
 # and APP_PORT per run so two coexist on one host.
-COMPOSE_ISO := docker compose -f compose/compose.yaml -f compose/compose.test.yaml -f compose/compose.headless.yaml $(SANDBOX_OVERLAY) --env-file compose/.env.local
+COMPOSE_ISO := docker compose -f compose/compose.yaml -f compose/compose.test.yaml -f compose/compose.fakellm.yaml -f compose/compose.headless.yaml $(SANDBOX_OVERLAY) --env-file compose/.env.local
 
 # Follows every service into .compose.log (truncated each time). Disowned so
 # closing the terminal does not stop it.

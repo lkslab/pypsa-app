@@ -66,7 +66,6 @@ def register_project_dir(
         # has no room for workflow_url/sha, and a second commit to set them
         # afterward would let a poller see the row before they land.
         project = Project(
-            user_id=user.id,
             name=path.name,
             path=str(path),
             workflow_url=workdir_git.origin_url(path),

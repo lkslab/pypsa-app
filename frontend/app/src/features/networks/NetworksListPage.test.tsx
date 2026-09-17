@@ -21,7 +21,6 @@ const network = (effectiveRole: "owner" | "editor" | "viewer" = "editor") => ({
   filename: "base.nc",
   project_id: "p1",
   effective_role: effectiveRole,
-  owner: { id: "u1", username: "alice" },
   created_at: "2026-01-01T00:00:00Z",
   record_size: 1024,
   record_missing: false,
@@ -49,7 +48,7 @@ const setup = ({
   http.route("/api/v1/auth/me", ME)
   http.route("/api/v1/networks/", {
     data: [network(effectiveRole)],
-    meta: { total: 1, offset: 0, limit: 25, count: 1, owners: [{ id: "u1", username: "alice" }] },
+    meta: { total: 1, offset: 0, limit: 25, count: 1 },
   })
   http.route("/api/v1/projects/", { data: [], meta: LIST_META })
 

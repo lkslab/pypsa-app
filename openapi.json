@@ -2906,20 +2906,6 @@
       "title": "Offset",
       "type": "integer"
      },
-     "owners": {
-      "anyOf": [
-       {
-        "items": {
-         "$ref": "#/components/schemas/UserPublicResponse"
-        },
-        "type": "array"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Owners"
-     },
      "total": {
       "title": "Total",
       "type": "integer"
@@ -3059,9 +3045,6 @@
       ],
       "title": "Name"
      },
-     "owner": {
-      "$ref": "#/components/schemas/UserPublicResponse"
-     },
      "project_id": {
       "format": "uuid",
       "title": "Project Id",
@@ -3145,7 +3128,6 @@
      "id",
      "created_at",
      "filename",
-     "owner",
      "project_id",
      "effective_role"
     ],
@@ -3938,9 +3920,6 @@
       "title": "Network Ids",
       "type": "array"
      },
-     "owner": {
-      "$ref": "#/components/schemas/UserPublicResponse"
-     },
      "project_id": {
       "format": "uuid",
       "title": "Project Id",
@@ -3955,7 +3934,6 @@
     "required": [
      "id",
      "name",
-     "owner",
      "network_ids",
      "content",
      "project_id",
@@ -4545,20 +4523,6 @@
       "title": "Offset",
       "type": "integer"
      },
-     "owners": {
-      "anyOf": [
-       {
-        "items": {
-         "$ref": "#/components/schemas/UserPublicResponse"
-        },
-        "type": "array"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Owners"
-     },
      "statuses": {
       "anyOf": [
        {
@@ -4865,9 +4829,6 @@
       "title": "Networks",
       "type": "array"
      },
-     "owner": {
-      "$ref": "#/components/schemas/UserPublicResponse"
-     },
      "project_id": {
       "format": "uuid",
       "title": "Project Id",
@@ -4932,7 +4893,6 @@
     "required": [
      "id",
      "status",
-     "owner",
      "project_id",
      "effective_role",
      "backend",
@@ -5078,9 +5038,6 @@
       "title": "Kind",
       "type": "string"
      },
-     "owner": {
-      "$ref": "#/components/schemas/UserPublicResponse"
-     },
      "project_id": {
       "format": "uuid",
       "title": "Project Id",
@@ -5131,7 +5088,6 @@
     "required": [
      "id",
      "status",
-     "owner",
      "project_id",
      "effective_role",
      "backend",
@@ -5740,37 +5696,6 @@
     "title": "UserListResponse",
     "type": "object"
    },
-   "UserPublicResponse": {
-    "description": "Minimal public user info for embedding in other responses",
-    "properties": {
-     "avatar_url": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Avatar Url"
-     },
-     "id": {
-      "format": "uuid",
-      "title": "Id",
-      "type": "string"
-     },
-     "username": {
-      "title": "Username",
-      "type": "string"
-     }
-    },
-    "required": [
-     "id",
-     "username"
-    ],
-    "title": "UserPublicResponse",
-    "type": "object"
-   },
    "UserResponse": {
     "description": "Full user information response",
     "properties": {
@@ -5869,59 +5794,6 @@
      "role"
     ],
     "title": "UserRoleUpdate",
-    "type": "object"
-   },
-   "UserStatsResponse": {
-    "description": "Aggregated activity stats for a single user.",
-    "properties": {
-     "last_activity": {
-      "anyOf": [
-       {
-        "format": "date-time",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Last Activity"
-     },
-     "networks_count": {
-      "title": "Networks Count",
-      "type": "integer"
-     },
-     "runs_by_backend": {
-      "additionalProperties": {
-       "type": "integer"
-      },
-      "title": "Runs By Backend",
-      "type": "object"
-     },
-     "runs_by_status": {
-      "additionalProperties": {
-       "type": "integer"
-      },
-      "title": "Runs By Status",
-      "type": "object"
-     },
-     "runs_total": {
-      "title": "Runs Total",
-      "type": "integer"
-     },
-     "total_storage_bytes": {
-      "title": "Total Storage Bytes",
-      "type": "integer"
-     }
-    },
-    "required": [
-     "networks_count",
-     "runs_total",
-     "runs_by_status",
-     "runs_by_backend",
-     "total_storage_bytes",
-     "last_activity"
-    ],
-    "title": "UserStatsResponse",
     "type": "object"
    },
    "ValidationError": {
@@ -7661,52 +7533,6 @@
      }
     },
     "summary": "Update User Role",
-    "tags": [
-     "admin"
-    ]
-   }
-  },
-  "/api/v1/admin/users/{user_id}/stats": {
-   "get": {
-    "description": "Aggregated activity stats for a single user.",
-    "operationId": "get_user_stats_api_v1_admin_users__user_id__stats_get",
-    "parameters": [
-     {
-      "description": "User UUID",
-      "in": "path",
-      "name": "user_id",
-      "required": true,
-      "schema": {
-       "description": "User UUID",
-       "format": "uuid",
-       "title": "User Id",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/UserStatsResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get User Stats",
     "tags": [
      "admin"
     ]

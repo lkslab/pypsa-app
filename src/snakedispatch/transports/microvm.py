@@ -229,6 +229,11 @@ class MicroVMTransport(ProcessTransport):
         # stale-replace path), so two concurrent `spawn_detached` calls
         # cannot both pass the `max_vms` cap and over-commit the host.
         self._spawn_lock = asyncio.Lock()
+        # Job ids `terminate` saw with no sandbox yet, a cancel that landed
+        # before the run VM finished booting. `spawn_detached` checks this
+        # after creating the sandbox so that cancel still wins even though
+        # `terminate` found nothing to signal.
+        self._cancelled_during_launch: set[str] = set()
 
     def _image_setting(self) -> str:
         if self._config.image is None:
@@ -460,8 +465,16 @@ class MicroVMTransport(ProcessTransport):
         name = sandbox_name(job_id)
 
         async with self._spawn_lock:
+            # Clear any stale tombstone from an earlier attempt for this same
+            # job id, so a fresh spawn is not immediately self-destructed by
+            # a cancel that landed (and was handled) during a previous try.
+            self._cancelled_during_launch.discard(job_id)
+
             live = await self._count_live_run_sandboxes(exclude=name)
             if live >= self._config.max_vms:
+                # This attempt never reaches the post-create tombstone check
+                # below, the one place that would otherwise consume it.
+                self._cancelled_during_launch.discard(job_id)
                 raise LauncherBusyError
 
             shadow_root = _shadow_root(job_id)
@@ -479,6 +492,9 @@ class MicroVMTransport(ProcessTransport):
                 if sandbox is None:
                     return
             except MicrosandboxError as e:
+                # This attempt never reaches the post-create tombstone check
+                # below, the one place that would otherwise consume it.
+                self._cancelled_during_launch.discard(job_id)
                 logger.warning(
                     "run sandbox failed to start",
                     exc_info=True,
@@ -486,6 +502,23 @@ class MicroVMTransport(ProcessTransport):
                 )
                 msg = "The run sandbox failed to start"
                 raise LaunchError(msg) from e
+
+            if job_id in self._cancelled_during_launch:
+                # `terminate` found no sandbox yet while this one was still
+                # booting and recorded the tombstone instead. The cancel
+                # still wins, tear down the sandbox this call just created
+                # before anything (the wrapper launch below) starts using it.
+                self._cancelled_during_launch.discard(job_id)
+                try:
+                    await sandbox.destroy(force=True, timeout=STOP_TIMEOUT)
+                except MicrosandboxError:
+                    logger.warning(
+                        "failed to destroy run sandbox after a cancel during launch",
+                        exc_info=True,
+                        extra={"job_id": job_id},
+                    )
+                msg = "The run was cancelled while its sandbox was starting"
+                raise LaunchError(msg)
 
         # The VM is booted idle; daemonise the wrapper inside it. A failure
         # here leaves a booted VM with no run, so tear it down before raising,
@@ -528,6 +561,7 @@ class MicroVMTransport(ProcessTransport):
     ) -> bool:
         handle = await self._get_or_none(sandbox_name(job_id))
         if handle is None:
+            self._cancelled_during_launch.add(job_id)
             return False
         if force:
             await handle.kill(timeout=STOP_TIMEOUT)
@@ -546,7 +580,13 @@ class MicroVMTransport(ProcessTransport):
         destroying it is logged and swallowed rather than raised. The next
         boot's sweep is the net that eventually cleans up a sandbox this
         could not.
+
+        Every run reaches this eventually (`status` calls it once a run goes
+        terminal, `delete` calls it directly), so it also doubles as the
+        backstop bounding `_cancelled_during_launch`, clearing any tombstone
+        a `spawn_detached` failure path did not already discard.
         """
+        self._cancelled_during_launch.discard(job_id)
         try:
             handle = await self._get_or_none(sandbox_name(job_id))
             if handle is not None:

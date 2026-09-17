@@ -402,12 +402,12 @@ class Settings(BaseSettings):
         ),
         json_schema_extra={"server_only": True, "category": "Runs"},
     )
-    run_vm_per_user: int = Field(
+    run_vm_per_project: int = Field(
         default=1,
         ge=1,
         description=(
-            "Size of each user's 'run-vm-user-<id>' Prefect global "
-            "concurrency limit: how many run VMs one user may hold at once. "
+            "Size of each project's 'run-vm-project-<id>' Prefect global "
+            "concurrency limit: how many run VMs one project may hold at once. "
             "Applies only to backends reporting the microvm runtime."
         ),
         json_schema_extra={"server_only": True, "category": "Runs"},

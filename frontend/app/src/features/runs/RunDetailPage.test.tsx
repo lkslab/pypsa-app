@@ -511,7 +511,6 @@ const summary = (over: Partial<typeof RUN> = {}) => ({
   id: OTHER_ID,
   workflow: "pypsa-eur",
   has_config_snapshot: true,
-  owner: { id: "u1", username: "alice" },
   ...over,
 })
 
@@ -651,7 +650,7 @@ describe("RunDetailPage config tab", () => {
     expect(screen.queryByTestId("config-file")).not.toBeInTheDocument()
   })
 
-  it("diffs against another of the owner's snapshotted runs", async () => {
+  it("diffs against another snapshotted run", async () => {
     vi.mocked(useRunConfig).mockImplementation(((id?: string) =>
       id === RUN_ID
         ? cfg({ data: "run:\n  co2limit: 0" })
@@ -661,20 +660,21 @@ describe("RunDetailPage config tab", () => {
     setup({
       runOverrides: { status: "COMPLETED" },
       runsList: [
-        summary({ id: RUN_ID }), // the current run, offered to nobody
-        summary({ id: OTHER_ID }), // the one candidate
+        summary({ id: RUN_ID }), // the current run, never offered against itself
+        summary({ id: OTHER_ID }), // a candidate
         summary({ id: "33333333-3333-3333-3333-333333333333", has_config_snapshot: false }),
-        summary({ id: "44444444-4444-4444-4444-444444444444", owner: { id: "u2", username: "bob" } }),
+        summary({ id: "44444444-4444-4444-4444-444444444444" }), // another candidate
       ],
     })
     const userEvent = await openConfigTab()
 
-    // Only the owner's other snapshotted run is offered.
+    // Every other snapshotted run the caller can see is offered; the current run
+    // and the one without a snapshot are not.
     await userEvent.click(
       await screen.findByRole("combobox", { name: "Compare with another run" }),
     )
     const options = await screen.findAllByRole("option")
-    expect(options).toHaveLength(1)
+    expect(options).toHaveLength(2)
     await userEvent.click(screen.getByRole("option", { name: /22222222/ }))
 
     const diff = await screen.findByTestId("config-diff")

@@ -22,7 +22,7 @@ from pypsa_app.backend.migrations import (
     run_migrations,
     verify_schema,
 )
-from pypsa_app.backend.models import Project, User
+from pypsa_app.backend.models import Project, ProjectMember, ProjectRole, User
 
 
 def test_verify_schema_passes_on_a_freshly_migrated_database(
@@ -69,7 +69,7 @@ def test_run_migrations_refuses_an_unknown_stamped_revision(
 
     message = str(excinfo.value)
     assert "deadbeef" in message
-    assert "0008" in message  # the head this build knows
+    assert "0009" in message  # the head this build knows
 
 
 def test_run_migrations_resets_on_unknown_revision_when_enabled(
@@ -129,6 +129,14 @@ def test_startup_boots_over_a_clean_database(
     with new_session() as db:
         system = db.scalar(select(User).where(User.username == "system"))
         assert system is not None
-        project = db.scalar(select(Project).where(Project.user_id == system.id))
+        project = db.scalar(
+            select(Project)
+            .join(ProjectMember, ProjectMember.project_id == Project.id)
+            .where(
+                ProjectMember.user_id == system.id,
+                ProjectMember.role == ProjectRole.OWNER,
+                Project.is_personal.is_(True),
+            )
+        )
         assert project is not None
         assert project.is_personal is True

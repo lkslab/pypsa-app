@@ -14,9 +14,11 @@ hook at the bottom, and the ini ``addopts`` deselects that marker, so a plain
 re-selects it, because a command-line ``-m`` overrides the ini one.
 """
 
+import json
 import os
 import time
 from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -238,6 +240,184 @@ def poll_run(api: httpx.Client, run_id: str, until: set[str], timeout: float) ->
         f"run {run_id} was still {status} after {timeout}s, "
         f"waiting for one of {sorted(until)}"
     )
+
+
+# Mirrors `TERMINAL_STATUSES` in the backend. Spelled out rather than imported,
+# because the suite is black-box and only knows the public status strings.
+TERMINAL = {"COMPLETED", "FAILED", "CANCELLED", "CRASHED"}
+
+# The fixture workflow does ship a pixi.lock, but the first run on a cold stack
+# still pays for installing that env from scratch before snakemake even starts.
+# That is minutes, not seconds. The workflow itself finishes instantly afterwards.
+RUN_TIMEOUT = 600.0
+
+
+@pytest.fixture(scope="session")
+def local_backend_id(api: httpx.Client) -> str:
+    """The id of the `local` snakedispatch backend every run in the suite uses."""
+    response = api.get("/api/v1/runs/backends")
+    assert response.status_code == 200, response.text
+    backends = response.json()
+    local = next((b for b in backends if b["name"] == "local"), None)
+    assert local is not None, (
+        f"no backend named 'local' among {[b['name'] for b in backends]}; "
+        "check SNAKEDISPATCH_BACKENDS in compose/compose.test.yaml"
+    )
+    return str(local["id"])
+
+
+def submit_run(
+    api: httpx.Client,
+    project: dict[str, Any],
+    backend_id: str,
+    configfile: str,
+) -> dict[str, Any]:
+    """Submit a run of the fixture workflow and return the created run.
+
+    No `workflow` here, the project's workspace pins it, so `ensure_workspace`
+    must have run first.
+    """
+    response = api.post(
+        "/api/v1/runs/",
+        json={
+            "project_id": project["id"],
+            "configfile": configfile,
+            "backend_id": backend_id,
+        },
+    )
+    assert response.status_code == 201, response.text
+    return dict(response.json())
+
+
+# How long a single `run_shell`/`run_python` tool call may take to finish a turn.
+TOOL_TIMEOUT = 120.0
+
+# `!dryrun` routes through the same `snakemake` tool a real run uses, which
+# needs the project's pixi env installed before it can do anything. The
+# dry-run test warms that env with a preceding real run first (its own
+# install pays the cold-cache pixi solve `RUN_TIMEOUT` above budgets for), so
+# by the time this turn runs the env is already warm and the dry run itself
+# is fast. This stays generous only as a ceiling for the turn's own
+# machinery, not a second pixi solve.
+DRYRUN_TIMEOUT = 600.0
+
+
+def stack_health(client: httpx.Client) -> dict[str, Any]:
+    """`GET /health`, failing the test loudly on anything but 200.
+
+    Not under `/api/v1`, it is the app's own liveness probe, not a versioned
+    API route.
+    """
+    response = client.get("/health")
+    if response.status_code != 200:
+        pytest.fail(
+            f"GET /health answered {response.status_code}: {response.text[:500]}"
+        )
+    return dict(response.json())
+
+
+def is_sandboxed(health: dict[str, Any]) -> bool:
+    """Whether the agent and at least one snakedispatch backend run under microvm.
+
+    Mirrors the detail strings `observability/health.py` builds. The agent
+    check's detail is `f"microvm {image_digest}"` under the microvm runtime,
+    and the snakedispatch check's detail joins one `f"{name}={runtime} ..."`
+    entry per backend, `microvm` entries spelled `f"{name}=microvm ..."`.
+    """
+    checks = health["checks"]
+    agent_detail = checks["agent"]["detail"]
+    snakedispatch_detail = checks["snakedispatch"]["detail"]
+    return agent_detail.startswith("microvm ") and "=microvm " in snakedispatch_detail
+
+
+@pytest.fixture(scope="session")
+def sandboxed_stack(api: httpx.Client) -> None:
+    """Gate the sandbox-only tests on a microvm stack.
+
+    A no-op when the stack under test is sandboxed. Otherwise it skips the
+    dependent tests, unless `PYPSA_APP_TEST_REQUIRE_SANDBOX=1` says a
+    non-sandboxed stack is itself a failure, the intended contract for the
+    `Integration (KVM)` CI job (`checks.yaml`), which sets it so a
+    silently-unsandboxed run does not pass green.
+    """
+    if is_sandboxed(stack_health(api)):
+        return
+    if os.environ.get("PYPSA_APP_TEST_REQUIRE_SANDBOX") == "1":
+        pytest.fail("stack is not sandboxed")
+    pytest.skip(
+        "stack is not sandboxed; set PYPSA_APP_TEST_REQUIRE_SANDBOX=1 to require it"
+    )
+
+
+def create_session(api: httpx.Client, project_id: str) -> dict[str, Any]:
+    """Create a throwaway assistant session in `project_id`, uniquely named."""
+    response = api.post(
+        "/api/v1/agent/sessions/",
+        json={"name": f"it-session-{uuid4().hex[:8]}", "project_id": project_id},
+    )
+    if response.status_code != 201:
+        pytest.fail(
+            f"POST /api/v1/agent/sessions/ answered {response.status_code}: "
+            f"{response.text[:500]}"
+        )
+    return dict(response.json())
+
+
+@dataclass(frozen=True)
+class Turn:
+    """One finished assistant turn, flattened for black-box assertions."""
+
+    status: str
+    text: str
+    tool_calls: list[dict[str, Any]]
+
+
+def run_turn(
+    api: httpx.Client, session_id: str, content: str, *, timeout: float
+) -> Turn:
+    """Post one user message and poll until the assistant's reply stops streaming."""
+    posted = api.post(
+        f"/api/v1/agent/sessions/{session_id}/messages", json={"content": content}
+    )
+    if posted.status_code != 200:
+        pytest.fail(
+            f"POST /api/v1/agent/sessions/{session_id}/messages answered "
+            f"{posted.status_code}: {posted.text[:500]}"
+        )
+    message_id = posted.json()["message_id"]
+
+    deadline = time.monotonic() + timeout
+    message: dict[str, Any] | None = None
+    last_status = "<never fetched>"
+    while time.monotonic() < deadline:
+        listed = api.get(f"/api/v1/agent/sessions/{session_id}/messages")
+        if listed.status_code != 200:
+            pytest.fail(
+                f"GET /api/v1/agent/sessions/{session_id}/messages answered "
+                f"{listed.status_code}: {listed.text[:500]}"
+            )
+        found = next((m for m in listed.json() if m["id"] == message_id), None)
+        if found is not None:
+            last_status = found["status"]
+            if last_status != "streaming":
+                message = found
+                break
+        time.sleep(POLL_INTERVAL)
+    if message is None:
+        pytest.fail(
+            f"assistant message {message_id} in session {session_id} was still "
+            f"{last_status!r} after {timeout}s"
+        )
+
+    parts = message["parts"]["parts"]
+    text = "".join(part["text"] for part in parts if part["type"] == "text")
+    tool_calls = [part for part in parts if part["type"] == "tool-call"]
+    return Turn(status=message["status"], text=text, tool_calls=tool_calls)
+
+
+def tool_result(turn: Turn) -> dict[str, Any]:
+    """Decode the tool result dict the fake model echoed as the turn's text."""
+    return dict(json.loads(turn.text))
 
 
 # `tests/conftest.py` runs autouse fixtures around every test under `tests/`:

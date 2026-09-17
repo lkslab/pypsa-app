@@ -198,13 +198,11 @@ async def test_queue_task_is_503_while_the_prefect_api_is_unreachable(
 
 def _stored_network(record: Path) -> None:
     with new_session() as db:
-        owner = db.scalar(select(User).where(User.username == "system"))
-        project = Project(user_id=owner.id, name="p")
+        project = Project(name="p")
         db.add(project)
         db.flush()
         db.add(
             Network(
-                user_id=owner.id,
                 project_id=project.id,
                 filename="sample.nc",
                 record_path=str(record),

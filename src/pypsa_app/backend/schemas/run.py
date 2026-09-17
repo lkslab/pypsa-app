@@ -8,7 +8,6 @@ from urllib.parse import urlparse
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
 
 from pypsa_app.backend.models import ProjectRole, RunJobStatus, RunStatus
-from pypsa_app.backend.schemas.auth import UserPublicResponse
 from pypsa_app.backend.schemas.backend import BackendPublicResponse
 from pypsa_app.backend.schemas.common import ListMeta
 from pypsa_app.backend.settings import settings
@@ -94,7 +93,6 @@ class RunSummary(BaseModel):
     id: uuid.UUID
     status: RunStatus
     kind: RunKind = "study"
-    owner: UserPublicResponse
     project_id: uuid.UUID
     # The caller's role on the run's project, stamped by the route/service
     # that resolved it rather than recomputed from a raw project_id.
@@ -228,7 +226,6 @@ class RunListMeta(ListMeta):
 
     statuses: list[str] | None = None
     workflows: list[str] | None = None
-    owners: list[UserPublicResponse] | None = None
     git_refs: list[str] | None = None
     configfiles: list[str] | None = None
     backends: list[BackendPublicResponse] | None = None

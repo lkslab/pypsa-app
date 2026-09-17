@@ -73,7 +73,7 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `RUN_MAX_QUEUE_AGE` | Maximum seconds a run may stay QUEUED before the reconcile loop fails the run with a 'no worker' reason | `1800` | server |
 | `RUN_MAX_DURATION` | Maximum seconds a run may stay RUNNING before the reconcile loop stops and fails the run | `259200` | server |
 | `RUN_VM_SLOTS` | Size of the 'run-vm-slots' Prefect global concurrency limit: how many run VMs may exist on the launcher's host at once. Applies only to backends reporting the microvm runtime. | `1` | server |
-| `RUN_VM_PER_USER` | Size of each user's 'run-vm-user-<id>' Prefect global concurrency limit: how many run VMs one user may hold at once. Applies only to backends reporting the microvm runtime. | `1` | server |
+| `RUN_VM_PER_PROJECT` | Size of each project's 'run-vm-project-<id>' Prefect global concurrency limit: how many run VMs one project may hold at once. Applies only to backends reporting the microvm runtime. | `1` | server |
 | `CALLBACK_URL_ALLOWED_DOMAINS` | Comma-separated list of allowed domains for run callback URLs (e.g. hooks.myorg.dev,example.com). Callbacks are rejected unless the host matches. Empty disables callbacks entirely. | `` | server |
 | `SNAKEDISPATCH_BACKENDS` | Comma-separated list of Snakedispatch backends in name=url format (e.g. cluster-a=http://sd-a:8000,cluster-b=http://sd-b:8000) | - | server |
 
@@ -147,6 +147,7 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `AGENT_RUNNER_IMAGE` | Registry reference or saved tarball of the dry-run runner image. Required when exec_runtime is microvm. | - | agent |
 | `AGENT_PIXI_CACHE_DIR` | Absolute path to the pixi package cache shared across dry-run sandboxes. Required when exec_runtime is microvm. | - | agent |
 | `AGENT_DOWNLOAD_CACHE_DIR` | Absolute path to Snakemake's shared download cache, mounted into each dry-run sandbox. | - | agent |
+| `AGENT_OUTPUT_CACHE_DIR` | Absolute path to Snakemake's shared between-workflow output cache, mounted read-only into each dry-run sandbox so a cacheable rule's output (symlinked into the cache by a prior run) resolves instead of dangling. | - | agent |
 | `AGENT_DRYRUN_CPUS` | vCPUs allotted to each dry-run sandbox. | `2` | agent |
 | `AGENT_DRYRUN_MEMORY_MIB` | Memory in MiB allotted to each dry-run sandbox. | `4096` | agent |
 | `AGENT_DRYRUN_ROOTFS_MIB` | Root filesystem size in MiB for each dry-run sandbox. | `2048` | agent |

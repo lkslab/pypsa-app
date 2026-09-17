@@ -78,13 +78,11 @@ def add_run(
     db: Session,
     project: Project,
     *,
-    owner: User | None = None,
     workflow: str = "pypsa-eur",
     status: RunStatus = RunStatus.COMPLETED,
 ) -> Run:
     run = Run(
         id=uuid.uuid4(),
-        user_id=(owner.id if owner is not None else project.user_id),
         backend_id=backend(db).id,
         project_id=project.id,
         workflow=workflow,
@@ -283,7 +281,7 @@ def test_get_own_run(app: FastAPI, db: Session) -> None:
     body = res.json()
     assert body["id"] == str(run.id)
     assert body["status"] == "COMPLETED"
-    assert body["owner"]["username"] == "system"
+    assert "owner" not in body
     assert body["backend"]["name"] == "local"
     assert body["networks"] == []
 
@@ -364,7 +362,7 @@ def add_pinned_project(db: Session, owner: User, workflow_url: str) -> Project:
     real git repository — the flow's own git operations on this empty ``.git``
     are exactly what makes the FAILED-fast tests below fail fast.
     """
-    project = Project(user_id=owner.id, name="p", workflow_url=workflow_url)
+    project = Project(name="p", workflow_url=workflow_url)
     db.add(project)
     db.commit()
     (project_dir(project) / ".git").mkdir(parents=True, exist_ok=True)
@@ -382,7 +380,6 @@ def test_get_run_for_an_inflight_hpc_run_returns_the_row_without_touching_the_cl
     project = add_pinned_project(db, owner, "https://example.invalid/wf.git")
     run = Run(
         id=uuid.uuid4(),
-        user_id=owner.id,
         backend_id=hpc_backend.id,
         project_id=project.id,
         workflow="pypsa-eur",
@@ -462,16 +459,13 @@ def test_admin_ordinary_list_is_the_same_as_a_members(
     assert res.json()["data"] == []
 
 
-def test_owners_facet_reflects_what_the_caller_can_see(
-    app: FastAPI, db: Session
-) -> None:
+def test_list_meta_carries_no_owners_facet(app: FastAPI, db: Session) -> None:
     owner = admin_user(db)
     add_run(db, add_project(db, owner), workflow="mine")
-    add_run(db, add_project(db, add_user(db), name="private"), workflow="hidden")
 
     res = TestClient(app).get("/runs/")
 
-    assert [o["username"] for o in res.json()["meta"]["owners"]] == [owner.username]
+    assert "owners" not in res.json()["meta"]
 
 
 def test_list_filters_by_project(app: FastAPI, db: Session) -> None:
@@ -509,7 +503,6 @@ def test_list_does_not_query_jobs_or_networks_per_row(
         )
     db.add(
         Network(
-            user_id=project.user_id,
             project_id=project.id,
             source_run_id=run.id,
             filename="net.nc",
@@ -925,7 +918,6 @@ def add_non_terminal_local_run(db: Session, project: Project) -> Run:
     """A RUNNING run backed by a real, never-executed flow run."""
     run = Run(
         id=_new_local_flow_run_id(),
-        user_id=project.user_id,
         backend_id=add_local_backend(db).id,
         project_id=project.id,
         workflow="https://example.invalid/wf",
@@ -989,7 +981,6 @@ def test_cancel_calls_the_compute_backend_and_fires_the_callback_once(
     app.state.backend_registry.register(b.id, b.name, b.url)
     run = Run(
         id=uuid.uuid4(),
-        user_id=project.user_id,
         backend_id=b.id,
         project_id=project.id,
         workflow="pypsa-eur",
@@ -1024,7 +1015,6 @@ def test_delete_calls_the_backend_removes_job_rows_and_storage(
     app.state.backend_registry.register(b.id, b.name, b.url)
     run = Run(
         id=uuid.uuid4(),
-        user_id=project.user_id,
         backend_id=b.id,
         project_id=project.id,
         workflow="pypsa-eur",
@@ -1086,9 +1076,7 @@ def registered_project(db: Session, owner: User, path: Path) -> Project:
     (path / "Snakefile").write_text("rule all:\n    shell: 'true'\n")
     git("add", ".", cwd=path)
     git("commit", "-q", "-m", "init", cwd=path)
-    project = Project(
-        user_id=owner.id, name=path.name, path=str(path), workflow_sha="pinned"
-    )
+    project = Project(name=path.name, path=str(path), workflow_sha="pinned")
     db.add(project)
     db.commit()
     return project
