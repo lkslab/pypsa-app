@@ -14,7 +14,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from agent.skills import is_known_skill
 from pypsa_app.backend.api.deps import (
     get_active_user,
     get_db,
@@ -56,7 +55,13 @@ from pypsa_app.backend.services.agent.figures import (
     figure_path,
     record_render_failure,
 )
-from pypsa_app.backend.services.agent.session import delete_agent_session, open_turn
+from pypsa_app.backend.services.agent.session import (
+    activate_skill as activate_skill_service,
+)
+from pypsa_app.backend.services.agent.session import (
+    delete_agent_session,
+    open_turn,
+)
 from pypsa_app.backend.services.agent.turns import TurnRegistry
 from pypsa_app.backend.services.project_workdir import create_session_dir, project_dir
 from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
@@ -194,10 +199,7 @@ def activate_skill(
     idempotent no-op.
     """
     session = _own_session(db, user, session_id)
-    if not is_known_skill(body.skill):
-        raise HTTPException(422, f"Unknown skill: {body.skill!r}")
-    session.active_skill = body.skill
-    db.commit()
+    activate_skill_service(db, session, body.skill)
     db.refresh(session)
     return session
 

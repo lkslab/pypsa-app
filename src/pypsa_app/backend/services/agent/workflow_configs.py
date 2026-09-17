@@ -6,18 +6,23 @@ project's own clone, so it never sees a real config like
 workdir instead, ported to no state beyond the filesystem it's handed.
 """
 
-from pathlib import Path
+from __future__ import annotations
 
-from pypsa_app.backend.errors import DomainError
+from typing import TYPE_CHECKING
+
+from pypsa_app.backend.services.project_workdir import (
+    WorkspaceNotReadyError,
+    has_workflow_clone,
+    project_dir,
+)
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from pypsa_app.backend.models import Project
 
 _NESTED_GLOBS = ("**/*.yaml", "**/*.yml")
 _ROOT_GLOBS = ("config*.yaml", "config*.yml")
-
-
-class WorkflowConfigError(DomainError):
-    """The project has no workflow checkout to list configs from."""
-
-    status_code = 409
 
 
 def _is_hidden(rel: Path) -> bool:
@@ -51,3 +56,17 @@ def list_workflow_configs(workdir: Path) -> list[str]:
                 found.add(rel.as_posix())
 
     return sorted(found)
+
+
+def project_workflow_configs(project: Project) -> list[str]:
+    """The project's own workflow clone's config files, refusing when there
+    is none yet.
+
+    Refuses with `WorkspaceNotReadyError`, the same identity every other
+    workdir write refuses with before the checkout exists, rather than a
+    second error for the same condition.
+    """
+    if not has_workflow_clone(project):
+        msg = "workspace not ready"
+        raise WorkspaceNotReadyError(msg)
+    return list_workflow_configs(project_dir(project))

@@ -74,7 +74,7 @@ def test_no_result_escapes_the_root(tmp_path: Path) -> None:
     """A config entry that is itself a symlink pointing outside the root
     still lists under its own root-relative name: the returned string is
     always a lexical child of the root, never absolute or `..`-prefixed."""
-    outside = tmp_path.parent / "outside_configs"
+    outside = tmp_path / "outside_configs"
     outside.mkdir(exist_ok=True)
     (outside / "config.yaml").write_text("a: 1\n")
     workdir = tmp_path / "workdir"

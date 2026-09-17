@@ -10,10 +10,8 @@ from pypsa_app.backend.api.routes.agent.backchannel.auth import (
 )
 from pypsa_app.backend.schemas.agent import AgentWorkflowConfigsResponse
 from pypsa_app.backend.services.agent.workflow_configs import (
-    WorkflowConfigError,
-    list_workflow_configs,
+    project_workflow_configs,
 )
-from pypsa_app.backend.services.project_workdir import has_workflow_clone, project_dir
 
 router = APIRouter()
 
@@ -28,10 +26,6 @@ def get_agent_workflow_configs(
     fixtures, so a real project's configs (e.g.
     `config/test/config.validator.yaml`) show up here.
     """
-    project = context.project
-    if not has_workflow_clone(project):
-        msg = "The project has no workflow checkout yet. Clone one first."
-        raise WorkflowConfigError(msg)
     return AgentWorkflowConfigsResponse(
-        configs=list_workflow_configs(project_dir(project))
+        configs=project_workflow_configs(context.project)
     )

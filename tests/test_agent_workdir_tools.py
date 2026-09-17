@@ -6,15 +6,14 @@ from pathlib import Path
 import httpx
 import pytest
 import respx
-from pydantic_ai import ModelRetry, RunContext
+from pydantic_ai import ModelRetry
 from pydantic_ai.models.test import TestModel
-from pydantic_ai.usage import RunUsage
 
 from agent import tools
 from agent.executor import ExecResult, LocalExecutor, SandboxBusyError
 from agent.schemas import ExecConfig, ProjectDirInfo
 from agent.tools import TurnDeps
-from tests.helpers.agent import tool_names
+from tests.helpers.agent import run_context, tool_names
 
 PROMOTE_BACKCHANNEL = "http://app:8000/api/v1/agent/networks/promote"
 RUNS_BACKCHANNEL = "http://app:8000/api/v1/agent/runs"
@@ -61,11 +60,6 @@ async def deps(exec_config: ExecConfig, project: ProjectDirInfo):
 
 def _project_path(deps: TurnDeps) -> Path:
     return Path(deps.project.workdir)
-
-
-def _run_context(deps: TurnDeps) -> RunContext[TurnDeps]:
-    """A minimal RunContext for calling an @agent.instructions function directly."""
-    return RunContext(deps=deps, model=TestModel(), usage=RunUsage())
 
 
 async def test_exec_tools_refuse_before_the_workspace_exists(
@@ -472,16 +466,14 @@ async def test_list_workflow_configs_returns_configs(deps: TurnDeps) -> None:
     result = await tools.list_workflow_configs_impl(deps)
 
     assert route.called
-    assert result == {
-        "configs": ["config.yaml", "config/test/config.validator.yaml"]
-    }
+    assert result == {"configs": ["config.yaml", "config/test/config.validator.yaml"]}
 
 
 @respx.mock
 async def test_list_workflow_configs_surfaces_no_clone_error_path_free(
     deps: TurnDeps,
 ) -> None:
-    detail = "The project has no workflow checkout yet. Clone one first."
+    detail = "workspace not ready"
     respx.get(WORKFLOW_CONFIGS_BACKCHANNEL).mock(
         return_value=httpx.Response(409, json={"detail": detail})
     )
@@ -707,7 +699,7 @@ async def test_project_instructions_without_exec_config(deps: TurnDeps) -> None:
     guidance, but not the exec-only workflow lines."""
     deps.exec_config = None
 
-    instructions = tools.project_instructions(_run_context(deps))
+    instructions = tools.project_instructions(run_context(deps))
 
     assert str(_project_path(deps)) in instructions
     assert "create_workspace" in instructions
@@ -719,7 +711,7 @@ async def test_project_instructions_with_exec_config_keeps_exec_lines(
 ) -> None:
     """With an exec config, the exec-only workflow lines (dispatch, promote,
     check git status/diff first) are still present."""
-    instructions = tools.project_instructions(_run_context(deps))
+    instructions = tools.project_instructions(run_context(deps))
 
     assert str(_project_path(deps)) in instructions
     assert "git diff" in instructions
@@ -729,7 +721,7 @@ async def test_project_instructions_with_exec_config_keeps_exec_lines(
 async def test_project_instructions_empty_without_project(deps: TurnDeps) -> None:
     deps.project = None
 
-    instructions = tools.project_instructions(_run_context(deps))
+    instructions = tools.project_instructions(run_context(deps))
 
     assert instructions == ""
 

@@ -5,16 +5,17 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from agent.skills import is_known_skill
 from pypsa_app.backend.api.deps import get_db
 from pypsa_app.backend.api.routes.agent.backchannel.auth import (
     TurnContext,
     get_turn_context,
 )
-from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.schemas.agent import (
     AgentSkillActivatedResponse,
     SkillActivate,
+)
+from pypsa_app.backend.services.agent.session import (
+    activate_skill as activate_skill_service,
 )
 
 router = APIRouter()
@@ -32,9 +33,5 @@ def activate_skill(
     guided flow, so a VIEWER's turn token is enough here, same as every
     other read the assistant does on the caller's behalf.
     """
-    if not is_known_skill(body.skill):
-        msg = f"Unknown skill: {body.skill!r}"
-        raise DomainError(msg, status_code=422)
-    context.turn.session.active_skill = body.skill
-    db.commit()
+    activate_skill_service(db, context.turn.session, body.skill)
     return AgentSkillActivatedResponse(active_skill=body.skill)

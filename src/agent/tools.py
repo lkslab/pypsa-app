@@ -39,11 +39,12 @@ INSTRUCTIONS = CONSULTANT + "\nSkills the user can activate:\n" + skill_descript
 
 _EXEC_WORKFLOW_GUIDANCE = """\
 Check `git status` and `git diff` first, the tree may carry edits from
-earlier turns. A workflow runs only through the `snakemake` tool, never the
-shell, where it is rejected and would time out anyway. Call it with
-execute=False first to dry-run-validate, then execute=True to dispatch. A
-dispatched run finishes later and the conversation resumes automatically
-when it does, so never wait or poll for it. After a failed run, diagnose
+earlier turns. A full workflow runs through the `snakemake` tool (dry-run
+with execute=False, then execute=True to dispatch) or, for a one-off run of
+a chosen config, the `run_config` tool; never the shell, where it is
+rejected and would time out anyway. A dispatched run finishes later and the
+conversation resumes automatically when it does, so never wait or poll for
+it. After a failed run, diagnose
 it, then prepare and dry-run-validate a fix, and wait for the user's
 confirmation before redispatching. Once a run has solved a network,
 `promote_network` turns its output file (.nc, .h5 or .xlsx) into a saved
@@ -284,6 +285,36 @@ async def activate_skill_impl(deps: TurnDeps, skill: str) -> dict[str, Any]:
     return {"error": _back_channel_error(response)}
 
 
+async def _dispatch_run(
+    deps: TurnDeps,
+    configfile: str | None = None,
+    targets: list[str] | None = None,
+    extra_args: list[str] | None = None,
+) -> dict[str, Any]:
+    """POST a run dispatch through the app's back channel.
+
+    Shared by `snakemake_impl`'s execute branch and `run_config_impl`, the
+    two tools that actually dispatch a run rather than just dry-run or
+    inspect one.
+    """
+    try:
+        response = await deps.http.post(
+            f"{deps.app_base_url}/api/v1/agent/runs",
+            headers=_headers(deps),
+            json={
+                "configfile": configfile,
+                "targets": targets,
+                "snakemake_args": extra_args,
+                "backend_id": None,
+            },
+        )
+    except httpx.HTTPError as e:
+        return {"error": f"Could not dispatch the run: {e}"}
+    if response.is_success:
+        return json_dict(response)
+    return {"error": _back_channel_error(response)}
+
+
 async def snakemake_impl(
     deps: TurnDeps,
     targets: list[str] | None = None,
@@ -312,22 +343,9 @@ async def snakemake_impl(
             timeout=exec_config.dryrun_timeout,
             job="dryrun",
         )
-    try:
-        response = await deps.http.post(
-            f"{deps.app_base_url}/api/v1/agent/runs",
-            headers=_headers(deps),
-            json={
-                "configfile": configfile,
-                "targets": targets,
-                "snakemake_args": extra_args,
-                "backend_id": None,
-            },
-        )
-    except httpx.HTTPError as e:
-        return {"error": f"Could not dispatch the run: {e}"}
-    if response.is_success:
-        return json_dict(response)
-    return {"error": _back_channel_error(response)}
+    return await _dispatch_run(
+        deps, configfile=configfile, targets=targets, extra_args=extra_args
+    )
 
 
 async def get_run_status_impl(deps: TurnDeps, run_id: str) -> dict[str, Any]:
@@ -346,17 +364,7 @@ async def get_run_status_impl(deps: TurnDeps, run_id: str) -> dict[str, Any]:
 
 async def run_config_impl(deps: TurnDeps, configfile: str) -> dict[str, Any]:
     """Dispatch a one-off run of a chosen config through the app, run-and-view only."""
-    try:
-        response = await deps.http.post(
-            f"{deps.app_base_url}/api/v1/agent/runs",
-            headers=_headers(deps),
-            json={"configfile": configfile},
-        )
-    except httpx.HTTPError as e:
-        return {"error": f"Could not dispatch the run: {e}"}
-    if response.is_success:
-        return json_dict(response)
-    return {"error": _back_channel_error(response)}
+    return await _dispatch_run(deps, configfile=configfile)
 
 
 async def run_python_impl(deps: TurnDeps, script: str) -> dict[str, Any]:

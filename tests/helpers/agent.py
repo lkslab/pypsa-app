@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from pydantic_ai import RunContext
 from pydantic_ai.models.test import TestModel
+from pydantic_ai.usage import RunUsage
 
 from agent import tools
 from pypsa_app.backend.models import AgentMessage, AgentSession
@@ -23,6 +25,11 @@ async def tool_names(deps: TurnDeps) -> set[str]:
     model = TestModel(call_tools=[], custom_output_text="ok")
     await tools.agent.run("hi", deps=deps, model=model)
     return {t.name for t in model.last_model_request_parameters.function_tools}
+
+
+def run_context(deps: TurnDeps) -> RunContext[TurnDeps]:
+    """A minimal RunContext for calling an `@agent.instructions` function directly."""
+    return RunContext(deps=deps, model=TestModel(), usage=RunUsage())
 
 
 def mint_turn(db: Session, user: User, project: Project) -> tuple[str, AgentSession]:
