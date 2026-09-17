@@ -4,7 +4,8 @@
  */
 import { useParams } from "react-router"
 import { useDocumentTitle } from "@/lib/document-title"
-import { useNetwork, useProject, useReport } from "@/lib/api/queries"
+import { useNetwork, useProject, useReport, useRun } from "@/lib/api/queries"
+import { runLabel } from "@/lib/run-label"
 import { activeEntry, focusedGroup, useTabStore } from "@/stores/tabs"
 
 export function WorkspaceTitle(): null {
@@ -13,6 +14,7 @@ export function WorkspaceTitle(): null {
   const desc = useTabStore((s) => activeEntry(focusedGroup(s))?.desc)
   const { data: network } = useNetwork(desc?.kind === "network" ? desc.networkId : undefined)
   const { data: report } = useReport(desc?.kind === "report" ? desc.reportId : undefined)
+  const { data: run } = useRun(desc?.kind === "run" ? desc.runId : undefined)
 
   // The tab strip's own names, minus its "…". An unnamed tab leaves the title
   // to the project rather than announcing that something is loading.
@@ -21,9 +23,11 @@ export function WorkspaceTitle(): null {
       ? network && (network.name || network.filename)
       : desc?.kind === "report"
         ? report?.name
-        : desc?.kind === "changes"
-          ? "Changes"
-          : undefined
+        : desc?.kind === "run"
+          ? run && runLabel(run.configfile, run.workflow)
+          : desc?.kind === "changes"
+            ? "Changes"
+            : undefined
 
   useDocumentTitle(tabName ? [tabName, project?.name].filter(Boolean).join(" · ") : project?.name)
   return null

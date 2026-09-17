@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { isTerminalRun, useRunJobs } from "@/lib/api/queries"
 import type { RunResponse } from "@/lib/api/client"
+import { projectPath } from "@/lib/open"
 import { FailureBanner } from "./FailureBanner"
 import { StatTiles } from "./StatTiles"
 
@@ -52,7 +53,7 @@ export function OverviewTab({
                     variant="outline"
                     size="sm"
                     className="ml-auto h-7"
-                    render={<Link to={`/networks/${n.id}`} />}
+                    render={<Link to={projectPath(run.project_id, { kind: "network", networkId: n.id })} />}
                   >
                     <ExternalLink className="size-3.5" />
                     Open

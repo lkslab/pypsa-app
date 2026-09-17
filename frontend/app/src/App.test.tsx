@@ -3,7 +3,7 @@
  * and the bare admin path are contracts with bookmarks, so they are pinned here.
  */
 import { render, screen, waitFor } from "@testing-library/react"
-import { useLocation } from "react-router"
+import { useLocation, useNavigationType } from "react-router"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AuthProvider } from "@/stores/auth-provider"
 import {
@@ -11,6 +11,8 @@ import {
   EMPTY_MAP_GEO,
   LIST_META,
   ME,
+  RUN,
+  RUN_JOBS,
   stubFetch,
   testQueryClient,
   VERSION,
@@ -24,6 +26,17 @@ import "@/features/networks/NetworksListPage"
 import "@/features/networks/NetworkPage"
 import "@/features/projects/ProjectsListPage"
 import "@/features/workspace/WorkspaceShell"
+import "@/features/runs/RunTab"
+
+// The logs tab opens an EventSource, which jsdom does not implement.
+vi.stubGlobal(
+  "EventSource",
+  class {
+    close() {}
+    addEventListener() {}
+    removeEventListener() {}
+  },
+)
 
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
@@ -44,14 +57,21 @@ beforeEach(() => {
 
 function LocationProbe() {
   const { pathname, search } = useLocation()
-  return <div data-testid="location">{pathname + search}</div>
+  const navType = useNavigationType()
+  return (
+    <>
+      <div data-testid="location">{pathname + search}</div>
+      <div data-testid="navtype">{navType}</div>
+    </>
+  )
 }
 
-const setup = (path: string) => {
+const setup = (path: string, extra?: (http: FetchStub) => void) => {
   http.route("/api/v1/version/", VERSION)
   http.route("/api/v1/auth/me", ME)
   http.route("/api/v1/networks/", { data: [], meta: { ...LIST_META, owners: [] } })
   http.route("/api/v1/reports/", [])
+  http.route("/api/v1/runs/", { data: [], meta: LIST_META })
   // The page reads the owner to decide what it may offer, so a network without
   // one crashes the render before any assertion gets a chance.
   http.route("/api/v1/networks/n1", {
@@ -77,6 +97,7 @@ const setup = (path: string) => {
   http.route("/api/v1/networks/n1/map", EMPTY_MAP_GEO)
   http.route("/api/v1/projects/", { data: [], meta: LIST_META })
   http.route("/api/v1/projects/p1/contents", EMPTY_CONTENTS)
+  extra?.(http)
 
   const Wrapper = wrapper(testQueryClient(), [path])
   render(
@@ -152,5 +173,108 @@ describe("AppRoutes", () => {
   it("titles a path nothing matches", async () => {
     setup("/nonsense")
     await waitFor(() => expect(document.title).toBe("Not found · PyPSA App"))
+  })
+})
+
+// A literal id keeps the routes below schema-checked against RunResponse; a
+// template built from RUN.id would widen to `string` and lose that.
+const RUN_ID = "j1"
+
+/** A project's contents entry for RUN, the membership check a run tab gates on. */
+const runRef = (over: Partial<{ status: typeof RUN.status; configfile: string | null }> = {}) => ({
+  id: RUN_ID,
+  workflow: RUN.workflow,
+  status: RUN.status,
+  configfile: null,
+  ...over,
+})
+
+describe("AppRoutes run tabs", () => {
+  it("shows a run's identity bar inside a tab strip", async () => {
+    setup(`/projects/p1/runs/${RUN_ID}`, (h) => {
+      h.route("/api/v1/version/", { ...VERSION, runs_enabled: true })
+      h.route(`/api/v1/runs/${RUN_ID}`, RUN)
+      h.route("/api/v1/projects/p1/contents", { ...EMPTY_CONTENTS, runs: [runRef()] })
+    })
+
+    // The run's own label renders both in the workspace tab strip and the
+    // identity bar, so more than one match is expected here.
+    expect(await screen.findAllByText("pypsa-eur")).not.toHaveLength(0)
+    // The workspace's own tab strip and the run's section tabs both render.
+    expect(screen.getAllByRole("tablist")).toHaveLength(2)
+    expect(location()).toBe(`/projects/p1/runs/${RUN_ID}`)
+  })
+
+  it("selects the Config tab from ?section=config and keeps the URL", async () => {
+    setup(`/projects/p1/runs/${RUN_ID}?section=config`, (h) => {
+      h.route("/api/v1/version/", { ...VERSION, runs_enabled: true })
+      h.route(`/api/v1/runs/${RUN_ID}`, RUN)
+      h.route(`/api/v1/runs/${RUN_ID}/config`, { detail: "No config snapshot" }, 404)
+      h.route(`/api/v1/runs/${RUN_ID}/config/deviations`, { detail: "none" }, 404)
+      h.route("/api/v1/projects/p1/contents", { ...EMPTY_CONTENTS, runs: [runRef()] })
+    })
+
+    expect(await screen.findByRole("tab", { name: /config/i })).toHaveAttribute("aria-selected", "true")
+    expect(location()).toBe(`/projects/p1/runs/${RUN_ID}?section=config`)
+  })
+
+  it("rewrites ?section= on a section click without adding a history entry", async () => {
+    setup(`/projects/p1/runs/${RUN_ID}`, (h) => {
+      h.route("/api/v1/version/", { ...VERSION, runs_enabled: true })
+      h.route(`/api/v1/runs/${RUN_ID}`, { ...RUN, status: "COMPLETED" })
+      h.route("/api/v1/projects/p1/contents", {
+        ...EMPTY_CONTENTS,
+        runs: [runRef({ status: "COMPLETED" })],
+      })
+    })
+    await screen.findAllByText("pypsa-eur")
+
+    const { default: userEvent } = await import("@testing-library/user-event")
+    await userEvent.click(screen.getByRole("tab", { name: /outputs/i }))
+
+    await waitFor(() => expect(location()).toBe(`/projects/p1/runs/${RUN_ID}?section=outputs`))
+    // A refinement of the same tab replaces, it never pushes a new entry.
+    expect(screen.getByTestId("navtype").textContent).toBe("REPLACE")
+  })
+
+  it("opens the job drawer for ?section=jobs&job=1", async () => {
+    setup(`/projects/p1/runs/${RUN_ID}?section=jobs&job=1`, (h) => {
+      h.route("/api/v1/version/", { ...VERSION, runs_enabled: true })
+      h.route(`/api/v1/runs/${RUN_ID}`, { ...RUN, status: "COMPLETED" })
+      h.route(`/api/v1/runs/${RUN_ID}/jobs`, RUN_JOBS)
+      h.route("/api/v1/projects/p1/contents", {
+        ...EMPTY_CONTENTS,
+        runs: [runRef({ status: "COMPLETED" })],
+      })
+    })
+
+    // Job 1's rule as the opened drawer's sheet title.
+    expect(await screen.findByRole("heading", { name: "per_sample" })).toBeInTheDocument()
+  })
+
+  it("titles the tab from the run's config basename", async () => {
+    setup(`/projects/p1/runs/${RUN_ID}`, (h) => {
+      h.route("/api/v1/version/", { ...VERSION, runs_enabled: true })
+      h.route(`/api/v1/runs/${RUN_ID}`, { ...RUN, configfile: "config/test/config.validator.yaml" })
+      h.route("/api/v1/projects/p1", {
+        id: "p1",
+        name: "Acme",
+        effective_role: "owner",
+        instance_visible: false,
+        is_personal: false,
+        via_admin: false,
+        path_missing: false,
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+      })
+      h.route("/api/v1/projects/p1/contents", {
+        ...EMPTY_CONTENTS,
+        runs: [runRef({ configfile: "config/test/config.validator.yaml" })],
+      })
+    })
+
+    await waitFor(() => expect(document.title).toBe("config.validator.yaml · Acme · PyPSA App"), {
+      timeout: 5000,
+    })
   })
 })
