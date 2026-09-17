@@ -183,7 +183,6 @@ def create_project(
     assistant's session artifacts work with no clone.
     """
     project = Project(
-        user_id=owner.id,
         name=name,
         description=description,
         is_personal=is_personal,
@@ -205,8 +204,13 @@ def ensure_personal_project(db: Session, user: User) -> Project:
     """
     existing = db.scalar(
         select(Project)
+        .join(ProjectMember, ProjectMember.project_id == Project.id)
         .options(selectinload(Project.members))
-        .where(Project.user_id == user.id, Project.is_personal.is_(True))
+        .where(
+            ProjectMember.user_id == user.id,
+            ProjectMember.role == ProjectRole.OWNER,
+            Project.is_personal.is_(True),
+        )
     )
     if existing is not None:
         return existing

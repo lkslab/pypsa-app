@@ -17,12 +17,11 @@ import pandas as pd
 import pypsa
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
 
 from pypsa_app.backend.api.routes.networks import router as networks_router
 from pypsa_app.backend.cache import get_network_cache
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import Network, Project, User
+from pypsa_app.backend.models import Network, Project
 from pypsa_app.backend.services.record import write_network_record
 
 if TYPE_CHECKING:
@@ -88,12 +87,10 @@ def tables(app: FastAPI, network: pypsa.Network, tmp_path: Path) -> Tables:
     write_network_record(network, record_path)
 
     with new_session() as db:
-        owner = db.scalars(select(User)).one()
-        project = Project(user_id=owner.id, name="p")
+        project = Project(name="p")
         db.add(project)
         db.flush()
         row = Network(
-            user_id=owner.id,
             project_id=project.id,
             filename="grid.nc",
             record_path=str(record_path),

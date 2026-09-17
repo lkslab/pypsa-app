@@ -15,7 +15,14 @@ from sqlalchemy.orm import Session
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.auth.password import hash_password, verify_password
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import Project, User, UserRole, UserStatus
+from pypsa_app.backend.models import (
+    Project,
+    ProjectMember,
+    ProjectRole,
+    User,
+    UserRole,
+    UserStatus,
+)
 from pypsa_app.backend.schemas.auth import LoginRequest, RegisterRequest, SetupRequest
 from pypsa_app.backend.services import auth as auth_service
 
@@ -52,6 +59,18 @@ def _seed_user(
     return user
 
 
+def _owned_project(db: Session, user: User) -> Project | None:
+    """The project ``user`` holds an OWNER membership on, ownership having
+    moved to ``project_members`` rather than a column on ``Project``."""
+    return db.scalar(
+        select(Project)
+        .join(ProjectMember, ProjectMember.project_id == Project.id)
+        .where(
+            ProjectMember.user_id == user.id, ProjectMember.role == ProjectRole.OWNER
+        )
+    )
+
+
 # --- setup --------------------------------------------------------------------
 
 
@@ -73,7 +92,7 @@ def test_setup_also_creates_a_personal_project(db: Session) -> None:
         SetupRequest(username="root", email="root@example.com", password=GOOD_PASSWORD),
     )
 
-    project = db.scalar(select(Project).where(Project.user_id == user.id))
+    project = _owned_project(db, user)
     assert project is not None
     assert project.is_personal is True
 
@@ -142,7 +161,7 @@ def test_register_enabled_creates_a_pending_user_when_approval_is_on(
     assert result.user.status == UserStatus.PENDING
     assert result.user.role == UserRole.MEMBER
     # A pending account still gets a personal project.
-    project = db.scalar(select(Project).where(Project.user_id == result.user.id))
+    project = _owned_project(db, result.user)
     assert project is not None
     assert project.is_personal is True
 

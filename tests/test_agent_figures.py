@@ -115,7 +115,7 @@ def other_user_client(app: FastAPI, db: Session) -> TestClient:
 def _add_project(
     db: Session, owner: User, *, instance_visible: bool = False
 ) -> Project:
-    project = Project(user_id=owner.id, name="p", instance_visible=instance_visible)
+    project = Project(name="p", instance_visible=instance_visible)
     project.members.append(ProjectMember(user_id=owner.id, role=ProjectRole.OWNER))
     db.add(project)
     db.commit()

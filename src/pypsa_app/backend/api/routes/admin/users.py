@@ -1,7 +1,7 @@
 """Admin user management routes.
 
-Includes CRUD, activity stats, and user-side mirrors of the user↔backend
-many-to-many relationship.
+Includes CRUD and user-side mirrors of the user↔backend many-to-many
+relationship.
 """
 
 from typing import Annotated
@@ -28,7 +28,6 @@ from pypsa_app.backend.schemas.auth import (
     UserListResponse,
     UserResponse,
     UserRoleUpdate,
-    UserStatsResponse,
 )
 from pypsa_app.backend.schemas.backend import BackendAssign, BackendResponse
 from pypsa_app.backend.schemas.common import MessageResponse
@@ -54,15 +53,6 @@ def get_user_detail(
 ) -> User:
     """Get a single user by ID."""
     return user
-
-
-@router.get("/users/{user_id}/stats")
-def get_user_stats(
-    user: Annotated[User, Depends(get_user(Permission.USERS_MANAGE))],
-    db: Annotated[Session, Depends(get_db)],
-) -> UserStatsResponse:
-    """Aggregated activity stats for a single user."""
-    return users_service.user_stats(db, user)
 
 
 @router.post("/users", response_model=UserResponse, status_code=201)

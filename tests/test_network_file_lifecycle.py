@@ -31,11 +31,10 @@ def make_network(db: Session, record_path: Path) -> Network:
     )
     db.add(owner)
     db.flush()
-    project = Project(user_id=owner.id, name="p")
+    project = Project(name="p")
     db.add(project)
     db.commit()
     network = Network(
-        user_id=owner.id,
         project_id=project.id,
         filename=f"{record_path.name}.nc",
         record_path=str(record_path),

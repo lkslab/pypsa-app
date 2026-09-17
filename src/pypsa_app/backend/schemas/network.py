@@ -7,7 +7,6 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, model_validator
 
 from pypsa_app.backend.models import ProjectRole
-from pypsa_app.backend.schemas.auth import UserPublicResponse
 from pypsa_app.backend.schemas.common import ListMeta
 
 
@@ -42,8 +41,7 @@ class NetworkResponse(BaseModel):
     meta: dict[str, Any] | None = None
     facets: dict[str, Any] | None = None
 
-    # Ownership and provenance
-    owner: UserPublicResponse
+    # Provenance
     source_run_id: UUID | None = None
     project_id: UUID
     # The caller's role on the network's project, stamped by the route/service
@@ -63,8 +61,6 @@ class NetworkResponse(BaseModel):
 
 class NetworkListMeta(ListMeta):
     """Extended pagination meta with network-specific fields"""
-
-    owners: list[UserPublicResponse] | None = None
 
 
 class NetworkListResponse(BaseModel):
