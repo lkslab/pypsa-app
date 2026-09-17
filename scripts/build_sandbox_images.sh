@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds one microVM guest image (Dockerfile's `sandbox` or `runner` stage)
 # and saves it as a Docker-loadable tarball at data/sandbox-images/<target>.tar.
-# Only the agent consumes `sandbox` so far, `runner` is the spike's.
+# The agent's tool-call executor boots `sandbox`. Its dry-run job class and
+# the launcher's run VMs both boot `runner`.
 #
 #   build_sandbox_images.sh [--check] [sandbox|runner]
 set -euo pipefail

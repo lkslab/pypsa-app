@@ -155,43 +155,6 @@ def sync_local_backend(db: Session) -> SnakedispatchBackend:
     return local_row
 
 
-def probe_backends(registry: BackendRegistry) -> None:
-    """Non-fatal startup health check over every backend the registry holds.
-
-    ``health()`` never raises by contract — each adapter reports an
-    unreachable backend as a ``None`` return, not an exception — so this
-    only branches on that: WARNING when unreachable, WARNING naming a
-    degraded (non-``"ok"``) launcher status, INFO with the reported
-    ``runtime`` otherwise, plus an extra WARNING when a backend reports
-    ``runtime == "microvm"`` with no ``image_digest`` (a launcher that
-    should be able to verify its image but hasn't). Either way the app still
-    starts; an unreachable or misreporting backend at startup does not stop
-    it from serving.
-    """
-    for backend_id, backend in registry.all_backends().items():
-        name = registry.get_name(backend_id)
-        health = backend.health()
-        if health is None:
-            logger.warning("Compute backend %s unreachable at startup", name)
-            continue
-        if health.status != "ok":
-            logger.warning(
-                "Compute backend %s degraded at startup (status=%s, runtime=%s)",
-                name,
-                health.status,
-                health.runtime,
-            )
-        else:
-            logger.info(
-                "Compute backend %s connected (runtime=%s)", name, health.runtime
-            )
-        if health.runtime == "microvm" and health.image_digest is None:
-            logger.warning(
-                "Compute backend %s reports runtime=microvm with no image_digest",
-                name,
-            )
-
-
 def is_local_backend(backend: SnakedispatchBackend | None) -> bool:
     """True when ``backend`` is the local Prefect sentinel backend.
 
@@ -213,7 +176,6 @@ __all__ = [
     # through this module attribute, so one test patch covers registry and probe.
     "compute_backend_for",
     "is_local_backend",
-    "probe_backends",
     "sync_backends",
     "sync_local_backend",
 ]

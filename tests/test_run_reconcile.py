@@ -13,6 +13,7 @@ import asyncio
 import logging
 import uuid
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
@@ -54,7 +55,7 @@ from pypsa_app.backend.services.run_status import (
 )
 from pypsa_app.backend.services.spawners import SpawnerMismatchError
 from pypsa_app.backend.tasks.serving import LocalPrefect
-from snakedispatch.models import JobStatusResponse
+from snakedispatch.models import HealthResponse, JobStatusResponse
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
 from tests.helpers.flows import new_flow_run
 
@@ -1190,6 +1191,73 @@ def test_lifespan_refuses_to_boot_on_a_spawner_mismatch(
     app = create_app(settings_module.settings)
     with (
         pytest.raises(RuntimeError, match="AGENT_EXEC_RUNTIME"),
+        TestClient(app),
+    ):
+        pass
+
+
+def test_lifespan_refuses_to_boot_on_a_launcher_capacity_mismatch(
+    app_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`verify_launcher_runtimes` raising during the lifespan (right after
+    `verify_agent_runtime`) must stop the app from ever serving, the same
+    `RuntimeError` idiom the spawner-mismatch check already uses."""
+    app_factory()  # isolated sqlite db, migrated, settings patched onto tmp_path
+
+    def _raise(_settings: object, _registry: object) -> None:
+        msg = "RUN_VM_SLOTS=2 exceeds the hard cap max_vms=1 of compute backend cluster"
+        raise SpawnerMismatchError(msg)
+
+    monkeypatch.setattr(main_module, "verify_launcher_runtimes", _raise)
+
+    app = create_app(settings_module.settings)
+    with (
+        pytest.raises(RuntimeError, match="RUN_VM_SLOTS"),
+        TestClient(app),
+    ):
+        pass
+
+
+def test_lifespan_refuses_to_boot_when_run_vm_limits_cannot_be_created(
+    app_factory,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_session_store,
+) -> None:
+    """`ensure_run_vm_limits` raising during the lifespan (server mode, a
+    configured backend) must stop the app from ever serving, the same
+    `RuntimeError` idiom the rate-limit storage and spawner-mismatch checks
+    already use. Server mode's own boot dependencies (Redis for sessions,
+    real backend HTTP health) are faked out, since only the run-VM-limits
+    gate is under test here.
+    """
+    app_factory(
+        mode="server",
+        ratelimit_enabled=False,
+        snakedispatch_backends="fake=http://backend.invalid",
+    )
+    monkeypatch.setattr(
+        main_module,
+        "get_cache_service",
+        lambda: SimpleNamespace(ping=lambda: True),
+    )
+    install_fake_backend(
+        monkeypatch,
+        FakeComputeBackend(
+            health_response=HealthResponse(
+                status="ok", transport=True, runtime="disabled"
+            )
+        ),
+    )
+
+    async def _raise(**_kwargs: object) -> None:
+        msg = "boom"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(main_module, "ensure_run_vm_limits", _raise)
+
+    app = create_app(settings_module.settings)
+    with (
+        pytest.raises(RuntimeError, match="Prefect API unreachable"),
         TestClient(app),
     ):
         pass

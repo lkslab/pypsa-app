@@ -24,7 +24,7 @@ from agent.bundle_tools import bundle_toolset
 from agent.check_tools import check_toolset
 from agent.deps import TurnDeps, back_channel_error, json_dict, json_list
 from agent.deps import headers as _headers
-from agent.executor import ExecResult, ExecutorError
+from agent.executor import ExecResult, ExecutorError, JobClass
 from agent.interview import CONSULTANT, study_instructions
 from agent.knowledge_tools import knowledge_toolset
 from agent.policy_tools import policy_toolset
@@ -174,12 +174,26 @@ def _exec_result(result: ExecResult) -> dict[str, Any]:
 
 
 async def _run_exec(
-    deps: TurnDeps, exec_config: ExecConfig, argv: list[str], root: Path
+    deps: TurnDeps,
+    exec_config: ExecConfig,
+    argv: list[str],
+    root: Path,
+    *,
+    timeout: int | None = None,  # noqa: ASYNC109 asyncio, not trio/anyio
+    job: JobClass = "tool",
 ) -> dict[str, Any]:
-    """Run one exec-tool command, reporting an `ExecutorError` as `{"error": ...}`."""
+    """Run one exec-tool command, reporting an `ExecutorError` as `{"error": ...}`.
+
+    `timeout` defaults to the tool-call timeout. The dry-run job class passes
+    its own (`exec_config.dryrun_timeout`) instead.
+    """
     try:
         result = await deps.executor.run(
-            argv, root, exec_config.timeout, exec_config.output_cap
+            argv,
+            root,
+            timeout if timeout is not None else exec_config.timeout,
+            exec_config.output_cap,
+            job=job,
         )
     except ExecutorError as e:
         return {"error": e.detail}
@@ -227,14 +241,23 @@ async def snakemake_impl(
     """Dry-run snakemake locally, or dispatch a real run through the app."""
     if not execute:
         exec_config, root = _require_project_dir(deps)
-        # -n is owned by the tool and prepended, so a bare no-dry-run call is impossible
+        # -n is owned by the tool and prepended, so a bare no-dry-run call is
+        # impossible. Run through pixi so the dry-run resolves the project's
+        # own pixi.lock environment.
         argv = (
-            ["snakemake", "-n"]
+            ["pixi", "run", "snakemake", "-n"]
             + (["--configfile", configfile] if configfile else [])
             + (extra_args or [])
             + (targets or [])
         )
-        return await _run_exec(deps, exec_config, argv, root)
+        return await _run_exec(
+            deps,
+            exec_config,
+            argv,
+            root,
+            timeout=exec_config.dryrun_timeout,
+            job="dryrun",
+        )
     try:
         response = await deps.http.post(
             f"{deps.app_base_url}/api/v1/agent/runs",

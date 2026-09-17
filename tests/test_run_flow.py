@@ -665,6 +665,7 @@ def test_drain_measures_consumed_bytes_not_characters() -> None:
     backend = _ByteMismatchTailBackend([first, second])
     spec = run_flow.RunSpec(
         run_id=uuid.uuid4(),
+        user_id=uuid.uuid4(),
         project_id=uuid.uuid4(),
         backend_id=uuid.uuid4(),
         workdir=Path("/tmp/does-not-matter"),

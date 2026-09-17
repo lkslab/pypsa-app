@@ -3,13 +3,17 @@
 Mirrors `tests/test_agent_executor.py`'s coverage of `LocalExecutor` so the
 two share the same `Executor` seam guarantees, plus the microVM-specific
 isolation guarantees (workdir visibility, the hidden app dir, no network, no
-inherited env or fds). Every test is `kvm`-marked and skips on a host without
-a usable `/dev/kvm` and a sandbox image (see `tests/conftest.py`'s
-`pytest_runtest_setup`); the dedicated KVM CI job is where these run for
-real. None of this module's own imports touch `microsandbox`, so it collects
-fine even without the `sandbox` extra installed -- only the `microvm_runtime`
-fixture (defined in conftest.py) imports `agent.sandbox` lazily, and only
-once a `kvm`-marked test actually runs.
+inherited env or fds) and, for the `dryrun` job class, the runner image's own
+guarantees (PUBLIC network, the workdir still visible, `pixi` on PATH). Every
+test is `kvm`-marked and skips on a host without a usable `/dev/kvm` and a
+sandbox image (see `tests/conftest.py`'s `pytest_runtest_setup`). The
+dedicated KVM CI job is where these run for real. `microvm_runtime` also
+depends on its own `runner_image` fixture, so a `dryrun`-job test additionally
+needs that image present. None of this module's own imports touch
+`microsandbox`, so it collects fine even without the `sandbox` extra
+installed. Only the `microvm_runtime` fixture (defined in conftest.py)
+imports `agent.sandbox` lazily, and only once a `kvm`-marked test actually
+runs.
 """
 
 import asyncio
@@ -138,6 +142,75 @@ async def test_workdir_visible_at_real_path_with_correct_ownership(
     created = tmp_path / "created-by-guest.txt"
     assert created.exists()
     assert created.stat().st_uid == os.getuid()
+
+
+async def test_tool_job_file_write_is_mirror_permissions_on_host(
+    microvm_runtime, tmp_path: Path
+) -> None:
+    """MIRROR host permissions. A guest write lands with the same mode a host
+    process creating the file would get (0o644 for a plain redirect)."""
+    executor = microvm_runtime.executor_for("user-a")
+
+    write = await executor.run(
+        ["/bin/sh", "-c", "echo hi > created-by-tool.txt"],
+        tmp_path,
+        timeout=10,
+        output_cap=1024,
+        job="tool",
+    )
+
+    assert write.exit_code == 0
+    created = tmp_path / "created-by-tool.txt"
+    assert oct(created.stat().st_mode)[-3:] == "644"
+
+
+async def test_dryrun_job_boots_the_runner_image_and_sees_the_workdir(
+    microvm_runtime, tmp_path: Path
+) -> None:
+    (tmp_path / "marker.txt").write_text("hi")
+    executor = microvm_runtime.executor_for("user-a")
+
+    result = await executor.run(
+        ["pixi", "--version"], tmp_path, timeout=60, output_cap=4096, job="dryrun"
+    )
+    assert result.exit_code == 0
+    assert "pixi" in result.stdout.lower()
+
+    listing = await executor.run(
+        ["/bin/sh", "-c", "ls"], tmp_path, timeout=60, output_cap=4096, job="dryrun"
+    )
+    assert "marker.txt" in listing.stdout
+
+
+async def test_tool_job_has_no_network_but_dryrun_job_does(
+    microvm_runtime, tmp_path: Path
+) -> None:
+    executor = microvm_runtime.executor_for("user-a")
+
+    tool_result = await executor.run(
+        [
+            "python3",
+            "-c",
+            (
+                "import urllib.request; "
+                "urllib.request.urlopen('https://example.org', timeout=5)"
+            ),
+        ],
+        tmp_path,
+        timeout=15,
+        output_cap=4096,
+        job="tool",
+    )
+    assert tool_result.exit_code != 0
+
+    dryrun_result = await executor.run(
+        ["curl", "-sS", "--max-time", "10", "https://example.org"],
+        tmp_path,
+        timeout=15,
+        output_cap=4096,
+        job="dryrun",
+    )
+    assert dryrun_result.exit_code == 0
 
 
 async def test_app_dir_is_hidden_and_guest_writes_never_reach_the_host(

@@ -1,13 +1,15 @@
 """Startup backend-sync: the DB half (`sync_backends`/`sync_local_backend`)
-and the registry it feeds (`BackendRegistry.load`), plus the startup health
-probe (`probe_backends`) that runs over it.
+and the registry it feeds (`BackendRegistry.load`).
+
+The startup health probe over the registry is `verify_launcher_runtimes`
+(`tests/test_spawners.py`); it used to be a separate `probe_backends` pass
+here, folded away to stop probing every backend twice at boot.
 
 The lifespan assertion (a real `create_app` run populating
 `app.state.backend_registry`) lives in `test_run_reconcile.py`, extending its
 existing lifespan test.
 """
 
-import logging
 import uuid
 
 import pytest
@@ -16,18 +18,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.models import SnakedispatchBackend
-from pypsa_app.backend.services import backend_registry as backend_registry_module
 from pypsa_app.backend.services.backend_registry import (
     LOCAL_BACKEND_NAME,
     LOCAL_BACKEND_URL,
     BackendRegistry,
-    probe_backends,
     sync_backends,
     sync_local_backend,
 )
-from pypsa_app.backend.services.compute import ComputeBackend
-from snakedispatch.models import HealthResponse
-from tests.helpers.compute import FakeComputeBackend
 
 
 @pytest.fixture
@@ -147,77 +144,3 @@ def test_load_on_an_unrelated_backend_id_is_a_noop() -> None:
     registry.load([])
 
     assert registry.get_backend(uuid.uuid4()) is None
-
-
-# --- probe_backends ------------------------------------------------------------
-
-
-def _registry_with(
-    monkeypatch: pytest.MonkeyPatch, backend: ComputeBackend, name: str = "stub"
-) -> BackendRegistry:
-    monkeypatch.setattr(
-        backend_registry_module, "compute_backend_for", lambda _row: backend
-    )
-    registry = BackendRegistry()
-    registry.register(uuid.uuid4(), name, "http://stub.invalid")
-    return registry
-
-
-def test_probe_backends_logs_the_reported_runtime(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    health = HealthResponse(status="ok", transport=True, runtime="unsafe-process")
-    registry = _registry_with(
-        monkeypatch, FakeComputeBackend(health_response=health), name="stub"
-    )
-
-    with caplog.at_level(logging.INFO, logger=backend_registry_module.__name__):
-        probe_backends(registry)
-
-    assert "stub" in caplog.text
-    assert "unsafe-process" in caplog.text
-
-
-def test_probe_backends_does_not_raise_when_backend_returns_none(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    registry = _registry_with(
-        monkeypatch, FakeComputeBackend(health_response=None), name="stub"
-    )
-
-    with caplog.at_level(logging.WARNING, logger=backend_registry_module.__name__):
-        probe_backends(registry)
-
-    assert "unreachable" in caplog.text
-
-
-def test_probe_backends_warns_on_degraded_status(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    health = HealthResponse(status="degraded", transport=True, runtime="unsafe-process")
-    registry = _registry_with(
-        monkeypatch, FakeComputeBackend(health_response=health), name="stub"
-    )
-
-    with caplog.at_level(logging.WARNING, logger=backend_registry_module.__name__):
-        probe_backends(registry)
-
-    assert "degraded" in caplog.text
-    assert "stub" in caplog.text
-
-
-def test_probe_backends_warns_on_microvm_runtime_without_image_digest(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    health = HealthResponse(
-        status="ok", transport=True, runtime="microvm", image_digest=None
-    )
-    registry = _registry_with(
-        monkeypatch, FakeComputeBackend(health_response=health), name="stub"
-    )
-
-    with caplog.at_level(logging.WARNING, logger=backend_registry_module.__name__):
-        probe_backends(registry)
-
-    assert "microvm" in caplog.text
-    assert "stub" in caplog.text

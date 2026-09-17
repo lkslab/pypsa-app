@@ -232,16 +232,22 @@ def test_local_run_gets_cache_flags_and_env_before_configfile(
 
     argv = argv_log.read_text().splitlines()
     cache_dir = str(snakemake_cache_dir())
+    job_id = res.json()["id"]
+    # The wrapper's own `--unlock` invocation runs first and logs its own
+    # argv (just `--unlock --configfile ...`, no cache flags), so the main
+    # invocation's `--configfile` is only ever found from `cache_index` on.
     cache_index = argv.index("--cache")
     assert argv[cache_index : cache_index + 3] == [
         "--cache",
         "--local-storage-prefix",
-        storage_prefix_path(cache_dir),
+        storage_prefix_path(cache_dir, job_id),
     ]
-    assert cache_index < argv.index("--configfile")
+    assert cache_index < argv.index("--configfile", cache_index)
     assert argv[-1] == f"SNAKEMAKE_OUTPUT_CACHE={output_cache_path(cache_dir)}"
     assert Path(output_cache_path(cache_dir)).is_dir()
-    assert Path(storage_prefix_path(cache_dir)).is_dir()
+    # The wrapper removes its own per-job storage subdirectory once the run
+    # exits, so only the shared parent survives.
+    assert not Path(storage_prefix_path(cache_dir, job_id)).exists()
 
 
 def test_registered_project_run_shares_the_app_wide_cache(

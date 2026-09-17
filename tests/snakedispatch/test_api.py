@@ -115,6 +115,35 @@ class TestCreateJob:
             )
             assert resp.status_code == 422
 
+    async def test_second_job_in_a_busy_workdir_is_409(
+        self, tmp_path: Path, workdir: Path
+    ) -> None:
+        async with _launcher_client(tmp_path, sleep=30.0) as client:
+            await client.put(f"/jobs/{JOB_ID}", json={"workdir_path": str(workdir)})
+
+            resp = await client.put("/jobs/job-2", json={"workdir_path": str(workdir)})
+
+            assert resp.status_code == 409
+            assert (
+                resp.json()["detail"] == "Another run is still active in this project"
+            )
+
+            await client.post(
+                f"/jobs/{JOB_ID}/cancel", params={"workdir": str(workdir)}
+            )
+
+    async def test_unlock_line_precedes_the_main_invocation_in_the_argv_log(
+        self, tmp_path: Path, workdir: Path
+    ) -> None:
+        argv_log = tmp_path / "argv.log"
+        async with _launcher_client(tmp_path, sleep=0.1, argv_log=argv_log) as client:
+            await client.put(f"/jobs/{JOB_ID}", json={"workdir_path": str(workdir)})
+            await _wait_for_exit(client, JOB_ID, workdir)
+
+        lines = argv_log.read_text().splitlines()
+        assert lines[0] == "--unlock"
+        assert lines.index("--unlock") < lines.index("--rerun-incomplete")
+
 
 class TestGetJob:
     async def test_reports_lifecycle_to_exited(
@@ -279,6 +308,10 @@ class TestHealth:
                 "runtime": "unsafe-process",
                 "image_digest": None,
                 "kvm_available": None,
+                "vm_cpus": None,
+                "vm_memory_mib": None,
+                "max_vms": None,
+                "host_memory_mib": None,
             }
 
     async def test_degraded_when_transport_probe_fails(
@@ -314,6 +347,25 @@ class TestLocalRunsDisabled:
             )
             assert resp.status_code == 503
             assert resp.json()["detail"] == "Local runs are disabled on this launcher"
+
+
+class TestLauncherBusy:
+    async def test_create_job_is_503_with_client_facing_detail(
+        self, tmp_path: Path, workdir: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from snakedispatch.backend import LauncherBusyError, ShellBackend
+
+        async def _raises_busy(self: ShellBackend, job_id: str, spec: object) -> None:
+            raise LauncherBusyError
+
+        monkeypatch.setattr(ShellBackend, "create", _raises_busy)
+
+        async with _launcher_client(tmp_path) as client:
+            resp = await client.put(
+                f"/jobs/{JOB_ID}", json={"workdir_path": str(workdir)}
+            )
+            assert resp.status_code == 503
+            assert resp.json()["detail"] == "All run VM slots on this launcher are busy"
 
 
 class TestLifespan:

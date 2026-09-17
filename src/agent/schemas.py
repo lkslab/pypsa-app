@@ -35,6 +35,7 @@ class ExecConfig(BaseModel):
     timeout: int
     output_cap: int
     default_repo_url: str
+    dryrun_timeout: int
 
 
 class ProjectDirInfo(BaseModel):

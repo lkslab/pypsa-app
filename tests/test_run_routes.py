@@ -703,15 +703,24 @@ def test_hpc_run_creation_returns_queued_with_the_flow_run_id(
     submitted = threading.Event()
     release = threading.Event()
 
-    class _BlockingClient:
+    class _BlockingClient(FakeComputeBackend):
+        """`FakeComputeBackend`, blocking `create` on `release` after
+        signalling `submitted`, so the assertion on the freshly created row
+        cannot race the flow's own background thread.
+        """
+
         def create(self, job_id: str, spec: JobCreate) -> JobStatusResponse:
             submitted.set()
             release.wait(timeout=5)
-            return JobStatusResponse(
-                job_id=job_id, state="exited", exit_code=0, git_sha="a" * 40
-            )
+            return super().create(job_id, spec)
 
-    monkeypatch.setattr(run_flow, "compute_backend_for", lambda _b: _BlockingClient())
+    blocking_client = _BlockingClient(
+        statuses=[
+            JobStatusResponse(job_id="", state="exited", exit_code=0, git_sha="a" * 40)
+        ],
+        health_response=None,
+    )
+    monkeypatch.setattr(run_flow, "compute_backend_for", lambda _b: blocking_client)
 
     res = TestClient(app).post(
         "/runs/",

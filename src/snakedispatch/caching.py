@@ -4,7 +4,11 @@
 `--local-storage-prefix <dir>` right after and callers insert the pair as a
 unit, before `--configfile`. The subdirs named here (`output-cache`, `storage`)
 under one `cache_dir` are the layout both sides resolve against, so neither
-imports the other.
+imports the other. `output-cache` is shared across every run. `storage` is
+scoped one level deeper, per `job_id`, so a cancelled run's leftovers (and its
+`.snakemake/incomplete` markers under the old shared prefix) can never leak
+into the next one. The wrapper owns removing its own subdirectory once the
+run exits.
 """
 
 from __future__ import annotations
@@ -17,13 +21,13 @@ OUTPUT_CACHE_ENV = "SNAKEMAKE_OUTPUT_CACHE"
 
 
 def output_cache_path(cache_dir: str) -> str:
-    """The output-cache directory under `cache_dir`."""
+    """The output-cache directory under `cache_dir`, shared by every run."""
     return str(PurePosixPath(cache_dir) / OUTPUT_CACHE_SUBDIR)
 
 
-def storage_prefix_path(cache_dir: str) -> str:
-    """The local-storage-prefix directory under `cache_dir`."""
-    return str(PurePosixPath(cache_dir) / STORAGE_SUBDIR)
+def storage_prefix_path(cache_dir: str, job_id: str) -> str:
+    """The local-storage-prefix directory for one run, keyed by `job_id`."""
+    return str(PurePosixPath(cache_dir) / STORAGE_SUBDIR / job_id)
 
 
 def cache_env(cache_dir: str) -> dict[str, str]:
@@ -31,6 +35,10 @@ def cache_env(cache_dir: str) -> dict[str, str]:
     return {OUTPUT_CACHE_ENV: output_cache_path(cache_dir)}
 
 
-def cache_args(cache_dir: str) -> list[str]:
+def cache_args(cache_dir: str, job_id: str) -> list[str]:
     """The snakemake CLI flags that turn on both caches, always paired."""
-    return ["--cache", "--local-storage-prefix", storage_prefix_path(cache_dir)]
+    return [
+        "--cache",
+        "--local-storage-prefix",
+        storage_prefix_path(cache_dir, job_id),
+    ]

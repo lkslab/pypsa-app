@@ -20,6 +20,7 @@ from pypsa_app.backend.cache import get_cache_service
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.services.backend_registry import BackendRegistry
 from pypsa_app.backend.services.spawners import (
+    SpawnerHealth,
     SpawnerProbe,
     probe_agent,
     probe_launcher,
@@ -190,6 +191,19 @@ async def _check_agent(settings: Settings) -> Check:
 SNAKEDISPATCH_PROBE_TIMEOUT = 3.0
 
 
+def _snakedispatch_entry(name: str, health: SpawnerHealth) -> str:
+    """One backend's `healthy`-detail entry. A `microvm` backend's carries its
+    digest, size and cap so an operator can read capacity off `/health`
+    without a separate launcher query. Every other runtime stays the plain
+    `name=runtime` this check has always reported."""
+    if health.runtime == "microvm":
+        return (
+            f"{name}=microvm {health.image_digest} "
+            f"{health.vm_cpus}c/{health.vm_memory_mib}MiB max_vms={health.max_vms}"
+        )
+    return f"{name}={health.runtime}"
+
+
 async def _check_snakedispatch(settings: Settings, registry: BackendRegistry) -> Check:
     """Every registered launcher backend, probed concurrently: `unhealthy`
     naming any backend still hanging past the budget, any that is unreachable,
@@ -254,7 +268,7 @@ async def _check_snakedispatch(settings: Settings, registry: BackendRegistry) ->
         return _unsandboxed(f"unsandboxed: {', '.join(unsandboxed)}")
 
     detail = ", ".join(
-        f"{name}={probe.health.runtime}"
+        _snakedispatch_entry(name, probe.health)
         for name, probe in sorted(probes.items())
         if probe.health is not None
     )

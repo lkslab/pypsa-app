@@ -4,6 +4,7 @@ Separate from `pypsa_app.backend.settings.Settings`: the agent runs as its own
 process/image with its own env surface, `AGENT_`-prefixed throughout.
 """
 
+from pathlib import PurePosixPath
 from typing import Self
 
 from pydantic import Field, model_validator
@@ -84,10 +85,81 @@ class AgentSettings(BaseSettings):
         ),
         json_schema_extra={"category": _CATEGORY},
     )
+    runner_image: str | None = Field(
+        default=None,
+        description=(
+            "Registry reference or saved tarball of the dry-run runner "
+            "image. Required when exec_runtime is microvm."
+        ),
+        json_schema_extra={"category": _CATEGORY},
+    )
+    pixi_cache_dir: str | None = Field(
+        default=None,
+        description=(
+            "Absolute path to the pixi package cache shared across dry-run "
+            "sandboxes. Required when exec_runtime is microvm."
+        ),
+        json_schema_extra={"category": _CATEGORY},
+    )
+    download_cache_dir: str | None = Field(
+        default=None,
+        description=(
+            "Absolute path to Snakemake's shared download cache, mounted "
+            "into each dry-run sandbox."
+        ),
+        json_schema_extra={"category": _CATEGORY},
+    )
+    dryrun_cpus: int = Field(
+        default=2,
+        ge=1,
+        description="vCPUs allotted to each dry-run sandbox.",
+        json_schema_extra={"category": _CATEGORY},
+    )
+    dryrun_memory_mib: int = Field(
+        default=4096,
+        ge=1,
+        description="Memory in MiB allotted to each dry-run sandbox.",
+        json_schema_extra={"category": _CATEGORY},
+    )
+    dryrun_rootfs_mib: int = Field(
+        default=2048,
+        ge=1,
+        description="Root filesystem size in MiB for each dry-run sandbox.",
+        json_schema_extra={"category": _CATEGORY},
+    )
+    cache_quota_mib: int = Field(
+        default=512000,
+        ge=1,
+        description="Quota in MiB for a dry-run sandbox's cache bind mounts.",
+        json_schema_extra={"category": _CATEGORY},
+    )
 
     @model_validator(mode="after")
     def _microvm_requires_image(self) -> Self:
         if self.exec_runtime == "microvm" and not self.sandbox_image:
             msg = "AGENT_SANDBOX_IMAGE is required when AGENT_EXEC_RUNTIME=microvm"
             raise ValueError(msg)
+        return self
+
+    @model_validator(mode="after")
+    def _microvm_requires_runner_image(self) -> Self:
+        if self.exec_runtime == "microvm" and not self.runner_image:
+            msg = "AGENT_RUNNER_IMAGE is required when AGENT_EXEC_RUNTIME=microvm"
+            raise ValueError(msg)
+        return self
+
+    @model_validator(mode="after")
+    def _microvm_requires_pixi_cache_dir(self) -> Self:
+        if self.exec_runtime == "microvm" and not self.pixi_cache_dir:
+            msg = "AGENT_PIXI_CACHE_DIR is required when AGENT_EXEC_RUNTIME=microvm"
+            raise ValueError(msg)
+        return self
+
+    @model_validator(mode="after")
+    def _cache_dirs_absolute(self) -> Self:
+        for name in ("pixi_cache_dir", "download_cache_dir"):
+            value = getattr(self, name)
+            if value is not None and not PurePosixPath(value).is_absolute():
+                msg = f"AGENT_{name.upper()} must be an absolute path"
+                raise ValueError(msg)
         return self

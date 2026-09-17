@@ -124,6 +124,7 @@ def test_turn_request_roundtrips_exec_and_project() -> None:
         "timeout": 120,
         "output_cap": 32768,
         "default_repo_url": "https://github.com/PyPSA/pypsa-eur",
+        "dryrun_timeout": 300,
     }
     raw["project"] = {
         "project_id": "p1",

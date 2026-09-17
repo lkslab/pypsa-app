@@ -276,6 +276,7 @@ def _exec_request(project: ProjectDirInfo) -> TurnRequest:
             timeout=30,
             output_cap=4096,
             default_repo_url="http://repo",
+            dryrun_timeout=300,
         ),
         project=project,
     )

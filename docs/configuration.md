@@ -71,6 +71,8 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `PIXI_PATH` | Pixi executable the local compute backend uses to run snakemake in-process. A bare name is resolved via PATH; a full path bypasses PATH lookup. | `pixi` | both |
 | `RUN_MAX_QUEUE_AGE` | Maximum seconds a run may stay QUEUED before the reconcile loop fails the run with a 'no worker' reason | `1800` | server |
 | `RUN_MAX_DURATION` | Maximum seconds a run may stay RUNNING before the reconcile loop stops and fails the run | `259200` | server |
+| `RUN_VM_SLOTS` | Size of the 'run-vm-slots' Prefect global concurrency limit: how many run VMs may exist on the launcher's host at once. Applies only to backends reporting the microvm runtime. | `1` | server |
+| `RUN_VM_PER_USER` | Size of each user's 'run-vm-user-<id>' Prefect global concurrency limit: how many run VMs one user may hold at once. Applies only to backends reporting the microvm runtime. | `1` | server |
 | `CALLBACK_URL_ALLOWED_DOMAINS` | Comma-separated list of allowed domains for run callback URLs (e.g. hooks.myorg.dev,example.com). Callbacks are rejected unless the host matches. Empty disables callbacks entirely. | `` | server |
 | `SNAKEDISPATCH_BACKENDS` | Comma-separated list of Snakedispatch backends in name=url format (e.g. cluster-a=http://sd-a:8000,cluster-b=http://sd-b:8000) | - | server |
 
@@ -95,6 +97,7 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `AGENT_EXEC_TIMEOUT` | Wall clock limit in seconds for one execution tool call. | `120` | server |
 | `AGENT_EXEC_OUTPUT_CAP` | Max bytes of combined stdout/stderr kept per execution call. | `32768` | server |
 | `AGENT_EXEC_PYTHON` | Interpreter used for the run_python tool. | `python3` | server |
+| `AGENT_DRYRUN_TIMEOUT` | Wall clock limit in seconds for one snakemake dry-run call. | `300` | server |
 | `KNOWLEDGE_REPO_TOKEN` | GitHub token for cloning the private knowledge base repo. Unset relies on ambient git credentials. | - | server |
 | `AGENT_DEFAULT_WORKFLOW_REPO` | Default workflow repo the agent checks out for a new workdir. | `https://github.com/PyPSA/pypsa-eur` | server |
 
@@ -140,6 +143,13 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `AGENT_SANDBOX_MAX_VMS` | Global cap on concurrently running tool-call sandboxes. | `4` | agent |
 | `AGENT_SANDBOX_MAX_VMS_PER_USER` | Per-user cap on concurrently running tool-call sandboxes. | `2` | agent |
 | `AGENT_SANDBOX_ADMISSION_WAIT` | Seconds a tool call waits for a free sandbox admission slot before failing. | `30.0` | agent |
+| `AGENT_RUNNER_IMAGE` | Registry reference or saved tarball of the dry-run runner image. Required when exec_runtime is microvm. | - | agent |
+| `AGENT_PIXI_CACHE_DIR` | Absolute path to the pixi package cache shared across dry-run sandboxes. Required when exec_runtime is microvm. | - | agent |
+| `AGENT_DOWNLOAD_CACHE_DIR` | Absolute path to Snakemake's shared download cache, mounted into each dry-run sandbox. | - | agent |
+| `AGENT_DRYRUN_CPUS` | vCPUs allotted to each dry-run sandbox. | `2` | agent |
+| `AGENT_DRYRUN_MEMORY_MIB` | Memory in MiB allotted to each dry-run sandbox. | `4096` | agent |
+| `AGENT_DRYRUN_ROOTFS_MIB` | Root filesystem size in MiB for each dry-run sandbox. | `2048` | agent |
+| `AGENT_CACHE_QUOTA_MIB` | Quota in MiB for a dry-run sandbox's cache bind mounts. | `512000` | agent |
 
 ## Snakedispatch launcher
 
@@ -151,6 +161,15 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `SNAKEDISPATCH_DEFAULT_SNAKEMAKE_ARGS` | Snakemake CLI args prepended to every run's own args. | `[]` | snakedispatch |
 | `SNAKEDISPATCH_LAUNCH_TIMEOUT` | Seconds to wait for a launched run's pid file to appear. | `10.0` | snakedispatch |
 | `SNAKEDISPATCH_CACHE_DIR` | Absolute path to Snakemake's shared output cache and local storage prefix. Unset disables the shared cache. | - | snakedispatch |
+| `SNAKEDISPATCH_IMAGE` | Run VM guest image, a tarball path or a registry reference. Required when local_runtime is 'microvm'. | - | snakedispatch |
+| `SNAKEDISPATCH_VM_CPUS` | vCPUs for a run VM. Unset resolves to the host's core count minus one (see resolved_vm_cpus). | - | snakedispatch |
+| `SNAKEDISPATCH_VM_MEMORY_MIB` | Memory in MiB for a run VM. Unset resolves to the host's memory minus headroom for max_vms concurrent VMs (see resolved_vm_memory_mib). | - | snakedispatch |
+| `SNAKEDISPATCH_VM_ROOTFS_MIB` | Root filesystem size in MiB for a run VM's guest disk. | `8192` | snakedispatch |
+| `SNAKEDISPATCH_WORKDIR_QUOTA_MIB` | Quota in MiB for a run VM's workdir bind mount. | `204800` | snakedispatch |
+| `SNAKEDISPATCH_CACHE_QUOTA_MIB` | Quota in MiB for a run VM's shared cache bind mount. | `512000` | snakedispatch |
+| `SNAKEDISPATCH_MAX_VMS` | Maximum number of run VMs this launcher may hold open at once. | `1` | snakedispatch |
+| `SNAKEDISPATCH_PIXI_CACHE_DIR` | Absolute path to the pixi package cache shared across run VMs. Required when local_runtime is 'microvm'. | - | snakedispatch |
+| `SNAKEDISPATCH_DOWNLOAD_CACHE_DIR` | Absolute path to Snakemake's shared download cache, mounted into each run VM. | - | snakedispatch |
 | `SNAKEDISPATCH_SSH__HOST` | Hostname or IP of the HPC head node. | - | snakedispatch |
 | `SNAKEDISPATCH_SSH__USER` | SSH username on the HPC head node. | - | snakedispatch |
 | `SNAKEDISPATCH_SSH__KEY_PATH` | Path to the SSH private key. | `~/.ssh/id_rsa` | snakedispatch |

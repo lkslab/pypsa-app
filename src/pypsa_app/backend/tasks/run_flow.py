@@ -49,6 +49,10 @@ from pypsa_app.backend.services.compute import (
     compute_backend_for,
 )
 from pypsa_app.backend.services.project_workdir import exclude_app_dir, project_dir
+from pypsa_app.backend.services.run_limits import (
+    ensure_run_vm_limits_sync,
+    hold_run_vm_slot,
+)
 from pypsa_app.backend.services.run_record import apply_events
 from pypsa_app.backend.services.run_status import (
     REASON_ADOPTION_FAILED,
@@ -75,7 +79,7 @@ if TYPE_CHECKING:
 
     from pypsa_app.backend.services.compute import ComputeBackend
     from snakedispatch.control import Stream
-    from snakedispatch.models import JobStatusResponse
+    from snakedispatch.models import JobStatusResponse, Runtime
 
 logger = logging.getLogger(__name__)
 
@@ -137,6 +141,7 @@ class RunSpec:
     """
 
     run_id: uuid.UUID
+    user_id: uuid.UUID
     project_id: uuid.UUID
     backend_id: uuid.UUID
     # The checkout the run executes in, and whether it is the user's own
@@ -169,6 +174,7 @@ def _spec_from(run: Run) -> RunSpec:
     in_place = project.path is not None
     return RunSpec(
         run_id=run.id,
+        user_id=run.user_id,
         project_id=project.id,
         backend_id=run.backend_id,
         workdir=project_dir(project),
@@ -217,7 +223,14 @@ def _job_create(spec: RunSpec) -> JobCreate:
         configfile=spec.configfile,
         snakemake_args=spec.snakemake_args,
         extra_files=spec.extra_files,
+        max_duration_seconds=settings.run_max_duration,
     )
+
+
+def _backend_runtime(backend: ComputeBackend) -> Runtime | None:
+    """The backend's reported runtime, or `None` off an unreachable/no-op health."""
+    health = backend.health()
+    return health.runtime if health is not None else None
 
 
 def _retryable_launch_error(
@@ -402,6 +415,27 @@ def monitor(
         time.sleep(MONITOR_INTERVAL)
 
 
+def _launch_and_monitor(spec: RunSpec, backend: ComputeBackend) -> JobStatusResponse:
+    """Run `launch`+`monitor`, holding a run VM slot around both when the
+    backend reports `microvm`.
+
+    No timeout on the wait. A run with no free slot stays QUEUED, which
+    `RUN_MAX_QUEUE_AGE` only punishes once no worker is alive to eventually
+    pick it up (`services/run_reconcile.py`).
+    """
+    if _backend_runtime(backend) != "microvm":
+        launch(spec, backend)
+        return monitor(spec, backend)
+    ensure_run_vm_limits_sync(
+        slots=settings.run_vm_slots,
+        per_user=settings.run_vm_per_user,
+        user_id=spec.user_id,
+    )
+    with hold_run_vm_slot(spec.user_id):
+        launch(spec, backend)
+        return monitor(spec, backend)
+
+
 def _best_effort_cancel(spec: RunSpec, backend: ComputeBackend) -> None:
     """Ask the backend to stop the job, swallowing (and logging) failure."""
     try:
@@ -529,8 +563,7 @@ def run_workflow_flow() -> None:
             prepare(spec)
             reached_launch = True
             may_still_be_running = True
-            launch(spec, backend)
-            job_status = monitor(spec, backend)
+            job_status = _launch_and_monitor(spec, backend)
             may_still_be_running = False
             status, exit_code, reason = _coarse_outcome(job_status)
             if status is RunStatus.COMPLETED:

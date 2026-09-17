@@ -75,9 +75,8 @@ make test-stack-down   # tear it down (-v, so the next boot starts empty)
 
 make check-compose  # render every compose stack shape (dev/test/isolated/sandbox/preview), Docker-only, not part of `make check`
 
-make sandbox-images  # build the agent's sandbox image, save it to data/sandbox-images/sandbox.tar
-bash scripts/build_sandbox_images.sh runner  # the prototype workflow-run guest image (data/sandbox-images/runner.tar), spike-only for now
-uv run python scripts/spike_run_vm.py --help  # the run-VM feasibility spike driver (Forgejo #59); throwaway, state under data/spike/
+make sandbox-images  # build both microVM guest images: data/sandbox-images/{sandbox,runner}.tar
+bash scripts/build_sandbox_images.sh runner  # just the run VM's guest image, what tests/snakedispatch/test_transport_microvm_kvm.py boots
 ```
 
 `make dev` is live: the `api` container bind-mounts `src/` and runs with `--reload`, and a
@@ -88,8 +87,10 @@ Raw compose (what the Makefile wraps): `docker compose -f compose/compose.yaml -
 
 `AGENT_EXEC_RUNTIME` (`compose/.env.local`) is one line feeding two containers: the `api` and the
 `agent` both read it, and the app refuses to boot on a mismatch with the agent's own report. It
-defaults to `unsafe-process` (tool calls run unsandboxed). `compose/compose.sandbox.yaml` is an
-opt-in overlay to `microvm`, picked up only on a host with `/dev/kvm`: the Makefile probes
+defaults to `unsafe-process` (tool calls run unsandboxed); the launcher's own `local_runtime`
+(`compose/snakedispatch.config.yaml`, `SNAKEDISPATCH_LOCAL_RUNTIME` overrides it) defaults the same
+way for runs. `compose/compose.sandbox.yaml` is an opt-in overlay switching both to `microvm`,
+picked up only on a host with `/dev/kvm`: the Makefile probes
 `KVM_GID := $(shell test -e /dev/kvm && stat -c %g /dev/kvm)` (GNU `stat`; empty, hence no overlay,
 on any host without the device — including a Mac, where `stat -c` isn't even the right flag) and
 adds `-f compose/compose.sandbox.yaml` to `COMPOSE`/`COMPOSE_TEST`/`COMPOSE_ISO` whenever it is
@@ -97,13 +98,28 @@ non-empty. The probe only runs when nothing already set `KVM_GID`, so an env var
 override always wins — `KVM_GID= make dev` forces the base stack even on a KVM host. On a host
 where the overlay is in play, `make dev`, `make test-stack-up` and `make test-stack-up-isolated`
 also depend on `make sandbox-images`, which shells out to the build script's own `--check` first
-so a tarball that already reflects the current Dockerfile and pinned requirements isn't rebuilt on
-every invocation. The overlay gives the `agent` and `snakedispatch` containers `/dev/kvm` and
-`KVM_GID`; `entrypoint.sh` adds `appuser` to a group sharing that gid (creating one if the host's
-doesn't already exist in the container) before dropping to it via `gosu`, so the sandbox runtime
-opens the device without the container running as root or gaining capabilities. It refuses to
-boot instead if `KVM_GID=0` (the device is owned by the root group on the host) rather than put
+per target so a tarball that already reflects the current Dockerfile and pinned requirements isn't
+rebuilt on every invocation. The overlay gives the `agent` and `snakedispatch` containers `/dev/kvm`
+and `KVM_GID`; `entrypoint.sh` adds `appuser` to a group sharing that gid (creating one if the
+host's doesn't already exist in the container) before dropping to it via `gosu`, so the sandbox
+runtime opens the device without the container running as root or gaining capabilities. It refuses
+to boot instead if `KVM_GID=0` (the device is owned by the root group on the host) rather than put
 appuser in root.
+
+Both `microvm` runtimes need a warm pixi cache: `AGENT_PIXI_CACHE_DIR`/`SNAKEDISPATCH_PIXI_CACHE_DIR`
+(and the optional `*_DOWNLOAD_CACHE_DIR`) point each container at the same host-side
+`data/snakedispatch/pixi-cache` bind mount, and a cold cache measured 48x slower installing a
+workflow's conda env than a warm one in the spike this replaced. Warm it once with
+`docker compose exec snakedispatch pixi install --manifest-path <workdir>/pyproject.toml`, or by
+running a workflow once under `local_runtime: unsafe-process` first. microsandbox itself keeps no
+state outside the spawner container (`/home/appuser/.microsandbox`), so restarting `agent` or
+`snakedispatch` silently ends every run VM it held; the reconcile poller (`run_sync_interval`) is
+what notices and marks those runs crashed. `RUN_VM_SLOTS`/`RUN_VM_PER_USER` (`Settings`, both
+server-only) cap concurrent run VMs host-wide and per user, mirrored into Prefect global
+concurrency limits (`services/run_limits.py`) the run flow acquires before launching.
+`RUN_VM_SLOTS` must not exceed a microvm launcher's own `SNAKEDISPATCH_MAX_VMS`: the app refuses
+to boot on that mismatch (`verify_launcher_runtimes`), so raising one without the other is a
+boot failure, not a silent overcommit.
 
 ### Test suites
 

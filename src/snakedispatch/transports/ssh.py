@@ -12,6 +12,7 @@ import asyncio
 import contextlib
 import logging
 import shlex
+import signal
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, TypeVar, cast
 
@@ -175,11 +176,18 @@ class SSHTransport(Transport):
             stderr=_as_text(result.stderr),
         )
 
-    async def spawn_detached(self, script: str, *, cwd: str) -> None:
+    async def spawn_detached(
+        self,
+        script: str,
+        *,
+        job_id: str,  # noqa: ARG002 unused, the pid file is this transport's handle
+        workdir: str,
+        max_duration: float | None = None,  # noqa: ARG002 no host-side timeout over SSH
+    ) -> None:
         # nohup survives SSH channel close, & runs in background, and the
         # /dev/null redirects detach stdin/stdout/stderr so nothing blocks.
         cmd = (
-            f"cd {shlex.quote(cwd)} && nohup bash {shlex.quote(script)} "
+            f"cd {shlex.quote(workdir)} && nohup bash {shlex.quote(script)} "
             "</dev/null >/dev/null 2>&1 &"
         )
 
@@ -243,8 +251,36 @@ class SSHTransport(Transport):
 
         return await self._with_retry(_stat, description="file_size")
 
-    async def kill_group(self, pid: int, signal: int) -> bool:
-        cmd = f"kill -{signal} -- -$(ps -o pgid= -p {pid} | tr -d ' ')"
+    async def list_dir(self, path: str) -> list[str]:
+        async def _list(conn: asyncssh.SSHClientConnection) -> list[str]:
+            try:
+                async with conn.start_sftp_client() as sftp:
+                    names = await sftp.listdir(path)
+            except asyncssh.SFTPNoSuchFile:
+                return []
+            return [name for name in names if name not in (".", "..")]
+
+        return await self._with_retry(_list, description="list_dir")
+
+    async def is_alive(self, job_id: str, workdir: str) -> bool:
+        pid = await self.read_pid(job_id, workdir)
+        if pid is None:
+            return False
+        return await self._signal(pid, 0)
+
+    async def terminate(
+        self, job_id: str, workdir: str, *, force: bool = False
+    ) -> bool:
+        pid = await self.read_pid(job_id, workdir)
+        if pid is None:
+            return False
+        return await self._signal(pid, signal.SIGKILL if force else signal.SIGTERM)
+
+    async def release(self, job_id: str, workdir: str) -> None:
+        """A remote process needs no resource release beyond exiting."""
+
+    async def _signal(self, pid: int, sig: int) -> bool:
+        cmd = f"kill -{sig} -- -$(ps -o pgid= -p {pid} | tr -d ' ')"
         result = await self._run_ssh(cmd, timeout=self._config.command_timeout)
         return result.exit_status == 0
 

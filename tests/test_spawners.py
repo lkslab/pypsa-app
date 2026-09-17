@@ -7,16 +7,20 @@ itself; `verify_agent_runtime` is the one function that can, and only for a
 real mismatch, never for an agent that simply isn't reachable yet.
 """
 
+import uuid
+
 import httpx
 import pytest
 import respx
 
+from pypsa_app.backend.services.backend_registry import BackendRegistry
 from pypsa_app.backend.services.spawners import (
     SpawnerHealth,
     SpawnerMismatchError,
     probe_agent,
     probe_launcher,
     verify_agent_runtime,
+    verify_launcher_runtimes,
 )
 from pypsa_app.backend.settings import Settings
 from snakedispatch.models import HealthResponse
@@ -34,6 +38,21 @@ def _server_settings(**overrides: object) -> Settings:
         agent_service_secret="s",
         **overrides,
     )
+
+
+def _registry_with(
+    monkeypatch: pytest.MonkeyPatch, name: str, health: HealthResponse | None
+) -> BackendRegistry:
+    from pypsa_app.backend.services import backend_registry as backend_registry_module
+
+    monkeypatch.setattr(
+        backend_registry_module,
+        "compute_backend_for",
+        lambda _row: FakeComputeBackend(health_response=health),
+    )
+    registry = BackendRegistry()
+    registry.register(uuid.uuid4(), name, f"http://{name}.invalid")
+    return registry
 
 
 # --- probe_launcher ------------------------------------------------------------
@@ -211,3 +230,180 @@ async def test_verify_agent_runtime_passes_on_a_matching_report() -> None:
             )
         )
         await verify_agent_runtime(settings)
+
+
+# --- verify_launcher_runtimes ------------------------------------------------
+
+
+def _microvm_health(
+    *, max_vms: int, vm_memory_mib: int, host_memory_mib: int, vm_cpus: int = 4
+) -> HealthResponse:
+    return HealthResponse(
+        status="ok",
+        transport=True,
+        runtime="microvm",
+        image_digest="sha256:abc",
+        vm_cpus=vm_cpus,
+        vm_memory_mib=vm_memory_mib,
+        max_vms=max_vms,
+        host_memory_mib=host_memory_mib,
+    )
+
+
+def test_verify_launcher_runtimes_noop_in_local_mode(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = Settings(mode="local")
+    # A backend is registered, but local mode never even inspects the
+    # registry; an unreachable-backend warning would prove it did.
+    registry = _registry_with(monkeypatch, "cluster", None)
+    verify_launcher_runtimes(settings, registry)
+
+
+def test_verify_launcher_runtimes_noop_without_backends() -> None:
+    settings = _server_settings()
+    verify_launcher_runtimes(settings, BackendRegistry())
+
+
+def test_verify_launcher_runtimes_unreachable_only_warns(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    settings = _server_settings()
+    registry = _registry_with(monkeypatch, "cluster", None)
+
+    with caplog.at_level("WARNING"):
+        verify_launcher_runtimes(settings, registry)
+
+    assert "cluster" in caplog.text
+
+
+def test_verify_launcher_runtimes_logs_connected_for_non_microvm_runtime(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Folded from the old `probe_backends` pass: every backend gets a
+    connected/degraded log regardless of runtime, not only `microvm` ones.
+    """
+    settings = _server_settings()
+    health = HealthResponse(status="ok", transport=True, runtime="unsafe-process")
+    registry = _registry_with(monkeypatch, "cluster", health)
+
+    with caplog.at_level("INFO"):
+        verify_launcher_runtimes(settings, registry)
+
+    assert "cluster" in caplog.text
+    assert "unsafe-process" in caplog.text
+
+
+def test_verify_launcher_runtimes_warns_on_degraded_status(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    settings = _server_settings()
+    health = HealthResponse(status="degraded", transport=True, runtime="unsafe-process")
+    registry = _registry_with(monkeypatch, "cluster", health)
+
+    with caplog.at_level("WARNING"):
+        verify_launcher_runtimes(settings, registry)
+
+    assert "degraded" in caplog.text
+    assert "cluster" in caplog.text
+
+
+def test_verify_launcher_runtimes_raises_on_microvm_without_digest(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = _server_settings()
+    health = HealthResponse(status="ok", transport=True, runtime="microvm")
+    registry = _registry_with(monkeypatch, "cluster", health)
+
+    with pytest.raises(
+        SpawnerMismatchError,
+        match="Compute backend cluster reports runtime microvm with no image digest",
+    ):
+        verify_launcher_runtimes(settings, registry)
+
+
+def test_verify_launcher_runtimes_passes_within_capacity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = _server_settings(run_vm_slots=1)
+    health = _microvm_health(max_vms=1, vm_memory_mib=60000, host_memory_mib=62560)
+    registry = _registry_with(monkeypatch, "cluster", health)
+
+    verify_launcher_runtimes(settings, registry)
+
+
+def test_verify_launcher_runtimes_raises_on_slots_exceeding_max_vms(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = _server_settings(run_vm_slots=2)
+    health = _microvm_health(max_vms=1, vm_memory_mib=60000, host_memory_mib=62560)
+    registry = _registry_with(monkeypatch, "cluster", health)
+
+    with pytest.raises(
+        SpawnerMismatchError,
+        match=(
+            "RUN_VM_SLOTS=2 exceeds the hard cap max_vms=1 of compute backend cluster"
+        ),
+    ):
+        verify_launcher_runtimes(settings, registry)
+
+
+def test_verify_launcher_runtimes_raises_on_missing_max_vms(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = _server_settings(run_vm_slots=1)
+    health = HealthResponse(
+        status="ok",
+        transport=True,
+        runtime="microvm",
+        image_digest="sha256:abc",
+        vm_memory_mib=60000,
+        host_memory_mib=62560,
+    )
+    registry = _registry_with(monkeypatch, "cluster", health)
+
+    with pytest.raises(
+        SpawnerMismatchError,
+        match="Compute backend cluster reports runtime microvm with no max_vms",
+    ):
+        verify_launcher_runtimes(settings, registry)
+
+
+def test_verify_launcher_runtimes_raises_on_missing_memory_fields(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = _server_settings(run_vm_slots=1)
+    health = HealthResponse(
+        status="ok",
+        transport=True,
+        runtime="microvm",
+        image_digest="sha256:abc",
+        max_vms=4,
+    )
+    registry = _registry_with(monkeypatch, "cluster", health)
+
+    with pytest.raises(
+        SpawnerMismatchError,
+        match=(
+            "Compute backend cluster reports runtime microvm with no "
+            "vm_memory_mib/host_memory_mib"
+        ),
+    ):
+        verify_launcher_runtimes(settings, registry)
+
+
+def test_verify_launcher_runtimes_raises_on_memory_headroom(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = _server_settings(run_vm_slots=2)
+    health = _microvm_health(max_vms=4, vm_memory_mib=60000, host_memory_mib=62560)
+    registry = _registry_with(monkeypatch, "cluster", health)
+
+    with pytest.raises(
+        SpawnerMismatchError,
+        match=(
+            r"RUN_VM_SLOTS=2 x 60000 MiB exceeds 62560 MiB minus 3072 MiB headroom "
+            r"on compute backend cluster"
+        ),
+    ):
+        verify_launcher_runtimes(settings, registry)
