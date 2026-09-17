@@ -29,10 +29,11 @@ from agent.interview import CONSULTANT, study_instructions
 from agent.knowledge_tools import knowledge_toolset
 from agent.policy_tools import policy_toolset
 from agent.schemas import ExecConfig, ProjectDirInfo
+from agent.skills import skill_descriptions, study_active
 
 logger = logging.getLogger(__name__)
 
-INSTRUCTIONS = CONSULTANT
+INSTRUCTIONS = CONSULTANT + "\n" + skill_descriptions()
 
 
 agent: Agent[TurnDeps, str] = Agent(
@@ -86,7 +87,9 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
     The working-directory and clone guidance applies whenever a project
     exists, exec on or off, since create_workspace only queues an app-owned
     clone. The code-execution workflow lines (dispatch, promote, check git
-    status/diff) only apply when the turn also carries an exec config.
+    status/diff) only apply when the turn also carries an exec config. The
+    .pypsa-app/ artifact-tools clause only applies while the study skill is
+    active, so light-mode project guidance stays uncluttered.
     """
     deps = ctx.deps
     if deps.project is None:
@@ -106,12 +109,18 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
             "If the directory is empty, call create_workspace to clone and "
             "pin a workflow into it."
         )
+    if study_active(deps):
+        pypsa_app_clause = (
+            " .pypsa-app/ inside it is app state, not workflow content; "
+            "report.md, tracker.yaml and bundle.yaml there are managed "
+            "through the artifact tools, direct writes under .pypsa-app/ "
+            "remain off limits."
+        )
+    else:
+        pypsa_app_clause = ""
     project_context = (
         f"This session works in {root}, {checkout_clause}; tool paths "
-        "are relative to it. .pypsa-app/ inside it is app state, not workflow "
-        "content; report.md, tracker.yaml and bundle.yaml there are managed "
-        "through the artifact tools, direct writes under .pypsa-app/ remain "
-        f"off limits. {empty_clause}"
+        f"are relative to it.{pypsa_app_clause} {empty_clause}"
     )
     if deps.exec_config is None:
         return project_context

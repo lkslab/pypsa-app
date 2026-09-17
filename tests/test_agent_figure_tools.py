@@ -10,7 +10,7 @@ from pydantic_ai import ModelRetry
 from agent import tools
 from agent.executor import LocalExecutor
 from agent.figure_guide import FIGURE_GUIDE
-from agent.interview import CONSULTANT
+from agent.interview import STUDY
 from agent.schemas import ExecConfig, ProjectDirInfo
 from agent.tools import TurnDeps
 from tests.helpers.agent import tool_names
@@ -132,7 +132,8 @@ async def test_toolset_no_longer_exposes_plot(deps: TurnDeps) -> None:
 
 
 async def test_instructions_contain_the_figure_guide() -> None:
-    assert FIGURE_GUIDE in CONSULTANT
+    """The figure guide lives in STUDY, loaded while the study skill runs."""
+    assert FIGURE_GUIDE in STUDY
 
 
 def test_figure_guide_carves_sankey_out_of_the_dataset_recommendation() -> None:

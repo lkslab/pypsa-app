@@ -39,6 +39,7 @@ def _request(
     prompt: str = "list my networks",
     history: list | None = None,
     instructions: str | None = None,
+    active_skill: str | None = None,
 ) -> TurnRequest:
     return TurnRequest(
         session_id="s1",
@@ -47,6 +48,7 @@ def _request(
         prompt=prompt,
         history=history or [],
         instructions=instructions,
+        active_skill=active_skill,
         model=ModelConfig(
             model="claude-sonnet-4-5",
             api_key="k",
@@ -56,12 +58,15 @@ def _request(
     )
 
 
-def _exec_request(project: ProjectDirInfo | None = None) -> TurnRequest:
+def _exec_request(
+    project: ProjectDirInfo | None = None, active_skill: str | None = None
+) -> TurnRequest:
     return TurnRequest(
         session_id="s1",
         message_id="m1",
         user_id="u1",
         prompt="run the workflow",
+        active_skill=active_skill,
         model=ModelConfig(
             model="claude-sonnet-4-5",
             api_key="k",
@@ -293,7 +298,7 @@ async def test_retrieval_discipline_reaches_the_model_request() -> None:
 
 @respx.mock
 async def test_consultant_instructions_reach_every_request() -> None:
-    """CONSULTANT is always on, with or without a project."""
+    """CONSULTANT and the skill-description floor are always on."""
     received: list[list] = []
 
     async def stream_model(messages, info: AgentInfo):
@@ -307,10 +312,11 @@ async def test_consultant_instructions_reach_every_request() -> None:
     assert len(received) == 2
     for messages in received:
         assert "PyPSA study consultant" in messages[-1].instructions
+        assert "/study" in messages[-1].instructions
 
 
 @respx.mock
-async def test_study_instructions_reach_the_model_request_with_a_project() -> None:
+async def test_study_instructions_reach_the_model_request_when_study_active() -> None:
     received: list[list] = []
 
     async def stream_model(messages, info: AgentInfo):
@@ -318,7 +324,7 @@ async def test_study_instructions_reach_the_model_request_with_a_project() -> No
         yield "ok"
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        [e async for e in turn_events(_exec_request())]
+        [e async for e in turn_events(_exec_request(active_skill="study"))]
 
     assert received
     instructions = received[0][-1].instructions
@@ -327,7 +333,8 @@ async def test_study_instructions_reach_the_model_request_with_a_project() -> No
 
 
 @respx.mock
-async def test_study_instructions_absent_without_a_project() -> None:
+async def test_study_instructions_absent_in_light_mode() -> None:
+    """STUDY stays off without the active_skill flag, even with a project."""
     received: list[list] = []
 
     async def stream_model(messages, info: AgentInfo):
@@ -335,7 +342,7 @@ async def test_study_instructions_absent_without_a_project() -> None:
         yield "ok"
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        [e async for e in turn_events(_request())]
+        [e async for e in turn_events(_exec_request())]
 
     assert received
     instructions = received[0][-1].instructions

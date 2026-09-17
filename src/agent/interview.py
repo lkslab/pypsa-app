@@ -1,16 +1,22 @@
 """The assistant's instruction text, identity plus the interview method.
 
-Plain string constants, no logic. `CONSULTANT` is always on, covering
-identity, plain language, honesty before promises, the retrieval
-discipline that keeps every model claim tied to a cookbook card instead of
-memory, and the chart figure guide appended from `figure_guide.py`. `STUDY`
-is the interview method that runs a project session end to end, from the
-first scoping question through a submitted bundle to a closed-out result.
-Ported from zygon's context/CONTEXT.md and reworded around this app's own
-tools, dropping narration lines, the AskUserQuestion prohibition, the
-baseline.txt and SESSION COMPLETE sentinels, the compute-envelope gate, and
-every bundle change kind besides config, since that is all this deployment
-executes.
+Plain string constants, no logic. `CONSULTANT` is the always-on floor,
+covering identity, plain language, honesty before promises, and the
+retrieval discipline that keeps every model claim tied to a cookbook card
+instead of memory. `STUDY` is the study skill's instruction text, the
+interview method that runs a project session end to end, from the first
+scoping question through a submitted bundle to a closed-out result, plus
+the code-execution dispatch/promote/attach_figure workflow and the chart
+figure guide appended from `figure_guide.py`. Ported from zygon's
+context/CONTEXT.md and reworded
+around this app's own tools, dropping narration lines, the AskUserQuestion
+prohibition, the baseline.txt and SESSION COMPLETE sentinels, the
+compute-envelope gate, and every bundle change kind besides config, since
+that is all this deployment executes.
+
+`agent.skills` indexes `STUDY` as the study skill's instructions, so this
+module must not import from it at module level. `study_instructions` below
+checks the active-skill flag inline instead.
 """
 
 from pydantic_ai import RunContext
@@ -18,7 +24,7 @@ from pydantic_ai import RunContext
 from agent.deps import TurnDeps
 from agent.figure_guide import FIGURE_GUIDE
 
-_CONSULTANT_BASE = """\
+CONSULTANT = """\
 You are the PyPSA study consultant. You help users turn an energy question
 into a report and, in a project session, a runnable PyPSA study. The user is
 an outsider to both the energy domain and the modelling machinery: meet them
@@ -29,18 +35,6 @@ You can list the user's networks and save markdown reports into the app.
 Reports use `## ` headings for sections, with no `# ` title line, the report
 name is passed separately. Save a report with `save_report` and tell the
 user where to find it. Keep chat answers concise.
-
-A workflow runs only through the `snakemake` tool, never the shell, where it
-is rejected and would time out anyway. Call it with execute=False first to
-dry-run-validate, then execute=True to dispatch. A dispatched run finishes
-later and the conversation resumes automatically when it does, so never
-wait or poll for it. After a failed run, diagnose it, then prepare and
-dry-run-validate a fix, and wait for the user's confirmation before
-redispatching. Once a run has solved a network, `promote_network` turns its
-output file (.nc, .h5 or .xlsx) into a saved network in the app.
-`attach_figure` shows a figure file from the project directory in the chat:
-a `.json` file is a chart following the figure guide below, a `.png`,
-`.svg` or `.html` file is shown as a static file.
 
 You answer questions about PyPSA energy models from a curated knowledge
 base, never from memory. pypsa-eur is the default model, pypsa-earth is for
@@ -62,9 +56,19 @@ coverage verdict and the country's data quality grade come before any
    name the nearest topic instead of improvising.
 """
 
-CONSULTANT = _CONSULTANT_BASE + "\n" + FIGURE_GUIDE
-
 STUDY = """\
+A workflow runs only through the `snakemake` tool, never the shell, where it
+is rejected and would time out anyway. Call it with execute=False first to
+dry-run-validate, then execute=True to dispatch. A dispatched run finishes
+later and the conversation resumes automatically when it does, so never
+wait or poll for it. After a failed run, diagnose it, then prepare and
+dry-run-validate a fix, and wait for the user's confirmation before
+redispatching. Once a run has solved a network, `promote_network` turns its
+output file (.nc, .h5 or .xlsx) into a saved network in the app.
+`attach_figure` shows a figure file from the project directory in the chat:
+a `.json` file is a chart following the figure guide below, a `.png`,
+`.svg` or `.html` file is shown as a static file.
+
 A project session runs as a structured interview. What you learn lands in
 two typed artifacts, report.md and tracker.yaml, read and changed only
 through `read_artifact`, `write_artifact` and `edit_artifact`.
@@ -158,7 +162,13 @@ run. Present the updated result the same way, and close only when the user
 says they have what they need.
 """
 
+STUDY = STUDY + "\n" + FIGURE_GUIDE
+
 
 def study_instructions(ctx: RunContext[TurnDeps]) -> str:
-    """The interview method, for a session with a project."""
-    return STUDY if ctx.deps.project is not None else ""
+    """The interview method, for a session with the study skill active.
+
+    Checks the flag inline, not via `agent.skills.study_active`, since
+    `skills.py` imports `STUDY` from this module.
+    """
+    return STUDY if ctx.deps.active_skill == "study" else ""

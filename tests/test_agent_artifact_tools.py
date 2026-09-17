@@ -265,6 +265,7 @@ def _exec_request(project: ProjectDirInfo) -> TurnRequest:
         message_id="m1",
         user_id="u1",
         prompt="update the report",
+        active_skill="study",
         model=ModelConfig(
             model="claude-sonnet-4-5",
             api_key="k",
@@ -317,6 +318,7 @@ async def test_artifact_instructions_reach_the_model_without_exec(
         message_id="m1",
         user_id="u1",
         prompt="update the report",
+        active_skill="study",
         model=ModelConfig(
             model="claude-sonnet-4-5",
             api_key="k",

@@ -154,6 +154,7 @@ async def test_bundle_instructions_reach_the_model(project: ProjectDirInfo) -> N
         ),
         app=AppConfig(base_url="http://app:8000", turn_token="tok"),
         project=project,
+        active_skill="study",
     )
     with tools.agent.override(model=FunctionModel(stream_function=stream_model)):
         [e async for e in turn_events(request)]
