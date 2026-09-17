@@ -517,7 +517,8 @@ async def test_remount_and_mount_attempts_inside_the_workdir_are_rejected(
     cmd = (
         f"mount -o remount,rw .git; echo m=$?; "
         f"mount -t tmpfs none {APP_DIR}; echo t=$?; "
-        f"umount {APP_DIR}; echo u=$?"
+        f"umount {APP_DIR}; echo u=$?; "
+        f"ls -A {APP_DIR}"
     )
     result = await executor.run(
         ["/bin/sh", "-c", cmd],
@@ -533,15 +534,7 @@ async def test_remount_and_mount_attempts_inside_the_workdir_are_rejected(
     assert codes["t"] != "0"
     assert codes["u"] != "0"
     assert config.read_text() == "[core]\n\tbare = false\n"
-
-    listing = await executor.run(
-        ["/bin/sh", "-c", f"ls -A {APP_DIR}"],
-        tmp_path,
-        timeout=10,
-        output_cap=1024,
-        job="tool",
-    )
-    assert "host-marker.txt" not in listing.stdout
+    assert "host-marker.txt" not in result.stdout
 
 
 async def test_quota_flood_is_capped_on_the_host(
