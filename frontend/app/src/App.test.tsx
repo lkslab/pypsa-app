@@ -2,10 +2,11 @@
  * The route table is the app's public address space. The redirects, the root
  * and the bare admin path are contracts with bookmarks, so they are pinned here.
  */
-import { render, screen, waitFor } from "@testing-library/react"
+import { render, screen, waitFor, within } from "@testing-library/react"
 import { useLocation, useNavigationType } from "react-router"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { AuthProvider } from "@/stores/auth-provider"
+import { useTabStore } from "@/stores/tabs"
 import {
   EMPTY_CONTENTS,
   EMPTY_MAP_GEO,
@@ -173,6 +174,87 @@ describe("AppRoutes", () => {
   it("titles a path nothing matches", async () => {
     setup("/nonsense")
     await waitFor(() => expect(document.title).toBe("Not found · PyPSA App"))
+  })
+})
+
+describe("AppRoutes mis-filed artifacts", () => {
+  // A project workspace with nothing open hands the whole frame to the chat, so
+  // a genuinely fresh project can never show "not found" in the editor - only a
+  // location the editor is already showing something for can lose its tab.
+  // Isolated to this block so it never bleeds into the run-tab tests below.
+  beforeEach(() => {
+    useTabStore.setState({ projects: {}, activeProjectId: null })
+  })
+  afterEach(() => {
+    useTabStore.setState({ projects: {}, activeProjectId: null })
+  })
+
+  it("redirects a network opened under the wrong project to its own", async () => {
+    setup("/projects/p2/networks/n1?view=tables", (h) => {
+      h.route("/api/v1/projects/p2/contents", EMPTY_CONTENTS)
+    })
+    await waitFor(() => expect(location()).toBe("/projects/p1/networks/n1?view=tables"), { timeout: 5000 })
+  })
+
+  it("redirects a report opened under the wrong project to its own", async () => {
+    setup("/projects/p2/reports/r1", (h) => {
+      h.route("/api/v1/projects/p2/contents", EMPTY_CONTENTS)
+      h.route("/api/v1/reports/r1", {
+        id: "r1",
+        name: "Findings",
+        project_id: "p1",
+        network_ids: [],
+        content: { sections: [] },
+        owner: { id: "u1", username: "alice" },
+        effective_role: "editor",
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+      })
+    })
+    await waitFor(() => expect(location()).toBe("/projects/p1/reports/r1"), { timeout: 5000 })
+  })
+
+  it("redirects a run opened under the wrong project to its own", async () => {
+    setup("/projects/p2/runs/j1", (h) => {
+      h.route("/api/v1/projects/p2/contents", EMPTY_CONTENTS)
+      h.route("/api/v1/runs/j1", RUN)
+    })
+    await waitFor(() => expect(location()).toBe("/projects/p1/runs/j1"), { timeout: 5000 })
+  })
+
+  it("keeps the URL and shows not found for a network that answers 404", async () => {
+    // An already-open tab, so the workspace has something to show and the
+    // missing network's "not found" appears in the editor rather than being
+    // hidden behind the chat panel's own empty-workspace placeholder.
+    useTabStore.setState({
+      projects: {
+        p1: {
+          groups: [
+            {
+              id: "g1",
+              entries: [{ key: "changes", desc: { kind: "changes" }, state: {} }],
+              activeKey: "changes",
+            },
+          ],
+          focusedGroupId: "g1",
+        },
+      },
+    })
+    setup("/projects/p1/networks/n404", (h) => {
+      h.route("/api/v1/networks/n404", { detail: "Not found" }, 404)
+    })
+    expect(await screen.findByText(/page not found/i, undefined, { timeout: 5000 })).toBeInTheDocument()
+    expect(location()).toBe("/projects/p1/networks/n404")
+  })
+
+  it("opens the tab for a network naming this project even when contents cannot be read", async () => {
+    setup("/projects/p1/networks/n1", (h) => {
+      h.route("/api/v1/projects/p1/contents", { detail: "Server error" }, 500)
+    })
+    await waitFor(
+      () => expect(within(screen.getByRole("tablist")).getAllByRole("tab")).toHaveLength(1),
+      { timeout: 5000 },
+    )
   })
 })
 

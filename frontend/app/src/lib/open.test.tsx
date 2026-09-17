@@ -1,6 +1,11 @@
-import { describe, expect, it } from "vitest"
+import { act, renderHook } from "@testing-library/react"
+import { useLocation } from "react-router"
+import { beforeEach, describe, expect, it } from "vitest"
 import type { ProjectContentsResponse } from "@/lib/api/client"
-import { memberOf, projectPath } from "./open"
+import { keys } from "@/lib/api/queries"
+import { stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
+import { focusedGroup, tabKey, useTabStore } from "@/stores/tabs"
+import { memberOf, projectPath, useOpenInProject } from "./open"
 
 const contents = (over: Partial<ProjectContentsResponse> = {}): ProjectContentsResponse => ({
   networks: [],
@@ -29,5 +34,53 @@ describe("memberOf", () => {
 describe("projectPath", () => {
   it("addresses a run inside the project", () => {
     expect(projectPath("p1", { kind: "run", runId: "r1" })).toBe("/projects/p1/runs/r1")
+  })
+})
+
+function useHarness(projectId: string | undefined) {
+  return { open: useOpenInProject(projectId), location: useLocation() }
+}
+
+describe("useOpenInProject", () => {
+  beforeEach(() => {
+    useTabStore.setState({ projects: {}, activeProjectId: null })
+  })
+
+  it("opens a tab for a member and leaves the location alone", () => {
+    stubFetch()
+    const client = testQueryClient()
+    client.setQueryData(
+      keys.projectContents("p1"),
+      contents({ networks: [{ id: "n1" } as ProjectContentsResponse["networks"][number]] }),
+    )
+    useTabStore.getState().setActiveProject("p1")
+    const { result } = renderHook(() => useHarness("p1"), { wrapper: wrapper(client, ["/projects/p1"]) })
+
+    act(() => result.current.open({ kind: "network", networkId: "n1" }))
+
+    const key = tabKey({ kind: "network", networkId: "n1" })
+    expect(focusedGroup(useTabStore.getState()).entries.map((e) => e.key)).toContain(key)
+    expect(result.current.location.pathname).toBe("/projects/p1")
+  })
+
+  it("navigates a stranger to its in-project path", () => {
+    stubFetch()
+    const client = testQueryClient()
+    client.setQueryData(keys.projectContents("p1"), contents())
+    const { result } = renderHook(() => useHarness("p1"), { wrapper: wrapper(client, ["/projects/p1"]) })
+
+    act(() => result.current.open({ kind: "network", networkId: "n9" }))
+
+    expect(result.current.location.pathname).toBe("/projects/p1/networks/n9")
+  })
+
+  it("does nothing while pending", () => {
+    stubFetch()
+    const client = testQueryClient()
+    const { result } = renderHook(() => useHarness("p1"), { wrapper: wrapper(client, ["/projects/p1"]) })
+
+    act(() => result.current.open({ kind: "network", networkId: "n9" }))
+
+    expect(result.current.location.pathname).toBe("/projects/p1")
   })
 })

@@ -1,6 +1,6 @@
 import { useCallback } from "react"
 import { useNavigate } from "react-router"
-import { useProjectContents } from "@/lib/api/queries"
+import { useNetwork, useProjectContents, useReport, useRun } from "@/lib/api/queries"
 import type { ProjectContentsResponse } from "@/lib/api/client"
 import { openTab, type TabDescriptor } from "@/stores/tabs"
 
@@ -32,6 +32,30 @@ export function memberOf(contents: ProjectContentsResponse | undefined, desc: Ta
   return contents.reports.some((r) => r.id === desc.reportId)
 }
 
+export interface ArtifactHome {
+  /** The project the artifact's own response names, undefined while unknown. */
+  projectId: string | undefined
+  /** The artifact could not be read at all (any query error). */
+  missing: boolean
+}
+
+/**
+ * An artifact's own project, straight from the artifact's endpoint rather than
+ * a project's contents, the seam UrlSync uses to redirect a mis-filed URL to
+ * where the artifact actually lives, even when the route's project cannot say
+ * whether it holds it. `changes` and `null` name no artifact, so both yield an
+ * unknown, non-missing home.
+ */
+export function useArtifactHome(desc: TabDescriptor | null): ArtifactHome {
+  const network = useNetwork(desc?.kind === "network" ? desc.networkId : undefined)
+  const report = useReport(desc?.kind === "report" ? desc.reportId : undefined)
+  const run = useRun(desc?.kind === "run" ? desc.runId : undefined)
+  if (desc?.kind === "network") return { projectId: network.data?.project_id, missing: network.isError }
+  if (desc?.kind === "report") return { projectId: report.data?.project_id, missing: report.isError }
+  if (desc?.kind === "run") return { projectId: run.data?.project_id, missing: run.isError }
+  return { projectId: undefined, missing: false }
+}
+
 /**
  * The membership test a project workspace applies before an artifact becomes a
  * tab. A project's tab list only ever holds the project's own objects, and this
@@ -57,10 +81,11 @@ export function useProjectMembership(projectId: string | undefined): MemberCheck
 }
 
 /**
- * Open an artifact inside a project workspace. Members become tabs, everything
- * else goes to its standalone page rather than joining a project it is not in.
- * An undecided verdict does nothing, so a click never lands somewhere the
- * settled answer would not have sent it.
+ * Open an artifact inside a project workspace. Members become tabs; everything
+ * else navigates to the artifact's own address, letting UrlSync settle it there
+ * (its own project, or "not found" if it has none). An undecided verdict does
+ * nothing, so a click never lands somewhere the settled answer would not have
+ * sent it.
  */
 export function useOpenInProject(projectId: string | undefined) {
   const member = useProjectMembership(projectId)
@@ -70,9 +95,9 @@ export function useOpenInProject(projectId: string | undefined) {
       const verdict = member(desc)
       if (verdict === "pending") return
       if (verdict === "member") openTab(desc)
-      else navigate(standalonePath(desc))
+      else if (projectId) navigate(projectPath(projectId, desc))
     },
-    [member, navigate],
+    [member, navigate, projectId],
   )
 }
 

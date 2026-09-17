@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from "react"
 import { useLocation, useNavigate, useParams } from "react-router"
-import { standalonePath, type MemberCheck } from "@/lib/open"
+import { useArtifactHome, projectPath, type MemberCheck } from "@/lib/open"
 import { historyKey, projectLocation, resolveTab, tabKey, useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 
@@ -25,9 +25,13 @@ const ALWAYS: MemberCheck = () => "member"
  * An unresolvable URL is left alone: the store keeps its groups, the editor area
  * shows "not found", and the bad URL stays visible until the user acts.
  *
- * `member` is the project's membership test. A location naming an artifact the
- * project does not hold never becomes a tab, it is sent to the artifact's
- * standalone page instead.
+ * `member` is the project's membership test, and `home` is what the artifact's
+ * own endpoint names as its project regardless of what this project's contents
+ * say. The two combine into one verdict: a contents miss that home confirms
+ * belongs here still counts as `member`, so a project whose contents cannot be
+ * read never costs the user a tab the artifact itself says is theirs. A
+ * lingering non-member is a mis-filed URL: known elsewhere, it is redirected to
+ * its own project; unreadable at all, it renders "not found" in place.
  */
 export function UrlSync({ member = ALWAYS }: { member?: MemberCheck }) {
   const navigate = useNavigate()
@@ -37,7 +41,11 @@ export function UrlSync({ member = ALWAYS }: { member?: MemberCheck }) {
   // The verdict on the location's own artifact. A dep of the url -> store pass,
   // so a late answer is acted on.
   const resolvedHere = resolveTab(pathname, search)
-  const verdict = resolvedHere ? member(resolvedHere.desc) : "member"
+  const contentsVerdict = resolvedHere ? member(resolvedHere.desc) : "member"
+  const home = useArtifactHome(resolvedHere?.desc ?? null)
+  // Unreadable contents never cost the user a tab the artifact itself claims.
+  const verdict =
+    contentsVerdict !== "member" && home.projectId === projectId ? "member" : contentsVerdict
   // Render-time subscriptions only re-run the effect; decisions read fresh state.
   const projected = useTabStore(projectLocation)
   const hk = useTabStore(historyKey)
@@ -87,9 +95,10 @@ export function UrlSync({ member = ALWAYS }: { member?: MemberCheck }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location, verdict])
 
-  // A location the project does not hold. Sent to the artifact's own page, where
-  // it is still viewable. A passive effect, because router navigation on the
-  // mounting layout pass is dropped.
+  // A location this project does not hold. Sent to the artifact's own project,
+  // where it is still viewable, or shown as "not found" in place when the
+  // artifact cannot be read at all. A passive effect, because router
+  // navigation on the mounting layout pass is dropped.
   useEffect(() => {
     if (!resolvedHere || verdict === "member" || verdict === "pending") return
     // A confirmed non-member is a verdict on the project's own tab list too. A
@@ -99,10 +108,17 @@ export function UrlSync({ member = ALWAYS }: { member?: MemberCheck }) {
     // list, so an unreachable verdict only redirects and the tab survives.
     if (projectId && verdict === "stranger")
       useTabStore.getState().closeTabInProject(projectId, tabKey(resolvedHere.desc))
-    lastNavigated.current = standalonePath(resolvedHere.desc)
-    navigate(lastNavigated.current, { replace: true })
+    if (home.projectId && home.projectId !== projectId) {
+      lastNavigated.current = projectPath(home.projectId, resolvedHere.desc) + search
+      navigate(lastNavigated.current, { replace: true })
+    } else if (home.missing) {
+      // Unreadable anywhere: keep the bad URL visible, editor shows "not found".
+      notFoundAt.current = location
+      useTabStore.getState().deactivate()
+    }
+    // Otherwise home is still loading, wait for it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [location, verdict])
+  }, [location, verdict, home.projectId, home.missing])
 
   // Store -> URL.
   useEffect(() => {
