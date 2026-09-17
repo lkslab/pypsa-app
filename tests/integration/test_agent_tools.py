@@ -7,11 +7,6 @@ echoes the executed tool's result dict back as the turn's text, so
 `tool_result` can assert on it directly. Two tests need no sandbox and pass on
 both CI shapes; three assert on sandbox isolation and skip under
 `unsafe-process`.
-
-`submit_run`/`local_backend_id`/`TERMINAL`/`RUN_TIMEOUT` still live in
-`test_runs.py` as of this module (Task 3 moves them into `conftest.py`); this
-module imports them from there in the meantime rather than redefining them, so
-once that move lands this file only needs its import line updated.
 """
 
 import re
@@ -22,18 +17,15 @@ import httpx
 
 from tests.integration.conftest import (
     DRYRUN_TIMEOUT,
+    RUN_TIMEOUT,
+    TERMINAL,
     TOOL_TIMEOUT,
     create_session,
     ensure_workspace,
     poll_run,
     run_turn,
-    tool_result,
-)
-from tests.integration.test_runs import (
-    RUN_TIMEOUT,
-    TERMINAL,
-    local_backend_id,  # noqa: F401  (a fixture, looked up by this name in test signatures)
     submit_run,
+    tool_result,
 )
 
 
@@ -77,7 +69,7 @@ def test_shell_tool_writes_and_reads_back_through_the_workdir(
 def test_dry_run_reports_the_workflow_dag_confined_to_the_workdir(
     api: httpx.Client,
     project: dict[str, Any],
-    local_backend_id: str,  # noqa: F811  (the fixture imported above, by name)
+    local_backend_id: str,
 ) -> None:
     """`!dryrun` drives `snakemake(execute=False)` once the pixi env is warm.
 
