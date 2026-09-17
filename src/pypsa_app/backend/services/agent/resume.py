@@ -207,6 +207,7 @@ def _prepare_resume(
             "workdir": project_dir(project),
             "model": session.model,
             "instructions": session.instructions,
+            "active_skill": session.active_skill,
         }
 
 

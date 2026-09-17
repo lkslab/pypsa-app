@@ -99,6 +99,7 @@ class AgentSessionResponse(BaseModel):
     model: str | None
     project_id: UUID
     instructions: str | None = None
+    active_skill: str | None = None
     created_at: datetime
     updated_at: datetime
     # Set by the route, not the ORM. Null unless a linked run is still in flight.

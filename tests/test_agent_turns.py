@@ -22,6 +22,7 @@ from pypsa_app.backend.models import (
     UserRole,
     UserStatus,
 )
+from pypsa_app.backend.schemas.agent import AgentSessionResponse
 from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent.client import TurnEvent
 from pypsa_app.backend.services.agent.turns import TurnBuffer, TurnRegistry
@@ -330,6 +331,22 @@ def test_build_payload_instructions_forwarded(
     assert payload["instructions"] == "Answer in French."
 
 
+def test_build_payload_active_skill_none_by_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    payload = turns._build_payload(*_build_payload_args())
+    assert payload["active_skill"] is None
+
+
+def test_build_payload_active_skill_forwarded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    payload = turns._build_payload(*_build_payload_args(), active_skill="study")
+    assert payload["active_skill"] == "study"
+
+
 def test_build_payload_knowledge_root(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     payload = turns._build_payload(*_build_payload_args())
@@ -528,6 +545,51 @@ async def test_start_turn_passes_session_instructions_into_payload(
     await asyncio.wait_for(registry._tasks[msg.id], 5)
 
     assert captured["instructions"] == "Answer in French."
+
+
+async def test_start_turn_passes_session_active_skill_into_payload(
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
+) -> None:
+    test_user, session, msg = seed_streaming_message(db)
+    session.active_skill = "study"
+    db.commit()
+    db.refresh(session)
+
+    captured: dict = {}
+
+    async def fake_stream(payload):
+        captured.update(payload)
+        yield TurnEvent("done", {})
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+
+    registry.start(
+        session_id=session.id,
+        message_id=msg.id,
+        user_id=test_user.id,
+        history=[],
+        prompt="hi",
+        project_id=session.project_id,
+        workdir=Path("/data/x"),
+        active_skill=session.active_skill,
+    )
+    await asyncio.wait_for(registry._tasks[msg.id], 5)
+
+    assert captured["active_skill"] == "study"
+
+
+def test_agent_session_response_serializes_active_skill(db: Session) -> None:
+    _, session, _ = seed_streaming_message(db)
+    session.active_skill = "study"
+    db.commit()
+    db.refresh(session)
+
+    response = AgentSessionResponse.model_validate(session)
+
+    assert response.active_skill == "study"
 
 
 async def test_run_turn_persists_message(
