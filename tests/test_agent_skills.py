@@ -49,6 +49,13 @@ def test_consultant_drops_figure_guide_and_dispatch_paragraph() -> None:
     assert "promote_network" not in CONSULTANT
 
 
-def test_study_carries_figure_guide_and_artifact_procedure() -> None:
-    assert "Apache ECharts" in STUDY
+def test_study_carries_artifact_procedure() -> None:
     assert "check_artifacts" in STUDY
+
+
+def test_study_does_not_duplicate_exec_dispatch_guidance() -> None:
+    """Dispatch/promote/attach_figure and the figure guide live in
+    tools.py's project_instructions exec branch, since those tools are
+    visible whenever exec is on, study active or not."""
+    assert "Apache ECharts" not in STUDY
+    assert "promote_network" not in STUDY

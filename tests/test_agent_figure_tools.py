@@ -5,12 +5,13 @@ from pathlib import Path
 import httpx
 import pytest
 import respx
-from pydantic_ai import ModelRetry
+from pydantic_ai import ModelRetry, RunContext
+from pydantic_ai.models.test import TestModel
+from pydantic_ai.usage import RunUsage
 
 from agent import tools
 from agent.executor import LocalExecutor
 from agent.figure_guide import FIGURE_GUIDE
-from agent.interview import STUDY
 from agent.schemas import ExecConfig, ProjectDirInfo
 from agent.tools import TurnDeps
 from tests.helpers.agent import tool_names
@@ -55,6 +56,11 @@ async def deps(exec_config: ExecConfig, project: ProjectDirInfo):
 
 def _project_path(deps: TurnDeps) -> Path:
     return Path(deps.project.workdir)
+
+
+def _run_context(deps: TurnDeps) -> RunContext[TurnDeps]:
+    """A minimal RunContext for calling an @agent.instructions function directly."""
+    return RunContext(deps=deps, model=TestModel(), usage=RunUsage())
 
 
 @respx.mock
@@ -131,9 +137,12 @@ async def test_toolset_no_longer_exposes_plot(deps: TurnDeps) -> None:
     assert "attach_figure" in names
 
 
-async def test_instructions_contain_the_figure_guide() -> None:
-    """The figure guide lives in STUDY, loaded while the study skill runs."""
-    assert FIGURE_GUIDE in STUDY
+async def test_instructions_contain_the_figure_guide(deps: TurnDeps) -> None:
+    """The figure guide reaches an exec turn's instructions regardless of
+    the study skill, since attach_figure is visible whenever exec is on."""
+    instructions = tools.project_instructions(_run_context(deps))
+
+    assert FIGURE_GUIDE in instructions
 
 
 def test_figure_guide_carves_sankey_out_of_the_dataset_recommendation() -> None:

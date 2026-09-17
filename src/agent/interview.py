@@ -6,13 +6,15 @@ retrieval discipline that keeps every model claim tied to a cookbook card
 instead of memory. `STUDY` is the study skill's instruction text, the
 interview method that runs a project session end to end, from the first
 scoping question through a submitted bundle to a closed-out result, plus
-the code-execution dispatch/promote/attach_figure workflow and the chart
-figure guide appended from `figure_guide.py`. Ported from zygon's
-context/CONTEXT.md and reworded
-around this app's own tools, dropping narration lines, the AskUserQuestion
-prohibition, the baseline.txt and SESSION COMPLETE sentinels, the
-compute-envelope gate, and every bundle change kind besides config, since
-that is all this deployment executes.
+the artifact/report.md/tracker.yaml/bundle procedural guidance that method
+needs. The code-execution dispatch/promote/attach_figure workflow and the
+chart figure guide live in `tools.py`'s `project_instructions` instead,
+since those tools are visible whenever exec is on, study active or not.
+Ported from zygon's context/CONTEXT.md and reworded around this app's own
+tools, dropping narration lines, the AskUserQuestion prohibition, the
+baseline.txt and SESSION COMPLETE sentinels, the compute-envelope gate, and
+every bundle change kind besides config, since that is all this deployment
+executes.
 
 `agent.skills` indexes `STUDY` as the study skill's instructions, so this
 module must not import from it at module level. `study_instructions` below
@@ -22,7 +24,6 @@ checks the active-skill flag inline instead.
 from pydantic_ai import RunContext
 
 from agent.deps import TurnDeps
-from agent.figure_guide import FIGURE_GUIDE
 
 CONSULTANT = """\
 You are the PyPSA study consultant. You help users turn an energy question
@@ -57,18 +58,6 @@ coverage verdict and the country's data quality grade come before any
 """
 
 STUDY = """\
-A workflow runs only through the `snakemake` tool, never the shell, where it
-is rejected and would time out anyway. Call it with execute=False first to
-dry-run-validate, then execute=True to dispatch. A dispatched run finishes
-later and the conversation resumes automatically when it does, so never
-wait or poll for it. After a failed run, diagnose it, then prepare and
-dry-run-validate a fix, and wait for the user's confirmation before
-redispatching. Once a run has solved a network, `promote_network` turns its
-output file (.nc, .h5 or .xlsx) into a saved network in the app.
-`attach_figure` shows a figure file from the project directory in the chat:
-a `.json` file is a chart following the figure guide below, a `.png`,
-`.svg` or `.html` file is shown as a static file.
-
 A project session runs as a structured interview. What you learn lands in
 two typed artifacts, report.md and tracker.yaml, read and changed only
 through `read_artifact`, `write_artifact` and `edit_artifact`.
@@ -161,8 +150,6 @@ results, with the delta leading and a comparison figure against the first
 run. Present the updated result the same way, and close only when the user
 says they have what they need.
 """
-
-STUDY = STUDY + "\n" + FIGURE_GUIDE
 
 
 def study_instructions(ctx: RunContext[TurnDeps]) -> str:

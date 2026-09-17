@@ -25,6 +25,7 @@ from agent.check_tools import check_toolset
 from agent.deps import TurnDeps, back_channel_error, json_dict, json_list
 from agent.deps import headers as _headers
 from agent.executor import ExecResult, ExecutorError, JobClass
+from agent.figure_guide import FIGURE_GUIDE
 from agent.interview import CONSULTANT, study_instructions
 from agent.knowledge_tools import knowledge_toolset
 from agent.policy_tools import policy_toolset
@@ -33,7 +34,22 @@ from agent.skills import skill_descriptions, study_active
 
 logger = logging.getLogger(__name__)
 
-INSTRUCTIONS = CONSULTANT + "\n" + skill_descriptions()
+INSTRUCTIONS = CONSULTANT + "\nSkills the user can activate:\n" + skill_descriptions()
+
+_EXEC_WORKFLOW_GUIDANCE = """\
+Check `git status` and `git diff` first, the tree may carry edits from
+earlier turns. A workflow runs only through the `snakemake` tool, never the
+shell, where it is rejected and would time out anyway. Call it with
+execute=False first to dry-run-validate, then execute=True to dispatch. A
+dispatched run finishes later and the conversation resumes automatically
+when it does, so never wait or poll for it. After a failed run, diagnose
+it, then prepare and dry-run-validate a fix, and wait for the user's
+confirmation before redispatching. Once a run has solved a network,
+`promote_network` turns its output file (.nc, .h5 or .xlsx) into a saved
+network in the app. `attach_figure` shows a figure file from the project
+directory in the chat: a `.json` file is a chart following the figure
+guide below, a `.png`, `.svg` or `.html` file is shown as a static file.
+"""
 
 
 agent: Agent[TurnDeps, str] = Agent(
@@ -86,10 +102,11 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
 
     The working-directory and clone guidance applies whenever a project
     exists, exec on or off, since create_workspace only queues an app-owned
-    clone. The code-execution workflow lines (dispatch, promote, check git
-    status/diff) only apply when the turn also carries an exec config. The
-    .pypsa-app/ artifact-tools clause only applies while the study skill is
-    active, so light-mode project guidance stays uncluttered.
+    clone. The code-execution workflow lines (dispatch, promote,
+    attach_figure, the figure guide) only apply when the turn also carries
+    an exec config, light mode or study. The .pypsa-app/ artifact-tools
+    clause only applies while the study skill is active, so light-mode
+    project guidance stays uncluttered.
     """
     deps = ctx.deps
     if deps.project is None:
@@ -124,12 +141,7 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
     )
     if deps.exec_config is None:
         return project_context
-    return (
-        f"{project_context} Otherwise edit the "
-        "config, dispatch with the snakemake tool, read outputs in place, and "
-        "promote a solved network with promote_network. Check `git status` and "
-        "`git diff` first; the tree may carry edits from earlier turns."
-    )
+    return f"{project_context}\n\n{_EXEC_WORKFLOW_GUIDANCE}\n{FIGURE_GUIDE}"
 
 
 agent.instructions(study_instructions)
