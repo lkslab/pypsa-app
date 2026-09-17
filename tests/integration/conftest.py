@@ -274,7 +274,7 @@ def submit_run(
 ) -> dict[str, Any]:
     """Submit a run of the fixture workflow and return the created run.
 
-    No `workflow` here: the project's workspace pins it, so `ensure_workspace`
+    No `workflow` here, the project's workspace pins it, so `ensure_workspace`
     must have run first.
     """
     response = api.post(
@@ -297,7 +297,7 @@ TOOL_TIMEOUT = 120.0
 # dry-run test warms that env with a preceding real run first (its own
 # install pays the cold-cache pixi solve `RUN_TIMEOUT` in `test_runs.py`
 # budgets for), so by the time this turn runs the env is already warm and the
-# dry run itself is fast; this stays generous only as a ceiling for the
+# dry run itself is fast. This stays generous only as a ceiling for the
 # turn's own machinery, not a second pixi solve.
 DRYRUN_TIMEOUT = 600.0
 
@@ -305,7 +305,7 @@ DRYRUN_TIMEOUT = 600.0
 def stack_health(client: httpx.Client) -> dict[str, Any]:
     """`GET /health`, failing the test loudly on anything but 200.
 
-    Not under `/api/v1`: it is the app's own liveness probe, not a versioned
+    Not under `/api/v1`, it is the app's own liveness probe, not a versioned
     API route.
     """
     response = client.get("/health")
@@ -319,7 +319,7 @@ def stack_health(client: httpx.Client) -> dict[str, Any]:
 def is_sandboxed(health: dict[str, Any]) -> bool:
     """Whether both the agent and every snakedispatch backend run under microvm.
 
-    Mirrors the detail strings `observability/health.py` builds: the agent
+    Mirrors the detail strings `observability/health.py` builds. The agent
     check's detail is `f"microvm {image_digest}"` under the microvm runtime,
     and the snakedispatch check's detail joins one `f"{name}={runtime} ..."`
     entry per backend, `microvm` entries spelled `f"{name}=microvm ..."`.
@@ -336,8 +336,8 @@ def sandboxed_stack(api: httpx.Client) -> None:
 
     A no-op when the stack under test is sandboxed. Otherwise it skips the
     dependent tests, unless `PYPSA_APP_TEST_REQUIRE_SANDBOX=1` says a
-    non-sandboxed stack is itself a failure -- the intended contract for the
-    `Integration (KVM)` CI job (Task 7 / `checks.yaml`), which sets it so a
+    non-sandboxed stack is itself a failure, the intended contract for the
+    `Integration (KVM)` CI job (`checks.yaml`), which sets it so a
     silently-unsandboxed run does not pass green.
     """
     if is_sandboxed(stack_health(api)):

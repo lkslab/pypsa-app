@@ -1,6 +1,6 @@
 name: Enable KVM device access
 description: >
-  Hosted runners ship a KVM device the default user can't open; this applies
+  Hosted runners ship a KVM device the default user can't open. This applies
   the standard opt-in udev rule for nested virt on such runners. Shared by
   every job that needs /dev/kvm, so the soft-pass and hard-failure behavior
   lives in one place.
@@ -13,7 +13,7 @@ outputs:
 runs:
   using: composite
   steps:
-  # Soft pass: hosted ubuntu-latest intermittently lands on a host with no
+  # Soft pass. Hosted ubuntu-latest intermittently lands on a host with no
   # /dev/kvm at all, which no retry fixes. Such a run skips the rest of the
   # job with a warning instead of failing. This is a stopgap that lets a
   # required check go green without running a single sandbox test, and it

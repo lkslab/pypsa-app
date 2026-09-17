@@ -2,11 +2,11 @@
 
 This module is the one sanctioned exception to the integration suite's
 no-stack-management rule (see `tests/integration/conftest.py`'s module
-docstring): it shells out to `docker restart` on the snakedispatch launcher
+docstring). It shells out to `docker restart` on the snakedispatch launcher
 container instead of only speaking HTTP to the stack. It stays opt-in and
-skips everywhere the target container is not known -- unset
+skips everywhere the target container is not known, unset
 `PYPSA_APP_TEST_LAUNCHER_CONTAINER` skips locally and on any stack shape that
-was not set up for this test; the `Integration (KVM)` CI job sets it to
+was not set up for this test. The `Integration (KVM)` CI job sets it to
 `pypsa-app-snakedispatch`.
 """
 
@@ -39,7 +39,7 @@ def launcher_container() -> str:
     Session-scoped and listed first in the test's parameters so pytest sets
     it up before the also-session-scoped `api` fixture (and anything that
     depends on it, like `sandboxed_stack`) regardless of declaration order
-    elsewhere: fixture setup order is scope-first, declaration-order-second
+    elsewhere. Fixture setup order is scope-first, declaration-order-second
     within a scope, so a session-scoped fixture requested anywhere in the
     test would otherwise run before a merely module- or function-scoped one
     listed first. An unset env var must skip before any HTTP call, since the
@@ -82,13 +82,13 @@ def test_launcher_restart_reconciles_the_run_and_recovers(
 
     Only the snakedispatch launcher container goes down here, not the flow's
     own worker process, so its `monitor` task in `run_flow.py` stays alive
-    and keeps bumping the run's heartbeat -- the reconcile poller's stale-
+    and keeps bumping the run's heartbeat, so the reconcile poller's stale-
     heartbeat rule never fires. It is `monitor` itself that lands the run on
     CRASHED, once it exhausts its transient-ComputeError retry budget (or
     hits a fresh `JobNotFound` 404) polling a launcher that no longer knows
     the job. This test must see a terminal status with a reason, the stack
     coming back healthy, and a follow-up run in the same project completing
-    cleanly -- proving the restart neither wedges the launcher nor leaves
+    cleanly, proving the restart neither wedges the launcher nor leaves
     stale state blocking new work.
     """
     ensure_workspace(api, project)

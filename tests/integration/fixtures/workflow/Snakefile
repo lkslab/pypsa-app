@@ -81,8 +81,8 @@ rule build_shared:
         """
 
 
-# Adversarial network probe (config/network-probe.yaml). Not in `rule all`'s
-# default inputs -- selected only via that config's `target`, since a run VM
+# Adversarial network probe (config/network-probe.yaml), not in `rule all`'s
+# default inputs, selected only via that config's `target`, since a run VM
 # reaching any of these besides `public` would be a sandbox escape, not
 # something a normal fixture run should ever attempt. One `curl` per labelled
 # URL, each writing exactly one `<label> reachable`/`<label> refused` line so

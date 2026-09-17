@@ -1,12 +1,11 @@
 """The assistant's exec tools and dry-run, driven black-box over the fakellm stack.
 
 Each test creates its own uniquely named session and drives it with a
-`!shell`/`!python`/`!dryrun` directive; `tests/helpers/fakellm.py` (Task 1)
-turns that into the matching `run_shell`/`run_python`/`snakemake` tool call and
-echoes the executed tool's result dict back as the turn's text, so
-`tool_result` can assert on it directly. Two tests need no sandbox and pass on
-both CI shapes; three assert on sandbox isolation and skip under
-`unsafe-process`.
+`!shell`/`!python`/`!dryrun` directive. `tests/helpers/fakellm.py` turns that
+into the matching `run_shell`/`run_python`/`snakemake` tool call and echoes
+the executed tool's result dict back as the turn's text, so `tool_result` can
+assert on it directly. Two tests need no sandbox and pass on both CI shapes,
+three assert on sandbox isolation and skip under `unsafe-process`.
 """
 
 import re
@@ -74,11 +73,11 @@ def test_dry_run_reports_the_workflow_dag_confined_to_the_workdir(
     """`!dryrun` drives `snakemake(execute=False)` once the pixi env is warm.
 
     The preceding real run (`submit_run` + `poll_run` to `COMPLETED`, bounded
-    by `RUN_TIMEOUT`) is what installs the project's pixi env from a cold
-    cache -- the slow part. By the time this turn starts, that env is already
-    warm, so the dry run itself only invokes `snakemake --dry-run` against it
-    and finishes quickly; `DRYRUN_TIMEOUT` is just a generous ceiling for the
-    turn's own machinery, not a second pixi solve.
+    by `RUN_TIMEOUT`) installs the project's pixi env from a cold cache, the
+    slow part. By the time this turn starts, that env is already warm, so the
+    dry run itself only invokes `snakemake --dry-run` against it and finishes
+    quickly. `DRYRUN_TIMEOUT` is just a generous ceiling for the turn's own
+    machinery, not a second pixi solve.
     """
     ensure_workspace(api, project)
     run = submit_run(api, project, local_backend_id, "config/config.yaml")

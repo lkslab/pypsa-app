@@ -214,7 +214,7 @@ jobs:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
-    # Shared with the integration-kvm job below; see the action for the
+    # Shared with the integration-kvm job below. See the action for the
     # soft-pass (no /dev/kvm at all) and hard-failure (device exists but
     # unwritable) behavior.
     - uses: ./.github/actions/enable-kvm
@@ -292,8 +292,8 @@ jobs:
         cache: npm
         cache-dependency-path: frontend/app/package-lock.json
 
-    # server extra: the shared tests/conftest.py imports the server-mode OIDC
-    # module (authlib), so the integration suite needs it to collect.
+    # The shared tests/conftest.py imports the server-mode OIDC module
+    # (authlib), so the integration suite needs the server extra to collect.
     - name: Install dependencies
       run: uv sync --extra dev --extra server
 
@@ -328,9 +328,9 @@ jobs:
 
   integration-kvm:
     name: Integration (KVM)
-    # Same runner class as the `kvm` job above: only hosted ubuntu-latest
-    # exposes /dev/kvm. This is the sandboxed shape of the integration suite;
-    # the `integration` job above is the unsafe-process shape, where the
+    # Same runner class as the `kvm` job above, only hosted ubuntu-latest
+    # exposes /dev/kvm. This is the sandboxed shape of the integration suite.
+    # The `integration` job above is the unsafe-process shape, where the
     # sandbox-only tests skip.
     runs-on: ubuntu-latest
     # `make test-stack-up` also builds both sandbox image tarballs here, on
@@ -347,7 +347,7 @@ jobs:
       with:
         token: ${{ secrets.KNOWLEDGE_REPO_TOKEN }}
 
-    # Shared with the `kvm` job above; see the action for the soft-pass
+    # Shared with the `kvm` job above. See the action for the soft-pass
     # (no /dev/kvm at all) and hard-failure (device exists but unwritable)
     # behavior. The soft pass here means this job goes green having run the
     # unsandboxed steps only, same caveat as `Sandbox (KVM)`.
@@ -369,8 +369,8 @@ jobs:
         cache: npm
         cache-dependency-path: frontend/app/package-lock.json
 
-    # server extra: the shared tests/conftest.py imports the server-mode OIDC
-    # module (authlib), so the integration suite needs it to collect.
+    # The shared tests/conftest.py imports the server-mode OIDC module
+    # (authlib), so the integration suite needs the server extra to collect.
     - name: Install dependencies
       run: uv sync --extra dev --extra server
 
@@ -407,7 +407,7 @@ jobs:
     # Base flags of the Makefile's COMPOSE_TEST, inlined so this file stays the
     # only thing the CI jobs add, plus the sandbox overlay this job's stack
     # always carries. KVM_GID=0 is only for the compose file's own
-    # interpolation at config-render time; `docker compose logs`/`ps` target
+    # interpolation at config-render time. `docker compose logs`/`ps` target
     # already-running containers by project name and don't need the device.
     - name: Dump stack diagnostics
       if: failure()

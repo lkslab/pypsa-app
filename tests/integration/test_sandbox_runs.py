@@ -1,15 +1,15 @@
 """Workflow runs inside VMs, driven black-box over the compose stack.
 
 Three properties a fixture-workflow run alone can prove from outside the
-seams: the run VM cannot reach private, stack-internal or metadata addresses;
-a cancel landing right after launch does not leak a VM that blocks a later
-run in the same project; and two concurrent runs share the pixi cache and the
+seams. The run VM cannot reach private, stack-internal or metadata addresses.
+A cancel landing right after launch does not leak a VM that blocks a later
+run in the same project. Two concurrent runs share the pixi cache and the
 launcher's between-workflow cache without corrupting either.
 
 The network probe and the cache-hit test assert on `sandboxed_stack`, since
 under `unsafe-process` a run's shell reaches the stack's own services by
 design (that is the point of the non-sandboxed shape). The cancel test does
-not: a leaked VM would show up as the launcher's 409 on the second run
+not, a leaked VM would show up as the launcher's 409 on the second run
 regardless of which shape is under test.
 """
 
@@ -28,7 +28,7 @@ from tests.integration.conftest import (
 )
 
 # `local_backend_id` and `sandboxed_stack` are conftest fixtures, resolved by
-# pytest through their parameter name alone -- no import needed or possible
+# pytest through their parameter name alone, no import needed or possible
 # without shadowing the fixture with a plain function.
 
 # All sixteen labels the fixture workflow's `network_probe` rule writes one
@@ -64,7 +64,7 @@ def test_network_probe_reaches_only_the_public_control(
     `config/network-probe.yaml` only swaps `rule all`'s first input, the same
     way `config/network.yaml` does, so the run also produces the fixture's
     other default outputs (`per_sample`, `build_shared`) alongside the probe.
-    What this test reads back is `results/network-probe.txt`: one `curl` per
+    What this test reads back is `results/network-probe.txt`, one `curl` per
     labelled URL, each writing exactly one `<label> reachable`/`<label>
     refused` line.
     """
@@ -86,8 +86,8 @@ def test_network_probe_reaches_only_the_public_control(
         label, _, outcome = line.rpartition(" ")
         outcomes[label] = outcome
 
-    # A single assertion for both "every label present" and "each exactly
-    # once": a duplicate or missing label changes its count away from 1.
+    # One assertion covers both every label present and each exactly once,
+    # a duplicate or missing label changes its count away from 1.
     label_counts = Counter(line.rpartition(" ")[0] for line in lines)
     assert label_counts == dict.fromkeys(_ALL_LABELS, 1), (label_counts, lines)
 
@@ -106,7 +106,7 @@ def test_cancel_right_after_launch_does_not_leak_a_run_vm(
     A run VM the launcher failed to tear down after the cancel would surface
     as its own 409 (a stale `run-<job>` sandbox already exists) the moment the
     second run tries to launch, which would turn up here as that run failing
-    to reach `COMPLETED` -- not as an assertion on the launcher's internals.
+    to reach `COMPLETED`, not as an assertion on the launcher's internals.
     """
     ensure_workspace(api, project)
     run = submit_run(api, project, local_backend_id, "config/config.yaml")
@@ -145,7 +145,7 @@ def test_two_concurrent_runs_share_the_pixi_and_snakemake_locks(
     Both runs clone the same fixture workflow, so they contend for the same
     pixi environment cache and the launcher's between-workflow output cache
     (`build_shared`'s `results/shared.txt`). Neither run should block, corrupt
-    the other's env, or duplicate the shared cache entry: each run's own log
+    the other's env, or duplicate the shared cache entry. Each run's own log
     carries at least one of the two cache outcomes for that file.
     """
     projects: list[dict[str, Any]] = []

@@ -1,7 +1,7 @@
-# Test-only overlay: a scripted OpenAI-compatible fake model, so the
+# Test-only overlay, a scripted OpenAI-compatible fake model, so the
 # integration suite can drive an assistant turn black-box over HTTP without a
 # real provider key. Stacked onto compose.test.yaml (`make test-stack-up`,
-# COMPOSE_TEST/COMPOSE_ISO in the Makefile); never stacked into the dev stack
+# COMPOSE_TEST/COMPOSE_ISO in the Makefile). Never stacked into the dev stack
 # or a preview, both of which keep their own provider config (.env.local /
 # preview.env) instead.
 #

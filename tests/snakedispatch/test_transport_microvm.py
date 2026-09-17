@@ -662,7 +662,7 @@ class TestTerminate:
 
 class TestCancelDuringLaunch:
     """A cancel that lands while the run VM is still being created must
-    still win: `spawn_detached` checks the tombstone `terminate` left after
+    still win. `spawn_detached` checks the tombstone `terminate` left after
     `_create_sandbox` returns and, finding it, destroys the sandbox it just
     booted instead of handing it off to the wrapper launch.
     """
@@ -674,14 +674,14 @@ class TestCancelDuringLaunch:
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """The real race: `terminate` runs concurrently with `spawn_detached`
+        """The real race, `terminate` runs concurrently with `spawn_detached`
         and lands while `_create_sandbox` is still in flight, finding no
         sandbox yet (recording the tombstone) a moment before one exists.
 
         The fake SDK's `create` resolves instantly with no real await gap for
         a concurrent task to land in, so the race is reproduced by calling
         `terminate` from inside `create` itself, before the handle is
-        registered -- exactly the ordering a real, slower boot would allow.
+        registered, exactly the ordering a real, slower boot would allow.
         """
         del fake_image
         transport = _started_transport()
@@ -745,7 +745,7 @@ class TestCancelDuringLaunch:
 
         assert await transport.terminate(JOB_ID, WORKDIR) is True
         # The live sandbox is gone now (stopped, not destroyed by terminate
-        # itself); simulate it having exited and been released, then relaunch.
+        # itself). Simulate it having exited and been released, then relaunch.
         del fake_sandbox.handles[name]
 
         await transport.spawn_detached(
@@ -831,7 +831,7 @@ class TestRelease:
     ) -> None:
         """`release` is the guaranteed run teardown (every run reaches it
         eventually), so it is also the backstop that bounds
-        `_cancelled_during_launch`: a tombstone no `spawn_detached` ever
+        `_cancelled_during_launch`. A tombstone no `spawn_detached` ever
         consumed must not live forever.
         """
         del fake_sandbox

@@ -1,6 +1,6 @@
 """Scripted OpenAI-compatible fake model server, standard library only.
 
-Drives the assistant black-box over HTTP in the integration suite: it never
+Drives the assistant black-box over HTTP in the integration suite. It never
 inspects the `tools` a request carries, just the three tool functions the
 agent registers (`run_shell`, `run_python`, `snakemake`), picked from a
 directive in the last user message. A tool result always ends a turn in
@@ -43,8 +43,8 @@ class Reply:
 def parse_directive(text: str) -> ToolCall | None:
     """Parse the scripted directive grammar out of a message's first line.
 
-    `!shell <command>` -> `run_shell`; `!python` (script on the following
-    lines) -> `run_python`; `!dryrun <configfile> [<extra arg> ...]` ->
+    `!shell <command>` -> `run_shell`. `!python` (script on the following
+    lines) -> `run_python`. `!dryrun <configfile> [<extra arg> ...]` ->
     `snakemake` with `execute: false`. Anything else is not a directive.
     """
     first_line, _, rest = text.partition("\n")
@@ -76,7 +76,7 @@ def reply_for(messages: list[dict]) -> Reply:
 
     A trailing tool message is echoed back verbatim as text (the turn's
     final answer once the tool result is in). A trailing user message with a
-    directive becomes that tool call. Anything else gets a flat "ok".
+    directive becomes that tool call. Anything else gets a flat `ok`.
     """
     if not messages:
         return Reply(text="ok", tool_call=None)
@@ -193,7 +193,7 @@ class _Handler(BaseHTTPRequestHandler):
 
         # A test double should fail loud on a malformed request (missing
         # Content-Length, a body that fails to parse, no `messages`) rather
-        # than paper over a wiring bug with a green "ok" turn.
+        # than paper over a wiring bug with a green `ok` turn.
         length = int(self.headers["Content-Length"])
         raw = self.rfile.read(length)
         body = json.loads(raw)

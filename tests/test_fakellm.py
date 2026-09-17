@@ -60,7 +60,7 @@ def test_reply_for_echoes_trailing_tool_message() -> None:
     reply = reply_for(messages)
     assert reply.tool_call is None
     assert reply.text == '{"stdout": "0\\n", "exit_code": 0}'
-    # sanity: it really is the tool message's content verbatim
+    # It really is the tool message's content verbatim.
     assert json.loads(reply.text) == {"stdout": "0\n", "exit_code": 0}
 
 

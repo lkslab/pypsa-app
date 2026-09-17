@@ -506,7 +506,7 @@ class MicroVMTransport(ProcessTransport):
             if job_id in self._cancelled_during_launch:
                 # `terminate` found no sandbox yet while this one was still
                 # booting and recorded the tombstone instead. The cancel
-                # still wins: tear down the sandbox this call just created
+                # still wins, tear down the sandbox this call just created
                 # before anything (the wrapper launch below) starts using it.
                 self._cancelled_during_launch.discard(job_id)
                 try:
@@ -583,9 +583,8 @@ class MicroVMTransport(ProcessTransport):
 
         Every run reaches this eventually (`status` calls it once a run goes
         terminal, `delete` calls it directly), so it also doubles as the
-        backstop that bounds `_cancelled_during_launch`: a tombstone a
-        `spawn_detached` failure path did not already discard is cleared
-        here instead of living forever.
+        backstop bounding `_cancelled_during_launch`, clearing any tombstone
+        a `spawn_detached` failure path did not already discard.
         """
         self._cancelled_during_launch.discard(job_id)
         try:

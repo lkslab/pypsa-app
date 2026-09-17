@@ -379,7 +379,7 @@ async def test_cancel_right_after_create_leaves_no_sandbox_and_a_retry_succeeds(
 async def test_cancel_during_boot_still_wins_the_race(
     workdir: Path, runner_image: str, tmp_path: Path
 ) -> None:
-    """The production fix under test: a cancel that lands while the run VM
+    """The production fix under test. A cancel that lands while the run VM
     is still being created (after `run.sh` exists on the host, but before
     the sandbox has finished booting and the wrapper's pid file appears)
     must still win. `MicroVMTransport._cancelled_during_launch` is what lets
@@ -542,7 +542,7 @@ async def test_guest_cannot_escape_its_bind_mounts(
     workdir: Path, runner_image: str, tmp_path: Path
 ) -> None:
     """Symlink, `..`, procfs-magic-link and remount escape attempts from
-    inside the guest must all leave the host untouched: no real symlink, no
+    inside the guest must all leave the host untouched. No real symlink, no
     file outside the workdir, no listing of a sibling directory through
     `/proc/1/root`, and both mount manipulations refused.
     """
@@ -736,7 +736,7 @@ async def test_launcher_sigkill_and_a_new_backend_reattaches_and_can_cancel(
 ) -> None:
     """A launcher process that dies without a chance to clean up (`SIGKILL`,
     the same failure a container restart delivers) must not orphan the run
-    VM forever: a fresh backend, built later possibly in a different
+    VM forever. A fresh backend, built later possibly in a different
     process, finds the still-running sandbox in its own boot sweep and can
     both observe and cancel it exactly like the original launcher could.
 
