@@ -19,6 +19,7 @@ from tests.helpers.agent import tool_names
 PROMOTE_BACKCHANNEL = "http://app:8000/api/v1/agent/networks/promote"
 RUNS_BACKCHANNEL = "http://app:8000/api/v1/agent/runs"
 WORKSPACE_BACKCHANNEL = "http://app:8000/api/v1/agent/workspace"
+WORKFLOW_CONFIGS_BACKCHANNEL = "http://app:8000/api/v1/agent/workflow-configs"
 FIGURES_BACKCHANNEL = "http://app:8000/api/v1/agent/figures"
 
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
@@ -458,6 +459,50 @@ async def test_create_workspace_surfaces_error(deps: TurnDeps) -> None:
 
     assert "error" in result
     assert "status" not in result
+
+
+@respx.mock
+async def test_list_workflow_configs_returns_configs(deps: TurnDeps) -> None:
+    route = respx.get(WORKFLOW_CONFIGS_BACKCHANNEL).mock(
+        return_value=httpx.Response(
+            200, json={"configs": ["config.yaml", "config/test/config.validator.yaml"]}
+        )
+    )
+
+    result = await tools.list_workflow_configs_impl(deps)
+
+    assert route.called
+    assert result == {
+        "configs": ["config.yaml", "config/test/config.validator.yaml"]
+    }
+
+
+@respx.mock
+async def test_list_workflow_configs_surfaces_no_clone_error_path_free(
+    deps: TurnDeps,
+) -> None:
+    detail = "The project has no workflow checkout yet. Clone one first."
+    respx.get(WORKFLOW_CONFIGS_BACKCHANNEL).mock(
+        return_value=httpx.Response(409, json={"detail": detail})
+    )
+
+    result = await tools.list_workflow_configs_impl(deps)
+
+    assert result == {"error": detail}
+    assert str(_project_path(deps)) not in result["error"]
+
+
+async def test_list_workflow_configs_visible_without_exec_config(
+    deps: TurnDeps,
+) -> None:
+    """Like create_workspace, this only calls the app's back channel, so it
+    stays available with a project even when exec is off."""
+    deps.exec_config = None
+
+    names = await tool_names(deps)
+
+    assert "list_workflow_configs" in names
+    assert names & EXEC_TOOLS == set()
 
 
 @respx.mock

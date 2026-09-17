@@ -270,6 +270,12 @@ class AgentBaselineVariants(BaseModel):
     variants: list[str]
 
 
+class AgentWorkflowConfigsResponse(BaseModel):
+    """The workflow clone's own config files, workdir-relative POSIX paths."""
+
+    configs: list[str]
+
+
 class AgentArtifactCheckResponse(BaseModel):
     """The report and tracker checks' verdicts at one stage of the harness."""
 

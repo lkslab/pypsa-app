@@ -2,9 +2,10 @@
 
 Most tools call the pypsa-app API. The exec tools additionally run commands
 through the executor seam inside the session's project directory, and are hidden
-unless the turn carries both an exec config and a project. create_workspace is
-the exception, since it only queues an app-owned Prefect git clone, not
-unsandboxed exec, so it is hidden only for lack of a project.
+unless the turn carries both an exec config and a project. create_workspace and
+list_workflow_configs are the exceptions, since they only call the app's own
+back channel, not unsandboxed exec, so they are hidden only for lack of a
+project.
 """
 
 import logging
@@ -88,10 +89,11 @@ async def _exec_enabled(
 async def _project_present(
     ctx: RunContext[TurnDeps], tool_def: ToolDefinition
 ) -> ToolDefinition | None:
-    """Hide create_workspace unless the turn has a project.
+    """Hide create_workspace and list_workflow_configs unless the turn has a project.
 
-    Unlike the other exec tools, create_workspace only queues an app-owned
-    Prefect git clone, so it needs no exec config to be safe to expose.
+    Unlike the other exec tools, both only reach the app's own back channel
+    (a queued Prefect git clone, or a config listing over it), so neither
+    needs an exec config to be safe to expose.
     """
     return tool_def if ctx.deps.project is not None else None
 
@@ -249,6 +251,20 @@ async def create_workspace_impl(
     ):
         return {"status": "ready"}
     return {"error": detail}
+
+
+async def list_workflow_configs_impl(deps: TurnDeps) -> dict[str, Any]:
+    """List the config files that exist in the project's cloned workflow."""
+    try:
+        response = await deps.http.get(
+            f"{deps.app_base_url}/api/v1/agent/workflow-configs",
+            headers=_headers(deps),
+        )
+    except httpx.HTTPError as e:
+        return {"error": f"Could not list workflow configs: {e}"}
+    if response.is_success:
+        return json_dict(response)
+    return {"error": _back_channel_error(response)}
 
 
 async def snakemake_impl(
@@ -491,6 +507,18 @@ async def create_workspace(
     checkout is not there yet.
     """
     return await create_workspace_impl(ctx.deps, workflow, ref)
+
+
+@agent.tool(prepare=_project_present)
+async def list_workflow_configs(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
+    """List the config files that exist in the project's cloned workflow.
+
+    Reads the actual clone, not the knowledge base's shipped baseline
+    fixtures, so this is what to use to find a real configfile to pass to
+    snakemake here (e.g. config/test/config.validator.yaml) — use this
+    instead of list_baseline_variants to answer "what can I run here".
+    """
+    return await list_workflow_configs_impl(ctx.deps)
 
 
 @agent.tool(prepare=_exec_enabled)
