@@ -12,7 +12,7 @@ export interface TabContextValue {
   entry: TabEntry
   /** Whether this tab's group is the focused one (owns the URL, dock tools follow it). */
   isFocused: boolean
-  /** Patch this tab's state. Store-backed in the workspace, URL-backed standalone. */
+  /** Patch this tab's state, store-backed through TabProvider. */
   setState: (patch: Record<string, unknown>) => void
 }
 
