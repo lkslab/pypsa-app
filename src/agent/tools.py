@@ -89,11 +89,13 @@ async def _exec_enabled(
 async def _project_present(
     ctx: RunContext[TurnDeps], tool_def: ToolDefinition
 ) -> ToolDefinition | None:
-    """Hide create_workspace and list_workflow_configs unless the turn has a project.
+    """Hide create_workspace, list_workflow_configs and run_config unless the
+    turn has a project.
 
-    Unlike the other exec tools, both only reach the app's own back channel
-    (a queued Prefect git clone, or a config listing over it), so neither
-    needs an exec config to be safe to expose.
+    Unlike the other exec tools, all three only reach the app's own back
+    channel (a queued Prefect git clone, a config listing, or a run dispatch
+    over it), so none needs an exec config to be safe to expose — run_config
+    is available in light mode as well as study.
     """
     return tool_def if ctx.deps.project is not None else None
 
@@ -327,6 +329,21 @@ async def get_run_status_impl(deps: TurnDeps, run_id: str) -> dict[str, Any]:
     return {"error": _back_channel_error(response)}
 
 
+async def run_config_impl(deps: TurnDeps, configfile: str) -> dict[str, Any]:
+    """Dispatch a one-off run of a chosen config through the app, run-and-view only."""
+    try:
+        response = await deps.http.post(
+            f"{deps.app_base_url}/api/v1/agent/runs",
+            headers=_headers(deps),
+            json={"configfile": configfile},
+        )
+    except httpx.HTTPError as e:
+        return {"error": f"Could not dispatch the run: {e}"}
+    if response.is_success:
+        return json_dict(response)
+    return {"error": _back_channel_error(response)}
+
+
 async def run_python_impl(deps: TurnDeps, script: str) -> dict[str, Any]:
     """Run a Python script from a temp file inside the project dir."""
     exec_config, root = _require_project_dir(deps)
@@ -519,6 +536,17 @@ async def list_workflow_configs(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
     instead of list_baseline_variants to answer "what can I run here".
     """
     return await list_workflow_configs_impl(ctx.deps)
+
+
+@agent.tool(prepare=_project_present)
+async def run_config(ctx: RunContext[TurnDeps], configfile: str) -> dict[str, Any]:
+    """Dispatch a one-off run of a chosen workflow config through the app.
+
+    Pick configfile from list_workflow_configs. Returns a run reference
+    immediately while the run executes in the background — never poll it;
+    the session resumes on its own once the run settles.
+    """
+    return await run_config_impl(ctx.deps, configfile)
 
 
 @agent.tool(prepare=_exec_enabled)

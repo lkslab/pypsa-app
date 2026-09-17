@@ -410,6 +410,99 @@ async def test_snakemake_execute_emits_run_created() -> None:
 
 
 @respx.mock
+async def test_run_config_emits_run_created() -> None:
+    run_id = "8a3a2e6e-0000-0000-0000-000000000000"
+    route = respx.post("http://app:8000/api/v1/agent/runs").mock(
+        return_value=httpx.Response(
+            201, json={"run_id": run_id, "status": "queued", "name": "config.yaml"}
+        )
+    )
+
+    async def stream_model(messages, info: AgentInfo):
+        if len(messages) == 1:
+            args = json.dumps({"configfile": "config.yaml"})
+            yield {0: DeltaToolCall(name="run_config", json_args=args)}
+        else:
+            yield "Dispatched."
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        events = [e async for e in turn_events(_exec_request())]
+
+    assert route.called
+    assert json.loads(route.calls[0].request.content) == {"configfile": "config.yaml"}
+    created = next(d for n, d in events if n == "run-created")
+    assert created["run_id"] == run_id
+    assert created["name"] == "config.yaml"
+
+
+@respx.mock
+async def test_run_config_available_without_exec_config() -> None:
+    """run_config is gated on project presence only, so it works in light mode
+    (no exec config) as well as study."""
+    run_id = "8a3a2e6e-0000-0000-0000-000000000000"
+    respx.post("http://app:8000/api/v1/agent/runs").mock(
+        return_value=httpx.Response(
+            201, json={"run_id": run_id, "status": "queued", "name": "config.yaml"}
+        )
+    )
+    project = ProjectDirInfo(
+        project_id="dead0000-0000-0000-0000-000000000000",
+        workflow_url="http://repo",
+        workdir="/nonexistent/projects/dead0000-0000-0000-0000-000000000000",
+    )
+    request = TurnRequest(
+        session_id="s1",
+        message_id="m1",
+        user_id="u1",
+        prompt="run the workflow",
+        model=ModelConfig(
+            model="claude-sonnet-4-5",
+            api_key="k",
+            base_url="https://api.anthropic.com/v1/",
+        ),
+        app=AppConfig(base_url="http://app:8000", turn_token="tok"),
+        project=project,
+    )
+
+    async def stream_model(messages, info: AgentInfo):
+        if len(messages) == 1:
+            args = json.dumps({"configfile": "config.yaml"})
+            yield {0: DeltaToolCall(name="run_config", json_args=args)}
+        else:
+            yield "Dispatched."
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        events = [e async for e in turn_events(request)]
+
+    created = next(d for n, d in events if n == "run-created")
+    assert created["run_id"] == run_id
+
+
+@respx.mock
+async def test_run_config_unknown_configfile_surfaces_error() -> None:
+    respx.post("http://app:8000/api/v1/agent/runs").mock(
+        return_value=httpx.Response(
+            404, json={"detail": "workflow has no config/does-not-exist.yaml"}
+        )
+    )
+
+    async def stream_model(messages, info: AgentInfo):
+        if len(messages) == 1:
+            args = json.dumps({"configfile": "config/does-not-exist.yaml"})
+            yield {0: DeltaToolCall(name="run_config", json_args=args)}
+        else:
+            yield "That config does not exist."
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        events = [e async for e in turn_events(_exec_request())]
+
+    names = [n for n, _ in events]
+    assert "run-created" not in names
+    result = next(d for n, d in events if n == "tool-result")
+    assert "does-not-exist" in result["summary"]
+
+
+@respx.mock
 async def test_ensure_baseline_emits_run_created() -> None:
     run_id = "8a3a2e6e-0000-0000-0000-000000000000"
     respx.post("http://app:8000/api/v1/agent/baseline").mock(
