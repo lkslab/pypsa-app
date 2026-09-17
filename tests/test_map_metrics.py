@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import shutil
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pandas as pd
@@ -21,11 +22,11 @@ from pypsa_app.backend.api.routes.networks import router as networks_router
 from pypsa_app.backend.cache import get_network_cache
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Network
-from tests.helpers.networks import write_record_network
+from pypsa_app.backend.services.record import RecordError, record_sql
+from tests.helpers.networks import solved, write_record_network
 
 if TYPE_CHECKING:
     import uuid
-    from pathlib import Path
 
     import httpx
     from fastapi import FastAPI
@@ -337,3 +338,337 @@ def test_a_record_with_no_buses_returns_the_empty_payload(
     assert body["transmission_carriers"] == []
     assert body["buses"]["bus"] == []
     assert body["branches"]["name"] == []
+
+
+def test_a_query_failure_is_a_chained_record_error(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    network_id = write_record_network(pypsa.Network(), tmp_path)
+    with new_session() as db:
+        row = db.get(Network, network_id)
+        record_path = Path(row.record_path)
+
+    with (
+        record_sql(record_path) as sql,
+        pytest.raises(RecordError) as exc_info,
+    ):
+        sql.query("SELECT * FROM does_not_exist")
+
+    assert exc_info.value.__cause__ is not None
+
+
+# -- Task 2: results columns (optimal_capacity, expanded_capacity, capex) ----------
+
+
+def _extendable_network() -> pypsa.Network:
+    """AC (a0, a1) + H2 (h0), extendable members, mixed expansion outcomes.
+
+    `wind1` is forced past its installed `p_nom` by a low `p_max_pu` at half
+    the snapshots. `gas1` and `batt1` are non-extendable, so their optimum
+    never differs from installed. `spare1` is priced far out of the market,
+    so its optimum reads back as 0 despite a nonzero installed value.
+    `unused1` never contributes at all - installed, optimal, expanded and
+    capex all read 0 - so its (bus, carrier) group is dropped entirely.
+    `store1` carries `overnight_cost`/`discount_rate`/`lifetime` instead of
+    `capital_cost`. `line1` is the one extendable branch.
+    """
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2024-01-01", periods=4, freq="h"))
+    n.add(
+        "Carrier",
+        [
+            "AC",
+            "H2",
+            "AC line",
+            "wind",
+            "gas",
+            "battery",
+            "hydrogen storage",
+            "electrolysis",
+            "spare",
+            "unused",
+        ],
+    )
+    n.add("Bus", ["a0", "a1"], carrier="AC")
+    n.add("Bus", "h0", carrier="H2")
+    n.add(
+        "Line",
+        "line1",
+        bus0="a0",
+        bus1="a1",
+        x=0.1,
+        s_nom=5.0,
+        s_nom_extendable=True,
+        capital_cost=100.0,
+        carrier="AC line",
+    )
+    n.add(
+        "Generator",
+        "wind1",
+        bus="a0",
+        carrier="wind",
+        p_nom=5.0,
+        p_nom_extendable=True,
+        capital_cost=50.0,
+        p_max_pu=pd.Series([1.0, 0.3, 1.0, 0.3], index=n.snapshots),
+    )
+    n.add(
+        "Generator", "gas1", bus="a1", carrier="gas", p_nom=100.0, marginal_cost=100.0
+    )
+    n.add(
+        "Generator",
+        "spare1",
+        bus="h0",
+        carrier="spare",
+        p_nom=6.0,
+        p_nom_extendable=True,
+        capital_cost=100_000.0,
+    )
+    n.add("Generator", "unused1", bus="a0", carrier="unused", p_nom=0.0)
+    n.add("StorageUnit", "batt1", bus="a1", carrier="battery", p_nom=2.0)
+    n.add(
+        "Store",
+        "store1",
+        bus="h0",
+        carrier="hydrogen storage",
+        e_nom=3.0,
+        e_nom_extendable=True,
+        overnight_cost=500.0,
+        discount_rate=0.05,
+        lifetime=20.0,
+    )
+    n.add(
+        "Link",
+        "electro1",
+        bus0="a0",
+        bus1="h0",
+        carrier="electrolysis",
+        p_nom=3.0,
+        p_nom_extendable=True,
+        capital_cost=30.0,
+        efficiency=0.7,
+    )
+    n.add(
+        "Load",
+        "load_a1",
+        bus="a1",
+        p_set=pd.Series([8.0, 3.0, 8.0, 3.0], index=n.snapshots),
+    )
+    n.add(
+        "Load",
+        "load_h0",
+        bus="h0",
+        p_set=pd.Series([1.0, 1.0, 1.0, 1.0], index=n.snapshots),
+    )
+    return n
+
+
+@dataclass(frozen=True)
+class SolvedPair:
+    solved: MetricsClient
+    unsolved: MetricsClient
+    network: pypsa.Network  # the solved copy, for parity calls
+
+
+@pytest.fixture
+def solved_pair(app: FastAPI, tmp_path: Path) -> SolvedPair:
+    base = _extendable_network()
+    unsolved_id = write_record_network(base.copy(), tmp_path)
+    solved_network = solved(base.copy())
+    solved_id = write_record_network(solved_network, tmp_path)
+    client = TestClient(app)
+    return SolvedPair(
+        solved=MetricsClient(client, solved_id),
+        unsolved=MetricsClient(client, unsolved_id),
+        network=solved_network,
+    )
+
+
+_MetricMap = dict[tuple[str, str], float]
+
+
+def _results_reference(
+    n: pypsa.Network, bus_carrier: str
+) -> tuple[_MetricMap, _MetricMap, _MetricMap]:
+    """The parity contract's bus-side optimal/expanded/capex numbers."""
+    transmission_index = pypsa.statistics.expressions.get_transmission_carriers(
+        n, bus_carrier
+    )
+    transmission = {c for _, c in transmission_index}
+    non_transmission = [c for c in n.carriers.index if c not in transmission]
+
+    def _grouped(stat: str) -> _MetricMap:
+        series = (
+            getattr(n.statistics, stat)(
+                groupby=["bus", "carrier"],
+                bus_carrier=bus_carrier,
+                carrier=non_transmission,
+                nice_names=False,
+                drop_zero=False,
+                # `round=None` inherits the module option (5 dp), too coarse
+                # for a fractional capex value; ask for full precision instead.
+                round=12,
+            )
+            .groupby(level=["bus", "carrier"])
+            .sum()
+        )
+        return {key: float(value) for key, value in series.items()}
+
+    optimal = _grouped("optimal_capacity")
+    expanded = _grouped("expanded_capacity")
+    capex = _grouped("capex")
+    return optimal, expanded, capex
+
+
+def _branch_results_reference(
+    n: pypsa.Network, bus_carrier: str
+) -> tuple[_MetricMap, _MetricMap]:
+    """The parity contract's branch-side optimal/expanded numbers."""
+    transmission_index = pypsa.statistics.expressions.get_transmission_carriers(
+        n, bus_carrier
+    )
+    transmission = list({c for _, c in transmission_index})
+
+    def _branch(stat: str) -> _MetricMap:
+        series = getattr(n.statistics, stat)(
+            components=["Line", "Link", "Transformer"],
+            groupby=False,
+            at_port="bus0",
+            bus_carrier=bus_carrier,
+            carrier=transmission,
+            nice_names=False,
+            drop_zero=False,
+            round=12,
+        )
+        return {key: float(value) for key, value in series.items()}
+
+    return _branch("optimal_capacity"), _branch("expanded_capacity")
+
+
+def _bus_metric_map(body: dict[str, Any], column: str) -> _MetricMap:
+    return dict(
+        zip(
+            zip(body["buses"]["bus"], body["buses"]["carrier"], strict=True),
+            body["buses"][column],
+            strict=True,
+        )
+    )
+
+
+def _branch_metric_map(body: dict[str, Any], column: str) -> _MetricMap:
+    return dict(
+        zip(
+            zip(body["branches"]["component"], body["branches"]["name"], strict=True),
+            body["branches"][column],
+            strict=True,
+        )
+    )
+
+
+def _assert_metric_parity(actual: _MetricMap, reference: _MetricMap) -> None:
+    for key in set(actual) | set(reference):
+        assert actual.get(key, 0.0) == pytest.approx(reference.get(key, 0.0), abs=1e-6)
+
+
+def test_a_solved_record_reports_has_results_and_every_column_present(
+    solved_pair: SolvedPair,
+) -> None:
+    body = solved_pair.solved.fetch()
+
+    assert body["has_results"] is True
+    assert body["buses"]["optimal_capacity"] is not None
+    assert body["buses"]["expanded_capacity"] is not None
+    assert body["buses"]["capex"] is not None
+    assert body["branches"]["optimal_capacity"] is not None
+    assert body["branches"]["expanded_capacity"] is not None
+
+
+@pytest.mark.parametrize("carrier", ["AC", "H2"])
+def test_bus_side_results_match_pypsa_statistics(
+    solved_pair: SolvedPair, carrier: str
+) -> None:
+    body = solved_pair.solved.fetch(carrier=carrier)
+    optimal_ref, expanded_ref, capex_ref = _results_reference(
+        solved_pair.network, carrier
+    )
+
+    _assert_metric_parity(_bus_metric_map(body, "optimal_capacity"), optimal_ref)
+    _assert_metric_parity(_bus_metric_map(body, "expanded_capacity"), expanded_ref)
+    _assert_metric_parity(_bus_metric_map(body, "capex"), capex_ref)
+
+
+def test_branch_results_match_pypsa_statistics(solved_pair: SolvedPair) -> None:
+    body = solved_pair.solved.fetch(carrier="AC")
+    optimal_ref, expanded_ref = _branch_results_reference(solved_pair.network, "AC")
+
+    _assert_metric_parity(_branch_metric_map(body, "optimal_capacity"), optimal_ref)
+    _assert_metric_parity(_branch_metric_map(body, "expanded_capacity"), expanded_ref)
+
+
+def test_a_member_whose_optimum_is_zero_reads_as_zero_not_missing(
+    solved_pair: SolvedPair,
+) -> None:
+    body = solved_pair.solved.fetch(carrier="H2")
+
+    optimal = _bus_metric_map(body, "optimal_capacity")
+    assert ("h0", "spare") in optimal
+    assert optimal[("h0", "spare")] == pytest.approx(0.0)
+
+
+def test_a_group_with_all_four_metrics_zero_is_absent(solved_pair: SolvedPair) -> None:
+    body = solved_pair.solved.fetch(carrier="AC")
+
+    assert ("a0", "unused") not in _bus_metric_map(body, "installed_capacity")
+
+
+def test_expansion_is_zero_or_positive_matching_the_rule(
+    solved_pair: SolvedPair,
+) -> None:
+    body = solved_pair.solved.fetch(carrier="AC")
+    expanded = _bus_metric_map(body, "expanded_capacity")
+
+    assert expanded[("a0", "wind")] > 0.0
+    assert expanded[("a1", "gas")] == pytest.approx(0.0)
+
+
+def test_capex_of_the_overnight_cost_member_matches_statistics(
+    solved_pair: SolvedPair,
+) -> None:
+    body = solved_pair.solved.fetch(carrier="H2")
+    _optimal_ref, _expanded_ref, capex_ref = _results_reference(
+        solved_pair.network, "H2"
+    )
+
+    capex = _bus_metric_map(body, "capex")
+    assert capex[("h0", "hydrogen storage")] == pytest.approx(
+        capex_ref[("h0", "hydrogen storage")], abs=1e-6
+    )
+
+
+@pytest.mark.parametrize("carrier", ["AC", "H2"])
+def test_the_unsolved_twin_still_returns_null_results(
+    solved_pair: SolvedPair, carrier: str
+) -> None:
+    body = solved_pair.unsolved.fetch(carrier=carrier)
+
+    assert body["has_results"] is False
+    assert body["buses"]["optimal_capacity"] is None
+    assert body["buses"]["expanded_capacity"] is None
+    assert body["buses"]["capex"] is None
+    assert body["branches"]["optimal_capacity"] is None
+    assert body["branches"]["expanded_capacity"] is None
+
+
+def test_the_unsolved_twins_installed_capacity_is_unchanged(
+    solved_pair: SolvedPair,
+) -> None:
+    solved_body = solved_pair.solved.fetch(carrier="AC")
+    unsolved_body = solved_pair.unsolved.fetch(carrier="AC")
+
+    solved_installed = _bus_metric_map(solved_body, "installed_capacity")
+    unsolved_installed = _bus_metric_map(unsolved_body, "installed_capacity")
+    # `wind1`'s installed p_nom is the same on both twins - only its optimum
+    # differs after solving.
+    assert unsolved_installed[("a0", "wind")] == pytest.approx(
+        solved_installed[("a0", "wind")]
+    )

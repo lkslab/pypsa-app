@@ -20,6 +20,21 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
 
+def solved(network: pypsa.Network) -> pypsa.Network:
+    """Optimize ``network`` with HiGHS in place and return it.
+
+    Asserts the optimize call reaches the optimal termination condition. Drops
+    the ``obj`` column pypsa's optimize adds to ``sub_networks``, if present,
+    since a record cannot represent it - `write_network_record` would
+    otherwise refuse the solved network.
+    """
+    _status, condition = network.optimize(solver_name="highs")
+    assert condition == "optimal", condition
+    if "obj" in network.sub_networks.columns:
+        network.sub_networks = network.sub_networks.drop(columns=["obj"])
+    return network
+
+
 def add_network(
     db: Session,
     project: Project,

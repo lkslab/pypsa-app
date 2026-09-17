@@ -70,6 +70,20 @@ UNITS: dict[str, str] = {
 # A record holding any of these output frames has been solved.
 _RESULT_OUTPUTS = frozenset({"p_nom_opt", "s_nom_opt", "e_nom_opt", "p", "p0"})
 
+# Mirrors `n.nyears` under the record's own no-weightings assumption: with
+# unit snapshot weightings (the record stores none), `nyears` is exactly the
+# snapshot count over the hours in a year.
+_HOURS_PER_YEAR = 8760
+
+# Static cost columns read for the periodized-cost formula, present on every
+# one-port and branch component's static frame.
+_COST_COLUMNS = ("capital_cost", "overnight_cost", "discount_rate", "lifetime")
+
+# The output attribute a member's realised piecewise capital cost lives under,
+# summed into `capex` alongside its linear `cost`. Absent for a record with no
+# piecewise costs, so `RecordSQL.output` hands back its own empty view.
+_PIECEWISE_ATTRIBUTE = "capital_cost_piecewise_opt"
+
 
 class MapBusMetrics(TypedDict):
     bus: list[str]
@@ -107,7 +121,8 @@ def network_map_metrics(record_path: Path, bus_carrier: str | None) -> MapMetric
     payload.
 
     Results-only columns (`optimal_capacity`, `expanded_capacity`, `capex`) are
-    `None` here regardless of solvedness - a later task fills them.
+    filled from the record's output frames when `has_results` is true, `None`
+    otherwise.
     """
     with record_sql(record_path) as sql:
         has_results = bool(sql.outputs & _RESULT_OUTPUTS)
@@ -122,16 +137,19 @@ def network_map_metrics(record_path: Path, bus_carrier: str | None) -> MapMetric
         resolved = resolve_bus_carrier(names, bus_carrier)
 
         carrier_of_bus = dict(zip(buses["name"], buses["carrier"], strict=True))
-        ports = _branch_ports(sql, carrier_of_bus)
+        nyears = sql.snapshot_count / _HOURS_PER_YEAR
+        ports = _branch_ports(sql, carrier_of_bus, nyears)
         member_ports = _member_port_counts(ports, resolved)
 
         transmitting = member_ports.loc[member_ports["x_ports"] > 1, "own_carrier"]
         transmission_carriers = sorted(transmitting.dropna().unique())
 
-        one_port = _one_port_contributions(sql, carrier_of_bus, resolved)
+        one_port = _one_port_contributions(sql, carrier_of_bus, resolved, nyears)
         branch_contrib = _branch_contributions(sql, ports, resolved)
-        bus_metrics = _bus_metrics(one_port, branch_contrib, transmission_carriers)
-        branch_metrics = _branch_metrics(member_ports)
+        bus_metrics = _bus_metrics(
+            one_port, branch_contrib, transmission_carriers, has_results=has_results
+        )
+        branch_metrics = _branch_metrics(member_ports, has_results=has_results)
 
         return MapMetrics(
             carrier=resolved,
@@ -168,12 +186,15 @@ def _empty_metrics() -> MapMetrics:
     )
 
 
-def _branch_ports(sql: RecordSQL, carrier_of_bus: dict[str, str]) -> pd.DataFrame:
+def _branch_ports(
+    sql: RecordSQL, carrier_of_bus: dict[str, str], nyears: float
+) -> pd.DataFrame:
     """One row per port of every present branch member.
 
     Columns: `component`, `name`, `bus`, `role`, `bus_carrier`, `own_carrier`
     (`None` for a component with no `carrier` attribute, such as `Transformer`),
-    `nom`, `active`.
+    `nom`, `nom_opt`, `capex`, `active`. `nom_opt` and `capex` are 0 for every
+    member when the record has no results, never missing.
     """
     frames = []
     for component in BRANCH_COMPONENTS:
@@ -192,7 +213,10 @@ def _branch_ports(sql: RecordSQL, carrier_of_bus: dict[str, str]) -> pd.DataFram
             own_carrier=statics["carrier"] if "carrier" in statics.columns else None,
             active=statics["active"] if "active" in statics.columns else True,
             nom=statics[nom_col],
-        )[["name", "own_carrier", "active", "nom"]]
+            nom_opt=_opt_column(sql, f"{nom_col}_opt", statics["name"]),
+        )
+        statics["capex"] = _capex_column(sql, statics, nyears)
+        statics = statics[["name", "own_carrier", "active", "nom", "nom_opt", "capex"]]
         merged = conns.merge(statics, on="name", how="left")
         merged["active"] = merged["active"].fillna(value=True)
         merged["bus_carrier"] = merged["bus"].map(carrier_of_bus)
@@ -208,6 +232,8 @@ def _branch_ports(sql: RecordSQL, carrier_of_bus: dict[str, str]) -> pd.DataFram
                 "own_carrier",
                 "active",
                 "nom",
+                "nom_opt",
+                "capex",
                 "bus_carrier",
             ]
         )
@@ -216,19 +242,71 @@ def _branch_ports(sql: RecordSQL, carrier_of_bus: dict[str, str]) -> pd.DataFram
 
 def _member_port_counts(ports: pd.DataFrame, resolved: str) -> pd.DataFrame:
     """One row per branch member, its `x_ports` count and its own attributes."""
+    columns = [
+        "component",
+        "name",
+        "own_carrier",
+        "active",
+        "nom",
+        "nom_opt",
+        "x_ports",
+    ]
     if ports.empty:
-        return pd.DataFrame(
-            columns=["component", "name", "own_carrier", "active", "nom", "x_ports"]
-        )
+        return pd.DataFrame(columns=columns)
     counted = ports.assign(_on_x=ports["bus_carrier"] == resolved)
     counts = counted.groupby(["component", "name"])["_on_x"].sum()
     members = ports.drop_duplicates(subset=["component", "name"]).set_index(
         ["component", "name"]
     )
     members = members.assign(x_ports=counts)
-    return members.reset_index()[
-        ["component", "name", "own_carrier", "active", "nom", "x_ports"]
-    ]
+    return members.reset_index()[columns]
+
+
+def _opt_column(sql: RecordSQL, attribute: str, names: pd.Series) -> pd.Series:
+    """`coalesce(value, 0)` from the `output_<attribute>` view, aligned to `names`.
+
+    A member with no row in the output frame - the record has no results, or
+    its optimum never differed from the attribute's own default - reads as 0,
+    never a missing value. `RecordSQL.output` hands back an empty (but
+    DOUBLE-typed) view when the record holds no such output, so this never
+    raises and never produces a non-numeric column.
+    """
+    view = sql.output(attribute)
+    query = f"SELECT name, value FROM {view} WHERE snapshot IS NULL"  # noqa: S608
+    frame = sql.query(query)
+    by_name = frame.groupby("name")["value"].sum()
+    return names.map(by_name).fillna(0.0)
+
+
+def _periodized_cost(static: pd.DataFrame, nyears: float) -> pd.Series:
+    """Annuitized capital cost per unit of capacity.
+
+    Mirrors `pypsa.costs.periodized_cost`. A null or NaN `overnight_cost`
+    falls back to `capital_cost` as-is (already scaled to the model horizon).
+    Otherwise the overnight cost is annuitized
+    over `discount_rate` and `lifetime` and scaled by `nyears`. No fom_cost
+    term - the record carries none.
+    """
+    rate = static["discount_rate"]
+    lifetime = static["lifetime"]
+    zero_rate = rate == 0
+    simple = 1.0 / lifetime
+    standard = rate / (1.0 - (1.0 + rate) ** (-lifetime))
+    annuity = standard.where(~zero_rate, simple)
+    annuitized = static["overnight_cost"] * annuity * nyears
+    return annuitized.where(static["overnight_cost"].notna(), static["capital_cost"])
+
+
+def _capex_column(sql: RecordSQL, static: pd.DataFrame, nyears: float) -> pd.Series:
+    """`coalesce(nom_opt, 0) * (cost + coalesce(piecewise, 0))`, per `static` row.
+
+    `static` already carries `nom_opt`, from `_opt_column`. No sign, no
+    efficiency factor - a member's capex is the same at every port it
+    contributes a bus-side row for.
+    """
+    cost = _periodized_cost(static, nyears)
+    piecewise = _opt_column(sql, _PIECEWISE_ATTRIBUTE, static["name"])
+    return static["nom_opt"] * (cost + piecewise)
 
 
 def _link_output_factors(sql: RecordSQL) -> dict[tuple[str, str], float]:
@@ -241,9 +319,13 @@ def _link_output_factors(sql: RecordSQL) -> dict[tuple[str, str], float]:
 
 
 def _one_port_contributions(
-    sql: RecordSQL, carrier_of_bus: dict[str, str], resolved: str
+    sql: RecordSQL, carrier_of_bus: dict[str, str], resolved: str, nyears: float
 ) -> pd.DataFrame:
-    """`(bus, carrier, active, value)` rows, one per port on an `X` bus."""
+    """`(bus, carrier, active, value, opt_value, capex)` rows, one per `X`-bus port.
+
+    `opt_value` and `capex` are 0 for every member when the record has no
+    results, never missing.
+    """
     frames = []
     for component, nom_col in _ONE_PORT_NOMINAL.items():
         if component not in sql.connections or component not in sql.components:
@@ -256,27 +338,41 @@ def _one_port_contributions(
         if conns.empty:
             continue
         static_view = sql.static(component)
+        cost_columns = ", ".join(_COST_COLUMNS)
         static_query = (
-            f"SELECT name, carrier, active, {nom_col} AS nom FROM {static_view}"  # noqa: S608
+            f"SELECT name, carrier, active, {nom_col} AS nom, {cost_columns} "  # noqa: S608
+            f"FROM {static_view}"
         )
         statics = sql.query(static_query)
+        statics["nom_opt"] = _opt_column(sql, f"{nom_col}_opt", statics["name"])
+        statics["capex"] = _capex_column(sql, statics, nyears)
         merged = conns.merge(statics, on="name", how="left")
         merged["active"] = merged["active"].fillna(value=True)
         merged = merged[merged["bus"].map(carrier_of_bus) == resolved]
         merged["value"] = merged["nom"]
-        frames.append(merged[["bus", "carrier", "active", "value"]])
+        merged["opt_value"] = merged["nom_opt"]
+        columns = ["bus", "carrier", "active", "value", "opt_value", "capex"]
+        frames.append(merged[columns])
     if not frames:
-        return pd.DataFrame(columns=["bus", "carrier", "active", "value"])
+        return pd.DataFrame(
+            columns=["bus", "carrier", "active", "value", "opt_value", "capex"]
+        )
     return pd.concat(frames, ignore_index=True)
 
 
 def _branch_contributions(
     sql: RecordSQL, ports: pd.DataFrame, resolved: str
 ) -> pd.DataFrame:
-    """`(bus, carrier, active, value)` rows, one per branch port on an `X` bus."""
+    """`(bus, carrier, active, value, opt_value, capex)` rows, one per branch port on X.
+
+    `value`/`opt_value` carry the signed, efficiency-weighted port factor;
+    `capex` is the member's own value unchanged, the same at every port row.
+    """
     on_x = ports[ports["bus_carrier"] == resolved]
     if on_x.empty:
-        return pd.DataFrame(columns=["bus", "carrier", "active", "value"])
+        return pd.DataFrame(
+            columns=["bus", "carrier", "active", "value", "opt_value", "capex"]
+        )
     factors = _link_output_factors(sql)
 
     def _factor(row: pd.Series) -> float:
@@ -287,9 +383,11 @@ def _branch_contributions(
         return -1.0 if row["role"] == "input" else 1.0
 
     out = on_x.copy()
-    out["value"] = out["nom"] * out.apply(_factor, axis=1)
+    factor = out.apply(_factor, axis=1)
+    out["value"] = out["nom"] * factor
+    out["opt_value"] = out["nom_opt"] * factor
     return out.rename(columns={"own_carrier": "carrier"})[
-        ["bus", "carrier", "active", "value"]
+        ["bus", "carrier", "active", "value", "opt_value", "capex"]
     ]
 
 
@@ -297,6 +395,8 @@ def _bus_metrics(
     one_port: pd.DataFrame,
     branch: pd.DataFrame,
     transmission_carriers: list[str],
+    *,
+    has_results: bool,
 ) -> MapBusMetrics:
     combined = pd.concat([one_port, branch], ignore_index=True)
     if combined.empty:
@@ -304,52 +404,70 @@ def _bus_metrics(
             bus=[],
             carrier=[],
             installed_capacity=[],
-            optimal_capacity=None,
-            expanded_capacity=None,
-            capex=None,
+            optimal_capacity=[] if has_results else None,
+            expanded_capacity=[] if has_results else None,
+            capex=[] if has_results else None,
         )
     active = combined["active"].astype(bool)
     excluded = combined["carrier"].isin(transmission_carriers)
     kept = combined[active & ~excluded].copy()
     kept["carrier"] = kept["carrier"].fillna(value="")
     grouped = (
-        kept.groupby(["bus", "carrier"], dropna=False)["value"]
+        kept.groupby(["bus", "carrier"], dropna=False)[["value", "opt_value", "capex"]]
         .sum()
         .reset_index()
         .sort_values(["bus", "carrier"])
     )
-    grouped = grouped[grouped["value"] != 0]
+    exceeds = grouped["opt_value"].abs() > grouped["value"].abs()
+    grouped["expanded"] = (grouped["opt_value"] - grouped["value"]).where(exceeds, 0.0)
+    nonzero = (
+        (grouped["value"] != 0)
+        | (grouped["opt_value"] != 0)
+        | (grouped["expanded"] != 0)
+        | (grouped["capex"] != 0)
+    )
+    grouped = grouped[nonzero]
     return MapBusMetrics(
         bus=list(grouped["bus"]),
         carrier=list(grouped["carrier"]),
         installed_capacity=[_clean(v) for v in grouped["value"]],
-        optimal_capacity=None,
-        expanded_capacity=None,
-        capex=None,
+        optimal_capacity=(
+            [_clean(v) for v in grouped["opt_value"]] if has_results else None
+        ),
+        expanded_capacity=(
+            [_clean(v) for v in grouped["expanded"]] if has_results else None
+        ),
+        capex=[_clean(v) for v in grouped["capex"]] if has_results else None,
     )
 
 
-def _branch_metrics(member_ports: pd.DataFrame) -> MapBranchMetrics:
+def _branch_metrics(
+    member_ports: pd.DataFrame, *, has_results: bool
+) -> MapBranchMetrics:
     if member_ports.empty:
         return MapBranchMetrics(
             name=[],
             component=[],
             carrier=[],
             nominal_capacity=[],
-            optimal_capacity=None,
-            expanded_capacity=None,
+            optimal_capacity=[] if has_results else None,
+            expanded_capacity=[] if has_results else None,
         )
     active = member_ports["active"].astype(bool)
     transmission = member_ports[(member_ports["x_ports"] > 1) & active].sort_values(
         ["component", "name"]
     )
+    exceeds = transmission["nom_opt"].abs() > transmission["nom"].abs()
+    expanded = (transmission["nom_opt"] - transmission["nom"]).where(exceeds, 0.0)
     return MapBranchMetrics(
         name=list(transmission["name"]),
         component=list(transmission["component"]),
         carrier=[None if pd.isna(v) else str(v) for v in transmission["own_carrier"]],
         nominal_capacity=[_clean(v) for v in transmission["nom"]],
-        optimal_capacity=None,
-        expanded_capacity=None,
+        optimal_capacity=[_clean(v) for v in transmission["nom_opt"]]
+        if has_results
+        else None,
+        expanded_capacity=[_clean(v) for v in expanded] if has_results else None,
     )
 
 
