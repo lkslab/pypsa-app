@@ -4,7 +4,7 @@ import type { TabDescriptor } from "@/stores/tabs"
 /**
  * What a workspace tab of each kind renders. Pages own everything else; only
  * the artifacts that benefit from side-by-side editing live here. A kind with
- * no entry falls through to EditorGroup's not-found state — the run kind is
+ * no entry falls through to EditorGroup's not-found state - the run kind is
  * addressable (tabs.ts) before its panel exists.
  */
 export const TAB_CONTENT: Partial<Record<TabDescriptor["kind"], LazyExoticComponent<ComponentType>>> = {
