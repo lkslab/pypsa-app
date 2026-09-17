@@ -109,8 +109,11 @@ export function UrlSync({ member = ALWAYS }: { member?: MemberCheck }) {
     if (projectId && verdict === "stranger")
       useTabStore.getState().closeTabInProject(projectId, tabKey(resolvedHere.desc))
     if (home.projectId && home.projectId !== projectId) {
-      lastNavigated.current = projectPath(home.projectId, resolvedHere.desc) + search
-      navigate(lastNavigated.current, { replace: true })
+      // The redirect target is a location the store must ABSORB, not an echo
+      // of our own navigate() — so it is NOT marked through lastNavigated. The
+      // URL -> store pass above runs again on arrival (WorkspaceShell stays
+      // mounted across the project change) and syncs the tab normally.
+      navigate(projectPath(home.projectId, resolvedHere.desc) + search, { replace: true })
     } else if (home.missing) {
       // Unreadable anywhere: keep the bad URL visible, editor shows "not found".
       notFoundAt.current = location

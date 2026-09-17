@@ -179,8 +179,10 @@ describe("AppRoutes", () => {
 
 describe("AppRoutes mis-filed artifacts", () => {
   // A project workspace with nothing open hands the whole frame to the chat, so
-  // a genuinely fresh project can never show "not found" in the editor - only a
-  // location the editor is already showing something for can lose its tab.
+  // a genuinely fresh project shows "not found" in the editor only once a
+  // location the editor is already showing something for loses its tab. This
+  // is a pre-existing gap in the empty-frame rule (WorkspaceFrame/EditorArea),
+  // not a permanent design choice — tracked, not fixed, here.
   // Isolated to this block so it never bleeds into the run-tab tests below.
   beforeEach(() => {
     useTabStore.setState({ projects: {}, activeProjectId: null })
@@ -194,6 +196,15 @@ describe("AppRoutes mis-filed artifacts", () => {
       h.route("/api/v1/projects/p2/contents", EMPTY_CONTENTS)
     })
     await waitFor(() => expect(location()).toBe("/projects/p1/networks/n1?view=tables"), { timeout: 5000 })
+    // The redirect must land as an arrival the store absorbs, not an echo it
+    // skips — otherwise the URL settles correctly but the tab never opens.
+    await waitFor(
+      () =>
+        expect(
+          within(screen.getByRole("tablist")).getByRole("tab", { name: /n1\.nc/ }),
+        ).toBeInTheDocument(),
+      { timeout: 5000 },
+    )
   })
 
   it("redirects a report opened under the wrong project to its own", async () => {
@@ -212,6 +223,13 @@ describe("AppRoutes mis-filed artifacts", () => {
       })
     })
     await waitFor(() => expect(location()).toBe("/projects/p1/reports/r1"), { timeout: 5000 })
+    await waitFor(
+      () =>
+        expect(
+          within(screen.getByRole("tablist")).getByRole("tab", { name: /Findings/ }),
+        ).toBeInTheDocument(),
+      { timeout: 5000 },
+    )
   })
 
   it("redirects a run opened under the wrong project to its own", async () => {
@@ -220,6 +238,13 @@ describe("AppRoutes mis-filed artifacts", () => {
       h.route("/api/v1/runs/j1", RUN)
     })
     await waitFor(() => expect(location()).toBe("/projects/p1/runs/j1"), { timeout: 5000 })
+    await waitFor(
+      () =>
+        expect(
+          within(screen.getByRole("tablist")).getByRole("tab", { name: /pypsa-eur/ }),
+        ).toBeInTheDocument(),
+      { timeout: 5000 },
+    )
   })
 
   it("keeps the URL and shows not found for a network that answers 404", async () => {
