@@ -81,7 +81,7 @@ export function useProjectMembership(projectId: string | undefined): MemberCheck
 }
 
 /**
- * Open an artifact inside a project workspace. Members become tabs; everything
+ * Open an artifact inside a project workspace. Members become tabs, everything
  * else navigates to the artifact's own address, letting UrlSync settle it there
  * (its own project, or "not found" if it has none). An undecided verdict does
  * nothing, so a click never lands somewhere the settled answer would not have

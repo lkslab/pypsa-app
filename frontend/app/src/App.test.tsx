@@ -21,7 +21,7 @@ import {
   type FetchStub,
 } from "@/test/query-harness"
 import { AppRoutes } from "./App"
-// Warm the lazy page chunks: a redirect only commits once its target chunk has
+// Warm the lazy page chunks. A redirect only commits once its target chunk has
 // loaded, and vitest's on-demand transform would blow the waitFor budget.
 import "@/features/projects/ProjectsListPage"
 import "@/features/workspace/WorkspaceShell"
@@ -178,10 +178,9 @@ describe("AppRoutes", () => {
 describe("AppRoutes mis-filed artifacts", () => {
   // A project workspace with nothing open hands the whole frame to the chat, so
   // a genuinely fresh project shows "not found" in the editor only once a
-  // location the editor is already showing something for loses its tab. This
-  // is a pre-existing gap in the empty-frame rule (WorkspaceFrame/EditorArea),
-  // not a permanent design choice — tracked, not fixed, here.
-  // Isolated to this block so it never bleeds into the run-tab tests below.
+  // location the editor is already showing something for loses its tab. This is
+  // a pre-existing gap in the empty-frame rule (WorkspaceFrame/EditorArea), not
+  // fixed here. Isolated to this block so it never bleeds into the run-tab tests below.
   beforeEach(() => {
     useTabStore.setState({ projects: {}, activeProjectId: null })
   })
@@ -195,7 +194,7 @@ describe("AppRoutes mis-filed artifacts", () => {
     })
     await waitFor(() => expect(location()).toBe("/projects/p1/networks/n1?view=tables"), { timeout: 5000 })
     // The redirect must land as an arrival the store absorbs, not an echo it
-    // skips — otherwise the URL settles correctly but the tab never opens.
+    // skips, otherwise the URL settles correctly but the tab never opens.
     await waitFor(
       () =>
         expect(
@@ -281,7 +280,7 @@ describe("AppRoutes mis-filed artifacts", () => {
   })
 })
 
-// A literal id keeps the routes below schema-checked against RunResponse; a
+// A literal id keeps the routes below schema-checked against RunResponse, a
 // template built from RUN.id would widen to `string` and lose that.
 const RUN_ID = "j1"
 

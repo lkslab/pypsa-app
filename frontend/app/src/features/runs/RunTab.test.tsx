@@ -1,10 +1,10 @@
 /**
  * RunTab decides what a viewer is allowed to do with someone else's run, and
- * the server will refuse anything it gets wrong. The branches that matter —
- * runs switched off, a run you do not own, a run that has already finished —
- * are all invisible to tsc, so they are rendered here. This is RunDetailPage's
- * suite ported onto the tab context: section and job live in the tab's own
- * state instead of the URL.
+ * the server will refuse anything it gets wrong. The branches that matter
+ * (runs switched off, a run you do not own, a run that has already finished)
+ * are invisible to tsc, so they are rendered here. Ported from RunDetailPage's
+ * suite onto the tab context, section and job now live in the tab's own state
+ * instead of the URL.
  */
 import { act, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter } from "react-router"
@@ -310,17 +310,14 @@ describe("RunTab", () => {
         },
       },
     })
-    // The Jobs tab this navigates to fetches this on mount; job 3 must be in
-    // the payload or the tab's own "not in the payload" handling clears the
-    // field it is about to assert on.
+    // The Jobs tab fetches this on mount, so job 3 must be in the payload or
+    // the tab's own "not in the payload" handling clears the field being asserted on.
     http.route(`/api/v1/runs/${RUN_ID}/jobs`, RUN_JOBS)
     await screen.findByText("pypsa-eur")
     await userEvent.click(await screen.findByRole("button", { name: /show job/i }))
 
-    // The drawer is a modal, so Base UI marks the rest of the page inert —
-    // the section switch is asserted on the tab's own state, not the now
-    // hidden tablist. The failed job's own drawer opened, its rule as the
-    // sheet title.
+    // The drawer is a modal, so Base UI marks the rest of the page inert.
+    // Assert on the tab's own state, not the now-hidden tablist.
     expect(await screen.findByRole("heading", { name: "write_output" })).toBeInTheDocument()
     await waitFor(() => expect(tabState()).toMatchObject({ section: "jobs", job: "3" }))
   })

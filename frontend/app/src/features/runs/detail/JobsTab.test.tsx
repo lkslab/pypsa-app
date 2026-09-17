@@ -35,7 +35,7 @@ function renderTab(
 }
 
 /** A controlled JobsTab whose `selectedJob` actually moves on a click, the way
- * RunDetailPage's URL field does, so a click-then-assert test can see the drawer open. */
+ * RunTab's tab state does, so a click-then-assert test can see the drawer open. */
 function ControlledTab({ run, initialJob = "" }: { run: RunResponse; initialJob?: string }) {
   const [selectedJob, onSelectJob] = useState(initialJob)
   return <JobsTab run={run} selectedJob={selectedJob} onSelectJob={onSelectJob} />

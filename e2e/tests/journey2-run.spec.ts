@@ -2,7 +2,7 @@
  * Journey 2: make a project, launch a run in it, and watch it reach a terminal
  * state on the run page.
  *
- * The one journey that drives the whole execution chain from the browser: the
+ * The one journey that drives the whole execution chain from the browser, the
  * one-click project launcher, then snakedispatch, pixi and snakemake underneath,
  * watched as it reaches a terminal status on the run page. Provisioning the
  * workspace and submitting the run are agent-driven in the app now (no manual
@@ -58,13 +58,12 @@ async function launchRun(page: Page, configfile: string): Promise<{ projectId: s
   const projectId = page.url().match(/\/projects\/([0-9a-f-]{36})/)?.[1]
   expect(projectId).toBeTruthy()
 
-  // The launcher leaves the workspace empty; in the app the assistant clones a
-  // workflow into it on request. There is no manual run form to drive from the
-  // browser anymore, so provision the workspace and submit the run through the
-  // API, then hand back to the browser to watch the run itself. The Accept
-  // header keeps the SPA catch-all from answering these API calls with HTML.
-  // An empty body clones DEFAULT_WORKFLOW_REPO (the fixture, set in
-  // compose/compose.test.yaml).
+  // The launcher leaves the workspace empty, the assistant clones a workflow
+  // into it on request now, so there is no manual run form to drive from the
+  // browser. Provision the workspace and submit the run through the API, then
+  // hand back to the browser to watch the run itself. The Accept header keeps
+  // the SPA catch-all from answering these API calls with HTML. An empty body
+  // clones DEFAULT_WORKFLOW_REPO (the fixture, set in compose/compose.test.yaml).
   const json = { Accept: "application/json", "Content-Type": "application/json" }
   const provision = await page.request.post(`/api/v1/projects/${projectId}/workspace`, {
     headers: json,
@@ -72,8 +71,8 @@ async function launchRun(page: Page, configfile: string): Promise<{ projectId: s
   })
   expect(provision.ok(), await provision.text()).toBeTruthy()
 
-  // A provisioned project's clone is made by the workspace task, never by a run:
-  // a run started before it lands fails with "no workflow clone". Poll the
+  // A provisioned project's clone is made by the workspace task, never by a run,
+  // and a run started before it lands fails with no workflow clone. Poll the
   // workspace endpoint until it is ready.
   await expect
     .poll(
@@ -141,7 +140,7 @@ test("a run launched from a new project reaches completed", async ({ page }) => 
   await expect
     .poll(
       async () => {
-        // `.catch`: only a terminal label may abort the poll. A read that throws
+        // Only a terminal label may abort the poll via `.catch`. A read that throws
         // (the badge detached mid-render, or the regex transiently matching two
         // nodes while React swaps it) means keep polling, as `toHaveText` would.
         const label = (await status.innerText().catch(() => "")).trim()

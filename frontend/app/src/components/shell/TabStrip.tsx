@@ -44,7 +44,7 @@ function ReportName({ reportId }: { reportId: string }) {
   return <>{report ? report.name : "…"}</>
 }
 
-/** The run tab's icon and name: a status dot once loaded, a muted glyph before. */
+/** The run tab's icon and name, a status dot once loaded, a muted glyph before. */
 function RunLabel({ runId }: { runId: string }) {
   const { data: run } = useRun(runId)
   return (
