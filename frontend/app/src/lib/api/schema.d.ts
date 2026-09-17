@@ -296,7 +296,7 @@ export interface paths {
          * List All Sessions
          * @description List every assistant session (admin only), across every user and project.
          *
-         *     Identity and placement only — never a session's messages.
+         *     Identity and placement only, never a session's messages.
          */
         get: operations["list_all_sessions_api_v1_admin_sessions_get"];
         put?: never;
@@ -535,6 +535,30 @@ export interface paths {
         get: operations["get_user_stats_api_v1_admin_users__user_id__stats_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/activate-skill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Activate Skill
+         * @description Turn on a skill for the rest of the session, one-way and sticky.
+         *
+         *     The model calls this only after the user has confirmed they want the
+         *     guided flow, so a VIEWER's turn token is enough here, same as every
+         *     other read the assistant does on the caller's behalf.
+         */
+        post: operations["activate_skill_api_v1_agent_activate_skill_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -832,8 +856,8 @@ export interface paths {
         /**
          * Create Session
          * @description Create a session in ``body.project_id``, the caller's personal project
-         *     when omitted. Demands EDITOR there either way: a viewer of an explicit
-         *     project is 403, a stranger's project id is 404.
+         *     when omitted. Either way requires EDITOR there, a viewer of an explicit
+         *     project gets 403, a stranger's project id gets 404.
          */
         post: operations["create_session_api_v1_agent_sessions__post"];
         delete?: never;
@@ -858,6 +882,29 @@ export interface paths {
         head?: never;
         /** Update Session */
         patch: operations["update_session_api_v1_agent_sessions__session_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/agent/sessions/{session_id}/activate-skill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Activate Skill
+         * @description Deterministic, app-called activation (e.g. the composer's `/study`
+         *     control) — never routed through the model. One-way: this only sets a
+         *     known skill, it never clears one, so re-activating the same skill is an
+         *     idempotent no-op.
+         */
+        post: operations["activate_skill_api_v1_agent_sessions__session_id__activate_skill_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/agent/sessions/{session_id}/artifacts/check": {
@@ -1015,10 +1062,34 @@ export interface paths {
          *     off the loop.
          *
          *     Starting a turn demands EDITOR on the session's project, not just
-         *     ownership: a caller demoted to viewer since the session was created gets
-         *     403 here even though the session is still theirs to read.
+         *     ownership. A caller demoted to viewer since the session was created still
+         *     owns the session but gets 403 here.
          */
         post: operations["post_message_api_v1_agent_sessions__session_id__messages_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/workflow-configs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Agent Workflow Configs
+         * @description The session project's own config files, to pick one to run.
+         *
+         *     Reads the clone itself, never the knowledge base's shipped baseline
+         *     fixtures, so a real project's configs (e.g.
+         *     `config/test/config.validator.yaml`) show up here.
+         */
+        get: operations["get_agent_workflow_configs_api_v1_agent_workflow_configs_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1422,9 +1493,8 @@ export interface paths {
          *
          *     Without a workflow this is synchronous, the directory is already a
          *     checkout. With one, the clone runs as a background task and the response
-         *     is the usual queued envelope. Either way register_project_dir leaves the
-         *     caller as an owner (register_project_dir writes the membership itself, or
-         *     _reattach adds one), so the response's access is always a real owner role.
+         *     is the usual queued envelope. Either way the caller ends up an owner, so
+         *     the response's access can be a plain OWNER role.
          */
         post: operations["register_project_api_v1_projects_register_post"];
         delete?: never;
@@ -1453,9 +1523,8 @@ export interface paths {
          *
          *     A registered project's directory is the user's, so deleting one only
          *     forgets it, the rows go and nothing inside the directory is touched. A
-         *     personal project refuses instead: it cascades away with the user, never on
-         *     its own. Checked ahead of the try below, so PersonalProjectError (409)
-         *     is never mistaken for the cascade's own failure (500).
+         *     personal project refuses instead, since it cascades away with the user
+         *     rather than being deleted on its own.
          */
         delete: operations["delete_project_api_v1_projects__project_id__delete"];
         options?: never;
@@ -1464,8 +1533,8 @@ export interface paths {
          * Update Project
          * @description Update project properties. Owner (or admin) only.
          *
-         *     A personal project keeps its description and instance_visible editable,
-         *     but refuses a rename, matching delete_project's refusal below.
+         *     A personal project's name cannot be changed, only its description and
+         *     instance_visible.
          */
         patch: operations["update_project_api_v1_projects__project_id__patch"];
         trace?: never;
@@ -1675,8 +1744,8 @@ export interface paths {
          * List Reports
          * @description Reports visible to the caller, newest first. Scoped to a network if given.
          *
-         *     Visibility follows the report's own project alone: memberships plus
-         *     instance-visible projects, the same universe as any other project-scoped list.
+         *     Visibility follows only the report's own project, not the networks it
+         *     references.
          */
         get: operations["list_reports_api_v1_reports__get"];
         put?: never;
@@ -2321,7 +2390,7 @@ export interface components {
         };
         /**
          * AgentSessionAdminResponse
-         * @description One session as the admin listing sees it: identity and placement, no messages.
+         * @description One session as the admin listing sees it, identity and placement, no messages.
          */
         AgentSessionAdminResponse: {
             /**
@@ -2377,6 +2446,8 @@ export interface components {
         };
         /** AgentSessionResponse */
         AgentSessionResponse: {
+            /** Active Skill */
+            active_skill?: string | null;
             /**
              * Created At
              * Format: date-time
@@ -2420,6 +2491,19 @@ export interface components {
             model?: string | null;
             /** Name */
             name?: string | null;
+        };
+        /** AgentSkillActivatedResponse */
+        AgentSkillActivatedResponse: {
+            /** Active Skill */
+            active_skill: string;
+        };
+        /**
+         * AgentWorkflowConfigsResponse
+         * @description The workflow clone's own config files, workdir-relative POSIX paths.
+         */
+        AgentWorkflowConfigsResponse: {
+            /** Configs */
+            configs: string[];
         };
         /**
          * AgentWorkspaceCreate
@@ -3125,8 +3209,8 @@ export interface components {
         };
         /**
          * NetworkUpdate
-         * @description The one field an editor can change directly. Moving a network between
-         *     projects is not exposed here: a network's project is fixed at creation.
+         * @description The one field an editor can change directly. A network's project is
+         *     fixed at creation, so moving it between projects is not exposed here.
          */
         NetworkUpdate: {
             /** Name */
@@ -3286,10 +3370,9 @@ export interface components {
          * ProjectResponse
          * @description Project API response.
          *
-         *     Carries no ``user_id``: with membership roles a project can have more than
-         *     one owner, so "who can I treat as the owner" is ``effective_role``/
-         *     ``via_admin``, resolved for the caller that fetched this response, not a
-         *     single stored id.
+         *     A project can have multiple owners under membership roles, so there is
+         *     no ``user_id`` field. Ownership is expressed per caller as
+         *     ``effective_role`` and ``via_admin``.
          */
         ProjectResponse: {
             /**
@@ -3345,9 +3428,8 @@ export interface components {
          * ProjectRole
          * @description A user's project-scoped role, gating what they may do within it.
          *
-         *     Ranked viewer < editor < owner (``policy.ROLE_RANK``), resolved for a given
-         *     (user, project) pair by ``policy.effective_role``, never read off a row
-         *     directly outside that module.
+         *     Ranked viewer < editor < owner, always resolved per user and project
+         *     rather than read off a row directly.
          * @enum {string}
          */
         ProjectRole: "owner" | "editor" | "viewer";
@@ -3497,8 +3579,8 @@ export interface components {
          * ReportUpdate
          * @description A save, carrying the updated_at it was based on as a concurrency token.
          *
-         *     No ``project_id``: a report's project is fixed at creation, same as a
-         *     network's.
+         *     A report's project is fixed at creation, so there is no ``project_id``
+         *     field here.
          */
         ReportUpdate: {
             content?: components["schemas"]["ReportContent"] | null;
@@ -3897,6 +3979,15 @@ export interface components {
             username: string;
         };
         /**
+         * SkillActivate
+         * @description Activate a skill, validated against the registry (`is_known_skill`),
+         *     never a hardcoded set, so a future skill slots in without a schema change.
+         */
+        SkillActivate: {
+            /** Skill */
+            skill: string;
+        };
+        /**
          * StatisticSpec
          * @description One statistic in a batch, tagged with the key its result comes back under.
          */
@@ -4133,11 +4224,9 @@ export interface components {
         };
         /**
          * UserRole
-         * @description A user's instance-wide role: what admin capabilities they hold.
+         * @description A user's instance-wide admin role, distinct from account status.
          *
-         *     Distinct from ``UserStatus``, which tracks account lifecycle (pending
-         *     approval, active, disabled). A disabled admin still carries the ADMIN
-         *     role, it just cannot sign in.
+         *     A disabled admin still carries the ADMIN role, it just cannot sign in.
          * @enum {string}
          */
         UserRole: "admin" | "member";
@@ -5192,6 +5281,41 @@ export interface operations {
             };
         };
     };
+    activate_skill_api_v1_agent_activate_skill_post: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SkillActivate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentSkillActivatedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     check_agent_artifacts_api_v1_agent_artifacts_check_get: {
         parameters: {
             query?: {
@@ -5800,6 +5924,41 @@ export interface operations {
             };
         };
     };
+    activate_skill_api_v1_agent_sessions__session_id__activate_skill_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SkillActivate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentSessionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     check_session_artifacts_api_v1_agent_sessions__session_id__artifacts_check_get: {
         parameters: {
             query?: {
@@ -6050,6 +6209,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TurnStartedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_agent_workflow_configs_api_v1_agent_workflow_configs_get: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentWorkflowConfigsResponse"];
                 };
             };
             /** @description Validation Error */

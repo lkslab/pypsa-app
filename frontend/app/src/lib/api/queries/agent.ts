@@ -103,6 +103,28 @@ export function useUpdateAgentSession(sessionId: string) {
   })
 }
 
+/**
+ * Deterministic activation of a skill on a session — the composer's `/study`
+ * control, never routed through the model. One-way: it only sets a known
+ * skill, never clears one, so re-activating the same skill is a no-op.
+ */
+export function useActivateSkill(sessionId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (skill: string) =>
+      unwrap(
+        await api.POST("/api/v1/agent/sessions/{session_id}/activate-skill", {
+          params: { path: { session_id: sessionId } },
+          body: { skill },
+        }),
+      ),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: keys.agentSessions() })
+    },
+    onError: showApiError,
+  })
+}
+
 export function useDeleteAgentSession() {
   const qc = useQueryClient()
   return useMutation({
