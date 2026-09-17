@@ -139,7 +139,6 @@ describe("WorkdirTree", () => {
       project_id: PROJECT_ID,
       effective_role: "editor",
       record_missing: false,
-      owner: { id: "u1", username: "alice" },
     })
     mount({ runId: RUN_ID })
     await screen.findByText("base.nc")
@@ -175,7 +174,6 @@ describe("WorkdirTree", () => {
       project_id: PROJECT_ID,
       effective_role: "editor",
       record_missing: false,
-      owner: { id: "u1", username: "alice" },
     })
     mount()
 

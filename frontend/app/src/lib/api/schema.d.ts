@@ -296,7 +296,7 @@ export interface paths {
          * List All Sessions
          * @description List every assistant session (admin only), across every user and project.
          *
-         *     Identity and placement only — never a session's messages.
+         *     Identity and placement only, never a session's messages.
          */
         get: operations["list_all_sessions_api_v1_admin_sessions_get"];
         put?: never;
@@ -519,26 +519,6 @@ export interface paths {
          * @description Update user role
          */
         patch: operations["update_user_role_api_v1_admin_users__user_id__role_patch"];
-        trace?: never;
-    };
-    "/api/v1/admin/users/{user_id}/stats": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get User Stats
-         * @description Aggregated activity stats for a single user.
-         */
-        get: operations["get_user_stats_api_v1_admin_users__user_id__stats_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
         trace?: never;
     };
     "/api/v1/agent/artifacts/check": {
@@ -832,8 +812,8 @@ export interface paths {
         /**
          * Create Session
          * @description Create a session in ``body.project_id``, the caller's personal project
-         *     when omitted. Demands EDITOR there either way: a viewer of an explicit
-         *     project is 403, a stranger's project id is 404.
+         *     when omitted. Either way requires EDITOR there, a viewer of an explicit
+         *     project gets 403, a stranger's project id gets 404.
          */
         post: operations["create_session_api_v1_agent_sessions__post"];
         delete?: never;
@@ -1015,8 +995,8 @@ export interface paths {
          *     off the loop.
          *
          *     Starting a turn demands EDITOR on the session's project, not just
-         *     ownership: a caller demoted to viewer since the session was created gets
-         *     403 here even though the session is still theirs to read.
+         *     ownership. A caller demoted to viewer since the session was created still
+         *     owns the session but gets 403 here.
          */
         post: operations["post_message_api_v1_agent_sessions__session_id__messages_post"];
         delete?: never;
@@ -1422,9 +1402,8 @@ export interface paths {
          *
          *     Without a workflow this is synchronous, the directory is already a
          *     checkout. With one, the clone runs as a background task and the response
-         *     is the usual queued envelope. Either way register_project_dir leaves the
-         *     caller as an owner (register_project_dir writes the membership itself, or
-         *     _reattach adds one), so the response's access is always a real owner role.
+         *     is the usual queued envelope. Either way the caller ends up an owner, so
+         *     the response's access can be a plain OWNER role.
          */
         post: operations["register_project_api_v1_projects_register_post"];
         delete?: never;
@@ -1453,9 +1432,8 @@ export interface paths {
          *
          *     A registered project's directory is the user's, so deleting one only
          *     forgets it, the rows go and nothing inside the directory is touched. A
-         *     personal project refuses instead: it cascades away with the user, never on
-         *     its own. Checked ahead of the try below, so PersonalProjectError (409)
-         *     is never mistaken for the cascade's own failure (500).
+         *     personal project refuses instead, since it cascades away with the user
+         *     rather than being deleted on its own.
          */
         delete: operations["delete_project_api_v1_projects__project_id__delete"];
         options?: never;
@@ -1464,8 +1442,8 @@ export interface paths {
          * Update Project
          * @description Update project properties. Owner (or admin) only.
          *
-         *     A personal project keeps its description and instance_visible editable,
-         *     but refuses a rename, matching delete_project's refusal below.
+         *     A personal project's name cannot be changed, only its description and
+         *     instance_visible.
          */
         patch: operations["update_project_api_v1_projects__project_id__patch"];
         trace?: never;
@@ -1675,8 +1653,8 @@ export interface paths {
          * List Reports
          * @description Reports visible to the caller, newest first. Scoped to a network if given.
          *
-         *     Visibility follows the report's own project alone: memberships plus
-         *     instance-visible projects, the same universe as any other project-scoped list.
+         *     Visibility follows only the report's own project, not the networks it
+         *     references.
          */
         get: operations["list_reports_api_v1_reports__get"];
         put?: never;
@@ -2321,7 +2299,7 @@ export interface components {
         };
         /**
          * AgentSessionAdminResponse
-         * @description One session as the admin listing sees it: identity and placement, no messages.
+         * @description One session as the admin listing sees it, identity and placement, no messages.
          */
         AgentSessionAdminResponse: {
             /**
@@ -3045,8 +3023,6 @@ export interface components {
             limit: number;
             /** Offset */
             offset: number;
-            /** Owners */
-            owners?: components["schemas"]["UserPublicResponse"][] | null;
             /** Total */
             total: number;
         };
@@ -3099,7 +3075,6 @@ export interface components {
             } | null;
             /** Name */
             name?: string | null;
-            owner: components["schemas"]["UserPublicResponse"];
             /**
              * Project Id
              * Format: uuid
@@ -3125,8 +3100,8 @@ export interface components {
         };
         /**
          * NetworkUpdate
-         * @description The one field an editor can change directly. Moving a network between
-         *     projects is not exposed here: a network's project is fixed at creation.
+         * @description The one field an editor can change directly. A network's project is
+         *     fixed at creation, so moving it between projects is not exposed here.
          */
         NetworkUpdate: {
             /** Name */
@@ -3286,10 +3261,9 @@ export interface components {
          * ProjectResponse
          * @description Project API response.
          *
-         *     Carries no ``user_id``: with membership roles a project can have more than
-         *     one owner, so "who can I treat as the owner" is ``effective_role``/
-         *     ``via_admin``, resolved for the caller that fetched this response, not a
-         *     single stored id.
+         *     A project can have multiple owners under membership roles, so there is
+         *     no ``user_id`` field. Ownership is expressed per caller as
+         *     ``effective_role`` and ``via_admin``.
          */
         ProjectResponse: {
             /**
@@ -3345,9 +3319,8 @@ export interface components {
          * ProjectRole
          * @description A user's project-scoped role, gating what they may do within it.
          *
-         *     Ranked viewer < editor < owner (``policy.ROLE_RANK``), resolved for a given
-         *     (user, project) pair by ``policy.effective_role``, never read off a row
-         *     directly outside that module.
+         *     Ranked viewer < editor < owner, always resolved per user and project
+         *     rather than read off a row directly.
          * @enum {string}
          */
         ProjectRole: "owner" | "editor" | "viewer";
@@ -3481,7 +3454,6 @@ export interface components {
             name: string;
             /** Network Ids */
             network_ids: string[];
-            owner: components["schemas"]["UserPublicResponse"];
             /**
              * Project Id
              * Format: uuid
@@ -3497,8 +3469,8 @@ export interface components {
          * ReportUpdate
          * @description A save, carrying the updated_at it was based on as a concurrency token.
          *
-         *     No ``project_id``: a report's project is fixed at creation, same as a
-         *     network's.
+         *     A report's project is fixed at creation, so there is no ``project_id``
+         *     field here.
          */
         ReportUpdate: {
             content?: components["schemas"]["ReportContent"] | null;
@@ -3679,8 +3651,6 @@ export interface components {
             limit: number;
             /** Offset */
             offset: number;
-            /** Owners */
-            owners?: components["schemas"]["UserPublicResponse"][] | null;
             /** Statuses */
             statuses?: string[] | null;
             /** Total */
@@ -3784,7 +3754,6 @@ export interface components {
              * @default []
              */
             networks: components["schemas"]["RunNetworkSummary"][];
-            owner: components["schemas"]["UserPublicResponse"];
             /**
              * Project Id
              * Format: uuid
@@ -3856,7 +3825,6 @@ export interface components {
              * @enum {string}
              */
             kind: "study" | "baseline" | "bundle";
-            owner: components["schemas"]["UserPublicResponse"];
             /**
              * Project Id
              * Format: uuid
@@ -4084,21 +4052,6 @@ export interface components {
             meta: components["schemas"]["ListMeta"];
         };
         /**
-         * UserPublicResponse
-         * @description Minimal public user info for embedding in other responses
-         */
-        UserPublicResponse: {
-            /** Avatar Url */
-            avatar_url?: string | null;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Username */
-            username: string;
-        };
-        /**
          * UserResponse
          * @description Full user information response
          */
@@ -4133,11 +4086,9 @@ export interface components {
         };
         /**
          * UserRole
-         * @description A user's instance-wide role: what admin capabilities they hold.
+         * @description A user's instance-wide admin role, distinct from account status.
          *
-         *     Distinct from ``UserStatus``, which tracks account lifecycle (pending
-         *     approval, active, disabled). A disabled admin still carries the ADMIN
-         *     role, it just cannot sign in.
+         *     A disabled admin still carries the ADMIN role, it just cannot sign in.
          * @enum {string}
          */
         UserRole: "admin" | "member";
@@ -4147,28 +4098,6 @@ export interface components {
          */
         UserRoleUpdate: {
             role: components["schemas"]["UserRole"];
-        };
-        /**
-         * UserStatsResponse
-         * @description Aggregated activity stats for a single user.
-         */
-        UserStatsResponse: {
-            /** Last Activity */
-            last_activity: string | null;
-            /** Networks Count */
-            networks_count: number;
-            /** Runs By Backend */
-            runs_by_backend: {
-                [key: string]: number;
-            };
-            /** Runs By Status */
-            runs_by_status: {
-                [key: string]: number;
-            };
-            /** Runs Total */
-            runs_total: number;
-            /** Total Storage Bytes */
-            total_storage_bytes: number;
         };
         /** ValidationError */
         ValidationError: {
@@ -5147,38 +5076,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_user_stats_api_v1_admin_users__user_id__stats_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description User UUID */
-                user_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["UserStatsResponse"];
                 };
             };
             /** @description Validation Error */
