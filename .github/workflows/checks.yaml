@@ -384,6 +384,21 @@ jobs:
         key: pixi-cache-${{ hashFiles('tests/integration/fixtures/workflow/pixi.lock') }}
         restore-keys: pixi-cache-
 
+    # Unlike the plain `integration` job on a roomy blacksmith runner, this one
+    # runs on a hosted ubuntu-latest (~14 GB free) yet boots the whole compose
+    # stack AND materializes both sandbox tarballs into microsandbox's store,
+    # which overruns the disk (agent boot dies on "No space left on device").
+    # Reclaim the large preinstalled toolchains this job never touches first,
+    # leaving hostedtoolcache/node and the uv install the steps above populate.
+    - name: Free disk space
+      if: steps.kvm.outputs.available == 'true'
+      run: |
+        sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+          /opt/hostedtoolcache/CodeQL /usr/local/share/boost \
+          /usr/local/share/powershell /usr/share/swift
+        sudo docker image prune --all --force || true
+        df -h /
+
     # `make test-stack-up` probes /dev/kvm itself (now writable, courtesy of
     # the enable-kvm step above), builds both sandbox image tarballs and
     # stacks the sandbox overlay, so this job needs no extra plumbing beyond
