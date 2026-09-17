@@ -382,6 +382,33 @@ def test_dryrun_volumes_adds_the_download_cache_bind_when_set(tmp_path: Path) ->
     assert len(volumes) == 5
 
 
+def test_dryrun_volumes_adds_the_output_cache_bind_read_only_when_set(
+    tmp_path: Path,
+) -> None:
+    cwd = tmp_path / "project"
+    cwd.mkdir()
+    shadow_root = tmp_path / "shadow"
+    shadow_root.mkdir()
+    output_cache = tmp_path / "output-cache"
+    settings = _settings(
+        pixi_cache_dir=str(tmp_path / "pixi-cache"),
+        output_cache_dir=str(output_cache),
+    )
+
+    volumes = sandbox_module.dryrun_volumes(cwd, shadow_root, settings)
+
+    output_mount = volumes[str(output_cache)]
+    assert output_mount.bind == str(output_cache)
+    assert output_mount.readonly is True
+    assert output_mount.quota_mib == settings.cache_quota_mib
+    assert output_mount.host_permissions == sandbox_module.HostPermissions.MIRROR
+    # The bind target is created if missing, so a project that never populated
+    # the cache still starts its dry-run VM.
+    assert output_cache.is_dir()
+    # tool_volumes' own three entries plus the pixi and output caches.
+    assert len(volumes) == 5
+
+
 def test_dryrun_volumes_every_bind_is_mirror(tmp_path: Path) -> None:
     cwd = tmp_path / "project"
     cwd.mkdir()
@@ -390,6 +417,7 @@ def test_dryrun_volumes_every_bind_is_mirror(tmp_path: Path) -> None:
     settings = _settings(
         pixi_cache_dir=str(tmp_path / "pixi-cache"),
         download_cache_dir=str(tmp_path / "downloads"),
+        output_cache_dir=str(tmp_path / "output-cache"),
     )
 
     volumes = sandbox_module.dryrun_volumes(cwd, shadow_root, settings)

@@ -56,7 +56,9 @@ def test_disabled_needs_neither_runner_image_nor_pixi_cache_dir() -> None:
     assert settings.pixi_cache_dir is None
 
 
-@pytest.mark.parametrize("field", ["pixi_cache_dir", "download_cache_dir"])
+@pytest.mark.parametrize(
+    "field", ["pixi_cache_dir", "download_cache_dir", "output_cache_dir"]
+)
 def test_cache_dirs_must_be_absolute(field: str) -> None:
     with pytest.raises(ValidationError, match="must be an absolute path"):
         AgentSettings(**{field: "relative/path"})

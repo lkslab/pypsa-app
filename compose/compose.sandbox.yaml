@@ -24,6 +24,12 @@ services:
       AGENT_RUNNER_IMAGE: /sandbox-images/runner.tar
       AGENT_PIXI_CACHE_DIR: /data/pixi-cache
       AGENT_DOWNLOAD_CACHE_DIR: /data/download-cache
+      # Snakemake's between-workflow output cache, read-only in the dry-run VM
+      # so a cacheable rule's output (symlinked into the cache by a real run)
+      # resolves. This is snakedispatch's cache_dir/output-cache under the
+      # shared /data/projects mount (compose.yaml), so both write and read the
+      # same tree (snakedispatch.config.yaml sets cache_dir).
+      AGENT_OUTPUT_CACHE_DIR: /data/projects/.snakemake-cache/output-cache
     volumes:
     - ../data/sandbox-images:/sandbox-images:ro
     - ../data/snakedispatch/pixi-cache:/data/pixi-cache

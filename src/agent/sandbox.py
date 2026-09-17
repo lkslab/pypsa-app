@@ -177,7 +177,14 @@ def dryrun_volumes(
     cwd: Path, shadow_root: Path, settings: "AgentSettings"
 ) -> dict[str, MountConfig]:
     """The dry-run sandbox's mount table, `tool_volumes` plus the shared pixi
-    cache (and, when set, the shared download cache).
+    cache (and, when set, the shared download and output caches).
+
+    The output cache is bound read-only at its real host path: the run VM
+    stores a cacheable rule's output there and symlinks it back into the
+    workdir (`snakedispatch.transports.microvm.run_volumes`), so a dry-run that
+    could not see the cache would dangle on that symlink and fail to stat it.
+    It is created if missing so the bind never fails on a workdir whose
+    project has not populated the cache yet.
     """
     volumes = tool_volumes(cwd, shadow_root, settings.sandbox_workdir_quota_mib)
     pixi_cache_dir = _pixi_cache_dir(settings)
@@ -191,6 +198,15 @@ def dryrun_volumes(
         volumes[f"{_RUNNER_HOME}/.cache"] = MountConfig(
             kind=MountKind.BIND,
             bind=settings.download_cache_dir,
+            quota_mib=settings.cache_quota_mib,
+            host_permissions=HostPermissions.MIRROR,
+        )
+    if settings.output_cache_dir is not None:
+        Path(settings.output_cache_dir).mkdir(parents=True, exist_ok=True)
+        volumes[settings.output_cache_dir] = MountConfig(
+            kind=MountKind.BIND,
+            bind=settings.output_cache_dir,
+            readonly=True,
             quota_mib=settings.cache_quota_mib,
             host_permissions=HostPermissions.MIRROR,
         )

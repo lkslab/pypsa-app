@@ -146,6 +146,7 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `AGENT_RUNNER_IMAGE` | Registry reference or saved tarball of the dry-run runner image. Required when exec_runtime is microvm. | - | agent |
 | `AGENT_PIXI_CACHE_DIR` | Absolute path to the pixi package cache shared across dry-run sandboxes. Required when exec_runtime is microvm. | - | agent |
 | `AGENT_DOWNLOAD_CACHE_DIR` | Absolute path to Snakemake's shared download cache, mounted into each dry-run sandbox. | - | agent |
+| `AGENT_OUTPUT_CACHE_DIR` | Absolute path to Snakemake's shared between-workflow output cache, mounted read-only into each dry-run sandbox so a cacheable rule's output (symlinked into the cache by a prior run) resolves instead of dangling. | - | agent |
 | `AGENT_DRYRUN_CPUS` | vCPUs allotted to each dry-run sandbox. | `2` | agent |
 | `AGENT_DRYRUN_MEMORY_MIB` | Memory in MiB allotted to each dry-run sandbox. | `4096` | agent |
 | `AGENT_DRYRUN_ROOTFS_MIB` | Root filesystem size in MiB for each dry-run sandbox. | `2048` | agent |
