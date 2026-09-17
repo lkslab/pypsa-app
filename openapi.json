@@ -8245,7 +8245,7 @@
   },
   "/api/v1/agent/sessions/{session_id}/activate-skill": {
    "post": {
-    "description": "Deterministic, app-called activation (e.g. the composer's `/study`\ncontrol) \u2014 never routed through the model. One-way: this only sets a\nknown skill, it never clears one, so re-activating the same skill is an\nidempotent no-op.",
+    "description": "Deterministic, app-called activation (e.g. the composer's `/study`\ncontrol), never routed through the model. One-way, this only sets a\nknown skill and never clears one, so re-activating the same skill is an\nidempotent no-op.",
     "operationId": "activate_skill_api_v1_agent_sessions__session_id__activate_skill_post",
     "parameters": [
      {

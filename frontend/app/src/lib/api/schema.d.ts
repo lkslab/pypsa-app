@@ -896,8 +896,8 @@ export interface paths {
         /**
          * Activate Skill
          * @description Deterministic, app-called activation (e.g. the composer's `/study`
-         *     control) — never routed through the model. One-way: this only sets a
-         *     known skill, it never clears one, so re-activating the same skill is an
+         *     control), never routed through the model. One-way, this only sets a
+         *     known skill and never clears one, so re-activating the same skill is an
          *     idempotent no-op.
          */
         post: operations["activate_skill_api_v1_agent_sessions__session_id__activate_skill_post"];
