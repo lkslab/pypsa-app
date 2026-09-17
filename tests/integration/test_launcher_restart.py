@@ -80,12 +80,16 @@ def test_launcher_restart_reconciles_the_run_and_recovers(
 ) -> None:
     """A launcher restart mid-run reconciles it to CRASHED, not a hang.
 
-    The reconcile poller is the crash net for exactly this: a launcher that
-    disappears out from under a RUNNING run. It must land the run on a
-    terminal status with a reason, the stack must come back healthy, and a
-    follow-up run in the same project must complete cleanly -- proving the
-    restart neither wedges the launcher nor leaves stale state blocking new
-    work.
+    Only the snakedispatch launcher container goes down here, not the flow's
+    own worker process, so its `monitor` task in `run_flow.py` stays alive
+    and keeps bumping the run's heartbeat -- the reconcile poller's stale-
+    heartbeat rule never fires. It is `monitor` itself that lands the run on
+    CRASHED, once it exhausts its transient-ComputeError retry budget (or
+    hits a fresh `JobNotFound` 404) polling a launcher that no longer knows
+    the job. This test must see a terminal status with a reason, the stack
+    coming back healthy, and a follow-up run in the same project completing
+    cleanly -- proving the restart neither wedges the launcher nor leaves
+    stale state blocking new work.
     """
     ensure_workspace(api, project)
     run = submit_run(api, project, local_backend_id, "config/config.yaml")
