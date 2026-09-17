@@ -72,7 +72,7 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `RUN_MAX_QUEUE_AGE` | Maximum seconds a run may stay QUEUED before the reconcile loop fails the run with a 'no worker' reason | `1800` | server |
 | `RUN_MAX_DURATION` | Maximum seconds a run may stay RUNNING before the reconcile loop stops and fails the run | `259200` | server |
 | `RUN_VM_SLOTS` | Size of the 'run-vm-slots' Prefect global concurrency limit: how many run VMs may exist on the launcher's host at once. Applies only to backends reporting the microvm runtime. | `1` | server |
-| `RUN_VM_PER_USER` | Size of each user's 'run-vm-user-<id>' Prefect global concurrency limit: how many run VMs one user may hold at once. Applies only to backends reporting the microvm runtime. | `1` | server |
+| `RUN_VM_PER_PROJECT` | Size of each project's 'run-vm-project-<id>' Prefect global concurrency limit: how many run VMs one project may hold at once. Applies only to backends reporting the microvm runtime. | `1` | server |
 | `CALLBACK_URL_ALLOWED_DOMAINS` | Comma-separated list of allowed domains for run callback URLs (e.g. hooks.myorg.dev,example.com). Callbacks are rejected unless the host matches. Empty disables callbacks entirely. | `` | server |
 | `SNAKEDISPATCH_BACKENDS` | Comma-separated list of Snakedispatch backends in name=url format (e.g. cluster-a=http://sd-a:8000,cluster-b=http://sd-b:8000) | - | server |
 

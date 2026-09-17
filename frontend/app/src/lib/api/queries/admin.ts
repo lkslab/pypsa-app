@@ -56,24 +56,6 @@ export function useAdminBackends() {
   })
 }
 
-/**
- * What a user owns. Deleting the user cascades to all of it (every owner FK is
- * ON DELETE CASCADE), so the delete confirm reads these counts to say what is
- * actually about to be destroyed.
- */
-export function useAdminUserStats(userId: string | undefined) {
-  return useQuery({
-    queryKey: keys.adminUserStats(userId),
-    enabled: !!userId,
-    queryFn: async () =>
-      unwrap(
-        await api.GET("/api/v1/admin/users/{user_id}/stats", {
-          params: { path: { user_id: userId! } },
-        }),
-      ),
-  })
-}
-
 // ---------- Admin users ----------
 
 /**

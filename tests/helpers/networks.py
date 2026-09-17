@@ -14,26 +14,23 @@ if TYPE_CHECKING:
     from fastapi.testclient import TestClient
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.models import Project, User
+    from pypsa_app.backend.models import Project
 
 
 def add_network(
     db: Session,
     project: Project,
     *,
-    user: User | None = None,
     name: str = "net",
     record_path: str | None = None,
     source_run_id: uuid.UUID | None = None,
 ) -> Network:
-    """A committed network row in ``project``, owned by ``user`` (default the
-    project's creator).
+    """A committed network row in ``project``.
 
     ``record_path`` defaults to a fake, nonexistent path; pass a real one for
     tests that exercise on-disk record cleanup.
     """
     network = Network(
-        user_id=user.id if user is not None else project.user_id,
         project_id=project.id,
         filename=f"{name}.nc",
         record_path=record_path or f"/nonexistent/{uuid.uuid4()}",

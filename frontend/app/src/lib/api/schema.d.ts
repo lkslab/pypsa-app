@@ -521,26 +521,6 @@ export interface paths {
         patch: operations["update_user_role_api_v1_admin_users__user_id__role_patch"];
         trace?: never;
     };
-    "/api/v1/admin/users/{user_id}/stats": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get User Stats
-         * @description Aggregated activity stats for a single user.
-         */
-        get: operations["get_user_stats_api_v1_admin_users__user_id__stats_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/agent/activate-skill": {
         parameters: {
             query?: never;
@@ -3129,8 +3109,6 @@ export interface components {
             limit: number;
             /** Offset */
             offset: number;
-            /** Owners */
-            owners?: components["schemas"]["UserPublicResponse"][] | null;
             /** Total */
             total: number;
         };
@@ -3183,7 +3161,6 @@ export interface components {
             } | null;
             /** Name */
             name?: string | null;
-            owner: components["schemas"]["UserPublicResponse"];
             /**
              * Project Id
              * Format: uuid
@@ -3563,7 +3540,6 @@ export interface components {
             name: string;
             /** Network Ids */
             network_ids: string[];
-            owner: components["schemas"]["UserPublicResponse"];
             /**
              * Project Id
              * Format: uuid
@@ -3761,8 +3737,6 @@ export interface components {
             limit: number;
             /** Offset */
             offset: number;
-            /** Owners */
-            owners?: components["schemas"]["UserPublicResponse"][] | null;
             /** Statuses */
             statuses?: string[] | null;
             /** Total */
@@ -3866,7 +3840,6 @@ export interface components {
              * @default []
              */
             networks: components["schemas"]["RunNetworkSummary"][];
-            owner: components["schemas"]["UserPublicResponse"];
             /**
              * Project Id
              * Format: uuid
@@ -3938,7 +3911,6 @@ export interface components {
              * @enum {string}
              */
             kind: "study" | "baseline" | "bundle";
-            owner: components["schemas"]["UserPublicResponse"];
             /**
              * Project Id
              * Format: uuid
@@ -4175,21 +4147,6 @@ export interface components {
             meta: components["schemas"]["ListMeta"];
         };
         /**
-         * UserPublicResponse
-         * @description Minimal public user info for embedding in other responses
-         */
-        UserPublicResponse: {
-            /** Avatar Url */
-            avatar_url?: string | null;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Username */
-            username: string;
-        };
-        /**
          * UserResponse
          * @description Full user information response
          */
@@ -4236,28 +4193,6 @@ export interface components {
          */
         UserRoleUpdate: {
             role: components["schemas"]["UserRole"];
-        };
-        /**
-         * UserStatsResponse
-         * @description Aggregated activity stats for a single user.
-         */
-        UserStatsResponse: {
-            /** Last Activity */
-            last_activity: string | null;
-            /** Networks Count */
-            networks_count: number;
-            /** Runs By Backend */
-            runs_by_backend: {
-                [key: string]: number;
-            };
-            /** Runs By Status */
-            runs_by_status: {
-                [key: string]: number;
-            };
-            /** Runs Total */
-            runs_total: number;
-            /** Total Storage Bytes */
-            total_storage_bytes: number;
         };
         /** ValidationError */
         ValidationError: {
@@ -5236,38 +5171,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_user_stats_api_v1_admin_users__user_id__stats_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description User UUID */
-                user_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["UserStatsResponse"];
                 };
             };
             /** @description Validation Error */

@@ -81,7 +81,6 @@ def add_project(
 ) -> Project:
     """A committed project owned by ``owner``, who gets an OWNER membership row."""
     project = Project(
-        user_id=owner.id,
         name=name,
         instance_visible=instance_visible,
         is_personal=is_personal,

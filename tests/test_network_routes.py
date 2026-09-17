@@ -47,6 +47,7 @@ def test_viewer_reads_the_network(app: FastAPI, db: Session) -> None:
 
     assert res.status_code == 200
     assert res.json()["effective_role"] == "viewer"
+    assert "owner" not in res.json()
 
 
 def test_viewer_is_403_on_rename(app: FastAPI, db: Session) -> None:
@@ -172,16 +173,13 @@ def test_admin_ordinary_list_is_the_same_as_a_members(
     assert res.json()["data"] == []
 
 
-def test_owners_facet_reflects_what_the_caller_can_see(
-    app: FastAPI, db: Session
-) -> None:
+def test_list_meta_carries_no_owners_facet(app: FastAPI, db: Session) -> None:
     owner = admin_user(db)
     add_network(db, add_project(db, owner), name="mine")
-    add_network(db, add_project(db, add_user(db), name="private"), name="hidden")
 
     res = TestClient(app).get("/networks/")
 
-    assert [o["username"] for o in res.json()["meta"]["owners"]] == [owner.username]
+    assert "owners" not in res.json()["meta"]
 
 
 def test_list_filters_by_project(app: FastAPI, db: Session) -> None:

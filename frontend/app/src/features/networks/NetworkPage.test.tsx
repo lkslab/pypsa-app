@@ -81,7 +81,6 @@ const project = {
 const setup = ({
   search = "",
   status = 200,
-  owner = "alice",
   role = "member",
   permissions = [] as string[],
   mode = "server" as "server" | "local",
@@ -102,7 +101,6 @@ const setup = ({
           filename: "base.nc",
           project_id: PROJECT_ID,
           effective_role: effectiveRole,
-          owner: { username: owner },
           components_count: { Bus: 3, Line: 2 },
         }
       : { detail: "Network not found" },

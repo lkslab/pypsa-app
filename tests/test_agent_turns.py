@@ -18,6 +18,8 @@ from pypsa_app.backend.models import (
     AgentMessage,
     AgentSession,
     Project,
+    ProjectMember,
+    ProjectRole,
     User,
     UserRole,
     UserStatus,
@@ -101,7 +103,8 @@ def add_user(
 
 def seed_streaming_message(db: Session) -> tuple[User, AgentSession, AgentMessage]:
     test_user = add_user(db)
-    project = Project(user_id=test_user.id, name="p")
+    project = Project(name="p")
+    project.members.append(ProjectMember(user_id=test_user.id, role=ProjectRole.OWNER))
     db.add(project)
     db.flush()
     session = AgentSession(user_id=test_user.id, name="x", project_id=project.id)
@@ -473,10 +476,10 @@ async def test_start_turn_passes_session_project_into_payload(
 ) -> None:
     test_user, session, msg = seed_streaming_message(db)
     project = Project(
-        user_id=test_user.id,
         name="p",
         workflow_url="https://github.com/PyPSA/pypsa-eur",
     )
+    project.members.append(ProjectMember(user_id=test_user.id, role=ProjectRole.OWNER))
     db.add(project)
     db.flush()
     session.project_id = project.id
@@ -596,7 +599,8 @@ async def test_run_turn_persists_message(
     db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
 ) -> None:
     test_user = add_user(db)
-    project = Project(user_id=test_user.id, name="p")
+    project = Project(name="p")
+    project.members.append(ProjectMember(user_id=test_user.id, role=ProjectRole.OWNER))
     db.add(project)
     db.flush()
     session = AgentSession(user_id=test_user.id, name="x", project_id=project.id)
@@ -898,7 +902,8 @@ def _make_local_repo(tmp_path: Path) -> str:
 
 def _cloned_project(db: Session, user: User, tmp_path: Path) -> Project:
     """A project whose workdir is a real workflow clone with a pin."""
-    project = Project(user_id=user.id, name="p")
+    project = Project(name="p")
+    project.members.append(ProjectMember(user_id=user.id, role=ProjectRole.OWNER))
     db.add(project)
     db.commit()
     origin = _make_local_repo(tmp_path)

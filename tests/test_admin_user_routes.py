@@ -460,3 +460,12 @@ def test_disabling_an_admin_with_a_spare_succeeds(
     assert res.status_code == 200
     db.refresh(other_admin)
     assert other_admin.status == UserStatus.DISABLED
+
+
+def test_user_stats_route_is_gone(app: FastAPI, db: Session) -> None:
+    """The per-user stats endpoint went with ``Network.user_id``/``Run.user_id``."""
+    target = add_user(db)
+
+    res = TestClient(app).get(f"/admin/users/{target.id}/stats")
+
+    assert res.status_code == 404

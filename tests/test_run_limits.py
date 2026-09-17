@@ -22,28 +22,25 @@ from prefect import get_client
 from prefect.concurrency.asyncio import ConcurrencySlotAcquisitionError
 from prefect.exceptions import ObjectNotFound
 from pydantic import ValidationError
-from sqlalchemy import select
 
 from pypsa_app.backend.models import (
     Project,
     Run,
     RunStatus,
     SnakedispatchBackend,
-    User,
 )
 from pypsa_app.backend.services.project_workdir import project_dir
 from pypsa_app.backend.services.run_limits import (
     RUN_VM_SLOTS_LIMIT,
     ensure_run_vm_limits,
     hold_run_vm_slot,
-    run_vm_user_limit,
+    run_vm_project_limit,
 )
 from pypsa_app.backend.settings import SERVER_ONLY_FIELDS, Settings
 from pypsa_app.backend.tasks import run_flow
 from snakedispatch.models import HealthResponse, JobStatusResponse
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
 from tests.helpers.flows import new_flow_run
-from tests.helpers.users import add_user
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -80,57 +77,57 @@ async def _delete_limit(name: str) -> None:
 
 
 async def test_ensure_run_vm_limits_creates_both_limits_and_is_idempotent() -> None:
-    user_id = uuid.uuid4()
+    project_id = uuid.uuid4()
 
-    await ensure_run_vm_limits(slots=2, per_user=3, user_id=user_id)
+    await ensure_run_vm_limits(slots=2, per_project=3, project_id=project_id)
 
     slots_limit = await _read_limit(RUN_VM_SLOTS_LIMIT)
-    user_limit = await _read_limit(run_vm_user_limit(user_id))
+    project_limit = await _read_limit(run_vm_project_limit(project_id))
     assert slots_limit.limit == 2
     assert slots_limit.active is True
-    assert user_limit.limit == 3
+    assert project_limit.limit == 3
 
     # Calling again with the same values is a no-op, not a second limit.
-    await ensure_run_vm_limits(slots=2, per_user=3, user_id=user_id)
+    await ensure_run_vm_limits(slots=2, per_project=3, project_id=project_id)
     assert (await _read_limit(RUN_VM_SLOTS_LIMIT)).limit == 2
 
 
 async def test_ensure_run_vm_limits_lowers_an_existing_limit() -> None:
-    user_id = uuid.uuid4()
-    await ensure_run_vm_limits(slots=2, per_user=2, user_id=user_id)
+    project_id = uuid.uuid4()
+    await ensure_run_vm_limits(slots=2, per_project=2, project_id=project_id)
 
-    await ensure_run_vm_limits(slots=1, per_user=1, user_id=user_id)
+    await ensure_run_vm_limits(slots=1, per_project=1, project_id=project_id)
 
     assert (await _read_limit(RUN_VM_SLOTS_LIMIT)).limit == 1
-    assert (await _read_limit(run_vm_user_limit(user_id))).limit == 1
+    assert (await _read_limit(run_vm_project_limit(project_id))).limit == 1
 
 
-async def test_ensure_run_vm_limits_without_a_user_only_touches_the_shared_limit() -> (
+async def test_ensure_run_vm_limits_without_a_project_only_touches_shared_limit() -> (
     None
 ):
-    """The lifespan's own call shape, no per-user limit to size yet."""
+    """The lifespan's own call shape, no per-project limit to size yet."""
     await ensure_run_vm_limits(slots=4)
 
     assert (await _read_limit(RUN_VM_SLOTS_LIMIT)).limit == 4
 
 
 def test_hold_run_vm_slot_blocks_a_second_holder_until_the_first_releases() -> None:
-    user_a, user_b = uuid.uuid4(), uuid.uuid4()
+    project_a, project_b = uuid.uuid4(), uuid.uuid4()
 
-    asyncio.run(ensure_run_vm_limits(slots=1, per_user=5, user_id=user_a))
-    asyncio.run(ensure_run_vm_limits(slots=1, per_user=5, user_id=user_b))
+    asyncio.run(ensure_run_vm_limits(slots=1, per_project=5, project_id=project_a))
+    asyncio.run(ensure_run_vm_limits(slots=1, per_project=5, project_id=project_b))
 
     first_acquired = threading.Event()
     release_first = threading.Event()
     second_acquired = threading.Event()
 
     def _hold_first() -> None:
-        with hold_run_vm_slot(user_a):
+        with hold_run_vm_slot(project_a):
             first_acquired.set()
             release_first.wait(timeout=10)
 
     def _hold_second() -> None:
-        with hold_run_vm_slot(user_b):
+        with hold_run_vm_slot(project_b):
             second_acquired.set()
 
     t1 = threading.Thread(target=_hold_first)
@@ -141,7 +138,7 @@ def test_hold_run_vm_slot_blocks_a_second_holder_until_the_first_releases() -> N
 
     # The shared "run-vm-slots" limit is at 1, so the second holder must
     # still be blocked behind the first, even though it has its own
-    # per-user limit with headroom to spare.
+    # per-project limit with headroom to spare.
     time.sleep(0.2)
     assert not second_acquired.is_set()
 
@@ -152,28 +149,28 @@ def test_hold_run_vm_slot_blocks_a_second_holder_until_the_first_releases() -> N
 
 
 def test_hold_run_vm_slot_two_holders_overlap_when_capacity_allows_it() -> None:
-    """The counterpart to the blocking test above. Two users, each with
-    their own per-user headroom, both hold the shared limit at once once its
+    """The counterpart to the blocking test above. Two projects, each with
+    their own per-project headroom, both hold the shared limit at once once its
     capacity allows it (2), rather than queuing behind one another."""
-    user_a, user_b = uuid.uuid4(), uuid.uuid4()
-    asyncio.run(ensure_run_vm_limits(slots=2, per_user=5, user_id=user_a))
-    asyncio.run(ensure_run_vm_limits(slots=2, per_user=5, user_id=user_b))
+    project_a, project_b = uuid.uuid4(), uuid.uuid4()
+    asyncio.run(ensure_run_vm_limits(slots=2, per_project=5, project_id=project_a))
+    asyncio.run(ensure_run_vm_limits(slots=2, per_project=5, project_id=project_b))
 
     both_acquired = threading.Event()
     acquired = set()
     release = threading.Event()
     lock = threading.Lock()
 
-    def _hold(user_id: uuid.UUID, key: str) -> None:
-        with hold_run_vm_slot(user_id):
+    def _hold(project_id: uuid.UUID, key: str) -> None:
+        with hold_run_vm_slot(project_id):
             with lock:
                 acquired.add(key)
                 if len(acquired) == 2:
                     both_acquired.set()
             release.wait(timeout=10)
 
-    t1 = threading.Thread(target=_hold, args=(user_a, "a"))
-    t2 = threading.Thread(target=_hold, args=(user_b, "b"))
+    t1 = threading.Thread(target=_hold, args=(project_a, "a"))
+    t2 = threading.Thread(target=_hold, args=(project_b, "b"))
     t1.start()
     t2.start()
 
@@ -184,26 +181,26 @@ def test_hold_run_vm_slot_two_holders_overlap_when_capacity_allows_it() -> None:
 
 
 def test_hold_run_vm_slot_raises_when_the_slots_limit_is_missing() -> None:
-    user_id = uuid.uuid4()
+    project_id = uuid.uuid4()
     asyncio.run(_delete_limit(RUN_VM_SLOTS_LIMIT))
-    asyncio.run(_delete_limit(run_vm_user_limit(user_id)))
+    asyncio.run(_delete_limit(run_vm_project_limit(project_id)))
 
-    with pytest.raises(ConcurrencySlotAcquisitionError), hold_run_vm_slot(user_id):
+    with pytest.raises(ConcurrencySlotAcquisitionError), hold_run_vm_slot(project_id):
         pytest.fail("should never enter the block")
 
 
 # --- settings ------------------------------------------------------------
 
 
-def test_run_vm_slots_and_per_user_are_server_only() -> None:
-    assert {"run_vm_slots", "run_vm_per_user"} <= SERVER_ONLY_FIELDS
+def test_run_vm_slots_and_per_project_are_server_only() -> None:
+    assert {"run_vm_slots", "run_vm_per_project"} <= SERVER_ONLY_FIELDS
 
 
-def test_run_vm_slots_and_per_user_reject_zero() -> None:
+def test_run_vm_slots_and_per_project_reject_zero() -> None:
     with pytest.raises(ValidationError):
         Settings(run_vm_slots=0)
     with pytest.raises(ValidationError):
-        Settings(run_vm_per_user=0)
+        Settings(run_vm_per_project=0)
 
 
 # --- the run flow's own use of the slot ---------------------------------
@@ -216,8 +213,7 @@ def app(app_factory):
 
 
 def _project(db: Session) -> Project:
-    user = db.scalar(select(User).where(User.username == "system"))
-    project = Project(name=f"p-{uuid.uuid4().hex[:8]}", user_id=user.id)
+    project = Project(name=f"p-{uuid.uuid4().hex[:8]}")
     db.add(project)
     db.commit()
     return project
@@ -239,13 +235,10 @@ def _backend(db: Session) -> SnakedispatchBackend:
     return backend
 
 
-def _queued_run(
-    db: Session, project: Project, backend: SnakedispatchBackend, user: User
-) -> Run:
+def _queued_run(db: Session, project: Project, backend: SnakedispatchBackend) -> Run:
     flow_run = new_flow_run(run_flow.run_workflow_flow)
     run = Run(
         id=flow_run.id,
-        user_id=user.id,
         project_id=project.id,
         backend_id=backend.id,
         workflow=WORKFLOW_URL,
@@ -263,12 +256,12 @@ def _execute(run: Run) -> None:
     _run_flow(run_flow.run_workflow_flow, flow_run=run.flow_run)
 
 
-def test_flow_holds_the_configured_slot_for_the_runs_owner_on_microvm(
+def test_flow_holds_the_configured_slot_for_the_runs_project_on_microvm(
     app, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """`_launch_and_monitor` wires the flow to the real `run_limits` seam.
     `ensure_run_vm_limits_sync` upserts with the run's own settings, and
-    `hold_run_vm_slot` wraps launch+monitor for the run's owner.
+    `hold_run_vm_slot` wraps launch+monitor for the run's project.
 
     Actual cross-run serialization/overlap is proven directly against
     `hold_run_vm_slot` above (`test_hold_run_vm_slot_blocks_a_second_holder_
@@ -285,7 +278,7 @@ def test_flow_holds_the_configured_slot_for_the_runs_owner_on_microvm(
     something a wall-clock proof at this level could reliably show.
     """
     monkeypatch.setattr(run_flow.settings, "run_vm_slots", 3)
-    monkeypatch.setattr(run_flow.settings, "run_vm_per_user", 2)
+    monkeypatch.setattr(run_flow.settings, "run_vm_per_project", 2)
     ensure_calls: list[dict[str, object]] = []
     real_ensure = run_flow.ensure_run_vm_limits_sync
 
@@ -297,9 +290,9 @@ def test_flow_holds_the_configured_slot_for_the_runs_owner_on_microvm(
     real_hold = run_flow.hold_run_vm_slot
 
     @contextmanager
-    def _spy_hold(user_id: uuid.UUID):
-        hold_calls.append(user_id)
-        with real_hold(user_id):
+    def _spy_hold(project_id: uuid.UUID):
+        hold_calls.append(project_id)
+        with real_hold(project_id):
             yield
 
     monkeypatch.setattr(run_flow, "ensure_run_vm_limits_sync", _spy_ensure)
@@ -308,15 +301,14 @@ def test_flow_holds_the_configured_slot_for_the_runs_owner_on_microvm(
     project = _project(db)
     _make_clone_dir(project)
     backend_row = _backend(db)
-    user = add_user(db)
     fake = FakeComputeBackend(statuses=IMMEDIATE_EXIT, health_response=MICROVM_HEALTH)
     install_fake_backend(monkeypatch, fake)
-    run = _queued_run(db, project, backend_row, user)
+    run = _queued_run(db, project, backend_row)
 
     _execute(run)
 
-    assert ensure_calls == [{"slots": 3, "per_user": 2, "user_id": user.id}]
-    assert hold_calls == [user.id]
+    assert ensure_calls == [{"slots": 3, "per_project": 2, "project_id": project.id}]
+    assert hold_calls == [project.id]
 
 
 def test_flow_never_touches_the_limits_for_a_non_microvm_backend(
@@ -330,12 +322,11 @@ def test_flow_never_touches_the_limits_for_a_non_microvm_backend(
     project = _project(db)
     _make_clone_dir(project)
     backend_row = _backend(db)
-    user = add_user(db)
     fake = FakeComputeBackend(
         statuses=IMMEDIATE_EXIT, health_response=UNSAFE_PROCESS_HEALTH
     )
     install_fake_backend(monkeypatch, fake)
-    run = _queued_run(db, project, backend_row, user)
+    run = _queued_run(db, project, backend_row)
 
     _execute(run)
 
@@ -343,7 +334,7 @@ def test_flow_never_touches_the_limits_for_a_non_microvm_backend(
     hold_spy.assert_not_called()
 
 
-def test_job_create_carries_run_max_duration_and_run_spec_user_id(
+def test_job_create_carries_run_max_duration_and_run_spec_project_id(
     app, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(run_flow.settings, "run_max_duration", 4242)
@@ -351,13 +342,12 @@ def test_job_create_carries_run_max_duration_and_run_spec_user_id(
     project = _project(db)
     _make_clone_dir(project)
     backend_row = _backend(db)
-    user = add_user(db)
     fake = FakeComputeBackend(statuses=IMMEDIATE_EXIT)
     install_fake_backend(monkeypatch, fake)
-    run = _queued_run(db, project, backend_row, user)
+    run = _queued_run(db, project, backend_row)
 
     spec = run_flow._load_spec(run.id)
-    assert spec.user_id == user.id
+    assert spec.project_id == project.id
 
     _execute(run)
 

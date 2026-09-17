@@ -52,7 +52,6 @@ def register_network_path(
 
     existing = db.scalars(
         select(Network).where(
-            Network.user_id == user.id,
             Network.source_path == str(path),
             Network.project_id == project.id,
         )
@@ -89,7 +88,7 @@ def _register_or_refresh(
         network = import_network_file(
             path,
             original_filename=path.name,
-            user_id=user.id,
+            path_key=user.id,
             db=db,
             source_path=str(path),
             project_id=project.id,

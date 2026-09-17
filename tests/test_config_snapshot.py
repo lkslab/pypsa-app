@@ -102,7 +102,6 @@ def _admin(db: Session) -> User:
 def _add_run(db: Session, project: Project, config_snapshot: str | None) -> Run:
     run = Run(
         id=uuid.uuid4(),
-        user_id=project.user_id,
         backend_id=_backend(db).id,
         project_id=project.id,
         workflow="pypsa-eur",
