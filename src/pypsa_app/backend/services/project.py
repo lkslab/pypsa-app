@@ -96,14 +96,20 @@ def project_contents(db: Session, project: Project) -> ProjectContents:
 
 
 def delete_project_cascade(
-    project: Project, db: Session, registry: BackendRegistry
+    project: Project,
+    db: Session,
+    registry: BackendRegistry,
+    *,
+    allow_personal: bool = False,
 ) -> None:
     """Delete a project and everything attached to it.
 
     Runs go last because deleting one talks to the backend, and a network's
     source_run_id is SET NULL anyway, so nothing here depends on the order.
+    A personal project refuses unless ``allow_personal`` is set: it cascades
+    away with the account (``users_service.delete_user``), never on its own.
     """
-    if project.is_personal:
+    if project.is_personal and not allow_personal:
         raise PersonalProjectError
 
     contents = project_contents(db, project)

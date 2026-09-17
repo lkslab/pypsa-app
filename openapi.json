@@ -6640,7 +6640,7 @@
   },
   "/api/v1/admin/users/{user_id}": {
    "delete": {
-    "description": "Delete a user",
+    "description": "Delete a user, taking their personal project along with it.",
     "operationId": "delete_user_api_v1_admin_users__user_id__delete",
     "parameters": [
      {

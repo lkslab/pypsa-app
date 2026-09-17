@@ -37,7 +37,11 @@ from pypsa_app.backend.schemas.auth import (
     UserResponse,
 )
 from pypsa_app.backend.schemas.common import ListMeta
-from pypsa_app.backend.services.project import ensure_personal_project
+from pypsa_app.backend.services.backend_registry import BackendRegistry
+from pypsa_app.backend.services.project import (
+    delete_project_cascade,
+    ensure_personal_project,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -263,12 +267,17 @@ def _sole_owned_non_personal_project_count(db: Session, user: User) -> int:
     )
 
 
-def delete_user(db: Session, user: User, *, actor: User) -> str:
-    """Delete a user and return the deleted username.
+def delete_user(
+    db: Session, user: User, *, actor: User, registry: BackendRegistry
+) -> str:
+    """Delete a user, their personal project, and return the deleted username.
 
     Refuses while the user still owns a non-personal project, so nothing is
     left ownerless or silently destroyed by the cascade out from under a
-    co-owner.
+    co-owner. The personal project cascades away with the account: its
+    networks and their records, reports, sessions, runs and workdir all go
+    with it. Memberships and sessions in other projects follow FK cascades;
+    content the user created elsewhere stays, now unattributed.
     """
     if user.id == actor.id:
         raise UserAdminError(400, "Cannot delete yourself")
@@ -279,6 +288,13 @@ def delete_user(db: Session, user: User, *, actor: User) -> str:
         raise UserAdminError(409, msg)
 
     username = user.username
+    personal_project = ensure_personal_project(db, user)
+    try:
+        delete_project_cascade(personal_project, db, registry, allow_personal=True)
+    except Exception:
+        db.rollback()
+        raise
+
     db.delete(user)
     db.commit()
 
