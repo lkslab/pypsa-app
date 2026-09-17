@@ -1,0 +1,3 @@
+# Sandbox network probe config. Selects the network_probe target, so the run's
+# output is the reachable/refused ledger the integration test asserts on.
+target: results/network-probe.txt

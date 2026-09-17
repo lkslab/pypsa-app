@@ -10,55 +10,15 @@ from typing import Any
 from uuid import uuid4
 
 import httpx
-import pytest
 
-from tests.integration.conftest import FIXTURE_WORKFLOW_URL, ensure_workspace, poll_run
-
-# Mirrors `TERMINAL_STATUSES` in the backend. Spelled out rather than imported,
-# because the suite is black-box and only knows the public status strings.
-TERMINAL = {"COMPLETED", "FAILED", "CANCELLED", "CRASHED"}
-
-# The fixture workflow does ship a pixi.lock, but the first run on a cold stack
-# still pays for installing that env from scratch before snakemake even starts.
-# That is minutes, not seconds. The workflow itself finishes instantly afterwards.
-RUN_TIMEOUT = 600.0
-
-
-@pytest.fixture(scope="session")
-def local_backend_id(api: httpx.Client) -> str:
-    """The id of the `local` snakedispatch backend every run in this file uses."""
-    response = api.get("/api/v1/runs/backends")
-    assert response.status_code == 200, response.text
-    backends = response.json()
-    local = next((b for b in backends if b["name"] == "local"), None)
-    assert local is not None, (
-        f"no backend named 'local' among {[b['name'] for b in backends]}; "
-        "check SNAKEDISPATCH_BACKENDS in compose/compose.test.yaml"
-    )
-    return str(local["id"])
-
-
-def submit_run(
-    api: httpx.Client,
-    project: dict[str, Any],
-    backend_id: str,
-    configfile: str,
-) -> dict[str, Any]:
-    """Submit a run of the fixture workflow and return the created run.
-
-    No `workflow` here: the project's workspace pins it, so `ensure_workspace`
-    must have run first.
-    """
-    response = api.post(
-        "/api/v1/runs/",
-        json={
-            "project_id": project["id"],
-            "configfile": configfile,
-            "backend_id": backend_id,
-        },
-    )
-    assert response.status_code == 201, response.text
-    return dict(response.json())
+from tests.integration.conftest import (
+    FIXTURE_WORKFLOW_URL,
+    RUN_TIMEOUT,
+    TERMINAL,
+    ensure_workspace,
+    poll_run,
+    submit_run,
+)
 
 
 def test_successful_run_produces_logs_and_outputs(

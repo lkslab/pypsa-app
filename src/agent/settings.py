@@ -109,6 +109,16 @@ class AgentSettings(BaseSettings):
         ),
         json_schema_extra={"category": _CATEGORY},
     )
+    output_cache_dir: str | None = Field(
+        default=None,
+        description=(
+            "Absolute path to Snakemake's shared between-workflow output "
+            "cache, mounted read-only into each dry-run sandbox so a "
+            "cacheable rule's output (symlinked into the cache by a prior "
+            "run) resolves instead of dangling."
+        ),
+        json_schema_extra={"category": _CATEGORY},
+    )
     dryrun_cpus: int = Field(
         default=2,
         ge=1,
@@ -157,7 +167,7 @@ class AgentSettings(BaseSettings):
 
     @model_validator(mode="after")
     def _cache_dirs_absolute(self) -> Self:
-        for name in ("pixi_cache_dir", "download_cache_dir"):
+        for name in ("pixi_cache_dir", "download_cache_dir", "output_cache_dir"):
             value = getattr(self, name)
             if value is not None and not PurePosixPath(value).is_absolute():
                 msg = f"AGENT_{name.upper()} must be an absolute path"

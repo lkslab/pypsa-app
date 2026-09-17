@@ -636,8 +636,213 @@ class TestTerminate:
         transport = _started_transport()
         assert await transport.terminate(JOB_ID, WORKDIR) is False
 
+    async def test_missing_sandbox_records_the_job_id(
+        self, fake_sandbox: FakeSandboxSDK
+    ) -> None:
+        del fake_sandbox
+        transport = _started_transport()
+
+        await transport.terminate(JOB_ID, WORKDIR)
+
+        assert JOB_ID in transport._cancelled_during_launch
+
+    async def test_live_sandbox_is_not_recorded(
+        self, fake_sandbox: FakeSandboxSDK
+    ) -> None:
+        transport = _started_transport()
+        name = microvm.sandbox_name(JOB_ID)
+        fake_sandbox.handles[name] = FakeSandboxHandle(
+            fake_sandbox, name=name, status=SandboxStatus.RUNNING
+        )
+
+        await transport.terminate(JOB_ID, WORKDIR)
+
+        assert JOB_ID not in transport._cancelled_during_launch
+
+
+class TestCancelDuringLaunch:
+    """A cancel that lands while the run VM is still being created must
+    still win. `spawn_detached` checks the tombstone `terminate` left after
+    `_create_sandbox` returns and, finding it, destroys the sandbox it just
+    booted instead of handing it off to the wrapper launch.
+    """
+
+    async def test_terminate_landing_during_boot_destroys_the_fresh_sandbox_and_raises(
+        self,
+        fake_sandbox: FakeSandboxSDK,
+        fake_image: FakeImage,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The real race, `terminate` runs concurrently with `spawn_detached`
+        and lands while `_create_sandbox` is still in flight, finding no
+        sandbox yet (recording the tombstone) a moment before one exists.
+
+        The fake SDK's `create` resolves instantly with no real await gap for
+        a concurrent task to land in, so the race is reproduced by calling
+        `terminate` from inside `create` itself, before the handle is
+        registered, exactly the ordering a real, slower boot would allow.
+        """
+        del fake_image
+        transport = _started_transport()
+        name = microvm.sandbox_name(JOB_ID)
+        real_create = fake_sandbox.create
+        created_handles: list[FakeSandboxHandle] = []
+
+        async def _create_with_concurrent_cancel(
+            create_name: str, **kwargs: Any
+        ) -> FakeSandboxHandle:
+            assert await transport.terminate(JOB_ID, WORKDIR) is False
+            handle = await real_create(create_name, **kwargs)
+            created_handles.append(handle)
+            return handle
+
+        monkeypatch.setattr(fake_sandbox, "create", _create_with_concurrent_cancel)
+
+        with pytest.raises(
+            LaunchError, match="cancelled while its sandbox was starting"
+        ):
+            await transport.spawn_detached(
+                str(tmp_path / "run.sh"), job_id=JOB_ID, workdir=WORKDIR
+            )
+
+        # The sandbox was created, then destroyed, and never handed off to
+        # the wrapper launch (no `detach()`/`shell()` call recorded on it).
+        [handle] = created_handles
+        assert handle.shell_calls == []
+        assert handle.detached is False
+        assert name not in fake_sandbox.handles
+        assert JOB_ID not in transport._cancelled_during_launch
+
+    async def test_spawn_detached_without_a_prior_terminate_is_unaffected(
+        self, fake_sandbox: FakeSandboxSDK, fake_image: FakeImage, tmp_path: Path
+    ) -> None:
+        del fake_image
+        transport = _started_transport()
+        name = microvm.sandbox_name(JOB_ID)
+
+        await transport.spawn_detached(
+            str(tmp_path / "run.sh"), job_id=JOB_ID, workdir=WORKDIR
+        )
+
+        handle = fake_sandbox.handles[name]
+        assert handle.detached is True
+        assert len(handle.shell_calls) == 1
+
+    async def test_terminate_on_a_live_sandbox_does_not_affect_a_later_spawn(
+        self, fake_sandbox: FakeSandboxSDK, fake_image: FakeImage, tmp_path: Path
+    ) -> None:
+        """A `terminate` that finds a live sandbox (a normal cancel of an
+        already-running job) must not poison a later, unrelated relaunch
+        attempt for the same job id.
+        """
+        del fake_image
+        transport = _started_transport()
+        name = microvm.sandbox_name(JOB_ID)
+        fake_sandbox.handles[name] = FakeSandboxHandle(
+            fake_sandbox, name=name, status=SandboxStatus.RUNNING
+        )
+
+        assert await transport.terminate(JOB_ID, WORKDIR) is True
+        # The live sandbox is gone now (stopped, not destroyed by terminate
+        # itself). Simulate it having exited and been released, then relaunch.
+        del fake_sandbox.handles[name]
+
+        await transport.spawn_detached(
+            str(tmp_path / "run.sh"), job_id=JOB_ID, workdir=WORKDIR
+        )
+
+        handle = fake_sandbox.handles[name]
+        assert handle.detached is True
+
+    async def test_launcher_busy_at_the_cap_still_clears_a_concurrent_tombstone(
+        self,
+        fake_sandbox: FakeSandboxSDK,
+        fake_image: FakeImage,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """`LauncherBusyError` never reaches the post-create tombstone check
+        (there is no sandbox to create), so that raise must discard any
+        tombstone a concurrent `terminate` recorded itself, or a job id that
+        keeps losing the race to `max_vms` would leak the set entry forever.
+        """
+        del fake_image
+        config = _config(max_vms=1)
+        transport = _started_transport(config)
+        fake_sandbox.handles["run-other"] = FakeSandboxHandle(
+            fake_sandbox,
+            name="run-other",
+            status=SandboxStatus.RUNNING,
+            labels={microvm.LABEL_KIND: "run"},
+        )
+        real_count = transport._count_live_run_sandboxes
+
+        async def _count_with_concurrent_cancel(*, exclude: str | None = None) -> int:
+            assert await transport.terminate(JOB_ID, WORKDIR) is False
+            return await real_count(exclude=exclude)
+
+        monkeypatch.setattr(
+            transport, "_count_live_run_sandboxes", _count_with_concurrent_cancel
+        )
+
+        with pytest.raises(LauncherBusyError):
+            await transport.spawn_detached(
+                str(tmp_path / "run.sh"), job_id=JOB_ID, workdir=WORKDIR
+            )
+
+        assert JOB_ID not in transport._cancelled_during_launch
+
+    async def test_generic_create_error_still_clears_a_concurrent_tombstone(
+        self,
+        fake_sandbox: FakeSandboxSDK,
+        fake_image: FakeImage,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The `_create_sandbox` `MicrosandboxError` handler also never
+        reaches the post-create tombstone check, so it must discard any
+        tombstone a concurrent `terminate` recorded itself too.
+        """
+        del fake_image
+        transport = _started_transport()
+        real_create = fake_sandbox.create
+
+        async def _create_with_concurrent_cancel(
+            name: str, **kwargs: Any
+        ) -> FakeSandboxHandle:
+            assert await transport.terminate(JOB_ID, WORKDIR) is False
+            return await real_create(name, **kwargs)
+
+        fake_sandbox.create_error = MicrosandboxError
+        monkeypatch.setattr(fake_sandbox, "create", _create_with_concurrent_cancel)
+
+        with pytest.raises(LaunchError, match="The run sandbox failed to start"):
+            await transport.spawn_detached(
+                str(tmp_path / "run.sh"), job_id=JOB_ID, workdir=WORKDIR
+            )
+
+        assert JOB_ID not in transport._cancelled_during_launch
+
 
 class TestRelease:
+    async def test_clears_a_recorded_tombstone(
+        self, fake_sandbox: FakeSandboxSDK
+    ) -> None:
+        """`release` is the guaranteed run teardown (every run reaches it
+        eventually), so it is also the backstop that bounds
+        `_cancelled_during_launch`. A tombstone no `spawn_detached` ever
+        consumed must not live forever.
+        """
+        del fake_sandbox
+        transport = _started_transport()
+        await transport.terminate(JOB_ID, WORKDIR)
+        assert JOB_ID in transport._cancelled_during_launch
+
+        await transport.release(JOB_ID, WORKDIR)
+
+        assert JOB_ID not in transport._cancelled_during_launch
+
     async def test_destroys_and_removes_shadow_dir(
         self, fake_sandbox: FakeSandboxSDK
     ) -> None:

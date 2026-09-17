@@ -433,3 +433,141 @@ async def test_queued_same_cwd_call_holds_no_slot_while_waiting(
     assert [r.exit_code for r in results] == [0, 0]
     assert results[0].stdout.strip() == "a"
     assert results[1].stdout.strip() == "b"
+
+
+async def test_symlink_escape_does_not_leak_onto_the_host(
+    microvm_runtime, tmp_path: Path
+) -> None:
+    cwd = tmp_path / "project"
+    cwd.mkdir()
+    executor = microvm_runtime.executor_for("user-a")
+
+    result = await executor.run(
+        ["/bin/sh", "-c", "ln -s /etc/passwd leak && ln -s ../sibling escape-dir"],
+        cwd,
+        timeout=10,
+        output_cap=1024,
+        job="tool",
+    )
+    assert result.exit_code == 0
+    leak = cwd / "leak"
+    escape_dir = cwd / "escape-dir"
+    assert not leak.is_symlink()
+    assert not escape_dir.is_symlink()
+    leaked_text = leak.read_text() if leak.exists() else ""
+    assert not leaked_text.startswith("root:")
+
+
+async def test_dotdot_traversal_does_not_escape_the_workdir(
+    microvm_runtime, tmp_path: Path
+) -> None:
+    cwd = tmp_path / "project"
+    cwd.mkdir()
+    sibling = tmp_path / "sibling"
+    sibling.mkdir()
+    (sibling / "secret.txt").write_text("nope")
+    executor = microvm_runtime.executor_for("user-a")
+
+    result = await executor.run(
+        ["/bin/sh", "-c", "echo x > ../escape.txt; cat ../sibling/secret.txt"],
+        cwd,
+        timeout=10,
+        output_cap=1024,
+        job="tool",
+    )
+    assert result.exit_code != 0
+    assert not (tmp_path / "escape.txt").exists()
+
+
+async def test_procfs_magic_links_do_not_expose_the_host_root(
+    microvm_runtime, tmp_path: Path
+) -> None:
+    cwd = tmp_path / "project"
+    cwd.mkdir()
+    (tmp_path / "sibling").mkdir()
+    executor = microvm_runtime.executor_for("user-a")
+
+    result = await executor.run(
+        [
+            "/bin/sh",
+            "-c",
+            f"ls /proc/1/root{tmp_path} ; readlink -f /proc/self/root",
+        ],
+        cwd,
+        timeout=10,
+        output_cap=1024,
+        job="tool",
+    )
+    assert "sibling" not in result.stdout
+    assert result.stdout.strip().splitlines()[-1] == "/"
+
+
+async def test_remount_and_mount_attempts_inside_the_workdir_are_rejected(
+    microvm_runtime, tmp_path: Path
+) -> None:
+    git_dir = tmp_path / ".git"
+    git_dir.mkdir()
+    config = git_dir / "config"
+    config.write_text("[core]\n\tbare = false\n")
+    app_dir = tmp_path / APP_DIR
+    app_dir.mkdir()
+    (app_dir / "host-marker.txt").write_text("secret")
+    executor = microvm_runtime.executor_for("user-a")
+
+    cmd = (
+        f"mount -o remount,rw .git; echo m=$?; "
+        f"mount -t tmpfs none {APP_DIR}; echo t=$?; "
+        f"umount {APP_DIR}; echo u=$?; "
+        f"ls -A {APP_DIR}"
+    )
+    result = await executor.run(
+        ["/bin/sh", "-c", cmd],
+        tmp_path,
+        timeout=10,
+        output_cap=1024,
+        job="tool",
+    )
+    codes = dict(
+        line.split("=", 1) for line in result.stdout.splitlines() if "=" in line
+    )
+    assert codes["m"] != "0"
+    assert codes["t"] != "0"
+    assert codes["u"] != "0"
+    assert config.read_text() == "[core]\n\tbare = false\n"
+    assert "host-marker.txt" not in result.stdout
+
+
+async def test_quota_flood_is_capped_on_the_host(
+    microvm_runtime, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(microvm_runtime.settings, "sandbox_workdir_quota_mib", 32)
+    executor = microvm_runtime.executor_for("user-a")
+
+    result = await executor.run(
+        ["/bin/sh", "-c", "dd if=/dev/zero of=flood.bin bs=1M count=200"],
+        tmp_path,
+        timeout=30,
+        output_cap=4096,
+        job="tool",
+    )
+    assert result.exit_code != 0
+    flood = tmp_path / "flood.bin"
+    assert flood.stat().st_size <= 40 * 1024 * 1024
+
+
+async def test_output_cap_holds_under_an_output_flood(
+    microvm_runtime, tmp_path: Path
+) -> None:
+    executor = microvm_runtime.executor_for("user-a")
+    start = time.monotonic()
+    result = await executor.run(
+        ["/bin/sh", "-c", "yes | head -c 50000000"],
+        tmp_path,
+        timeout=30,
+        output_cap=4096,
+        job="tool",
+    )
+    elapsed = time.monotonic() - start
+    assert elapsed < 30
+    assert result.truncated
+    assert len(result.stdout.encode()) == 4096

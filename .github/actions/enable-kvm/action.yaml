@@ -1,0 +1,44 @@
+name: Enable KVM device access
+description: >
+  Hosted runners ship a KVM device the default user can't open. This applies
+  the standard opt-in udev rule for nested virt on such runners. Shared by
+  every job that needs /dev/kvm, so the soft-pass and hard-failure behavior
+  lives in one place.
+
+outputs:
+  available:
+    description: '"true" if /dev/kvm is present and writable, "false" on the soft-pass (no device at all)'
+    value: ${{ steps.kvm.outputs.available }}
+
+runs:
+  using: composite
+  steps:
+  # Soft pass. Hosted ubuntu-latest intermittently lands on a host with no
+  # /dev/kvm at all, which no retry fixes. Such a run skips the rest of the
+  # job with a warning instead of failing. This is a stopgap that lets a
+  # required check go green without running a single sandbox test, and it
+  # should be replaced by a runner class with guaranteed nested virt (or a
+  # self-hosted KVM runner) once the branch settles. A device that exists
+  # but stays unwritable is a real config bug and still fails.
+  - name: Enable KVM device access
+    id: kvm
+    shell: bash
+    run: |
+      if [ ! -e /dev/kvm ]; then
+        echo "::warning::runner has no /dev/kvm (no nested virt on this host), skipping the sandbox suite" >&2
+        echo "available=false" >> "$GITHUB_OUTPUT"
+        exit 0
+      fi
+      echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+      sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      sudo udevadm settle
+      for _ in 1 2 3 4 5; do
+        if test -w /dev/kvm; then
+          echo "available=true" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        sleep 2
+      done
+      echo "::error::/dev/kvm exists but is not writable after applying the udev rule" >&2
+      ls -l /dev/kvm >&2
+      exit 1

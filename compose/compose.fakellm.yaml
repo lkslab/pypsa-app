@@ -1,0 +1,36 @@
+# Test-only overlay, a scripted OpenAI-compatible fake model, so the
+# integration suite can drive an assistant turn black-box over HTTP without a
+# real provider key. Stacked onto compose.test.yaml (`make test-stack-up`,
+# COMPOSE_TEST/COMPOSE_ISO in the Makefile). Never stacked into the dev stack
+# or a preview, both of which keep their own provider config (.env.local /
+# preview.env) instead.
+#
+#   docker compose -f compose/compose.yaml -f compose/compose.test.yaml \
+#     -f compose/compose.fakellm.yaml --env-file compose/.env.local up --build
+
+name: pypsa-app
+
+services:
+  # tests/helpers/fakellm.py is stdlib-only, so it runs straight off the bare
+  # base image with no build step and no dependency install.
+  fakellm:
+    image: python:3.14-slim@sha256:cad9a2c871761c413caa6fdd6441c783451e740a48aaeba60ae62a8b53525ef6
+    container_name: pypsa-app-fakellm
+    restart: unless-stopped
+    command: ["python", "/srv/fakellm.py"]
+    volumes:
+    - ../tests/helpers/fakellm.py:/srv/fakellm.py:ro
+    healthcheck:
+      test: ["CMD-SHELL", "python -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8080/health\")'"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  api:
+    environment:
+      AGENT_LLM_BASE_URL: http://fakellm:8080/v1
+      AGENT_LLM_MODELS: fake-scripted
+      AGENT_LLM_API_KEY: fake
+    depends_on:
+      fakellm:
+        condition: service_healthy

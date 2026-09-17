@@ -129,13 +129,33 @@ Four suites, only the first two of which `make check` runs:
 |---|---|---|
 | Backend unit/in-process | `tests/` | nothing (sqlite; postgres too when `TEST_POSTGRES_URL` is set) |
 | Frontend component | `frontend/app/src/**/*.test.tsx` | nothing |
-| Black-box integration | `tests/integration/` | the compose stack (`make test-stack-up`) |
+| Black-box integration | `tests/integration/` | the compose stack (`make test-stack-up`); sandboxed on a KVM host, `unsafe-process` otherwise |
 | Browser e2e | `e2e/` (Playwright, top-level: it tests the stack, not the frontend package) | the same stack |
 
 The integration suite is carried by a marker: `pyproject.toml` sets `addopts = "-m 'not integration'"`
 and `tests/integration/conftest.py` auto-marks everything under the directory, so a plain
 `uv run pytest` never touches it and a later `-m integration` re-selects it. It is strictly
 black-box — HTTP only, real auth endpoints, no app imports, no DB access.
+
+The integration suite runs in two shapes. On the blacksmith-hosted `Integration` job it runs
+`unsafe-process`: no `/dev/kvm`, so tool calls and workflow runs execute directly in the
+containers and the tests taking the `sandboxed_stack` fixture (in `test_agent_tools.py` and
+`test_sandbox_runs.py` — each also has "any stack" tests that run in both shapes) skip;
+`test_launcher_restart.py` skips there too, but because it's opt-in via
+`PYPSA_APP_TEST_LAUNCHER_CONTAINER`, not because of the shape. On the hosted-`ubuntu-latest`
+`Integration (KVM)` job the stack comes up sandboxed and the `sandboxed_stack` tests run for real.
+Two env vars key the shape-dependent behavior: `PYPSA_APP_TEST_REQUIRE_SANDBOX=1` fails the
+`sandboxed_stack` tests instead of skipping them when the fixture finds the stack isn't sandboxed
+(set on the KVM job so a regression there fails loudly instead of quietly skipping back to green),
+and
+`PYPSA_APP_TEST_LAUNCHER_CONTAINER=pypsa-app-snakedispatch` opts into the docker-driven launcher
+restart test, `tests/integration/test_launcher_restart.py`, the one sanctioned exception to the
+suite's no-stack-management rule (it shells out to `docker restart` on the named container). The
+stack's assistant talks to a scripted fake model (`tests/helpers/fakellm.py`, service `fakellm`)
+instead of a real provider, wired in by the `compose/compose.fakellm.yaml` overlay: the
+`Makefile`'s `COMPOSE_TEST` and `COMPOSE_ISO` always add it, `COMPOSE` (the dev stack) and the
+preview stacks never do, so only test stacks ever talk to the fake instead of a configured
+provider.
 
 In the unit suite, the Prefect test harness is marker-gated: tests that submit or execute Prefect
 flows (or read flow-run state through the API) carry `pytest.mark.prefect` (usually file-level
@@ -152,8 +172,11 @@ that silently drops every `kvm` test fails the job instead of passing green — 
 marker selects nothing. One sanctioned exception: hosted runners intermittently come up with no
 `/dev/kvm` at all, and the job then soft-passes with a warning, skipping the image build and the
 `kvm` tests (the SDK-mocked runtime tests still run). That is a stopgap to replace with a runner
-class that guarantees nested virt. That job is meant to be a required check; branch protection is
-configured out of band, not in this repo.
+class that guarantees nested virt. The udev-rule step is shared with `Integration (KVM)` through
+the `.github/actions/enable-kvm` composite action (output `available`), so that job carries the
+same soft-pass caveat: a runner with no `/dev/kvm` at all lets it go green having only run its
+unsandboxed steps, while a device that exists but stays unwritable still fails it. Both jobs are
+meant to be required checks; branch protection is configured out of band, not in this repo.
 
 Both stack suites bootstrap the *first admin* through `POST /api/v1/auth/setup`, which succeeds
 exactly once per database. So `BOOTSTRAP_USER` in `tests/integration/conftest.py` and `E2E_USER` in
