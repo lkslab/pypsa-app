@@ -367,7 +367,7 @@ export interface paths {
         post?: never;
         /**
          * Delete User
-         * @description Delete a user
+         * @description Delete a user, taking their personal project along with it.
          */
         delete: operations["delete_user_api_v1_admin_users__user_id__delete"];
         options?: never;
@@ -1439,13 +1439,13 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Update Project
+         * Update Project Endpoint
          * @description Update project properties. Owner (or admin) only.
          *
          *     A personal project's name cannot be changed, only its description and
          *     instance_visible.
          */
-        patch: operations["update_project_api_v1_projects__project_id__patch"];
+        patch: operations["update_project_endpoint_api_v1_projects__project_id__patch"];
         trace?: never;
     };
     "/api/v1/projects/{project_id}/config/deviations": {
@@ -1536,6 +1536,80 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Project Members
+         * @description List every membership row on a project, owners first.
+         */
+        get: operations["list_project_members_api_v1_projects__project_id__members_get"];
+        put?: never;
+        /**
+         * Add Project Member
+         * @description Add a user to a project. Owner (or admin) only.
+         */
+        post: operations["add_project_member_api_v1_projects__project_id__members_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/members/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lookup Project Members
+         * @description Search active users by username or email, to add as a member.
+         *
+         *     Autocomplete substring matching is a sharing feature Task 3 gates behind
+         *     a setting (`settings.sharing_member_lookup_enabled`); until that lands,
+         *     it is always on.
+         */
+        get: operations["lookup_project_members_api_v1_projects__project_id__members_lookup_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/members/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove Project Member
+         * @description Remove a member from a project. Owner (or admin) only; an owner may
+         *     remove themselves too, subject to the last-owner rule.
+         */
+        delete: operations["remove_project_member_api_v1_projects__project_id__members__user_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Project Member Role
+         * @description Change a member's role. Owner (or admin) only; an owner may change
+         *     their own role too, subject to the last-owner rule.
+         */
+        patch: operations["update_project_member_role_api_v1_projects__project_id__members__user_id__patch"];
         trace?: never;
     };
     "/api/v1/projects/{project_id}/promote": {
@@ -2990,6 +3064,14 @@ export interface components {
             /** Count */
             count: number;
         };
+        /**
+         * MemberLookupResponse
+         * @description Users an owner's search box can offer to add.
+         */
+        MemberLookupResponse: {
+            /** Data */
+            data: components["schemas"]["UserPublicResponse"][];
+        };
         /** MessageResponse */
         MessageResponse: {
             /** Message */
@@ -3220,6 +3302,44 @@ export interface components {
             /** Data */
             data: components["schemas"]["ProjectResponse"][];
             meta: components["schemas"]["ProjectListMeta"];
+        };
+        /**
+         * ProjectMemberAdd
+         * @description Add an existing, already-known user to a project by id.
+         */
+        ProjectMemberAdd: {
+            /** @default viewer */
+            role: components["schemas"]["ProjectRole"];
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+        };
+        /** ProjectMemberListResponse */
+        ProjectMemberListResponse: {
+            /** Data */
+            data: components["schemas"]["ProjectMemberResponse"][];
+        };
+        /**
+         * ProjectMemberResponse
+         * @description One user's role on a project, as the membership list shows it.
+         */
+        ProjectMemberResponse: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            role: components["schemas"]["ProjectRole"];
+            user: components["schemas"]["UserPublicResponse"];
+        };
+        /**
+         * ProjectMemberRoleUpdate
+         * @description Change one member's role.
+         */
+        ProjectMemberRoleUpdate: {
+            role: components["schemas"]["ProjectRole"];
         };
         /** ProjectNetworkRef */
         ProjectNetworkRef: {
@@ -4050,6 +4170,21 @@ export interface components {
             /** Data */
             data: components["schemas"]["UserResponse"][];
             meta: components["schemas"]["ListMeta"];
+        };
+        /**
+         * UserPublicResponse
+         * @description Minimal public user info for embedding in other responses
+         */
+        UserPublicResponse: {
+            /** Avatar Url */
+            avatar_url?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Username */
+            username: string;
         };
         /**
          * UserResponse
@@ -6775,7 +6910,7 @@ export interface operations {
             };
         };
     };
-    update_project_api_v1_projects__project_id__patch: {
+    update_project_endpoint_api_v1_projects__project_id__patch: {
         parameters: {
             query?: never;
             header?: never;
@@ -6937,6 +7072,176 @@ export interface operations {
                 };
                 content: {
                     "text/plain": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_project_members_api_v1_projects__project_id__members_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectMemberListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_project_member_api_v1_projects__project_id__members_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectMemberAdd"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectMemberResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    lookup_project_members_api_v1_projects__project_id__members_lookup_get: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberLookupResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_project_member_api_v1_projects__project_id__members__user_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_project_member_role_api_v1_projects__project_id__members__user_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectMemberRoleUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectMemberResponse"];
                 };
             };
             /** @description Validation Error */
