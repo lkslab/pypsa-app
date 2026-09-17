@@ -9,7 +9,8 @@ from typing import TYPE_CHECKING
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.audit import audit_event
+from pypsa_app.backend.errors import DomainError, SharingDisabledError
 from pypsa_app.backend.filters import FieldMap, apply_filter_to_query
 from pypsa_app.backend.models import (
     AgentSession,
@@ -31,6 +32,7 @@ from pypsa_app.backend.schemas.project import (
     ProjectListMeta,
     ProjectListResponse,
     ProjectResponse,
+    ProjectUpdate,
 )
 from pypsa_app.backend.services import run_control
 from pypsa_app.backend.services.agent.session import delete_agent_session
@@ -217,6 +219,53 @@ def ensure_personal_project(db: Session, user: User) -> Project:
     return create_project(
         db, owner=user, name="Personal", description=None, is_personal=True
     )
+
+
+def update_project(
+    db: Session,
+    project: Project,
+    body: ProjectUpdate,
+    *,
+    actor: User,
+    instance_visible_enabled: bool,
+) -> Project:
+    """Apply a project's editable fields, auditing a visibility flip.
+
+    Presence, not value, decides whether description is touched: an explicit
+    null clears it, an absent field leaves what is there, which is why it
+    reads ``model_fields_set`` rather than testing for None. Turning
+    instance-wide visibility on refuses outright while the instance itself
+    has sharing disabled; turning it off never does, and the audit event
+    fires only when the flag actually flips, not on a same-value resend.
+    """
+    if body.name is not None:
+        if project.is_personal:
+            raise PersonalProjectError
+        project.name = body.name
+
+    sent = body.model_fields_set
+    if "description" in sent:
+        project.description = body.description
+
+    visibility_changed = False
+    if body.instance_visible is not None:
+        if body.instance_visible and not instance_visible_enabled:
+            raise SharingDisabledError
+        visibility_changed = body.instance_visible != project.instance_visible
+        project.instance_visible = body.instance_visible
+
+    db.commit()
+    db.refresh(project)
+
+    if visibility_changed:
+        audit_event(
+            "project.visibility_changed",
+            actor=actor,
+            project=project,
+            instance_visible=str(project.instance_visible),
+        )
+
+    return project
 
 
 def project_response(project: Project, access: Access) -> ProjectResponse:

@@ -334,6 +334,36 @@ def test_an_editors_rename_is_403_but_an_owner_renames_and_toggles_visibility(
     assert res.json()["instance_visible"] is True
 
 
+def test_patch_flipping_instance_visible_logs_the_event_resend_logs_nothing(
+    app: FastAPI, db: Session, caplog: pytest.LogCaptureFixture
+) -> None:
+    owner = add_user(db)
+    project = add_project(db, owner)
+    authenticate_as(app, owner)
+    client = TestClient(app)
+
+    with caplog.at_level(logging.INFO, logger="pypsa_app.backend.audit"):
+        flipped = client.patch(
+            f"/projects/{project.id}", json={"instance_visible": True}
+        )
+        assert flipped.status_code == 200
+        [record] = [
+            r for r in caplog.records if r.message == "project.visibility_changed"
+        ]
+        assert record.actor_id == str(owner.id)
+        assert record.project_id == str(project.id)
+        assert record.instance_visible == "True"
+        caplog.clear()
+
+        resent = client.patch(
+            f"/projects/{project.id}", json={"instance_visible": True}
+        )
+        assert resent.status_code == 200
+        assert not [
+            r for r in caplog.records if r.message == "project.visibility_changed"
+        ]
+
+
 def test_admin_reading_a_hidden_project_they_do_not_belong_to_is_audited(
     app: FastAPI, db: Session, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -341,12 +371,12 @@ def test_admin_reading_a_hidden_project_they_do_not_belong_to_is_audited(
     admin = admin_user(db)
     authenticate_as(app, admin)
 
-    with caplog.at_level(logging.INFO, logger="pypsa_app.backend.api.deps"):
+    with caplog.at_level(logging.INFO, logger="pypsa_app.backend.audit"):
         res = TestClient(app).get(f"/projects/{project.id}")
 
     assert res.status_code == 200
-    [record] = [r for r in caplog.records if r.message == "Admin override"]
-    assert record.admin_id == str(admin.id)
+    [record] = [r for r in caplog.records if r.message == "admin.override"]
+    assert record.actor_id == str(admin.id)
     assert record.project_id == str(project.id)
 
 
@@ -356,11 +386,11 @@ def test_admin_reading_an_instance_visible_project_is_not_audited(
     project = add_project(db, add_user(db), instance_visible=True, name="open")
     authenticate_as(app, admin_user(db))
 
-    with caplog.at_level(logging.INFO, logger="pypsa_app.backend.api.deps"):
+    with caplog.at_level(logging.INFO, logger="pypsa_app.backend.audit"):
         res = TestClient(app).get(f"/projects/{project.id}")
 
     assert res.status_code == 200
-    assert not [r for r in caplog.records if r.message == "Admin override"]
+    assert not [r for r in caplog.records if r.message == "admin.override"]
 
 
 def test_unknown_project_is_404(app: FastAPI) -> None:

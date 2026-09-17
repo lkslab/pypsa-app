@@ -64,6 +64,7 @@ from pypsa_app.backend.services.project import (
     list_projects_page,
     project_contents,
     project_response,
+    update_project,
 )
 from pypsa_app.backend.services.project_registry import (
     browse_directory,
@@ -145,7 +146,7 @@ def get_project_contents(
 
 
 @router.patch("/{project_id}")
-def update_project(
+def update_project_endpoint(
     body: ProjectUpdate,
     auth: Annotated[Authorized[Project], Depends(require_project(ProjectRole.OWNER))],
     db: Annotated[Session, Depends(get_db)],
@@ -155,22 +156,10 @@ def update_project(
     A personal project's name cannot be changed, only its description and
     instance_visible.
     """
-    project = auth.model
-
-    # Presence rather than value. An explicit null clears the description,
-    # while an absent field leaves what is there.
-    sent = body.model_fields_set
-    if body.name is not None:
-        if project.is_personal:
-            raise PersonalProjectError
-        project.name = body.name
-    if "description" in sent:
-        project.description = body.description
-    if body.instance_visible is not None:
-        project.instance_visible = body.instance_visible
-
-    db.commit()
-    db.refresh(project)
+    # Task 3 wires this to a settings flag; every instance allows it until then.
+    project = update_project(
+        db, auth.model, body, actor=auth.user, instance_visible_enabled=True
+    )
     return project_response(project, auth.access)
 
 

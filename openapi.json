@@ -2444,6 +2444,23 @@
     "title": "MapUnitGroup",
     "type": "object"
    },
+   "MemberLookupResponse": {
+    "description": "Users an owner's search box can offer to add.",
+    "properties": {
+     "data": {
+      "items": {
+       "$ref": "#/components/schemas/UserPublicResponse"
+      },
+      "title": "Data",
+      "type": "array"
+     }
+    },
+    "required": [
+     "data"
+    ],
+    "title": "MemberLookupResponse",
+    "type": "object"
+   },
    "MessageResponse": {
     "properties": {
      "message": {
@@ -3033,6 +3050,77 @@
      "meta"
     ],
     "title": "ProjectListResponse",
+    "type": "object"
+   },
+   "ProjectMemberAdd": {
+    "description": "Add an existing, already-known user to a project by id.",
+    "properties": {
+     "role": {
+      "$ref": "#/components/schemas/ProjectRole",
+      "default": "viewer"
+     },
+     "user_id": {
+      "format": "uuid",
+      "title": "User Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "user_id"
+    ],
+    "title": "ProjectMemberAdd",
+    "type": "object"
+   },
+   "ProjectMemberListResponse": {
+    "properties": {
+     "data": {
+      "items": {
+       "$ref": "#/components/schemas/ProjectMemberResponse"
+      },
+      "title": "Data",
+      "type": "array"
+     }
+    },
+    "required": [
+     "data"
+    ],
+    "title": "ProjectMemberListResponse",
+    "type": "object"
+   },
+   "ProjectMemberResponse": {
+    "description": "One user's role on a project, as the membership list shows it.",
+    "properties": {
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "role": {
+      "$ref": "#/components/schemas/ProjectRole"
+     },
+     "user": {
+      "$ref": "#/components/schemas/UserPublicResponse"
+     }
+    },
+    "required": [
+     "user",
+     "role",
+     "created_at"
+    ],
+    "title": "ProjectMemberResponse",
+    "type": "object"
+   },
+   "ProjectMemberRoleUpdate": {
+    "description": "Change one member's role.",
+    "properties": {
+     "role": {
+      "$ref": "#/components/schemas/ProjectRole"
+     }
+    },
+    "required": [
+     "role"
+    ],
+    "title": "ProjectMemberRoleUpdate",
     "type": "object"
    },
    "ProjectNetworkRef": {
@@ -5168,6 +5256,37 @@
      "meta"
     ],
     "title": "UserListResponse",
+    "type": "object"
+   },
+   "UserPublicResponse": {
+    "description": "Minimal public user info for embedding in other responses",
+    "properties": {
+     "avatar_url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Avatar Url"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "username": {
+      "title": "Username",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "username"
+    ],
+    "title": "UserPublicResponse",
     "type": "object"
    },
    "UserResponse": {
@@ -9688,7 +9807,7 @@
    },
    "patch": {
     "description": "Update project properties. Owner (or admin) only.\n\nA personal project's name cannot be changed, only its description and\ninstance_visible.",
-    "operationId": "update_project_api_v1_projects__project_id__patch",
+    "operationId": "update_project_endpoint_api_v1_projects__project_id__patch",
     "parameters": [
      {
       "description": "Project UUID",
@@ -9735,7 +9854,7 @@
       "description": "Validation Error"
      }
     },
-    "summary": "Update Project",
+    "summary": "Update Project Endpoint",
     "tags": [
      "projects"
     ]
@@ -9992,6 +10111,275 @@
      }
     },
     "summary": "Get Project Diff File",
+    "tags": [
+     "projects"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/members": {
+   "get": {
+    "description": "List every membership row on a project, owners first.",
+    "operationId": "list_project_members_api_v1_projects__project_id__members_get",
+    "parameters": [
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProjectMemberListResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Project Members",
+    "tags": [
+     "projects"
+    ]
+   },
+   "post": {
+    "description": "Add a user to a project. Owner (or admin) only.",
+    "operationId": "add_project_member_api_v1_projects__project_id__members_post",
+    "parameters": [
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ProjectMemberAdd"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProjectMemberResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Add Project Member",
+    "tags": [
+     "projects"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/members/lookup": {
+   "get": {
+    "description": "Search active users by username or email, to add as a member.\n\nAutocomplete substring matching is a sharing feature Task 3 gates behind\na setting (`settings.sharing_member_lookup_enabled`); until that lands,\nit is always on.",
+    "operationId": "lookup_project_members_api_v1_projects__project_id__members_lookup_get",
+    "parameters": [
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "q",
+      "required": true,
+      "schema": {
+       "minLength": 1,
+       "title": "Q",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MemberLookupResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Lookup Project Members",
+    "tags": [
+     "projects"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/members/{user_id}": {
+   "delete": {
+    "description": "Remove a member from a project. Owner (or admin) only; an owner may\nremove themselves too, subject to the last-owner rule.",
+    "operationId": "remove_project_member_api_v1_projects__project_id__members__user_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "user_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "User Id",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Remove Project Member",
+    "tags": [
+     "projects"
+    ]
+   },
+   "patch": {
+    "description": "Change a member's role. Owner (or admin) only; an owner may change\ntheir own role too, subject to the last-owner rule.",
+    "operationId": "update_project_member_role_api_v1_projects__project_id__members__user_id__patch",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "user_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "User Id",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ProjectMemberRoleUpdate"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProjectMemberResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Update Project Member Role",
     "tags": [
      "projects"
     ]

@@ -8,6 +8,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from pypsa_app.backend.models import ProjectRole, RunStatus
+from pypsa_app.backend.schemas.auth import UserPublicResponse
 from pypsa_app.backend.schemas.common import ListMeta
 
 
@@ -205,3 +206,36 @@ class ProjectListMeta(ListMeta):
 class ProjectListResponse(BaseModel):
     data: list[ProjectResponse]
     meta: ProjectListMeta
+
+
+class ProjectMemberResponse(BaseModel):
+    """One user's role on a project, as the membership list shows it."""
+
+    user: UserPublicResponse
+    role: ProjectRole
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ProjectMemberAdd(BaseModel):
+    """Add an existing, already-known user to a project by id."""
+
+    user_id: UUID
+    role: ProjectRole = ProjectRole.VIEWER
+
+
+class ProjectMemberRoleUpdate(BaseModel):
+    """Change one member's role."""
+
+    role: ProjectRole
+
+
+class ProjectMemberListResponse(BaseModel):
+    data: list[ProjectMemberResponse]
+
+
+class MemberLookupResponse(BaseModel):
+    """Users an owner's search box can offer to add."""
+
+    data: list[UserPublicResponse]

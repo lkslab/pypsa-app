@@ -71,12 +71,12 @@ def test_admin_delete_emits_the_audit_event(
     project = add_project(db, add_user(db))
     network = add_network(db, project)
 
-    with caplog.at_level("INFO", logger="pypsa_app.backend.api.deps"):
+    with caplog.at_level("INFO", logger="pypsa_app.backend.audit"):
         res = TestClient(app).delete(f"/admin/networks/{network.id}")
 
     assert res.status_code == 200
-    [record] = [r for r in caplog.records if r.message == "Admin override"]
-    assert record.admin_id == str(admin.id)
+    [record] = [r for r in caplog.records if r.message == "admin.override"]
+    assert record.actor_id == str(admin.id)
     assert record.project_id == str(project.id)
     assert record.action == "delete network"
 
@@ -89,11 +89,11 @@ def test_admin_deleting_a_network_in_a_project_it_is_a_member_of_is_not_audited(
     add_member(db, project, admin, ProjectRole.EDITOR)
     network = add_network(db, project)
 
-    with caplog.at_level("INFO", logger="pypsa_app.backend.api.deps"):
+    with caplog.at_level("INFO", logger="pypsa_app.backend.audit"):
         res = TestClient(app).delete(f"/admin/networks/{network.id}")
 
     assert res.status_code == 200
-    assert not [r for r in caplog.records if r.message == "Admin override"]
+    assert not [r for r in caplog.records if r.message == "admin.override"]
 
 
 def test_admin_holding_only_a_viewer_row_still_deletes_and_is_audited(
@@ -106,12 +106,12 @@ def test_admin_holding_only_a_viewer_row_still_deletes_and_is_audited(
     add_member(db, project, admin, ProjectRole.VIEWER)
     network = add_network(db, project)
 
-    with caplog.at_level("INFO", logger="pypsa_app.backend.api.deps"):
+    with caplog.at_level("INFO", logger="pypsa_app.backend.audit"):
         res = TestClient(app).delete(f"/admin/networks/{network.id}")
 
     assert res.status_code == 200
-    [record] = [r for r in caplog.records if r.message == "Admin override"]
-    assert record.admin_id == str(admin.id)
+    [record] = [r for r in caplog.records if r.message == "admin.override"]
+    assert record.actor_id == str(admin.id)
     assert record.project_id == str(project.id)
     assert record.action == "delete network"
 

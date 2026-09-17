@@ -1,6 +1,5 @@
 """FastAPI dependencies"""
 
-import logging
 from collections.abc import Callable, Generator
 from dataclasses import dataclass, field
 from typing import cast
@@ -10,6 +9,7 @@ from fastapi import Depends, HTTPException, Path, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
+from pypsa_app.backend.audit import admin_override
 from pypsa_app.backend.auth.authenticate import resolve_current_user
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
@@ -28,8 +28,6 @@ from pypsa_app.backend.policy import Access, effective_role, satisfies
 from pypsa_app.backend.services.agent.turns import TurnRegistry
 from pypsa_app.backend.services.backend_registry import BackendRegistry
 from pypsa_app.backend.services.project import ensure_personal_project
-
-logger = logging.getLogger(__name__)
 
 
 def get_db() -> Generator[Session]:
@@ -123,15 +121,13 @@ def load_project(db: Session, project_id: UUID) -> Project | None:
 
 def audit_admin_override(user: User, project: Project, action: str) -> None:
     """Log an admin resolving access to a project through the admin capability
-    alone, with no membership row of their own on it."""
-    logger.info(
-        "Admin override",
-        extra={
-            "admin_id": str(user.id),
-            "project_id": str(project.id),
-            "action": action,
-        },
-    )
+    alone, with no membership row of their own on it.
+
+    Delegates to the dedicated audit logger (``pypsa_app.backend.audit``)
+    rather than logging here, so this and every other admin-override call
+    site land in the same stream as membership events.
+    """
+    admin_override(user, project, action)
 
 
 def resolve_access(
