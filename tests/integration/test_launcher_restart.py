@@ -78,15 +78,24 @@ def test_launcher_restart_reconciles_the_run_and_recovers(
     local_backend_id: str,
     sandboxed_stack: None,
 ) -> None:
-    """A launcher restart mid-run reconciles it to CRASHED, not a hang.
+    """A launcher restart mid-run lands the run on a terminal failure, not a hang.
 
     Only the snakedispatch launcher container goes down here, not the flow's
     own worker process, so its `monitor` task in `run_flow.py` stays alive
     and keeps bumping the run's heartbeat, so the reconcile poller's stale-
-    heartbeat rule never fires. It is `monitor` itself that lands the run on
-    CRASHED, once it exhausts its transient-ComputeError retry budget (or
-    hits a fresh `JobNotFound` 404) polling a launcher that no longer knows
-    the job. This test must see a terminal status with a reason, the stack
+    heartbeat rule never fires. It is `monitor` itself that settles the run,
+    and which terminal failure it lands on depends on how the restart races
+    its poll loop:
+
+    - The launcher usually recovers within seconds, well inside the ~4-minute
+      transient-error retry budget. Its run VM died with the container but the
+      control directory is a host-side bind mount that survives, so `status`
+      finds the job (no 404) and reports it `exited` with no exit code, since
+      the wrapper never wrote one. That maps to FAILED, `REASON_PROCESS_DIED`.
+    - Only if the launcher stays unreachable past that retry budget does
+      `monitor` give up and land the run on CRASHED, `REASON_BACKEND_UNREACHABLE`.
+
+    Either way this test must see a terminal status with a reason, the stack
     coming back healthy, and a follow-up run in the same project completing
     cleanly, proving the restart neither wedges the launcher nor leaves
     stale state blocking new work.
@@ -104,7 +113,7 @@ def test_launcher_restart_reconciles_the_run_and_recovers(
     _wait_for_snakedispatch_recovery(api, timeout=240.0)
 
     final_status = poll_run(api, run["id"], until=TERMINAL, timeout=300.0)
-    assert final_status == "CRASHED", final_status
+    assert final_status in {"FAILED", "CRASHED"}, final_status
 
     finished = api.get(f"/api/v1/runs/{run['id']}")
     assert finished.status_code == 200, finished.text
