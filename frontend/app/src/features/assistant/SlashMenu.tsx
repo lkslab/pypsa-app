@@ -27,7 +27,7 @@ export function SlashMenu({
     <div
       role="listbox"
       aria-label="Slash commands"
-      className="absolute inset-x-0 bottom-full z-50 mb-2 overflow-hidden rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10"
+      className="absolute inset-x-0 bottom-full z-50 mb-2 overflow-hidden rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-sm ring-1 ring-foreground/10"
     >
       {items.map((item, index) => {
         const active = item.command === activeSkill
