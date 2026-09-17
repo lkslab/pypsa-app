@@ -58,7 +58,7 @@ beforeEach(() => {
   useWorkspaceLayout.setState({ sidebar: true, currentProjectId: "", recentProjects: [], foldedCategories: [] })
 })
 
-function renderSidebar(path = "/networks") {
+function renderSidebar(path = "/projects") {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <QueryClientProvider client={testQueryClient()}>
@@ -77,7 +77,7 @@ describe("Sidebar blocks", () => {
     renderSidebar()
     const links = screen.getAllByRole("link").map((l) => l.getAttribute("aria-label"))
     // Brand, then global nav, then footer, in document order.
-    expect(links).toEqual(["PyPSA App", "Networks", "Runs", "Settings", "Admin"])
+    expect(links).toEqual(["PyPSA App", "Runs", "Settings", "Admin"])
   })
 
   it("has no flat Projects nav item", () => {
@@ -133,7 +133,7 @@ describe("Sidebar edge rail", () => {
       )
     }
     return render(
-      <MemoryRouter initialEntries={["/networks"]}>
+      <MemoryRouter initialEntries={["/projects"]}>
         <QueryClientProvider client={testQueryClient()}>
           <Controlled />
         </QueryClientProvider>
@@ -191,14 +191,15 @@ describe("Sidebar version badge", () => {
 })
 
 describe("Sidebar collapsed rail", () => {
-  it("carries search, nav, tasks, settings, account and the rail", () => {
+  it("carries search, nav, tasks, settings, account and the rail, no Networks", () => {
     useWorkspaceLayout.setState({ sidebar: false })
     renderSidebar()
     const present = (name: string | RegExp) =>
       screen.queryByRole("button", { name }) ?? screen.queryByRole("link", { name })
-    for (const name of [/search/i, "Networks", "Runs", "Tasks", "Settings", "Sidebar rail"]) {
+    for (const name of [/search/i, "Runs", "Tasks", "Settings", "Sidebar rail"]) {
       expect(present(name)).toBeInTheDocument()
     }
+    expect(present("Networks")).not.toBeInTheDocument()
   })
 })
 

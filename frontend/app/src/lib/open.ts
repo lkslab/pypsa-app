@@ -101,14 +101,6 @@ export function useOpenInProject(projectId: string | undefined) {
   )
 }
 
-/**
- * Where an artifact falls back to outside a project workspace. A network has a
- * page of its own. A report is reachable only through its project, so it falls
- * through to the projects list, which is where that project can be found again.
- */
-export const standalonePath = (desc: TabDescriptor): string =>
-  desc.kind === "network" ? `/networks/${desc.networkId}` : "/projects"
-
 /** The address an artifact opens at inside a project's workspace. */
 export const projectPath = (projectId: string, desc: TabDescriptor): string => {
   const base = `/projects/${projectId}`
@@ -116,14 +108,4 @@ export const projectPath = (projectId: string, desc: TabDescriptor): string => {
   if (desc.kind === "report") return `${base}/reports/${desc.reportId}`
   if (desc.kind === "run") return `${base}/runs/${desc.runId}`
   return `${base}/changes`
-}
-
-/**
- * Open an artifact from a global list. Those lists span every project, so a row
- * click opens the artifact on its own page rather than as a tab in whichever
- * project happens to be active.
- */
-export function useOpenStandalone() {
-  const navigate = useNavigate()
-  return useCallback((desc: TabDescriptor) => navigate(standalonePath(desc)), [navigate])
 }

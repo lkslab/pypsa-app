@@ -7,7 +7,7 @@
  * ending in the account profile. Collapsed, labels move into right-side tooltips.
  */
 import { useEffect, type ComponentType, type ReactNode } from "react"
-import { ChevronsUpDown, LogOut, Network, Play, Search, Settings, Shield } from "lucide-react"
+import { ChevronsUpDown, LogOut, Play, Search, Settings, Shield } from "lucide-react"
 import { NavLink, Link, useLocation } from "react-router"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
@@ -253,7 +253,6 @@ export function Sidebar() {
         <SidebarProjects expanded={expanded} />
         <SidebarGroup className="mt-auto">
           <SidebarMenu>
-            <NavItem to="/networks" icon={Network} label="Networks" />
             {runsEnabled && <NavItem to="/runs" icon={Play} label="Runs" badge={<RunsBadge />} />}
           </SidebarMenu>
         </SidebarGroup>

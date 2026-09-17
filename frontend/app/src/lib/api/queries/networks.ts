@@ -129,10 +129,33 @@ export function useImportNetwork() {
       const id = result?.data?.network_id
       // Offered, not forced: the import finishes long after the user moved on,
       // so stealing focus with a navigation would interrupt whatever they do now.
+      // The network's project is resolved on click rather than eagerly, so a
+      // late import that nobody opens never pays for the extra request.
       toast.success(
         "Network imported",
         id
-          ? { action: { label: "Open network", onClick: () => navigate(`/networks/${id}`) } }
+          ? {
+              action: {
+                label: "Open network",
+                onClick: () => {
+                  void qc
+                    .fetchQuery({
+                      queryKey: keys.network(id),
+                      queryFn: async () =>
+                        unwrap(
+                          await api.GET("/api/v1/networks/{network_id}", {
+                            params: { path: { network_id: id } },
+                          }),
+                        ),
+                    })
+                    // Path built inline rather than through lib/open's projectPath:
+                    // that module is built on this one, so importing it back here
+                    // would cycle.
+                    .then((network) => navigate(`/projects/${network.project_id}/networks/${network.id}`))
+                    .catch(showApiError)
+                },
+              },
+            }
           : undefined,
       )
     },

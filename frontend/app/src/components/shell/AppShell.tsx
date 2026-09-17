@@ -72,7 +72,6 @@ function DevBanner() {
 
 /** Root crumb labels by first pathname segment, each linking to its list route. */
 const SECTIONS: Record<string, string> = {
-  networks: "Networks",
   runs: "All runs",
   projects: "Projects",
   reports: "Reports",

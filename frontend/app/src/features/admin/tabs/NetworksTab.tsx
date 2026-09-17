@@ -10,6 +10,7 @@ import { showDialog } from "@/stores/dialogs"
 import { useListState, useOffsetGuard } from "@/stores/use-list-state"
 import type { NetworkResponse } from "@/lib/api/client"
 import { useAdminNetworks } from "@/lib/api/queries"
+import { projectPath } from "@/lib/open"
 
 const NETWORK_COLUMNS: ListColumn<NetworkResponse>[] = [
   { value: "owner", label: "Owner", cellClassName: "text-sm", cell: (n) => n.owner.username },
@@ -70,11 +71,11 @@ export function NetworksTab() {
         sortDir={sortDir}
         onSort={toggleSort}
         rowKey={(n) => n.id}
-        onRowClick={(n) => navigate(`/networks/${n.id}`)}
+        onRowClick={(n) => navigate(projectPath(n.project_id, { kind: "network", networkId: n.id }))}
         renderPrimaryCell={(n) => (
           <button
             className="truncate font-medium hover:underline"
-            onClick={() => navigate(`/networks/${n.id}`)}
+            onClick={() => navigate(projectPath(n.project_id, { kind: "network", networkId: n.id }))}
           >
             {n.name || n.filename}
           </button>

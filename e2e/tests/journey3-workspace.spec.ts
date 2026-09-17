@@ -1,6 +1,6 @@
 /**
- * Journey 3: a seeded network opens from the networks list, and as a tab in the
- * workspace of the project that holds it.
+ * Journey 3: a seeded network opens as a tab in the workspace of the project
+ * that holds it.
  *
  * The network is put on the stack through the public API rather than through the
  * upload dialog, because seeding is not what this journey is about, and the
@@ -93,7 +93,7 @@ async function importFixtureNetwork(
   return networkId
 }
 
-test("a network opens from the list and as a tab in its project", async ({ page, request }) => {
+test("a network opens as a tab in its project", async ({ page, request }) => {
   // Unique names throughout, because the stack is shared and may already hold
   // projects and networks from an earlier run of this suite or of the
   // integration suite.
@@ -116,29 +116,7 @@ test("a network opens from the list and as a tab in its project", async ({ page,
   })
   expect(rename.status(), await rename.text()).toBe(200)
 
-  // The global list spans every project, so a row there opens the network on its
-  // own page. No count or emptiness is asserted, other rows are expected.
-  await page.goto("/networks")
-  await page.getByPlaceholder("Search networks…").fill(networkName)
-
-  // The page's default lens is the map, and maplibre resolves its worker
-  // script at runtime, invisible to the bundler. When it is missing from the
-  // build maplibre swallows the 404 and the basemap sits blank, so pin the
-  // worker request succeeding, never the external tile hosts.
-  const workerScript = page.waitForResponse(
-    (response) => response.url().includes("maplibre-gl-worker") && response.ok(),
-  )
-  await page.getByRole("table").getByText(networkName, { exact: true }).click()
-  await expect(page).toHaveURL(new RegExp(`/networks/${networkId}`))
-  expect((await workerScript).headers()["content-type"]).toContain("text/javascript")
-
-  // The routed page, not the whole shell. The app nests a <main> for the routed
-  // outlet (components/shell/AppShell.tsx) inside the sidebar's own
-  // (components/ui/sidebar.tsx), and the inner one is the network's page.
-  await expect(page.getByRole("main").last().getByText(networkName, { exact: true })).toBeVisible()
-
-  // Inside its project the same network is a tab instead, which is the surface
-  // with the workspace chrome on it.
+  // No count or emptiness is asserted, other rows are expected.
   await page.goto("/projects")
   await page.getByPlaceholder("Search projects…").fill(projectName)
   await page.getByRole("table").getByText(projectName, { exact: true }).click()
@@ -157,10 +135,19 @@ test("a network opens from the list and as a tab in its project", async ({ page,
 
   const outlineEntry = sidebar.getByRole("button", { name: networkName })
   await expect(outlineEntry).toBeVisible()
+
+  // The tab's default lens is the map, and maplibre resolves its worker
+  // script at runtime, invisible to the bundler. When it is missing from the
+  // build maplibre swallows the 404 and the basemap sits blank, so pin the
+  // worker request succeeding, never the external tile hosts.
+  const workerScript = page.waitForResponse(
+    (response) => response.url().includes("maplibre-gl-worker") && response.ok(),
+  )
   await outlineEntry.click()
 
   // The tab strip, the tab, and the network's name on it.
   await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/networks/${networkId}`))
   await expect(page.getByRole("tablist")).toBeVisible()
   await expect(page.getByRole("tab", { name: networkName })).toBeVisible()
+  expect((await workerScript).headers()["content-type"]).toContain("text/javascript")
 })

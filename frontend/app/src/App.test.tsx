@@ -23,8 +23,6 @@ import {
 import { AppRoutes } from "./App"
 // Warm the lazy page chunks: a redirect only commits once its target chunk has
 // loaded, and vitest's on-demand transform would blow the waitFor budget.
-import "@/features/networks/NetworksListPage"
-import "@/features/networks/NetworkPage"
 import "@/features/projects/ProjectsListPage"
 import "@/features/workspace/WorkspaceShell"
 import "@/features/runs/RunTab"
@@ -119,17 +117,16 @@ describe("AppRoutes", () => {
     await waitFor(() => expect(location()).toBe("/projects"), { timeout: 5000 })
   })
 
-  it("opens a network link on the standalone page, without redirecting away", async () => {
-    setup("/networks/n1?view=tables")
-    expect(await screen.findByText(/no components/i, undefined, { timeout: 5000 })).toBeInTheDocument()
-    expect(location()).toBe("/networks/n1?view=tables")
+  it("says so on the withdrawn networks list route", async () => {
+    setup("/networks")
+    expect(await screen.findByText(/page not found/i)).toBeInTheDocument()
+    expect(location()).toBe("/networks")
   })
 
-  it("renders the map lens for ?view=map instead of crashing", async () => {
-    setup("/networks/n1?view=map")
-    expect(
-      await screen.findByRole("button", { name: "Select carrier" }, { timeout: 5000 }),
-    ).toBeInTheDocument()
+  it("says so on the withdrawn standalone network route", async () => {
+    setup("/networks/n1")
+    expect(await screen.findByText(/page not found/i)).toBeInTheDocument()
+    expect(location()).toBe("/networks/n1")
   })
 
   it("mounts the workspace under a project, chat filling the empty editor", async () => {
@@ -159,16 +156,6 @@ describe("AppRoutes", () => {
     setup("/nonsense")
     expect(await screen.findByText(/page not found/i)).toBeInTheDocument()
     expect(location()).toBe("/nonsense")
-  })
-
-  it("titles the tab from the section a page sits in", async () => {
-    setup("/networks")
-    await waitFor(() => expect(document.title).toBe("Networks · PyPSA App"), { timeout: 5000 })
-  })
-
-  it("lets a network name the tab once it has loaded", async () => {
-    setup("/networks/n1")
-    await waitFor(() => expect(document.title).toBe("n1.nc · PyPSA App"), { timeout: 5000 })
   })
 
   it("titles a path nothing matches", async () => {

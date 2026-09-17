@@ -16,13 +16,8 @@ export interface TabContextValue {
   setState: (patch: Record<string, unknown>) => void
 }
 
-/** Provided by `TabProvider`/`StandaloneTabProvider` in `./tab-providers`. */
+/** Provided by `TabProvider` in `./tab-providers`. */
 export const TabContext = createContext<TabContextValue | null>(null)
-
-/** The addressable fields a standalone page carries in its query string. */
-export const ADDRESSABLE: AddressableField[] = ["component", "row", "mode", "view", "carrier"]
-
-export const isAddressable = (k: string): k is AddressableField => (ADDRESSABLE as string[]).includes(k)
 
 export function useTabEntry(): TabContextValue {
   const ctx = useContext(TabContext)

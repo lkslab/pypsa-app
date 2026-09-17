@@ -38,7 +38,7 @@ import {
 } from "@/stores/tabs"
 import { useThemeStore } from "@/stores/theme"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
-import { projectPath, standalonePath } from "@/lib/open"
+import { projectPath } from "@/lib/open"
 import { runLabel } from "@/lib/run-label"
 
 export interface CommandCtx {
@@ -132,7 +132,6 @@ export const commands: Command[] = [
     },
   },
 
-  { id: "nav.networks", label: "Networks", group: "Navigation", icon: Network, run: (c) => c.navigate("/networks") },
   {
     id: "nav.runs",
     label: "All runs",
@@ -311,14 +310,15 @@ export const commands: Command[] = [
   },
 ]
 
-export function networkCommands(networks: { id: string; name?: string | null; filename: string }[]): Command[] {
+export function networkCommands(
+  networks: { id: string; name?: string | null; filename: string; project_id: string }[],
+): Command[] {
   return networks.map((n) => ({
     id: `network.${n.id}`,
     label: n.name || n.filename,
     group: "Open network",
     icon: Network,
-    // A network from the global list opens on its own page, outside any project.
-    run: (c) => c.navigate(standalonePath({ kind: "network", networkId: n.id })),
+    run: (c) => c.navigate(projectPath(n.project_id, { kind: "network", networkId: n.id })),
   }))
 }
 

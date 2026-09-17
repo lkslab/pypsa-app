@@ -55,7 +55,7 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
 - Containers: white space groups, surfaces emphasize. One `Card` per view at most, and only around a table
   or a floating panel. No card inside a card, no bordered section wrappers.
 - Metadata: one `·`-separated `text-xs text-muted-foreground` line (`RunTab.tsx` log toolbar,
-  `features/networks/NetworksListPage.tsx`).
+  `features/runs/RunsListPage.tsx`).
 - Metric blocks (reports, run overview): label `text-xs text-muted-foreground`, hero number
   `text-2xl font-semibold tabular-nums`, one context or delta line, one metadata line, left-aligned. No
   sparkline without an axis.

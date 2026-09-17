@@ -86,16 +86,14 @@ export function EmptyEditor() {
           <FileStack />
         </EmptyMedia>
         <EmptyTitle>No editor open</EmptyTitle>
-        <EmptyDescription>
-          Open something from the sidebar, or attach networks to this project from the Networks page.
-        </EmptyDescription>
+        <EmptyDescription>Open something from the sidebar.</EmptyDescription>
         <EmptyDescription>
           Press <Kbd>{KEYS.palette}</Kbd> to open the command palette.
         </EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
-        <Button variant="link" render={<Link to="/networks" />}>
-          Browse networks
+        <Button variant="link" render={<Link to="/projects" />}>
+          Browse projects
         </Button>
       </EmptyContent>
     </Empty>
