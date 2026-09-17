@@ -139,12 +139,15 @@ black-box — HTTP only, real auth endpoints, no app imports, no DB access.
 
 The integration suite runs in two shapes. On the blacksmith-hosted `Integration` job it runs
 `unsafe-process`: no `/dev/kvm`, so tool calls and workflow runs execute directly in the
-containers and the sandbox-only tests (`test_agent_tools.py`, `test_sandbox_runs.py`,
-`test_launcher_restart.py`) skip. On the hosted-`ubuntu-latest` `Integration (KVM)` job the stack
-comes up sandboxed and those same tests run for real. Two env vars key the shape-dependent
-behavior: `PYPSA_APP_TEST_REQUIRE_SANDBOX=1` fails the sandbox-only tests instead of skipping them
-when `sandboxed_stack` finds the stack isn't sandboxed (set on the KVM job so a regression there
-fails loudly instead of quietly skipping back to green), and
+containers and the tests taking the `sandboxed_stack` fixture (in `test_agent_tools.py` and
+`test_sandbox_runs.py` — each also has "any stack" tests that run in both shapes) skip;
+`test_launcher_restart.py` skips there too, but because it's opt-in via
+`PYPSA_APP_TEST_LAUNCHER_CONTAINER`, not because of the shape. On the hosted-`ubuntu-latest`
+`Integration (KVM)` job the stack comes up sandboxed and the `sandboxed_stack` tests run for real.
+Two env vars key the shape-dependent behavior: `PYPSA_APP_TEST_REQUIRE_SANDBOX=1` fails the
+`sandboxed_stack` tests instead of skipping them when the fixture finds the stack isn't sandboxed
+(set on the KVM job so a regression there fails loudly instead of quietly skipping back to green),
+and
 `PYPSA_APP_TEST_LAUNCHER_CONTAINER=pypsa-app-snakedispatch` opts into the docker-driven launcher
 restart test, `tests/integration/test_launcher_restart.py`, the one sanctioned exception to the
 suite's no-stack-management rule (it shells out to `docker restart` on the named container). The

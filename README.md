@@ -238,7 +238,7 @@ regenerating.
 
 ### Stack suites
 
-The unit suite above needs nothing running. Three more suites need the Docker
+The unit suite above needs nothing running. Two more suites need the Docker
 compose stack:
 
 | Suite | Where | Command |
@@ -269,9 +269,10 @@ that:
   you expect a sandboxed stack and want a silent fallback to fail loudly.
 - `PYPSA_APP_TEST_LAUNCHER_CONTAINER=<container name>` opts into the
   docker-driven launcher-restart test, which restarts the named container
-  with `docker restart` and expects the affected run to recover. It is
-  skipped unless this is set, since it manages the stack directly rather than
-  only talking to it over HTTP.
+  with `docker restart` and expects the affected run to settle as CRASHED
+  with a reason, then a fresh run in the same project to complete
+  afterwards. It is skipped unless this is set, since it manages the stack
+  directly rather than only talking to it over HTTP.
 
 ```bash
 make test-stack-up
