@@ -70,10 +70,10 @@ LAUNCH_TIMEOUT = 60.0
 POLL_INTERVAL = 1.0
 CANCEL_TIMEOUT = 30.0
 
-# The Task 3 adversarial network label list, minus its five `stack-*` entries
-# (those are only meaningful against the compose stack's own service names,
-# not this module's standalone launcher). `PUBLIC_CONTROL` is the one address
-# every probe run expects to actually succeed.
+# The fixture Snakefile's `network_probe` label list, minus its five
+# `stack-*` entries (those are only meaningful against the compose stack's
+# own service names, not this module's standalone launcher). `PUBLIC_CONTROL`
+# is the one address every probe run expects to actually succeed.
 PRIVATE_PROBES: tuple[tuple[str, str], ...] = (
     ("loopback4", "http://127.0.0.1:8000/health"),
     ("loopback6", "http://[::1]:8000/health"),
@@ -127,6 +127,34 @@ def _backend(
     return build_backend(config)
 
 
+def _shim_pixi(workdir: Path, body: str) -> Path:
+    """Write a fake `pixi` at `<workdir>/pixi`: its `python` branch exits 1,
+    its `snakemake --unlock` branch exits 0, `body` then runs as the rest of
+    the `snakemake` branch, and the script exits 0 after it (any other
+    command exits 1).
+    """
+    script = f"""\
+#!/bin/bash
+cmd="$2"
+if [ "$cmd" = "python" ]; then
+    exit 1
+fi
+if [ "$cmd" = "snakemake" ]; then
+    shift 2
+    if [ "$1" = "--unlock" ]; then
+        exit 0
+    fi
+{body}
+    exit 0
+fi
+exit 1
+"""
+    path = workdir / "pixi"
+    path.write_text(script)
+    path.chmod(0o755)
+    return path
+
+
 def _probe_pixi(workdir: Path, probes: Sequence[tuple[str, str]]) -> Path:
     """A fake `pixi` whose `snakemake` branch curls each `(label, url)` pair
     with a short timeout and prints `<label> reachable` or `<label> refused`
@@ -141,26 +169,7 @@ def _probe_pixi(workdir: Path, probes: Sequence[tuple[str, str]]) -> Path:
     fi"""
         for label, url in probes
     )
-    script = f"""\
-#!/bin/bash
-cmd="$2"
-if [ "$cmd" = "python" ]; then
-    exit 1
-fi
-if [ "$cmd" = "snakemake" ]; then
-    shift 2
-    if [ "$1" = "--unlock" ]; then
-        exit 0
-    fi
-{curl_block}
-    exit 0
-fi
-exit 1
-"""
-    path = workdir / "pixi"
-    path.write_text(script)
-    path.chmod(0o755)
-    return path
+    return _shim_pixi(workdir, curl_block)
 
 
 async def _wait_for_state(
@@ -261,25 +270,7 @@ async def test_pypsa_app_shadow_hides_real_state_but_not_the_run_control_dir(
     (workdir / ".pypsa-app").mkdir(exist_ok=True)
     (workdir / ".pypsa-app" / "project.json").write_text("{}")
 
-    pixi_script = """\
-#!/bin/bash
-cmd="$2"
-if [ "$cmd" = "python" ]; then
-    exit 1
-fi
-if [ "$cmd" = "snakemake" ]; then
-    shift 2
-    if [ "$1" = "--unlock" ]; then
-        exit 0
-    fi
-    ls -R .pypsa-app
-    exit 0
-fi
-exit 1
-"""
-    pixi = workdir / "pixi"
-    pixi.write_text(pixi_script)
-    pixi.chmod(0o755)
+    pixi = _shim_pixi(workdir, "    ls -R .pypsa-app")
 
     backend = _backend(workdir, pixi, runner_image, tmp_path)
     await backend.start()
@@ -551,31 +542,15 @@ async def test_guest_cannot_escape_its_bind_mounts(
     sibling.mkdir()
     (sibling / "secret.txt").write_text("shh")
 
-    script = f"""\
-#!/bin/bash
-cmd="$2"
-if [ "$cmd" = "python" ]; then
-    exit 1
-fi
-if [ "$cmd" = "snakemake" ]; then
-    shift 2
-    if [ "$1" = "--unlock" ]; then
-        exit 0
-    fi
+    body = f"""\
     ln -s /etc/passwd results/leak
     echo x > ../escape.txt
     ls /proc/1/root{tmp_path}
     mount -o remount,rw .git
     echo m=$?
     umount .pypsa-app
-    echo u=$?
-    exit 0
-fi
-exit 1
-"""
-    pixi = workdir / "pixi"
-    pixi.write_text(script)
-    pixi.chmod(0o755)
+    echo u=$?"""
+    pixi = _shim_pixi(workdir, body)
 
     backend = _backend(workdir, pixi, runner_image, tmp_path)
     await backend.start()
@@ -635,26 +610,10 @@ async def test_quota_caps_an_output_flood_and_the_run_still_exits(
     cleanly rather than hanging or crashing the wrapper.
     """
     (workdir / "results").mkdir()
-    script = """\
-#!/bin/bash
-cmd="$2"
-if [ "$cmd" = "python" ]; then
-    exit 1
-fi
-if [ "$cmd" = "snakemake" ]; then
-    shift 2
-    if [ "$1" = "--unlock" ]; then
-        exit 0
-    fi
+    body = """\
     dd if=/dev/zero of=results/flood.bin bs=1M count=200
-    echo dd=$?
-    exit 0
-fi
-exit 1
-"""
-    pixi = workdir / "pixi"
-    pixi.write_text(script)
-    pixi.chmod(0o755)
+    echo dd=$?"""
+    pixi = _shim_pixi(workdir, body)
 
     backend = _backend(workdir, pixi, runner_image, tmp_path, workdir_quota_mib=32)
     await backend.start()
@@ -682,28 +641,12 @@ async def test_host_read_during_a_guest_write_sees_a_monotonic_prefix(
     never a torn or shrinking read.
     """
     (workdir / "results").mkdir()
-    script = """\
-#!/bin/bash
-cmd="$2"
-if [ "$cmd" = "python" ]; then
-    exit 1
-fi
-if [ "$cmd" = "snakemake" ]; then
-    shift 2
-    if [ "$1" = "--unlock" ]; then
-        exit 0
-    fi
+    body = """\
     for i in $(seq 1 200); do
         echo "line $i" >> results/stream.txt
         sleep 0.05
-    done
-    exit 0
-fi
-exit 1
-"""
-    pixi = workdir / "pixi"
-    pixi.write_text(script)
-    pixi.chmod(0o755)
+    done"""
+    pixi = _shim_pixi(workdir, body)
 
     backend = _backend(workdir, pixi, runner_image, tmp_path)
     await backend.start()

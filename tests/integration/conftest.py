@@ -254,7 +254,7 @@ RUN_TIMEOUT = 600.0
 
 @pytest.fixture(scope="session")
 def local_backend_id(api: httpx.Client) -> str:
-    """The id of the `local` snakedispatch backend every run in this file uses."""
+    """The id of the `local` snakedispatch backend every run in the suite uses."""
     response = api.get("/api/v1/runs/backends")
     assert response.status_code == 200, response.text
     backends = response.json()
@@ -295,10 +295,10 @@ TOOL_TIMEOUT = 120.0
 # `!dryrun` routes through the same `snakemake` tool a real run uses, which
 # needs the project's pixi env installed before it can do anything. The
 # dry-run test warms that env with a preceding real run first (its own
-# install pays the cold-cache pixi solve `RUN_TIMEOUT` in `test_runs.py`
-# budgets for), so by the time this turn runs the env is already warm and the
-# dry run itself is fast. This stays generous only as a ceiling for the
-# turn's own machinery, not a second pixi solve.
+# install pays the cold-cache pixi solve `RUN_TIMEOUT` above budgets for), so
+# by the time this turn runs the env is already warm and the dry run itself
+# is fast. This stays generous only as a ceiling for the turn's own
+# machinery, not a second pixi solve.
 DRYRUN_TIMEOUT = 600.0
 
 
@@ -317,7 +317,7 @@ def stack_health(client: httpx.Client) -> dict[str, Any]:
 
 
 def is_sandboxed(health: dict[str, Any]) -> bool:
-    """Whether both the agent and every snakedispatch backend run under microvm.
+    """Whether the agent and at least one snakedispatch backend run under microvm.
 
     Mirrors the detail strings `observability/health.py` builds. The agent
     check's detail is `f"microvm {image_digest}"` under the microvm runtime,
