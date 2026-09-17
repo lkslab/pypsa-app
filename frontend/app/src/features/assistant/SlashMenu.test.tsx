@@ -1,6 +1,6 @@
 /**
- * The composer's `/`-triggered command menu, exercised through ChatPane (the
- * only place it is wired up): typing "/study" opens it, selecting the entry
+ * The composer's `/`-triggered command menu, exercised through ChatPane, the
+ * only place it is wired up. Typing `/study` opens it, selecting the entry
  * calls the deterministic activation endpoint and clears the composer, an
  * already-active skill shows disabled, Escape closes it, and any other text
  * shows no menu at all.

@@ -75,9 +75,9 @@ export function ChatPane({
   const changeCardCountRef = useRef(0)
   const [awaitingResume, setAwaitingResume] = useState(false)
   const [input, setInput] = useState("")
-  // The slash menu's own state: which entry a keyboard nav highlights, and
-  // whether Escape dismissed it for the text currently typed. Typing further
-  // (handleInputChange) clears the dismissal, so a fresh "/" always reopens it.
+  // slashHighlight is the keyboard-nav position, slashDismissed records an
+  // Escape for the text currently typed. handleInputChange clears the
+  // dismissal on further typing, so a fresh `/` always reopens the menu.
   const [slashHighlight, setSlashHighlight] = useState(0)
   const [slashDismissed, setSlashDismissed] = useState(false)
   const slashItems = slashDismissed ? [] : (matchSlashCommands(input) ?? [])
@@ -103,9 +103,9 @@ export function ChatPane({
 
   // Hand a finished turn over to its persisted message. The id guards on entry and
   // on clear stop a second refetch and keep a send that lands mid-refetch armed.
-  // Sessions is invalidated too: the model's own activate-skill tool may have
-  // flipped active_skill mid-turn, and the composer's slash control reads it
-  // off this same list.
+  // Also invalidates sessions, since the model's activate-skill tool may
+  // have flipped active_skill mid-turn and the slash control reads it off
+  // this same list.
   useEffect(() => {
     if (!liveMessageId) return
     if (turn.status !== "done" && turn.status !== "error" && turn.status !== "cancelled") return
@@ -233,7 +233,6 @@ export function ChatPane({
     return undefined
   }
 
-  // Typing resets a prior Escape dismissal, so a fresh "/" reopens the menu.
   const handleInputChange = (v: string) => {
     setInput(v)
     setSlashDismissed(false)
@@ -249,10 +248,9 @@ export function ChatPane({
     activateSkill.mutate(command)
   }
 
-  // Arrow keys move the highlight without leaving the textarea, Enter picks
-  // the highlighted entry instead of submitting the literal "/study" text,
-  // and Escape closes the menu. A no-op (menu closed) leaves normal Enter-to-
-  // submit and typing alone.
+  // No-op when the menu is closed, so normal Enter-to-submit passes through.
+  // Otherwise Enter picks the highlighted entry instead of submitting the
+  // literal text, and arrows move the highlight without leaving the textarea.
   const handleComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (!slashOpen) return
     if (event.key === "ArrowDown") {

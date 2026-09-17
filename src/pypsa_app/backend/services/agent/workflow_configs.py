@@ -1,4 +1,4 @@
-"""Config files a workflow clone actually ships, for "what can I run here".
+"""Config files a workflow clone actually ships, so the assistant knows what it can run.
 
 `list_baseline_variants` reads the knowledge base's shipped fixtures, not a
 project's own clone, so it never sees a real config like

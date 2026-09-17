@@ -104,9 +104,9 @@ export function useUpdateAgentSession(sessionId: string) {
 }
 
 /**
- * Deterministic activation of a skill on a session — the composer's `/study`
- * control, never routed through the model. One-way: it only sets a known
- * skill, never clears one, so re-activating the same skill is a no-op.
+ * Deterministic activation of a skill on a session, the composer's `/study`
+ * control, never routed through the model. One-way, it only sets a known
+ * skill and never clears one, so re-activating the same skill is a no-op.
  */
 export function useActivateSkill(sessionId: string) {
   const qc = useQueryClient()

@@ -1,4 +1,4 @@
-"""Workflow clone config discovery, for "what can I run here"."""
+"""Workflow clone config discovery, so the assistant knows what it can run."""
 
 from typing import Annotated
 

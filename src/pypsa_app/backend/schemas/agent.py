@@ -132,7 +132,8 @@ class AgentSessionUpdate(BaseModel):
 
 class SkillActivate(BaseModel):
     """Activate a skill, validated against the registry (`is_known_skill`),
-    never a hardcoded set, so a future skill slots in without a schema change."""
+    never a hardcoded set, so a future skill slots in without a schema change.
+    """
 
     skill: str = Field(min_length=1, max_length=64)
 

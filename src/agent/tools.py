@@ -94,7 +94,7 @@ async def _project_present(
 
     Unlike the other exec tools, all three only reach the app's own back
     channel (a queued Prefect git clone, a config listing, or a run dispatch
-    over it), so none needs an exec config to be safe to expose — run_config
+    over it), so none needs an exec config to be safe to expose. run_config
     is available in light mode as well as study.
     """
     return tool_def if ctx.deps.project is not None else None

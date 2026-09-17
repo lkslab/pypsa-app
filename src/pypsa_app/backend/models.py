@@ -414,7 +414,7 @@ class AgentSession(Base):
     model: Mapped[str | None] = mapped_column(String(255), default=None)
     # Extra instructions folded into the agent's dynamic system prompt for this session.
     instructions: Mapped[str | None] = mapped_column(Text, default=None)
-    # Null means light mode; else the name of the skill governing this session.
+    # Null means light mode, else the name of the skill governing this session.
     active_skill: Mapped[str | None] = mapped_column(String(255), default=None)
 
     created_at: Mapped[datetime] = mapped_column(

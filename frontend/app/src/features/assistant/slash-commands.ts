@@ -1,4 +1,4 @@
-/** A `/`-triggered composer command. Only `study` exists this phase; the list
+/** A `/`-triggered composer command. Only `study` exists this phase, the list
  * is the discovery surface future skills slot into. */
 export interface SlashCommand {
   /** Matched against the composer text as `/{command}`. */

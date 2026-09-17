@@ -17,14 +17,14 @@ interface PromptInputProps {
   /** Rendered in the toolbar's right cluster, before the send/stop button. */
   modelSlot?: ReactNode
   /**
-   * Rendered above the composer (e.g. a slash-command menu), positioned by the
-   * caller's own content — this component only gives it a `relative` anchor.
+   * Rendered above the composer (e.g. a slash-command menu). This component
+   * only supplies a `relative` anchor, the caller positions its own content.
    */
   menuSlot?: ReactNode
   /**
    * Fires before the Enter-to-submit handling below, guarded by the same IME
-   * check. A caller that calls `preventDefault()` (e.g. a slash menu picking
-   * up Enter/arrow keys) suppresses the submit that key would otherwise do.
+   * check. Call `preventDefault()` here to suppress that submit (e.g. a
+   * slash menu handling Enter/arrow keys itself).
    */
   onKeyDown?: (event: KeyboardEvent<HTMLTextAreaElement>) => void
 }

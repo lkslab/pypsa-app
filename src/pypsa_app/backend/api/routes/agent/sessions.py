@@ -189,8 +189,8 @@ def activate_skill(
     user: Annotated[User, Depends(get_active_user)],
 ) -> AgentSession:
     """Deterministic, app-called activation (e.g. the composer's `/study`
-    control) — never routed through the model. One-way: this only sets a
-    known skill, it never clears one, so re-activating the same skill is an
+    control), never routed through the model. One-way, this only sets a
+    known skill and never clears one, so re-activating the same skill is an
     idempotent no-op.
     """
     session = _own_session(db, user, session_id)
