@@ -55,7 +55,8 @@ def test_shell_tool_writes_and_reads_back_through_the_workdir(
     turn = run_turn(
         api,
         session["id"],
-        f"!shell echo {marker} > results/probe.txt && cat results/probe.txt",
+        f"!shell mkdir -p results && echo {marker} > results/probe.txt "
+        "&& cat results/probe.txt",
         timeout=TOOL_TIMEOUT,
     )
     assert turn.status == "complete", turn
@@ -80,10 +81,12 @@ def test_dry_run_reports_the_workflow_dag_confined_to_the_workdir(
 ) -> None:
     """`!dryrun` drives `snakemake(execute=False)` once the pixi env is warm.
 
-    A real run installs the project's pixi env first, so the dry run itself
-    only has to invoke `snakemake --dry-run`, which is fast; the run is what
-    pays for the cold-cache pixi solve, hence `RUN_TIMEOUT` for it and the
-    separate, smaller `DRYRUN_TIMEOUT` for the turn.
+    The preceding real run (`submit_run` + `poll_run` to `COMPLETED`, bounded
+    by `RUN_TIMEOUT`) is what installs the project's pixi env from a cold
+    cache -- the slow part. By the time this turn starts, that env is already
+    warm, so the dry run itself only invokes `snakemake --dry-run` against it
+    and finishes quickly; `DRYRUN_TIMEOUT` is just a generous ceiling for the
+    turn's own machinery, not a second pixi solve.
     """
     ensure_workspace(api, project)
     run = submit_run(api, project, local_backend_id, "config/config.yaml")
@@ -175,6 +178,7 @@ def test_python_tool_writes_land_on_host_with_default_mode(
     marker = f"from-python-{uuid4().hex[:8]}"
     script = (
         "from pathlib import Path\n"
+        'Path("results").mkdir(parents=True, exist_ok=True)\n'
         f'Path("results/from-python.txt").write_text("{marker}\\n")\n'
     )
 

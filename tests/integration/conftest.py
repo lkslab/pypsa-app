@@ -242,13 +242,16 @@ def poll_run(api: httpx.Client, run_id: str, until: set[str], timeout: float) ->
     )
 
 
-# How long a single tool call (`run_shell`/`run_python`, or a `snakemake` dry
-# run once the pixi env is warm) may take to finish a turn.
+# How long a single `run_shell`/`run_python` tool call may take to finish a turn.
 TOOL_TIMEOUT = 120.0
 
-# A `!dryrun` turn on a cold stack pays for the same pixi solve `RUN_TIMEOUT`
-# in `test_runs.py` budgets for, since the fake model drives the same
-# `snakemake` tool as a real run does.
+# `!dryrun` routes through the same `snakemake` tool a real run uses, which
+# needs the project's pixi env installed before it can do anything. The
+# dry-run test warms that env with a preceding real run first (its own
+# install pays the cold-cache pixi solve `RUN_TIMEOUT` in `test_runs.py`
+# budgets for), so by the time this turn runs the env is already warm and the
+# dry run itself is fast; this stays generous only as a ceiling for the
+# turn's own machinery, not a second pixi solve.
 DRYRUN_TIMEOUT = 600.0
 
 
@@ -286,8 +289,9 @@ def sandboxed_stack(api: httpx.Client) -> None:
 
     A no-op when the stack under test is sandboxed. Otherwise it skips the
     dependent tests, unless `PYPSA_APP_TEST_REQUIRE_SANDBOX=1` says a
-    non-sandboxed stack is itself a failure (CI's KVM job sets it so a
-    silently-unsandboxed run does not pass green).
+    non-sandboxed stack is itself a failure -- the intended contract for the
+    `Integration (KVM)` CI job (Task 7 / `checks.yaml`), which sets it so a
+    silently-unsandboxed run does not pass green.
     """
     if is_sandboxed(stack_health(api)):
         return
