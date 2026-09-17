@@ -133,7 +133,7 @@ export function ChatPane({
     if (!terminal && !gone) return
     handledRunRef.current.add(id)
     qc.invalidateQueries({ queryKey: ["agent-messages", sessionId] })
-    qc.invalidateQueries({ queryKey: ["agent-sessions"] })
+    qc.invalidateQueries({ queryKey: keys.agentSessions() })
     setAwaitingResume(true)
   }, [pendingRun, activeRuns, qc, sessionId])
 
@@ -164,7 +164,7 @@ export function ChatPane({
     const count = turn.parts.filter((p) => p.type === "run-ref").length
     if (count > runRefCountRef.current) {
       runRefCountRef.current = count
-      qc.invalidateQueries({ queryKey: ["agent-sessions"] })
+      qc.invalidateQueries({ queryKey: keys.agentSessions() })
     }
   }, [turn.parts, qc])
   // A change card means the turn touched the tree, so the project's diff and

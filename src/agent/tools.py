@@ -287,7 +287,7 @@ async def activate_skill_impl(deps: TurnDeps, skill: str) -> dict[str, Any]:
 
 async def _dispatch_run(
     deps: TurnDeps,
-    configfile: str | None = None,
+    configfile: str | None,
     targets: list[str] | None = None,
     extra_args: list[str] | None = None,
 ) -> dict[str, Any]:

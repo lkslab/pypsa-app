@@ -104,6 +104,22 @@ describe("SlashMenu", () => {
     await waitFor(() => expect(box).toHaveValue(""))
   })
 
+  it("keeps the composer text when activation fails", async () => {
+    setup()
+    http.route(ACTIVATE_PATH, { detail: "Unknown skill" }, 422)
+    const box = await composer()
+    await userEvent.type(box, "/study")
+    await userEvent.click(screen.getByRole("option", { name: /\/study/ }))
+
+    await waitFor(() =>
+      expect(http.requests.some((r) => r.method === "POST" && r.path === ACTIVATE_PATH)).toBe(
+        true,
+      ),
+    )
+    // Activation was refused, so the typed command survives for a retry.
+    expect(box).toHaveValue("/study")
+  })
+
   it("shows an already-active study as active and disabled, and does not re-activate it", async () => {
     setup({ active_skill: "study" })
     await userEvent.type(await composer(), "/study")

@@ -429,10 +429,9 @@ async def test_run_config_emits_run_created() -> None:
         events = [e async for e in turn_events(_exec_request())]
 
     assert route.called
-    # run_config now dispatches through the same shared helper as snakemake's
-    # execute branch, so the body carries its other fields explicitly None
-    # rather than omitting them — equivalent on the wire, since AgentRunCreate
-    # defaults them the same way.
+    # The body carries every AgentRunCreate field, explicit None where unset:
+    # run_config shares snakemake's dispatch helper, and the schema defaults
+    # them the same way, so this is wire-equivalent to omitting them.
     assert json.loads(route.calls[0].request.content) == {
         "configfile": "config.yaml",
         "targets": None,
