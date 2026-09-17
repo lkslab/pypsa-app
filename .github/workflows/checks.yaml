@@ -348,6 +348,7 @@ jobs:
       if: failure()
       run: |
         docker compose -f compose/compose.yaml -f compose/compose.test.yaml \
+          -f compose/compose.fakellm.yaml \
           --env-file compose/.env.local logs --no-color --tail=300
         docker ps -a
 
@@ -430,5 +431,6 @@ jobs:
       if: failure()
       run: |
         docker compose -f compose/compose.yaml -f compose/compose.test.yaml \
+          -f compose/compose.fakellm.yaml \
           --env-file compose/.env.local logs --no-color --tail=300
         docker ps -a

@@ -1,0 +1,233 @@
+"""Scripted OpenAI-compatible fake model server, standard library only.
+
+Drives the assistant black-box over HTTP in the integration suite: it never
+inspects the `tools` a request carries, just the three tool functions the
+agent registers (`run_shell`, `run_python`, `snakemake`), picked from a
+directive in the last user message. A tool result always ends a turn in
+plain text, so exactly one tool call happens per turn.
+
+Runnable standalone (`python tests/helpers/fakellm.py [--port N]`), and as
+the `fakellm` service in `compose/compose.fakellm.yaml` (built off
+`python:3.14-slim`, no dependencies to install).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from dataclasses import dataclass
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+MODEL_ID = "fake-scripted"
+DEFAULT_PORT = 8080
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    name: str
+    arguments: dict[str, object]
+
+
+@dataclass(frozen=True)
+class Reply:
+    text: str | None
+    tool_call: ToolCall | None
+
+
+def parse_directive(text: str) -> ToolCall | None:
+    """Parse the scripted directive grammar out of a message's first line.
+
+    `!shell <command>` -> `run_shell`; `!python` (script on the following
+    lines) -> `run_python`; `!dryrun <configfile> [<extra arg> ...]` ->
+    `snakemake` with `execute: false`. Anything else is not a directive.
+    """
+    first_line, _, rest = text.partition("\n")
+    first_line = first_line.strip()
+
+    if first_line.startswith("!shell "):
+        command = first_line.removeprefix("!shell ")
+        return ToolCall(name="run_shell", arguments={"command": command})
+
+    if first_line == "!python":
+        return ToolCall(name="run_python", arguments={"script": rest})
+
+    if first_line.startswith("!dryrun "):
+        parts = first_line.removeprefix("!dryrun ").split()
+        if not parts:
+            return None
+        configfile, *extra_args = parts
+        return ToolCall(
+            name="snakemake",
+            arguments={
+                "execute": False,
+                "configfile": configfile,
+                "extra_args": extra_args,
+            },
+        )
+
+    return None
+
+
+def reply_for(messages: list[dict]) -> Reply:
+    """Script the next assistant turn from the conversation's last message.
+
+    A trailing tool message is echoed back verbatim as text (the turn's
+    final answer once the tool result is in). A trailing user message with a
+    directive becomes that tool call. Anything else gets a flat "ok".
+    """
+    if not messages:
+        return Reply(text="ok", tool_call=None)
+
+    last = messages[-1]
+
+    if last.get("role") == "tool":
+        return Reply(text=last.get("content"), tool_call=None)
+
+    if last.get("role") == "user":
+        call = parse_directive(last.get("content") or "")
+        if call is not None:
+            return Reply(text=None, tool_call=call)
+
+    return Reply(text="ok", tool_call=None)
+
+
+def completion_body(reply: Reply, model: str) -> dict:
+    """Render a non-streaming `chat.completion` body for `reply`."""
+    message: dict[str, object] = {"role": "assistant", "content": reply.text}
+    finish_reason = "stop"
+
+    if reply.tool_call is not None:
+        message["content"] = None
+        message["tool_calls"] = [
+            {
+                "id": "call_1",
+                "type": "function",
+                "function": {
+                    "name": reply.tool_call.name,
+                    "arguments": json.dumps(reply.tool_call.arguments),
+                },
+            }
+        ]
+        finish_reason = "tool_calls"
+
+    return {
+        "id": "chatcmpl-fake",
+        "object": "chat.completion",
+        "created": int(time.time()),
+        "model": model,
+        "choices": [{"index": 0, "message": message, "finish_reason": finish_reason}],
+    }
+
+
+def completion_chunks(reply: Reply, model: str) -> Iterator[str]:
+    """Render `reply` as SSE `data:` lines, ending in `data: [DONE]`."""
+    created = int(time.time())
+    base = {
+        "id": "chatcmpl-fake",
+        "object": "chat.completion.chunk",
+        "created": created,
+        "model": model,
+    }
+
+    def chunk(delta: dict, finish_reason: str | None = None) -> str:
+        payload = {
+            **base,
+            "choices": [{"index": 0, "delta": delta, "finish_reason": finish_reason}],
+        }
+        return f"data: {json.dumps(payload)}\n\n"
+
+    yield chunk({"role": "assistant"})
+
+    if reply.tool_call is not None:
+        yield chunk(
+            {
+                "tool_calls": [
+                    {
+                        "index": 0,
+                        "id": "call_1",
+                        "type": "function",
+                        "function": {
+                            "name": reply.tool_call.name,
+                            "arguments": json.dumps(reply.tool_call.arguments),
+                        },
+                    }
+                ]
+            }
+        )
+        yield chunk({}, "tool_calls")
+    else:
+        yield chunk({"content": reply.text})
+        yield chunk({}, "stop")
+
+    yield "data: [DONE]\n\n"
+
+
+class _Handler(BaseHTTPRequestHandler):
+    def _send_json(self, payload: dict, status: int = 200) -> None:
+        data = json.dumps(payload).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self) -> None:
+        if self.path == "/health":
+            self._send_json({"status": "ok"})
+            return
+        if self.path == "/v1/models":
+            model_entry = {"id": MODEL_ID, "object": "model", "owned_by": "fakellm"}
+            self._send_json({"object": "list", "data": [model_entry]})
+            return
+        self.send_response(404)
+        self.end_headers()
+
+    def do_POST(self) -> None:
+        if self.path != "/v1/chat/completions":
+            self.send_response(404)
+            self.end_headers()
+            return
+
+        length = int(self.headers.get("Content-Length", 0))
+        raw = self.rfile.read(length) if length else b""
+        body = json.loads(raw) if raw else {}
+        messages = body.get("messages", [])
+        model = body.get("model") or MODEL_ID
+        reply = reply_for(messages)
+
+        if body.get("stream"):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            for piece in completion_chunks(reply, model):
+                self.wfile.write(piece.encode("utf-8"))
+            return
+
+        self._send_json(completion_body(reply, model))
+
+    def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+        # One line per request to stderr, the behavior scripts driving the
+        # compose service key off of.
+        sys.stderr.write(f"fakellm: {self.address_string()} - {format % args}\n")
+
+
+def serve(port: int = DEFAULT_PORT) -> None:
+    server = ThreadingHTTPServer(("0.0.0.0", port), _Handler)
+    server.serve_forever()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+    args = parser.parse_args()
+    serve(args.port)
+
+
+if __name__ == "__main__":
+    main()
