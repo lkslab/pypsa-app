@@ -27,7 +27,7 @@ from pypsa_app.backend.services.compute import (
 from pypsa_app.backend.services.project_workdir import snakemake_cache_dir
 from pypsa_app.backend.settings import settings
 from snakedispatch.backend import JobNotFoundError as LauncherJobNotFoundError
-from snakedispatch.backend import LaunchError, ShellBackend
+from snakedispatch.backend import LaunchError, ShellBackend, WorkdirBusyError
 from snakedispatch.config import LauncherConfig
 from snakedispatch.control import validate_job_id
 from snakedispatch.transport import TransportError
@@ -77,7 +77,9 @@ def _map_errors() -> Iterator[None]:
     corrupt control file: a partially written `exitcode` or `pid`, a
     truncated `git.json`), the same class of bug `snakedispatch/routes.py`
     leaves to its own default 500 rather than misreporting as a 422 client
-    error.
+    error. `WorkdirBusyError` -> 409 mirrors `routes.py`'s own mapping for
+    the HTTP adapter, so a live sibling run reports the same client-facing
+    reason in local mode instead of escaping as an unmapped `RuntimeError`.
     """
     try:
         yield
@@ -85,6 +87,8 @@ def _map_errors() -> Iterator[None]:
         raise JobNotFoundError(404, str(exc)) from exc
     except LaunchError as exc:
         raise ComputeError(500, str(exc)) from exc
+    except WorkdirBusyError as exc:
+        raise ComputeError(409, str(exc)) from exc
     except TransportError as exc:
         raise ComputeError(503, str(exc)) from exc
     except ValueError as exc:

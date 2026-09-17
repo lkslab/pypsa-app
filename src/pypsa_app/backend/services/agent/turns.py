@@ -195,6 +195,7 @@ def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context i
             "timeout": settings.agent_exec_timeout,
             "output_cap": settings.agent_exec_output_cap,
             "default_repo_url": settings.default_workflow_repo,
+            "dryrun_timeout": settings.agent_dryrun_timeout,
         }
     # Every session lives in a project, so this block is never absent.
     project_info = {

@@ -41,14 +41,31 @@ The stack ships a stateless Snakedispatch launcher (process transport, `compose/
 so the runs feature is enabled by default (`SNAKEDISPATCH_BACKENDS` in `compose/compose.yaml`).
 
 By default the assistant's tool calls run unsandboxed (`AGENT_EXEC_RUNTIME=unsafe-process` in
-`compose/.env.local`, one line feeding both the `api` and `agent` containers). On a host with
-`/dev/kvm`, `compose/compose.sandbox.yaml` is an opt-in overlay that switches tool calls to
-per-call libkrun microVMs: it gives the `agent` and `snakedispatch` containers the KVM device
-and group id, points the agent at the sandbox image `make sandbox-images` builds
-(`data/sandbox-images/sandbox.tar`), and sets `AGENT_EXEC_RUNTIME=microvm`. `make dev` picks it up
-automatically when `/dev/kvm` exists (`KVM_GID` in the `Makefile`); everywhere else the base
-stack is unchanged. Force it off on a KVM host with `KVM_GID= make dev`. See `CLAUDE.md`'s
-Common Commands section for more.
+`compose/.env.local`, one line feeding both the `api` and `agent` containers) and runs execute
+unsandboxed too (`local_runtime: unsafe-process` in `compose/snakedispatch.config.yaml`). On a
+host with `/dev/kvm`, `compose/compose.sandbox.yaml` is an opt-in overlay that switches both to
+per-call/per-run libkrun microVMs: it gives the `agent` and `snakedispatch` containers the KVM
+device and group id, sets `AGENT_EXEC_RUNTIME=microvm` and `SNAKEDISPATCH_LOCAL_RUNTIME=microvm`,
+and points each container at the guest image(s) it needs — the agent's tool-call sandbox
+(`AGENT_SANDBOX_IMAGE`) plus, for both the launcher's runs and the agent's dry-run job class, the
+run VM guest (`AGENT_RUNNER_IMAGE` / `SNAKEDISPATCH_IMAGE`, `data/sandbox-images/runner.tar`, the
+Dockerfile's `runner` stage: pixi, git, CA certificates, no app code, no python interpreter).
+`make sandbox-images` builds both tarballs (`sandbox.tar` and `runner.tar`); `make dev` picks the
+overlay up automatically when `/dev/kvm` exists (`KVM_GID` in the `Makefile`); everywhere else the
+base stack is unchanged. Force it off on a KVM host with `KVM_GID= make dev`.
+`tests/snakedispatch/test_transport_microvm_kvm.py` boots the runner image in the `kvm` test suite.
+
+The run VM's pixi and download caches (`AGENT_PIXI_CACHE_DIR`/`SNAKEDISPATCH_PIXI_CACHE_DIR`,
+bind-mounted from `data/snakedispatch/pixi-cache` on the host) must be warm before the first VM
+run: a cold cache measured 48x slower installing a workflow's conda env than a warm one. Warm it
+with `docker compose exec snakedispatch pixi install --manifest-path <workdir>/pyproject.toml`, or
+just run once with `local_runtime: unsafe-process` first. microsandbox's own state
+(`/home/appuser/.microsandbox` inside each spawner container) is not persisted, so it dies with the
+container: restarting `agent` or `snakedispatch` ends every run VM it held, and the reconcile
+poller then marks those runs crashed. `RUN_VM_SLOTS`/`RUN_VM_PER_USER` cap how many run VMs may
+exist on the host, and per user, at once; raising `RUN_VM_SLOTS` above a microvm launcher's own
+`SNAKEDISPATCH_MAX_VMS` refuses to boot rather than overcommit the host. See `CLAUDE.md`'s Common
+Commands section for more.
 
 ### Local mode
 

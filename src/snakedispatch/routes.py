@@ -6,6 +6,8 @@ itself). `job_id` and `workdir` are validated *before* the backend is ever
 touched, so a `ValueError` there always means a bad request, mapped to 422.
 Once inside the backend, `JobNotFoundError` -> 404, `LaunchError` -> 500 with
 its message, `TransportError` -> 503, `LocalRunsDisabledError` -> 503 with a
+client-facing detail, `LauncherBusyError` -> 503 with a client-facing detail
+(the app's `TRANSIENT_STATUSES` retries it), `WorkdirBusyError` -> 409 with a
 client-facing detail. A `ValueError` raised from parsing a
 corrupt control file (a partially written `exitcode` or `pid`, a truncated
 `git.json`) is a launcher-side bug, not a bad request, and is left to fall
@@ -23,9 +25,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from snakedispatch.backend import (
     JobNotFoundError,
+    LauncherBusyError,
     LaunchError,
     LocalRunsDisabledError,
     ShellBackend,
+    WorkdirBusyError,
 )
 from snakedispatch.control import Stream, validate_job_id
 from snakedispatch.deps import get_backend
@@ -72,6 +76,10 @@ def _map_backend_errors() -> Iterator[None]:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except LocalRunsDisabledError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except LauncherBusyError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except WorkdirBusyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 def _validate_request(job_id: str, workdir: str) -> None:

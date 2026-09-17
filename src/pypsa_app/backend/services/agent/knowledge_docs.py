@@ -230,6 +230,7 @@ def _session_deps(
             timeout=settings.agent_exec_timeout,
             output_cap=settings.agent_exec_output_cap,
             default_repo_url=settings.agent_default_workflow_repo,
+            dryrun_timeout=settings.agent_dryrun_timeout,
         )
     return TurnDeps(
         app_base_url="http://unused.invalid",

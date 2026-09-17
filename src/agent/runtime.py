@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Literal, Protocol
 
 from pydantic import BaseModel
 
-from agent.executor import ExecResult, Executor, LocalExecutor
+from agent.executor import ExecResult, Executor, JobClass, LocalExecutor
 
 if TYPE_CHECKING:
     from agent.settings import AgentSettings
@@ -22,6 +22,7 @@ Runtime = Literal["microvm", "disabled", "unsafe-process"]
 class RuntimeHealth(BaseModel):
     runtime: Runtime
     image_digest: str | None = None
+    runner_image_digest: str | None = None
     kvm_available: bool | None = None
 
 
@@ -48,6 +49,8 @@ class DisabledExecutor:
         cwd: Path,  # noqa: ARG002 Executor protocol, unused when disabled
         timeout: int,  # noqa: ASYNC109, ARG002 asyncio not trio; unused when disabled
         output_cap: int,  # noqa: ARG002 Executor protocol, unused when disabled
+        *,
+        job: JobClass = "tool",  # noqa: ARG002 Executor protocol, unused when disabled
     ) -> ExecResult:
         return ExecResult(
             stdout="",

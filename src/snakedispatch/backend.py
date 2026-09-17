@@ -10,14 +10,16 @@ from __future__ import annotations
 
 import asyncio
 import json
-import signal
+import logging
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
 from snakedispatch import control
+from snakedispatch.caching import storage_prefix_path
 from snakedispatch.models import HealthResponse, JobStatusResponse, TailResponse
 from snakedispatch.plugin import DEPLOYED_PLUGIN_PATH, plugin_source
 from snakedispatch.transports.process import ProcessTransport
+from snakedispatch.vmhost import host_memory_mib
 from snakedispatch.wrapper import build_wrapper_script
 
 if TYPE_CHECKING:
@@ -25,6 +27,8 @@ if TYPE_CHECKING:
     from snakedispatch.control import Stream
     from snakedispatch.models import JobCreate, JobState
     from snakedispatch.transport import Transport
+
+logger = logging.getLogger(__name__)
 
 # Cancel escalates SIGTERM -> SIGKILL after this long without the process
 # group going quiet.
@@ -46,6 +50,28 @@ class LocalRunsDisabledError(RuntimeError):
 
     Runs are refused outright rather than launched unsandboxed.
     """
+
+
+class WorkdirBusyError(RuntimeError):
+    """Another job's control directory in the same workdir is still `running`.
+
+    One workdir is one git checkout. Two runs mutating it at once would
+    corrupt each other's output, so `create` refuses a second one outright.
+    """
+
+
+class LauncherBusyError(RuntimeError):
+    """Every run VM slot this launcher is configured for is already held.
+
+    Raised by the microVM transport when `max_vms` sandboxes are already
+    live. `routes.py` maps it to 503 so the app's own retry on
+    `TRANSIENT_STATUSES` gives a slot time to free up.
+    """
+
+    def __init__(
+        self, message: str = "All run VM slots on this launcher are busy"
+    ) -> None:
+        super().__init__(message)
 
 
 class ShellBackend:
@@ -94,6 +120,8 @@ class ShellBackend:
         if await self._transport.file_size(marker) is not None:
             return await self.status(job_id, workdir), False
 
+        await self._check_no_live_siblings(job_id, workdir)
+
         probe = await self._transport.run(
             "git rev-parse --is-inside-work-tree", cwd=workdir
         )
@@ -134,11 +162,26 @@ class ShellBackend:
                 *self._config.default_snakemake_args,
                 *(spec.snakemake_args or []),
             ],
+            job_id=job_id,
             cache_dir=self._config.cache_dir,
         )
         await self._transport.write_file(marker, script, executable=True)
 
-        await self._transport.spawn_detached(marker, cwd=workdir)
+        try:
+            await self._transport.spawn_detached(
+                marker,
+                job_id=job_id,
+                workdir=workdir,
+                max_duration=spec.max_duration_seconds,
+            )
+        except Exception:
+            # `marker` is this backend's only proof a job exists (see
+            # `_marker`). A spawn that never started must not leave it behind,
+            # or a retried `create()` would report `queued` forever with
+            # nothing launched. Remove the control dir so the retry can
+            # actually relaunch.
+            await self._transport.remove_tree(control_dir)
+            raise
 
         pid_path = str(control.control_file(workdir, job_id, control.PID_FILE))
         elapsed = 0.0
@@ -152,6 +195,27 @@ class ShellBackend:
             raise LaunchError(msg)
 
         return await self.status(job_id, workdir), True
+
+    async def _check_no_live_siblings(self, job_id: str, workdir: str) -> None:
+        """Refuse a new run while another job's run is still `running` here.
+
+        A workdir is one git checkout. Two runs mutating it at once would
+        corrupt each other's output. Every other job directory under this
+        workdir's control root is checked in turn, `status()`'d only when it
+        actually has a `run.sh` (a directory whose launch never got that far
+        is not a run at all).
+        """
+        runs_root = str(PurePosixPath(workdir) / control.APP_DIR / control.RUNS_DIR)
+        for sibling_id in await self._transport.list_dir(runs_root):
+            if sibling_id == job_id:
+                continue
+            sibling_marker = self._marker(workdir, sibling_id)
+            if await self._transport.file_size(sibling_marker) is None:
+                continue
+            sibling_status = await self.status(sibling_id, workdir)
+            if sibling_status.state == "running":
+                msg = "Another run is still active in this project"
+                raise WorkdirBusyError(msg)
 
     async def status(self, job_id: str, workdir: str) -> JobStatusResponse:
         """This run's current state, derived fresh from its control directory."""
@@ -167,11 +231,9 @@ class ShellBackend:
             state = "exited"
             exit_code = int(exit_text.strip())
         else:
-            pid_path = str(control.control_file(workdir, job_id, control.PID_FILE))
-            pid_text = await self._read_text(pid_path)
-            if pid_text is not None and pid_text.strip():
-                pid = int(pid_text.strip())
-                alive = await self._transport.kill_group(pid, 0)
+            pid = await self._transport.read_pid(job_id, workdir)
+            if pid is not None:
+                alive = await self._transport.is_alive(job_id, workdir)
                 if not alive:
                     # The wrapper may have written the exit file and exited
                     # between the read above and this liveness probe; give
@@ -183,6 +245,13 @@ class ShellBackend:
                 state = "running" if alive else "exited"
             else:
                 state = "queued"
+
+        if state == "exited":
+            # A terminal derivation, whether the exit file was already there
+            # or just appeared above, is this run's one chance to free
+            # whatever execution resource it held (a no-op for a plain
+            # process, real work for a sandbox).
+            await self._transport.release(job_id, workdir)
 
         git_sha: str | None = None
         git_dirty: bool | None = None
@@ -227,15 +296,27 @@ class ShellBackend:
             exited=exited,
         )
 
-    async def _read_pid(self, workdir: str, job_id: str) -> int | None:
-        pid_path = str(control.control_file(workdir, job_id, control.PID_FILE))
-        pid_text = await self._read_text(pid_path)
-        if pid_text is None or not pid_text.strip():
-            return None
-        return int(pid_text.strip())
+    async def _remove_storage_prefix(self, job_id: str) -> None:
+        """Best-effort removal of this run's per-job cache storage prefix.
+
+        The wrapper removes `<cache_dir>/storage/<job_id>` itself once
+        snakemake exits on its own, but a cancelled or force-killed run never
+        reaches that line, leaking the directory forever. `cancel` and
+        `delete` call this instead, idempotent and best-effort. A failure
+        here must never fail the caller's cancel or delete.
+        """
+        if self._config.cache_dir is None:
+            return
+        path = storage_prefix_path(self._config.cache_dir, job_id)
+        try:
+            await self._transport.remove_tree(path)
+        except Exception:
+            logger.warning(
+                "Failed to remove storage prefix for job %s", job_id, exc_info=True
+            )
 
     async def cancel(self, job_id: str, workdir: str) -> JobStatusResponse:
-        """Terminate the run's process group, escalating to SIGKILL if needed.
+        """Terminate the run, escalating to a forced kill if needed.
 
         A no-op, returning the current status, when the job already exited.
         """
@@ -243,21 +324,20 @@ class ShellBackend:
         if current.state == "exited":
             return current
 
-        pid = await self._read_pid(workdir, job_id)
-        if pid is not None:
-            await self._transport.kill_group(pid, signal.SIGTERM)
-            elapsed = 0.0
-            alive = True
-            while elapsed < _CANCEL_TIMEOUT:
-                await asyncio.sleep(_POLL_INTERVAL)
-                elapsed += _POLL_INTERVAL
-                alive = await self._transport.kill_group(pid, 0)
-                if not alive:
-                    break
-            if alive:
-                await self._transport.kill_group(pid, signal.SIGKILL)
+        await self._transport.terminate(job_id, workdir)
+        elapsed = 0.0
+        alive = True
+        while elapsed < _CANCEL_TIMEOUT:
+            await asyncio.sleep(_POLL_INTERVAL)
+            elapsed += _POLL_INTERVAL
+            alive = await self._transport.is_alive(job_id, workdir)
+            if not alive:
+                break
+        if alive:
+            await self._transport.terminate(job_id, workdir, force=True)
 
         await self._transport.cancel_scheduler_jobs(workdir)
+        await self._remove_storage_prefix(job_id)
         return await self.status(job_id, workdir)
 
     async def delete(self, job_id: str, workdir: str) -> None:
@@ -267,18 +347,49 @@ class ShellBackend:
         current = await self.status(job_id, workdir)
         if current.state != "exited":
             await self.cancel(job_id, workdir)
+        await self._transport.release(job_id, workdir)
+        await self._remove_storage_prefix(job_id)
         await self._transport.remove_tree(str(control.control_dir(workdir, job_id)))
+
+    async def start(self) -> None:
+        """Delegate to the transport's own startup (a no-op for process/SSH)."""
+        await self._transport.start()
+
+    async def stop(self) -> None:
+        """Delegate to the transport's own teardown (a no-op for process/SSH)."""
+        await self._transport.stop()
+
+    @property
+    def image_digest(self) -> str | None:
+        """The transport's resolved guest image digest, set by `start()`.
+
+        `None` for every transport but the microVM one. A cheap attribute
+        read, unlike `health()`, which also probes the transport itself
+        (an SSH round trip for the SSH transport). Callers that only want
+        the digest (the boot log) should read this instead.
+        """
+        return self._transport.image_digest
 
     async def health(self) -> HealthResponse:
         """This launcher's transport reachability plus its configured runtime.
 
-        `image_digest` and `kvm_available` are always `None` in this phase.
+        `image_digest` and `kvm_available` come from the transport, `None`
+        for every transport but the microVM one. `vm_cpus`, `vm_memory_mib`,
+        `max_vms` and `host_memory_mib` are only filled when `local_runtime`
+        is `microvm`. Every other runtime leaves them `None`.
         """
         transport_ok = await self._transport.probe()
+        is_microvm = self._config.local_runtime == "microvm"
         return HealthResponse(
             status="ok" if transport_ok else "degraded",
             transport=transport_ok,
             runtime=self._config.local_runtime,
+            image_digest=self._transport.image_digest,
+            kvm_available=self._transport.kvm_available,
+            vm_cpus=self._config.resolved_vm_cpus if is_microvm else None,
+            vm_memory_mib=self._config.resolved_vm_memory_mib if is_microvm else None,
+            max_vms=self._config.max_vms if is_microvm else None,
+            host_memory_mib=host_memory_mib() if is_microvm else None,
         )
 
 
@@ -286,7 +397,17 @@ def build_backend(config: LauncherConfig) -> ShellBackend:
     """Build the `ShellBackend` for `config.transport`."""
     transport: Transport
     if config.transport == "process":
-        transport = ProcessTransport()
+        if config.local_runtime == "microvm":
+            try:
+                from snakedispatch.transports.microvm import (  # noqa: PLC0415
+                    MicroVMTransport,
+                )
+            except ModuleNotFoundError as exc:
+                msg = "microsandbox is not installed, install the sandbox extra"
+                raise LaunchError(msg) from exc
+            transport = MicroVMTransport(config)
+        else:
+            transport = ProcessTransport()
     else:
         # Deferred, transports.ssh (and the asyncssh it needs) is imported
         # only once the ssh transport is actually selected.

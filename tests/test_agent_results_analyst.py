@@ -38,8 +38,8 @@ class RecordingExecutor:
     def __init__(self) -> None:
         self.calls: list[dict] = []
 
-    async def run(self, argv, cwd, timeout, output_cap):  # noqa: ASYNC109 matches the Executor protocol
-        self.calls.append({"argv": argv, "cwd": cwd})
+    async def run(self, argv, cwd, timeout, output_cap, *, job="tool"):  # noqa: ASYNC109 matches the Executor protocol
+        self.calls.append({"argv": argv, "cwd": cwd, "job": job})
         return ExecResult(
             stdout='{"onwind_gw": {"reference": 91.2, "tight-cap": 94.7}}',
             stderr="",
@@ -91,7 +91,11 @@ async def deps(workdir: Path):
                 project_id=PROJECT_ID, workdir=str(workdir), stage="post-oracle"
             ),
             exec_config=ExecConfig(
-                python="python3", timeout=30, output_cap=4096, default_repo_url="x"
+                python="python3",
+                timeout=30,
+                output_cap=4096,
+                default_repo_url="x",
+                dryrun_timeout=300,
             ),
             executor=RecordingExecutor(),
             events=asyncio.Queue(),

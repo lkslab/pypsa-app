@@ -5,8 +5,8 @@
 transport: process
 # local_runtime is one of three values: 'disabled' refuses to launch runs at
 # all, 'unsafe-process' runs them unsandboxed on this machine (what the dev
-# and test stacks use today), 'microvm' (not yet available) would run them in
-# an ephemeral microVM.
+# and test stacks use today), 'microvm' runs them in an ephemeral microVM
+# (requires image and pixi_cache_dir, see below).
 local_runtime: unsafe-process
 pixi_path: pixi
 # Snakemake refuses to run without a core count. `--keep-going` lets jobs with

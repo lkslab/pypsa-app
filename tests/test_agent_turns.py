@@ -245,6 +245,7 @@ def test_build_payload_exec_present_when_enabled(
     monkeypatch.setattr(turns.settings, "agent_exec_python", "/usr/bin/python3")
     monkeypatch.setattr(turns.settings, "agent_exec_timeout", 120)
     monkeypatch.setattr(turns.settings, "agent_exec_output_cap", 32768)
+    monkeypatch.setattr(turns.settings, "agent_dryrun_timeout", 300)
     monkeypatch.setattr(
         turns.settings,
         "default_workflow_repo",
@@ -256,6 +257,7 @@ def test_build_payload_exec_present_when_enabled(
         "timeout": 120,
         "output_cap": 32768,
         "default_repo_url": "https://github.com/PyPSA/pypsa-eur",
+        "dryrun_timeout": 300,
     }
 
 

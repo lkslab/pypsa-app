@@ -9,9 +9,14 @@ import contextlib
 import os
 import signal
 from pathlib import Path
-from typing import Protocol
+from typing import Literal, Protocol
 
 from pydantic import BaseModel
+
+# "dryrun" jobs run in the runner image with network and the shared pixi
+# cache. "tool" jobs stay isolated with no network. Only MicroVMExecutor
+# tells the two apart.
+JobClass = Literal["tool", "dryrun"]
 
 # ponytail: in-process lock dict, fine for single-process agent service
 # asyncio.Lock binds to the running event loop, fine for a single-loop service
@@ -33,6 +38,8 @@ class Executor(Protocol):
         cwd: Path,
         timeout: int,  # noqa: ASYNC109 asyncio, not trio/anyio
         output_cap: int,
+        *,
+        job: JobClass = "tool",
     ) -> ExecResult: ...
 
 
@@ -98,6 +105,8 @@ class LocalExecutor:
         cwd: Path,
         timeout: int,  # noqa: ASYNC109 asyncio, not trio/anyio
         output_cap: int,
+        *,
+        job: JobClass = "tool",  # noqa: ARG002 required by Executor protocol, unused here
     ) -> ExecResult:
         resolved_cwd = cwd.resolve()  # noqa: ASYNC240 single cheap local-FS resolve, acceptable
         lock = workdir_lock(resolved_cwd)

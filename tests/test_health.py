@@ -403,6 +403,61 @@ def test_snakedispatch_one_unsafe_process_backend_is_unsandboxed_naming_it(
     assert body["status"] == "healthy"
 
 
+def test_snakedispatch_microvm_backend_detail_carries_digest_size_and_cap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        health_module, "get_cache_service", lambda: SimpleNamespace(ping=lambda: True)
+    )
+    registry = _registry_with_backends(
+        monkeypatch,
+        {
+            "cluster": HealthResponse(
+                status="ok",
+                transport=True,
+                runtime="microvm",
+                image_digest="sha256:abc",
+                vm_cpus=4,
+                vm_memory_mib=60000,
+                max_vms=1,
+                host_memory_mib=62560,
+            ),
+        },
+    )
+    app = build_authenticated()
+    app.state.backend_registry = registry
+
+    body = TestClient(app).get("/health").json()
+
+    assert body["checks"]["snakedispatch"] == {
+        "status": "healthy",
+        "detail": "cluster=microvm sha256:abc 4c/60000MiB max_vms=1",
+    }
+
+
+def test_snakedispatch_non_microvm_backend_detail_is_unchanged(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A non-microvm runtime keeps its plain `name=runtime` detail. Only
+    `microvm` gains the digest/size/cap detail."""
+    monkeypatch.setattr(
+        health_module, "get_cache_service", lambda: SimpleNamespace(ping=lambda: True)
+    )
+    registry = _registry_with_backends(
+        monkeypatch,
+        {"cluster": HealthResponse(status="ok", transport=True, runtime="disabled")},
+    )
+    app = build_authenticated()
+    app.state.backend_registry = registry
+
+    body = TestClient(app).get("/health").json()
+
+    assert body["checks"]["snakedispatch"] == {
+        "status": "healthy",
+        "detail": "cluster=disabled",
+    }
+
+
 def test_snakedispatch_one_degraded_backend_is_unhealthy_naming_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

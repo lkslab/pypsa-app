@@ -213,6 +213,49 @@ def test_create_with_invalid_job_id_raises_422(
     assert exc.value.status_code == 422
 
 
+def test_create_while_a_sibling_run_is_still_running_reports_workdir_busy(
+    make_backend: Callable[..., ComputeBackend], workdir: Path
+) -> None:
+    """The launcher's own `WorkdirBusyError` must surface its client-facing
+    reason through either adapter, not just the HTTP one (`local.py`'s
+    `_map_errors` used to leave it unmapped, escaping as an unexpected
+    error)."""
+    backend = make_backend(sleep=30.0)
+    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+
+    with pytest.raises(ComputeError) as exc:
+        backend.create("job-2", JobCreate(workdir_path=str(workdir)))
+
+    assert "Another run is still active in this project" in str(exc.value)
+    backend.cancel(JOB_ID, str(workdir))
+
+
+def test_local_create_while_a_sibling_run_is_still_running_raises_409(
+    tmp_path: Path, workdir: Path
+) -> None:
+    """Local mode specifically, the mapping must be a client-facing 409, not
+    an unmapped `RuntimeError` that a caller renders as "An unexpected error
+    occurred"."""
+    pixi_dir = tmp_path / "pixi_home"
+    pixi_dir.mkdir()
+    pixi = write_fake_pixi(pixi_dir, sleep=30.0)
+    config = LauncherConfig(
+        transport="process",
+        local_runtime="unsafe-process",
+        pixi_path=str(pixi),
+        launch_timeout=5.0,
+    )
+    backend = LocalComputeBackend(ShellBackend(ProcessTransport(), config))
+    backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+
+    with pytest.raises(ComputeError) as exc:
+        backend.create("job-2", JobCreate(workdir_path=str(workdir)))
+
+    assert exc.value.status_code == 409
+    assert exc.value.detail == "Another run is still active in this project"
+    backend.cancel(JOB_ID, str(workdir))
+
+
 def test_local_backend_serializes_concurrent_calls(
     tmp_path: Path, workdir: Path
 ) -> None:

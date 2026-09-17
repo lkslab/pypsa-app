@@ -2,10 +2,14 @@ from __future__ import annotations
 
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import asyncssh
 import pytest
 
 from snakedispatch.transport import SSHConfig, TransportError
 from snakedispatch.transports.ssh import SSHTransport
+
+JOB_ID = "job-1"
+WORKDIR = "/scratch/jobs/1"
 
 
 @pytest.fixture
@@ -92,7 +96,9 @@ class TestSpawnDetached:
         conn.create_process = MagicMock(return_value=_RemoteProcess())
 
         with patch.object(transport, "_get_conn", new=AsyncMock(return_value=conn)):
-            await transport.spawn_detached(".pypsa-app/.run.sh", cwd="/scratch/jobs/1")
+            await transport.spawn_detached(
+                ".pypsa-app/.run.sh", job_id=JOB_ID, workdir="/scratch/jobs/1"
+            )
 
         cmd = conn.create_process.call_args.args[0]
         assert "nohup bash .pypsa-app/.run.sh" in cmd
@@ -105,7 +111,7 @@ class TestSpawnDetached:
 
         with patch.object(transport, "_get_conn", new=AsyncMock(return_value=conn)):
             await transport.spawn_detached(
-                "a dir/.run.sh; rm -rf /", cwd="/scratch/jobs/1"
+                "a dir/.run.sh; rm -rf /", job_id=JOB_ID, workdir="/scratch/jobs/1"
             )
 
         cmd = conn.create_process.call_args.args[0]
@@ -143,33 +149,118 @@ class TestSpawnDetached:
         conn.create_process = MagicMock(side_effect=_create_process)
 
         with patch.object(transport, "_get_conn", new=AsyncMock(return_value=conn)):
-            await transport.spawn_detached(".pypsa-app/.run.sh", cwd="/scratch/jobs/1")
+            await transport.spawn_detached(
+                ".pypsa-app/.run.sh", job_id=JOB_ID, workdir="/scratch/jobs/1"
+            )
 
         assert len(create_calls) == 1
         assert proc_cm.aexit_calls == 1
 
 
-class TestKillGroupAndCancelSchedulerJobs:
-    async def test_kill_group_builds_expected_command(self, transport):
+class TestTerminate:
+    async def test_renders_sigterm_by_default(self, transport):
         calls: list[str] = []
 
         async def run_ssh(cmd, **kwargs):
             calls.append(cmd)
             return _ok_result()
 
-        with patch.object(transport, "_run_ssh", side_effect=run_ssh):
-            ok = await transport.kill_group(1234, 15)
+        with (
+            patch.object(transport, "read_pid", new=AsyncMock(return_value=4242)),
+            patch.object(transport, "_run_ssh", side_effect=run_ssh),
+        ):
+            ok = await transport.terminate(JOB_ID, WORKDIR)
 
         assert ok is True
-        assert "kill -15 -- -$(ps -o pgid= -p 1234 | tr -d ' ')" in calls[0]
+        assert "kill -15 -- -$(ps -o pgid= -p 4242 | tr -d ' ')" in calls[0]
 
-    async def test_kill_group_false_on_nonzero_exit(self, transport):
+    async def test_renders_sigkill_when_forced(self, transport):
+        calls: list[str] = []
+
+        async def run_ssh(cmd, **kwargs):
+            calls.append(cmd)
+            return _ok_result()
+
+        with (
+            patch.object(transport, "read_pid", new=AsyncMock(return_value=4242)),
+            patch.object(transport, "_run_ssh", side_effect=run_ssh),
+        ):
+            ok = await transport.terminate(JOB_ID, WORKDIR, force=True)
+
+        assert ok is True
+        assert "kill -9 -- -$(ps -o pgid= -p 4242 | tr -d ' ')" in calls[0]
+
+    async def test_false_when_pid_file_is_missing(self, transport):
+        with patch.object(transport, "read_pid", new=AsyncMock(return_value=None)):
+            assert await transport.terminate(JOB_ID, WORKDIR) is False
+
+    async def test_false_on_nonzero_exit(self, transport):
         async def run_ssh(cmd, **kwargs):
             return _ok_result(exit_status=1)
 
-        with patch.object(transport, "_run_ssh", side_effect=run_ssh):
-            assert await transport.kill_group(1234, 15) is False
+        with (
+            patch.object(transport, "read_pid", new=AsyncMock(return_value=4242)),
+            patch.object(transport, "_run_ssh", side_effect=run_ssh),
+        ):
+            assert await transport.terminate(JOB_ID, WORKDIR) is False
 
+
+class TestIsAlive:
+    async def test_true_when_pid_present_and_signal_zero_succeeds(self, transport):
+        with (
+            patch.object(transport, "read_pid", new=AsyncMock(return_value=4242)),
+            patch.object(
+                transport, "_run_ssh", new=AsyncMock(return_value=_ok_result())
+            ),
+        ):
+            assert await transport.is_alive(JOB_ID, WORKDIR) is True
+
+    async def test_false_when_pid_file_is_missing(self, transport):
+        with patch.object(transport, "read_pid", new=AsyncMock(return_value=None)):
+            assert await transport.is_alive(JOB_ID, WORKDIR) is False
+
+
+class TestListDir:
+    async def test_maps_no_such_file_to_empty_list(self, transport):
+        class _Sftp:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *exc_info):
+                return False
+
+            async def listdir(self, path):
+                raise asyncssh.SFTPNoSuchFile("missing")
+
+        conn = MagicMock()
+        conn.start_sftp_client = MagicMock(return_value=_Sftp())
+
+        with patch.object(transport, "_get_conn", new=AsyncMock(return_value=conn)):
+            result = await transport.list_dir("/scratch/jobs")
+
+        assert result == []
+
+    async def test_returns_child_names_without_dot_entries(self, transport):
+        class _Sftp:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *exc_info):
+                return False
+
+            async def listdir(self, path):
+                return [".", "..", "job-1", "job-2"]
+
+        conn = MagicMock()
+        conn.start_sftp_client = MagicMock(return_value=_Sftp())
+
+        with patch.object(transport, "_get_conn", new=AsyncMock(return_value=conn)):
+            result = await transport.list_dir("/scratch/jobs")
+
+        assert set(result) == {"job-1", "job-2"}
+
+
+class TestCancelSchedulerJobs:
     async def test_cancel_scheduler_jobs_builds_expected_command(self, transport):
         calls: list[str] = []
 
@@ -243,7 +334,9 @@ class TestConnectionFailureSurfacesAsTransportError:
             patch.object(transport, "_close_conn", new=AsyncMock()),
             pytest.raises(TransportError),
         ):
-            await transport.spawn_detached(".pypsa-app/.run.sh", cwd="/scratch/jobs/1")
+            await transport.spawn_detached(
+                ".pypsa-app/.run.sh", job_id=JOB_ID, workdir="/scratch/jobs/1"
+            )
 
     async def test_write_file_reconnects_once_then_succeeds(self, transport):
         written: dict[str, str] = {}

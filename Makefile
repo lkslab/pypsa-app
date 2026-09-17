@@ -87,14 +87,16 @@ check:
 check-compose:
 	bash scripts/check_compose.sh
 
-# Builds the agent's sandbox image and saves it as data/sandbox-images/sandbox.tar
-# (settings load it at boot, or point at a registry reference instead). A
-# prerequisite of dev/test-stack-up on a KVM host, so this needs the script's
-# own staleness check first: without it, every invocation would rebuild and
-# re-export the multi-hundred-MB tarball even when it already reflects the
-# current Dockerfile and pinned requirements.
+# Builds both microVM guest images and saves them as
+# data/sandbox-images/{sandbox,runner}.tar (settings load them at boot, or
+# point at a registry reference instead). The agent's tool-call sandbox, and
+# the run VM guest the launcher and the agent's dry-run job class both boot.
+# A prerequisite of dev/test-stack-up on a KVM host, so this needs the
+# script's own staleness check first per target. Without it, every
+# invocation would rebuild and re-export the multi-hundred-MB tarballs even
+# when they already reflect the current Dockerfile and pinned requirements.
 sandbox-images:
-	bash scripts/build_sandbox_images.sh --check || bash scripts/build_sandbox_images.sh
+	for t in sandbox runner; do bash scripts/build_sandbox_images.sh --check $$t || bash scripts/build_sandbox_images.sh $$t || exit 1; done
 
 # Stops the stack and the disowned frontend watcher.
 down:

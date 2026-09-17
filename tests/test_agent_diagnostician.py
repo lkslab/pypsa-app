@@ -36,8 +36,8 @@ class RecordingExecutor:
     def __init__(self) -> None:
         self.calls: list[dict] = []
 
-    async def run(self, argv, cwd, timeout, output_cap):  # noqa: ASYNC109 matches the Executor protocol
-        self.calls.append({"argv": argv, "cwd": cwd})
+    async def run(self, argv, cwd, timeout, output_cap, *, job="tool"):  # noqa: ASYNC109 matches the Executor protocol
+        self.calls.append({"argv": argv, "cwd": cwd, "job": job})
         return ExecResult(
             stdout="Nothing to be done.",
             stderr="",
@@ -63,7 +63,11 @@ async def deps(workdir: Path):
             turn_token="tok",
             http=http,
             exec_config=ExecConfig(
-                python="python3", timeout=30, output_cap=4096, default_repo_url="x"
+                python="python3",
+                timeout=30,
+                output_cap=4096,
+                default_repo_url="x",
+                dryrun_timeout=300,
             ),
             project=ProjectDirInfo(
                 project_id=PROJECT_ID, workdir=str(workdir), stage="post-oracle"
@@ -171,7 +175,8 @@ async def test_reads_the_run_inspects_fixes_and_dry_runs(
     assert seen["dry"]["exit_code"] == 0
     executor = deps.executor
     assert isinstance(executor, RecordingExecutor)
-    assert executor.calls[0]["argv"][:2] == ["snakemake", "-n"]
+    assert executor.calls[0]["argv"][:4] == ["pixi", "run", "snakemake", "-n"]
+    assert executor.calls[0]["job"] == "dryrun"
     events = _drain(deps)
     assert [d["name"] for n, d in events if n == "tool-call"] == [
         "get_run_status",

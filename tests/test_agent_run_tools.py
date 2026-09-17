@@ -25,7 +25,11 @@ async def deps():
             turn_token="tok",
             http=http,
             exec_config=ExecConfig(
-                python="python3", timeout=30, output_cap=4096, default_repo_url="x"
+                python="python3",
+                timeout=30,
+                output_cap=4096,
+                default_repo_url="x",
+                dryrun_timeout=300,
             ),
             project=ProjectDirInfo(
                 project_id=PROJECT_ID,

@@ -115,3 +115,34 @@ USER appuser
 WORKDIR /tmp
 
 CMD ["sleep", "infinity"]
+
+
+# Stage 5: Runner stage (guest image for workflow-run microVMs)
+#
+# Pixi brings the workflow's own Python, so no interpreter, app code or logger
+# plugin lives here. Built straight off the Debian release `python:3.14-slim`
+# itself is built on (see the `backend`/`sandbox` stages), not off that image,
+# so no PYTHON_VERSION/PYTHON_SHA256 env or interpreter ever reaches the guest.
+FROM debian:trixie-slim@sha256:d7e12182ce18b85b93007c1dedf31f2d29e01ccf3182cc4017c709b6259bc132 AS runner
+
+ARG PIXI_VERSION=0.69.0
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    bash \
+    ca-certificates \
+    curl \
+    git \
+    procps \
+    && rm -rf /var/lib/apt/lists/*
+
+ADD https://pixi.sh/install.sh /pixi-installer.sh
+RUN PIXI_VERSION="$PIXI_VERSION" PIXI_NO_PATH_UPDATE=1 PIXI_HOME=/usr/local \
+    sh /pixi-installer.sh && rm /pixi-installer.sh
+
+RUN groupadd -r appuser -g 1000 && \
+    useradd -r -u 1000 -g appuser -m -s /bin/bash appuser
+
+USER appuser
+WORKDIR /tmp
+
+CMD ["sleep", "infinity"]

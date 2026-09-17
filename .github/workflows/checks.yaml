@@ -256,10 +256,13 @@ jobs:
       run: uv sync --extra dev --extra server --extra sandbox
 
     # Only the steps that need the device are gated; the SDK-mocked runtime
-    # tests below still run on a runner without it.
-    - name: Build the sandbox image
+    # tests below still run on a runner without it. Both images, the agent's
+    # tool-call sandbox and the dry-run/run-VM runner.
+    - name: Build the sandbox images
       if: steps.kvm.outputs.available == 'true'
-      run: bash scripts/build_sandbox_images.sh
+      run: |
+        bash scripts/build_sandbox_images.sh sandbox
+        bash scripts/build_sandbox_images.sh runner
 
     # REQUIRE_KVM_TESTS=1 turns a would-be skip (missing device or image) into
     # a failure, and pytest exits 5 when a marker collects nothing, so this
@@ -271,6 +274,7 @@ jobs:
       env:
         REQUIRE_KVM_TESTS: "1"
         SANDBOX_TEST_IMAGE: ${{ github.workspace }}/data/sandbox-images/sandbox.tar
+        RUNNER_TEST_IMAGE: ${{ github.workspace }}/data/sandbox-images/runner.tar
       run: uv run --no-sync pytest -m kvm -v
 
     # Unmarked and gated on `importorskip("microsandbox")`, so it never runs
@@ -278,7 +282,9 @@ jobs:
     # job with that extra installed, so it's the one place these SDK-mocked
     # tests execute.
     - name: Run sandbox runtime tests
-      run: uv run --no-sync pytest tests/test_agent_sandbox_runtime.py -v
+      run: |
+        uv run --no-sync pytest tests/test_agent_sandbox_runtime.py -v
+        uv run --no-sync pytest tests/snakedispatch/test_transport_microvm.py tests/snakedispatch/test_vmimage.py -v
 
   integration:
     name: Integration

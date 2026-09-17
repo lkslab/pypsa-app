@@ -59,6 +59,7 @@ def _full_request(stage: Stage) -> TurnRequest:
             timeout=30,
             output_cap=4096,
             default_repo_url="http://repo",
+            dryrun_timeout=300,
         ),
         project=ProjectDirInfo(
             project_id="dead0000-0000-0000-0000-000000000000",

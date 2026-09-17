@@ -54,12 +54,15 @@ from pypsa_app.backend.services.agent.resume import heal_orphaned_streaming
 from pypsa_app.backend.services.agent.turns import TurnRegistry
 from pypsa_app.backend.services.backend_registry import (
     BackendRegistry,
-    probe_backends,
     sync_backends,
     sync_local_backend,
 )
+from pypsa_app.backend.services.run_limits import ensure_run_vm_limits
 from pypsa_app.backend.services.run_reconcile import ReconcileHealth, run_reconcile_loop
-from pypsa_app.backend.services.spawners import verify_agent_runtime
+from pypsa_app.backend.services.spawners import (
+    verify_agent_runtime,
+    verify_launcher_runtimes,
+)
 from pypsa_app.backend.settings import API_V1_PREFIX, Settings
 from pypsa_app.backend.settings import settings as default_settings
 from pypsa_app.backend.tasks.serving import LocalPrefect
@@ -173,7 +176,8 @@ async def _sync_backend_registry(app: FastAPI, settings: Settings) -> None:
         app.state.backend_registry.load(sync_backends(db, configured))
     finally:
         db.close()
-    await asyncio.to_thread(probe_backends, app.state.backend_registry)
+    # The startup health probe itself runs later, in `verify_launcher_runtimes`
+    # (it also enforces RUN_VM_SLOTS), so backends are probed once, not twice.
 
 
 def _make_lifespan(
@@ -222,11 +226,32 @@ def _make_lifespan(
 
         await _sync_backend_registry(app, settings)
 
+        # hold_run_vm_slot's strict=True only enforces the limit once it
+        # exists, so an unreachable Prefect API must fail boot here instead of
+        # letting every microvm run through uncounted.
+        if not settings.is_local and settings.runs_enabled:
+            try:
+                await ensure_run_vm_limits(slots=settings.run_vm_slots)
+            except Exception as exc:
+                msg = (
+                    "Prefect API unreachable, cannot create the run VM "
+                    "concurrency limits"
+                )
+                raise RuntimeError(msg) from exc
+
         # Refuses to boot on a mismatch between this process's own runtime
         # setting and what the agent service itself reports (an unreachable
         # agent only warns; see services/spawners.py), the same RuntimeError
         # idiom the rate-limit storage check above already uses.
         await verify_agent_runtime(settings)
+
+        # Refuses to boot when a compute backend's own reported capacity
+        # cannot honor RUN_VM_SLOTS (see services/spawners.py). An
+        # unreachable backend only warns, the same RuntimeError idiom as
+        # the check above.
+        await asyncio.to_thread(
+            verify_launcher_runtimes, settings, app.state.backend_registry
+        )
 
         # One reconcile loop in both modes: every run executes as a Prefect
         # flow now, local or HPC, so the crash net that catches a flow that
