@@ -5,8 +5,8 @@ returns the referee's verdict for the file the model just changed, a list of
 pass/warn/fail/skip findings. Any finding at level fail ([FAIL]) must be
 fixed before the artifact is considered done. Warn findings are advisory.
 
-Visible whenever the turn has a project, independent of exec being enabled,
-so artifacts work in server mode with code execution off.
+Visible whenever a study is active, independent of exec being enabled, so
+artifacts work in server mode with code execution off.
 """
 
 from http import HTTPStatus
@@ -19,6 +19,7 @@ from pydantic_ai.toolsets import FunctionToolset
 
 from agent.deps import TurnDeps, json_dict
 from agent.deps import headers as _headers
+from agent.skills import study_active
 
 artifact_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 
@@ -26,8 +27,8 @@ artifact_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 async def _artifacts_enabled(
     ctx: RunContext[TurnDeps], tool_def: ToolDefinition
 ) -> ToolDefinition | None:
-    """Hide the artifact tools unless the turn has a project."""
-    return tool_def if ctx.deps.project is not None else None
+    """Hide the artifact tools unless a study is active."""
+    return tool_def if study_active(ctx.deps) else None
 
 
 def _back_channel_error(response: httpx.Response) -> str:

@@ -1,8 +1,8 @@
 """The bundle tool: submit_bundle.
 
 A thin wrapper over the bundle submit back-channel (task 5). Visibility is
-gated on the session having a project, same as the artifact and baseline
-tools. When the turn also carries a knowledge config, the call fetches the
+gated on a study being active, same as the artifact and baseline tools.
+When the turn also carries a knowledge config, the call fetches the
 knowledge checkout first, since the gate resolves the bundle's cited recipes
 off the shared volume.
 """
@@ -55,18 +55,19 @@ async def deps(project: ProjectDirInfo):
             turn_token="tok",
             http=http,
             project=project,
+            active_skill="study",
         )
 
 
 # --- visibility gate --------------------------------------------------------
 
 
-async def test_submit_bundle_exposed_with_a_project(deps: TurnDeps) -> None:
+async def test_submit_bundle_exposed_when_study_active(deps: TurnDeps) -> None:
     assert "submit_bundle" in await tool_names(deps)
 
 
-async def test_submit_bundle_hidden_without_a_project(deps: TurnDeps) -> None:
-    deps.project = None
+async def test_submit_bundle_hidden_without_active_skill(deps: TurnDeps) -> None:
+    deps.active_skill = None
 
     names = await tool_names(deps)
 

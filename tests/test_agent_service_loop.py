@@ -435,7 +435,7 @@ async def test_ensure_baseline_emits_run_created() -> None:
             yield "Baseline is running."
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = [e async for e in turn_events(_exec_request())]
+        events = [e async for e in turn_events(_exec_request(active_skill="study"))]
 
     created = next(d for n, d in events if n == "run-created")
     assert created["run_id"] == run_id
@@ -469,7 +469,7 @@ async def test_ensure_baseline_reuse_emits_no_run_created() -> None:
             yield "The baseline is ready."
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = [e async for e in turn_events(_exec_request())]
+        events = [e async for e in turn_events(_exec_request(active_skill="study"))]
 
     names = [n for n, _ in events]
     assert "tool-result" in names
@@ -502,7 +502,7 @@ async def test_submit_bundle_emits_run_created() -> None:
             yield "Bundle dispatched."
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = [e async for e in turn_events(_exec_request())]
+        events = [e async for e in turn_events(_exec_request(active_skill="study"))]
 
     created = next(d for n, d in events if n == "run-created")
     assert created["run_id"] == run_id
