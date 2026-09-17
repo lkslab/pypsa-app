@@ -6,20 +6,10 @@ them, without ever writing into the session dir itself.
 """
 
 from typing import Any
-from uuid import uuid4
 
 import httpx
 
-from tests.integration.conftest import ensure_workspace
-
-
-def _create_session(api: httpx.Client, project_id: str) -> dict[str, Any]:
-    response = api.post(
-        "/api/v1/agent/sessions/",
-        json={"name": f"it-artifacts-{uuid4().hex[:8]}", "project_id": project_id},
-    )
-    assert response.status_code == 201, response.text
-    return dict(response.json())
+from tests.integration.conftest import create_session, ensure_workspace
 
 
 def test_artifact_routes_over_a_project_session(
@@ -27,7 +17,7 @@ def test_artifact_routes_over_a_project_session(
 ) -> None:
     """A fresh session's report.md is unwritten, and the check runs anyway."""
     ensure_workspace(api, project)
-    session = _create_session(api, project["id"])
+    session = create_session(api, project["id"])
     session_id = session["id"]
 
     missing = api.get(f"/api/v1/agent/sessions/{session_id}/artifacts/report.md")
@@ -54,7 +44,7 @@ def test_a_session_is_private_to_its_creator_even_from_an_admin(
     The admin back channel under `/admin/sessions`, exercised below, is the
     one sanctioned door around that.
     """
-    session = _create_session(api, project["id"])
+    session = create_session(api, project["id"])
     session_id = session["id"]
 
     # Ownership-gated, not project-gated, a mere project member reads a 404 too.
