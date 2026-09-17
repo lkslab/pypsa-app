@@ -100,12 +100,42 @@ def _parse(events: list[str]) -> list[tuple[str, dict]]:
     return parsed
 
 
+# Per-run identifiers the `history` event carries from PydanticAI: they are
+# freshly minted on every run, so two independent runs never match on them.
+_VOLATILE_KEYS = frozenset({"timestamp", "run_id", "conversation_id"})
+
+
+def _stable(value: object) -> object:
+    """Drop the per-run identifier keys so two independent runs compare equal.
+
+    Everything else in the stream (event order, parts, tool ids, usage,
+    instructions) stays in the comparison; only the freshly minted per-run
+    identifiers are removed.
+    """
+    if isinstance(value, dict):
+        return {k: _stable(v) for k, v in value.items() if k not in _VOLATILE_KEYS}
+    if isinstance(value, tuple):
+        return tuple(_stable(v) for v in value)
+    if isinstance(value, list):
+        return [_stable(v) for v in value]
+    return value
+
+
+@respx.mock
 async def test_turn_sse_frames_the_same_events() -> None:
-    with agent.override(model=TestModel(custom_output_text="hello")):
+    # Pin TestModel to a single tool and mock its back channel: calling every
+    # exposed tool runs them concurrently, so their tool-result events arrive in
+    # a nondeterministic order that diverges between the two independent runs.
+    respx.get("http://app:8000/api/v1/agent/networks").mock(
+        return_value=httpx.Response(200, json=[{"id": "n1", "name": "scenario-a"}])
+    )
+    with agent.override(
+        model=TestModel(call_tools=["list_networks"], custom_output_text="hello")
+    ):
         framed = [e async for e in turn_sse(_request())]
         plain = [e async for e in turn_events(_request())]
     assert all(chunk.endswith("\n\n") for chunk in framed)
-    assert _parse(framed) == plain
+    assert _stable(_parse(framed)) == _stable(plain)
 
 
 @respx.mock
