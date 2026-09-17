@@ -14,6 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
+from agent.skills import is_known_skill
 from pypsa_app.backend.api.deps import (
     get_active_user,
     get_db,
@@ -39,6 +40,7 @@ from pypsa_app.backend.schemas.agent import (
     AgentSessionUpdate,
     FigureRenderFailure,
     PendingRun,
+    SkillActivate,
     TurnStartedResponse,
 )
 from pypsa_app.backend.schemas.artifacts import ArtifactContent
@@ -172,6 +174,29 @@ def update_session(
     # or blank clears it.
     if "instructions" in body.model_fields_set:
         session.instructions = body.instructions or None
+    db.commit()
+    db.refresh(session)
+    return session
+
+
+@router.post(
+    "/sessions/{session_id}/activate-skill", response_model=AgentSessionResponse
+)
+def activate_skill(
+    session_id: uuid.UUID,
+    body: SkillActivate,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_active_user)],
+) -> AgentSession:
+    """Deterministic, app-called activation (e.g. the composer's `/study`
+    control) — never routed through the model. One-way: this only sets a
+    known skill, it never clears one, so re-activating the same skill is an
+    idempotent no-op.
+    """
+    session = _own_session(db, user, session_id)
+    if not is_known_skill(body.skill):
+        raise HTTPException(422, f"Unknown skill: {body.skill!r}")
+    session.active_skill = body.skill
     db.commit()
     db.refresh(session)
     return session

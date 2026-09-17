@@ -154,6 +154,42 @@ def test_backchannel_report_joins_the_sessions_project(
     assert report.project_id == project.id
 
 
+def test_backchannel_activates_skill(agent_client: TestClient, db: Session) -> None:
+    """The model-called route flips the same column the session endpoint does."""
+    owner = add_user(db)
+    project = _add_project(db, owner)
+    token = _mint_turn(db, owner, project)
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/activate-skill",
+        json={"skill": "study"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 200, r.text
+    assert r.json() == {"active_skill": "study"}
+    session = db.scalars(
+        select(AgentSession).where(AgentSession.project_id == project.id)
+    ).one()
+    assert session.active_skill == "study"
+
+
+def test_backchannel_activate_unknown_skill_is_422(
+    agent_client: TestClient, db: Session
+) -> None:
+    owner = add_user(db)
+    project = _add_project(db, owner)
+    token = _mint_turn(db, owner, project)
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/activate-skill",
+        json={"skill": "nope"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 422
+
+
 def test_backchannel_member_removed_from_project_is_404_on_networks(
     agent_client: TestClient, db: Session
 ) -> None:
@@ -314,6 +350,58 @@ def test_update_other_users_session_is_404(agent_client, other_user_client) -> N
         f"{AGENT_PREFIX}/sessions/{session_id}", json={"model": None}
     )
     assert r.status_code == 404
+
+
+def test_activate_skill(agent_client) -> None:
+    session_id = _create_session(agent_client)
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/{session_id}/activate-skill",
+        json={"skill": "study"},
+    )
+
+    assert r.status_code == 200, r.text
+    assert r.json()["active_skill"] == "study"
+
+
+def test_activate_skill_on_other_users_session_is_404(
+    agent_client, other_user_client
+) -> None:
+    session_id = _create_session(agent_client)
+
+    r = other_user_client.post(
+        f"{AGENT_PREFIX}/sessions/{session_id}/activate-skill",
+        json={"skill": "study"},
+    )
+
+    assert r.status_code == 404
+
+
+def test_activate_unknown_skill_is_422(agent_client) -> None:
+    session_id = _create_session(agent_client)
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/{session_id}/activate-skill",
+        json={"skill": "nope"},
+    )
+
+    assert r.status_code == 422
+
+
+def test_reactivating_skill_is_idempotent(agent_client) -> None:
+    session_id = _create_session(agent_client)
+
+    agent_client.post(
+        f"{AGENT_PREFIX}/sessions/{session_id}/activate-skill",
+        json={"skill": "study"},
+    )
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/{session_id}/activate-skill",
+        json={"skill": "study"},
+    )
+
+    assert r.status_code == 200, r.text
+    assert r.json()["active_skill"] == "study"
 
 
 def test_create_session_creates_its_dir_eagerly(

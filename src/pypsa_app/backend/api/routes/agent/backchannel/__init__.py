@@ -15,6 +15,7 @@ from pypsa_app.backend.api.routes.agent.backchannel import (
     networks,
     reports,
     runs,
+    skills,
     workspace,
 )
 
@@ -28,5 +29,6 @@ router.include_router(artifacts.router)
 router.include_router(baseline.router)
 router.include_router(bundle.router)
 router.include_router(configs.router)
+router.include_router(skills.router)
 
 __all__ = ["router"]

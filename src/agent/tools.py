@@ -269,6 +269,21 @@ async def list_workflow_configs_impl(deps: TurnDeps) -> dict[str, Any]:
     return {"error": _back_channel_error(response)}
 
 
+async def activate_skill_impl(deps: TurnDeps, skill: str) -> dict[str, Any]:
+    """Turn on a skill for the rest of the session through the app."""
+    try:
+        response = await deps.http.post(
+            f"{deps.app_base_url}/api/v1/agent/activate-skill",
+            headers=_headers(deps),
+            json={"skill": skill},
+        )
+    except httpx.HTTPError as e:
+        return {"error": f"Could not activate the skill: {e}"}
+    if response.is_success:
+        return json_dict(response)
+    return {"error": _back_channel_error(response)}
+
+
 async def snakemake_impl(
     deps: TurnDeps,
     targets: list[str] | None = None,
@@ -509,6 +524,17 @@ async def save_report(
     )
     response.raise_for_status()
     return json_dict(response)
+
+
+@agent.tool
+async def activate_skill(ctx: RunContext[TurnDeps], skill: str) -> dict[str, Any]:
+    """Turn on a guided skill (e.g. "study") for the rest of the session.
+
+    Call this ONLY after the user has confirmed they want the guided study,
+    never on your own initiative from a suggestion you made in prose. It
+    takes effect starting the next turn.
+    """
+    return await activate_skill_impl(ctx.deps, skill)
 
 
 @agent.tool(prepare=_project_present)

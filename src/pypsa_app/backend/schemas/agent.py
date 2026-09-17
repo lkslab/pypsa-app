@@ -130,6 +130,17 @@ class AgentSessionUpdate(BaseModel):
     instructions: str | None = Field(default=None, max_length=64_000)
 
 
+class SkillActivate(BaseModel):
+    """Activate a skill, validated against the registry (`is_known_skill`),
+    never a hardcoded set, so a future skill slots in without a schema change."""
+
+    skill: str = Field(min_length=1, max_length=64)
+
+
+class AgentSkillActivatedResponse(BaseModel):
+    active_skill: str
+
+
 class AgentSessionAdminResponse(BaseModel):
     """One session as the admin listing sees it, identity and placement, no messages."""
 
