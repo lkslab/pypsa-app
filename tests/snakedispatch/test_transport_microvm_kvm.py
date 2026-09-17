@@ -255,6 +255,10 @@ async def test_cancel_on_a_sleeping_run_leaves_no_sandbox_and_a_retry_succeeds(
         page = await Sandbox.list_with(labels={microvm.LABEL_KIND: "run"})
         assert microvm.sandbox_name(JOB_ID) not in {h.name for h in page.sandboxes}
 
+        # job-1 needed a long sleep to still be running when cancelled; job-2
+        # is expected to complete, so overwrite the wrapper's pixi (same path,
+        # <workdir>/pixi) with a fast one before launching it.
+        write_fake_pixi(workdir, sleep=0.0)
         _status, created = await backend.create(
             "job-2", JobCreate(workdir_path=str(workdir))
         )
