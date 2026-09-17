@@ -236,6 +236,50 @@ cleanly. The app refuses to boot against a database whose schema has drifted or
 that is stamped with an unknown revision, so recreate the database after
 regenerating.
 
+### Stack suites
+
+The unit suite above needs nothing running. Three more suites need the Docker
+compose stack:
+
+| Suite | Where | Command |
+|---|---|---|
+| Black-box integration | `tests/integration/` | `make test-integration` |
+| Browser e2e | `e2e/` (Playwright) | `make test-e2e` |
+
+Boot the stack first with `make test-stack-up`, then run either suite against
+it (a warm stack is re-runnable, so running one suite and then the other, or
+running the same suite twice, is fine). Both suites drive the stack over HTTP
+only, never importing the app or touching its database directly.
+
+The stack's assistant talks to a scripted fake model instead of a real
+provider, driven by one-line directives in the user turn: `!shell <command>`
+runs a shell command as a tool call, `!python` (with the script on the
+following lines) runs it as Python, and `!dryrun <configfile> [args...]` runs
+a `snakemake --dry-run`-shaped tool call against the given config. This lets
+the integration suite exercise the assistant's tool-calling path over HTTP
+without a real LLM API key.
+
+On a host that exposes `/dev/kvm` (nested virtualization), the test stack
+comes up sandboxed: tool calls and workflow runs execute inside microVMs
+instead of directly in the containers. Two environment variables key off
+that:
+
+- `PYPSA_APP_TEST_REQUIRE_SANDBOX=1` fails the sandbox-only tests instead of
+  skipping them when the stack turns out not to be sandboxed — set it when
+  you expect a sandboxed stack and want a silent fallback to fail loudly.
+- `PYPSA_APP_TEST_LAUNCHER_CONTAINER=<container name>` opts into the
+  docker-driven launcher-restart test, which restarts the named container
+  with `docker restart` and expects the affected run to recover. It is
+  skipped unless this is set, since it manages the stack directly rather than
+  only talking to it over HTTP.
+
+```bash
+make test-stack-up
+PYPSA_APP_TEST_REQUIRE_SANDBOX=1 PYPSA_APP_TEST_LAUNCHER_CONTAINER=pypsa-app-snakedispatch make test-integration
+make test-e2e
+make test-stack-down
+```
+
 ## License
 
 The PyPSA App is licensed under the `AGPL-3.0` license.
