@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import builtins
 import logging
+import shlex
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -100,6 +101,9 @@ class FakeSandboxHandle:
         self.kill_calls = 0
         self.destroy_calls = 0
         self.detached = False
+        # Every `shell` call the transport makes on this handle, as
+        # {"command": ..., "cwd": ...}. `_launch_wrapper` is the only caller.
+        self.shell_calls: list[dict[str, Any]] = []
 
     def config(self) -> dict[str, Any]:
         cfg: dict[str, Any] = {}
@@ -111,6 +115,16 @@ class FakeSandboxHandle:
 
     async def exec(self, *args: Any, **kwargs: Any) -> None:
         del args, kwargs
+
+    async def shell(
+        self,
+        command: str,
+        *,
+        cwd: str | None = None,
+        timeout: float | None = None,  # noqa: ASYNC109 matches the real SDK's signature
+    ) -> None:
+        del timeout
+        self.shell_calls.append({"command": command, "cwd": cwd})
 
     async def stop(self, timeout: float | None = None) -> None:  # noqa: ASYNC109 matches the real SDK's signature
         del timeout
@@ -159,6 +173,9 @@ class FakeSandboxSDK:
         self.handles: dict[str, FakeSandboxHandle] = {}
         self.create_calls: list[dict[str, Any]] = []
         self.create_error: type[BaseException] | None = None
+        # The handle class `create` builds. A test overrides it to inject a
+        # handle whose `shell` fails, exercising the wrapper-launch teardown.
+        self.handle_cls: type[FakeSandboxHandle] = FakeSandboxHandle
         self.page_size = page_size
         self.list_with_cursors: list[str | None] = []
 
@@ -170,7 +187,7 @@ class FakeSandboxSDK:
         if self.create_error is not None:
             error = self.create_error
             raise error("boom")
-        handle = FakeSandboxHandle(
+        handle = self.handle_cls(
             self,
             name=name,
             status=SandboxStatus.RUNNING,
@@ -354,7 +371,7 @@ class TestRunEnv:
 
 
 class TestSpawnDetached:
-    async def test_passes_cmd_labels_max_duration_and_detach_flags(
+    async def test_boots_idle_then_daemonises_the_wrapper(
         self, fake_sandbox: FakeSandboxSDK, fake_image: FakeImage, tmp_path: Path
     ) -> None:
         del fake_image
@@ -367,7 +384,8 @@ class TestSpawnDetached:
 
         [call] = fake_sandbox.create_calls
         assert call["name"] == f"run-{JOB_ID}"
-        assert call["cmd"] == ["bash", script]
+        # The VM boots idle; the wrapper is not its main command.
+        assert "cmd" not in call
         assert call["labels"] == {
             microvm.LABEL_KIND: "run",
             microvm.LABEL_JOB: JOB_ID,
@@ -376,7 +394,60 @@ class TestSpawnDetached:
         assert call["max_duration"] == 3600
         assert call["detached"] is True
         assert call["ephemeral"] is False
-        assert fake_sandbox.handles[f"run-{JOB_ID}"].detached is True
+
+        # The wrapper is daemonised in-guest by a follow-up shell call, then
+        # the sandbox is detached.
+        handle = fake_sandbox.handles[f"run-{JOB_ID}"]
+        [shell_call] = handle.shell_calls
+        assert shell_call["command"] == (
+            f"setsid bash {shlex.quote(script)} </dev/null >/dev/null 2>&1 &"
+        )
+        assert shell_call["cwd"] == WORKDIR
+        assert handle.detached is True
+
+    async def test_wrapper_launch_failure_tears_down_the_sandbox(
+        self,
+        fake_sandbox: FakeSandboxSDK,
+        fake_image: FakeImage,
+        tmp_path: Path,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """A booted VM whose in-guest wrapper launch fails must be destroyed
+        before the `LaunchError` propagates, or it would hold a `max_vms`
+        slot until the next boot sweep.
+        """
+        del fake_image
+
+        class _FailingShellHandle(FakeSandboxHandle):
+            async def shell(
+                self,
+                command: str,
+                *,
+                cwd: str | None = None,
+                timeout: float | None = None,  # noqa: ASYNC109 matches the real SDK
+            ) -> None:
+                del command, cwd, timeout
+                msg = "shell failed"
+                raise MicrosandboxError(msg)
+
+        fake_sandbox.handle_cls = _FailingShellHandle
+        transport = _started_transport()
+        name = microvm.sandbox_name(JOB_ID)
+
+        with (
+            caplog.at_level(logging.WARNING),
+            pytest.raises(LaunchError, match="The run sandbox failed to start"),
+        ):
+            await transport.spawn_detached(
+                str(tmp_path / "run.sh"), job_id=JOB_ID, workdir=WORKDIR
+            )
+
+        # The sandbox was created, then destroyed on the failed launch.
+        assert len(fake_sandbox.create_calls) == 1
+        assert name not in fake_sandbox.handles
+        assert any(
+            r.levelno == logging.WARNING and r.job_id == JOB_ID for r in caplog.records
+        )
 
     async def test_raises_launcher_busy_at_the_cap(
         self, fake_sandbox: FakeSandboxSDK, fake_image: FakeImage, tmp_path: Path

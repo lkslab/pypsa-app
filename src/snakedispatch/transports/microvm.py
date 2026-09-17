@@ -11,10 +11,14 @@ a run to its named sandbox (`run-<job_id>`) through the microsandbox SDK
 instead of a host pid. `start()` checks the host, boot-probes the guest
 image and reconciles every sandbox this launcher already owns (a dead one
 destroyed, an orphan missing its `run.sh` marker stopped and destroyed,
-everything else reattached). `spawn_detached` launches the wrapper script as
-the sandbox's own main command (`cmd=["bash", script]`, `detached=True`), so
-the VM's lifetime is the run's lifetime, and `release` tears down whatever
-is left once a run has exited. An `asyncio.Lock` held from the busy-count
+everything else reattached). `spawn_detached` boots the VM idle (`detached=True`,
+no main command) and then daemonises the wrapper inside the guest
+(`setsid bash run.sh </dev/null >/dev/null 2>&1 &`), the same shape as the local
+`ProcessTransport` (`start_new_session=True` with closed stdio). A wrapper run
+as the sandbox's own detached main command never executes, it dies before its
+first line, so the pid file never appears; a booted-idle VM plus an in-guest
+daemon is what the run needs. `release` tears down whatever is left once a run
+has exited. An `asyncio.Lock` held from the busy-count
 through sandbox creation keeps two concurrent `spawn_detached` calls from
 both passing the `max_vms` cap and over-committing the host.
 """
@@ -24,6 +28,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import shlex
 import shutil
 import tempfile
 from pathlib import Path
@@ -363,12 +368,19 @@ class MicroVMTransport(ProcessTransport):
         self,
         name: str,
         image: PreparedImage,
-        script: str,
         job_id: str,
         workdir: str,
         max_duration: float | None,
         shadow_root: Path,
     ) -> Sandbox:
+        """Boot the run's VM idle, no main command.
+
+        The wrapper is launched afterwards by `_launch_wrapper`, not as the
+        sandbox's main command: a detached main command dies before it runs
+        (see this module's docstring), so the VM boots idle and stays up on
+        its own init until the wrapper's exit is seen and `release` tears it
+        down.
+        """
         return await Sandbox.create(
             name,
             image=Image.oci(
@@ -386,17 +398,29 @@ class MicroVMTransport(ProcessTransport):
             env=run_env(self._config),
             volumes=run_volumes(workdir, job_id, self._config, shadow_root),
             labels={LABEL_KIND: _KIND_RUN, LABEL_JOB: job_id, LABEL_WORKDIR: workdir},
-            cmd=["bash", script],
             max_duration=max_duration,
             idle_timeout=None,
             pull_policy=image.pull_policy,
         )
 
+    async def _launch_wrapper(
+        self, sandbox: Sandbox, script: str, workdir: str
+    ) -> None:
+        """Start the run's wrapper as a daemon inside the booted guest.
+
+        `setsid` plus closed stdio detaches it from the exec session so
+        `shell` returns at once while the wrapper keeps running and writes its
+        own pid to the control-dir bind. This mirrors the local
+        `ProcessTransport` (`start_new_session=True`, stdio to `DEVNULL`); the
+        guest env and user are the sandbox's own, inherited from `create`.
+        """
+        start = f"setsid bash {shlex.quote(script)} </dev/null >/dev/null 2>&1 &"
+        await sandbox.shell(start, cwd=workdir, timeout=STOP_TIMEOUT)
+
     async def _replace_stale_sandbox(
         self,
         name: str,
         image: PreparedImage,
-        script: str,
         job_id: str,
         workdir: str,
         max_duration: float | None,
@@ -413,7 +437,7 @@ class MicroVMTransport(ProcessTransport):
             await existing.destroy(force=True, timeout=STOP_TIMEOUT)
         try:
             return await self._create_sandbox(
-                name, image, script, job_id, workdir, max_duration, shadow_root
+                name, image, job_id, workdir, max_duration, shadow_root
             )
         except MicrosandboxError as e:
             logger.warning(
@@ -446,11 +470,11 @@ class MicroVMTransport(ProcessTransport):
             sandbox: Sandbox | None
             try:
                 sandbox = await self._create_sandbox(
-                    name, image, script, job_id, workdir, max_duration, shadow_root
+                    name, image, job_id, workdir, max_duration, shadow_root
                 )
             except SandboxAlreadyExistsError:
                 sandbox = await self._replace_stale_sandbox(
-                    name, image, script, job_id, workdir, max_duration, shadow_root
+                    name, image, job_id, workdir, max_duration, shadow_root
                 )
                 if sandbox is None:
                     return
@@ -462,6 +486,28 @@ class MicroVMTransport(ProcessTransport):
                 )
                 msg = "The run sandbox failed to start"
                 raise LaunchError(msg) from e
+
+        # The VM is booted idle; daemonise the wrapper inside it. A failure
+        # here leaves a booted VM with no run, so tear it down before raising,
+        # or it would hold a `max_vms` slot until the next boot sweep.
+        try:
+            await self._launch_wrapper(sandbox, script, workdir)
+        except MicrosandboxError as e:
+            try:
+                await sandbox.destroy(force=True, timeout=STOP_TIMEOUT)
+            except MicrosandboxError:
+                logger.warning(
+                    "failed to destroy run sandbox after a failed wrapper launch",
+                    exc_info=True,
+                    extra={"job_id": job_id},
+                )
+            logger.warning(
+                "run wrapper failed to launch",
+                exc_info=True,
+                extra={"job_id": job_id},
+            )
+            msg = "The run sandbox failed to start"
+            raise LaunchError(msg) from e
 
         await sandbox.detach()
 
