@@ -23,6 +23,15 @@ describe("keys", () => {
     expect(keys.mapGeo("n1", undefined)).toEqual(["map-geo", "n1", ""])
     expect(keys.mapMetrics("n1", "AC")).toEqual(["map-metrics", "n1", "AC"])
     expect(keys.mapMetrics("n1", undefined)).toEqual(["map-metrics", "n1", ""])
+    expect(keys.mapFrames("n1", "AC", "h", { start: "a", end: "b" })).toEqual([
+      "map-frames",
+      "n1",
+      "AC",
+      "h",
+      "a",
+      "b",
+    ])
+    expect(keys.mapFrames("n1", undefined, undefined, null)).toEqual(["map-frames", "n1", "", "", "", ""])
 
     expect(keys.projects()).toEqual(["projects"])
     expect(keys.projectsList({ limit: 10 })).toEqual(["projects", { limit: 10 }])

@@ -130,8 +130,9 @@ npx openapi-typescript ../../openapi.json -o src/lib/api/schema.d.ts
   a dynamic `import()` (dialogs/confirms opened from `AppDialogs.tsx`, `WorkspaceShell`, lazy tab
   panels) stays off the barrel — re-exporting it statically would pull it into the main bundle
   and undo the code split. `features/tables` renders a network tab's component tables. `features/map`
-  renders a network tab's map lens over two record-backed endpoints, `GET /networks/{id}/map` for
-  geometry and `GET /networks/{id}/map/metrics` for PyPSA's capacity statistics per bus and carrier.
+  renders a network tab's map lens over three record-backed endpoints, `GET /networks/{id}/map` for
+  geometry, `GET /networks/{id}/map/metrics` for PyPSA's capacity statistics per bus and carrier,
+  and `GET /networks/{id}/map/frames` for per-step energy balance and flow.
 - `src/components/` — cross-feature UI. `shell/` is the app chrome (`AppShell`, tab strip, URL
   sync, `AppDialogs.tsx` as the dialog host, see below); `niko-table/` is a vendored table
   subsystem exempted from some lint rules (see Lint below); `ui/` is shadcn primitives;

@@ -41,10 +41,13 @@ if TYPE_CHECKING:
     from pypsa_app.backend.services.record import RecordSQL
 
 __all__ = [
+    "ONE_PORT_COMPONENTS",
     "MapBranchMetrics",
     "MapBusMetrics",
     "MapMetrics",
     "UnknownBusCarrierError",
+    "branch_ports",
+    "member_port_counts",
     "network_map_metrics",
 ]
 
@@ -144,8 +147,8 @@ def network_map_metrics(record_path: Path, bus_carrier: str | None) -> MapMetric
 
         carrier_of_bus = dict(zip(buses["name"], buses["carrier"], strict=True))
         nyears = sql.snapshot_count / _HOURS_PER_YEAR
-        ports = _branch_ports(sql, carrier_of_bus, nyears)
-        member_ports = _member_port_counts(ports, resolved)
+        ports = branch_ports(sql, carrier_of_bus, nyears)
+        member_ports = member_port_counts(ports, resolved)
 
         transmitting = member_ports.loc[member_ports["x_ports"] > 1, "own_carrier"]
         transmission_carriers = sorted(transmitting.dropna().unique())
@@ -192,15 +195,17 @@ def _empty_metrics() -> MapMetrics:
     )
 
 
-def _branch_ports(
+def branch_ports(
     sql: RecordSQL, carrier_of_bus: dict[str, str], nyears: float
 ) -> pd.DataFrame:
     """One row per port of every present branch member.
 
-    Has columns `component`, `name`, `bus`, `role`, `bus_carrier`, `own_carrier`
-    (`None` for a component with no `carrier` attribute, such as `Transformer`),
-    `nom`, `nom_opt`, `capex`, `active`. `nom_opt` and `capex` are 0 for every
-    member when the record has no results, never missing.
+    Has columns `component`, `name`, `bus`, `role`, `order_key`, `port`
+    (the port's 0-based position within its member, by connection
+    `order_key`), `bus_carrier`, `own_carrier` (`None` for a component with no
+    `carrier` attribute, such as `Transformer`), `nom`, `nom_opt`, `capex`,
+    `active`. `nom_opt` and `capex` are 0 for every member when the record has
+    no results, never missing.
     """
     frames = []
     for component in BRANCH_COMPONENTS:
@@ -209,9 +214,13 @@ def _branch_ports(
         # View names are our own `conn_<component>`/`static_<component>`, one
         # of the fixed component types above, never request input.
         conn_view = sql.connections_of(component)
-        conns = sql.query(f"SELECT name, bus, role FROM {conn_view}")  # noqa: S608
+        conns = sql.query(
+            f"SELECT name, bus, role, order_key FROM {conn_view}"  # noqa: S608
+        )
         if conns.empty:
             continue
+        conns = conns.sort_values("order_key")
+        conns["port"] = conns.groupby("name").cumcount()
         static_view = sql.static(component)
         statics = sql.query(f"SELECT * FROM {static_view}")  # noqa: S608
         nom_col = _BRANCH_NOMINAL[component]
@@ -235,6 +244,8 @@ def _branch_ports(
                 "name",
                 "bus",
                 "role",
+                "order_key",
+                "port",
                 "own_carrier",
                 "active",
                 "nom",
@@ -246,7 +257,7 @@ def _branch_ports(
     return pd.concat(frames, ignore_index=True)
 
 
-def _member_port_counts(ports: pd.DataFrame, resolved: str) -> pd.DataFrame:
+def member_port_counts(ports: pd.DataFrame, resolved: str) -> pd.DataFrame:
     """One row per branch member, its `x_ports` count and its own attributes."""
     columns = [
         "component",

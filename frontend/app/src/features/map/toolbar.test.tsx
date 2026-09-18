@@ -141,6 +141,26 @@ describe("MapToolbar", () => {
     })
   })
 
+  it("picking Balance writes buses, branches and preset in one patch", async () => {
+    http.route(`/api/v1/networks/${NETWORK_ID}/map/metrics`, SOLVED_METRICS)
+    setup()
+    await waitFor(() => expect(screen.queryByText(/No results yet/)).not.toBeInTheDocument())
+
+    const combos = screen.getAllByRole("combobox")
+    await userEvent.click(combos[1]) // preset
+    await userEvent.click(await screen.findByRole("option", { name: /Balance/ }))
+
+    await waitFor(() => expect(entryOf()?.state.preset).toBe("balance"))
+    expect(entryOf()?.state.buses).toBe("energy_balance")
+    expect(entryOf()?.state.branches).toBe("flow")
+    expect(setTabStateCalls).toHaveLength(1)
+    expect(setTabStateCalls[0][2]).toEqual({
+      preset: "balance",
+      buses: "energy_balance",
+      branches: "flow",
+    })
+  })
+
   it("picking a metric clears the preset", async () => {
     http.route(`/api/v1/networks/${NETWORK_ID}/map/metrics`, SOLVED_METRICS)
     setup()
@@ -167,6 +187,28 @@ describe("MapToolbar", () => {
 
     await userEvent.click(expansion)
     expect(entryOf()?.state.preset).toBeUndefined()
+  })
+
+  it("an unsolved payload locks Balance and the two time-varying metric entries", async () => {
+    setup()
+    await screen.findByText(/No results yet/)
+
+    const combos = screen.getAllByRole("combobox")
+    await userEvent.click(combos[1]) // preset
+    const balance = await screen.findByRole("option", { name: /Balance/ })
+    expect(balance).toHaveAttribute("aria-disabled", "true")
+    await userEvent.click(balance)
+    expect(entryOf()?.state.preset).toBeUndefined()
+    await userEvent.keyboard("{Escape}")
+
+    await userEvent.click(combos[2]) // bus metric
+    const energyBalance = await screen.findByRole("option", { name: /Energy Balance/ })
+    expect(energyBalance).toHaveAttribute("aria-disabled", "true")
+    await userEvent.keyboard("{Escape}")
+
+    await userEvent.click(combos[3]) // branch metric
+    const flow = await screen.findByRole("option", { name: /Flow/ })
+    expect(flow).toHaveAttribute("aria-disabled", "true")
   })
 
   it("a solved payload unlocks the options and shows no banner", async () => {

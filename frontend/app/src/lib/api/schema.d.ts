@@ -1348,6 +1348,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/networks/{network_id}/map/frames": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Network Map Frames
+         * @description One bus carrier's time-varying energy balance and flow, per step.
+         *
+         *     Read straight from the record, no network built and nothing cached
+         *     server-side. `start`/`end` window the snapshots, inclusive/exclusive.
+         */
+        get: operations["get_network_map_frames_api_v1_networks__network_id__map_frames_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/networks/{network_id}/map/metrics": {
         parameters: {
             query?: never;
@@ -3157,6 +3180,62 @@ export interface components {
             /** Y1 */
             y1: number[];
         };
+        /** MapFrameBranches */
+        MapFrameBranches: {
+            /** Carrier */
+            carrier: (string | null)[];
+            /** Component */
+            component: string[];
+            /** Flow */
+            flow: (number | null)[][];
+            /** Name */
+            name: string[];
+        };
+        /** MapFrameBuses */
+        MapFrameBuses: {
+            /** Bus */
+            bus: string[];
+            /** Carrier */
+            carrier: string[];
+            /** Energy */
+            energy: (number | null)[][];
+        };
+        /** MapFrameSteps */
+        MapFrameSteps: {
+            /** Start */
+            start: string[];
+            /** Weight */
+            weight: number[];
+        };
+        /**
+         * MapFramesResponse
+         * @description Time-varying energy balance and flow for one bus carrier, per step.
+         *
+         *     See `services.map_frames.network_map_frames`.
+         */
+        MapFramesResponse: {
+            branches: components["schemas"]["MapFrameBranches"];
+            buses: components["schemas"]["MapFrameBuses"];
+            /** Carrier */
+            carrier: string | null;
+            /** Datetime */
+            datetime: boolean;
+            /** Has Results */
+            has_results: boolean;
+            horizon: components["schemas"]["MapHorizon"] | null;
+            /**
+             * Step
+             * @enum {string}
+             */
+            step: "snapshot" | "h" | "D" | "W";
+            steps: components["schemas"]["MapFrameSteps"];
+            /** Transmission Carriers */
+            transmission_carriers: string[];
+            /** Units */
+            units: {
+                [key: string]: string;
+            };
+        };
         /**
          * MapGeoResponse
          * @description The map lens' payload for one bus carrier. See `services.map_geo.network_map`.
@@ -3178,6 +3257,15 @@ export interface components {
             units: {
                 [key: string]: components["schemas"]["MapUnitGroup"][];
             };
+        };
+        /** MapHorizon */
+        MapHorizon: {
+            /** Count */
+            count: number;
+            /** End */
+            end: string;
+            /** Start */
+            start: string;
         };
         /** MapLocations */
         MapLocations: {
@@ -6800,6 +6888,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MapGeoResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_network_map_frames_api_v1_networks__network_id__map_frames_get: {
+        parameters: {
+            query?: {
+                carrier?: string | null;
+                step?: ("snapshot" | "h" | "D" | "W") | null;
+                start?: string | null;
+                end?: string | null;
+            };
+            header?: never;
+            path: {
+                /** @description Network UUID */
+                network_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapFramesResponse"];
                 };
             };
             /** @description Validation Error */

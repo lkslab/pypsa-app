@@ -1,7 +1,7 @@
 """Network response schemas"""
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, model_validator
@@ -180,3 +180,45 @@ class MapMetricsResponse(BaseModel):
     transmission_carriers: list[str]
     buses: MapBusMetrics
     branches: MapBranchMetrics
+
+
+class MapHorizon(BaseModel):
+    start: str
+    end: str
+    count: int
+
+
+class MapFrameSteps(BaseModel):
+    start: list[str]
+    weight: list[float]
+
+
+class MapFrameBuses(BaseModel):
+    bus: list[str]
+    carrier: list[str]
+    energy: list[list[float | None]]  # energy[k][j]: step k, row j
+
+
+class MapFrameBranches(BaseModel):
+    name: list[str]
+    component: list[str]
+    carrier: list[str | None]
+    flow: list[list[float | None]]  # flow[k][i]: step k, row i
+
+
+class MapFramesResponse(BaseModel):
+    """Time-varying energy balance and flow for one bus carrier, per step.
+
+    See `services.map_frames.network_map_frames`.
+    """
+
+    carrier: str | None
+    has_results: bool
+    datetime: bool
+    step: Literal["snapshot", "h", "D", "W"]
+    units: dict[str, str]
+    horizon: MapHorizon | None
+    transmission_carriers: list[str]
+    steps: MapFrameSteps
+    buses: MapFrameBuses
+    branches: MapFrameBranches

@@ -398,6 +398,28 @@ class RecordSQL:
             msg = "the record could not be queried"
             raise RecordError(msg) from exc
 
+    @property
+    def snapshot_axis(self) -> str:
+        """The `dim_snapshot` view name, the record's whole snapshot axis.
+
+        One column, `snapshot`. Created lazily like the others.
+        """
+        view = "dim_snapshot"
+        if view not in self._views:
+            relation = cast(
+                "DuckDBPyRelation", self._record.dims["snapshot"].to_native()
+            )
+            relation.project("snapshot").create_view(view)
+            self._views.add(view)
+        return view
+
+    @property
+    def snapshot_is_timestamp(self) -> bool:
+        """Whether the snapshot axis' DuckDB column type is a TIMESTAMP variant."""
+        relation = cast("DuckDBPyRelation", self._record.dims["snapshot"].to_native())
+        dtype = str(relation.types[relation.columns.index("snapshot")])
+        return dtype.upper().startswith("TIMESTAMP")
+
     def _member_view(self, prefix: str, component: str, frames: LazyFrames) -> str:
         view = f"{prefix}_{component}"
         if component not in frames:

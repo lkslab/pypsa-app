@@ -19,6 +19,11 @@ export interface LegendReferences {
   line: { value: number; widthPx: number } | null
 }
 
+/** An SVG path for the upper half of a circle of radius `r` centred at `(cx, cy)`, left point to right point through the top - the split glyph's positive (upper) half. */
+function upperSemicirclePath(cx: number, cy: number, r: number): string {
+  return `M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx + r} ${cy}`
+}
+
 export function MapLegend(props: {
   title: string
   unit: string
@@ -26,8 +31,9 @@ export function MapLegend(props: {
   entries: LegendEntry[]
   onToggle: (carrier: string) => void
   references: LegendReferences
+  split: boolean
 }) {
-  const { title, unit, lineUnit, entries, onToggle, references } = props
+  const { title, unit, lineUnit, entries, onToggle, references, split } = props
   if (entries.length === 0) return null
 
   const size = Math.max(4, ...references.circles.map((c) => c.radiusPx * 2), references.line?.widthPx ?? 0)
@@ -61,12 +67,14 @@ export function MapLegend(props: {
           {references.circles.map((c) => (
             <div key={c.value} className="flex items-center gap-2 text-xs text-muted-foreground">
               <svg width={size} height={size} className="shrink-0">
-                <circle
-                  cx={size / 2}
-                  cy={size / 2}
-                  r={c.radiusPx}
-                  className="fill-none stroke-foreground/50"
-                />
+                {split ? (
+                  <path
+                    d={upperSemicirclePath(size / 2, size / 2, c.radiusPx)}
+                    className="fill-none stroke-foreground/50"
+                  />
+                ) : (
+                  <circle cx={size / 2} cy={size / 2} r={c.radiusPx} className="fill-none stroke-foreground/50" />
+                )}
               </svg>
               {formatValue(c.value, unit)}
             </div>

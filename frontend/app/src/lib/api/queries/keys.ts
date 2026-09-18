@@ -11,7 +11,7 @@
  */
 import type { QueryClient } from "@tanstack/react-query"
 import type { AdminSessionListParams } from "./admin"
-import type { ComponentParams, NetworkListParams } from "./networks"
+import type { ComponentParams, FramesWindow, NetworkListParams } from "./networks"
 import type { ProjectListParams } from "./projects"
 import type { RunListParams } from "./runs"
 
@@ -37,6 +37,12 @@ export const keys = {
     networkId,
     carrier ?? "",
   ],
+  mapFrames: (
+    networkId: string | undefined,
+    carrier: string | undefined,
+    step: "snapshot" | "h" | "D" | "W" | undefined,
+    window: FramesWindow | null,
+  ) => ["map-frames", networkId, carrier ?? "", step ?? "", window?.start ?? "", window?.end ?? ""],
 
   projects: () => ["projects"],
   projectsList: (params: ProjectListParams) => ["projects", params],
