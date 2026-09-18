@@ -35,6 +35,7 @@ SUCCESS_BODY = {
     "configfile": ".pypsa-app/sessions/s1/runs/1/config.yaml",
     "targets": ["results/networks/base_s.nc"],
     "manifest_path": ".pypsa-app/sessions/s1/runs/1/manifest.json",
+    "monitor_id": "mon-1",
 }
 
 
@@ -91,6 +92,17 @@ async def test_submit_bundle_posts_empty_body_and_returns_json(
     assert route.called
     assert json.loads(route.calls[0].request.content) == {}
     assert result == SUCCESS_BODY
+    assert deps.halt == "monitor mon-1 armed on run bundle-run-1"
+
+
+async def test_submit_bundle_success_hides_every_tool(deps: TurnDeps) -> None:
+    """A halted turn hides every tool on the next request, submit_bundle
+    included, so the model cannot re-submit in the same turn."""
+    deps.halt = "monitor mon-1 armed on run bundle-run-1"
+
+    names = await tool_names(deps)
+
+    assert names == set()
 
 
 @respx.mock

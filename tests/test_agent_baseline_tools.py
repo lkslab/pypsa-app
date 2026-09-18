@@ -16,7 +16,7 @@ from pydantic_ai import ModelRetry
 
 from agent import baseline_tools, tools
 from agent.deps import TurnDeps
-from agent.schemas import ProjectDirInfo
+from agent.schemas import ArmedMonitor, MonitorContext, ProjectDirInfo
 from tests.helpers.agent import tool_names
 
 BASELINE_BACKCHANNEL = "http://app:8000/api/v1/agent/baseline"
@@ -104,11 +104,13 @@ async def test_ensure_baseline_posts_model_and_variant_and_returns_json(
             201,
             json={
                 "run_id": run_id,
+                "name": "config.yaml",
                 "status": "queued",
                 "variant": "config.yaml",
                 "solved_path": "results/networks/base.nc",
                 "ready": False,
                 "created": True,
+                "monitor_id": "mon-1",
             },
         )
     )
@@ -120,6 +122,60 @@ async def test_ensure_baseline_posts_model_and_variant_and_returns_json(
     assert body == {"model": "pypsa-eur", "variant": "config.yaml"}
     assert result["run_id"] == run_id
     assert result["created"] is True
+    assert deps.halt == "monitor mon-1 armed on run config.yaml"
+
+
+@respx.mock
+async def test_ensure_baseline_ready_does_not_halt(deps: TurnDeps) -> None:
+    """A completed, ready baseline never carries a monitor to halt on."""
+    run_id = "8a3a2e6e-0000-0000-0000-000000000000"
+    respx.post(BASELINE_BACKCHANNEL).mock(
+        return_value=httpx.Response(
+            201,
+            json={
+                "run_id": run_id,
+                "name": "config.yaml",
+                "status": "success",
+                "variant": "config.yaml",
+                "solved_path": "results/networks/base.nc",
+                "ready": True,
+                "created": False,
+                "monitor_id": None,
+            },
+        )
+    )
+
+    await baseline_tools.ensure_baseline_impl(deps, "pypsa-eur", "config.yaml")
+
+    assert deps.halt is None
+
+
+@respx.mock
+async def test_ensure_baseline_terminal_failure_without_monitor_does_not_halt(
+    deps: TurnDeps,
+) -> None:
+    """A dead baseline (ready false, no monitor armed) never strands the
+    model waiting on a watch that was never set."""
+    run_id = "8a3a2e6e-0000-0000-0000-000000000000"
+    respx.post(BASELINE_BACKCHANNEL).mock(
+        return_value=httpx.Response(
+            201,
+            json={
+                "run_id": run_id,
+                "name": "config.yaml",
+                "status": "failed",
+                "variant": "config.yaml",
+                "solved_path": "results/networks/base.nc",
+                "ready": False,
+                "created": False,
+                "monitor_id": None,
+            },
+        )
+    )
+
+    await baseline_tools.ensure_baseline_impl(deps, "pypsa-eur", "config.yaml")
+
+    assert deps.halt is None
 
 
 @respx.mock
@@ -198,6 +254,70 @@ async def test_get_baseline_422_raises_model_retry(deps: TurnDeps) -> None:
 
     with pytest.raises(ModelRetry, match="overlay missing"):
         await baseline_tools.get_baseline_impl(deps, "pypsa-eur", "config.yaml")
+
+
+@respx.mock
+async def test_get_baseline_not_ready_and_armed_halts(deps: TurnDeps) -> None:
+    """A not-ready run already watched by an earlier ensure_baseline call
+    halts, instead of letting the model check it again next turn."""
+    run_id = "8a3a2e6e-0000-0000-0000-000000000000"
+    deps.monitors = MonitorContext(
+        armed=[
+            ArmedMonitor(
+                id="mon-1",
+                kind="run",
+                subject_id=run_id,
+                name="config.yaml",
+                started_at="2026-01-01T00:00:00",
+            )
+        ]
+    )
+    respx.get(BASELINE_BACKCHANNEL).mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "run_id": run_id,
+                "name": "config.yaml",
+                "status": "running",
+                "variant": "config.yaml",
+                "solved_path": "results/networks/base.nc",
+                "ready": False,
+                "created": False,
+                "monitor_id": None,
+            },
+        )
+    )
+
+    await baseline_tools.get_baseline_impl(deps, "pypsa-eur", "config.yaml")
+
+    assert deps.halt == "monitor mon-1 armed on run config.yaml"
+
+
+@respx.mock
+async def test_get_baseline_not_ready_and_unarmed_does_not_halt(
+    deps: TurnDeps,
+) -> None:
+    """Nothing watches this run yet, so a plain status read must not halt."""
+    run_id = "8a3a2e6e-0000-0000-0000-000000000000"
+    respx.get(BASELINE_BACKCHANNEL).mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "run_id": run_id,
+                "name": "config.yaml",
+                "status": "running",
+                "variant": "config.yaml",
+                "solved_path": "results/networks/base.nc",
+                "ready": False,
+                "created": False,
+                "monitor_id": None,
+            },
+        )
+    )
+
+    await baseline_tools.get_baseline_impl(deps, "pypsa-eur", "config.yaml")
+
+    assert deps.halt is None
 
 
 # --- instructions ------------------------------------------------------------

@@ -16,7 +16,7 @@ from pydantic_ai import ModelRetry, RunContext
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import FunctionToolset
 
-from agent.deps import TurnDeps, back_channel_error, json_dict
+from agent.deps import TurnDeps, back_channel_error, halt_turn, json_dict
 from agent.deps import headers as _headers
 from agent.skills import study_active
 
@@ -31,7 +31,11 @@ async def _bundle_enabled(
 
 
 async def submit_bundle_impl(deps: TurnDeps) -> dict[str, Any]:
-    """POST the session's bundle for execution, returning the created run."""
+    """POST the session's bundle for execution, returning the created run.
+
+    Halts the turn on success: submission always arms a monitor over the
+    freshly dispatched run, so the caller never polls it back.
+    """
     try:
         response = await deps.http.post(
             f"{deps.app_base_url}/api/v1/agent/bundle/submit",
@@ -43,7 +47,9 @@ async def submit_bundle_impl(deps: TurnDeps) -> dict[str, Any]:
     if response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY:
         raise ModelRetry(back_channel_error(response))
     if response.is_success:
-        return json_dict(response)
+        body = json_dict(response)
+        halt_turn(deps, f"monitor {body['monitor_id']} armed on run {body['name']}")
+        return body
     return {"error": back_channel_error(response)}
 
 

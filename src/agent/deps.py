@@ -23,6 +23,13 @@ class TurnDeps:
     knowledge: KnowledgeConfig | None = None
     model: Model | None = None
     monitors: MonitorContext | None = None
+    halt: str | None = None
+
+
+def halt_turn(deps: TurnDeps, reason: str) -> None:
+    """Stop offering tools for the rest of the turn. First reason wins."""
+    if deps.halt is None:
+        deps.halt = reason
 
 
 def headers(deps: TurnDeps) -> dict[str, str]:

@@ -493,7 +493,13 @@ async def test_snakemake_execute_emits_run_created() -> None:
     run_id = "8a3a2e6e-0000-0000-0000-000000000000"
     respx.post("http://app:8000/api/v1/agent/runs").mock(
         return_value=httpx.Response(
-            201, json={"run_id": run_id, "status": "queued", "name": "run-x"}
+            201,
+            json={
+                "run_id": run_id,
+                "status": "queued",
+                "name": "run-x",
+                "monitor_id": "mon-1",
+            },
         )
     )
 
@@ -517,7 +523,13 @@ async def test_run_config_emits_run_created() -> None:
     run_id = "8a3a2e6e-0000-0000-0000-000000000000"
     route = respx.post("http://app:8000/api/v1/agent/runs").mock(
         return_value=httpx.Response(
-            201, json={"run_id": run_id, "status": "queued", "name": "config.yaml"}
+            201,
+            json={
+                "run_id": run_id,
+                "status": "queued",
+                "name": "config.yaml",
+                "monitor_id": "mon-1",
+            },
         )
     )
 
@@ -553,7 +565,13 @@ async def test_run_config_available_without_exec_config() -> None:
     run_id = "8a3a2e6e-0000-0000-0000-000000000000"
     respx.post("http://app:8000/api/v1/agent/runs").mock(
         return_value=httpx.Response(
-            201, json={"run_id": run_id, "status": "queued", "name": "config.yaml"}
+            201,
+            json={
+                "run_id": run_id,
+                "status": "queued",
+                "name": "config.yaml",
+                "monitor_id": "mon-1",
+            },
         )
     )
     project = ProjectDirInfo(
@@ -627,6 +645,7 @@ async def test_ensure_baseline_emits_run_created() -> None:
                 "solved_path": "results/networks/base.nc",
                 "ready": False,
                 "created": True,
+                "monitor_id": "mon-1",
             },
         )
     )
@@ -695,6 +714,7 @@ async def test_submit_bundle_emits_run_created() -> None:
                 "configfile": ".pypsa-app/sessions/s1/runs/1/config.yaml",
                 "targets": ["results/networks/base_s.nc"],
                 "manifest_path": ".pypsa-app/sessions/s1/runs/1/manifest.json",
+                "monitor_id": "mon-1",
             },
         )
     )
@@ -714,11 +734,15 @@ async def test_submit_bundle_emits_run_created() -> None:
 
 
 @respx.mock
+@respx.mock
 async def test_snakemake_dry_run_emits_no_run_created() -> None:
     project = ProjectDirInfo(
         project_id="dead0000-0000-0000-0000-000000000000",
         workflow_url="http://repo",
         workdir="/nonexistent/projects/dead0000-0000-0000-0000-000000000000",
+    )
+    respx.get("http://app:8000/api/v1/agent/workspace").mock(
+        return_value=httpx.Response(200, json={"status": "absent"})
     )
 
     async def stream_model(messages, info: AgentInfo):
@@ -862,3 +886,72 @@ async def test_unreachable_endpoint_becomes_error_event() -> None:
     events = [e async for e in turn_events(request)]
     assert events[-1][0] == "done"
     assert any(n == "error" for n, _ in events)
+
+
+@respx.mock
+async def test_run_config_monitor_halts_and_hides_every_tool() -> None:
+    """A run_config dispatch that comes back with a monitor_id halts: the
+    model's next request carries no tools at all and the halt notice, so it
+    gets exactly one more request to report and end the turn."""
+    run_id = "8a3a2e6e-0000-0000-0000-000000000000"
+    respx.post("http://app:8000/api/v1/agent/runs").mock(
+        return_value=httpx.Response(
+            201,
+            json={
+                "run_id": run_id,
+                "status": "queued",
+                "name": "config.yaml",
+                "monitor_id": "mon-9",
+            },
+        )
+    )
+    received_messages: list[list] = []
+    received_info: list[AgentInfo] = []
+
+    async def stream_model(messages, info: AgentInfo):
+        received_messages.append(list(messages))
+        received_info.append(info)
+        if len(messages) == 1:
+            args = json.dumps({"configfile": "config.yaml"})
+            yield {0: DeltaToolCall(name="run_config", json_args=args)}
+        else:
+            yield "Dispatched, I'll let you know."
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        events = [e async for e in turn_events(_exec_request())]
+
+    assert len(received_info) == 2
+    assert len(received_info[0].function_tools) > 0
+    assert received_info[1].function_tools == []
+    instructions = received_messages[1][-1].instructions or ""
+    assert (
+        "Tools are off for the rest of this turn: monitor mon-9 armed on run "
+        "config.yaml. Tell the user what is running and end your reply."
+    ) in instructions
+    names = [n for n, _ in events]
+    assert names.count("tool-call") == 1
+    assert "done" in names
+
+
+@respx.mock
+async def test_tool_call_budget_exhausted_yields_budget_error() -> None:
+    """A model that keeps calling a tool forever hits the per-turn budget
+    instead of looping past it, and the stream reports why."""
+    respx.get("http://app:8000/api/v1/agent/networks").mock(
+        return_value=httpx.Response(200, json=[{"id": "n1", "name": "scenario-a"}])
+    )
+
+    async def stream_model(messages, info: AgentInfo):
+        yield {0: DeltaToolCall(name="list_networks", json_args="{}")}
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        events = [e async for e in turn_events(_request())]
+
+    names = [n for n, _ in events]
+    assert names.count("tool-call") == 25
+    error = next(d for n, d in events if n == "error")
+    assert error == {
+        "kind": "budget",
+        "message": "Tool-call budget of 25 exhausted for this turn",
+    }
+    assert names[-1] == "done"

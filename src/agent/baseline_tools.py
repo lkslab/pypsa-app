@@ -17,7 +17,7 @@ from pydantic_ai import ModelRetry, RunContext
 from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import FunctionToolset
 
-from agent.deps import TurnDeps, back_channel_error, json_dict
+from agent.deps import TurnDeps, back_channel_error, halt_turn, json_dict
 from agent.deps import headers as _headers
 from agent.knowledge import Model
 from agent.skills import study_active
@@ -52,7 +52,15 @@ async def list_baseline_variants_impl(deps: TurnDeps, model: Model) -> dict[str,
 async def ensure_baseline_impl(
     deps: TurnDeps, model: Model, variant: str
 ) -> dict[str, Any]:
-    """Find or dispatch the project's baseline run for a model and variant."""
+    """Find or dispatch the project's baseline run for a model and variant.
+
+    Halts the turn when the found or dispatched run is not ready yet: the
+    route only arms a monitor over a living run, so a `monitor_id` on the
+    response is exactly the condition to wait on rather than report and move
+    on. A terminal, failed run comes back `ready: false` with no monitor to
+    halt on, so the model sees the failure this same turn instead of being
+    stranded.
+    """
     try:
         response = await deps.http.post(
             f"{deps.app_base_url}/api/v1/agent/baseline",
@@ -64,14 +72,23 @@ async def ensure_baseline_impl(
     if response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY:
         raise ModelRetry(back_channel_error(response))
     if response.is_success:
-        return json_dict(response)
+        body = json_dict(response)
+        monitor_id = body.get("monitor_id")
+        if not body.get("ready", False) and monitor_id is not None:
+            halt_turn(deps, f"monitor {monitor_id} armed on run {body['name']}")
+        return body
     return {"error": back_channel_error(response)}
 
 
 async def get_baseline_impl(
     deps: TurnDeps, model: Model, variant: str
 ) -> dict[str, Any]:
-    """The project's current baseline status, without dispatching a run."""
+    """The project's current baseline status, without dispatching a run.
+
+    Halts the turn when the run is not ready and `deps.monitors` already
+    watches it (armed by an earlier `ensure_baseline` call), so a repeat
+    status check never turns into a poll loop.
+    """
     try:
         response = await deps.http.get(
             f"{deps.app_base_url}/api/v1/agent/baseline",
@@ -85,7 +102,20 @@ async def get_baseline_impl(
     if response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY:
         raise ModelRetry(back_channel_error(response))
     if response.is_success:
-        return json_dict(response)
+        body = json_dict(response)
+        if not body.get("ready", False):
+            armed = deps.monitors.armed if deps.monitors is not None else []
+            watching = next(
+                (
+                    m
+                    for m in armed
+                    if m.kind == "run" and m.subject_id == body.get("run_id")
+                ),
+                None,
+            )
+            if watching is not None:
+                halt_turn(deps, f"monitor {watching.id} armed on run {watching.name}")
+        return body
     return {"error": back_channel_error(response)}
 
 

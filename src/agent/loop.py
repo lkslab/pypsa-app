@@ -14,6 +14,7 @@ from typing import Any
 import httpx
 from opentelemetry.trace import StatusCode
 from pydantic_ai import Agent
+from pydantic_ai.exceptions import UsageLimitExceeded
 from pydantic_ai.messages import (
     FunctionToolCallEvent,
     FunctionToolResultEvent,
@@ -27,13 +28,14 @@ from pydantic_ai.messages import (
     TextPartDelta,
     UserPromptPart,
 )
+from pydantic_ai.usage import UsageLimits
 
 from agent import telemetry
 from agent.deps import TurnDeps
 from agent.executor import Executor, LocalExecutor
 from agent.llm import build_model
 from agent.schemas import HistoryEntry, RecordedEntry, TextEntry, TurnRequest
-from agent.tools import agent
+from agent.tools import TOOL_CALL_BUDGET, agent
 
 logger = logging.getLogger(__name__)
 
@@ -119,7 +121,11 @@ async def turn_events(
                 deps.model = model
                 history = _to_history(request.history)
                 async with agent.iter(
-                    request.prompt, deps=deps, model=model, message_history=history
+                    request.prompt,
+                    deps=deps,
+                    model=model,
+                    message_history=history,
+                    usage_limits=UsageLimits(tool_calls_limit=TOOL_CALL_BUDGET),
                 ) as run:
                     async for node in run:
                         if Agent.is_model_request_node(node):
@@ -187,6 +193,20 @@ async def turn_events(
                         "output_tokens": usage.output_tokens,
                         "cache_read_tokens": usage.cache_read_tokens,
                         "cache_write_tokens": usage.cache_write_tokens,
+                    },
+                )
+            except UsageLimitExceeded:
+                logger.warning(
+                    "Turn hit the tool-call budget", extra={"limit": TOOL_CALL_BUDGET}
+                )
+                yield (
+                    "error",
+                    {
+                        "kind": "budget",
+                        "message": (
+                            f"Tool-call budget of {TOOL_CALL_BUDGET} exhausted "
+                            "for this turn"
+                        ),
                     },
                 )
             except Exception as e:
