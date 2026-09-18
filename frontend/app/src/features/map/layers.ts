@@ -1,13 +1,15 @@
 /**
- * The map lens' deck.gl layers, built from a `MapGeoResponse` and the current
- * selection, hidden branch keys and theme. Pure, same inputs give same layers, so
- * MapView can rebuild them in a memo without deck.gl re-diffing for nothing.
+ * The map lens' deck.gl layers: branch edges, bus pies, zero-total dots and a
+ * selection ring. Pure, same inputs give same layers, so MapView can rebuild
+ * them in a memo without deck.gl re-diffing for nothing.
  */
 
 import type { Layer } from "@deck.gl/core"
-import { LineLayer, ScatterplotLayer } from "@deck.gl/layers"
+import { LineLayer, ScatterplotLayer, SolidPolygonLayer } from "@deck.gl/layers"
 import type { MapGeoResponse } from "@/lib/api/client"
-import type { Selection } from "./selection"
+import { branchWidth, degPerPx, radiusFor, wedgeAngles, wedgePolygon, MAX_RADIUS_PX, MAX_WIDTH_PX } from "./glyphs"
+import type { BusGlyph } from "./model"
+import type { Selection, SelectedBranch } from "./selection"
 
 export type BranchKey = string
 
@@ -44,32 +46,46 @@ export function branchColor(
   return colorFor(carrier ?? "")
 }
 
-export interface LayerOptions {
+export interface LayerInputs {
+  geo: MapGeoResponse
+  glyphs: BusGlyph[]
+  branchValues: (number | null)[]
+  /** The largest bus total in view, from `maxVisibleTotal`. */
+  maxTotal: number
+  /** The `scale` tab field, as a number. */
+  scale: number
+  zoom: number
   selection: Selection
+  selectedBranch: SelectedBranch | null
   hidden: ReadonlySet<BranchKey>
   dim: boolean
   colorFor: (c: string) => string
   isDark: boolean
 }
 
-interface LocationRow {
+interface EdgeRow {
   i: number
   name: string
+  value: number | null
+}
+
+interface PieRow {
+  i: number
+  carrier: string
+  polygon: [number, number][]
+}
+
+interface DotRow {
+  i: number
   x: number
   y: number
 }
 
-interface EdgeRow {
+interface SelectedRow {
   i: number
-  name: string
-  key: BranchKey
-  capacity: number | null
-}
-
-/** `1 + 3 * capacity / maxCapacity` px, `1` when `capacity` is null or `maxCapacity` is 0. */
-function edgeWidth(capacity: number | null, maxCapacity: number): number {
-  if (capacity === null || maxCapacity === 0) return 1
-  return 1 + (3 * capacity) / maxCapacity
+  x: number
+  y: number
+  radius: number
 }
 
 const NAMED_COLOR: Record<string, [number, number, number]> = {
@@ -110,31 +126,32 @@ function cssColor(input: string): [number, number, number] {
 }
 
 /**
- * The map lens' three layers, edges, locations and a ring around the selected
- * locations. Row objects carry the payload index `i`, so a pick result can
- * look the rest of the record up in `geo` without deck.gl having copied it.
+ * The map lens' four layers: branch edges, one wedge row per positive
+ * `(bus, carrier)` value, a neutral dot for a bus whose total is 0, and a ring
+ * around the selected buses. Row objects carry the payload index `i`, so a
+ * pick result can look the rest of the record up in `geo`/`glyphs` without
+ * deck.gl having copied it.
  */
-export function buildLayers(geo: MapGeoResponse, opts: LayerOptions): Layer[] {
-  const { selection, hidden, dim, colorFor, isDark } = opts
+export function buildLayers(inputs: LayerInputs): Layer[] {
+  const { geo, glyphs, branchValues, maxTotal, scale, zoom, selection, selectedBranch, hidden, dim, colorFor, isDark } =
+    inputs
   const dimOthers = dim || selection.size > 0
-  const ring = isDark ? FOREGROUND_DARK : FOREGROUND_LIGHT
+  const foreground = isDark ? FOREGROUND_DARK : FOREGROUND_LIGHT
+  const maxRadiusPx = MAX_RADIUS_PX * scale
+  const maxWidthPx = MAX_WIDTH_PX * scale
 
-  const locationRows: LocationRow[] = geo.locations.name.map((name, i) => ({
-    i,
-    name,
-    x: geo.locations.x[i],
-    y: geo.locations.y[i],
-  }))
+  const isSelectedBranch = (i: number): boolean =>
+    selectedBranch !== null &&
+    geo.edges.component[i] === selectedBranch.component &&
+    geo.edges.name[i] === selectedBranch.name
 
   const edgeRows: EdgeRow[] = []
   for (let i = 0; i < geo.edges.name.length; i++) {
     const key: BranchKey = `${geo.edges.component[i]}:${geo.edges.carrier[i] ?? ""}`
     if (hidden.has(key)) continue
-    edgeRows.push({ i, name: geo.edges.name[i], key, capacity: geo.edges.capacity[i] })
+    edgeRows.push({ i, name: geo.edges.name[i], value: branchValues[i] })
   }
-  const maxCapacity = edgeRows.reduce((max, row) => (row.capacity !== null && row.capacity > max ? row.capacity : max), 0)
-
-  const locationFill = cssColor(colorFor(geo.carrier ?? ""))
+  const maxBranchValue = branchValues.reduce((max: number, v) => (v !== null && v > max ? v : max), 0)
 
   const edges = new LineLayer<EdgeRow>({
     id: "edges",
@@ -145,47 +162,82 @@ export function buildLayers(geo: MapGeoResponse, opts: LayerOptions): Layer[] {
       const loc0 = geo.edges.loc0[d.i]
       const loc1 = geo.edges.loc1[d.i]
       const touches = selection.has(loc0) || selection.has(loc1)
-      const alpha = dimOthers && !touches ? ALPHA_DIM : ALPHA_FULL
+      const dimmed = dimOthers && !touches && !isSelectedBranch(d.i)
+      const alpha = dimmed ? ALPHA_DIM : ALPHA_FULL
       const [r, g, b] = cssColor(branchColor(geo.edges.component[d.i], geo.edges.carrier[d.i], colorFor))
       return [r, g, b, alpha]
     },
-    getWidth: (d) => edgeWidth(d.capacity, maxCapacity),
+    getWidth: (d) => {
+      const width = branchWidth(d.value, maxBranchValue, maxWidthPx)
+      return isSelectedBranch(d.i) ? width + 2 : width
+    },
     widthUnits: "pixels",
     pickable: true,
   })
 
-  const locations = new ScatterplotLayer<LocationRow>({
-    id: "locations",
-    data: locationRows,
-    getPosition: (d) => [d.x, d.y],
-    getRadius: () => 5,
-    radiusUnits: "pixels",
-    stroked: true,
-    filled: true,
+  const pieRows: PieRow[] = []
+  const dotRows: DotRow[] = []
+  for (const glyph of glyphs) {
+    if (glyph.total <= 0) {
+      dotRows.push({ i: glyph.index, x: glyph.x, y: glyph.y })
+      continue
+    }
+    const dpp = degPerPx(zoom, glyph.y)
+    const radiusPx = radiusFor(glyph.total, maxTotal, maxRadiusPx)
+    for (const wedge of wedgeAngles(glyph.wedges)) {
+      pieRows.push({
+        i: glyph.index,
+        carrier: wedge.carrier,
+        polygon: wedgePolygon([glyph.x, glyph.y], radiusPx, wedge.start, wedge.end, dpp),
+      })
+    }
+  }
+
+  const pies = new SolidPolygonLayer<PieRow>({
+    id: "pies",
+    data: pieRows,
+    getPolygon: (d) => d.polygon,
     getFillColor: (d) => {
-      const selected = selection.has(d.name)
+      const selected = selection.has(glyphs[d.i]!.location)
       const alpha = dimOthers && !selected ? ALPHA_DIM : ALPHA_FULL
-      return [locationFill[0], locationFill[1], locationFill[2], alpha]
+      const [r, g, b] = cssColor(colorFor(d.carrier))
+      return [r, g, b, alpha]
     },
-    getLineColor: ring,
-    getLineWidth: 1,
-    lineWidthUnits: "pixels",
     pickable: true,
   })
 
-  const selected = new ScatterplotLayer<LocationRow>({
-    id: "selected",
-    data: locationRows.filter((d) => selection.has(d.name)),
+  const dots = new ScatterplotLayer<DotRow>({
+    id: "dots",
+    data: dotRows,
     getPosition: (d) => [d.x, d.y],
-    getRadius: () => 5,
+    getRadius: 2,
+    radiusUnits: "pixels",
+    filled: true,
+    getFillColor: (d) => {
+      const selected = selection.has(glyphs[d.i]!.location)
+      const alpha = dimOthers && !selected ? ALPHA_DIM : ALPHA_FULL
+      return [foreground[0], foreground[1], foreground[2], alpha]
+    },
+    pickable: true,
+  })
+
+  const selectedRows: SelectedRow[] = glyphs
+    .filter((g) => selection.has(g.location))
+    .map((g) => ({ i: g.index, x: g.x, y: g.y, radius: radiusFor(g.total, maxTotal, maxRadiusPx) + 2 }))
+
+  const selected = new ScatterplotLayer<SelectedRow>({
+    id: "selected",
+    data: selectedRows,
+    getPosition: (d) => [d.x, d.y],
+    getRadius: (d) => d.radius,
     radiusUnits: "pixels",
     stroked: true,
     filled: false,
-    getLineColor: ring,
+    getLineColor: foreground,
     getLineWidth: 2,
     lineWidthUnits: "pixels",
     pickable: false,
   })
 
-  return [edges, locations, selected]
+  return [edges, pies, dots, selected]
 }

@@ -1,9 +1,10 @@
 /**
- * The map lens, one maplibre-gl basemap with a deck.gl overlay drawing one bus
- * carrier's locations and branches. Everything interactive (click, lasso,
- * search, popovers) is driven imperatively off the map and overlay refs, since
- * neither library is a React citizen. The pure pieces it calls into
- * (selection, geometry, layers) stay unit tested even though this file is not.
+ * The map lens, one maplibre-gl basemap with a deck.gl overlay drawing bus
+ * pies and branch edges for one carrier. Everything interactive (click,
+ * lasso, search, hover) is driven imperatively off the map and overlay refs,
+ * since neither library is a React citizen. The pure pieces it calls into
+ * (selection, geometry, model, glyphs, layers) stay unit tested even though
+ * this file is not.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Map as MaplibreMap } from "maplibre-gl"
@@ -11,26 +12,32 @@ import { MapboxOverlay, type MapboxOverlayProps } from "@deck.gl/mapbox"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Spinner } from "@/components/ui/spinner"
 import { errorMessage } from "@/lib/api/client"
-import { useMapGeo, useVersion } from "@/lib/api/queries"
+import { useMapGeo, useMapMetrics, useVersion } from "@/lib/api/queries"
 import { useCarrierColors } from "@/lib/registry/carriers"
 import { useIsDark } from "@/stores/theme"
 import { useTabField, useTabState } from "@/stores/tab-context"
 import { bounds, lassoHits, type LngLat } from "./geometry"
 import { branchKeys, buildLayers, type BranchKey } from "./layers"
 import { CarrierChip, SelectionChip } from "./chips"
+import { MapHoverCard, type HoverTarget } from "./hover"
+import { BRANCH_METRICS, BUS_METRICS, branchValues, busGlyphs, resolveMetrics, type BranchMetric, type BusMetric } from "./model"
+import { maxVisibleTotal } from "./glyphs"
 import { MapPalette, type Basemap } from "./palette"
-import { EdgePopover, LocationPopover } from "./popovers"
-import { clear, click, lasso, type MapMode, type Selection } from "./selection"
+import { branchKeyOf, clear, click, lasso, parseBranch, type MapMode, type Selection } from "./selection"
 import { basemapStyle } from "./use-basemap"
 
-type Popover = { kind: "location" | "edge"; index: number; x: number; y: number }
-
 type ClickHandler = NonNullable<MapboxOverlayProps["onClick"]>
-type TooltipHandler = NonNullable<MapboxOverlayProps["getTooltip"]>
+type HoverHandler = NonNullable<MapboxOverlayProps["onHover"]>
 
-/** A row deck.gl hands back from a pick, from either the locations or edges layer. */
+/** A row deck.gl hands back from a pick: a glyph index for the pies/dots layers, an edge index for edges. */
 interface PickedRow {
   i: number
+}
+
+interface HoverState {
+  target: HoverTarget
+  x: number
+  y: number
 }
 
 /** The app's ground colour resolved to an actual rgb(), since a CSS custom
@@ -54,15 +61,43 @@ export default function MapView({ networkId }: { networkId: string }) {
     // "" means unset, the default tracks the app theme until the user picks
     // one explicitly, at which point the real choice is persisted here.
     basemap: "" as Basemap | "",
+    branch: "",
+    hiddenCarriers: [] as string[],
   })
+  const [busesField] = useTabField("buses", "optimal_capacity")
+  const [branchesField] = useTabField("branches", "optimal_capacity")
+  const [scaleField] = useTabField("scale", "")
   const { data: version } = useVersion()
   const { data: geo, isLoading, error } = useMapGeo(networkId, carrier)
-  const { colorFor } = useCarrierColors(networkId)
+  const { data: metrics, error: metricsError } = useMapMetrics(networkId, carrier)
+  const { colorFor, nameFor } = useCarrierColors(networkId)
   const isDark = useIsDark()
+
+  // Wired in later by Task 5's toolbar. An unrecognised or unset value falls
+  // back to the preset default so glyphs still render meanwhile.
+  const buses: BusMetric = BUS_METRICS.some((m) => m.id === busesField) ? (busesField as BusMetric) : "optimal_capacity"
+  const branches: BranchMetric = BRANCH_METRICS.some((m) => m.id === branchesField)
+    ? (branchesField as BranchMetric)
+    : "optimal_capacity"
+  const scale = Number(scaleField) || 1
+  const resolved = useMemo(() => resolveMetrics(metrics, buses, branches), [metrics, buses, branches])
 
   const selection: Selection = useMemo(() => new Set(mapState.selection), [mapState.selection])
   const hidden = useMemo(() => new Set(mapState.hidden), [mapState.hidden])
+  const hiddenCarriers = useMemo(() => new Set(mapState.hiddenCarriers), [mapState.hiddenCarriers])
+  const selectedBranch = useMemo(() => parseBranch(mapState.branch), [mapState.branch])
   const mode = mapState.mode
+
+  const glyphs = useMemo(
+    () => (geo ? busGlyphs(geo, metrics, resolved.bus.metric, hiddenCarriers) : []),
+    [geo, metrics, resolved.bus.metric, hiddenCarriers],
+  )
+  const branchVals = useMemo(
+    () => (geo ? branchValues(geo, metrics, resolved.branch.metric) : []),
+    [geo, metrics, resolved.branch.metric],
+  )
+
+  const noCoords = !!geo && geo.carriers.length > 0 && geo.locations.name.length === 0
 
   const basemap: Basemap = mapState.basemap || (isDark ? "dark" : "light")
   const setBasemap = useCallback((b: Basemap) => setMapState({ basemap: b }), [setMapState])
@@ -87,7 +122,9 @@ export default function MapView({ networkId }: { networkId: string }) {
   const overlayRef = useRef<MapboxOverlay | null>(null)
   const [mapReady, setMapReady] = useState(false)
 
-  const [popover, setPopover] = useState<Popover | null>(null)
+  const [hover, setHover] = useState<HoverState | null>(null)
+  const [zoom, setZoom] = useState(0)
+  const [viewBounds, setViewBounds] = useState<[[number, number], [number, number]] | null>(null)
   const [query, setQuery] = useState("")
   const [lassoPoints, setLassoPoints] = useState<[number, number][]>([])
   const lassoDragging = useRef(false)
@@ -142,52 +179,86 @@ export default function MapView({ networkId }: { networkId: string }) {
     return () => observer.disconnect()
   }, [mapReady])
 
+  // Zoom (for the pies' degrees-per-pixel) and the viewport's own bounds (for
+  // `maxVisibleTotal`) both come off the live map, not a render computation.
+  useEffect(() => {
+    if (!mapReady || !mapRef.current) return
+    const map = mapRef.current
+    const syncZoom = () => setZoom(map.getZoom())
+    const syncBounds = () => setViewBounds(map.getBounds().toArray() as [[number, number], [number, number]])
+    map.on("move", syncZoom)
+    map.on("moveend", syncBounds)
+    syncZoom()
+    syncBounds()
+  }, [mapReady])
+
+  const maxTotal = useMemo(() => maxVisibleTotal(glyphs, viewBounds), [glyphs, viewBounds])
+
   const layers = useMemo(
     () =>
       geo
-        ? buildLayers(geo, { selection, hidden, dim: mode === "lasso", colorFor, isDark })
+        ? buildLayers({
+            geo,
+            glyphs,
+            branchValues: branchVals,
+            maxTotal,
+            scale,
+            zoom,
+            selection,
+            selectedBranch,
+            hidden,
+            dim: mode === "lasso",
+            colorFor,
+            isDark,
+          })
         : [],
-    [geo, selection, hidden, mode, colorFor, isDark],
+    [geo, glyphs, branchVals, maxTotal, scale, zoom, selection, selectedBranch, hidden, mode, colorFor, isDark],
   )
 
-  const getTooltip = useCallback<TooltipHandler>(
-    (info) => {
-      if (!geo || !info.object) return null
-      const row = info.object as PickedRow
-      if (info.layer?.id === "locations") return `${geo.locations.name[row.i]} · ${geo.carrier ?? ""}`
-      if (info.layer?.id === "edges") return geo.edges.name[row.i]
-      return null
-    },
-    [geo],
-  )
+  const onMapHover = useCallback<HoverHandler>((info) => {
+    if (!info.object) {
+      setHover(null)
+      return
+    }
+    const row = info.object as PickedRow
+    if (info.layer?.id === "pies" || info.layer?.id === "dots") {
+      setHover({ target: { kind: "bus", index: row.i }, x: info.x, y: info.y })
+      return
+    }
+    if (info.layer?.id === "edges") {
+      setHover({ target: { kind: "edge", index: row.i }, x: info.x, y: info.y })
+      return
+    }
+    setHover(null)
+  }, [])
 
   const onMapClick = useCallback<ClickHandler>(
     (info, event) => {
       if (mode !== "pan" || !geo) return
       const shift = (event.srcEvent as MouseEvent | undefined)?.shiftKey ?? false
       if (!info.object) {
-        setMapState({ selection: [] })
-        setPopover(null)
+        setMapState({ selection: [], branch: "" })
         return
       }
       const row = info.object as PickedRow
       if (info.layer?.id === "edges") {
-        setPopover({ kind: "edge", index: row.i, x: info.x, y: info.y })
+        const branch = { component: geo.edges.component[row.i], name: geo.edges.name[row.i] }
+        setMapState({ branch: branchKeyOf(branch), selection: [] })
         return
       }
-      if (info.layer?.id === "locations") {
-        const name = geo.locations.name[row.i]
-        setMapState({ selection: [...click(selection, name, shift)] })
-        setPopover({ kind: "location", index: row.i, x: info.x, y: info.y })
+      if (info.layer?.id === "pies" || info.layer?.id === "dots") {
+        const glyph = glyphs[row.i]
+        if (!glyph) return
+        setMapState({ selection: [...click(selection, glyph.location, shift)] })
       }
     },
-    [mode, geo, selection, setMapState],
+    [mode, geo, selection, glyphs, setMapState],
   )
 
   useEffect(() => {
     if (!mapReady || !overlayRef.current) return
-    overlayRef.current.setProps({ layers, getTooltip, onClick: onMapClick })
-  }, [mapReady, layers, getTooltip, onMapClick])
+    overlayRef.current.setProps({ layers, onHover: onMapHover, onClick: onMapClick })
+  }, [mapReady, layers, onMapHover, onMapClick])
 
   const fit = useCallback(() => {
     if (!geo || !mapRef.current) return
@@ -204,10 +275,10 @@ export default function MapView({ networkId }: { networkId: string }) {
   }, [geo, mapReady, fit])
 
   // A carrier switch (or any refetch) swaps `geo` for a payload with its own
-  // index space. An open popover's `index` would otherwise point at whatever
-  // row now sits at that position in the new payload, right or wrong.
+  // index space. A hover card's `index` would otherwise point at whatever row
+  // now sits at that position in the new payload, right or wrong.
   useEffect(() => {
-    setPopover(null)
+    setHover(null)
   }, [geo])
 
   // Scoped to the map surface itself (focused on interaction below), not a
@@ -216,8 +287,7 @@ export default function MapView({ networkId }: { networkId: string }) {
   // this one's selection, only an Escape actually aimed at this map.
   const onSurfaceKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.key !== "Escape") return
-    setMapState({ selection: [] })
-    setPopover(null)
+    setMapState({ selection: [], branch: "" })
   }
 
   const focusSurface = () => surfaceRef.current?.focus()
@@ -297,98 +367,113 @@ export default function MapView({ networkId }: { networkId: string }) {
     [hidden, setMapState],
   )
 
+  const hoverUnit =
+    hover?.target.kind === "edge" ? (metrics?.units[resolved.branch.metric] ?? "MW") : (metrics?.units[resolved.bus.metric] ?? "MW")
+
   return (
-    <div className="relative h-full w-full overflow-hidden">
-      <div
-        ref={surfaceRef}
-        tabIndex={-1}
-        className="absolute inset-0 outline-none"
-        onPointerDown={focusSurface}
-        onKeyDown={onSurfaceKeyDown}
-      >
-        {/* maplibre's stylesheet forces position relative on its container,
-            which beats the absolute class, so size it explicitly. */}
-        <div ref={containerRef} className="h-full w-full" />
+    <div className="flex h-full w-full flex-col overflow-hidden">
+      {/* Task 5 fills this space with the preset/metric/scale toolbar. */}
+      <div className="relative min-h-0 flex-1 overflow-hidden">
+        <div
+          ref={surfaceRef}
+          tabIndex={-1}
+          className="absolute inset-0 outline-none"
+          onPointerDown={focusSurface}
+          onKeyDown={onSurfaceKeyDown}
+        >
+          {/* maplibre's stylesheet forces position relative on its container,
+              which beats the absolute class, so size it explicitly. */}
+          <div ref={containerRef} className="h-full w-full" />
 
-        {mode === "lasso" && (
-          <svg
-            className="absolute inset-0 h-full w-full cursor-crosshair touch-none"
-            onPointerDown={onLassoDown}
-            onPointerMove={onLassoMove}
-            onPointerUp={onLassoUp}
-            onPointerCancel={onLassoCancel}
-          >
-            {lassoPoints.length > 1 && (
-              <polyline
-                points={lassoPoints.map(([x, y]) => `${x},${y}`).join(" ")}
-                className="fill-primary/15 stroke-primary"
-                strokeWidth={1.5}
-              />
-            )}
-          </svg>
-        )}
-      </div>
-
-      {isLoading && (
-        <div className="absolute inset-0 flex items-center justify-center bg-background/40">
-          <Spinner delay={0} />
+          {mode === "lasso" && (
+            <svg
+              className="absolute inset-0 h-full w-full cursor-crosshair touch-none"
+              onPointerDown={onLassoDown}
+              onPointerMove={onLassoMove}
+              onPointerUp={onLassoUp}
+              onPointerCancel={onLassoCancel}
+            >
+              {lassoPoints.length > 1 && (
+                <polyline
+                  points={lassoPoints.map(([x, y]) => `${x},${y}`).join(" ")}
+                  className="fill-primary/15 stroke-primary"
+                  strokeWidth={1.5}
+                />
+              )}
+            </svg>
+          )}
         </div>
-      )}
 
-      <div className="@container pointer-events-none absolute inset-0 z-10">
-        {geo && (
-          <div className="pointer-events-auto absolute top-2 left-2 flex items-center gap-2">
-            <CarrierChip carriers={geo.carriers} value={geo.carrier ?? ""} onChange={setCarrier} />
-            <SelectionChip count={selection.size} onClear={() => setMapState({ selection: [] })} />
+        {noCoords && (
+          <div className="absolute inset-0 z-[5] flex items-center justify-center bg-background text-sm text-muted-foreground">
+            No buses with usable coordinates
           </div>
         )}
 
-        {(error || (geo && geo.dropped > 0)) && (
-          <div className="pointer-events-auto absolute top-2 right-2 max-w-xs">
-            <Alert variant={error ? "destructive" : "default"} className="bg-popover shadow-sm ring-1 ring-foreground/10">
-              <AlertDescription>
-                {error ? errorMessage(error) : `${geo!.dropped} buses without coordinates are not on the map`}
-              </AlertDescription>
-            </Alert>
+        {isLoading && (
+          <div className="absolute inset-0 flex items-center justify-center bg-background/40">
+            <Spinner delay={0} />
           </div>
         )}
 
-        {geo && (
-          <div className="pointer-events-auto">
-            <MapPalette
-              mode={mode}
-              onMode={(m) => setMapState({ mode: m })}
-              onFit={fit}
-              search={{ query, onQuery: setQuery, hits, onPick: onSearchPick }}
-              layers={{
-                keys: branchKeys(geo),
-                hidden,
-                onToggle: toggleHiddenLayer,
-                basemap,
-                onBasemap: setBasemap,
-              }}
+        <div className="@container pointer-events-none absolute inset-0 z-10">
+          {geo && (
+            <div className="pointer-events-auto absolute top-2 left-2 flex items-center gap-2">
+              <CarrierChip carriers={geo.carriers} value={geo.carrier ?? ""} onChange={setCarrier} />
+              <SelectionChip count={selection.size} onClear={() => setMapState({ selection: [] })} />
+            </div>
+          )}
+
+          {(error || metricsError || (geo && geo.dropped > 0)) && (
+            <div className="pointer-events-auto absolute top-2 right-2 max-w-xs">
+              <Alert
+                variant={error || metricsError ? "destructive" : "default"}
+                className="bg-popover shadow-sm ring-1 ring-foreground/10"
+              >
+                <AlertDescription>
+                  {error
+                    ? errorMessage(error)
+                    : metricsError
+                      ? errorMessage(metricsError)
+                      : `${geo!.dropped} buses without coordinates are not on the map`}
+                </AlertDescription>
+              </Alert>
+            </div>
+          )}
+
+          {geo && (
+            <div className="pointer-events-auto">
+              <MapPalette
+                mode={mode}
+                onMode={(m) => setMapState({ mode: m })}
+                onFit={fit}
+                search={{ query, onQuery: setQuery, hits, onPick: onSearchPick }}
+                layers={{
+                  keys: branchKeys(geo),
+                  hidden,
+                  onToggle: toggleHiddenLayer,
+                  basemap,
+                  onBasemap: setBasemap,
+                }}
+              />
+            </div>
+          )}
+
+          {hover && geo && (
+            <MapHoverCard
+              target={hover.target}
+              geo={geo}
+              metrics={metrics}
+              metric={resolved.bus.metric}
+              branchMetric={resolved.branch.metric}
+              unit={hoverUnit}
+              colorFor={colorFor}
+              nameFor={nameFor}
+              className="pointer-events-none"
+              style={{ left: hover.x + 12, top: hover.y + 12 }}
             />
-          </div>
-        )}
-
-        {popover && geo && popover.kind === "location" && (
-          <LocationPopover
-            geo={geo}
-            index={popover.index}
-            onClose={() => setPopover(null)}
-            className="pointer-events-auto"
-            style={{ left: popover.x + 12, top: popover.y + 12 }}
-          />
-        )}
-        {popover && geo && popover.kind === "edge" && (
-          <EdgePopover
-            geo={geo}
-            index={popover.index}
-            onClose={() => setPopover(null)}
-            className="pointer-events-auto"
-            style={{ left: popover.x + 12, top: popover.y + 12 }}
-          />
-        )}
+          )}
+        </div>
       </div>
     </div>
   )

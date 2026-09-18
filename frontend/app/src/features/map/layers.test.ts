@@ -1,7 +1,9 @@
 import type { Layer } from "@deck.gl/core"
 import { describe, expect, it } from "vitest"
 import type { MapGeoResponse } from "@/lib/api/client"
-import { branchColor, branchKeys, buildLayers, type LayerOptions } from "./layers"
+import { MAX_RADIUS_PX, radiusFor } from "./glyphs"
+import { branchColor, branchKeys, buildLayers, type LayerInputs } from "./layers"
+import type { BusGlyph } from "./model"
 
 /** A layer's props, untyped, since the test fixtures reach into accessors `Layer`'s own type erases. */
 const props = (layer: Layer): Record<string, unknown> => layer.props as unknown as Record<string, unknown>
@@ -39,10 +41,21 @@ const geo: MapGeoResponse = {
   },
 }
 
-const colorFor = (c: string): string => ({ AC: "#3366ff", H2: "#00ff00" })[c] ?? "gray"
+const colorFor = (c: string): string => ({ AC: "#3366ff", wind: "#112233", solar: "#445566" })[c] ?? "gray"
 
-const baseOptions: LayerOptions = {
+function glyph(overrides: Partial<BusGlyph>): BusGlyph {
+  return { index: 0, location: "A", bus: "A", x: 0, y: 0, total: 0, wedges: [], ...overrides }
+}
+
+const baseInputs: LayerInputs = {
+  geo,
+  glyphs: [],
+  branchValues: geo.edges.capacity,
+  maxTotal: 0,
+  scale: 1,
+  zoom: 4,
   selection: new Set(),
+  selectedBranch: null,
   hidden: new Set(),
   dim: false,
   colorFor,
@@ -81,74 +94,89 @@ describe("branchColor", () => {
 })
 
 describe("buildLayers", () => {
-  it("returns exactly the edges, locations and selected-ring layers, in order", () => {
-    const layers = buildLayers(geo, baseOptions)
-    expect(layers.map((l) => l.id)).toEqual(["edges", "locations", "selected"])
+  it("returns exactly the edges, pies, dots and selected layers, in order", () => {
+    const layers = buildLayers(baseInputs)
+    expect(layers.map((l) => l.id)).toEqual(["edges", "pies", "dots", "selected"])
   })
 
-  it("carries one edge row per payload edge when nothing is hidden", () => {
-    const [edges] = buildLayers(geo, baseOptions)
-    expect((edges.props.data as unknown[]).length).toBe(geo.edges.name.length)
+  it("splits a two-wedge glyph into two pie rows sharing the boundary angle, in carrier colours", () => {
+    const wedgeGlyph = glyph({ total: 10, wedges: [{ carrier: "wind", value: 6 }, { carrier: "solar", value: 4 }] })
+    const [, pies] = buildLayers({ ...baseInputs, glyphs: [wedgeGlyph], maxTotal: 10 })
+    const rows = pies.props.data as { i: number; carrier: string; polygon: [number, number][] }[]
+    expect(rows).toHaveLength(2)
+    expect(rows.map((r) => r.carrier)).toEqual(["wind", "solar"])
+
+    // the wind wedge's last arc point and the solar wedge's first arc point
+    // sit at the same angle, so they land on the same coordinate
+    const windLast = rows[0]!.polygon.at(-2)!
+    const solarFirst = rows[1]!.polygon[1]!
+    expect(windLast[0]).toBeCloseTo(solarFirst[0])
+    expect(windLast[1]).toBeCloseTo(solarFirst[1])
+
+    const getFillColor = props(pies).getFillColor as (d: { i: number; carrier: string }) => number[]
+    expect(getFillColor(rows[0]!).slice(0, 3)).toEqual([0x11, 0x22, 0x33])
+    expect(getFillColor(rows[1]!).slice(0, 3)).toEqual([0x44, 0x55, 0x66])
+  })
+
+  it("puts a zero-total glyph's row in dots, not pies", () => {
+    const zeroGlyph = glyph({ total: 0, wedges: [] })
+    const [, pies, dots] = buildLayers({ ...baseInputs, glyphs: [zeroGlyph], maxTotal: 10 })
+    expect((pies.props.data as unknown[]).length).toBe(0)
+    expect((dots.props.data as unknown[]).length).toBe(1)
   })
 
   it("drops the edges of a hidden branch key", () => {
     const hidden = new Set(["Line:"])
-    const [edges] = buildLayers(geo, { ...baseOptions, hidden })
-    const rows = edges.props.data as { name: string }[]
+    const [edges] = buildLayers({ ...baseInputs, hidden })
+    const rows = edges.props.data as { i: number }[]
     expect(rows).toHaveLength(3)
-    expect(rows.some((r) => r.name === "L_AB")).toBe(false)
+    expect(rows.some((r) => geo.edges.name[r.i] === "L_AB")).toBe(false)
     // the caller's set is read, never written
     expect(hidden).toEqual(new Set(["Line:"]))
   })
 
-  it("widths the max-capacity edge at 4px and a capacity-less edge at 1px", () => {
-    const [edges] = buildLayers(geo, baseOptions)
-    const rows = edges.props.data as { name: string; capacity: number | null }[]
-    const getWidth = props(edges).getWidth as (d: { capacity: number | null }) => number
-    const atMax = rows.find((r) => r.name === "K_CD_h2")! // capacity 10, the max in this fixture
-    const nullCap = rows.find((r) => r.name === "T_BC")!
-    expect(getWidth(atMax)).toBe(4)
+  it("widths edges by sqrt of value over the max, min 1px, scaled by `scale`", () => {
+    const [edges] = buildLayers(baseInputs)
+    const rows = edges.props.data as { i: number; value: number | null }[]
+    const getWidth = props(edges).getWidth as (d: { i: number; value: number | null }) => number
+    const atMax = rows.find((r) => geo.edges.name[r.i] === "K_CD_h2")! // capacity 10, the max in this fixture
+    const nullCap = rows.find((r) => geo.edges.name[r.i] === "T_BC")!
+    expect(getWidth(atMax)).toBeCloseTo(8) // MAX_WIDTH_PX * sqrt(10/10)
     expect(getWidth(nullCap)).toBe(1)
+
+    const [scaledEdges] = buildLayers({ ...baseInputs, scale: 2 })
+    const scaledRows = scaledEdges.props.data as { i: number; value: number | null }[]
+    const getScaledWidth = props(scaledEdges).getWidth as (d: { i: number; value: number | null }) => number
+    const scaledAtMax = scaledRows.find((r) => geo.edges.name[r.i] === "K_CD_h2")!
+    expect(getScaledWidth(scaledAtMax)).toBeCloseTo(16)
   })
 
-  it("holds exactly the selected locations in the selected-ring layer", () => {
-    const selection = new Set(["B", "D"])
-    const [, , selected] = buildLayers(geo, { ...baseOptions, selection })
-    const rows = selected.props.data as { name: string }[]
-    expect(rows.map((r) => r.name)).toEqual(["B", "D"])
+  it("keeps the selected branch at full alpha and widens it by 2px, even while dimmed", () => {
+    const selectedBranch = { component: "Line", name: "L_AB" }
+    const [edges] = buildLayers({ ...baseInputs, dim: true, selectedBranch })
+    const rows = edges.props.data as { i: number; value: number | null }[]
+    const getColor = props(edges).getColor as (d: { i: number }) => number[]
+    const getWidth = props(edges).getWidth as (d: { i: number; value: number | null }) => number
+
+    const selectedRow = rows.find((r) => geo.edges.name[r.i] === "L_AB")!
+    const otherRow = rows.find((r) => geo.edges.name[r.i] === "T_BC")!
+    expect(getColor(selectedRow)[3]).toBe(255)
+    expect(getColor(otherRow)[3]).toBe(89)
+    // capacity 5, max 10: MAX_WIDTH_PX * sqrt(5/10) + 2
+    expect(getWidth(selectedRow)).toBeCloseTo(8 * Math.sqrt(0.5) + 2)
   })
 
-  it("keeps a selected location and an edge touching it at full alpha", () => {
-    const selection = new Set(["A"])
-    const [edges, locations] = buildLayers(geo, { ...baseOptions, selection })
-    const edgeRows = edges.props.data as { name: string }[]
-    const getEdgeColor = props(edges).getColor as (d: { name: string }) => number[]
-    const locRows = locations.props.data as { name: string }[]
-    const getFillColor = props(locations).getFillColor as (d: { name: string }) => number[]
-
-    const touching = edgeRows.find((r) => r.name === "L_AB")! // A-B
-    const untouched = edgeRows.find((r) => r.name === "T_BC")! // B-C
-    expect(getEdgeColor(touching)[3]).toBe(255)
-    expect(getEdgeColor(untouched)[3]).toBe(89)
-
-    const selected = locRows.find((r) => r.name === "A")!
-    const other = locRows.find((r) => r.name === "B")!
-    expect(getFillColor(selected)[3]).toBe(255)
-    expect(getFillColor(other)[3]).toBe(89)
-  })
-
-  it("fills locations with the served carrier's colour from colorFor", () => {
-    const [, locations] = buildLayers(geo, baseOptions)
-    const locRows = locations.props.data as { name: string }[]
-    const getFillColor = props(locations).getFillColor as (d: { name: string }) => number[]
-    // geo.carrier is "AC", colorFor("AC") is "#3366ff"
-    expect(getFillColor(locRows[0]).slice(0, 3)).toEqual([0x33, 0x66, 0xff])
-  })
-
-  it("gives every location a constant 5px radius, as a row accessor", () => {
-    const [, locations, selected] = buildLayers(geo, baseOptions)
-    expect(typeof props(locations).getRadius).toBe("function")
-    expect((props(locations).getRadius as (d: unknown) => number)({})).toBe(5)
-    expect((props(selected).getRadius as (d: unknown) => number)({})).toBe(5)
+  it("rings a selected glyph at radiusFor(total, maxTotal, MAX_RADIUS_PX * scale) + 2", () => {
+    const selected = glyph({ index: 2, location: "C", total: 10 })
+    const other = glyph({ index: 3, location: "D", total: 4 })
+    const [, , , selectedLayer] = buildLayers({
+      ...baseInputs,
+      glyphs: [selected, other],
+      maxTotal: 10,
+      selection: new Set(["C"]),
+    })
+    const rows = selectedLayer.props.data as { i: number; radius: number }[]
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.radius).toBeCloseTo(radiusFor(10, 10, MAX_RADIUS_PX) + 2)
   })
 })

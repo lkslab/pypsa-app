@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { clear, click, EMPTY, lasso } from "./selection"
+import { branchKeyOf, clear, click, EMPTY, lasso, parseBranch } from "./selection"
 
 describe("click", () => {
   it("without shift replaces the selection with just this location", () => {
@@ -48,5 +48,21 @@ describe("clear", () => {
   it("returns the empty selection", () => {
     expect(clear()).toEqual(new Set())
     expect(clear()).toBe(EMPTY)
+  })
+})
+
+describe("branchKeyOf / parseBranch", () => {
+  it("round trips a branch through its key", () => {
+    const branch = { component: "Line", name: "l1" }
+    expect(branchKeyOf(branch)).toBe("Line:l1")
+    expect(parseBranch(branchKeyOf(branch))).toEqual(branch)
+  })
+
+  it("parses the empty string to null", () => {
+    expect(parseBranch("")).toBeNull()
+  })
+
+  it("returns null for a key with no separator", () => {
+    expect(parseBranch("nocolon")).toBeNull()
   })
 })
