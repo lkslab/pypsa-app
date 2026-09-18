@@ -24,6 +24,8 @@ from pypsa_app.backend.models import (
     AgentMessage,
     AgentSession,
     Project,
+    ProjectMember,
+    ProjectRole,
     Run,
     RunStatus,
     SnakedispatchBackend,
@@ -98,7 +100,8 @@ def _materialize_config_default(root: Path) -> None:
 def project_env(app: FastAPI, db: Session) -> tuple[Session, Project]:
     """A provisioned project with a materialized workdir, ready for overlays."""
     user = db.scalar(select(User).where(User.username == "system"))
-    project = Project(user_id=user.id, name="p")
+    project = Project(name="p")
+    project.members.append(ProjectMember(user_id=user.id, role=ProjectRole.OWNER))
     db.add(project)
     db.commit()
     db.refresh(project)
@@ -115,7 +118,6 @@ def _baseline_run(
     relpath = write_baseline_config(project, variant, overlay)
     run = Run(
         id=uuid.uuid4(),
-        user_id=project.user_id,
         project_id=project.id,
         workflow="https://example.invalid/wf",
         configfile=relpath,
@@ -280,7 +282,8 @@ async def test_ensure_baseline_supersedes_a_failed_run(
 ) -> None:
     user = db.scalar(select(User).where(User.username == "system"))
     repo = _local_git_repo(tmp_path)
-    project = Project(user_id=user.id, name="p", path=str(repo))
+    project = Project(name="p", path=str(repo))
+    project.members.append(ProjectMember(user_id=user.id, role=ProjectRole.OWNER))
     db.add(project)
     db.flush()
     session = AgentSession(user_id=user.id, project_id=project.id)
@@ -313,7 +316,8 @@ async def test_ensure_baseline_missing_registered_dir_error_omits_the_path(
     root = tmp_path / "unlinked-repo"
     root.mkdir()
     _materialize_config_default(root)
-    project = Project(user_id=user.id, name="p", path=str(root))
+    project = Project(name="p", path=str(root))
+    project.members.append(ProjectMember(user_id=user.id, role=ProjectRole.OWNER))
     db.add(project)
     db.flush()
     session = AgentSession(user_id=user.id, project_id=project.id)
@@ -343,7 +347,8 @@ async def test_ensure_baseline_missing_registered_dir_error_omits_the_path(
 def _mint_turn_with_registered_project(
     db: Session, user: User, repo: Path
 ) -> tuple[str, Project]:
-    project = Project(user_id=user.id, name="p", path=str(repo))
+    project = Project(name="p", path=str(repo))
+    project.members.append(ProjectMember(user_id=user.id, role=ProjectRole.OWNER))
     db.add(project)
     db.flush()
     session = AgentSession(user_id=user.id, project_id=project.id)
@@ -359,7 +364,8 @@ def _mint_turn_with_bare_project(db: Session, user: User) -> str:
     """A session in a fresh, unpinned project, enough for routes that never
     touch a workdir.
     """
-    project = Project(user_id=user.id, name="p")
+    project = Project(name="p")
+    project.members.append(ProjectMember(user_id=user.id, role=ProjectRole.OWNER))
     db.add(project)
     db.flush()
     session = AgentSession(user_id=user.id, project_id=project.id)
@@ -417,7 +423,6 @@ def test_get_baseline_with_missing_overlay_is_409(
     token, project = _mint_turn_with_registered_project(db, user, repo)
     run = Run(
         id=uuid.uuid4(),
-        user_id=project.user_id,
         project_id=project.id,
         workflow="https://example.invalid/wf",
         configfile=baseline_config_relpath(DEFAULT_VARIANT),

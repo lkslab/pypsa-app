@@ -67,7 +67,6 @@ describe("keys", () => {
     expect(keys.adminRunsList({ limit: 10 })).toEqual(["admin", "runs", { limit: 10 }])
     expect(keys.adminUsers()).toEqual(["admin", "users"])
     expect(keys.adminBackends()).toEqual(["admin", "backends"])
-    expect(keys.adminUserStats("u1")).toEqual(["admin", "user-stats", "u1"])
 
     expect(keys.agentSessions()).toEqual(["agent-sessions"])
     expect(keys.agentSessionsList("q")).toEqual(["agent-sessions", "q"])

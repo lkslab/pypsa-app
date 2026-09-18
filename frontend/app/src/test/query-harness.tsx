@@ -125,7 +125,6 @@ export const RUN: components["schemas"]["RunResponse"] = {
   kind: "study",
   workflow: "https://github.com/PyPSA/pypsa-eur",
   backend: { id: "b1", is_active: true, name: "local" },
-  owner: { id: "u1", username: "alice" },
   created_at: "2026-01-01T00:00:00Z",
   project_id: "p1",
   effective_role: "editor",

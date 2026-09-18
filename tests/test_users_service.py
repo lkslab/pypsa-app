@@ -8,19 +8,17 @@ end-to-end by tests/test_admin_user_routes.py and tests/test_admin_authorization
 
 import uuid
 from collections.abc import Iterator
-from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import event, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.auth.password import hash_password, verify_password
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
-    Network,
     Project,
+    ProjectMember,
     ProjectRole,
-    Run,
     SnakedispatchBackend,
     User,
     UserRole,
@@ -127,58 +125,6 @@ def test_list_users_page_text_search_matches_username_and_email(db: Session) -> 
     assert {u.username for u in result.data} == {"alice", "findme-bob"}
 
 
-# --- user_stats -----------------------------------------------------------------
-
-
-def test_user_stats_with_no_activity_is_all_zero(db: Session) -> None:
-    user = _seed_user(db, "alice", email="alice@example.com")
-
-    stats = users_service.user_stats(db, user)
-
-    assert stats.networks_count == 0
-    assert stats.runs_total == 0
-    assert stats.runs_by_status == {}
-    assert stats.runs_by_backend == {}
-    assert stats.total_storage_bytes == 0
-    assert stats.last_activity is None
-
-
-def test_user_stats_with_a_run_and_a_network_reports_counts(db: Session) -> None:
-    user = _seed_user(db, "alice", email="alice@example.com")
-
-    latest = datetime.now(UTC).replace(tzinfo=None)
-    older = latest - timedelta(days=1)
-
-    project = add_project(db, user)
-    network = Network(
-        user_id=user.id,
-        project_id=project.id,
-        filename="net.nc",
-        record_path=f"/nonexistent/{uuid.uuid4()}",
-        record_size=1024,
-        created_at=older,
-    )
-    db.add(network)
-    run = Run(
-        id=uuid.uuid4(),
-        user_id=user.id,
-        project_id=project.id,
-        workflow="https://example.com/wf.git",
-        created_at=latest,
-    )
-    db.add(run)
-    db.commit()
-
-    stats = users_service.user_stats(db, user)
-
-    assert stats.networks_count == 1
-    assert stats.total_storage_bytes == 1024
-    assert stats.runs_total == 1
-    assert stats.runs_by_status == {"QUEUED": 1}
-    assert user.last_login is None
-    assert stats.last_activity == latest
-
-
 # --- create_user ----------------------------------------------------------------
 
 
@@ -239,7 +185,15 @@ def test_create_user_also_creates_their_personal_project(db: Session) -> None:
         actor=actor,
     )
 
-    project = db.scalar(select(Project).where(Project.user_id == user.id))
+    project = db.scalar(
+        select(Project)
+        .join(ProjectMember, ProjectMember.project_id == Project.id)
+        .where(
+            ProjectMember.user_id == user.id,
+            ProjectMember.role == ProjectRole.OWNER,
+            Project.is_personal.is_(True),
+        )
+    )
     assert project is not None
     assert project.is_personal is True
     assert project.name == "Personal"
@@ -423,33 +377,6 @@ def test_delete_user_removes_row_and_returns_username(db: Session) -> None:
     assert db.get(User, user_id) is None
 
 
-def test_delete_user_takes_their_personal_project_with_them(db: Session) -> None:
-    """sqlite only enforces ON DELETE CASCADE on ``projects.user_id`` once
-    foreign_keys is pragma'd on per connection, hence the dance below."""
-    admin = _system_admin(db)
-    user = users_service.create_user(
-        db,
-        UserCreate(username="alice", password=GOOD_PASSWORD, email="a@example.com"),
-        actor=admin,
-    )
-    personal = db.scalar(select(Project).where(Project.user_id == user.id))
-    assert personal is not None
-    personal_id, user_id, admin_id = personal.id, user.id, admin.id
-
-    db.close()
-    engine = db.get_bind()
-    engine.dispose()
-    event.listen(
-        engine,
-        "connect",
-        lambda dbapi_conn, _rec: dbapi_conn.execute("PRAGMA foreign_keys=ON"),
-    )
-
-    users_service.delete_user(db, db.get(User, user_id), actor=db.get(User, admin_id))
-
-    assert db.get(Project, personal_id) is None
-
-
 def test_delete_user_sole_owner_of_two_projects_is_409_with_the_count(
     db: Session,
 ) -> None:
@@ -465,29 +392,27 @@ def test_delete_user_sole_owner_of_two_projects_is_409_with_the_count(
     assert exc_info.value.detail == "User still owns 2 project(s)"
 
 
-def test_delete_user_who_created_a_shared_project_is_refused_even_with_a_co_owner(
+def test_delete_user_who_co_owns_a_project_succeeds_and_the_project_survives(
     db: Session,
 ) -> None:
-    """Creator ownership (projects.user_id) alone blocks the delete, since that
-    FK cascades unconditionally and would destroy the project out from under
-    any co-owner."""
+    """Ownership lives only in ``project_members`` now, so a second OWNER row
+    is all it takes to keep the project out of the refusal count."""
     admin = _system_admin(db)
     user = _seed_user(db, "alice", email="alice@example.com")
     project = add_project(db, user, name="shared")
     add_member(db, project, admin, ProjectRole.OWNER)
 
-    with pytest.raises(users_service.UserAdminError) as exc_info:
-        users_service.delete_user(db, user, actor=admin)
+    username = users_service.delete_user(db, user, actor=admin)
 
-    assert exc_info.value.status_code == 409
+    assert username == "alice"
     assert db.get(Project, project.id) is not None
 
 
 def test_delete_user_co_owning_someone_elses_project_does_not_block_delete(
     db: Session,
 ) -> None:
-    """user is neither the creator nor the sole owner here, so the delete
-    leaves the project untouched."""
+    """user holds an OWNER row alongside admin's, so the delete leaves the
+    project untouched."""
     admin = _system_admin(db)
     user = _seed_user(db, "alice", email="alice@example.com")
     project = add_project(db, admin, name="shared")
@@ -499,15 +424,14 @@ def test_delete_user_co_owning_someone_elses_project_does_not_block_delete(
     assert db.get(Project, project.id) is not None
 
 
-def test_delete_user_sole_owner_but_not_creator_is_409_and_project_survives(
+def test_delete_user_sole_owner_of_a_project_someone_else_registered_is_409(
     db: Session,
 ) -> None:
-    """alice never created this project (that's admin's row), but she holds
-    the only OWNER membership on it, so deleting her would leave it
-    ownerless just as surely as if she'd created it."""
+    """The project row itself carries no creator; alice's only stake in it is
+    her OWNER membership row, and that alone is enough to block the delete."""
     admin = _system_admin(db)
     user = _seed_user(db, "alice", email="alice@example.com")
-    project = Project(user_id=admin.id, name="shared", is_personal=False)
+    project = Project(name="shared", is_personal=False)
     db.add(project)
     db.commit()
     db.refresh(project)

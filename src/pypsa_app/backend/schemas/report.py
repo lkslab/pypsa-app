@@ -13,7 +13,6 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from pypsa_app.backend.models import ProjectRole
-from pypsa_app.backend.schemas.auth import UserPublicResponse
 from pypsa_app.backend.utils.allowlists import StatisticName, VizType
 
 BlockWidth = Annotated[float, Field(gt=0, le=1)]
@@ -71,7 +70,6 @@ class ReportContent(BaseModel):
 class ReportResponse(BaseModel):
     id: UUID
     name: str
-    owner: UserPublicResponse
     network_ids: list[UUID]
     content: ReportContent
     project_id: UUID

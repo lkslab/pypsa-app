@@ -141,7 +141,6 @@ class RunSpec:
     """
 
     run_id: uuid.UUID
-    user_id: uuid.UUID
     project_id: uuid.UUID
     backend_id: uuid.UUID
     # The checkout the run executes in, and whether it is the user's own
@@ -174,7 +173,6 @@ def _spec_from(run: Run) -> RunSpec:
     in_place = project.path is not None
     return RunSpec(
         run_id=run.id,
-        user_id=run.user_id,
         project_id=project.id,
         backend_id=run.backend_id,
         workdir=project_dir(project),
@@ -428,10 +426,10 @@ def _launch_and_monitor(spec: RunSpec, backend: ComputeBackend) -> JobStatusResp
         return monitor(spec, backend)
     ensure_run_vm_limits_sync(
         slots=settings.run_vm_slots,
-        per_user=settings.run_vm_per_user,
-        user_id=spec.user_id,
+        per_project=settings.run_vm_per_project,
+        project_id=spec.project_id,
     )
-    with hold_run_vm_slot(spec.user_id):
+    with hold_run_vm_slot(spec.project_id):
         launch(spec, backend)
         return monitor(spec, backend)
 

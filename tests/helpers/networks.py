@@ -5,10 +5,8 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING
 
-from sqlalchemy import select
-
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import Network, Project, User
+from pypsa_app.backend.models import Network, Project
 from pypsa_app.backend.services.record import write_network_record
 from tests.helpers.waiting import wait_for
 
@@ -39,19 +37,16 @@ def add_network(
     db: Session,
     project: Project,
     *,
-    user: User | None = None,
     name: str = "net",
     record_path: str | None = None,
     source_run_id: uuid.UUID | None = None,
 ) -> Network:
-    """A committed network row in ``project``, owned by ``user`` (default the
-    project's creator).
+    """A committed network row in ``project``.
 
     ``record_path`` defaults to a fake, nonexistent path; pass a real one for
     tests that exercise on-disk record cleanup.
     """
     network = Network(
-        user_id=user.id if user is not None else project.user_id,
         project_id=project.id,
         filename=f"{name}.nc",
         record_path=record_path or f"/nonexistent/{uuid.uuid4()}",
@@ -67,21 +62,18 @@ def add_network(
 def write_record_network(network: pypsa.Network, tmp_path: Path) -> uuid.UUID:
     """Write ``network`` as a record under ``tmp_path`` and register it.
 
-    Adds a project and a ``Network`` row owned by the single ``User`` the test
-    database seeds, and returns the network id. For tests that want a record on
-    disk without an upload/import round trip.
+    Adds a project and a ``Network`` row, and returns the network id. For tests
+    that want a record on disk without an upload/import round trip.
     """
     record_path = tmp_path / "records" / uuid.uuid4().hex
     record_path.parent.mkdir(parents=True, exist_ok=True)
     write_network_record(network, record_path)
 
     with new_session() as db:
-        owner = db.scalars(select(User)).one()
-        project = Project(user_id=owner.id, name="p")
+        project = Project(name="p")
         db.add(project)
         db.flush()
         row = Network(
-            user_id=owner.id,
             project_id=project.id,
             filename="grid.nc",
             record_path=str(record_path),

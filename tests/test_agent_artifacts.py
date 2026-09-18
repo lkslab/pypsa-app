@@ -88,7 +88,7 @@ def add_user(
 
 
 def _add_project(db: Session, owner: User) -> Project:
-    project = Project(user_id=owner.id, name="p")
+    project = Project(name="p")
     project.members.append(ProjectMember(user_id=owner.id, role=ProjectRole.OWNER))
     db.add(project)
     db.commit()
@@ -376,7 +376,6 @@ def test_check_post_oracle_populates_run_prefix_when_a_bundle_run_completed(
     token, session = mint_turn(db, user, project)
     run = Run(
         id=uuid.uuid4(),
-        user_id=user.id,
         project_id=project.id,
         agent_session_id=session.id,
         workflow="https://example.invalid/wf",

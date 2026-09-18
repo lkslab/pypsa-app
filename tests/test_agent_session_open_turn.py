@@ -10,6 +10,8 @@ from pypsa_app.backend.models import (
     AgentMessage,
     AgentSession,
     Project,
+    ProjectMember,
+    ProjectRole,
     User,
 )
 from pypsa_app.backend.services.agent.session import (
@@ -36,7 +38,8 @@ def _user(db: Session) -> User:
 
 
 def _session(db: Session, user: User, **kwargs: object) -> AgentSession:
-    project = Project(user_id=user.id, name="p")
+    project = Project(name="p")
+    project.members.append(ProjectMember(user_id=user.id, role=ProjectRole.OWNER))
     db.add(project)
     db.flush()
     session = AgentSession(user_id=user.id, project_id=project.id, **kwargs)

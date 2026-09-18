@@ -30,6 +30,8 @@ from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import (
     FederatedIdentity,
     Project,
+    ProjectMember,
+    ProjectRole,
     User,
     UserRole,
     UserStatus,
@@ -293,7 +295,14 @@ def test_first_login_jit_provisions_pending_and_redirects_with_error_pending(
         )
         assert identity is not None
         assert identity.user_id == user.id
-        project = s.scalar(select(Project).where(Project.user_id == user.id))
+        project = s.scalar(
+            select(Project)
+            .join(ProjectMember, ProjectMember.project_id == Project.id)
+            .where(
+                ProjectMember.user_id == user.id,
+                ProjectMember.role == ProjectRole.OWNER,
+            )
+        )
         assert project is not None
         assert project.is_personal is True
 

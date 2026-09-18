@@ -66,7 +66,6 @@ def list_reports(
         select(Report)
         .join(Project, Report.project_id == Project.id)
         .options(
-            joinedload(Report.owner),
             joinedload(Report.project).selectinload(Project.members),
             joinedload(Report.networks),
         )
@@ -108,7 +107,6 @@ def create_report(
 
     content = body.content if body.content is not None else default_report_content()
     report = Report(
-        user_id=user.id,
         project_id=body.project_id,
         name=body.name,
         content=content.model_dump(mode="json"),

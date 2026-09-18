@@ -50,10 +50,8 @@ function LocationProbe() {
 const setup = (path: string) => {
   http.route("/api/v1/version/", VERSION)
   http.route("/api/v1/auth/me", ME)
-  http.route("/api/v1/networks/", { data: [], meta: { ...LIST_META, owners: [] } })
+  http.route("/api/v1/networks/", { data: [], meta: { ...LIST_META } })
   http.route("/api/v1/reports/", [])
-  // The page reads the owner to decide what it may offer, so a network without
-  // one crashes the render before any assertion gets a chance.
   http.route("/api/v1/networks/n1", {
     id: "n1",
     name: "",
@@ -62,7 +60,6 @@ const setup = (path: string) => {
     project_id: "p1",
     effective_role: "editor",
     record_missing: false,
-    owner: { id: "u1", username: "alice" },
   })
   http.route("/api/v1/networks/n1/components/Carrier", {
     columns: [],

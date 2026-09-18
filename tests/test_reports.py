@@ -87,6 +87,7 @@ def test_creating_without_content_yields_the_default_template(
     assert report["network_ids"] == [str(network.id)]
     assert report["project_id"] == str(project.id)
     assert report["effective_role"] == "owner"
+    assert "owner" not in report
 
 
 def test_creating_without_a_project_is_422(client: TestClient, db: Session) -> None:

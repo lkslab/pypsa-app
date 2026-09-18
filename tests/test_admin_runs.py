@@ -53,7 +53,6 @@ def add_run(
 ) -> Run:
     run = Run(
         id=uuid.uuid4(),
-        user_id=project.user_id,
         backend_id=_add_hpc_backend(db).id,
         project_id=project.id,
         workflow="pypsa-eur",

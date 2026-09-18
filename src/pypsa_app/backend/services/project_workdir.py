@@ -37,7 +37,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.models import Network, Project, Run, User
+    from pypsa_app.backend.models import Network, Project, Run
 
 logger = logging.getLogger(__name__)
 
@@ -466,7 +466,7 @@ def write_workdir_file(
 
 
 def promote_network(
-    db: Session, project: Project, rel_path: str, user: User, run: Run | None = None
+    db: Session, project: Project, rel_path: str, run: Run | None = None
 ) -> Network:
     """Promote a workdir network file into a Network row owned by the project.
 
@@ -483,13 +483,13 @@ def promote_network(
     except UnsupportedSourceError as exc:
         msg = f"{exc}, got: {rel_path}"
         raise UnsupportedSourceError(msg) from exc
-    tmp = make_temp_path(user.id, suffix)
+    tmp = make_temp_path(project.id, suffix)
     shutil.copy(source, tmp)
     try:
         return import_network_file(
             tmp,
             original_filename=display_name,
-            user_id=user.id,
+            path_key=project.id,
             db=db,
             source_run_id=run.id if run else None,
             source_path=rel_path,
