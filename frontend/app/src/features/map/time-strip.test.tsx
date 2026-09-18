@@ -42,6 +42,14 @@ describe("TimeStrip", () => {
     expect(screen.queryByRole("slider")).not.toBeInTheDocument()
   })
 
+  it("locked with no horizon yet still renders the hint and no slider", () => {
+    render(
+      <TimeStrip horizon={null} datetime step="D" range={wholeRange} onRange={vi.fn()} locked loading={false} />,
+    )
+    expect(screen.getByText("Time needs a solve. The Balance preset draws dispatch results.")).toBeInTheDocument()
+    expect(screen.queryByRole("slider")).not.toBeInTheDocument()
+  })
+
   it("shows the labels for both ends and the step wording", () => {
     render(
       <TimeStrip

@@ -11,7 +11,7 @@ import { Map as MaplibreMap } from "maplibre-gl"
 import { MapboxOverlay, type MapboxOverlayProps } from "@deck.gl/mapbox"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Spinner } from "@/components/ui/spinner"
-import { errorMessage } from "@/lib/api/client"
+import { errorMessage, type MapHorizon } from "@/lib/api/client"
 import { type FramesWindow, useMapFrames, useMapGeo, useMapMetrics, useVersion } from "@/lib/api/queries"
 import { useCarrierColors } from "@/lib/registry/carriers"
 import { useIsDark } from "@/stores/theme"
@@ -42,7 +42,6 @@ import { TimeStrip } from "./time-strip"
 import {
   aggregateFrames,
   formatRange,
-  horizonSpan,
   parseRange,
   pickStep,
   stepIndices,
@@ -77,6 +76,43 @@ function resolveThemeColor(varName: string): string {
   const color = getComputedStyle(probe).backgroundColor
   probe.remove()
   return color
+}
+
+// A pick on the "flows" layer (the arrow triangles drawn under the flow
+// metric) is keyed by the same edge index as "edges" - hover and click treat
+// it identically to a pick on the edge line itself. Pure, so it lives at
+// module scope rather than being reallocated as a closure every render.
+function isEdgeLayer(id: string | undefined): boolean {
+  return id === "edges" || id === "flows"
+}
+
+interface TimeQuery {
+  step: Step | undefined
+  window: FramesWindow | null
+  range: Range
+}
+
+/**
+ * The next frames request's step and window, and the range currently in
+ * view - all derived purely from `t` and the horizon. The width that drives
+ * `pickStep` is taken from a first parse at the finest possible step ("h" for
+ * a datetime axis, "snapshot" otherwise), never from a range already widened
+ * by a previously chosen step, so a deep link's step is picked once instead
+ * of cascading through intermediate widenings across renders. A whole-horizon
+ * range collapses to step undefined / window null, the same key as the very
+ * first request, so it never refetches; a step matching what the server
+ * already returned, with no window narrowing, also stays on that entry.
+ */
+function deriveTimeQuery(t: string, horizon: MapHorizon, datetime: boolean, serverStep: Step): TimeQuery {
+  const finest: Step = datetime ? "h" : "snapshot"
+  const raw = parseRange(t, horizon, datetime, finest)
+  if (formatRange(raw, horizon, datetime) === "") return { step: undefined, window: null, range: raw }
+
+  const step = pickStep(raw.end - raw.start, datetime)
+  const range = parseRange(t, horizon, datetime, step)
+  const window = windowFor(range, step, horizon)
+  const staysOnCache = step === serverStep && window === null
+  return { step: staysOnCache ? undefined : step, window, range }
 }
 
 export default function MapView({ networkId }: { networkId: string }) {
@@ -123,10 +159,10 @@ export default function MapView({ networkId }: { networkId: string }) {
   const hasResults = metrics?.has_results ?? false
 
   const [t, setT] = useTabField("t", "")
-  // The first frames request always asks for the whole horizon (no step,
-  // no window) since the horizon itself is unknown until a payload arrives.
-  // Once it does, the effect below derives the actual step and window from
-  // `t` and may narrow the request - see the frames-step effect below.
+  // The first frames request always asks for the whole horizon (no step, no
+  // window) since the horizon itself is unknown until a payload arrives.
+  // Once it does, the effect below syncs in the step and window that
+  // `deriveTimeQuery` computes from `t` and the now-known horizon.
   const [framesStep, setFramesStep] = useState<Step | undefined>(undefined)
   const [framesWindow, setFramesWindow] = useState<FramesWindow | null>(null)
   const framesEnabled = timeVarying && hasResults
@@ -136,29 +172,19 @@ export default function MapView({ networkId }: { networkId: string }) {
     isFetching: framesFetching,
   } = useMapFrames(networkId, carrier, framesStep, framesWindow, framesEnabled)
 
-  // The range currently in view, from `t` - reparsed whenever the horizon,
-  // `t` itself, or the step used to widen a too-narrow range changes.
-  const range = useMemo(() => {
-    if (!frames?.horizon) return null
-    return parseRange(t, frames.horizon, frames.datetime, framesStep ?? frames.step)
-  }, [frames, t, framesStep])
+  const timeQuery = useMemo(
+    () => (frames?.horizon ? deriveTimeQuery(t, frames.horizon, frames.datetime, frames.step) : null),
+    [frames, t],
+  )
+  const range = timeQuery?.range ?? null
 
-  // Derives the next request's step and window from the current range. A
-  // whole-horizon range keeps requesting step undefined / window null, the
-  // same key as the very first request, so it never refetches. A narrower
-  // range (a deep link, or the user dragging the strip) picks a finer step
-  // and, for the hourly step, a padded window - exactly one more request.
+  // Syncs the derived step and window into the request state so the next
+  // render's fetch picks them up - keepPreviousData keeps the current frames
+  // drawn meanwhile, so this never blanks the map.
   useEffect(() => {
-    if (!frames?.horizon || !range) return
-    if (formatRange(range, frames.horizon, frames.datetime) === "") {
-      setFramesStep(undefined)
-      setFramesWindow(null)
-      return
-    }
-    const step = pickStep(range.end - range.start, frames.datetime)
-    setFramesStep(step)
-    setFramesWindow(windowFor(range, step, frames.horizon))
-  }, [frames, range])
+    setFramesStep(timeQuery?.step)
+    setFramesWindow(timeQuery?.window ?? null)
+  }, [timeQuery])
 
   const onTimeRange = useCallback(
     (r: Range) => {
@@ -169,9 +195,8 @@ export default function MapView({ networkId }: { networkId: string }) {
   )
 
   const frameIndices = useMemo(() => {
-    if (!frames?.horizon) return []
-    const whole = range ?? { start: 0, end: horizonSpan(frames.horizon, frames.datetime) }
-    return stepIndices(frames.steps, whole, frames.horizon, frames.datetime)
+    if (!frames?.horizon || !range) return []
+    return stepIndices(frames.steps, range, frames.horizon, frames.datetime)
   }, [frames, range])
 
   const aggregated = useMemo(() => (frames ? aggregateFrames(frames, frameIndices) : undefined), [frames, frameIndices])
@@ -344,11 +369,6 @@ export default function MapView({ networkId }: { networkId: string }) {
         : [],
     [geo, glyphs, branchVals, maxTotal, scale, zoom, selection, selectedBranch, hidden, mode, colorFor, isDark, split, flows],
   )
-
-  // A pick on the "flows" layer (the arrow triangles drawn under the flow
-  // metric) is keyed by the same edge index as "edges" - hover and click
-  // treat it identically to a pick on the edge line itself.
-  const isEdgeLayer = (id: string | undefined): boolean => id === "edges" || id === "flows"
 
   const onMapHover = useCallback<HoverHandler>((info) => {
     if (!info.object) {
@@ -728,7 +748,7 @@ export default function MapView({ networkId }: { networkId: string }) {
           horizon={frames?.horizon ?? null}
           datetime={frames?.datetime ?? true}
           step={framesStep ?? frames?.step ?? "snapshot"}
-          range={range ?? { start: 0, end: 0 }}
+          range={range}
           onRange={onTimeRange}
           locked={!hasResults}
           loading={framesFetching}

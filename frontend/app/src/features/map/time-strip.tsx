@@ -16,21 +16,26 @@ export function TimeStrip(props: {
   horizon: MapHorizon | null
   datetime: boolean
   step: Step
-  range: Range
+  // Null exactly when horizon is - the locked and no-horizon-yet branches
+  // below return before either prop is read.
+  range: Range | null
   onRange: (r: Range) => void
   locked: boolean
   loading: boolean
 }) {
   const { horizon, datetime, step, range, onRange, locked, loading } = props
 
-  const [local, setLocal] = useState<Range>(range)
+  const [local, setLocal] = useState<Range>(range ?? { start: 0, end: 0 })
   const [playing, setPlaying] = useState(false)
 
   // The slider tracks the committed range except mid-drag, when it tracks
-  // the drag itself (see onValueChange below).
+  // the drag itself (see onValueChange below). Deps are the positions, not
+  // `range` itself, since the caller passes a fresh object each render.
   useEffect(() => {
+    if (!range) return
     setLocal({ start: range.start, end: range.end })
-  }, [range.start, range.end])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [range?.start, range?.end])
 
   // Refs so the playback interval always reads the latest range and callback
   // without tearing the interval down and rebuilding it every tick.
@@ -43,12 +48,11 @@ export function TimeStrip(props: {
     if (!playing || !horizon) return
     const span = horizonSpan(horizon, datetime)
     const id = setInterval(() => {
+      if (!rangeRef.current) return
       onRangeRef.current(advance(rangeRef.current, step, span))
     }, PLAY_INTERVAL_MS)
     return () => clearInterval(id)
   }, [playing, horizon, datetime, step])
-
-  if (!horizon) return null
 
   if (locked) {
     return (
@@ -58,6 +62,8 @@ export function TimeStrip(props: {
       </div>
     )
   }
+
+  if (!horizon) return null
 
   const span = horizonSpan(horizon, datetime)
 

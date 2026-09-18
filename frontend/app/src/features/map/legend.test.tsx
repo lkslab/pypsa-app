@@ -133,8 +133,8 @@ describe("MapLegend", () => {
     expect(paths).toHaveLength(2)
     // Each arc spans from 3 o'clock to 9 o'clock at its reference radius,
     // matching halfWedgeAngles's upper-half convention in glyphs.ts.
-    expect(paths[0].getAttribute("d")).toContain("36")
-    expect(paths[1].getAttribute("d")).toContain("18")
+    expect(paths[0].getAttribute("d")).toBe("M 0 36 A 36 36 0 0 1 72 36")
+    expect(paths[1].getAttribute("d")).toBe("M 18 36 A 18 18 0 0 1 54 36")
     expect(screen.getByText("900 MW")).toBeInTheDocument()
     expect(screen.getByText("200 MW")).toBeInTheDocument()
   })
