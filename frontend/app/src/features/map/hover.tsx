@@ -7,7 +7,7 @@ import type { CSSProperties, Ref } from "react"
 import { CarrierSwatch } from "@/components/ComponentValue"
 import type { MapGeoResponse, MapMetricsResponse } from "@/lib/api/client"
 import { cn } from "@/lib/utils"
-import { breakdown, formatValue, type BusMetric } from "./model"
+import { breakdown, formatValue, isTimeVarying, metricsBusTable, type BusMetric, type StaticBusMetric } from "./model"
 
 const BREAKDOWN_CAP = 6
 
@@ -38,7 +38,10 @@ function BusCard({
 }) {
   const name = geo.locations.name[index]
   const bus = geo.locations.bus[index]
-  const rows = metrics ? breakdown(metrics, metric, bus).slice(0, BREAKDOWN_CAP) : []
+  // Time-varying metrics (energy_balance) have no static metrics column yet -
+  // the frames-based table lands in a later task.
+  const table = metrics && !isTimeVarying(metric) ? metricsBusTable(metrics, metric as StaticBusMetric) : undefined
+  const rows = table ? breakdown(table, bus).slice(0, BREAKDOWN_CAP) : []
   return (
     <>
       <div className="text-sm font-medium">{name}</div>

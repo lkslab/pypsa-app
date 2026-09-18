@@ -10,7 +10,18 @@ import { Button } from "@/components/ui/button"
 import { CarrierSwatch } from "@/components/ComponentValue"
 import type { MapGeoResponse, MapMetricsResponse } from "@/lib/api/client"
 import { formatNumber } from "@/lib/format"
-import { aggregate, branchValues, breakdown, formatValue, type BranchMetric, type BusMetric } from "./model"
+import {
+  aggregate,
+  branchValues,
+  breakdown,
+  formatValue,
+  isTimeVarying,
+  metricsBranchTable,
+  metricsBusTable,
+  type BranchMetric,
+  type BusMetric,
+  type StaticBusMetric,
+} from "./model"
 
 const BRANCH_CAP = 6
 
@@ -93,7 +104,10 @@ function BusPanel({
   const bus = geo.locations.bus[index]
   const country = geo.locations.country[index]
   const vNom = geo.locations.v_nom[index]
-  const rows = metrics ? breakdown(metrics, metric, bus) : []
+  // Time-varying metrics (energy_balance) have no static metrics column yet -
+  // the frames-based table lands in a later task.
+  const table = metrics && !isTimeVarying(metric) ? metricsBusTable(metrics, metric as StaticBusMetric) : undefined
+  const rows = table ? breakdown(table, bus) : []
   const total = rows.reduce((sum, r) => sum + r.value, 0)
   const touching = geo.edges.name.filter(
     (_, i) => geo.edges.loc0[i] === location || geo.edges.loc1[i] === location,
@@ -167,9 +181,9 @@ function BranchPanel({
   // network is unsolved, so they're only requested once `has_results` says
   // they exist - model.ts's branchColumn throws on a missing column instead
   // of papering over it.
-  const nominal = branchValues(geo, metrics, "nominal_capacity")[index]
-  const optimal = metrics?.has_results ? branchValues(geo, metrics, "optimal_capacity")[index] : null
-  const expanded = metrics?.has_results ? branchValues(geo, metrics, "expanded_capacity")[index] : null
+  const nominal = branchValues(geo, metrics ? metricsBranchTable(metrics, "nominal_capacity") : undefined)[index]
+  const optimal = metrics?.has_results ? branchValues(geo, metricsBranchTable(metrics, "optimal_capacity"))[index] : null
+  const expanded = metrics?.has_results ? branchValues(geo, metricsBranchTable(metrics, "expanded_capacity"))[index] : null
 
   return (
     <>
@@ -227,7 +241,10 @@ function SetPanel({
     const bus = busByLocation.get(loc)
     return bus ? [bus] : []
   })
-  const rows = metrics ? aggregate(metrics, metric, buses).rows : []
+  // Time-varying metrics (energy_balance) have no static metrics column yet -
+  // the frames-based table lands in a later task.
+  const table = metrics && !isTimeVarying(metric) ? metricsBusTable(metrics, metric as StaticBusMetric) : undefined
+  const rows = table ? aggregate(table, buses).rows : []
 
   return (
     <>

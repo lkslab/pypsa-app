@@ -8,6 +8,7 @@ import type { LngLat } from "./geometry"
 
 export const MAX_RADIUS_PX = 36
 export const MAX_WIDTH_PX = 8
+export const MAX_ARROW_PX = 24
 
 /** Degrees of longitude and latitude per screen pixel, web mercator, 512px tiles. */
 export function degPerPx(zoom: number, latitude: number): { x: number; y: number } {
@@ -62,6 +63,25 @@ export function wedgePolygon(
   return [center, ...arc, center]
 }
 
+/**
+ * Each half-glyph's wedge angles for a split circle. Both halves start at
+ * 3 o'clock (`-pi/2`): "upper" runs to `+pi/2` (9 o'clock) increasing, in
+ * input order; "lower" mirrors it from `-pi/2` down to `-3pi/2` decreasing,
+ * so `wedgePolygon` receives `start > end` and samples the arc clockwise
+ * (east, then south, then west).
+ */
+export function halfWedgeAngles(wedges: Wedge[], half: "upper" | "lower"): WedgeAngle[] {
+  const total = wedges.reduce((sum, w) => sum + w.value, 0)
+  let angle = -Math.PI / 2
+  return wedges.map((w) => {
+    const span = total > 0 ? (w.value / total) * Math.PI : 0
+    const start = angle
+    const end = half === "upper" ? start + span : start - span
+    angle = end
+    return { ...w, start, end }
+  })
+}
+
 /** Area-true radius in pixels: 0 when either total is 0, otherwise scales with sqrt(total). */
 export function radiusFor(total: number, maxTotal: number, maxRadiusPx: number): number {
   if (total === 0 || maxTotal === 0) return 0
@@ -87,6 +107,41 @@ export function maxVisibleTotal(
 export function branchWidth(value: number | null, maxValue: number, maxWidthPx: number): number {
   if (value === null || maxValue <= 0) return 1
   return Math.max(1, maxWidthPx * Math.sqrt(value / maxValue))
+}
+
+/** A flow arrow's head size in pixels: sqrt-scaled by |value|, 0 for null, 0 or a non-positive max. */
+export function arrowHead(value: number | null, maxValue: number, maxArrowPx: number): number {
+  if (value === null || value === 0 || maxValue <= 0) return 0
+  return maxArrowPx * Math.sqrt(Math.abs(value) / maxValue)
+}
+
+/**
+ * An isosceles triangle centred on the `from`-`to` midpoint, tip toward `to`,
+ * `headPx` tall and wide. Works in pixel space: direction and the
+ * perpendicular are computed from the two points converted through `dpp`,
+ * then the tip and base corners are converted back. Empty for a zero head or
+ * coincident points.
+ */
+export function arrowPolygon(from: LngLat, to: LngLat, headPx: number, dpp: { x: number; y: number }): LngLat[] {
+  if (headPx === 0) return []
+  const [x0, y0] = from
+  const [x1, y1] = to
+  const dxPx = (x1 - x0) / dpp.x
+  const dyPx = (y1 - y0) / dpp.y
+  const len = Math.hypot(dxPx, dyPx)
+  if (len === 0) return []
+  const dirX = dxPx / len
+  const dirY = dyPx / len
+  const perpX = -dirY
+  const perpY = dirX
+  const mPxX = dxPx / 2
+  const mPxY = dyPx / 2
+  const half = headPx / 2
+  const toLngLat = (px: number, py: number): LngLat => [x0 + px * dpp.x, y0 + py * dpp.y]
+  const tip = toLngLat(mPxX + dirX * half, mPxY + dirY * half)
+  const base1 = toLngLat(mPxX - dirX * half + perpX * half, mPxY - dirY * half + perpY * half)
+  const base2 = toLngLat(mPxX - dirX * half - perpX * half, mPxY - dirY * half - perpY * half)
+  return [tip, base1, base2]
 }
 
 /** The largest 1-2-5 ladder value less than or equal to v, across decades. */

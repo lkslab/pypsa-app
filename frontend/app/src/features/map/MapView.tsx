@@ -27,9 +27,14 @@ import {
   branchValues,
   busGlyphs,
   glyphCarriers,
+  isTimeVarying,
+  metricsBranchTable,
+  metricsBusTable,
   resolveMetrics,
   type BranchMetric,
   type BusMetric,
+  type StaticBranchMetric,
+  type StaticBusMetric,
 } from "./model"
 import { legendReferences, maxVisibleTotal, MAX_RADIUS_PX, MAX_WIDTH_PX } from "./glyphs"
 import { MapPalette, type Basemap } from "./palette"
@@ -109,14 +114,28 @@ export default function MapView({ networkId }: { networkId: string }) {
   const selectionCount = selection.size > 0 ? selection.size : selectedBranch ? 1 : 0
   const clearSelection = useCallback(() => setMapState({ selection: [], branch: "" }), [setMapState])
 
+  // Time-varying metrics (energy_balance, flow) have no static metrics
+  // column yet - the frames-based table lands in a later task, so a glyph
+  // built off one is empty for now rather than throwing.
+  const busTable = useMemo(
+    () =>
+      metrics && !isTimeVarying(resolved.bus.metric)
+        ? metricsBusTable(metrics, resolved.bus.metric as StaticBusMetric)
+        : undefined,
+    [metrics, resolved.bus.metric],
+  )
+  const branchTable = useMemo(
+    () =>
+      metrics && !isTimeVarying(resolved.branch.metric)
+        ? metricsBranchTable(metrics, resolved.branch.metric as StaticBranchMetric)
+        : undefined,
+    [metrics, resolved.branch.metric],
+  )
   const glyphs = useMemo(
-    () => (geo ? busGlyphs(geo, metrics, resolved.bus.metric, hiddenCarriers) : []),
-    [geo, metrics, resolved.bus.metric, hiddenCarriers],
+    () => (geo ? busGlyphs(geo, busTable, hiddenCarriers, false) : []),
+    [geo, busTable, hiddenCarriers],
   )
-  const branchVals = useMemo(
-    () => (geo ? branchValues(geo, metrics, resolved.branch.metric) : []),
-    [geo, metrics, resolved.branch.metric],
-  )
+  const branchVals = useMemo(() => (geo ? branchValues(geo, branchTable) : []), [geo, branchTable])
 
   const noCoords = !!geo && geo.carriers.length > 0 && geo.locations.name.length === 0
 
@@ -428,13 +447,13 @@ export default function MapView({ networkId }: { networkId: string }) {
   const legendTitle = resolved.bus.fallback ? `${busMetricLabel} (showing installed capacity)` : busMetricLabel
   const legendEntries = useMemo(
     () =>
-      glyphCarriers(metrics, resolved.bus.metric).map((c) => ({
+      glyphCarriers(busTable).map((c) => ({
         carrier: c,
         name: nameFor(c),
         color: colorFor(c),
         hidden: hiddenCarriers.has(c),
       })),
-    [metrics, resolved.bus.metric, hiddenCarriers, nameFor, colorFor],
+    [busTable, hiddenCarriers, nameFor, colorFor],
   )
   const legendRefs = useMemo(
     () => legendReferences(maxTotal, maxBranchValue, MAX_RADIUS_PX * scale, MAX_WIDTH_PX * scale),

@@ -44,7 +44,7 @@ const geo: MapGeoResponse = {
 const colorFor = (c: string): string => ({ AC: "#3366ff", wind: "#112233", solar: "#445566" })[c] ?? "gray"
 
 function glyph(overrides: Partial<BusGlyph>): BusGlyph {
-  return { index: 0, location: "A", bus: "A", x: 0, y: 0, total: 0, wedges: [], ...overrides }
+  return { index: 0, location: "A", bus: "A", x: 0, y: 0, total: 0, wedges: [], negTotal: 0, negWedges: [], ...overrides }
 }
 
 const baseInputs: LayerInputs = {
