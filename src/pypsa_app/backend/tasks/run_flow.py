@@ -48,7 +48,11 @@ from pypsa_app.backend.services.compute import (
     JobNotFoundError,
     compute_backend_for,
 )
-from pypsa_app.backend.services.project_workdir import exclude_app_dir, project_dir
+from pypsa_app.backend.services.project_workdir import (
+    bundle_run_key,
+    exclude_app_dir,
+    project_dir,
+)
 from pypsa_app.backend.services.run_record import apply_events
 from pypsa_app.backend.services.run_status import (
     REASON_ADOPTION_FAILED,
@@ -148,6 +152,9 @@ class RunSpec:
     configfile: str | None
     snakemake_args: list[str] | None
     extra_files: dict[str, str] | None
+    # Whether the run joins the between-workflow cache. A bundle submission
+    # runs in pypsa-eur's `run.scenarios` form, which refuses `--cache`.
+    cache: bool
 
 
 def _flow_run_id() -> uuid.UUID:
@@ -180,6 +187,7 @@ def _spec_from(run: Run) -> RunSpec:
         configfile=run.configfile,
         snakemake_args=run.snakemake_args,
         extra_files=run.extra_files,
+        cache=bundle_run_key(run.configfile or "") is None,
     )
 
 
@@ -217,6 +225,7 @@ def _job_create(spec: RunSpec) -> JobCreate:
         configfile=spec.configfile,
         snakemake_args=spec.snakemake_args,
         extra_files=spec.extra_files,
+        cache=spec.cache,
     )
 
 

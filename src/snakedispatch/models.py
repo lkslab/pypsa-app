@@ -27,6 +27,10 @@ class JobCreate(BaseModel):
     configfile: str | None = None
     snakemake_args: list[str] | None = None
     extra_files: dict[str, str] | None = None
+    # Whether this run joins the launcher's between-workflow cache. The
+    # launcher's `cache_dir` says where the cache lives; a run whose workflow
+    # refuses `--cache` (pypsa-eur with `run.scenarios` enabled) opts out.
+    cache: bool = True
 
     @field_validator("workdir_path")
     @classmethod

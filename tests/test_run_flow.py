@@ -674,6 +674,7 @@ def test_drain_measures_consumed_bytes_not_characters() -> None:
         configfile=None,
         snakemake_args=None,
         extra_files=None,
+        cache=True,
     )
 
     text, offset = run_flow._drain(backend, spec, "console", 0)
@@ -703,6 +704,33 @@ def _running_run(
     db.add(run)
     db.commit()
     return run
+
+
+@pytest.mark.parametrize(
+    ("configfile", "cache"),
+    [
+        ("config/test/config.validator.yaml", True),
+        (None, True),
+        (f".pypsa-app/sessions/{uuid.uuid4()}/runs/1/config.yaml", False),
+    ],
+    ids=["plain-config", "no-config", "bundle-submission"],
+)
+def test_spec_opts_bundle_submissions_out_of_the_cache(
+    db: Session,
+    configfile: str | None,
+    cache: bool,  # noqa: FBT001 parametrized
+) -> None:
+    """A bundle run is pypsa-eur's `run.scenarios` form, which refuses
+    `--cache`, so its spec (and the launcher request built from it) carries
+    `cache=False`; every other run keeps the between-workflow cache."""
+    project = _project(db)
+    backend_row = _backend(db)
+    run = _running_run(db, project, backend_row, configfile=configfile)
+
+    spec = run_flow._spec_from(run)
+
+    assert spec.cache is cache
+    assert run_flow._job_create(spec).cache is cache
 
 
 def _adopt(run: Run):

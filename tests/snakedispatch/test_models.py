@@ -15,6 +15,11 @@ class TestJobCreate:
         assert spec.configfile is None
         assert spec.snakemake_args is None
         assert spec.extra_files is None
+        assert spec.cache is True
+
+    def test_cache_can_be_opted_out(self) -> None:
+        spec = JobCreate(workdir_path="/abs/path", cache=False)
+        assert spec.cache is False
 
     def test_rejects_relative_workdir_path(self) -> None:
         with pytest.raises(ValidationError, match="absolute"):

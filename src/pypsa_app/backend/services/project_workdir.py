@@ -14,7 +14,9 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import shutil
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
@@ -217,6 +219,31 @@ def submission_reldir(session_id: uuid.UUID, submission: int) -> str:
 def submission_file_relpath(session_id: uuid.UUID, submission: int, name: str) -> str:
     """The workdir-relative path of one file in a submission's dir."""
     return f"{submission_reldir(session_id, submission)}/{name}"
+
+
+_BUNDLE_CONFIGFILE_RE = re.compile(
+    rf"{re.escape(APP_DIR)}/sessions/[^/]+/{re.escape(SESSION_RUNS_DIR)}"
+    rf"/(\d+)/{re.escape(SUBMISSION_CONFIG)}"
+)
+
+
+@dataclass(frozen=True)
+class BundleRunKey:
+    """Which submission a bundle run belongs to, as its configfile path
+    encodes it. The scenarios live in the submission's manifest."""
+
+    submission: int
+
+
+def bundle_run_key(configfile: str) -> BundleRunKey | None:
+    """The submission a bundle run's configfile encodes, `None` on any other
+    shape. A bundle run is a `run.scenarios` submission, which the run flow
+    launches without between-workflow caching (pypsa-eur refuses `--cache`
+    with scenarios enabled)."""
+    match = _BUNDLE_CONFIGFILE_RE.fullmatch(configfile)
+    if match is None:
+        return None
+    return BundleRunKey(submission=int(match.group(1)))
 
 
 def submission_dir(project: Project, session_id: uuid.UUID, submission: int) -> Path:
