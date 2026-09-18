@@ -35,11 +35,18 @@ export function useNetworks(params: NetworkListParams, enabled = true) {
   })
 }
 
-export function useNetwork(id: string | undefined) {
-  return useQuery({
+/** Query options for one network by id, shared so useNetwork's cache entry and the import toast's one-shot fetch cannot drift apart. */
+function networkQuery(id: string | undefined) {
+  return {
     queryKey: keys.network(id),
     queryFn: async () =>
       unwrap(await api.GET("/api/v1/networks/{network_id}", { params: { path: { network_id: id! } } })),
+  }
+}
+
+export function useNetwork(id: string | undefined) {
+  return useQuery({
+    ...networkQuery(id),
     enabled: !!id,
     staleTime: 60_000,
   })
@@ -139,15 +146,7 @@ export function useImportNetwork() {
                 label: "Open network",
                 onClick: () => {
                   void qc
-                    .fetchQuery({
-                      queryKey: keys.network(id),
-                      queryFn: async () =>
-                        unwrap(
-                          await api.GET("/api/v1/networks/{network_id}", {
-                            params: { path: { network_id: id } },
-                          }),
-                        ),
-                    })
+                    .fetchQuery(networkQuery(id))
                     // Path built inline rather than through lib/open's projectPath:
                     // that module is built on this one, so importing it back here
                     // would cycle.

@@ -15,6 +15,7 @@ import { autoScrollForElements } from "@atlaskit/pragmatic-drag-and-drop-auto-sc
 import { isTabDragData, type TabDragData, type TailDropData } from "./use-tab-drop"
 import { useEdgeDraggable } from "./use-edge-drag"
 import { useNetwork, useReport, useRun } from "@/lib/api/queries"
+import { useAuth } from "@/stores/auth"
 import { ReportsMenu } from "@/features/reports"
 import { RunStatusDot } from "@/components/run-status"
 import { formatDate } from "@/lib/format"
@@ -46,7 +47,8 @@ function ReportName({ reportId }: { reportId: string }) {
 
 /** The run tab's icon and name, a status dot once loaded, a muted glyph before. */
 function RunLabel({ runId }: { runId: string }) {
-  const { data: run } = useRun(runId)
+  const { runsEnabled } = useAuth()
+  const { data: run } = useRun(runsEnabled ? runId : undefined)
   return (
     <>
       {run ? (
@@ -56,7 +58,7 @@ function RunLabel({ runId }: { runId: string }) {
       )}
       <span
         className="truncate"
-        title={run?.started_at ? `Started ${formatDate(run.started_at)}` : "Not started"}
+        title={run ? (run.started_at ? `Started ${formatDate(run.started_at)}` : "Not started") : undefined}
       >
         {run ? runLabel(run.configfile, run.workflow) : "…"}
       </span>

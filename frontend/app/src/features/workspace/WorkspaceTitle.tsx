@@ -7,14 +7,16 @@ import { useDocumentTitle } from "@/lib/document-title"
 import { useNetwork, useProject, useReport, useRun } from "@/lib/api/queries"
 import { runLabel } from "@/lib/run-label"
 import { activeEntry, focusedGroup, useTabStore } from "@/stores/tabs"
+import { useAuth } from "@/stores/auth"
 
 export function WorkspaceTitle(): null {
   const { projectId } = useParams()
+  const { runsEnabled } = useAuth()
   const { data: project } = useProject(projectId)
   const desc = useTabStore((s) => activeEntry(focusedGroup(s))?.desc)
   const { data: network } = useNetwork(desc?.kind === "network" ? desc.networkId : undefined)
   const { data: report } = useReport(desc?.kind === "report" ? desc.reportId : undefined)
-  const { data: run } = useRun(desc?.kind === "run" ? desc.runId : undefined)
+  const { data: run } = useRun(desc?.kind === "run" && runsEnabled ? desc.runId : undefined)
 
   // The tab strip's own names, minus its "…". An unnamed tab leaves the title
   // to the project rather than announcing that something is loading.

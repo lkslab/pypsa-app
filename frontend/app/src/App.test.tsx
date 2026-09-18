@@ -231,6 +231,7 @@ describe("AppRoutes mis-filed artifacts", () => {
 
   it("redirects a run opened under the wrong project to its own", async () => {
     setup("/projects/p2/runs/j1", (h) => {
+      h.route("/api/v1/version/", { ...VERSION, runs_enabled: true })
       h.route("/api/v1/projects/p2/contents", EMPTY_CONTENTS)
       h.route("/api/v1/runs/j1", RUN)
     })

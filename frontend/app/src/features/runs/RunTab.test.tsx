@@ -397,9 +397,7 @@ describe("RunTab", () => {
     expect(screen.getByRole("button", { name: /try again/i })).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole("button", { name: /close tab/i }))
-    await waitFor(() => {
-      expect(useTabStore.getState().projects[PROJECT_ID]?.groups[0].entries).toHaveLength(0)
-    })
+    await waitFor(() => expect(screen.queryByText(/could not load/i)).not.toBeInTheDocument())
   })
 
   it("renders no Output files card on the overview and never asks for an outputs list", async () => {

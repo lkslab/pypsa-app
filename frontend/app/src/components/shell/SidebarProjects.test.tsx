@@ -315,8 +315,10 @@ describe("SidebarProjects tree rows", () => {
 
     await userEvent.click(await screen.findByText("config.validator.yaml"))
 
-    expect(groupsOf(useTabStore.getState())[0].entries.map((e) => e.key)).toEqual(["run:j1"])
-    expect(useTabStore.getState().projects.A.groups[0].activeKey).toBe("run:j1")
+    expect(screen.getByRole("button", { name: /config\.validator\.yaml/ })).toHaveAttribute(
+      "aria-current",
+      "true",
+    )
   })
 
   it("falls back to the repo name when a run has no config file", async () => {
