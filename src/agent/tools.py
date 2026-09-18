@@ -42,6 +42,15 @@ INSTRUCTIONS = CONSULTANT + "\nSkills the user can activate:\n" + skill_descript
 # backstop against a model stuck re-calling tools instead of ending its turn.
 TOOL_CALL_BUDGET = 25
 
+# The 409 detail the backend raises (project_workdir.py, workflow_configs.py)
+# when a route needs the workflow checkout and it is not there yet.
+_WORKSPACE_NOT_READY_DETAIL = "workspace not ready"
+
+# The fixed name arm_monitor gives the workspace clone's own task monitor
+# (backchannel/workspace.py), so a not-ready site can pick it out of
+# deps.monitors.armed instead of treating any armed task monitor as it.
+_WORKSPACE_CLONE_TASK_NAME = "workspace clone"
+
 _EXEC_WORKFLOW_GUIDANCE = """\
 Check `git status` and `git diff` first, the tree may carry edits from
 earlier turns. A full workflow runs through the `snakemake` tool (dry-run
@@ -300,7 +309,9 @@ async def workspace_not_ready(deps: TurnDeps) -> dict[str, Any]:
         )
     except httpx.HTTPError as e:
         return {"error": f"Could not read the workspace status: {e}"}
-    response.raise_for_status()
+    if not response.is_success:
+        detail = _back_channel_error(response)
+        return {"error": f"Could not read the workspace status: {detail}"}
     body = json_dict(response)
     status = body["status"]
     if status == "failed":
@@ -309,9 +320,12 @@ async def workspace_not_ready(deps: TurnDeps) -> dict[str, Any]:
             "Call create_workspace to retry."
         }
     if status == "ready":  # pragma: no cover, callers only reach this when not ready
-        return {"error": "workspace not ready"}
+        return {"error": _WORKSPACE_NOT_READY_DETAIL}
     armed = deps.monitors.armed if deps.monitors is not None else []
-    task_monitor = next((m for m in armed if m.kind == "task"), None)
+    task_monitor = next(
+        (m for m in armed if m.kind == "task" and m.name == _WORKSPACE_CLONE_TASK_NAME),
+        None,
+    )
     if task_monitor is not None:
         halt_turn(deps, f"monitor {task_monitor.id} armed on task {task_monitor.name}")
         return {
@@ -337,7 +351,10 @@ async def create_workspace_impl(
         return {"error": f"Could not create the workspace: {e}"}
     if response.is_success:
         body = json_dict(response)
-        halt_turn(deps, f"monitor {body['monitor_id']} armed on task workspace clone")
+        halt_turn(
+            deps,
+            f"monitor {body['monitor_id']} armed on task {_WORKSPACE_CLONE_TASK_NAME}",
+        )
         return body
     # Only the workspace-exists 409 means a prior call materialized it. Other 409s
     # (e.g. a pin conflict) must surface as errors, so match its exact phrase.
@@ -362,7 +379,10 @@ async def list_workflow_configs_impl(deps: TurnDeps) -> dict[str, Any]:
     if response.is_success:
         return json_dict(response)
     detail = _back_channel_error(response)
-    if response.status_code == HTTPStatus.CONFLICT and detail == "workspace not ready":
+    if (
+        response.status_code == HTTPStatus.CONFLICT
+        and detail == _WORKSPACE_NOT_READY_DETAIL
+    ):
         return await workspace_not_ready(deps)
     return {"error": detail}
 
@@ -412,7 +432,10 @@ async def _dispatch_run(
         halt_turn(deps, f"monitor {body['monitor_id']} armed on run {body['name']}")
         return body
     detail = _back_channel_error(response)
-    if response.status_code == HTTPStatus.CONFLICT and detail == "workspace not ready":
+    if (
+        response.status_code == HTTPStatus.CONFLICT
+        and detail == _WORKSPACE_NOT_READY_DETAIL
+    ):
         return await workspace_not_ready(deps)
     return {"error": detail}
 
@@ -474,14 +497,16 @@ async def get_run_status_impl(deps: TurnDeps, run_id: str) -> dict[str, Any]:
         return {"error": _back_channel_error(response)}
     body = json_dict(response)
     if body.get("status") not in _TERMINAL_RUN_STATUSES:
+        server_run_id = body.get("run_id", run_id)
         armed = deps.monitors.armed if deps.monitors is not None else []
         monitor = next(
-            (m for m in armed if m.kind == "run" and m.subject_id == run_id), None
+            (m for m in armed if m.kind == "run" and m.subject_id == server_run_id),
+            None,
         )
         if monitor is not None:
             halt_turn(deps, f"monitor {monitor.id} armed on run {monitor.name}")
         else:
-            body["hint"] = f"call monitor({run_id}) to be woken when it settles"
+            body["hint"] = f"call monitor({server_run_id}) to be woken when it settles"
     return body
 
 

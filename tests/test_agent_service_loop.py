@@ -734,7 +734,6 @@ async def test_submit_bundle_emits_run_created() -> None:
 
 
 @respx.mock
-@respx.mock
 async def test_snakemake_dry_run_emits_no_run_created() -> None:
     project = ProjectDirInfo(
         project_id="dead0000-0000-0000-0000-000000000000",
@@ -955,3 +954,11 @@ async def test_tool_call_budget_exhausted_yields_budget_error() -> None:
         "message": "Tool-call budget of 25 exhausted for this turn",
     }
     assert names[-1] == "done"
+    # The 25 tool calls the model made before hitting the budget must still
+    # land in history and usage, not vanish with the exhausted run.
+    assert "history" in names
+    assert "usage" in names
+    history = next(d for n, d in events if n == "history")
+    assert history["messages"]
+    assert names.index("history") < names.index("error")
+    assert names.index("usage") < names.index("error")

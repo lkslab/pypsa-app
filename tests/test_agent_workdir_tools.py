@@ -156,6 +156,54 @@ async def test_exec_tools_refuse_and_halt_when_the_clone_is_armed(
     assert deps.halt == "monitor mon-1 armed on task workspace clone"
 
 
+@respx.mock
+async def test_exec_tools_refuse_without_halting_on_an_unrelated_task_monitor(
+    exec_config: ExecConfig, tmp_path: Path
+) -> None:
+    """An armed task monitor that is not the clone (e.g. a bundle-run task
+    the model itself armed) must not be mistaken for the clone monitor: the
+    workspace is still just absent and unwatched from this tool's view."""
+    respx.get(WORKSPACE_BACKCHANNEL).mock(
+        return_value=httpx.Response(200, json={"status": "absent"})
+    )
+    deps = _missing_project_deps(exec_config, tmp_path)
+    deps.monitors = MonitorContext(
+        armed=[
+            ArmedMonitor(
+                id="mon-2",
+                kind="task",
+                subject_id="task-2",
+                name="some other task",
+                started_at="2026-01-01T00:00:00",
+            )
+        ]
+    )
+    async with deps.http:
+        with pytest.raises(
+            ModelRetry, match="workspace not ready, call create_workspace first"
+        ):
+            await tools.run_shell_impl(deps, "ls")
+    assert deps.halt is None
+
+
+@respx.mock
+async def test_workspace_not_ready_surfaces_non_2xx_as_error_dict(
+    exec_config: ExecConfig, tmp_path: Path
+) -> None:
+    """A GET /agent/workspace failure must come back refusal-shaped, not
+    raise, since callers (including _require_project_dir) treat this as a
+    regular tool result."""
+    respx.get(WORKSPACE_BACKCHANNEL).mock(
+        return_value=httpx.Response(500, json={"detail": "internal error"})
+    )
+    deps = _missing_project_deps(exec_config, tmp_path)
+    async with deps.http:
+        result = await tools.workspace_not_ready(deps)
+
+    assert result == {"error": "Could not read the workspace status: internal error"}
+    assert deps.halt is None
+
+
 async def test_run_python_executes_in_the_project(deps: TurnDeps) -> None:
     path = _project_path(deps)
 
