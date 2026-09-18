@@ -201,6 +201,14 @@ describe("MapToolbar", () => {
     await waitFor(() => expect(entryOf()?.state.scale).toBe(String(2 ** 0.05)))
   })
 
+  it("shows the x0.25 floor accurately instead of rounding it to x0.3", async () => {
+    setup({ scale: String(0.25) })
+
+    await userEvent.click(screen.getByRole("button", { name: "Glyph scale" }))
+
+    expect(await screen.findByText("x0.25")).toBeInTheDocument()
+  })
+
   it("the clear button empties the selection", async () => {
     setup({ map: { selection: ["bus1"] } })
 

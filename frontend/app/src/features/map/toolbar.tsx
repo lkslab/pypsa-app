@@ -33,6 +33,9 @@ const CUSTOM = "custom"
 
 const toExponent = (scale: number) => Math.log2(scale)
 const fromExponent = (exponent: number) => 2 ** exponent
+/** One decimal loses the x0.25 floor to rounding (shows "x0.3"), so values
+ * below 1 get a second decimal place instead. */
+const formatScale = (scale: number) => (scale < 1 ? scale.toFixed(2) : scale.toFixed(1))
 
 /** A preset needs a solve when either of its metrics does. */
 function presetNeedsResults(id: PresetId): boolean {
@@ -243,7 +246,7 @@ export function MapToolbar(props: {
           <PopoverContent align="end" className="w-56">
             <div className="flex items-center justify-between text-sm">
               <span>Glyph scale</span>
-              <span className="text-muted-foreground">x{fromExponent(exponent).toFixed(1)}</span>
+              <span className="text-muted-foreground">x{formatScale(fromExponent(exponent))}</span>
             </div>
             <Slider
               min={SCALE_MIN}

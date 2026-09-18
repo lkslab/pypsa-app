@@ -92,7 +92,10 @@ export default function MapView({ networkId }: { networkId: string }) {
   const hiddenCarriers = useMemo(() => new Set(mapState.hiddenCarriers), [mapState.hiddenCarriers])
   const selectedBranch = useMemo(() => parseBranch(mapState.branch), [mapState.branch])
   const mode = mapState.mode
-  const selectionCount = selectedBranch ? 1 : selection.size
+  // A non-empty location selection always wins the count - clicking or
+  // lasso-selecting buses after an edge selection never clears `branch`, so
+  // falling back to it once `selection` is non-empty would show a stale "1".
+  const selectionCount = selection.size > 0 ? selection.size : selectedBranch ? 1 : 0
   const clearSelection = useCallback(() => setMapState({ selection: [], branch: "" }), [setMapState])
 
   const glyphs = useMemo(
