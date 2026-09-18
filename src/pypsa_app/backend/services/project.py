@@ -6,8 +6,8 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from sqlalchemy import select
-from sqlalchemy.orm import selectinload
+from sqlalchemy import func, select
+from sqlalchemy.orm import joinedload, selectinload
 
 from pypsa_app.backend.audit import audit_event
 from pypsa_app.backend.errors import DomainError, SharingDisabledError
@@ -28,7 +28,11 @@ from pypsa_app.backend.pagination import (
     list_meta,
 )
 from pypsa_app.backend.policy import Access, effective_role, visible_projects_clause
+from pypsa_app.backend.schemas.auth import UserPublicResponse
+from pypsa_app.backend.schemas.common import ListMeta
 from pypsa_app.backend.schemas.project import (
+    AdminProjectListResponse,
+    AdminProjectResponse,
     ProjectListMeta,
     ProjectListResponse,
     ProjectResponse,
@@ -44,7 +48,11 @@ from pypsa_app.backend.services.project_workdir import (
 from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
-    from sqlalchemy.orm import Session
+    import uuid
+    from collections.abc import Sequence
+
+    from sqlalchemy import ScalarSelect, Select
+    from sqlalchemy.orm import InstrumentedAttribute, Session
 
     from pypsa_app.backend.services.backend_registry import BackendRegistry
 
@@ -178,6 +186,112 @@ def list_projects_page(
             for p in projects
         ],
         meta=ProjectListMeta.model_validate(list_meta(total, filters, len(projects))),
+    )
+
+
+def _count_subquery(
+    model: type[Network | Run | Report | AgentSession | ProjectMember],
+    project_id_col: InstrumentedAttribute[uuid.UUID],
+) -> ScalarSelect[int]:
+    """A correlated ``COUNT(*)`` of ``model`` rows belonging to the outer project.
+
+    Selected alongside the project row itself, so a page of ``N`` projects
+    costs one query for the counts rather than ``N`` extra ones.
+    """
+    return (
+        select(func.count())
+        .select_from(model)
+        .where(project_id_col == Project.id)
+        .correlate(Project)
+        .scalar_subquery()
+    )
+
+
+def _project_owners(
+    db: Session, project_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, list[User]]:
+    """The OWNER membership rows for ``project_ids``, users eager-loaded.
+
+    One query for the whole page, keyed by project id, rather than one query
+    per listed project.
+    """
+    owners: dict[uuid.UUID, list[User]] = {}
+    if not project_ids:
+        return owners
+    members = db.scalars(
+        select(ProjectMember)
+        .options(joinedload(ProjectMember.user))
+        .where(
+            ProjectMember.project_id.in_(project_ids),
+            ProjectMember.role == ProjectRole.OWNER,
+        )
+    ).all()
+    for member in members:
+        owners.setdefault(member.project_id, []).append(member.user)
+    return owners
+
+
+def list_all_projects_page(
+    db: Session, filters: FilteredListParams
+) -> AdminProjectListResponse:
+    """List every project (admin only), owners and content counts included.
+
+    Unlike ``list_projects_page``, reach here isn't bounded by
+    ``visible_projects_clause`` — the route gates this on the
+    ``PROJECTS_MANAGE_ALL`` permission instead — and ``instance_visible`` is
+    reported raw, the stored value rather than the sharing-aware one a member
+    would see.
+    """
+    query: Select[tuple[Project, int, int, int, int, int]] = select(
+        Project,
+        _count_subquery(ProjectMember, ProjectMember.project_id).label("member_count"),
+        _count_subquery(Network, Network.project_id).label("network_count"),
+        _count_subquery(Run, Run.project_id).label("run_count"),
+        _count_subquery(Report, Report.project_id).label("report_count"),
+        _count_subquery(AgentSession, AgentSession.project_id).label("session_count"),
+    )
+
+    query = apply_filter_to_query(
+        query,
+        filters.filter_q,
+        _build_project_field_map(),
+        text_fields=(Project.name,),
+    )
+
+    paged_query, total = apply_pagination(
+        query,
+        Project,
+        filters,
+        session=db,
+        allowed_sort_fields={"created_at", "updated_at", "name"},
+    )
+    rows = db.execute(paged_query).all()
+
+    owners_by_project = _project_owners(db, [project.id for project, *_ in rows])
+
+    data = [
+        AdminProjectResponse(
+            id=project.id,
+            name=project.name,
+            is_personal=project.is_personal,
+            instance_visible=project.instance_visible,
+            owners=[
+                UserPublicResponse.model_validate(u)
+                for u in owners_by_project.get(project.id, [])
+            ],
+            member_count=members,
+            network_count=networks,
+            run_count=runs,
+            report_count=reports,
+            session_count=sessions,
+            created_at=project.created_at,
+            updated_at=project.updated_at,
+        )
+        for project, members, networks, runs, reports, sessions in rows
+    ]
+
+    return AdminProjectListResponse(
+        data=data, meta=ListMeta.model_validate(list_meta(total, filters, len(rows)))
     )
 
 

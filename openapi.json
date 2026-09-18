@@ -1,6 +1,101 @@
 {
  "components": {
   "schemas": {
+   "AdminProjectListResponse": {
+    "properties": {
+     "data": {
+      "items": {
+       "$ref": "#/components/schemas/AdminProjectResponse"
+      },
+      "title": "Data",
+      "type": "array"
+     },
+     "meta": {
+      "$ref": "#/components/schemas/ListMeta"
+     }
+    },
+    "required": [
+     "data",
+     "meta"
+    ],
+    "title": "AdminProjectListResponse",
+    "type": "object"
+   },
+   "AdminProjectResponse": {
+    "description": "A project row as the admin project list reports it.\n\nUnlike ``ProjectResponse``, ``instance_visible`` is the raw stored value,\nnever masked by whether instance-wide visibility is currently enabled \u2014\nan admin auditing projects needs to see what is actually on the row.\nOwnership and content are reported as counts plus the owner list, not the\ncaller's own role, since this list has no \"caller's role\" to speak of.",
+    "properties": {
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "instance_visible": {
+      "title": "Instance Visible",
+      "type": "boolean"
+     },
+     "is_personal": {
+      "title": "Is Personal",
+      "type": "boolean"
+     },
+     "member_count": {
+      "title": "Member Count",
+      "type": "integer"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "network_count": {
+      "title": "Network Count",
+      "type": "integer"
+     },
+     "owners": {
+      "items": {
+       "$ref": "#/components/schemas/UserPublicResponse"
+      },
+      "title": "Owners",
+      "type": "array"
+     },
+     "report_count": {
+      "title": "Report Count",
+      "type": "integer"
+     },
+     "run_count": {
+      "title": "Run Count",
+      "type": "integer"
+     },
+     "session_count": {
+      "title": "Session Count",
+      "type": "integer"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "title": "Updated At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "is_personal",
+     "instance_visible",
+     "owners",
+     "member_count",
+     "network_count",
+     "run_count",
+     "report_count",
+     "session_count",
+     "created_at",
+     "updated_at"
+    ],
+    "title": "AdminProjectResponse",
+    "type": "object"
+   },
    "AgentArtifactCheckResponse": {
     "description": "The report and tracker checks' verdicts at one stage of the harness.",
     "properties": {
@@ -6202,6 +6297,117 @@
      }
     },
     "summary": "Get Permissions",
+    "tags": [
+     "admin"
+    ]
+   }
+  },
+  "/api/v1/admin/projects": {
+   "get": {
+    "description": "List every project (admin only), regardless of membership.\n\nEach row carries its owners, member count and the four content counts\n(networks, runs, reports, sessions), and reports ``instance_visible`` raw\nrather than masked by whether the setting is currently enabled.",
+    "operationId": "list_all_projects_api_v1_admin_projects_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "offset",
+      "required": false,
+      "schema": {
+       "default": 0,
+       "minimum": 0,
+       "title": "Offset",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 100,
+       "maximum": 500,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "sort_by",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Sort By"
+      }
+     },
+     {
+      "in": "query",
+      "name": "sort_dir",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "asc",
+          "desc"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Sort Dir"
+      }
+     },
+     {
+      "description": "JSON-encoded FilterAst (see backend.filters).",
+      "in": "query",
+      "name": "filter_q",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "JSON-encoded FilterAst (see backend.filters).",
+       "title": "Filter Q"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AdminProjectListResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List All Projects",
     "tags": [
      "admin"
     ]

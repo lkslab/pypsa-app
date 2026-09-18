@@ -245,6 +245,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List All Projects
+         * @description List every project (admin only), regardless of membership.
+         *
+         *     Each row carries its owners, member count and the four content counts
+         *     (networks, runs, reports, sessions), and reports ``instance_visible`` raw
+         *     rather than masked by whether the setting is currently enabled.
+         */
+        get: operations["list_all_projects_api_v1_admin_projects_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/runs": {
         parameters: {
             query?: never;
@@ -2123,6 +2147,57 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AdminProjectListResponse */
+        AdminProjectListResponse: {
+            /** Data */
+            data: components["schemas"]["AdminProjectResponse"][];
+            meta: components["schemas"]["ListMeta"];
+        };
+        /**
+         * AdminProjectResponse
+         * @description A project row as the admin project list reports it.
+         *
+         *     Unlike ``ProjectResponse``, ``instance_visible`` is the raw stored value,
+         *     never masked by whether instance-wide visibility is currently enabled —
+         *     an admin auditing projects needs to see what is actually on the row.
+         *     Ownership and content are reported as counts plus the owner list, not the
+         *     caller's own role, since this list has no "caller's role" to speak of.
+         */
+        AdminProjectResponse: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Instance Visible */
+            instance_visible: boolean;
+            /** Is Personal */
+            is_personal: boolean;
+            /** Member Count */
+            member_count: number;
+            /** Name */
+            name: string;
+            /** Network Count */
+            network_count: number;
+            /** Owners */
+            owners: components["schemas"]["UserPublicResponse"][];
+            /** Report Count */
+            report_count: number;
+            /** Run Count */
+            run_count: number;
+            /** Session Count */
+            session_count: number;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
         /**
          * AgentArtifactCheckResponse
          * @description The report and tracker checks' verdicts at one stage of the harness.
@@ -4701,6 +4776,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PermissionsResponse"];
+                };
+            };
+        };
+    };
+    list_all_projects_api_v1_admin_projects_get: {
+        parameters: {
+            query?: {
+                offset?: number;
+                limit?: number;
+                sort_by?: string | null;
+                sort_dir?: ("asc" | "desc") | null;
+                /** @description JSON-encoded FilterAst (see backend.filters). */
+                filter_q?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminProjectListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
