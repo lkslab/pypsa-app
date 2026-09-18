@@ -24,6 +24,20 @@ describe("degPerPx", () => {
     expect(dpp.x).toBeCloseTo(360 / 512)
     expect(dpp.y).toBeCloseTo(360 / 512)
   })
+
+  it("halves x for each zoom level (2**zoom in the denominator)", () => {
+    const z0 = degPerPx(0, 0)
+    const z1 = degPerPx(1, 0)
+    const z2 = degPerPx(2, 0)
+    expect(z1.x).toBeCloseTo(z0.x / 2)
+    expect(z2.x).toBeCloseTo(z0.x / 4)
+  })
+
+  it("scales y by exactly cos(latitude in radians)", () => {
+    const flat = degPerPx(5, 0)
+    const tilted = degPerPx(5, 60)
+    expect(tilted.y).toBeCloseTo(flat.x * Math.cos((60 * Math.PI) / 180))
+  })
 })
 
 describe("wedgeAngles", () => {
@@ -74,7 +88,21 @@ describe("wedgePolygon", () => {
     const span = Math.PI / 2
     const poly = wedgePolygon([0, 0], 10, 0, span, dpp)
     const expectedArcPoints = Math.ceil(5 * span) + 1
-    expect(poly.length).toBe(expectedArcPoints + 2)
+    // A quarter turn: ceil(5 * PI/2) + 1 = ceil(7.85) + 1 = 9 arc points, plus
+    // the center at each end.
+    expect(expectedArcPoints).toBe(9)
+    expect(poly.length).toBe(11)
+  })
+
+  it("scales x and y by their own dpp component, not a shared one", () => {
+    const anisotropic = { x: 2, y: 3 }
+    const poly = wedgePolygon([0, 0], 10, 0, Math.PI / 2, anisotropic)
+    const start = poly[1]! // t = 0: x = -10*sin(0)*2 = 0, y = 10*cos(0)*3 = 30
+    const end = poly[poly.length - 2]! // t = PI/2: x = -10*sin(PI/2)*2 = -20, y = 10*cos(PI/2)*3 = 0
+    expect(start[0]).toBeCloseTo(0)
+    expect(start[1]).toBeCloseTo(30)
+    expect(end[0]).toBeCloseTo(-20)
+    expect(end[1]).toBeCloseTo(0)
   })
 })
 
@@ -173,13 +201,18 @@ describe("legendReferences", () => {
     expect(refs.line?.value).toBe(100)
   })
 
-  it("dedupes the two circles when both floor to the same ladder value", () => {
-    const refs = legendReferences(0, 100, 36, 8)
-    expect(refs.circles.length).toBe(1)
-  })
-
   it("is null for the line when maxBranchValue is 0", () => {
     const refs = legendReferences(1000, 0, 36, 8)
     expect(refs.line).toBeNull()
+  })
+
+  it("emits no circles when maxBusTotal is 0 (no zero-value, zero-radius circle)", () => {
+    const refs = legendReferences(0, 100, 36, 8)
+    expect(refs.circles).toEqual([])
+  })
+
+  it("emits no circles when maxBusTotal is negative (all-negative visible carriers)", () => {
+    const refs = legendReferences(-5, 100, 36, 8)
+    expect(refs.circles).toEqual([])
   })
 })

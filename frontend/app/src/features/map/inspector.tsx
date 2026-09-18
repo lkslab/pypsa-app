@@ -162,10 +162,14 @@ function BranchPanel({
   const edgeComponent = component[index]
   const edgeCarrier = carrier[index]
   // Nominal, optimal and expanded capacity share one payload unit (always
-  // "MW"), so every row formats with the panel's `unit` prop.
+  // "MW"), so every row formats with the panel's `unit` prop. Optimal and
+  // expanded are results-only columns the backend omits entirely when the
+  // network is unsolved, so they're only requested once `has_results` says
+  // they exist - model.ts's branchColumn throws on a missing column instead
+  // of papering over it.
   const nominal = branchValues(geo, metrics, "nominal_capacity")[index]
-  const optimal = branchValues(geo, metrics, "optimal_capacity")[index]
-  const expanded = branchValues(geo, metrics, "expanded_capacity")[index]
+  const optimal = metrics?.has_results ? branchValues(geo, metrics, "optimal_capacity")[index] : null
+  const expanded = metrics?.has_results ? branchValues(geo, metrics, "expanded_capacity")[index] : null
 
   return (
     <>

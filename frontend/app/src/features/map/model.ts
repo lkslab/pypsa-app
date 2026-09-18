@@ -62,14 +62,24 @@ export function resolveMetrics(
   return { bus, branch }
 }
 
-/** A bus metrics column, or an all-missing column when the payload carries `null` for it. */
+/**
+ * A bus metrics column. The backend only sends `null` for a whole
+ * results-only column when `has_results` is false, a case `resolveMetrics`
+ * already substitutes away before any caller reaches here - so a `null`
+ * column at this point is a contract violation, not a normal state to
+ * paper over with silent zeros.
+ */
 function busColumn(metrics: MapMetricsResponse, metric: BusMetric): (number | null)[] {
-  return metrics.buses[metric] ?? metrics.buses.bus.map(() => null)
+  const column = metrics.buses[metric]
+  if (!column) throw new Error(`map metrics: bus column "${metric}" is missing`)
+  return column
 }
 
-/** A branch metrics column, or an all-missing column when the payload carries `null` for it. */
+/** A branch metrics column. See `busColumn` for why a missing column throws instead of falling back. */
 function branchColumn(metrics: MapMetricsResponse, metric: BranchMetric): (number | null)[] {
-  return metrics.branches[metric] ?? metrics.branches.component.map(() => null)
+  const column = metrics.branches[metric]
+  if (!column) throw new Error(`map metrics: branch column "${metric}" is missing`)
+  return column
 }
 
 export interface BusGlyph {
@@ -209,19 +219,24 @@ function significant(value: number, digits: number): string {
   return Number(value.toPrecision(digits)).toString()
 }
 
-/** MW scaled to MW/GW/TW at 3 significant digits, e.g. 950 -> "950 MW", 12500 -> "12.5 GW". */
+/**
+ * MW scaled to MW/GW/TW at 3 significant digits, e.g. 950 -> "950 MW", 12500 -> "12.5 GW".
+ * Rounds to 3 significant digits BEFORE picking the scale, so a value that
+ * rounds up across a boundary (999.6 -> 1000) lands in the next unit instead
+ * of displaying as e.g. "1000 MW".
+ */
 function formatMw(value: number): string {
   const sign = value < 0 ? "-" : ""
-  const abs = Math.abs(value)
+  const abs = Number(Math.abs(value).toPrecision(3))
   if (abs < 1000) return `${sign}${significant(abs, 3)} MW`
   if (abs < 1_000_000) return `${sign}${significant(abs / 1000, 3)} GW`
   return `${sign}${significant(abs / 1_000_000, 3)} TW`
 }
 
-/** Currency in compact k/M/B notation at 3 significant digits. */
+/** Currency in compact k/M/B notation at 3 significant digits, rounded before the scale is picked (see formatMw). */
 function formatCurrency(value: number): string {
   const sign = value < 0 ? "-" : ""
-  const abs = Math.abs(value)
+  const abs = Number(Math.abs(value).toPrecision(3))
   if (abs < 1000) return `${sign}${significant(abs, 3)}`
   if (abs < 1_000_000) return `${sign}${significant(abs / 1000, 3)}k`
   if (abs < 1_000_000_000) return `${sign}${significant(abs / 1_000_000, 3)}M`

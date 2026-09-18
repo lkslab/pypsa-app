@@ -4,6 +4,8 @@
  * converting between the two through degrees-per-pixel at a given zoom and latitude.
  */
 
+import type { LngLat } from "./geometry"
+
 export const MAX_RADIUS_PX = 36
 export const MAX_WIDTH_PX = 8
 
@@ -43,16 +45,16 @@ export function wedgeAngles(wedges: Wedge[]): WedgeAngle[] {
  * back to center.
  */
 export function wedgePolygon(
-  center: [number, number],
+  center: LngLat,
   radiusPx: number,
   start: number,
   end: number,
   dpp: { x: number; y: number },
-): [number, number][] {
+): LngLat[] {
   const [cx, cy] = center
   const span = end - start
   const pointCount = Math.ceil(5 * Math.abs(span)) + 1
-  const arc: [number, number][] = []
+  const arc: LngLat[] = []
   for (let i = 0; i < pointCount; i++) {
     const t = pointCount === 1 ? start : start + (span * i) / (pointCount - 1)
     arc.push([cx - radiusPx * Math.sin(t) * dpp.x, cy + radiusPx * Math.cos(t) * dpp.y])
@@ -114,7 +116,7 @@ export function legendReferences(
 ): LegendReferences {
   const full = ladderFloor(maxBusTotal)
   const quarter = ladderFloor(maxBusTotal / 4)
-  const values = full === quarter ? [full] : [full, quarter]
+  const values = maxBusTotal <= 0 ? [] : full === quarter ? [full] : [full, quarter]
   const circles = values.map((value) => ({ value, radiusPx: radiusFor(value, maxBusTotal, maxRadiusPx) }))
 
   let line: { value: number; widthPx: number } | null = null

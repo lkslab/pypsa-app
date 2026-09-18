@@ -6,7 +6,7 @@
  * (selection, geometry, model, glyphs, layers) stay unit tested even though
  * this file is not.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Map as MaplibreMap } from "maplibre-gl"
 import { MapboxOverlay, type MapboxOverlayProps } from "@deck.gl/mapbox"
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -144,6 +144,23 @@ export default function MapView({ networkId }: { networkId: string }) {
   const [mapReady, setMapReady] = useState(false)
 
   const [hover, setHover] = useState<HoverState | null>(null)
+  const hoverCardRef = useRef<HTMLDivElement>(null)
+  // The card anchors at pointer+12px, then flips to the other side of the
+  // pointer along whichever axis would otherwise push it past the map
+  // container's edge - measured against the card's actual rendered size, so
+  // content-dependent height (a bus card's breakdown rows vs. an edge card's
+  // fixed three lines) is accounted for rather than an assumed constant.
+  const [cardOffset, setCardOffset] = useState<{ left: number; top: number }>({ left: 0, top: 0 })
+  useLayoutEffect(() => {
+    const container = containerRef.current
+    const card = hoverCardRef.current
+    if (!hover || !container || !card) return
+    const containerWidth = container.clientWidth
+    const containerHeight = container.clientHeight
+    const left = hover.x + 12 + card.offsetWidth > containerWidth ? hover.x - 12 - card.offsetWidth : hover.x + 12
+    const top = hover.y + 12 + card.offsetHeight > containerHeight ? hover.y - 12 - card.offsetHeight : hover.y + 12
+    setCardOffset({ left: Math.max(0, left), top: Math.max(0, top) })
+  }, [hover])
   const [zoom, setZoom] = useState(0)
   const [viewBounds, setViewBounds] = useState<[[number, number], [number, number]] | null>(null)
   const [query, setQuery] = useState("")
@@ -571,16 +588,17 @@ export default function MapView({ networkId }: { networkId: string }) {
 
             {hover && geo && (
               <MapHoverCard
+                ref={hoverCardRef}
                 target={hover.target}
                 geo={geo}
                 metrics={metrics}
                 metric={resolved.bus.metric}
-                branchMetric={resolved.branch.metric}
+                branchVals={branchVals}
                 unit={hoverUnit}
                 colorFor={colorFor}
                 nameFor={nameFor}
                 className="pointer-events-none"
-                style={{ left: hover.x + 12, top: hover.y + 12 }}
+                style={{ left: cardOffset.left, top: cardOffset.top }}
               />
             )}
           </div>

@@ -125,6 +125,26 @@ describe("buildLayers", () => {
     expect((dots.props.data as unknown[]).length).toBe(1)
   })
 
+  it("dims an unselected pie wedge to ALPHA_DIM and keeps a selected one at ALPHA_FULL, while a selection is active", () => {
+    const selected = glyph({ index: 0, location: "A", total: 10, wedges: [{ carrier: "wind", value: 10 }] })
+    const other = glyph({ index: 1, location: "B", total: 10, wedges: [{ carrier: "wind", value: 10 }] })
+    const [, pies] = buildLayers({ ...baseInputs, glyphs: [selected, other], maxTotal: 10, selection: new Set(["A"]) })
+    const rows = pies.props.data as { i: number; carrier: string }[]
+    const getColor = props(pies).getFillColor as (d: { i: number; carrier: string }) => number[]
+    expect(getColor(rows.find((r) => r.i === 0)!)[3]).toBe(255) // ALPHA_FULL
+    expect(getColor(rows.find((r) => r.i === 1)!)[3]).toBe(89) // ALPHA_DIM
+  })
+
+  it("dims an unselected zero-total dot to ALPHA_DIM and keeps a selected one at ALPHA_FULL, while a selection is active", () => {
+    const selected = glyph({ index: 0, location: "C", total: 0, wedges: [] })
+    const other = glyph({ index: 1, location: "D", total: 0, wedges: [] })
+    const [, , dots] = buildLayers({ ...baseInputs, glyphs: [selected, other], selection: new Set(["C"]) })
+    const rows = dots.props.data as { i: number }[]
+    const getColor = props(dots).getFillColor as (d: { i: number }) => number[]
+    expect(getColor(rows.find((r) => r.i === 0)!)[3]).toBe(255) // ALPHA_FULL
+    expect(getColor(rows.find((r) => r.i === 1)!)[3]).toBe(89) // ALPHA_DIM
+  })
+
   it("drops the edges of a hidden branch key", () => {
     const hidden = new Set(["Line:"])
     const [edges] = buildLayers({ ...baseInputs, hidden })

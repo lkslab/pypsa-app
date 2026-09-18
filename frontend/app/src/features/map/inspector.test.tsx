@@ -137,6 +137,21 @@ describe("MapInspector branch target", () => {
     await userEvent.click(screen.getByRole("button", { name: "Show in tables" }))
     expect(called).toEqual(["Line", "L1"])
   })
+
+  it("renders nominal only, without crashing, when the network is unsolved (optimal/expanded columns are absent)", () => {
+    // has_results: false means the backend omits the results-only branch
+    // columns entirely (model.ts's branchColumn throws on a missing column),
+    // so the panel must not request them.
+    const unsolved: MapMetricsResponse = {
+      ...metrics,
+      has_results: false,
+      branches: { ...metrics.branches, optimal_capacity: null, expanded_capacity: null },
+    }
+    render(<MapInspector {...baseProps} metrics={unsolved} target={{ kind: "branch", index: 0 }} />)
+    expect(screen.getByText("L1")).toBeInTheDocument()
+    expect(screen.getByText("100 MW")).toBeInTheDocument()
+    expect(screen.queryByText("150 MW")).not.toBeInTheDocument()
+  })
 })
 
 describe("MapInspector set target", () => {

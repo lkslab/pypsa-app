@@ -65,7 +65,6 @@ export interface LayerInputs {
 
 interface EdgeRow {
   i: number
-  name: string
   value: number | null
 }
 
@@ -149,7 +148,7 @@ export function buildLayers(inputs: LayerInputs): Layer[] {
   for (let i = 0; i < geo.edges.name.length; i++) {
     const key: BranchKey = `${geo.edges.component[i]}:${geo.edges.carrier[i] ?? ""}`
     if (hidden.has(key)) continue
-    edgeRows.push({ i, name: geo.edges.name[i], value: branchValues[i] })
+    edgeRows.push({ i, value: branchValues[i] })
   }
   const maxBranchValue = branchValues.reduce((max: number, v) => (v !== null && v > max ? v : max), 0)
 

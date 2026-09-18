@@ -87,9 +87,10 @@ describe("busGlyphs", () => {
 
   it("drops a metrics bus with no matching location row", () => {
     const glyphs = busGlyphs(geo, metrics, "optimal_capacity", new Set())
-    // Bus C's row (wind, 999) never reaches A or B.
+    // Bus C's row (wind, 999) never reaches A or B, and no glyph is created for it.
     const busA = glyphs.find((g) => g.bus === "A")
     expect(busA?.wedges.some((w) => w.value === 999)).toBe(false)
+    expect(glyphs.some((g) => g.bus === "C")).toBe(false)
   })
 
   it("excludes negative values from wedges and the total", () => {
@@ -126,6 +127,11 @@ describe("busGlyphs", () => {
       { index: 1, location: "B", bus: "B", x: 10, y: 0, total: 0, wedges: [] },
     ])
   })
+
+  it("throws for a missing column instead of silently drawing all-dot glyphs (a contract violation, not the unsolved case, which resolveMetrics substitutes away before this is ever called)", () => {
+    const missingColumn: MapMetricsResponse = { ...metrics, buses: { ...metrics.buses, capex: null } }
+    expect(() => busGlyphs(geo, missingColumn, "capex", new Set())).toThrow()
+  })
 })
 
 describe("branchValues", () => {
@@ -153,10 +159,15 @@ describe("branchValues", () => {
   it("resolves to all-null when metrics is undefined", () => {
     expect(branchValues(geo, undefined, "optimal_capacity")).toEqual([null])
   })
+
+  it("throws for a missing column instead of silently returning all-null", () => {
+    const missingColumn: MapMetricsResponse = { ...metrics, branches: { ...metrics.branches, expanded_capacity: null } }
+    expect(() => branchValues(geo, missingColumn, "expanded_capacity")).toThrow()
+  })
 })
 
 describe("glyphCarriers", () => {
-  it("lists distinct carriers with a nonzero value, payload order, dropped bus excluded", () => {
+  it("lists distinct carriers with a nonzero value, payload order", () => {
     expect(glyphCarriers(metrics, "optimal_capacity")).toEqual(["wind", "solar", "H2"])
   })
 })
@@ -262,11 +273,31 @@ describe("formatValue", () => {
     expect(formatValue(12500, "MW")).toBe("12.5 GW")
   })
 
+  it("scales to TW past the GW range", () => {
+    expect(formatValue(2_500_000, "MW")).toBe("2.5 TW")
+  })
+
+  it("keeps the sign and rounds the magnitude for a negative value", () => {
+    expect(formatValue(-950, "MW")).toBe("-950 MW")
+    expect(formatValue(-12500, "MW")).toBe("-12.5 GW")
+  })
+
+  it("rounds to 3 significant digits before picking the scale, so a value at the boundary lands in the next unit", () => {
+    // 999.6 rounds to 1000, which must show as 1 GW, not 1000 MW.
+    expect(formatValue(999.6, "MW")).toBe("1 GW")
+    // 999600 rounds to 1000000, which must show as 1 TW, not 1000 GW.
+    expect(formatValue(999_600, "MW")).toBe("1 TW")
+  })
+
   it("formats currency in compact k/M/B notation", () => {
     expect(formatValue(950, "currency")).toBe("950")
     expect(formatValue(12500, "currency")).toBe("12.5k")
     expect(formatValue(3_400_000, "currency")).toBe("3.4M")
     expect(formatValue(2_100_000_000, "currency")).toBe("2.1B")
+  })
+
+  it("rounds currency to 3 significant digits before picking the scale too", () => {
+    expect(formatValue(999.6, "currency")).toBe("1k")
   })
 
   it("falls back to formatNumber plus the unit for any other unit", () => {

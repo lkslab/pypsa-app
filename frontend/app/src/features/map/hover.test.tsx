@@ -72,7 +72,7 @@ describe("MapHoverCard", () => {
         geo={geo}
         metrics={metrics}
         metric="optimal_capacity"
-        branchMetric="optimal_capacity"
+        branchVals={[42]}
         unit="MW"
         colorFor={colorFor}
         nameFor={nameFor}
@@ -93,7 +93,7 @@ describe("MapHoverCard", () => {
         geo={geo}
         metrics={metrics}
         metric="optimal_capacity"
-        branchMetric="optimal_capacity"
+        branchVals={[42]}
         unit="MW"
         colorFor={colorFor}
         nameFor={nameFor}
@@ -102,5 +102,21 @@ describe("MapHoverCard", () => {
     expect(screen.getByText("L_AB")).toBeInTheDocument()
     expect(screen.getByText("Bus A → Bus B")).toBeInTheDocument()
     expect(screen.getByText("42 MW")).toBeInTheDocument()
+  })
+
+  it("renders a dash for an edge with no matching branch value, without recomputing the join", () => {
+    render(
+      <MapHoverCard
+        target={{ kind: "edge", index: 0 }}
+        geo={geo}
+        metrics={metrics}
+        metric="optimal_capacity"
+        branchVals={[null]}
+        unit="MW"
+        colorFor={colorFor}
+        nameFor={nameFor}
+      />,
+    )
+    expect(screen.getByText("–")).toBeInTheDocument()
   })
 })

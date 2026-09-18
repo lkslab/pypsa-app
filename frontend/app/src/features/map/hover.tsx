@@ -3,11 +3,11 @@
  * overlay `onHover`. A bus shows its signed per-carrier breakdown, an edge its
  * endpoints and metric value. Plain data props, no state, no harness needed.
  */
-import type { CSSProperties } from "react"
+import type { CSSProperties, Ref } from "react"
 import { CarrierSwatch } from "@/components/ComponentValue"
 import type { MapGeoResponse, MapMetricsResponse } from "@/lib/api/client"
 import { cn } from "@/lib/utils"
-import { branchValues, breakdown, formatValue, type BranchMetric, type BusMetric } from "./model"
+import { breakdown, formatValue, type BusMetric } from "./model"
 
 const BREAKDOWN_CAP = 6
 
@@ -62,20 +62,17 @@ function BusCard({
 function EdgeCard({
   index,
   geo,
-  metrics,
-  branchMetric,
+  value,
   unit,
 }: {
   index: number
   geo: MapGeoResponse
-  metrics: MapMetricsResponse | undefined
-  branchMetric: BranchMetric
+  value: number | null
   unit: string
 }) {
   const name = geo.edges.name[index]
   const loc0 = geo.edges.loc0[index]
   const loc1 = geo.edges.loc1[index]
-  const value = branchValues(geo, metrics, branchMetric)[index] ?? null
   return (
     <>
       <div className="text-sm font-medium">{name}</div>
@@ -88,28 +85,32 @@ function EdgeCard({
 }
 
 export function MapHoverCard({
+  ref,
   target,
   geo,
   metrics,
   metric,
-  branchMetric,
+  branchVals,
   unit,
   colorFor,
   nameFor,
   className,
   style,
 }: {
+  ref?: Ref<HTMLDivElement>
   target: HoverTarget
   geo: MapGeoResponse
   metrics: MapMetricsResponse | undefined
   metric: BusMetric
-  branchMetric: BranchMetric
+  /** The caller's already-resolved branch values, aligned with `geo.edges` (MapView's memoized `branchVals`), so the card never recomputes the join per pointer move. */
+  branchVals: (number | null)[]
   unit: string
   colorFor: (c: string) => string
   nameFor: (c: string) => string
 } & PositionProps) {
   return (
     <div
+      ref={ref}
       className={cn(
         "absolute flex w-56 flex-col gap-1.5 rounded-lg border border-border bg-popover p-3 text-popover-foreground shadow-sm ring-1 ring-foreground/10",
         className,
@@ -119,7 +120,7 @@ export function MapHoverCard({
       {target.kind === "bus" ? (
         <BusCard index={target.index} geo={geo} metrics={metrics} metric={metric} unit={unit} colorFor={colorFor} nameFor={nameFor} />
       ) : (
-        <EdgeCard index={target.index} geo={geo} metrics={metrics} branchMetric={branchMetric} unit={unit} />
+        <EdgeCard index={target.index} geo={geo} value={branchVals[target.index] ?? null} unit={unit} />
       )}
     </div>
   )
