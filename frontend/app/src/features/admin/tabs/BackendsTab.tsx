@@ -1,11 +1,14 @@
+import { KeyRound } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
 import { Spinner } from "@/components/ui/spinner"
 import { AppTable } from "@/components/data-table/app-table"
+import { IconButton } from "@/components/icon-button"
 import type { DataTableColumnDef } from "@/components/niko-table/types"
 import { DateTime } from "@/components/date-time"
 import type { BackendResponse } from "@/lib/api/client"
 import { useAdminBackends } from "@/lib/api/queries"
+import { showDialog } from "@/stores/dialogs"
 
 const BACKEND_COLUMNS: DataTableColumnDef<BackendResponse>[] = [
   {
@@ -35,6 +38,35 @@ const BACKEND_COLUMNS: DataTableColumnDef<BackendResponse>[] = [
         <DateTime value={row.original.created_at} variant="absolute" />
       </span>
     ),
+  },
+  {
+    id: "access",
+    header: "Access",
+    cell: ({ row }) => {
+      const n = row.original.allowlist_user_ids.length
+      return (
+        <span className="text-sm text-muted-foreground">
+          {n === 0 ? "All members" : `${n} users`}
+        </span>
+      )
+    },
+  },
+  {
+    id: "actions",
+    header: () => null,
+    cell: ({ row }) => {
+      const backend = row.original
+      return (
+        <div className="flex justify-end">
+          <IconButton
+            label="Edit access"
+            onClick={() => showDialog({ kind: "backendAllowlist", id: backend.id, label: backend.name })}
+          >
+            <KeyRound className="size-4" />
+          </IconButton>
+        </div>
+      )
+    },
   },
 ]
 
