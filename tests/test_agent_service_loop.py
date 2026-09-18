@@ -396,7 +396,12 @@ async def test_a_pre_bundle_turn_reads_the_pre_bundle_block() -> None:
         yield "ok"
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        [e async for e in turn_events(_exec_request(stage="pre-bundle"))]
+        [
+            e
+            async for e in turn_events(
+                _exec_request(stage="pre-bundle", active_skill="study")
+            )
+        ]
 
     instructions = received[0][-1].instructions
     assert STUDY_STAGES["pre-bundle"].strip() in instructions
@@ -670,6 +675,11 @@ async def test_show_assumptions_emits_figure_event(tmp_path: Path) -> None:
     project_id = "dead0000-0000-0000-0000-000000000000"
     project_dir = tmp_path / "projects" / project_id
     project_dir.mkdir(parents=True)
+    # The planner's catalogue read fails, so the tool falls back to the
+    # default plan: the figure event is what this test is about.
+    respx.get("http://app:8000/api/v1/agent/figures/assumptions/catalogue").mock(
+        return_value=httpx.Response(503, json={"detail": "catalogue unavailable"})
+    )
     respx.post("http://app:8000/api/v1/agent/figures/assumptions").mock(
         return_value=httpx.Response(
             201,

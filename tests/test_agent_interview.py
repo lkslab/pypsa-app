@@ -108,8 +108,9 @@ def test_a_turns_instruction_text_is_under_the_line_budget(stage: Stage) -> None
         + STUDY_CORE.count("\n")
         + STUDY_STAGES[stage].count("\n")
     )
-    # The scoping block enumerates the fourteen tracker keys, one item each.
-    assert per_turn < 130
+    # The scoping block enumerates the fourteen tracker keys, one item each,
+    # and the assumptions sign-off step.
+    assert per_turn < 140
 
 
 def test_scoping_dispatches_once_and_narrows_a_follow_up() -> None:
