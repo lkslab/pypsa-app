@@ -412,7 +412,11 @@ def _branch_contributions(
     if link_output.any():
         pairs = zip(out["name"], out["bus"], strict=True)
         keys = pd.Series(list(pairs), index=out.index)
-        factor = np.where(link_output, keys.map(factors).fillna(1.0), factor)
+        # `get` keeps a stored NaN efficiency as NaN (the sum skips it, like
+        # pypsa), where `fillna(1.0)` would wrongly count it as full efficiency.
+        factor = np.where(
+            link_output, keys.map(lambda key: factors.get(key, 1.0)), factor
+        )
     out["value"] = out["nom"] * factor
     out["opt_value"] = out["nom_opt"] * factor
     return out.rename(columns={"own_carrier": "carrier"})[
@@ -474,7 +478,6 @@ def _bus_metrics(
     grouped = grouped.merge(
         _expanded_per_bus_carrier(kept), on=["bus", "carrier"], how="left"
     )
-    grouped["expanded"] = grouped["expanded"].fillna(0.0)
     nonzero = (
         (grouped["value"] != 0)
         | (grouped["opt_value"] != 0)
