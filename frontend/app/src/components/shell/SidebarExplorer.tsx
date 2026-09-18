@@ -5,7 +5,7 @@
  * Files and the workdir tree are gone, chat rows are new. Renders nothing off a
  * project route or while the sidebar is collapsed.
  */
-import { useMemo, useState } from "react"
+import { useState } from "react"
 import { ChevronDown, ChevronRight, FileText, MessageSquare, Plus } from "lucide-react"
 import { matchPath, useLocation } from "react-router"
 import { Row } from "@/components/list-rows"
@@ -27,7 +27,7 @@ import {
 import { useOpenInProject } from "@/lib/open"
 import { canEdit } from "@/lib/roles"
 import { runLabel } from "@/lib/run-label"
-import { groupsOf, tabKey, useTabStore, type TabDescriptor } from "@/stores/tabs"
+import { tabKey, useVisibleTabKeys, type TabDescriptor } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 
 /**
@@ -68,15 +68,6 @@ function Category({
       {!folded && children}
     </div>
   )
-}
-
-/**
- * The tabs on screen right now, one per editor group. Split view shows two at
- * once, and the tree marks both rather than picking a winner.
- */
-function useVisibleKeys(): Set<string> {
-  const groups = useTabStore(groupsOf)
-  return useMemo(() => new Set(groups.flatMap((g) => (g.activeKey ? [g.activeKey] : []))), [groups])
 }
 
 /** The Chats heading's new-chat control, hidden for a viewer via its caller. */
@@ -156,7 +147,7 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
   const { data } = useProjectContents(projectId)
   const { data: project } = useProject(projectId)
   const open = useOpenInProject(projectId)
-  const visible = useVisibleKeys()
+  const visible = useVisibleTabKeys()
   const activeSessions = useWorkspaceLayout((s) => s.activeSessions)
 
   if (!expanded || !projectId) return null
