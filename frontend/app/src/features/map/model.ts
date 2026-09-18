@@ -14,7 +14,7 @@ export type BranchMetric = "nominal_capacity" | "optimal_capacity" | "expanded_c
 export type PresetId = "capacity" | "expansion" | "cost" | "balance"
 
 /** The two metrics that vary over time - results-only, resolved through the frames endpoint rather than a static metrics column. */
-export function isTimeVarying(metric: BusMetric | BranchMetric): boolean {
+export function isTimeVarying(metric: BusMetric | BranchMetric): metric is "energy_balance" | "flow" {
   return metric === "energy_balance" || metric === "flow"
 }
 
