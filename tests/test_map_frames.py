@@ -428,6 +428,24 @@ def test_windowing_returns_only_windowed_steps(dispatched: Dispatched) -> None:
     assert windowed["steps"]["start"] == [ts.isoformat() for ts in snapshots[1:4]]
     assert windowed["horizon"] == horizon
 
+    # The record's naive axis is treated as UTC (the frontend sends `Z`-suffixed
+    # ISO timestamps via `Date.toISOString()`). An aware bound at a non-UTC
+    # offset must normalise to the same instant, not shift by whatever local
+    # time zone the DuckDB session happens to default to.
+    aware_start = (snapshots[1] + pd.Timedelta(hours=5)).strftime(
+        "%Y-%m-%dT%H:%M:%S"
+    ) + "+05:00"
+    aware_end = (snapshots[4] + pd.Timedelta(hours=5)).strftime(
+        "%Y-%m-%dT%H:%M:%S"
+    ) + "+05:00"
+
+    aware_windowed = dispatched.solved.fetch(
+        carrier="AC", step="snapshot", start=aware_start, end=aware_end
+    )
+
+    assert aware_windowed["steps"]["start"] == windowed["steps"]["start"]
+    assert _energy_matrix(aware_windowed).equals(_energy_matrix(windowed))
+
 
 # --- pick_step ---------------------------------------------------------
 

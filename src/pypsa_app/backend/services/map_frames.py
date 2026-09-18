@@ -22,6 +22,8 @@ supports only `"snapshot"`.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from datetime import UTC
 from typing import TYPE_CHECKING, Literal, TypedDict
 
 import pandas as pd
@@ -201,16 +203,21 @@ def network_map_frames(
                 transmission_carriers=transmission_carriers,
             )
 
-        bucketed = _bucketed_axis(
-            sql, is_datetime=is_datetime, step=effective_step, start=start, end=end
+        window = _Window(
+            is_datetime=is_datetime, step=effective_step, start=start, end=end
         )
-        steps_meta, snapshot_to_label = _steps(bucketed, is_datetime=is_datetime)
+        bucketed = _bucketed_axis(sql, window)
+        steps_meta, step_start_to_label = _steps(bucketed, is_datetime=is_datetime)
 
         contributions = _contributions(
             sql, carrier_of_bus, resolved, transmission_carriers, ports
         )
-        buses_frame = _bus_energy(sql, contributions, steps_meta, snapshot_to_label)
-        branches_frame = _branch_flow(sql, member_ports, steps_meta, snapshot_to_label)
+        buses_frame = _bus_energy(
+            sql, contributions, steps_meta, step_start_to_label, window
+        )
+        branches_frame = _branch_flow(
+            sql, member_ports, steps_meta, step_start_to_label, window
+        )
 
         return MapFrames(
             carrier=resolved,
@@ -294,37 +301,64 @@ def _energy_unit(buses: pd.DataFrame, resolved: str) -> str:
     return units[0] if len(units) == 1 else "MWh"
 
 
-def _bucketed_axis(
-    sql: RecordSQL,
-    *,
-    is_datetime: bool,
-    step: Step,
-    start: datetime | None,
-    end: datetime | None,
-) -> pd.DataFrame:
+def _to_naive_utc(value: datetime) -> datetime:
+    """`value` converted to UTC with tzinfo dropped, unchanged if already naive.
+
+    The snapshot axis is a naive TIMESTAMP; DuckDB compares a TIMESTAMPTZ
+    against it through its own session time zone, not necessarily UTC, so an
+    aware bound must be normalised before binding.
+    """
+    if value.tzinfo is None:
+        return value
+    return value.astimezone(UTC).replace(tzinfo=None)
+
+
+@dataclass(frozen=True, slots=True)
+class _Window:
+    """The step and optional snapshot window shared by every bucketing query."""
+
+    is_datetime: bool
+    step: Step
+    start: datetime | None
+    end: datetime | None
+
+
+def _step_expr(column: str, window: _Window) -> str:
+    """DuckDB expression truncating `column` to the window's step bucket start."""
+    if window.is_datetime and window.step in _TRUNC_UNIT:
+        return f"date_trunc('{_TRUNC_UNIT[window.step]}', {column})"
+    return column
+
+
+def _window_conditions(column: str, window: _Window) -> tuple[str, dict[str, object]]:
+    """A `WHERE` clause and its bind params windowing `column`.
+
+    Empty off a non-timestamp axis, where the window is never applied. Aware
+    bounds are normalised to naive UTC before binding.
+    """
+    if not window.is_datetime:
+        return "", {}
+    conditions = []
+    params: dict[str, object] = {}
+    if window.start is not None:
+        conditions.append(f"{column} >= $start")
+        params["start"] = _to_naive_utc(window.start)
+    if window.end is not None:
+        conditions.append(f"{column} < $end")
+        params["end"] = _to_naive_utc(window.end)
+    where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+    return where, params
+
+
+def _bucketed_axis(sql: RecordSQL, window: _Window) -> pd.DataFrame:
     """`(snapshot, position, step_start)`, window-filtered on a timestamp axis.
 
     `position` is the 0-based rank in the whole (unfiltered) axis, meaningful
     only off a non-timestamp axis, where the window is never applied.
     """
     view = sql.snapshot_axis
-    where = ""
-    params: dict[str, object] = {}
-    if is_datetime:
-        conditions = []
-        if start is not None:
-            conditions.append("snapshot >= $start")
-            params["start"] = start
-        if end is not None:
-            conditions.append("snapshot < $end")
-            params["end"] = end
-        if conditions:
-            where = f"WHERE {' AND '.join(conditions)}"
-    step_expr = (
-        f"date_trunc('{_TRUNC_UNIT[step]}', snapshot)"
-        if is_datetime and step in _TRUNC_UNIT
-        else "snapshot"
-    )
+    where, params = _window_conditions("snapshot", window)
+    step_expr = _step_expr("snapshot", window)
     query = (
         "SELECT snapshot, row_number() OVER (ORDER BY snapshot) - 1 AS position, "  # noqa: S608
         f"{step_expr} AS step_start FROM {view} {where} ORDER BY snapshot"
@@ -332,10 +366,53 @@ def _bucketed_axis(
     return sql.query(query, params)
 
 
+def _grouped_output_sum(
+    sql: RecordSQL,
+    output_view: str,
+    members: pd.DataFrame,
+    group_columns: list[str],
+    window: _Window,
+) -> pd.DataFrame:
+    """`(step_start, *group_columns, value)`, `SUM(o.value * m.sign)` in DuckDB.
+
+    `members` carries `name`, `sign` and every column in `group_columns`,
+    passed through as a bound `LIST<STRUCT>` and unnested rather than
+    materialising the whole output view into pandas. The join is restricted to
+    `members`' own names, since the output view holds every type's rows.
+    Empty when `members` has no rows.
+    """
+    if members.empty:
+        return pd.DataFrame(columns=["step_start", *group_columns, "value"])
+    view = sql.output(output_view)
+    # `group_columns` may already include `name` (the branch side groups by
+    # `(component, name)`), so dedupe while keeping a stable column order.
+    member_columns = list(dict.fromkeys(("name", "sign", *group_columns)))
+    struct_select = ", ".join(f"r.{column} AS {column}" for column in member_columns)
+    group_select = ", ".join(f"m.{column}" for column in group_columns)
+    step_expr = _step_expr("o.snapshot", window)
+    where, params = _window_conditions("o.snapshot", window)
+    params["rows"] = members[member_columns].to_dict("records")
+    query = (
+        f"WITH members AS (SELECT {struct_select} "  # noqa: S608
+        "FROM (SELECT UNNEST($rows) AS r)) "
+        f"SELECT {step_expr} AS step_start, {group_select}, "
+        "SUM(o.value * m.sign) AS value "
+        f"FROM {view} o JOIN members m ON o.name = m.name "
+        f"{where} GROUP BY step_start, {group_select}"
+    )
+    return sql.query(query, params)
+
+
 def _steps(
     bucketed: pd.DataFrame, *, is_datetime: bool
 ) -> tuple[MapFrameSteps, dict[object, str]]:
-    """Step metadata plus a `snapshot -> step label` mapping, steps ascending."""
+    """Step metadata plus a `step_start -> step label` mapping, steps ascending.
+
+    The mapping key is the same `step_start` value a `_grouped_output_sum`
+    query groups by (the truncated bucket, or the raw snapshot itself for
+    `step="snapshot"`), so its result can be labelled without touching
+    `snapshot` again.
+    """
     if bucketed.empty:
         return MapFrameSteps(start=[], weight=[]), {}
 
@@ -356,8 +433,8 @@ def _steps(
     steps_meta = MapFrameSteps(
         start=labels, weight=[float(weight_by_label[label]) for label in labels]
     )
-    snapshot_to_label = dict(zip(working["snapshot"], working["_label"], strict=True))
-    return steps_meta, snapshot_to_label
+    step_start_to_label = dict(zip(order["step_start"], order["_label"], strict=True))
+    return steps_meta, step_start_to_label
 
 
 def _one_port_rows(
@@ -382,7 +459,6 @@ def _one_port_rows(
             f"SELECT name, carrier, active, sign FROM {static_view}"  # noqa: S608
         )
         merged = conns.merge(statics, on="name", how="left")
-        merged["active"] = merged["active"].fillna(value=True)
         merged = merged[merged["bus"].map(carrier_of_bus) == resolved]
         merged = merged[merged["active"].astype(bool)]
         merged["output_view"] = "p"
@@ -436,16 +512,44 @@ def _contributions(
     return combined
 
 
+def _pivot_grouped(
+    grouped: pd.DataFrame,
+    step_start_to_label: dict[object, str],
+    *,
+    index_columns: list[str],
+    index: pd.MultiIndex,
+    steps: list[str],
+) -> pd.DataFrame:
+    """`grouped` (`step_start`, *index_columns*, `value`) labelled and pivoted.
+
+    Reindexed to the full `index` x `steps` grid, missing combinations 0.
+    """
+    if grouped.empty:
+        return pd.DataFrame(0.0, index=index, columns=steps)
+    labelled = grouped.assign(
+        step_label=grouped["step_start"].map(step_start_to_label)
+    ).dropna(subset=["step_label"])
+    if labelled.empty:
+        return pd.DataFrame(0.0, index=index, columns=steps)
+    pivot = labelled.pivot_table(
+        index=index_columns, columns="step_label", values="value", aggfunc="sum"
+    )
+    return pivot.reindex(index=index, columns=steps, fill_value=0.0).fillna(0.0)
+
+
 def _bus_energy(
     sql: RecordSQL,
     contributions: pd.DataFrame,
     steps_meta: MapFrameSteps,
-    snapshot_to_label: dict[object, str],
+    step_start_to_label: dict[object, str],
+    window: _Window,
 ) -> MapFrameBuses:
     """Per-`(bus, carrier)` energy, one column per returned step.
 
-    A step with no matching output row reads as 0. Rows whose energy is 0 in
-    every returned step are dropped.
+    Each output view contributing to the bus side is aggregated in DuckDB,
+    grouped by `(step_start, bus, carrier)`, rather than pulled whole into
+    pandas. A step with no matching output row reads as 0. Rows whose energy
+    is 0 in every returned step are dropped.
     """
     if contributions.empty or not steps_meta["start"]:
         return MapFrameBuses(bus=[], carrier=[], energy=[])
@@ -453,35 +557,19 @@ def _bus_energy(
     groups = sorted(
         set(zip(contributions["bus"], contributions["carrier"], strict=True))
     )
-    parts = []
-    for view_name, rows in contributions.groupby("output_view"):
-        view = sql.output(str(view_name))
-        values = sql.query(f"SELECT name, snapshot, value FROM {view}")  # noqa: S608
-        if values.empty:
-            continue
-        values = values.assign(step_label=values["snapshot"].map(snapshot_to_label))
-        values = values.dropna(subset=["step_label"])
-        if values.empty:
-            continue
-        merged = values.merge(
-            rows[["name", "bus", "carrier", "sign"]], on="name", how="inner"
-        )
-        merged["signed"] = merged["value"] * merged["sign"]
-        parts.append(merged[["bus", "carrier", "step_label", "signed"]])
-
     index = pd.MultiIndex.from_tuples(groups, names=["bus", "carrier"])
-    if not parts:
-        pivot = pd.DataFrame(0.0, index=index, columns=steps_meta["start"])
-    else:
-        totals = pd.concat(parts, ignore_index=True)
-        pivot = totals.pivot_table(
-            index=["bus", "carrier"],
-            columns="step_label",
-            values="signed",
-            aggfunc="sum",
-        )
-        pivot = pivot.reindex(index=index, columns=steps_meta["start"], fill_value=0.0)
-        pivot = pivot.fillna(0.0)
+    parts = [
+        _grouped_output_sum(sql, str(view_name), rows, ["bus", "carrier"], window)
+        for view_name, rows in contributions.groupby("output_view")
+    ]
+    grouped = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=[])
+    pivot = _pivot_grouped(
+        grouped,
+        step_start_to_label,
+        index_columns=["bus", "carrier"],
+        index=index,
+        steps=steps_meta["start"],
+    )
 
     kept = pivot[(pivot != 0.0).any(axis=1)]
     # `energy[k][j]`: outer index is the step, inner the row, so transpose the
@@ -497,9 +585,14 @@ def _branch_flow(
     sql: RecordSQL,
     member_ports: pd.DataFrame,
     steps_meta: MapFrameSteps,
-    snapshot_to_label: dict[object, str],
+    step_start_to_label: dict[object, str],
+    window: _Window,
 ) -> MapFrameBranches:
-    """Per-branch flow (`p0`, averaged over each step), the whole transmission set."""
+    """Per-branch flow (`p0`, averaged over each step), the whole transmission set.
+
+    `p0` is aggregated in DuckDB, grouped by `(step_start, component, name)`,
+    rather than pulled whole into pandas.
+    """
     active = member_ports["active"].astype(bool)
     transmission = member_ports[(member_ports["x_ports"] > 1) & active].sort_values(
         ["component", "name"]
@@ -510,25 +603,15 @@ def _branch_flow(
     members = list(zip(transmission["component"], transmission["name"], strict=True))
     index = pd.MultiIndex.from_tuples(members, names=["component", "name"])
 
-    view = sql.output("p0")
-    values = sql.query(f"SELECT name, snapshot, value FROM {view}")  # noqa: S608
-    if not values.empty:
-        values = values.assign(step_label=values["snapshot"].map(snapshot_to_label))
-        values = values.dropna(subset=["step_label"])
-    if values.empty:
-        sums = pd.DataFrame(0.0, index=index, columns=steps_meta["start"])
-    else:
-        merged = values.merge(
-            transmission[["component", "name"]], on="name", how="inner"
-        )
-        pivot = merged.pivot_table(
-            index=["component", "name"],
-            columns="step_label",
-            values="value",
-            aggfunc="sum",
-        )
-        sums = pivot.reindex(index=index, columns=steps_meta["start"], fill_value=0.0)
-        sums = sums.fillna(0.0)
+    rows = transmission[["component", "name"]].assign(sign=1.0)
+    grouped = _grouped_output_sum(sql, "p0", rows, ["component", "name"], window)
+    sums = _pivot_grouped(
+        grouped,
+        step_start_to_label,
+        index_columns=["component", "name"],
+        index=index,
+        steps=steps_meta["start"],
+    )
 
     weights = pd.Series(steps_meta["weight"], index=steps_meta["start"])
     averaged = sums.div(weights, axis=1)
