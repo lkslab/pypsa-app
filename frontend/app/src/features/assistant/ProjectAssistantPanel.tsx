@@ -12,7 +12,7 @@
  */
 import { useCallback, useEffect, useState } from "react"
 import { useNavigate } from "react-router"
-import { Ellipsis, Pencil, Settings, Trash2 } from "lucide-react"
+import { Ellipsis, Loader2, Pencil, Settings, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -82,6 +82,11 @@ export default function ProjectAssistantPanel({
   const active = opened || (startingNew ? undefined : sessions?.[0])
   const renameSession = useUpdateAgentSession(active?.id ?? "")
   const deleteSession = useDeleteAgentSession()
+  // The header badges the open session's own armed monitors: a run monitor by
+  // its status, or a plain spinner when only a task is being waited on.
+  const activeMonitors = active?.monitors ?? []
+  const activeRunMonitor = activeMonitors.find((m) => m.kind === "run")
+  const activeTaskOnly = activeMonitors.some((m) => m.kind === "task")
 
   const startNewChat = useCallback(() => {
     setStartingNew(true)
@@ -174,7 +179,14 @@ export default function ProjectAssistantPanel({
               {active?.name ?? "No session"}
             </span>
           )}
-          {active?.pending_run && <RunStatusDot status={active.pending_run.status as RunStatus} />}
+          {activeRunMonitor && <RunStatusDot status={activeRunMonitor.run_status as RunStatus} />}
+          {!activeRunMonitor && activeTaskOnly && (
+            <Loader2
+              role="img"
+              aria-label="Waiting"
+              className="size-3.5 shrink-0 animate-spin text-muted-foreground"
+            />
+          )}
         </div>
         {active && (
           <DropdownMenu>

@@ -711,6 +711,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent/monitors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Agent Monitor
+         * @description Arm a watch over a project run the session did not start, or a task
+         *     the caller queued in an earlier turn. Either way, viewer access is
+         *     enough: arming only ever watches, it never dispatches anything new.
+         */
+        post: operations["create_agent_monitor_api_v1_agent_monitors_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/networks": {
         parameters: {
             query?: never;
@@ -2183,6 +2205,8 @@ export interface components {
         AgentBaselineResponse: {
             /** Created */
             created: boolean;
+            /** Monitor Id */
+            monitor_id: string | null;
             /** Name */
             name: string;
             /** Ready */
@@ -2222,6 +2246,11 @@ export interface components {
              * @enum {string}
              */
             model: "pypsa-eur" | "pypsa-earth";
+            /**
+             * Monitor Id
+             * Format: uuid
+             */
+            monitor_id: string;
             /** Name */
             name: string;
             /**
@@ -2317,6 +2346,19 @@ export interface components {
              */
             status: "complete" | "streaming" | "error" | "cancelled" | "interrupted";
         };
+        /**
+         * AgentMonitorArm
+         * @description Arm a watch over a run or task the caller did not itself start.
+         */
+        AgentMonitorArm: {
+            /**
+             * Subject Id
+             * Format: uuid
+             */
+            subject_id: string;
+            /** Timeout */
+            timeout?: number | null;
+        };
         /** AgentNetworkPromotedResponse */
         AgentNetworkPromotedResponse: {
             /** Name */
@@ -2357,6 +2399,11 @@ export interface components {
         };
         /** AgentRunCreatedResponse */
         AgentRunCreatedResponse: {
+            /**
+             * Monitor Id
+             * Format: uuid
+             */
+            monitor_id: string;
             /** Name */
             name: string;
             /**
@@ -2464,9 +2511,10 @@ export interface components {
             instructions?: string | null;
             /** Model */
             model: string | null;
+            /** Monitors */
+            monitors?: components["schemas"]["MonitorResponse"][];
             /** Name */
             name: string;
-            pending_run?: components["schemas"]["PendingRun"] | null;
             /**
              * Project Id
              * Format: uuid
@@ -2522,6 +2570,11 @@ export interface components {
         };
         /** AgentWorkspaceCreatedResponse */
         AgentWorkspaceCreatedResponse: {
+            /**
+             * Monitor Id
+             * Format: uuid
+             */
+            monitor_id: string;
             /**
              * Status
              * @default pending
@@ -3153,6 +3206,41 @@ export interface components {
             /** Message */
             message: string;
         };
+        /**
+         * MonitorResponse
+         * @description One armed or settled watch over a run or Prefect task.
+         */
+        MonitorResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "run" | "task";
+            /** Name */
+            name: string;
+            /** Run Status */
+            run_status?: string | null;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "armed" | "fired" | "expired" | "cleared";
+            /**
+             * Subject Id
+             * Format: uuid
+             */
+            subject_id: string;
+        };
         /** NetworkCacheStatsResponse */
         NetworkCacheStatsResponse: {
             /** Cached Networks */
@@ -3282,19 +3370,6 @@ export interface components {
         PasswordResetRequest: {
             /** Password */
             password: string;
-        };
-        /**
-         * PendingRun
-         * @description The session's one non-terminal, not-yet-resumed run. Drives the waiting UI.
-         */
-        PendingRun: {
-            /**
-             * Run Id
-             * Format: uuid
-             */
-            run_id: string;
-            /** Status */
-            status: string;
         };
         /**
          * PermissionsResponse
@@ -4360,13 +4435,18 @@ export interface components {
         /**
          * WorkspaceStatusResponse
          * @description Whether a project's workflow clone exists, and its pinned workflow.
+         *
+         *     "failed" reports the last clone attempt's error text; a retry (same url,
+         *     or none) clears it back to "absent" until the clone lands.
          */
         WorkspaceStatusResponse: {
+            /** Error */
+            error?: string | null;
             /**
              * Status
              * @enum {string}
              */
-            status: "absent" | "ready";
+            status: "absent" | "ready" | "failed";
             /** Workflow Ref */
             workflow_ref?: string | null;
             /** Workflow Sha */
@@ -5586,6 +5666,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentFigureCreatedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_agent_monitor_api_v1_agent_monitors_post: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentMonitorArm"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitorResponse"];
                 };
             };
             /** @description Validation Error */
