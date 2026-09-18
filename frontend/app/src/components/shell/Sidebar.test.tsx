@@ -15,6 +15,7 @@ import { TooltipProvider } from "@/components/ui/tooltip"
 import { useShellStore } from "@/stores/shell"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { Sidebar } from "./Sidebar"
+import { shortVersion } from "./version"
 
 let authState = {
   mode: "single-user" as string,
@@ -205,11 +206,25 @@ describe("Sidebar version badge", () => {
     expect(screen.queryByText(/^v\d/)).not.toBeInTheDocument()
   })
 
-  it("trims the local segment, keeping only the release and dev count", () => {
+  it("trims the local segment, keeping the release and an abbreviated dev count", () => {
     authState = { ...authState, version: { version: "0.1.0a2.dev362+g1f07f5db.d20260821", pypsa_version: "0.35" } }
     renderSidebar()
-    expect(screen.getByText("v0.1.0a2.dev362")).toBeInTheDocument()
+    expect(screen.getByText("v0.1.0a2.d362")).toBeInTheDocument()
     expect(screen.queryByText(/g1f07f5db/)).not.toBeInTheDocument()
+  })
+})
+
+describe("shortVersion", () => {
+  it("drops the local and post segments and abbreviates the dev suffix", () => {
+    expect(shortVersion("2026.9.0a0.post1.dev82+g9e061058e")).toBe("2026.9.0a0.d82")
+  })
+
+  it("abbreviates a bare dev suffix, two-digit month included", () => {
+    expect(shortVersion("2026.12.0a0.dev123")).toBe("2026.12.0a0.d123")
+  })
+
+  it("leaves a release version unchanged", () => {
+    expect(shortVersion("2026.9.0a0")).toBe("2026.9.0a0")
   })
 })
 
