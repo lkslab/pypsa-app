@@ -50,6 +50,7 @@ def as_plain_user(app: FastAPI) -> None:
 BACKEND_ROUTES = [
     ("GET", "/admin/backends"),
     ("GET", "/admin/backends/{bid}"),
+    ("PUT", "/admin/backends/{bid}/allowlist"),
 ]
 
 

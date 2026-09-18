@@ -22,3 +22,10 @@ class BackendResponse(BackendPublicResponse):
     url: str
     created_at: datetime
     updated_at: datetime | None = None
+    allowlist_user_ids: list[uuid.UUID]
+
+
+class BackendAllowlistUpdate(BaseModel):
+    """Body replacing a backend's whole allowlist."""
+
+    user_ids: list[uuid.UUID]

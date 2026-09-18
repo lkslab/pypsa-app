@@ -1190,6 +1190,24 @@
     "title": "AuthCapabilities",
     "type": "object"
    },
+   "BackendAllowlistUpdate": {
+    "description": "Body replacing a backend's whole allowlist.",
+    "properties": {
+     "user_ids": {
+      "items": {
+       "format": "uuid",
+       "type": "string"
+      },
+      "title": "User Ids",
+      "type": "array"
+     }
+    },
+    "required": [
+     "user_ids"
+    ],
+    "title": "BackendAllowlistUpdate",
+    "type": "object"
+   },
    "BackendPublicResponse": {
     "description": "Backend info visible to regular users (no internal URL).",
     "properties": {
@@ -1218,6 +1236,14 @@
    "BackendResponse": {
     "description": "Full backend info for admin endpoints.",
     "properties": {
+     "allowlist_user_ids": {
+      "items": {
+       "format": "uuid",
+       "type": "string"
+      },
+      "title": "Allowlist User Ids",
+      "type": "array"
+     },
      "created_at": {
       "format": "date-time",
       "title": "Created At",
@@ -1258,7 +1284,8 @@
      "name",
      "is_active",
      "url",
-     "created_at"
+     "created_at",
+     "allowlist_user_ids"
     ],
     "title": "BackendResponse",
     "type": "object"
@@ -5840,6 +5867,62 @@
      }
     },
     "summary": "Get Backend Detail",
+    "tags": [
+     "admin"
+    ]
+   }
+  },
+  "/api/v1/admin/backends/{backend_id}/allowlist": {
+   "put": {
+    "description": "Replace a backend's whole allowlist atomically.",
+    "operationId": "set_backend_allowlist_api_v1_admin_backends__backend_id__allowlist_put",
+    "parameters": [
+     {
+      "description": "Backend UUID",
+      "in": "path",
+      "name": "backend_id",
+      "required": true,
+      "schema": {
+       "description": "Backend UUID",
+       "format": "uuid",
+       "title": "Backend Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/BackendAllowlistUpdate"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BackendResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Set Backend Allowlist",
     "tags": [
      "admin"
     ]

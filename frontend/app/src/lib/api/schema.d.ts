@@ -61,6 +61,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/backends/{backend_id}/allowlist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Backend Allowlist
+         * @description Replace a backend's whole allowlist atomically.
+         */
+        put: operations["set_backend_allowlist_api_v1_admin_backends__backend_id__allowlist_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/cache/networks": {
         parameters: {
             query?: never;
@@ -2527,6 +2547,14 @@ export interface components {
             setup_required: boolean;
         };
         /**
+         * BackendAllowlistUpdate
+         * @description Body replacing a backend's whole allowlist.
+         */
+        BackendAllowlistUpdate: {
+            /** User Ids */
+            user_ids: string[];
+        };
+        /**
          * BackendPublicResponse
          * @description Backend info visible to regular users (no internal URL).
          */
@@ -2546,6 +2574,8 @@ export interface components {
          * @description Full backend info for admin endpoints.
          */
         BackendResponse: {
+            /** Allowlist User Ids */
+            allowlist_user_ids: string[];
             /**
              * Created At
              * Format: date-time
@@ -4378,6 +4408,42 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackendResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_backend_allowlist_api_v1_admin_backends__backend_id__allowlist_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Backend UUID */
+                backend_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackendAllowlistUpdate"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

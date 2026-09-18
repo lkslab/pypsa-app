@@ -20,7 +20,6 @@ from pypsa_app.backend.models import (
     Project,
     ProjectMember,
     ProjectRole,
-    SnakedispatchBackend,
     User,
     UserRole,
     UserStatus,
@@ -70,14 +69,6 @@ def _seed_user(
 
 def _system_admin(db: Session) -> User:
     return db.query(User).filter_by(username="system").one()
-
-
-def _seed_backend(db: Session, name: str = "local") -> SnakedispatchBackend:
-    backend = SnakedispatchBackend(name=name, url="http://backend.invalid")
-    db.add(backend)
-    db.commit()
-    db.refresh(backend)
-    return backend
 
 
 def _params(filter_q: str | None = None) -> FilteredListParams:
@@ -521,23 +512,6 @@ def test_delete_user_sole_owner_of_a_project_someone_else_registered_is_409(
     assert exc_info.value.status_code == 409
     assert exc_info.value.detail == "User still owns 1 project(s)"
     assert db.get(Project, project.id) is not None
-
-
-# --- get_backend_or_raise / get_user_or_raise ----------------------------------
-
-
-def test_get_backend_or_raise_returns_row(db: Session) -> None:
-    backend = _seed_backend(db)
-
-    assert users_service.get_backend_or_raise(db, backend.id) is backend
-
-
-def test_get_backend_or_raise_unknown_id_is_404(db: Session) -> None:
-    with pytest.raises(users_service.UserAdminError) as exc_info:
-        users_service.get_backend_or_raise(db, uuid.uuid4())
-
-    assert exc_info.value.status_code == 404
-    assert exc_info.value.detail == "Backend not found"
 
 
 def test_get_user_or_raise_returns_row(db: Session) -> None:

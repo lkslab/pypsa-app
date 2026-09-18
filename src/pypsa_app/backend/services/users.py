@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from pypsa_app.backend.audit import audit_backend_event
 from pypsa_app.backend.auth import session as session_module
 from pypsa_app.backend.auth.password import hash_password
 from pypsa_app.backend.errors import DomainError
@@ -302,17 +303,46 @@ def delete_user(
     return username
 
 
-def get_backend_or_raise(db: Session, backend_id: UUID) -> SnakedispatchBackend:
-    """Fetch a backend by id, refusing with 404 if it does not exist."""
-    backend = db.get(SnakedispatchBackend, backend_id)
-    if backend is None:
-        raise UserAdminError(404, "Backend not found")
-    return backend
-
-
 def get_user_or_raise(db: Session, user_id: UUID) -> User:
     """Fetch a user by id, refusing with 404 if it does not exist."""
     user = db.get(User, user_id)
     if user is None:
         raise UserAdminError(404, "User not found")
     return user
+
+
+def set_backend_allowlist(
+    db: Session,
+    backend: SnakedispatchBackend,
+    *,
+    user_ids: list[UUID],
+    actor: User,
+) -> SnakedispatchBackend:
+    """Replace ``backend``'s whole allowlist atomically.
+
+    An unknown id 404s before anything is written. An empty list clears the
+    allowlist, reopening the backend to every member. The audit event fires
+    only when the set actually changed.
+    """
+    unique_ids = list(dict.fromkeys(user_ids))
+    users = [get_user_or_raise(db, user_id) for user_id in unique_ids]
+
+    current_ids = set(backend.allowlist_user_ids)
+    new_ids = set(unique_ids)
+    added = new_ids - current_ids
+    removed = current_ids - new_ids
+
+    backend.allowlist_users = users
+    db.commit()
+    db.refresh(backend)
+
+    if added or removed:
+        audit_backend_event(
+            "backend.allowlist_changed",
+            actor=actor,
+            backend=backend,
+            added=",".join(str(user_id) for user_id in sorted(added)),
+            removed=",".join(str(user_id) for user_id in sorted(removed)),
+        )
+
+    return backend
