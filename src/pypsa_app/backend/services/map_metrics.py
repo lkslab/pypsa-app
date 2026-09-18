@@ -356,11 +356,20 @@ def _one_port_contributions(
         merged = merged[merged["bus"].map(carrier_of_bus) == resolved]
         merged["value"] = merged["nom"]
         merged["opt_value"] = merged["nom_opt"]
-        columns = ["bus", "carrier", "active", "value", "opt_value", "capex"]
+        merged["component"] = component
+        columns = ["component", "bus", "carrier", "active", "value", "opt_value", "capex"]
         frames.append(merged[columns])
     if not frames:
         return pd.DataFrame(
-            columns=["bus", "carrier", "active", "value", "opt_value", "capex"]
+            columns=[
+                "component",
+                "bus",
+                "carrier",
+                "active",
+                "value",
+                "opt_value",
+                "capex",
+            ]
         )
     return pd.concat(frames, ignore_index=True)
 
@@ -376,7 +385,15 @@ def _branch_contributions(
     on_x = ports[ports["bus_carrier"] == resolved]
     if on_x.empty:
         return pd.DataFrame(
-            columns=["bus", "carrier", "active", "value", "opt_value", "capex"]
+            columns=[
+                "component",
+                "bus",
+                "carrier",
+                "active",
+                "value",
+                "opt_value",
+                "capex",
+            ]
         )
     factors = _link_output_factors(sql)
 
@@ -392,8 +409,32 @@ def _branch_contributions(
     out["value"] = out["nom"] * factor
     out["opt_value"] = out["nom_opt"] * factor
     return out.rename(columns={"own_carrier": "carrier"})[
-        ["bus", "carrier", "active", "value", "opt_value", "capex"]
+        ["component", "bus", "carrier", "active", "value", "opt_value", "capex"]
     ]
+
+
+def _expanded_per_bus_carrier(kept: pd.DataFrame) -> pd.DataFrame:
+    """`(bus, carrier, expanded)`, the abs gate applied per component first.
+
+    Mirrors `n.statistics.expanded_capacity`, which computes
+    `(optimal - installed).where(optimal.abs() > installed.abs(), 0)` on a
+    `(component, bus, carrier)` index and only then sums over component. Gating
+    the cross-component total instead would let one component's shrink mask
+    another's expansion at the same bus and carrier.
+    """
+    per_component = kept.groupby(["component", "bus", "carrier"], dropna=False)[
+        ["value", "opt_value"]
+    ].sum()
+    exceeds = per_component["opt_value"].abs() > per_component["value"].abs()
+    per_component["expanded"] = (
+        per_component["opt_value"] - per_component["value"]
+    ).where(exceeds, 0.0)
+    return (
+        per_component["expanded"]
+        .groupby(level=["bus", "carrier"])
+        .sum()
+        .reset_index()
+    )
 
 
 def _bus_metrics(
@@ -423,8 +464,10 @@ def _bus_metrics(
         .reset_index()
         .sort_values(["bus", "carrier"])
     )
-    exceeds = grouped["opt_value"].abs() > grouped["value"].abs()
-    grouped["expanded"] = (grouped["opt_value"] - grouped["value"]).where(exceeds, 0.0)
+    grouped = grouped.merge(
+        _expanded_per_bus_carrier(kept), on=["bus", "carrier"], how="left"
+    )
+    grouped["expanded"] = grouped["expanded"].fillna(0.0)
     nonzero = (
         (grouped["value"] != 0)
         | (grouped["opt_value"] != 0)

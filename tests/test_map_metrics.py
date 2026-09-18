@@ -631,6 +631,45 @@ def test_expansion_is_zero_or_positive_matching_the_rule(
     assert expanded[("a1", "gas")] == pytest.approx(0.0)
 
 
+def test_bus_side_expanded_capacity_is_gated_per_component(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    """Two one-port components sharing a carrier at one bus, one expanding and
+    one shrinking. pypsa gates the abs comparison per (component, bus,
+    carrier) before summing the gated result across components - gating the
+    combined total instead lets the shrink mask the expansion.
+    """
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2024-01-01", periods=2, freq="h"))
+    n.add("Carrier", ["AC", "x"])
+    n.add("Bus", "a0", carrier="AC")
+    n.add("Generator", "g", bus="a0", carrier="x", p_nom=10.0, p_nom_extendable=True)
+    n.add("StorageUnit", "s", bus="a0", carrier="x", p_nom=10.0, p_nom_extendable=True)
+    n.generators.loc["g", "p_nom_opt"] = 15.0
+    n.storage_units.loc["s", "p_nom_opt"] = 5.0
+
+    network_id = write_record_network(n, tmp_path)
+    client = MetricsClient(TestClient(app), network_id)
+
+    body = client.fetch(carrier="AC")
+
+    reference = (
+        n.statistics.expanded_capacity(
+            groupby=["bus", "carrier"],
+            bus_carrier="AC",
+            nice_names=False,
+            drop_zero=False,
+            round=12,
+        )
+        .groupby(level=["bus", "carrier"])
+        .sum()
+    )
+    expanded = _bus_metric_map(body, "expanded_capacity")
+    assert expanded[("a0", "x")] == pytest.approx(
+        float(reference[("a0", "x")]), abs=1e-6
+    )
+
+
 def test_capex_of_the_overnight_cost_member_matches_statistics(
     solved_pair: SolvedPair,
 ) -> None:
