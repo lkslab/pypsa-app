@@ -195,6 +195,8 @@ describe("MapInspector branch panel Flow row", () => {
       />,
     )
     expect(screen.getByText("Flow")).toBeInTheDocument()
+    // Route and Flow both read "Bus A → Bus B" for a positive (unreversed) flow.
+    expect(screen.getAllByText("Bus A → Bus B")).toHaveLength(2)
     expect(screen.getByText("15 MW")).toBeInTheDocument()
   })
 

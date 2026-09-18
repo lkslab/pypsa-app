@@ -44,15 +44,22 @@ export function TimeStrip(props: {
   const onRangeRef = useRef(onRange)
   onRangeRef.current = onRange
 
+  // A number dep, not the horizon object itself, so a refetch that yields a
+  // fresh-but-equal horizon does not tear the interval down mid-countdown.
+  const span = horizon ? horizonSpan(horizon, datetime) : null
+
   useEffect(() => {
-    if (!playing || !horizon) return
-    const span = horizonSpan(horizon, datetime)
+    if (!playing || span === null) return
     const id = setInterval(() => {
       if (!rangeRef.current) return
-      onRangeRef.current(advance(rangeRef.current, step, span))
+      const next = advance(rangeRef.current, step, span)
+      // The whole horizon advances to itself every tick - skip the write so
+      // playing it doesn't churn tab state and the URL twice a second.
+      if (next.start === rangeRef.current.start && next.end === rangeRef.current.end) return
+      onRangeRef.current(next)
     }, PLAY_INTERVAL_MS)
     return () => clearInterval(id)
-  }, [playing, horizon, datetime, step])
+  }, [playing, span, step])
 
   if (locked) {
     return (
@@ -63,9 +70,7 @@ export function TimeStrip(props: {
     )
   }
 
-  if (!horizon) return null
-
-  const span = horizonSpan(horizon, datetime)
+  if (!horizon || span === null) return null
 
   const onValueChange = (value: number | readonly number[]) => {
     setPlaying(false)
@@ -80,7 +85,11 @@ export function TimeStrip(props: {
 
   return (
     <div className="flex shrink-0 items-center gap-3 border-t bg-background px-3 py-2">
-      <IconButton label={playing ? "Pause" : "Play"} onClick={() => setPlaying((p) => !p)} disabled={loading}>
+      <IconButton
+        label={playing ? "Pause" : "Play"}
+        onClick={() => setPlaying((p) => !p)}
+        disabled={loading && !playing}
+      >
         {playing ? <Pause /> : <Play />}
       </IconButton>
       <div className="min-w-32 flex-1">

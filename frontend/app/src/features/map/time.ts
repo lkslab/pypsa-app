@@ -128,12 +128,22 @@ export function windowFor(r: Range, step: Step, h: MapHorizon): { start: string;
   return { start: isoAt(start, h, true), end: isoAt(end, h, true) }
 }
 
-/** Indices of the steps whose start position lies in [r.start, r.end). */
+/**
+ * Indices of the steps overlapping [r.start, r.end). A step spans from its
+ * own start position to the next step's start (the last step to the horizon
+ * end), so a leading step whose start lies before the horizon - the
+ * backend's date_trunc calendar buckets are Monday/midnight-anchored, so a
+ * horizon starting mid-week or mid-day gives its first bucket a negative
+ * start - is still included for a range that reaches back to position 0.
+ */
 export function stepIndices(steps: MapFramesResponse["steps"], r: Range, h: MapHorizon, datetime: boolean): number[] {
+  const span = horizonSpan(h, datetime)
+  const starts = steps.start.map((s) => positionOf(s, h, datetime))
   const indices: number[] = []
-  for (let i = 0; i < steps.start.length; i++) {
-    const pos = positionOf(steps.start[i], h, datetime)
-    if (pos >= r.start && pos < r.end) indices.push(i)
+  for (let i = 0; i < starts.length; i++) {
+    const start = starts[i]
+    const end = i + 1 < starts.length ? starts[i + 1] : span
+    if (start < r.end && end > r.start) indices.push(i)
   }
   return indices
 }

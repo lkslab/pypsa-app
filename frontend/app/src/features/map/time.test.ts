@@ -197,6 +197,18 @@ describe("stepIndices", () => {
   it("returns an empty list when nothing matches", () => {
     expect(stepIndices(steps, { start: 1000, end: 2000 }, datetimeHorizon, true)).toEqual([])
   })
+
+  it("includes a leading calendar-anchored bucket whose start lies before the horizon", () => {
+    // Jan 1 2013 is a Tuesday, so a weekly date_trunc bucket truncates to the
+    // prior Monday, Dec 31 2012 - a negative position on a horizon starting
+    // Jan 1. The whole-horizon range must still pick it up.
+    const weeklyHorizon: MapHorizon = { start: "2013-01-01T00:00:00.000Z", end: "2013-01-15T00:00:00.000Z", count: 336 }
+    const weeklySteps = {
+      start: ["2012-12-31T00:00:00.000Z", "2013-01-07T00:00:00.000Z", "2013-01-14T00:00:00.000Z"],
+      weight: [168, 168, 168],
+    }
+    expect(stepIndices(weeklySteps, { start: 0, end: 336 }, weeklyHorizon, true)).toEqual([0, 1, 2])
+  })
 })
 
 describe("aggregateFrames", () => {

@@ -110,7 +110,7 @@ function BusPanel({
       <div className="mb-2 text-xs text-muted-foreground">
         {`${bus} · ${geo.carrier ?? "–"} · ${vNom != null ? `${vNom} kV` : "–"} · ${country ?? "–"}`}
       </div>
-      <div className="mb-3 text-sm font-medium">{formatValue(split ? supplyTotal - withdrawalTotal : total, unit)}</div>
+      <div className="mb-3 text-sm font-medium">{formatValue(total, unit)}</div>
 
       {!split && rows.length > 0 && (
         <div className="mb-3 flex flex-col gap-1">

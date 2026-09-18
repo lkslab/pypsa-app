@@ -63,7 +63,7 @@ export interface LayerInputs {
   geo: MapGeoResponse
   glyphs: BusGlyph[]
   branchValues: (number | null)[]
-  /** The largest bus total in view, from `maxVisibleTotal`. */
+  /** The largest bus glyph size in view, from `maxVisibleTotal` - under split, a bus's glyph size is the max of its two halves, not its net total. */
   maxTotal: number
   /** The `scale` tab field, as a number. */
   scale: number
@@ -227,13 +227,15 @@ export function buildLayers(inputs: LayerInputs): Layer[] {
     }
   }
 
-  const flowsLayer = new SolidPolygonLayer<FlowRow>({
-    id: "flows",
-    data: flowRows,
-    getPolygon: (d) => d.polygon,
-    getFillColor: (d) => [...edgeRgb(d.i), edgeAlpha(d.i)],
-    pickable: true,
-  })
+  const flowsLayer = flows
+    ? new SolidPolygonLayer<FlowRow>({
+        id: "flows",
+        data: flowRows,
+        getPolygon: (d) => d.polygon,
+        getFillColor: (d) => [...edgeRgb(d.i), edgeAlpha(d.i)],
+        pickable: true,
+      })
+    : null
 
   const pieRows: PieRow[] = []
   const dotRows: DotRow[] = []
@@ -318,5 +320,5 @@ export function buildLayers(inputs: LayerInputs): Layer[] {
     pickable: false,
   })
 
-  return flows ? [edges, flowsLayer, pies, dots, selected] : [edges, pies, dots, selected]
+  return flowsLayer ? [edges, flowsLayer, pies, dots, selected] : [edges, pies, dots, selected]
 }
