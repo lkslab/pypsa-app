@@ -271,6 +271,9 @@ export default function MapView({ networkId }: { networkId: string }) {
             dim: mode === "lasso",
             colorFor,
             isDark,
+            // TODO(task 7): wire to the frames-driven balance preset once it lands.
+            split: false,
+            flows: false,
           })
         : [],
     [geo, glyphs, branchVals, maxTotal, scale, zoom, selection, selectedBranch, hidden, mode, colorFor, isDark],
@@ -610,9 +613,10 @@ export default function MapView({ networkId }: { networkId: string }) {
                 ref={hoverCardRef}
                 target={hover.target}
                 geo={geo}
-                metrics={metrics}
-                metric={resolved.bus.metric}
+                busTable={busTable}
                 branchVals={branchVals}
+                // TODO(task 7): true once the balance preset's signed flows are wired in.
+                flows={false}
                 unit={hoverUnit}
                 colorFor={colorFor}
                 nameFor={nameFor}
@@ -628,8 +632,11 @@ export default function MapView({ networkId }: { networkId: string }) {
             target={inspectorTarget}
             geo={geo}
             metrics={metrics}
-            busMetric={resolved.bus.metric}
-            branchMetric={resolved.branch.metric}
+            busTable={busTable}
+            branchVals={branchVals}
+            // TODO(task 7): true/false once the balance preset's signed flows are wired in.
+            flows={false}
+            split={false}
             unit={inspectorUnit}
             colorFor={colorFor}
             nameFor={nameFor}

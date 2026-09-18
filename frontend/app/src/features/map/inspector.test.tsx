@@ -12,6 +12,7 @@ import { useSetTabState } from "@/stores/tab-context"
 import { useTabStore, type TabEntry } from "@/stores/tabs"
 import type { MapGeoResponse, MapMetricsResponse } from "@/lib/api/client"
 import { MapInspector, type InspectorTarget } from "./inspector"
+import { branchValues, metricsBranchTable, metricsBusTable } from "./model"
 
 const geo: MapGeoResponse = {
   carrier: "AC",
@@ -77,8 +78,10 @@ const nameFor = (c: string) => c.toUpperCase()
 const baseProps = {
   geo,
   metrics,
-  busMetric: "optimal_capacity" as const,
-  branchMetric: "optimal_capacity" as const,
+  busTable: metricsBusTable(metrics, "optimal_capacity"),
+  branchVals: branchValues(geo, metricsBranchTable(metrics, "optimal_capacity")),
+  flows: false,
+  split: false,
   unit: "MW",
   colorFor,
   nameFor,
@@ -151,6 +154,66 @@ describe("MapInspector branch target", () => {
     expect(screen.getByText("L1")).toBeInTheDocument()
     expect(screen.getByText("100 MW")).toBeInTheDocument()
     expect(screen.queryByText("150 MW")).not.toBeInTheDocument()
+  })
+})
+
+describe("MapInspector split bus panel", () => {
+  it("renders Supply and Withdrawal sections with subtotals and the net total", () => {
+    // two carriers per side, so a section's subtotal never coincides with one of its own rows
+    const splitBusTable = {
+      bus: ["A", "A", "A", "A"],
+      carrier: ["wind", "solar", "gas", "coal"],
+      value: [70, 50, -25, -15],
+    }
+    render(<MapInspector {...baseProps} busTable={splitBusTable} split={true} target={{ kind: "bus", index: 0 }} />)
+
+    expect(screen.getByText("Supply")).toBeInTheDocument()
+    expect(screen.getByText("Withdrawal")).toBeInTheDocument()
+    expect(screen.getByText("WIND")).toBeInTheDocument()
+    expect(screen.getByText("70 MW")).toBeInTheDocument()
+    expect(screen.getByText("SOLAR")).toBeInTheDocument()
+    expect(screen.getByText("50 MW")).toBeInTheDocument()
+    expect(screen.getByText("GAS")).toBeInTheDocument()
+    expect(screen.getByText("25 MW")).toBeInTheDocument()
+    expect(screen.getByText("COAL")).toBeInTheDocument()
+    expect(screen.getByText("15 MW")).toBeInTheDocument()
+    // supply subtotal 70+50=120, withdrawal subtotal (absolute) 25+15=40
+    expect(screen.getByText("120 MW")).toBeInTheDocument()
+    // net total: 120 supply - 40 withdrawal
+    expect(screen.getByText("80 MW")).toBeInTheDocument()
+  })
+})
+
+describe("MapInspector branch panel Flow row", () => {
+  it("renders the Flow row's direction and value for a positive flow", () => {
+    render(
+      <MapInspector
+        {...baseProps}
+        branchVals={[15, 0, 0, 0, 0, 0, 0]}
+        flows={true}
+        target={{ kind: "branch", index: 0 }}
+      />,
+    )
+    expect(screen.getByText("Flow")).toBeInTheDocument()
+    expect(screen.getByText("15 MW")).toBeInTheDocument()
+  })
+
+  it("flips the Flow row's direction for a negative flow and shows the absolute value", () => {
+    render(
+      <MapInspector
+        {...baseProps}
+        branchVals={[-15, 0, 0, 0, 0, 0, 0]}
+        flows={true}
+        target={{ kind: "branch", index: 0 }}
+      />,
+    )
+    expect(screen.getByText("Bus B → Bus A")).toBeInTheDocument()
+    expect(screen.getByText("15 MW")).toBeInTheDocument()
+  })
+
+  it("omits the Flow row when flows is false", () => {
+    render(<MapInspector {...baseProps} target={{ kind: "branch", index: 0 }} />)
+    expect(screen.queryByText("Flow")).not.toBeInTheDocument()
   })
 })
 
