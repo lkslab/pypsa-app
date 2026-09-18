@@ -6,10 +6,11 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from sqlalchemy import select
-from sqlalchemy.orm import selectinload
+from sqlalchemy import func, select
+from sqlalchemy.orm import joinedload, selectinload
 
-from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.audit import audit_event
+from pypsa_app.backend.errors import DomainError, SharingDisabledError
 from pypsa_app.backend.filters import FieldMap, apply_filter_to_query
 from pypsa_app.backend.models import (
     AgentSession,
@@ -27,10 +28,15 @@ from pypsa_app.backend.pagination import (
     list_meta,
 )
 from pypsa_app.backend.policy import Access, effective_role, visible_projects_clause
+from pypsa_app.backend.schemas.auth import UserPublicResponse
+from pypsa_app.backend.schemas.common import ListMeta
 from pypsa_app.backend.schemas.project import (
+    AdminProjectListResponse,
+    AdminProjectResponse,
     ProjectListMeta,
     ProjectListResponse,
     ProjectResponse,
+    ProjectUpdate,
 )
 from pypsa_app.backend.services import run_control
 from pypsa_app.backend.services.agent.session import delete_agent_session
@@ -39,9 +45,14 @@ from pypsa_app.backend.services.project_workdir import (
     delete_project_dir,
     ensure_app_dir,
 )
+from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
-    from sqlalchemy.orm import Session
+    import uuid
+    from collections.abc import Sequence
+
+    from sqlalchemy import ScalarSelect, Select
+    from sqlalchemy.orm import InstrumentedAttribute, Session
 
     from pypsa_app.backend.services.backend_registry import BackendRegistry
 
@@ -94,14 +105,20 @@ def project_contents(db: Session, project: Project) -> ProjectContents:
 
 
 def delete_project_cascade(
-    project: Project, db: Session, registry: BackendRegistry
+    project: Project,
+    db: Session,
+    registry: BackendRegistry,
+    *,
+    allow_personal: bool = False,
 ) -> None:
     """Delete a project and everything attached to it.
 
     Runs go last because deleting one talks to the backend, and a network's
     source_run_id is SET NULL anyway, so nothing here depends on the order.
+    A personal project refuses unless ``allow_personal`` is set: it cascades
+    away with the account (``users_service.delete_user``), never on its own.
     """
-    if project.is_personal:
+    if project.is_personal and not allow_personal:
         raise PersonalProjectError
 
     contents = project_contents(db, project)
@@ -136,10 +153,11 @@ def list_projects_page(
     An admin isn't exempted from this filter, admin access to other projects
     is still resolved through ``require_project``.
     """
+    visible_enabled = settings.sharing_instance_visible_enabled
     query = (
         select(Project)
         .options(selectinload(Project.members))
-        .where(visible_projects_clause(user))
+        .where(visible_projects_clause(user, instance_visible_enabled=visible_enabled))
     )
 
     query = apply_filter_to_query(
@@ -159,8 +177,121 @@ def list_projects_page(
     projects = db.scalars(projects_query).all()
 
     return ProjectListResponse(
-        data=[project_response(p, effective_role(user, p)) for p in projects],
+        data=[
+            project_response(
+                p,
+                effective_role(user, p, instance_visible_enabled=visible_enabled),
+                instance_visible_enabled=visible_enabled,
+            )
+            for p in projects
+        ],
         meta=ProjectListMeta.model_validate(list_meta(total, filters, len(projects))),
+    )
+
+
+def _count_subquery(
+    model: type[Network | Run | Report | AgentSession | ProjectMember],
+    project_id_col: InstrumentedAttribute[uuid.UUID],
+) -> ScalarSelect[int]:
+    """A correlated ``COUNT(*)`` of ``model`` rows belonging to the outer project.
+
+    Selected alongside the project row itself, so a page of ``N`` projects
+    costs one query for the counts rather than ``N`` extra ones.
+    """
+    return (
+        select(func.count())
+        .select_from(model)
+        .where(project_id_col == Project.id)
+        .correlate(Project)
+        .scalar_subquery()
+    )
+
+
+def _project_owners(
+    db: Session, project_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, list[User]]:
+    """The OWNER membership rows for ``project_ids``, users eager-loaded.
+
+    One query for the whole page, keyed by project id, rather than one query
+    per listed project.
+    """
+    owners: dict[uuid.UUID, list[User]] = {}
+    if not project_ids:
+        return owners
+    members = db.scalars(
+        select(ProjectMember)
+        .options(joinedload(ProjectMember.user))
+        .where(
+            ProjectMember.project_id.in_(project_ids),
+            ProjectMember.role == ProjectRole.OWNER,
+        )
+    ).all()
+    for member in members:
+        owners.setdefault(member.project_id, []).append(member.user)
+    return owners
+
+
+def list_all_projects_page(
+    db: Session, filters: FilteredListParams
+) -> AdminProjectListResponse:
+    """List every project (admin only), owners and content counts included.
+
+    Unlike ``list_projects_page``, reach here isn't bounded by
+    ``visible_projects_clause`` — the route gates this on the
+    ``PROJECTS_MANAGE_ALL`` permission instead — and ``instance_visible`` is
+    reported raw, the stored value rather than the sharing-aware one a member
+    would see.
+    """
+    query: Select[tuple[Project, int, int, int, int, int]] = select(
+        Project,
+        _count_subquery(ProjectMember, ProjectMember.project_id).label("member_count"),
+        _count_subquery(Network, Network.project_id).label("network_count"),
+        _count_subquery(Run, Run.project_id).label("run_count"),
+        _count_subquery(Report, Report.project_id).label("report_count"),
+        _count_subquery(AgentSession, AgentSession.project_id).label("session_count"),
+    )
+
+    query = apply_filter_to_query(
+        query,
+        filters.filter_q,
+        _build_project_field_map(),
+        text_fields=(Project.name,),
+    )
+
+    paged_query, total = apply_pagination(
+        query,
+        Project,
+        filters,
+        session=db,
+        allowed_sort_fields={"created_at", "updated_at", "name"},
+    )
+    rows = db.execute(paged_query).all()
+
+    owners_by_project = _project_owners(db, [project.id for project, *_ in rows])
+
+    data = [
+        AdminProjectResponse(
+            id=project.id,
+            name=project.name,
+            is_personal=project.is_personal,
+            instance_visible=project.instance_visible,
+            owners=[
+                UserPublicResponse.model_validate(u)
+                for u in owners_by_project.get(project.id, [])
+            ],
+            member_count=members,
+            network_count=networks,
+            run_count=runs,
+            report_count=reports,
+            session_count=sessions,
+            created_at=project.created_at,
+            updated_at=project.updated_at,
+        )
+        for project, members, networks, runs, reports, sessions in rows
+    ]
+
+    return AdminProjectListResponse(
+        data=data, meta=ListMeta.model_validate(list_meta(total, filters, len(rows)))
     )
 
 
@@ -219,10 +350,61 @@ def ensure_personal_project(db: Session, user: User) -> Project:
     )
 
 
-def project_response(project: Project, access: Access) -> ProjectResponse:
+def update_project(
+    db: Session,
+    project: Project,
+    body: ProjectUpdate,
+    *,
+    actor: User,
+    instance_visible_enabled: bool,
+) -> Project:
+    """Apply a project's editable fields, auditing a visibility flip.
+
+    Presence, not value, decides whether description is touched: an explicit
+    null clears it, an absent field leaves what is there, which is why it
+    reads ``model_fields_set`` rather than testing for None. Turning
+    instance-wide visibility on refuses outright while the instance itself
+    has sharing disabled; turning it off never does, and the audit event
+    fires only when the flag actually flips, not on a same-value resend.
+    """
+    if body.name is not None:
+        if project.is_personal:
+            raise PersonalProjectError
+        project.name = body.name
+
+    sent = body.model_fields_set
+    if "description" in sent:
+        project.description = body.description
+
+    visibility_changed = False
+    if body.instance_visible is not None:
+        if body.instance_visible and not instance_visible_enabled:
+            raise SharingDisabledError
+        visibility_changed = body.instance_visible != project.instance_visible
+        project.instance_visible = body.instance_visible
+
+    db.commit()
+    db.refresh(project)
+
+    if visibility_changed:
+        audit_event(
+            "project.visibility_changed",
+            actor=actor,
+            project=project,
+            instance_visible=str(project.instance_visible),
+        )
+
+    return project
+
+
+def project_response(
+    project: Project, access: Access, *, instance_visible_enabled: bool
+) -> ProjectResponse:
     """A project's response, stamped with the access it was resolved under.
 
     The role is always resolved by the caller. The check below is defensive.
+    Reports ``instance_visible=False`` while the setting is disabled, even
+    when the row itself still carries the flag from before it was turned off.
     """
     role = access.role
     if role is None:  # pragma: no cover - defensive
@@ -236,7 +418,7 @@ def project_response(project: Project, access: Access) -> ProjectResponse:
         workflow_url=project.workflow_url,
         workflow_sha=project.workflow_sha,
         workflow_ref=project.workflow_ref,
-        instance_visible=project.instance_visible,
+        instance_visible=instance_visible_enabled and project.instance_visible,
         is_personal=project.is_personal,
         effective_role=role,
         via_admin=access.via_admin,

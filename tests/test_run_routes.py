@@ -548,6 +548,128 @@ def add_local_backend(db: Session) -> SnakedispatchBackend:
     return b
 
 
+def add_allowlist_row(db: Session, backend: SnakedispatchBackend, user: User) -> None:
+    backend.allowlist_users.append(user)
+    db.commit()
+
+
+# --- backend allowlist: open by default, restricted once a row exists -----
+
+
+def test_member_sees_and_uses_an_unrestricted_backend(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    backend = add_local_backend(db)
+    owner = add_user(db)
+    project = add_pinned_project(db, owner, str(tmp_path / "no-such-origin"))
+    member = add_user(db)
+    add_member(db, project, member, ProjectRole.EDITOR)
+    authenticate_as(app, member)
+    client = TestClient(app)
+
+    listing = client.get("/runs/backends")
+    assert listing.status_code == 200
+    assert [b["id"] for b in listing.json()] == [str(backend.id)]
+
+    res = client.post("/runs/", headers=JSON, json={"project_id": str(project.id)})
+    assert res.status_code == 201, res.text
+
+
+def test_allowlisting_another_user_restricts_the_backend(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    """A second, unrestricted backend keeps ``available`` non-empty, so the
+    request lands on the specific-backend 403 branch rather than the
+    no-backends-at-all 503."""
+    backend = add_local_backend(db)
+    _add_hpc_backend(db)
+    owner = add_user(db)
+    project = add_pinned_project(db, owner, str(tmp_path / "no-such-origin"))
+    member = add_user(db)
+    other = add_user(db)
+    add_member(db, project, member, ProjectRole.EDITOR)
+    add_allowlist_row(db, backend, other)
+    authenticate_as(app, member)
+    client = TestClient(app)
+
+    listing = client.get("/runs/backends")
+    assert listing.status_code == 200
+    assert backend.id not in {uuid.UUID(b["id"]) for b in listing.json()}
+
+    res = client.post(
+        "/runs/",
+        headers=JSON,
+        json={"project_id": str(project.id), "backend_id": str(backend.id)},
+    )
+    assert res.status_code == 403
+    assert res.json()["detail"] == "You don't have access to the requested backend"
+
+
+def test_member_on_the_allowlist_sees_and_uses_the_backend(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    backend = add_local_backend(db)
+    owner = add_user(db)
+    project = add_pinned_project(db, owner, str(tmp_path / "no-such-origin"))
+    member = add_user(db)
+    add_member(db, project, member, ProjectRole.EDITOR)
+    add_allowlist_row(db, backend, member)
+    authenticate_as(app, member)
+    client = TestClient(app)
+
+    listing = client.get("/runs/backends")
+    assert [b["id"] for b in listing.json()] == [str(backend.id)]
+
+    res = client.post(
+        "/runs/",
+        headers=JSON,
+        json={"project_id": str(project.id), "backend_id": str(backend.id)},
+    )
+    assert res.status_code == 201, res.text
+
+
+def test_admin_uses_a_restricted_backend_without_being_allowlisted(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    backend = add_local_backend(db)
+    other = add_user(db)
+    add_allowlist_row(db, backend, other)
+    admin = admin_user(db)
+    project = add_pinned_project(db, admin, str(tmp_path / "no-such-origin"))
+    authenticate_as(app, admin)
+    client = TestClient(app)
+
+    listing = client.get("/runs/backends")
+    assert [b["id"] for b in listing.json()] == [str(backend.id)]
+
+    res = client.post(
+        "/runs/",
+        headers=JSON,
+        json={"project_id": str(project.id), "backend_id": str(backend.id)},
+    )
+    assert res.status_code == 201, res.text
+
+
+def test_inactive_backend_stays_hidden_regardless_of_allowlist(
+    app: FastAPI, db: Session
+) -> None:
+    backend = SnakedispatchBackend(
+        name="off", url="http://off.invalid", is_active=False
+    )
+    db.add(backend)
+    db.commit()
+    member = add_user(db)
+    add_allowlist_row(db, backend, member)
+
+    authenticate_as(app, member)
+    member_listing = TestClient(app).get("/runs/backends")
+    assert member_listing.json() == []
+
+    authenticate_as(app, admin_user(db))
+    admin_listing = TestClient(app).get("/runs/backends")
+    assert admin_listing.json() == []
+
+
 def test_create_by_viewer_is_403(app: FastAPI, db: Session) -> None:
     owner = add_user(db)
     project = add_project(db, owner)
@@ -566,11 +688,9 @@ def test_create_by_viewer_is_403(app: FastAPI, db: Session) -> None:
 def test_create_by_editor_succeeds(app: FastAPI, db: Session, tmp_path: Path) -> None:
     owner = add_user(db)
     project = add_pinned_project(db, owner, str(tmp_path / "no-such-origin"))
-    local_backend = add_local_backend(db)
+    add_local_backend(db)
     editor = add_user(db)
     add_member(db, project, editor, ProjectRole.EDITOR)
-    local_backend.users.append(editor)
-    db.commit()
     authenticate_as(app, editor)
 
     res = TestClient(app).post(

@@ -146,12 +146,15 @@ def test_approving_a_non_pending_user_is_400(app: FastAPI, db: Session) -> None:
 def test_admin_deletes_a_user(app: FastAPI, db: Session) -> None:
     target = add_user(db)
     target_id = target.id
+    client = TestClient(app)
 
-    res = TestClient(app).delete(f"/admin/users/{target_id}")
+    res = client.delete(f"/admin/users/{target_id}")
 
     assert res.status_code == 200
+    assert res.json()["message"] == f"User {target.username} deleted successfully"
     with new_session() as session:
         assert session.get(User, target_id) is None
+    assert client.get(f"/admin/users/{target_id}").status_code == 404
 
 
 def test_admin_cannot_delete_themselves(app: FastAPI, db: Session) -> None:

@@ -31,6 +31,15 @@ function CapabilitiesProbe() {
   )
 }
 
+function SharingProbe() {
+  const { sharing } = useAuth()
+  return (
+    <span data-testid="sharing">
+      {String(sharing.instanceVisible)}:{String(sharing.memberLookup)}
+    </span>
+  )
+}
+
 const renderAuth = () => {
   const Wrapper = wrapper(testQueryClient())
   render(
@@ -176,5 +185,37 @@ describe("AuthProvider capabilities", () => {
     http.route("/api/v1/auth/me", { ...ME, username: "ada" })
     const capabilities = renderCapabilities()
     await waitFor(() => expect(capabilities()).toBe("true:false:null"))
+  })
+})
+
+describe("AuthProvider sharing", () => {
+  const renderSharing = () => {
+    const Wrapper = wrapper(testQueryClient())
+    render(
+      <Wrapper>
+        <AuthProvider>
+          <SharingProbe />
+        </AuthProvider>
+      </Wrapper>,
+    )
+    return () => screen.getByTestId("sharing").textContent
+  }
+
+  it("reads both flags from version.sharing", async () => {
+    http.route(
+      "/api/v1/version/",
+      { ...versionWith(null), sharing: { instance_visible: true, member_lookup: false } },
+      200,
+    )
+    http.route("/api/v1/auth/me", { ...ME, username: "ada" })
+    const sharing = renderSharing()
+    await waitFor(() => expect(sharing()).toBe("true:false"))
+  })
+
+  it("defaults both flags false when the sharing block is absent", async () => {
+    http.route("/api/v1/version/", versionWith(null), 200)
+    http.route("/api/v1/auth/me", { ...ME, username: "ada" })
+    const sharing = renderSharing()
+    await waitFor(() => expect(sharing()).toBe("false:false"))
   })
 })

@@ -1,6 +1,5 @@
 """FastAPI dependencies"""
 
-import logging
 from collections.abc import Callable, Generator
 from dataclasses import dataclass, field
 from typing import cast
@@ -10,6 +9,7 @@ from fastapi import Depends, HTTPException, Path, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
+from pypsa_app.backend.audit import admin_override
 from pypsa_app.backend.auth.authenticate import resolve_current_user
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
@@ -28,8 +28,7 @@ from pypsa_app.backend.policy import Access, effective_role, satisfies
 from pypsa_app.backend.services.agent.turns import TurnRegistry
 from pypsa_app.backend.services.backend_registry import BackendRegistry
 from pypsa_app.backend.services.project import ensure_personal_project
-
-logger = logging.getLogger(__name__)
+from pypsa_app.backend.settings import settings
 
 
 def get_db() -> Generator[Session]:
@@ -123,15 +122,13 @@ def load_project(db: Session, project_id: UUID) -> Project | None:
 
 def audit_admin_override(user: User, project: Project, action: str) -> None:
     """Log an admin resolving access to a project through the admin capability
-    alone, with no membership row of their own on it."""
-    logger.info(
-        "Admin override",
-        extra={
-            "admin_id": str(user.id),
-            "project_id": str(project.id),
-            "action": action,
-        },
-    )
+    alone, with no membership row of their own on it.
+
+    Delegates to the dedicated audit logger (``pypsa_app.backend.audit``)
+    rather than logging here, so this and every other admin-override call
+    site land in the same stream as membership events.
+    """
+    admin_override(user, project, action)
 
 
 def resolve_access(
@@ -152,13 +149,21 @@ def resolve_access(
     if project is None:
         raise HTTPException(404, not_found)
 
-    access = effective_role(user, project)
+    instance_visible_enabled = settings.sharing_instance_visible_enabled
+    access = effective_role(
+        user, project, instance_visible_enabled=instance_visible_enabled
+    )
     if access.role is None:
         raise HTTPException(404, not_found)
     if not satisfies(access, minimum):
         raise HTTPException(403, f"You need the {minimum.value} role on this project.")
 
-    if access.via_admin and (request.method != "GET" or not project.instance_visible):
+    # The GET exemption below only holds while the setting is on: with it off,
+    # effective_role granted no implicit viewer, so an admin's read is a
+    # genuine override on a project nobody else can see, not a plain read of
+    # something already open to everyone.
+    project_open_to_everyone = instance_visible_enabled and project.instance_visible
+    if access.via_admin and (request.method != "GET" or not project_open_to_everyone):
         audit_admin_override(
             user, project, action=f"{request.method} {request.url.path}"
         )
@@ -279,7 +284,12 @@ def load_networks(
         raise HTTPException(404, "One or more networks not found")
 
     for network in networks:
-        if not satisfies(effective_role(user, network.project), ProjectRole.VIEWER):
+        access = effective_role(
+            user,
+            network.project,
+            instance_visible_enabled=settings.sharing_instance_visible_enabled,
+        )
+        if not satisfies(access, ProjectRole.VIEWER):
             raise HTTPException(404, "One or more networks not found")
 
     return networks

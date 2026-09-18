@@ -10,7 +10,9 @@ import {
   api,
   unwrap,
   unwrapVoid,
+  type AdminProjectListResponse,
   type AgentSessionListResponse,
+  type BackendResponse,
   type NetworkListResponse,
   type RunListResponse,
   type UserCreate,
@@ -19,6 +21,7 @@ import {
 import { keys } from "./keys"
 import { showApiError } from "./shared"
 import type { NetworkListParams } from "./networks"
+import type { ProjectListParams } from "./projects"
 import type { RunListParams } from "./runs"
 
 /**
@@ -53,6 +56,34 @@ export function useAdminBackends() {
   return useQuery({
     queryKey: keys.adminBackends(),
     queryFn: async () => unwrap(await api.GET("/api/v1/admin/backends")),
+  })
+}
+
+/** Every project (admin only), regardless of membership. Same params as the owner-facing list. */
+export function useAdminProjects(params: ProjectListParams) {
+  return useQuery<AdminProjectListResponse>({
+    queryKey: keys.adminProjectsList(params),
+    queryFn: async () => unwrap(await api.GET("/api/v1/admin/projects", { params: { query: params } })),
+    placeholderData: keepPreviousData,
+  })
+}
+
+/** Replace a backend's whole allowlist atomically. */
+export function useSetBackendAllowlist() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ backendId, userIds }: { backendId: string; userIds: string[] }): Promise<BackendResponse> =>
+      unwrap(
+        await api.PUT("/api/v1/admin/backends/{backend_id}/allowlist", {
+          params: { path: { backend_id: backendId } },
+          body: { user_ids: userIds },
+        }),
+      ),
+    onSuccess: () => {
+      toast.success("Allowlist updated")
+      qc.invalidateQueries({ queryKey: keys.adminBackends() })
+    },
+    onError: showApiError,
   })
 }
 

@@ -55,6 +55,8 @@ describe("keys", () => {
       "config-deviations",
       "config.yaml",
     ])
+    expect(keys.projectMembers("p1")).toEqual(["project", "p1", "members"])
+    expect(keys.memberLookup("p1", "ali")).toEqual(["project", "p1", "members", "lookup", "ali"])
 
     expect(keys.fsBrowse("/tmp")).toEqual(["fs-browse", "/tmp"])
 
@@ -78,6 +80,8 @@ describe("keys", () => {
     expect(keys.adminRunsList({ limit: 10 })).toEqual(["admin", "runs", { limit: 10 }])
     expect(keys.adminUsers()).toEqual(["admin", "users"])
     expect(keys.adminBackends()).toEqual(["admin", "backends"])
+    expect(keys.adminProjects()).toEqual(["admin", "projects"])
+    expect(keys.adminProjectsList({ limit: 10 })).toEqual(["admin", "projects", { limit: 10 }])
 
     expect(keys.agentSessions()).toEqual(["agent-sessions"])
     expect(keys.agentSessionsList("q")).toEqual(["agent-sessions", "q"])

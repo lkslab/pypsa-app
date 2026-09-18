@@ -1,11 +1,12 @@
 """Admin backend management through HTTP, and the registry underneath it.
 
 test_admin_authorization.py pins what unauthorized callers get; this covers what
-an admin can do: list and inspect backends, and assign or unassign users. The
-registry unit tests cover the register/lookup/require contract the routes and
-the run paths both lean on.
+an admin can do: list and inspect backends, and manage a backend's allowlist.
+The registry unit tests cover the register/lookup/require contract the routes
+and the run paths both lean on.
 """
 
+import logging
 import uuid
 
 import pytest
@@ -14,26 +15,16 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.admin import router as admin_router
-from pypsa_app.backend.models import SnakedispatchBackend, User, UserRole, UserStatus
+from pypsa_app.backend.models import SnakedispatchBackend
 from pypsa_app.backend.services.backend_registry import BackendRegistry
 from pypsa_app.backend.services.compute import ComputeError
 from pypsa_app.backend.services.compute.http import HttpComputeBackend
+from tests.helpers.users import add_user
 
 
 @pytest.fixture
 def app(app_factory) -> FastAPI:
     return app_factory((admin_router, "/admin"))
-
-
-def add_user(
-    db: Session,
-    role: UserRole = UserRole.MEMBER,
-    status: UserStatus = UserStatus.ACTIVE,
-) -> User:
-    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=role, status=status)
-    db.add(user)
-    db.commit()
-    return user
 
 
 def add_backend(db: Session, name: str = "local") -> SnakedispatchBackend:
@@ -53,6 +44,24 @@ def test_admin_lists_backends(app: FastAPI, db: Session) -> None:
 
     assert res.status_code == 200
     assert [b["name"] for b in res.json()] == ["cluster"]
+    assert res.json()[0]["allowlist_user_ids"] == []
+
+
+def test_admin_lists_backends_with_allowlist_ids(app: FastAPI, db: Session) -> None:
+    backend = add_backend(db, "cluster")
+    alice = add_user(db)
+
+    res = TestClient(app).put(
+        f"/admin/backends/{backend.id}/allowlist",
+        json={"user_ids": [str(alice.id)]},
+    )
+    assert res.status_code == 200
+
+    listed = TestClient(app).get("/admin/backends")
+
+    assert listed.status_code == 200
+    [row] = listed.json()
+    assert row["allowlist_user_ids"] == [str(alice.id)]
 
 
 def test_admin_reads_backend_detail_with_url(app: FastAPI, db: Session) -> None:
@@ -72,64 +81,112 @@ def test_unknown_backend_is_404(app: FastAPI, db: Session) -> None:
     assert res.status_code == 404
 
 
-def test_admin_assigns_a_user_to_a_backend(app: FastAPI, db: Session) -> None:
-    backend = add_backend(db)
-    user = add_user(db)
+# --- allowlist --------------------------------------------------------------
 
-    res = TestClient(app).post(
-        f"/admin/backends/{backend.id}/users", json={"user_id": str(user.id)}
+
+def test_put_allowlist_sets_users_and_audits_added(
+    app: FastAPI, db: Session, caplog: pytest.LogCaptureFixture
+) -> None:
+    backend = add_backend(db)
+    alice = add_user(db)
+    bob = add_user(db)
+    client = TestClient(app)
+
+    with caplog.at_level(logging.INFO, logger="pypsa_app.backend.audit"):
+        res = client.put(
+            f"/admin/backends/{backend.id}/allowlist",
+            json={"user_ids": [str(alice.id), str(bob.id)]},
+        )
+
+        assert res.status_code == 200
+        assert set(res.json()["allowlist_user_ids"]) == {str(alice.id), str(bob.id)}
+
+        [record] = [
+            r for r in caplog.records if r.message == "backend.allowlist_changed"
+        ]
+        assert record.actor_id
+        assert record.backend_id == str(backend.id)
+        assert set(record.added.split(",")) == {str(alice.id), str(bob.id)}
+        assert record.removed == ""
+
+
+def test_put_allowlist_dropping_one_id_logs_it_removed(
+    app: FastAPI, db: Session, caplog: pytest.LogCaptureFixture
+) -> None:
+    backend = add_backend(db)
+    alice = add_user(db)
+    bob = add_user(db)
+    client = TestClient(app)
+    client.put(
+        f"/admin/backends/{backend.id}/allowlist",
+        json={"user_ids": [str(alice.id), str(bob.id)]},
     )
+
+    with caplog.at_level(logging.INFO, logger="pypsa_app.backend.audit"):
+        caplog.clear()
+        res = client.put(
+            f"/admin/backends/{backend.id}/allowlist",
+            json={"user_ids": [str(alice.id)]},
+        )
+
+        assert res.status_code == 200
+        assert res.json()["allowlist_user_ids"] == [str(alice.id)]
+
+        [record] = [
+            r for r in caplog.records if r.message == "backend.allowlist_changed"
+        ]
+        assert record.added == ""
+        assert record.removed == str(bob.id)
+        caplog.clear()
+
+        # Same set again: no change, nothing logged.
+        same = client.put(
+            f"/admin/backends/{backend.id}/allowlist",
+            json={"user_ids": [str(alice.id)]},
+        )
+
+        assert same.status_code == 200
+        assert not [
+            r for r in caplog.records if r.message == "backend.allowlist_changed"
+        ]
+
+
+def test_put_allowlist_empty_clears_it(app: FastAPI, db: Session) -> None:
+    backend = add_backend(db)
+    alice = add_user(db)
+    client = TestClient(app)
+    client.put(
+        f"/admin/backends/{backend.id}/allowlist",
+        json={"user_ids": [str(alice.id)]},
+    )
+
+    res = client.put(f"/admin/backends/{backend.id}/allowlist", json={"user_ids": []})
 
     assert res.status_code == 200
-    db.refresh(backend)
-    assert user in backend.users
+    assert res.json()["allowlist_user_ids"] == []
 
 
-def test_assigning_the_same_user_twice_is_409(app: FastAPI, db: Session) -> None:
-    backend = add_backend(db)
-    user = add_user(db)
-    client = TestClient(app)
-    client.post(f"/admin/backends/{backend.id}/users", json={"user_id": str(user.id)})
-
-    res = client.post(
-        f"/admin/backends/{backend.id}/users", json={"user_id": str(user.id)}
-    )
-
-    assert res.status_code == 409
-
-
-def test_assigning_an_unknown_user_is_404(app: FastAPI, db: Session) -> None:
-    backend = add_backend(db)
-
-    res = TestClient(app).post(
-        f"/admin/backends/{backend.id}/users", json={"user_id": str(uuid.uuid4())}
-    )
-
-    assert res.status_code == 404
-
-
-def test_admin_unassigns_a_user(app: FastAPI, db: Session) -> None:
-    backend = add_backend(db)
-    user = add_user(db)
-    client = TestClient(app)
-    client.post(f"/admin/backends/{backend.id}/users", json={"user_id": str(user.id)})
-
-    res = client.delete(f"/admin/backends/{backend.id}/users/{user.id}")
-
-    assert res.status_code == 200
-    db.refresh(backend)
-    assert user not in backend.users
-
-
-def test_unassigning_a_user_who_was_never_assigned_is_404(
+def test_put_allowlist_unknown_user_is_404_and_unchanged(
     app: FastAPI, db: Session
 ) -> None:
     backend = add_backend(db)
-    user = add_user(db)
+    alice = add_user(db)
+    client = TestClient(app)
+    client.put(
+        f"/admin/backends/{backend.id}/allowlist",
+        json={"user_ids": [str(alice.id)]},
+    )
 
-    res = TestClient(app).delete(f"/admin/backends/{backend.id}/users/{user.id}")
+    res = client.put(
+        f"/admin/backends/{backend.id}/allowlist",
+        json={"user_ids": [str(alice.id), str(uuid.uuid4())]},
+    )
 
     assert res.status_code == 404
+    assert res.json()["detail"] == "User not found"
+
+    unchanged = client.get(f"/admin/backends/{backend.id}")
+    assert unchanged.json()["allowlist_user_ids"] == [str(alice.id)]
 
 
 # --- registry unit --------------------------------------------------------

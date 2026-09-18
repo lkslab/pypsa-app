@@ -22,6 +22,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const passwordLoginEnabled = auth?.password_login_enabled ?? true
   const oidcEnabled = auth?.oidc_enabled ?? false
   const oidcProviderName = auth?.oidc_provider_name ?? null
+  const sharing = {
+    instanceVisible: version?.sharing?.instance_visible ?? false,
+    memberLookup: version?.sharing?.member_lookup ?? false,
+  }
 
   const { data: me, isError } = useQuery({
     queryKey: ["me"],
@@ -53,6 +57,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     passwordLoginEnabled,
     oidcEnabled,
     oidcProviderName,
+    sharing,
     ...capabilities(mode, user),
   }
 

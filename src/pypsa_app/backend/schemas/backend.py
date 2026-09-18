@@ -6,18 +6,6 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict
 
 
-class UserBackendAssign(BaseModel):
-    """Request body for assigning a user to a backend."""
-
-    user_id: uuid.UUID
-
-
-class BackendAssign(BaseModel):
-    """Request body for assigning a backend to a user."""
-
-    backend_id: uuid.UUID
-
-
 class BackendPublicResponse(BaseModel):
     """Backend info visible to regular users (no internal URL)."""
 
@@ -34,3 +22,10 @@ class BackendResponse(BackendPublicResponse):
     url: str
     created_at: datetime
     updated_at: datetime | None = None
+    allowlist_user_ids: list[uuid.UUID]
+
+
+class BackendAllowlistUpdate(BaseModel):
+    """Body replacing a backend's whole allowlist."""
+
+    user_ids: list[uuid.UUID]

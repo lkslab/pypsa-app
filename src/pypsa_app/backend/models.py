@@ -38,8 +38,8 @@ def str_enum(enum_cls: type[enum.Enum], name: str) -> Enum:
     )
 
 
-user_backends = Table(
-    "user_backends",
+backend_allowlist = Table(
+    "backend_allowlist",
     Base.metadata,
     Column(
         "user_id",
@@ -57,7 +57,12 @@ user_backends = Table(
 
 
 class SnakedispatchBackend(Base):
-    """A registered Snakedispatch execution backend."""
+    """A registered Snakedispatch execution backend.
+
+    A backend with no ``allowlist_users`` rows is open to every active
+    member; one or more rows restrict it to admins plus the listed users
+    (see ``services/run_dispatch.get_user_backends``).
+    """
 
     __tablename__ = "snakedispatch_backends"
 
@@ -72,9 +77,11 @@ class SnakedispatchBackend(Base):
         TIMESTAMP, server_default=func.now(), onupdate=func.now()
     )
 
-    users: Mapped[list["User"]] = relationship(
-        secondary=user_backends, back_populates="backends"
-    )
+    allowlist_users: Mapped[list["User"]] = relationship(secondary=backend_allowlist)
+
+    @property
+    def allowlist_user_ids(self) -> list[uuid.UUID]:
+        return [u.id for u in self.allowlist_users]
 
 
 class UserRole(enum.StrEnum):
@@ -154,10 +161,6 @@ class User(Base):
         default=UserStatus.PENDING,
         nullable=False,
         index=True,
-    )
-
-    backends: Mapped[list["SnakedispatchBackend"]] = relationship(
-        secondary=user_backends, back_populates="users"
     )
 
     def update_last_login(self) -> None:
