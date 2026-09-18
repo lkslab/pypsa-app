@@ -1,4 +1,4 @@
-"""The map metrics endpoint: capacity statistics per bus/carrier and per branch.
+"""The map metrics endpoint, capacity statistics per bus/carrier and per branch.
 
 Asserted through HTTP, in the style of `tests/test_map_geo.py`. A hand-built
 network is written as a record directly rather than uploaded, and the in-memory
@@ -131,7 +131,7 @@ def sited(app: FastAPI, tmp_path: Path) -> Sited:
 def _reference(
     n: pypsa.Network, bus_carrier: str
 ) -> tuple[dict[tuple[str, str], float], dict[tuple[str, str], float], set[str]]:
-    """The parity contract's own numbers: bus-side, branch-side, `T(X)`."""
+    """The parity contract's own numbers, bus-side, branch-side, and `T(X)`."""
     transmission_index = pypsa.statistics.expressions.get_transmission_carriers(
         n, bus_carrier
     )
@@ -313,8 +313,8 @@ def test_a_store_contributes_its_e_nom(sited: Sited) -> None:
 def test_a_load_contributes_nothing(sited: Sited) -> None:
     ac = sited.client.fetch(carrier="AC")
 
-    # a1 carries only the transformer's own-carrier ("") row; `load1` sits on
-    # a1 too but a `Load` has no nominal attribute, so it adds no row of its own.
+    # a1 carries only the transformer's own-carrier ("") row. `load1` sits on
+    # a1 too, but a `Load` has no nominal attribute, so it adds no row of its own.
     assert _bus_rows(ac, "a1") == {"": pytest.approx(-50.0)}
 
 
@@ -357,7 +357,7 @@ def test_a_query_failure_is_a_chained_record_error(
     assert exc_info.value.__cause__ is not None
 
 
-# -- Task 2: results columns (optimal_capacity, expanded_capacity, capex) ----------
+# --- results columns (optimal_capacity, expanded_capacity, capex) ----------
 
 
 def _extendable_network() -> pypsa.Network:
@@ -506,7 +506,7 @@ def _results_reference(
                 nice_names=False,
                 drop_zero=False,
                 # `round=None` inherits the module option (5 dp), too coarse
-                # for a fractional capex value; ask for full precision instead.
+                # for a fractional capex value, so ask for full precision instead.
                 round=12,
             )
             .groupby(level=["bus", "carrier"])

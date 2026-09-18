@@ -4,11 +4,11 @@ Pure pandas over `services.record.record_sql`, the only door onto the record's
 DuckDB connection. Never builds a `pypsa.Network`, proven equal to
 `n.statistics.installed_capacity` for the fixtures in `tests/test_map_metrics.py`.
 
-Vocabulary, matching the parity contract this module is built against: `X` is
+Vocabulary, matching the parity contract this module is built against. `X` is
 the resolved bus carrier, `T(X)` its transmission carriers (the own `carrier`
 of a `Line`/`Link` member with more than one port on an `X` bus - `Transformer`
 carries no `carrier` attribute at all, so it never contributes to `T(X)`, and a
-member with no `carrier` value is never "in" `T(X)` either). A member
+member with no `carrier` value is never in `T(X)` either). A member
 contributes to the bus-side table at each port on an `X` bus, when active and
 its own carrier is not in `T(X)`. The branch-side table lists the transmission
 branches themselves (active `Line`/`Link`/`Transformer` members with more than
@@ -75,7 +75,7 @@ UNITS: dict[str, str] = {
 # A record holding any of these output frames has been solved.
 _RESULT_OUTPUTS = frozenset({"p_nom_opt", "s_nom_opt", "e_nom_opt", "p", "p0"})
 
-# Mirrors `n.nyears` under the record's own no-weightings assumption: with
+# Mirrors `n.nyears` under the record's own no-weightings assumption. With
 # unit snapshot weightings (the record stores none), `nyears` is exactly the
 # snapshot count over the hours in a year.
 _HOURS_PER_YEAR = 8760
@@ -196,7 +196,7 @@ def _branch_ports(
 ) -> pd.DataFrame:
     """One row per port of every present branch member.
 
-    Columns: `component`, `name`, `bus`, `role`, `bus_carrier`, `own_carrier`
+    Has columns `component`, `name`, `bus`, `role`, `bus_carrier`, `own_carrier`
     (`None` for a component with no `carrier` attribute, such as `Transformer`),
     `nom`, `nom_opt`, `capex`, `active`. `nom_opt` and `capex` are 0 for every
     member when the record has no results, never missing.
@@ -370,7 +370,7 @@ def _branch_contributions(
 ) -> pd.DataFrame:
     """`(bus, carrier, active, value, opt_value, capex)` rows, one per branch port on X.
 
-    `value`/`opt_value` carry the signed, efficiency-weighted port factor;
+    `value`/`opt_value` carry the signed, efficiency-weighted port factor.
     `capex` is the member's own value unchanged, the same at every port row.
     """
     on_x = ports[ports["bus_carrier"] == resolved]
