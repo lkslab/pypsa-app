@@ -7,6 +7,7 @@
 import type { Layer } from "@deck.gl/core"
 import { LineLayer, ScatterplotLayer, SolidPolygonLayer } from "@deck.gl/layers"
 import type { MapGeoResponse } from "@/lib/api/client"
+import { CSS_NAMED_COLORS } from "./css-colors"
 import { branchWidth, degPerPx, radiusFor, wedgeAngles, wedgePolygon, MAX_RADIUS_PX, MAX_WIDTH_PX } from "./glyphs"
 import type { BusGlyph } from "./model"
 import type { Selection, SelectedBranch } from "./selection"
@@ -87,12 +88,6 @@ interface SelectedRow {
   radius: number
 }
 
-const NAMED_COLOR: Record<string, [number, number, number]> = {
-  rosybrown: [188, 143, 143],
-  orange: [255, 165, 0],
-  darkseagreen: [143, 188, 143],
-}
-
 function hexToRgb(value: string): [number, number, number] | null {
   const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(value)
   if (!m) return null
@@ -113,7 +108,7 @@ function hslToRgb(h: number, s: number, l: number): [number, number, number] {
 /** A CSS colour string (named, hex or hsl, the shapes `colorFor` and `branchColor` produce) as RGB bytes. */
 function cssColor(input: string): [number, number, number] {
   const value = input.trim().toLowerCase()
-  const named = NAMED_COLOR[value]
+  const named = CSS_NAMED_COLORS[value]
   if (named) return named
   const hex = hexToRgb(value)
   if (hex) return hex

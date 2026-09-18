@@ -125,6 +125,33 @@ describe("buildLayers", () => {
     expect((dots.props.data as unknown[]).length).toBe(1)
   })
 
+  it("resolves a carrier's CSS named colour to its true RGB, not the grey fallback", () => {
+    const namedColorFor = (c: string): string => ({ solar: "red", wind: "blue", gas: "purple" })[c] ?? "gray"
+    const redGlyph = glyph({ total: 10, wedges: [{ carrier: "solar", value: 10 }] })
+    const blueGlyph = glyph({ index: 1, total: 10, wedges: [{ carrier: "wind", value: 10 }] })
+    const purpleGlyph = glyph({ index: 2, total: 10, wedges: [{ carrier: "gas", value: 10 }] })
+    const [, pies] = buildLayers({
+      ...baseInputs,
+      glyphs: [redGlyph, blueGlyph, purpleGlyph],
+      maxTotal: 10,
+      colorFor: namedColorFor,
+    })
+    const rows = pies.props.data as { i: number; carrier: string }[]
+    const getFillColor = props(pies).getFillColor as (d: { i: number; carrier: string }) => number[]
+    expect(getFillColor(rows.find((r) => r.carrier === "solar")!).slice(0, 3)).toEqual([255, 0, 0])
+    expect(getFillColor(rows.find((r) => r.carrier === "wind")!).slice(0, 3)).toEqual([0, 0, 255])
+    expect(getFillColor(rows.find((r) => r.carrier === "gas")!).slice(0, 3)).toEqual([128, 0, 128])
+  })
+
+  it("falls back to grey for an unparseable colour string", () => {
+    const bogusColorFor = (): string => "not-a-real-colour"
+    const bogusGlyph = glyph({ total: 10, wedges: [{ carrier: "mystery", value: 10 }] })
+    const [, pies] = buildLayers({ ...baseInputs, glyphs: [bogusGlyph], maxTotal: 10, colorFor: bogusColorFor })
+    const rows = pies.props.data as { i: number; carrier: string }[]
+    const getFillColor = props(pies).getFillColor as (d: { i: number; carrier: string }) => number[]
+    expect(getFillColor(rows[0]!).slice(0, 3)).toEqual([128, 128, 128])
+  })
+
   it("dims an unselected pie wedge to ALPHA_DIM and keeps a selected one at ALPHA_FULL, while a selection is active", () => {
     const selected = glyph({ index: 0, location: "A", total: 10, wedges: [{ carrier: "wind", value: 10 }] })
     const other = glyph({ index: 1, location: "B", total: 10, wedges: [{ carrier: "wind", value: 10 }] })
