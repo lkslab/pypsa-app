@@ -227,3 +227,22 @@ export function useMapGeo(networkId: string | undefined, carrier: string | undef
     staleTime: Infinity,
   })
 }
+
+/**
+ * One bus carrier's capacity statistics for the map lens. Cached forever per
+ * carrier, same rationale as useMapGeo: the record behind it never changes
+ * shape mid-session.
+ */
+export function useMapMetrics(networkId: string | undefined, carrier: string | undefined) {
+  return useQuery({
+    queryKey: keys.mapMetrics(networkId, carrier),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/networks/{network_id}/map/metrics", {
+          params: { path: { network_id: networkId! }, query: { carrier: carrier || undefined } },
+        }),
+      ),
+    enabled: !!networkId,
+    staleTime: Infinity,
+  })
+}

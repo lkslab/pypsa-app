@@ -63,12 +63,30 @@ describe("tabPath / resolveTab round trip", () => {
     const r = roundTrip(e)
     expect(r.projectId).toBe("p1")
     expect(r.desc).toEqual({ kind: "network", networkId: "n1" })
-    expect(r.addressable).toEqual({ component: "Generator", row: "coal 1", view: null, carrier: null })
+    expect(r.addressable).toEqual({
+      component: "Generator",
+      row: "coal 1",
+      view: null,
+      carrier: null,
+      preset: null,
+      buses: null,
+      branches: null,
+      scale: null,
+    })
   })
 
   it("network defaults to nothing selected", () => {
     const r = roundTrip(entry({ kind: "network", networkId: "n1" }))
-    expect(r.addressable).toEqual({ component: null, row: null, view: null, carrier: null })
+    expect(r.addressable).toEqual({
+      component: null,
+      row: null,
+      view: null,
+      carrier: null,
+      preset: null,
+      buses: null,
+      branches: null,
+      scale: null,
+    })
     expect(tabPath("p1", entry({ kind: "network", networkId: "n1" }))).toBe("/projects/p1/networks/n1")
   })
 
@@ -77,7 +95,16 @@ describe("tabPath / resolveTab round trip", () => {
     expect(tabPath("p1", e)).toBe("/projects/p1/networks/n1?view=tables&carrier=H2")
     const r = roundTrip(e)
     expect(r.desc).toEqual({ kind: "network", networkId: "n1" })
-    expect(r.addressable).toEqual({ component: null, row: null, view: "tables", carrier: "H2" })
+    expect(r.addressable).toEqual({
+      component: null,
+      row: null,
+      view: "tables",
+      carrier: "H2",
+      preset: null,
+      buses: null,
+      branches: null,
+      scale: null,
+    })
   })
 
   it("network omits the default map view", () => {
@@ -87,6 +114,36 @@ describe("tabPath / resolveTab round trip", () => {
     expect(tabPath("p1", entry({ kind: "network", networkId: "n1" }, { view: "map", carrier: "H2" }))).toBe(
       "/projects/p1/networks/n1?carrier=H2",
     )
+  })
+
+  it("network keeps preset, buses, branches and scale", () => {
+    const e = entry(
+      { kind: "network", networkId: "n1" },
+      { preset: "expansion", buses: "expanded_capacity", branches: "expanded_capacity", scale: "2" },
+    )
+    expect(tabPath("p1", e)).toBe(
+      "/projects/p1/networks/n1?preset=expansion&buses=expanded_capacity&branches=expanded_capacity&scale=2",
+    )
+    const r = roundTrip(e)
+    expect(r.desc).toEqual({ kind: "network", networkId: "n1" })
+    expect(r.addressable).toEqual({
+      component: null,
+      row: null,
+      view: null,
+      carrier: null,
+      preset: "expansion",
+      buses: "expanded_capacity",
+      branches: "expanded_capacity",
+      scale: "2",
+    })
+  })
+
+  it("network omits preset, buses, branches and scale at their defaults", () => {
+    const e = entry(
+      { kind: "network", networkId: "n1" },
+      { preset: "capacity", buses: "optimal_capacity", branches: "optimal_capacity", scale: "1" },
+    )
+    expect(tabPath("p1", e)).toBe("/projects/p1/networks/n1")
   })
 
   it("carries the project id through", () => {
@@ -132,7 +189,16 @@ describe("resolveTab", () => {
     const r = resolveTab("/projects/p1/networks/n1", "?view=map")
     expect(r).not.toBeNull()
     expect(r!.desc).toEqual({ kind: "network", networkId: "n1" })
-    expect(r!.addressable).toEqual({ component: null, row: null, view: "map", carrier: null })
+    expect(r!.addressable).toEqual({
+      component: null,
+      row: null,
+      view: "map",
+      carrier: null,
+      preset: null,
+      buses: null,
+      branches: null,
+      scale: null,
+    })
   })
 })
 
@@ -157,9 +223,23 @@ describe("view and carrier history semantics", () => {
     expect(historyKey(store())).not.toBe(before)
   })
 
-  it("switching carrier produces a replace (no history key change)", () => {
+  it("switching carrier produces a push history key", () => {
     const before = historyKey(store())
     store().setTabState("g1", "network:n0", { carrier: "H2" })
+    expect(historyKey(store())).not.toBe(before)
+  })
+
+  it("switching preset, buses, branches or scale each produces a push history key", () => {
+    for (const patch of [{ preset: "expansion" }, { buses: "capex" }, { branches: "expanded_capacity" }, { scale: "2" }]) {
+      const before = historyKey(store())
+      store().setTabState("g1", "network:n0", patch)
+      expect(historyKey(store())).not.toBe(before)
+    }
+  })
+
+  it("changing a non-push slot leaves the history key unchanged", () => {
+    const before = historyKey(store())
+    store().setTabState("g1", "network:n0", { component: "Generator", row: "coal 1" })
     expect(historyKey(store())).toBe(before)
   })
 })
