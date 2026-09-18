@@ -27,9 +27,6 @@ from pypsa_app.backend.models import (
     Project,
     Run,
     RunStatus,
-    User,
-    UserRole,
-    UserStatus,
     utcnow,
 )
 from pypsa_app.backend.observability import metrics as metrics_module
@@ -47,20 +44,8 @@ def _samples(body: str) -> dict[tuple[str, tuple[tuple[str, str], ...]], float]:
     return result
 
 
-def _add_user(session: Session) -> User:
-    user = User(
-        username=f"u-{uuid.uuid4().hex[:8]}",
-        role=UserRole.MEMBER,
-        status=UserStatus.ACTIVE,
-    )
-    session.add(user)
-    session.commit()
-    return user
-
-
 def _add_run(
     session: Session,
-    owner: User,
     *,
     status: RunStatus = RunStatus.QUEUED,
     created_at: datetime | None = None,
@@ -70,12 +55,11 @@ def _add_run(
     extra: dict[str, Any] = {}
     if created_at is not None:
         extra["created_at"] = created_at
-    project = Project(user_id=owner.id, name="p")
+    project = Project(name="p")
     session.add(project)
     session.flush()
     run = Run(
         id=uuid.uuid4(),
-        user_id=owner.id,
         project_id=project.id,
         workflow="pypsa-eur",
         status=status,
@@ -119,20 +103,17 @@ def test_empty_database_renders_zero_gauges(app: FastAPI) -> None:
 
 def test_queued_and_running_gauges(app: FastAPI) -> None:
     with new_session() as session:
-        owner = _add_user(session)
         _add_run(
             session,
-            owner,
             status=RunStatus.QUEUED,
             created_at=utcnow() - timedelta(seconds=30),
         )
         _add_run(
             session,
-            owner,
             status=RunStatus.QUEUED,
             created_at=utcnow() - timedelta(seconds=10),
         )
-        _add_run(session, owner, status=RunStatus.RUNNING)
+        _add_run(session, status=RunStatus.RUNNING)
 
     samples = _samples(TestClient(app).get("/metrics").text)
 
@@ -157,11 +138,9 @@ def test_reconcile_counters_mirror_health(
 
 def test_completed_run_lands_in_the_right_duration_bucket(app: FastAPI) -> None:
     with new_session() as session:
-        owner = _add_user(session)
         started = utcnow() - timedelta(seconds=400)
         _add_run(
             session,
-            owner,
             status=RunStatus.COMPLETED,
             started_at=started,
             completed_at=utcnow(),
@@ -187,11 +166,9 @@ def test_run_past_the_top_bucket_still_emits_its_series(app: FastAPI) -> None:
     All finite buckets stay 0, but +Inf, _count and _sum are still emitted."""
     duration_seconds = 90000
     with new_session() as session:
-        owner = _add_user(session)
         started = utcnow() - timedelta(seconds=duration_seconds)
         _add_run(
             session,
-            owner,
             status=RunStatus.FAILED,
             started_at=started,
             completed_at=utcnow(),

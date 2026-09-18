@@ -17,6 +17,8 @@ from pypsa_app.backend.models import (
     AgentSession,
     Network,
     Project,
+    ProjectMember,
+    ProjectRole,
     Run,
     RunStatus,
     SnakedispatchBackend,
@@ -55,7 +57,8 @@ def add_backend(db: Session) -> SnakedispatchBackend:
 
 
 def add_project(db: Session, owner: User) -> Project:
-    project = Project(user_id=owner.id, name="p")
+    project = Project(name="p")
+    project.members.append(ProjectMember(user_id=owner.id, role=ProjectRole.OWNER))
     db.add(project)
     db.commit()
     return project
@@ -85,7 +88,6 @@ def add_run(
     run = Run(
         id=run_id,
         git_sha=("a" * 40) if backend_id else None,
-        user_id=user.id,
         backend_id=backend_id,
         project_id=project_id or add_project(db, user).id,
         workflow="pypsa-eur",
@@ -114,7 +116,7 @@ def add_network(db: Session, *, user: User, run: Run, name: str) -> Network:
     links the network back to ``run`` (source_run_id), the linkage this
     module's resume tests exercise."""
     project = add_project(db, user)
-    return _add_network_row(db, project, user=user, name=name, source_run_id=run.id)
+    return _add_network_row(db, project, name=name, source_run_id=run.id)
 
 
 # --- find_pending_resumes -------------------------------------------------
@@ -455,10 +457,13 @@ def test_bundle_run_resume_text_includes_settlement_block(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     calls = _capture_start_turn(app, monkeypatch)
-    settle_calls: list[Run] = []
+    # Captures the id rather than the row itself: the row belongs to
+    # _prepare_resume's own short-lived session, gone by the time this
+    # assertion runs.
+    settle_calls: list[uuid.UUID] = []
 
     def _fake_settle(_db: Session, run: Run) -> str:
-        settle_calls.append(run)
+        settle_calls.append(run.id)
         return "Bundle verdict: pass\nManifest: runs/1/manifest.json (session artifact)"
 
     monkeypatch.setattr(resume_module, "settle_bundle_run", _fake_settle)
@@ -485,5 +490,5 @@ def test_bundle_run_resume_text_includes_settlement_block(
     assert "Bundle verdict: pass" in text
     assert "Manifest: runs/1/manifest.json (session artifact)" in text
     assert len(settle_calls) == 1
-    assert settle_calls[0].id == run.id
+    assert settle_calls[0] == run.id
     assert len(calls) == 1

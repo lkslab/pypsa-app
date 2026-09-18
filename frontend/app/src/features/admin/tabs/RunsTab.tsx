@@ -15,7 +15,6 @@ import { projectPath } from "@/lib/open"
 
 const RUN_COLUMNS: ListColumn<RunSummary>[] = [
   { value: "status", label: "Status", cell: (r) => <RunStatusBadge status={r.status} /> },
-  { value: "owner", label: "Owner", cellClassName: "text-sm", cell: (r) => r.owner.username },
   { value: "backend", label: "Backend", cellClassName: "text-sm", cell: (r) => r.backend.name },
   {
     value: "created",

@@ -221,7 +221,6 @@ describe("useImportNetwork", () => {
       project_id: "p9",
       effective_role: "editor",
       record_missing: false,
-      owner: { id: "u1", username: "alice" },
     })
     const { result, invalidated } = setupWithLocation(() => useImportNetwork())
     result.current.hook.mutate({ url: "https://example.org/grid.nc" })

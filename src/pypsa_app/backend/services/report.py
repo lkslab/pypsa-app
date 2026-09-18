@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from pypsa_app.backend.models import Report, report_networks
-from pypsa_app.backend.schemas.auth import UserPublicResponse
 from pypsa_app.backend.schemas.report import (
     ChartBlock,
     KpiBlock,
@@ -41,7 +40,6 @@ def report_response(report: Report, access: Access) -> ReportResponse:
     return ReportResponse(
         id=report.id,
         name=report.name,
-        owner=UserPublicResponse.model_validate(report.owner),
         network_ids=report.network_ids,
         content=ReportContent.model_validate(report.content),
         project_id=report.project_id,

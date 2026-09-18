@@ -171,13 +171,6 @@ class Network(Base):
     # Primary key
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
 
-    # Ownership
-    user_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"),
-        index=True,
-    )
-    owner: Mapped["User"] = relationship(foreign_keys=[user_id])
-
     # Every network lives in a project, so this cascades with it rather than
     # detaching.
     project_id: Mapped[uuid.UUID] = mapped_column(
@@ -245,11 +238,6 @@ class Project(Base):
     __tablename__ = "projects"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    user_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"),
-        index=True,
-    )
-    owner: Mapped["User"] = relationship(foreign_keys=[user_id])
 
     name: Mapped[str] = mapped_column(String(255))
     description: Mapped[str | None] = mapped_column(Text)
@@ -348,11 +336,6 @@ class Report(Base):
     __tablename__ = "reports"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    user_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"),
-        index=True,
-    )
-    owner: Mapped["User"] = relationship(foreign_keys=[user_id])
 
     project_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("projects.id", ondelete="CASCADE"),
@@ -553,11 +536,6 @@ class Run(Base):
     # one flow run is one run, local or HPC, so the row and its flow run
     # always share an id rather than the row tracking one separately.
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
-    user_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"),
-        index=True,
-    )
-    owner: Mapped["User"] = relationship(foreign_keys=[user_id])
     backend_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("snakedispatch_backends.id", ondelete="SET NULL"),
         index=True,

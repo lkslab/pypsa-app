@@ -31,7 +31,7 @@ from sqlalchemy import select
 
 from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import Project, Run, RunStatus, SnakedispatchBackend, User
+from pypsa_app.backend.models import Project, Run, RunStatus, SnakedispatchBackend
 from pypsa_app.backend.services import run_storage
 from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
 from pypsa_app.backend.services.project_workdir import project_dir, snakemake_cache_dir
@@ -79,8 +79,7 @@ def _head_sha(repo: Path) -> str:
 
 
 def _project(db: Session, **kwargs: object) -> Project:
-    user = db.scalar(select(User).where(User.username == "system"))
-    project = Project(name=f"p-{uuid.uuid4().hex[:8]}", user_id=user.id, **kwargs)
+    project = Project(name=f"p-{uuid.uuid4().hex[:8]}", **kwargs)
     db.add(project)
     db.commit()
     return project

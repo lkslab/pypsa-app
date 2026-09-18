@@ -137,7 +137,6 @@ def test_backchannel_creates_report(agent_client: TestClient, db: Session) -> No
     body = _create_report(agent_client, _mint_turn(db, test_user, personal))
     report = db.get(Report, uuid.UUID(body["report_id"]))
     assert report is not None
-    assert report.user_id == test_user.id
     assert report.project_id == personal.id
     assert report.content["sections"][0]["title"] == "Findings"
 
@@ -214,7 +213,6 @@ def test_backchannel_editor_token_creates_a_report_in_the_sessions_project(
 
 def _add_network(db: Session, owner: User, name: str, project: "Project") -> Network:
     network = Network(
-        user_id=owner.id,
         project_id=project.id,
         name=name,
         filename=f"{name}.nc",
@@ -348,12 +346,14 @@ def _link_run(
     agent_resumed: bool = False,
 ) -> Run:
     session = db.get(AgentSession, uuid.UUID(session_id))
-    project = Project(user_id=session.user_id, name="p")
+    project = Project(name="p")
+    project.members.append(
+        ProjectMember(user_id=session.user_id, role=ProjectRole.OWNER)
+    )
     db.add(project)
     db.flush()
     run = Run(
         id=uuid.uuid4(),
-        user_id=session.user_id,
         backend_id=_add_backend(db).id,
         project_id=project.id,
         workflow="pypsa-eur",
@@ -491,9 +491,11 @@ def test_an_admin_is_404_on_someone_elses_session(
 def _put_in_project(db: Session, session_id: str, *, instance_visible: bool) -> None:
     session = db.get(AgentSession, uuid.UUID(session_id))
     project = Project(
-        user_id=session.user_id,
         name="p",
         instance_visible=instance_visible,
+    )
+    project.members.append(
+        ProjectMember(user_id=session.user_id, role=ProjectRole.OWNER)
     )
     db.add(project)
     db.flush()
@@ -538,7 +540,7 @@ def _caller(db: Session) -> User:
 
 
 def _add_project(db: Session, owner: User) -> Project:
-    project = Project(user_id=owner.id, name="p")
+    project = Project(name="p")
     project.members.append(ProjectMember(user_id=owner.id, role=ProjectRole.OWNER))
     db.add(project)
     db.commit()
@@ -1040,10 +1042,10 @@ def _mint_turn_with_project(
 ) -> tuple[str, AgentSession, Project]:
     """A session in a workflow-pinned project with one turn, plus the turn's token."""
     project = Project(
-        user_id=user.id,
         name="p",
         workflow_url=workflow_url,
     )
+    project.members.append(ProjectMember(user_id=user.id, role=ProjectRole.OWNER))
     db.add(project)
     db.flush()
     session = AgentSession(user_id=user.id, project_id=project.id)
@@ -1331,7 +1333,6 @@ def test_agent_run_status_reads_the_row(agent_client: TestClient, db: Session) -
     backend = _add_backend(db)
     run = Run(
         id=uuid.uuid4(),
-        user_id=user.id,
         backend_id=backend.id,
         agent_session_id=session.id,
         project_id=project.id,
@@ -1370,7 +1371,6 @@ def test_agent_run_status_carries_status_reason_error_and_failed_job(
     backend = _add_backend(db)
     run = Run(
         id=uuid.uuid4(),
-        user_id=user.id,
         backend_id=backend.id,
         agent_session_id=session.id,
         project_id=project.id,
@@ -1417,7 +1417,6 @@ def test_agent_run_status_of_another_session_is_404(
     backend = _add_backend(db)
     run = Run(
         id=uuid.uuid4(),
-        user_id=user.id,
         backend_id=backend.id,
         agent_session_id=other_session.id,
         project_id=other_project.id,
@@ -1455,7 +1454,6 @@ def test_agent_promote_creates_network_with_provenance(
     backend = _add_backend(db)
     run = Run(
         id=uuid.uuid4(),
-        user_id=user.id,
         backend_id=backend.id,
         agent_session_id=session.id,
         project_id=project.id,
@@ -1837,7 +1835,6 @@ def test_agent_promote_run_from_another_project_is_422(
     backend = _add_backend(db)
     foreign_run = Run(
         id=uuid.uuid4(),
-        user_id=user.id,
         backend_id=backend.id,
         project_id=other_project.id,
         workflow="x",

@@ -68,11 +68,9 @@ function LocationProbe() {
 const setup = (path: string, extra?: (http: FetchStub) => void) => {
   http.route("/api/v1/version/", VERSION)
   http.route("/api/v1/auth/me", ME)
-  http.route("/api/v1/networks/", { data: [], meta: { ...LIST_META, owners: [] } })
+  http.route("/api/v1/networks/", { data: [], meta: { ...LIST_META } })
   http.route("/api/v1/reports/", [])
   http.route("/api/v1/runs/", { data: [], meta: LIST_META })
-  // The page reads the owner to decide what it may offer, so a network without
-  // one crashes the render before any assertion gets a chance.
   http.route("/api/v1/networks/n1", {
     id: "n1",
     name: "",
@@ -81,7 +79,6 @@ const setup = (path: string, extra?: (http: FetchStub) => void) => {
     project_id: "p1",
     effective_role: "editor",
     record_missing: false,
-    owner: { id: "u1", username: "alice" },
   })
   http.route("/api/v1/networks/n1/components/Carrier", {
     columns: [],
@@ -213,7 +210,6 @@ describe("AppRoutes mis-filed artifacts", () => {
         project_id: "p1",
         network_ids: [],
         content: { sections: [] },
-        owner: { id: "u1", username: "alice" },
         effective_role: "editor",
         created_at: "2026-01-01T00:00:00Z",
         updated_at: "2026-01-01T00:00:00Z",

@@ -18,11 +18,9 @@ from pypsa_app.backend.filters import (
     enum_coercer,
 )
 from pypsa_app.backend.models import (
-    Network,
     Project,
     ProjectMember,
     ProjectRole,
-    Run,
     SnakedispatchBackend,
     User,
     UserRole,
@@ -37,7 +35,6 @@ from pypsa_app.backend.schemas.auth import (
     UserCreate,
     UserListResponse,
     UserResponse,
-    UserStatsResponse,
 )
 from pypsa_app.backend.schemas.common import ListMeta
 from pypsa_app.backend.services.project import ensure_personal_project
@@ -90,60 +87,6 @@ def list_users_page(db: Session, filters: FilteredListParams) -> UserListRespons
     return UserListResponse(
         data=[UserResponse.model_validate(u) for u in users],
         meta=ListMeta.model_validate(list_meta(total, filters, len(users))),
-    )
-
-
-def user_stats(db: Session, user: User) -> UserStatsResponse:
-    """Aggregated activity stats for a single user."""
-    user_id = user.id
-
-    net_row = db.execute(
-        select(
-            func.count(Network.id),
-            func.coalesce(func.sum(Network.record_size), 0),
-            func.max(Network.created_at),
-        ).where(Network.user_id == user_id)
-    ).one()
-    networks_count, total_storage_bytes, max_network_created = net_row
-
-    run_rows = db.execute(
-        select(Run.status, func.count())
-        .where(Run.user_id == user_id)
-        .group_by(Run.status)
-    ).all()
-    runs_by_status = {str(status): count for status, count in run_rows}
-    runs_total = sum(runs_by_status.values())
-
-    backend_rows = (
-        db.execute(
-            select(SnakedispatchBackend.name, func.count())
-            .join(Run, Run.backend_id == SnakedispatchBackend.id)
-            .where(Run.user_id == user_id)
-            .group_by(SnakedispatchBackend.name)
-        )
-        .tuples()
-        .all()
-    )
-    runs_by_backend = dict(backend_rows)
-
-    max_run_created = db.scalar(
-        select(func.max(Run.created_at)).where(Run.user_id == user_id)
-    )
-
-    candidates = [
-        user.last_login,
-        max_network_created,
-        max_run_created,
-    ]
-    last_activity = max((c for c in candidates if c is not None), default=None)
-
-    return UserStatsResponse(
-        networks_count=networks_count,
-        runs_total=runs_total,
-        runs_by_status=runs_by_status,
-        runs_by_backend=runs_by_backend,
-        total_storage_bytes=int(total_storage_bytes),
-        last_activity=last_activity,
     )
 
 
@@ -278,49 +221,46 @@ def enable_user(db: Session, user: User, *, actor: User) -> User:
     return user
 
 
-def _still_owned_non_personal_project_count(db: Session, user: User) -> int:
-    """How many non-personal projects ``user`` still has an ownership stake in.
+def _sole_owned_non_personal_project_count(db: Session, user: User) -> int:
+    """How many non-personal projects ``user`` is the only OWNER member of.
 
-    Counts projects ``user`` created, since ``Project.user_id`` cascade-deletes
-    the project the moment the user goes, and projects where ``user`` is the
-    sole OWNER member, which would otherwise go ownerless. The personal
-    project never counts, it cascades away with the account by design.
+    Ownership lives only in ``project_members`` now, so this is the whole
+    check: a project where ``user`` holds the OWNER role and no other row
+    shares it. The personal project never counts, it cascades away with the
+    account by design.
     """
-    created = set(
-        db.scalars(
-            select(Project.id).where(
-                Project.user_id == user.id, Project.is_personal.is_(False)
-            )
-        ).all()
-    )
-
     owned = db.scalars(
         select(ProjectMember.project_id).where(
             ProjectMember.user_id == user.id, ProjectMember.role == ProjectRole.OWNER
         )
     ).all()
-    sole_owned: set[UUID] = set()
-    if owned:
-        other_owner_project_ids = set(
-            db.scalars(
-                select(ProjectMember.project_id).where(
-                    ProjectMember.project_id.in_(owned),
-                    ProjectMember.user_id != user.id,
-                    ProjectMember.role == ProjectRole.OWNER,
-                )
-            ).all()
-        )
-        candidates = [p for p in owned if p not in other_owner_project_ids]
-        if candidates:
-            sole_owned = set(
-                db.scalars(
-                    select(Project.id).where(
-                        Project.id.in_(candidates), Project.is_personal.is_(False)
-                    )
-                ).all()
-            )
+    if not owned:
+        return 0
 
-    return len(created | sole_owned)
+    other_owner_project_ids = set(
+        db.scalars(
+            select(ProjectMember.project_id).where(
+                ProjectMember.project_id.in_(owned),
+                ProjectMember.user_id != user.id,
+                ProjectMember.role == ProjectRole.OWNER,
+            )
+        ).all()
+    )
+    sole_owned_ids = [p for p in owned if p not in other_owner_project_ids]
+    if not sole_owned_ids:
+        return 0
+
+    return (
+        db.scalar(
+            select(func.count())
+            .select_from(Project)
+            .where(
+                Project.id.in_(sole_owned_ids),
+                Project.is_personal.is_(False),
+            )
+        )
+        or 0
+    )
 
 
 def delete_user(db: Session, user: User, *, actor: User) -> str:
@@ -333,7 +273,7 @@ def delete_user(db: Session, user: User, *, actor: User) -> str:
     if user.id == actor.id:
         raise UserAdminError(400, "Cannot delete yourself")
 
-    still_owned = _still_owned_non_personal_project_count(db, user)
+    still_owned = _sole_owned_non_personal_project_count(db, user)
     if still_owned:
         msg = f"User still owns {still_owned} project(s)"
         raise UserAdminError(409, msg)

@@ -65,14 +65,12 @@ beforeEach(() => {
     project_id: "A",
     effective_role: "editor",
     record_missing: false,
-    owner: { id: "u1", username: "alice" },
   })
   fetchStub.route("/api/v1/reports/r1", {
     id: "r1",
     name: "Q1 review",
     content: {},
     network_ids: [],
-    owner: { id: "u1", username: "alice" },
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-01T00:00:00Z",
     project_id: "A",

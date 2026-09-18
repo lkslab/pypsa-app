@@ -80,7 +80,7 @@ def test_terminal_statuses_exclude_the_non_terminal_members() -> None:
 
 def _run(status: RunStatus) -> Run:
     """A bare, session-less Run row, apply_launcher_status only mutates attributes."""
-    return Run(id=uuid.uuid4(), user_id=uuid.uuid4(), workflow="w", status=status)
+    return Run(id=uuid.uuid4(), workflow="w", status=status)
 
 
 def test_apply_launcher_status_queued() -> None:
@@ -239,7 +239,7 @@ def test_apply_launcher_status_copies_git_sha_and_dirty() -> None:
 
 
 def test_apply_launcher_status_pins_project_workflow_sha_once_for_provisioned() -> None:
-    project = Project(id=uuid.uuid4(), user_id=uuid.uuid4(), name="p", path=None)
+    project = Project(id=uuid.uuid4(), name="p", path=None)
     run = _run(RunStatus.RUNNING)
     run.project = project
 
@@ -257,7 +257,7 @@ def test_apply_launcher_status_pins_project_workflow_sha_once_for_provisioned() 
 
 
 def test_apply_launcher_status_never_pins_registered_project() -> None:
-    project = Project(id=uuid.uuid4(), user_id=uuid.uuid4(), name="p", path="/some/dir")
+    project = Project(id=uuid.uuid4(), name="p", path="/some/dir")
     run = _run(RunStatus.RUNNING)
     run.project = project
 

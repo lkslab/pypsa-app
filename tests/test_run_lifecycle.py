@@ -36,13 +36,13 @@ def add_backend(db: Session, name: str = "local") -> SnakedispatchBackend:
     return b
 
 
-def add_pinned_project(db: Session, owner_id: uuid.UUID, workflow_url: str) -> Project:
+def add_pinned_project(db: Session, workflow_url: str) -> Project:
     """A provisioned project pinned to ``workflow_url``, with a marker clone on disk.
 
     Only ``has_workflow_clone``'s presence check needs satisfying here, not a
     real git repository: the mocked client never touches the local tree.
     """
-    project = Project(user_id=owner_id, name="p", workflow_url=workflow_url)
+    project = Project(name="p", workflow_url=workflow_url)
     db.add(project)
     db.commit()
     (project_dir(project) / ".git").mkdir(parents=True, exist_ok=True)
@@ -58,7 +58,6 @@ def add_run(
     run_id = uuid.uuid4()
     run = Run(
         id=run_id,
-        user_id=project.user_id,
         backend_id=add_backend(db, f"b-{uuid.uuid4().hex[:6]}").id,
         project_id=project.id,
         workflow="pypsa-eur",
@@ -114,9 +113,7 @@ def test_create_submits_through_the_mocked_client(
     only lands on the row once the flow itself submits, in the background,
     through ``compute_backend_for`` rather than the route."""
     backend = add_backend(db)
-    project = add_pinned_project(
-        db, admin_user(db).id, "https://github.com/PyPSA/pypsa-eur"
-    )
+    project = add_pinned_project(db, "https://github.com/PyPSA/pypsa-eur")
     client = Mock()
     client.create.return_value = JobStatusResponse(
         job_id="ignored", state="exited", exit_code=0
