@@ -47,6 +47,13 @@ def test_parse_directive_dryrun() -> None:
     }
 
 
+def test_parse_directive_workspace() -> None:
+    call = parse_directive("!workspace http://gitserver/missing.git")
+    assert call is not None
+    assert call.name == "create_workspace"
+    assert call.arguments == {"workflow": "http://gitserver/missing.git"}
+
+
 def test_parse_directive_none_for_plain_text() -> None:
     assert parse_directive("just a normal message") is None
 
