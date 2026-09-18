@@ -36,6 +36,7 @@ export type AddressableField =
   | "buses"
   | "branches"
   | "scale"
+  | "t"
 
 export interface TabEntry {
   key: string
@@ -123,6 +124,7 @@ export function tabPath(projectId: string, entry: TabEntry): string {
   const buses = str(state.buses)
   const branches = str(state.branches)
   const scale = str(state.scale)
+  const t = str(state.t)
   if (component) params.set("component", component)
   if (row) params.set("row", row)
   if (view && view !== "map") params.set("view", view)
@@ -131,6 +133,7 @@ export function tabPath(projectId: string, entry: TabEntry): string {
   if (buses && buses !== "optimal_capacity") params.set("buses", buses)
   if (branches && branches !== "optimal_capacity") params.set("branches", branches)
   if (scale && scale !== "1") params.set("scale", scale)
+  if (t) params.set("t", t)
   const query = params.toString()
   return query ? `${base}/networks/${desc.networkId}?${query}` : `${base}/networks/${desc.networkId}`
 }
@@ -181,6 +184,7 @@ export function resolveTab(pathname: string, search = ""): ResolvedTab | null {
         buses: q.get("buses"),
         branches: q.get("branches"),
         scale: q.get("scale"),
+        t: q.get("t"),
       },
     }
   }

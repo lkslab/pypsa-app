@@ -246,3 +246,38 @@ export function useMapMetrics(networkId: string | undefined, carrier: string | u
     staleTime: Infinity,
   })
 }
+
+/** Inclusive start, exclusive end, in the record's own timestamp or position string form. */
+export interface FramesWindow {
+  start: string
+  end: string
+}
+
+/**
+ * One bus carrier's time-varying energy balance and flow for the map lens, at
+ * a step and window the caller picks. keepPreviousData keeps the last frame
+ * set drawn while a finer step loads, so a range zoom never blanks the map.
+ */
+export function useMapFrames(
+  networkId: string | undefined,
+  carrier: string | undefined,
+  step: "snapshot" | "h" | "D" | "W" | undefined,
+  window: FramesWindow | null,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: keys.mapFrames(networkId, carrier, step, window),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/networks/{network_id}/map/frames", {
+          params: {
+            path: { network_id: networkId! },
+            query: { carrier: carrier || undefined, step, start: window?.start, end: window?.end },
+          },
+        }),
+      ),
+    enabled: !!networkId && enabled,
+    staleTime: Infinity,
+    placeholderData: keepPreviousData,
+  })
+}
