@@ -100,6 +100,7 @@ def clone_workspace(project_id: uuid.UUID, workflow_url: str, ref: str | None) -
         project.workflow_url = workflow_url
         project.workflow_ref = project.workflow_ref or ref
         project.workflow_sha = sha
+        project.workspace_error = None
         db.commit()
         return sha
 
@@ -108,8 +109,8 @@ WorkspaceStatus = Literal["absent", "ready", "failed"]
 
 
 def workspace_status(project: Project) -> WorkspaceStatus:
-    """ "ready" once the clone exists on disk, "failed" when the last attempt
-    left an error and no clone landed, else "absent".
+    """Report "ready" once the clone exists on disk, "failed" when the last
+    attempt left an error and no clone landed, else "absent".
     """
     if project_workdir.has_workflow_clone(project):
         return "ready"
@@ -126,11 +127,16 @@ def record_workspace_failure(project_id: uuid.UUID, error: str) -> None:
     left pinned but never cloned reports why instead of sitting at "absent"
     forever. The pin itself is untouched: a retry must pass the same url (or
     none) rather than being free to repin. A missing project (e.g. deleted
-    mid-flight) is a silent no-op, this is already a failure path.
+    mid-flight) is a silent no-op, this is already a failure path. A landed
+    clone always wins: a late failure record racing behind a clone that
+    already published its sha is dropped rather than stamping a stale error
+    onto an otherwise-ready workspace.
     """
     with new_session() as db:
         project = db.get(Project, project_id)
         if project is None:
+            return
+        if project.workflow_sha is not None:
             return
         project.workspace_error = error
         db.commit()

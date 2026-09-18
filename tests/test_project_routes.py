@@ -33,7 +33,12 @@ from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services import workdir_git
 from pypsa_app.backend.services.project_workdir import project_dir
+from pypsa_app.backend.services.workspace import (
+    clone_workspace,
+    record_workspace_failure,
+)
 from pypsa_app.backend.settings import settings
+from tests.helpers.git import git
 from tests.helpers.networks import add_network as _add_network_row
 from tests.helpers.users import (
     add_member,
@@ -652,18 +657,44 @@ def test_create_workspace_second_post_with_a_different_url_is_a_pin_conflict(
 
 def _init_git_repo(dest: Path) -> None:
     """A real, throwaway git repo at ``dest``, standing in for a landed clone."""
-    import subprocess
-
     dest.mkdir(parents=True, exist_ok=True)
-
-    def g(*args: str) -> str:
-        return subprocess.run(
-            ["git", *args], cwd=dest, check=True, capture_output=True, text=True
-        ).stdout.strip()
-
-    g("init", "-b", "main")
-    g("-c", "user.email=t@t", "-c", "user.name=t", "commit", "--allow-empty", "-m", "i")
+    git("init", "-b", "main", cwd=dest)
+    git("commit", "--allow-empty", "-m", "i", cwd=dest)
     (dest / ".git" / "info" / "exclude").write_text(".pypsa-app/\n")
+
+
+def test_a_successful_clone_clears_a_stale_error_and_wins_over_a_late_failure(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A stale error from a previous attempt must not survive a clone that
+    lands, and a failure recorded after the fact (e.g. a race between the
+    flow's own failure path and a concurrent success) must not stamp an
+    error onto an otherwise-ready workspace."""
+    owner = add_user(db)
+    project = add_project(db, owner)
+    project.workflow_url = "https://example.com/study.git"
+    project.workspace_error = "stale error from a previous attempt"
+    db.commit()
+
+    def fake_clone_repo(_url: str, dest: Path, _ref: str | None = None) -> None:
+        _init_git_repo(dest)
+
+    monkeypatch.setattr(workdir_git, "clone_repo", fake_clone_repo)
+
+    sha = clone_workspace(
+        project_id=project.id, workflow_url=project.workflow_url, ref=None
+    )
+    assert sha
+
+    db.refresh(project)
+    assert project.workflow_sha == sha
+    assert project.workspace_error is None
+
+    # A landed clone always wins: a late failure record racing behind it is
+    # dropped rather than stamping a stale error onto a ready workspace.
+    record_workspace_failure(project.id, "late failure, arrived after the clone")
+    db.refresh(project)
+    assert project.workspace_error is None
 
 
 @pytest.mark.prefect

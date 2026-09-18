@@ -214,15 +214,15 @@ def _clone_workspace_recording_failure(
     The pin (`pin_workspace_workflow`, committed before this flow is even
     queued) stays put either way: a retry must pass the same url or none.
     Cleanup-then-reraise: the caller (`_execute`) formats the error response,
-    this only records the failure text first, git's own stderr for a
-    `GitError`.
+    this only records the failure text first, sanitized the same way (git's
+    own stderr for a `GitError`, generic for an OS or DB error).
     """
     try:
         return clone_workspace(
             project_id=project_id, workflow_url=workflow_url, ref=ref
         )
     except Exception as exc:
-        record_workspace_failure(project_id, str(exc))
+        record_workspace_failure(project_id, sanitize_task_error(exc))
         raise
 
 
