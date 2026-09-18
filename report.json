@@ -1,0 +1,70 @@
+[
+ {
+  "route": "/projects/468a4165-0871-4698-83ec-c4c84bd01a8c/networks/e23e8d4d-780d-419d-b8a7-d947cfe5946b?preset=balance&buses=energy_balance&branches=flow",
+  "viewport": 1280,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/projects/468a4165-0871-4698-83ec-c4c84bd01a8c/networks/e23e8d4d-780d-419d-b8a7-d947cfe5946b?preset=balance&buses=energy_balance&branches=flow",
+  "errors": [
+   "404 http://localhost:8100/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_468a4165_0871_4698_83ec_c4c84bd01a8c_networks_e23e8d4d_780d_419d_b8a7_d947cfe5946b_preset_balance_buses_energy_balance_branches_flow-1280-light.png"
+ },
+ {
+  "route": "/projects/468a4165-0871-4698-83ec-c4c84bd01a8c/networks/e23e8d4d-780d-419d-b8a7-d947cfe5946b?preset=balance&buses=energy_balance&branches=flow",
+  "viewport": 1280,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/projects/468a4165-0871-4698-83ec-c4c84bd01a8c/networks/e23e8d4d-780d-419d-b8a7-d947cfe5946b?preset=balance&buses=energy_balance&branches=flow",
+  "errors": [
+   "404 http://localhost:8100/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_468a4165_0871_4698_83ec_c4c84bd01a8c_networks_e23e8d4d_780d_419d_b8a7_d947cfe5946b_preset_balance_buses_energy_balance_branches_flow-1280-dark.png"
+ },
+ {
+  "route": "/projects/468a4165-0871-4698-83ec-c4c84bd01a8c/networks/e23e8d4d-780d-419d-b8a7-d947cfe5946b?preset=balance&buses=energy_balance&branches=flow",
+  "viewport": 375,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/projects/468a4165-0871-4698-83ec-c4c84bd01a8c/networks/e23e8d4d-780d-419d-b8a7-d947cfe5946b?preset=balance&buses=energy_balance&branches=flow",
+  "errors": [
+   "404 http://localhost:8100/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_468a4165_0871_4698_83ec_c4c84bd01a8c_networks_e23e8d4d_780d_419d_b8a7_d947cfe5946b_preset_balance_buses_energy_balance_branches_flow-375-light.png"
+ },
+ {
+  "route": "/projects/468a4165-0871-4698-83ec-c4c84bd01a8c/networks/e23e8d4d-780d-419d-b8a7-d947cfe5946b?preset=balance&buses=energy_balance&branches=flow",
+  "viewport": 375,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8100/projects/468a4165-0871-4698-83ec-c4c84bd01a8c/networks/e23e8d4d-780d-419d-b8a7-d947cfe5946b?preset=balance&buses=energy_balance&branches=flow",
+  "errors": [
+   "404 http://localhost:8100/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_468a4165_0871_4698_83ec_c4c84bd01a8c_networks_e23e8d4d_780d_419d_b8a7_d947cfe5946b_preset_balance_buses_energy_balance_branches_flow-375-dark.png"
+ }
+]
