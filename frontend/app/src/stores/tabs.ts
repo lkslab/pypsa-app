@@ -24,7 +24,18 @@ export type TabDescriptor =
   | { kind: "run"; runId: string }
 
 /** Per-tab state keys that mirror the URL, as opposed to the store-only rest. */
-export type AddressableField = "component" | "row" | "mode" | "view" | "carrier" | "section" | "job"
+export type AddressableField =
+  | "component"
+  | "row"
+  | "mode"
+  | "view"
+  | "carrier"
+  | "section"
+  | "job"
+  | "preset"
+  | "buses"
+  | "branches"
+  | "scale"
 
 export interface TabEntry {
   key: string
@@ -66,7 +77,7 @@ export const tabKey = (d: TabDescriptor): string =>
  * as opposed to a refinement of the current one (like selecting a row).
  */
 const PUSH_FIELDS: Record<TabDescriptor["kind"], AddressableField[]> = {
-  network: ["view"],
+  network: ["view", "carrier", "preset", "buses", "branches", "scale"],
   report: ["mode"],
   changes: [],
   run: [],
@@ -108,10 +119,18 @@ export function tabPath(projectId: string, entry: TabEntry): string {
   const row = str(state.row)
   const view = str(state.view)
   const carrier = str(state.carrier)
+  const preset = str(state.preset)
+  const buses = str(state.buses)
+  const branches = str(state.branches)
+  const scale = str(state.scale)
   if (component) params.set("component", component)
   if (row) params.set("row", row)
   if (view && view !== "map") params.set("view", view)
   if (carrier) params.set("carrier", carrier)
+  if (preset && preset !== "capacity") params.set("preset", preset)
+  if (buses && buses !== "optimal_capacity") params.set("buses", buses)
+  if (branches && branches !== "optimal_capacity") params.set("branches", branches)
+  if (scale && scale !== "1") params.set("scale", scale)
   const query = params.toString()
   return query ? `${base}/networks/${desc.networkId}?${query}` : `${base}/networks/${desc.networkId}`
 }
@@ -158,6 +177,10 @@ export function resolveTab(pathname: string, search = ""): ResolvedTab | null {
         row: q.get("row"),
         view: q.get("view"),
         carrier: q.get("carrier"),
+        preset: q.get("preset"),
+        buses: q.get("buses"),
+        branches: q.get("branches"),
+        scale: q.get("scale"),
       },
     }
   }
