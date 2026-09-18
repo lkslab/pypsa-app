@@ -3,12 +3,13 @@
  * editor is empty, the editor and the chat split once a tab is open, and the
  * editor alone when the chat is closed, off-screen, or the agent is disabled.
  */
-import { act, render, screen } from "@testing-library/react"
+import { act, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter } from "react-router"
-import { QueryClientProvider } from "@tanstack/react-query"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { EditorArea } from "@/components/shell/EditorArea"
+import { keys } from "@/lib/api/queries"
 import { useAuth } from "@/stores/auth"
 import { AuthProvider } from "@/stores/auth-provider"
 import { EMPTY_CONTENTS, LIST_META, ME, VERSION, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
@@ -85,11 +86,16 @@ function AgentProbe() {
 
 type AgentState = "unavailable" | "unconfigured" | "ready"
 
-const renderFrame = ({ chat = true, agent = "ready" as AgentState, path = "/projects/A" } = {}) => {
+const renderFrame = ({
+  chat = true,
+  agent = "ready" as AgentState,
+  path = "/projects/A",
+  client = testQueryClient(),
+}: { chat?: boolean; agent?: AgentState; path?: string; client?: QueryClient } = {}) => {
   fetchStub.route("/api/v1/version/", { ...VERSION, agent })
-  return render(
+  const result = render(
     <MemoryRouter initialEntries={[path]}>
-      <QueryClientProvider client={testQueryClient()}>
+      <QueryClientProvider client={client}>
         <AuthProvider>
           <AgentProbe />
           <WorkspaceFrame
@@ -101,6 +107,7 @@ const renderFrame = ({ chat = true, agent = "ready" as AgentState, path = "/proj
       </QueryClientProvider>
     </MemoryRouter>,
   )
+  return { ...result, client }
 }
 
 /** The frame plus a standalone header toggle beside it, as the shell composes them. */
@@ -144,7 +151,11 @@ describe("WorkspaceFrame", () => {
   })
 
   it("fills the frame with the chat when the sole group is empty", async () => {
-    renderFrame()
+    const { client } = renderFrame()
+
+    // Wait past the loading leg (which also fills, per useChatFill's docstring)
+    // so this exercises the all-empty branch, not the loading one.
+    await waitFor(() => expect(client.getQueryState(keys.projectContents("A"))?.status).toBe("success"))
 
     expect(await screen.findByTestId("chat-pane")).toHaveAttribute("data-fill", "true")
     expect(screen.queryByRole("tab")).not.toBeInTheDocument()

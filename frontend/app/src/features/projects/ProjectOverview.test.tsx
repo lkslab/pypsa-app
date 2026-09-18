@@ -205,4 +205,13 @@ describe("ProjectOverview", () => {
     expect(useNewChatIntent.getState().projectId).toBe(ALPHA)
     expect(useWorkspaceLayout.getState().chat).toBe(true)
   })
+
+  it("shows ErrorState with a retry instead of a forever skeleton when the project 500s", async () => {
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, { detail: "boom" }, 500)
+    renderOverview()
+
+    expect(await screen.findByText(/could not load/i)).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /try again/i })).toBeInTheDocument()
+    expect(screen.queryByRole("heading", { name: "Alpha" })).not.toBeInTheDocument()
+  })
 })

@@ -4,10 +4,10 @@
  * (`Row`, `Empty`) for Networks/Runs/Reports rather than a table, since these
  * are the same three lists `SidebarExplorer` renders, just wider.
  */
-import { useMemo, type ReactNode } from "react"
+import type { ReactNode } from "react"
 import { FileText, MessageSquare, Play, Upload } from "lucide-react"
 import { toast } from "sonner"
-import { Empty, Row } from "@/components/list-rows"
+import { Empty, ErrorState, Row } from "@/components/list-rows"
 import { ListShell } from "@/components/list-page"
 import { PypsaIcon } from "@/components/PypsaIcon"
 import { RunStatusDot } from "@/components/run-status"
@@ -20,13 +20,7 @@ import { runLabel } from "@/lib/run-label"
 import { canEdit, ROLE_LABEL } from "@/lib/roles"
 import { useAuth } from "@/stores/auth"
 import { showDialog } from "@/stores/dialogs"
-import { groupsOf, openTab, tabKey, useTabStore, type TabDescriptor } from "@/stores/tabs"
-
-/** The tabs open right now, one key per editor group, so a row can mark itself current. */
-function useVisibleKeys(): Set<string> {
-  const groups = useTabStore(groupsOf)
-  return useMemo(() => new Set(groups.flatMap((g) => (g.activeKey ? [g.activeKey] : []))), [groups])
-}
+import { openTab, tabKey, useVisibleTabKeys, type TabDescriptor } from "@/stores/tabs"
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -38,12 +32,37 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 export default function ProjectOverview({ projectId }: { projectId: string }) {
-  const { data: project, isLoading: projectLoading } = useProject(projectId)
-  const { data: contents, isLoading: contentsLoading } = useProjectContents(projectId)
+  const {
+    data: project,
+    isLoading: projectLoading,
+    error: projectError,
+    refetch: refetchProject,
+  } = useProject(projectId)
+  const {
+    data: contents,
+    isLoading: contentsLoading,
+    error: contentsError,
+    refetch: refetchContents,
+  } = useProjectContents(projectId)
   const diff = useProjectDiff(projectId)
   const open = useOpenInProject(projectId)
-  const visible = useVisibleKeys()
+  const visible = useVisibleTabKeys()
   const { deploymentMode } = useAuth()
+
+  if (projectError || contentsError) {
+    return (
+      <div className="flex h-full flex-col gap-3 p-6">
+        <ErrorState
+          error={projectError ?? contentsError}
+          onRetry={() => {
+            void refetchProject()
+            void refetchContents()
+          }}
+          className="rounded-lg border p-6"
+        />
+      </div>
+    )
+  }
 
   if (projectLoading || contentsLoading || !project) return <DetailSkeleton />
 

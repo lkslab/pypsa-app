@@ -8,6 +8,7 @@ import { useLocation, useNavigationType } from "react-router"
 import { toast } from "sonner"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useNewChatIntent } from "@/features/assistant/new-chat"
+import { keys } from "@/lib/api/queries"
 import { AuthProvider } from "@/stores/auth-provider"
 import { useDialogStore } from "@/stores/dialogs"
 import { useTabStore } from "@/stores/tabs"
@@ -103,7 +104,8 @@ const setup = (path: string, extra?: (http: FetchStub) => void) => {
   http.route("/api/v1/projects/p1/contents", EMPTY_CONTENTS)
   extra?.(http)
 
-  const Wrapper = wrapper(testQueryClient(), [path])
+  const client = testQueryClient()
+  const Wrapper = wrapper(client, [path])
   render(
     <Wrapper>
       <AuthProvider>
@@ -112,6 +114,7 @@ const setup = (path: string, extra?: (http: FetchStub) => void) => {
       </AuthProvider>
     </Wrapper>,
   )
+  return client
 }
 
 const location = () => screen.getByTestId("location").textContent
@@ -357,10 +360,17 @@ describe("AppRoutes project overview", () => {
   })
 
   it("keeps the chat filling the frame and renders no overview for an untouched project", async () => {
-    setup("/projects/p1", (h) => {
+    const client = setup("/projects/p1", (h) => {
       h.route("/api/v1/projects/p1", OVERVIEW_PROJECT)
       // setup() already routes /api/v1/projects/p1/contents to EMPTY_CONTENTS.
     })
+
+    // Wait past the loading leg (which also fills the frame) so this exercises
+    // the all-empty branch, not the loading one.
+    await waitFor(
+      () => expect(client.getQueryState(keys.projectContents("p1"))?.status).toBe("success"),
+      { timeout: 5000 },
+    )
 
     expect(
       await screen.findByText(/assistant is not configured/i, undefined, { timeout: 5000 }),
