@@ -46,9 +46,9 @@ const geo: MapGeoResponse = {
 
 /**
  * Bus A carries a positive wind wedge, a positive solar wedge and a negative
- * conversion-link value; bus C has no location row, so its metrics row is
- * unjoined. Branch L_AB has an optimal_capacity row; there is no row at all
- * for a second, absent edge, covering the no-match branch case separately.
+ * conversion-link value. Bus C has no location row, so its metrics row is
+ * unjoined. Branch L_AB has an optimal_capacity row, and there is no row at
+ * all for a second, absent edge, covering the no-match branch case separately.
  */
 const metrics: MapMetricsResponse = {
   carrier: null,
@@ -171,7 +171,7 @@ describe("breakdown", () => {
   })
 
   it("does not remove a hidden carrier (breakdown has no hidden-carrier concept)", () => {
-    // breakdown takes no hiddenCarriers argument; the H2 row above stays regardless.
+    // breakdown takes no hiddenCarriers argument, so the H2 row above stays regardless.
     const rows = breakdown(metrics, "optimal_capacity", "A")
     expect(rows.some((r) => r.carrier === "H2")).toBe(true)
   })

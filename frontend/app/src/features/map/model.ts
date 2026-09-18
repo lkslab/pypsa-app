@@ -84,9 +84,9 @@ export interface BusGlyph {
 
 /**
  * One glyph per geo location, in payload order. Joins `metrics.buses.bus` to
- * `geo.locations.bus`; a metrics row whose bus has no location is dropped. A
- * null cell counts as 0. Only positive values become wedges; hidden carriers
- * are dropped from both the wedges and the total.
+ * `geo.locations.bus`, dropping a metrics row whose bus has no location. A
+ * null cell counts as 0. Only positive values become wedges, and hidden
+ * carriers are dropped from both the wedges and the total.
  */
 export function busGlyphs(
   geo: MapGeoResponse,

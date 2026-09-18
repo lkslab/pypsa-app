@@ -183,6 +183,7 @@ function BranchPanel({
           )}
         </Row>
         <Row label="Route">{`${loc0[index]} → ${loc1[index]}`}</Row>
+        {/* Length carries no unit in the payload, assumed km per PyPSA/pypsa-eur convention. */}
         <Row label="Length">{length[index] != null ? `${formatNumber(length[index])} km` : "–"}</Row>
         <Row label="Nominal">{nominal != null ? formatValue(nominal, unit) : "–"}</Row>
         {optimal != null && <Row label="Optimal">{formatValue(optimal, unit)}</Row>}
@@ -265,8 +266,8 @@ export function MapInspector(props: {
   onClose: () => void
   onShowInTables: (component: string, row: string) => void
 }) {
-  // branchMetric only informs the unit the caller resolves for a branch target;
-  // the panel itself always shows all three branch metrics side by side.
+  // branchMetric only informs the unit the caller resolves for a branch target.
+  // The panel itself always shows all three branch metrics side by side.
   const { target, geo, metrics, busMetric, unit, colorFor, nameFor, onSelect, onClose, onShowInTables } = props
 
   return (

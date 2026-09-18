@@ -93,7 +93,7 @@ export function MapToolbar(props: {
     onClearSelection,
   } = props
 
-  // The slider drags in exponent space so it reads as logarithmic; only the
+  // The slider drags in exponent space so it reads as logarithmic. Only the
   // commit writes back to the tab, so a drag never spams history.
   const [exponent, setExponent] = useState(() => toExponent(scale))
   useEffect(() => setExponent(toExponent(scale)), [scale])
