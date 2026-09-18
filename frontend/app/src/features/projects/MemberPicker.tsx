@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button"
 import { Combobox } from "@/components/ui/combobox"
 import { Input } from "@/components/ui/input"
 import type { UserPublicResponse } from "@/lib/api/client"
-import { lookupMember, useMemberLookup } from "@/lib/api/queries"
+import { lookupMember, showApiError, useMemberLookup } from "@/lib/api/queries"
 import { useAuth } from "@/stores/auth"
 
 export interface MemberPickerProps {
@@ -54,7 +54,8 @@ function LookupPicker({ projectId, onPick, disabled }: MemberPickerProps) {
       placeholder="Search by username…"
       emptyText={query.trim().length < 2 ? "Type to search…" : "No users found."}
       aria-label="Add member"
-      className={disabled ? "pointer-events-none opacity-50" : undefined}
+      disabled={disabled}
+      className={disabled ? "opacity-50" : undefined}
     />
   )
 }
@@ -76,6 +77,8 @@ function PlainPicker({ projectId, onPick, disabled }: MemberPickerProps) {
       }
       onPick(user)
       setText("")
+    } catch (err) {
+      showApiError(err)
     } finally {
       setPending(false)
     }

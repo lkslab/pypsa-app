@@ -165,6 +165,21 @@ describe("MembersPanel add flow with lookup off", () => {
     })
   })
 
+  it("toasts an API error and posts nothing when the exact lookup request fails", async () => {
+    http.route(`/api/v1/projects/${PROJECT_ID}/members/lookup`, { detail: "Boom" }, 500)
+    renderPanel(PROJECT, false)
+    await screen.findByText("alice")
+
+    const input = screen.getByLabelText("Username or email")
+    await userEvent.type(input, "carol")
+    await userEvent.click(screen.getByRole("button", { name: "Add" }))
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Boom"))
+    expect(
+      http.requests.some((r) => r.method === "POST" && r.path === `/api/v1/projects/${PROJECT_ID}/members`),
+    ).toBe(false)
+  })
+
   it("toasts and posts nothing when the exact lookup finds no one", async () => {
     http.route(`/api/v1/projects/${PROJECT_ID}/members/lookup`, { data: [] })
     renderPanel(PROJECT, false)

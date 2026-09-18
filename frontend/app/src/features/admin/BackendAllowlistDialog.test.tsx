@@ -125,4 +125,14 @@ describe("BackendAllowlistDialog", () => {
     expect(screen.queryByText("alice")).not.toBeInTheDocument()
     expect(screen.getByText("bob")).toBeInTheDocument()
   })
+
+  it("filters the user list by an email-only substring", async () => {
+    setup([])
+    await screen.findByText("alice")
+
+    await userEvent.type(screen.getByPlaceholderText(/search/i), "carol@")
+    expect(screen.queryByText("alice")).not.toBeInTheDocument()
+    expect(screen.queryByText("bob")).not.toBeInTheDocument()
+    expect(screen.getByText("carol")).toBeInTheDocument()
+  })
 })

@@ -21,6 +21,7 @@ interface ComboboxProps {
   placeholder?: string
   emptyText?: string
   className?: string
+  disabled?: boolean
   "aria-label"?: string
   /**
    * Reports the raw text as it's typed, for a caller driving `options` from a
@@ -47,6 +48,7 @@ export function Combobox({
   placeholder = "Select…",
   emptyText = "No results.",
   className,
+  disabled,
   "aria-label": ariaLabel,
   onQueryChange,
   filter,
@@ -57,6 +59,7 @@ export function Combobox({
     <ComboboxPrimitive.Root
       items={options}
       value={selected}
+      disabled={disabled}
       onValueChange={(option) => {
         if (option) void onSelect(option.value)
       }}
