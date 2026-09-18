@@ -1,0 +1,126 @@
+[
+ {
+  "route": "/projects/a1782bf8-c8bb-478b-9ba8-d43055b85cd9/runs/33cccb25-8e27-438f-979e-29548e29b1e8",
+  "viewport": 1280,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/projects/a1782bf8-c8bb-478b-9ba8-d43055b85cd9/runs/33cccb25-8e27-438f-979e-29548e29b1e8",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_a1782bf8_c8bb_478b_9ba8_d43055b85cd9_runs_33cccb25_8e27_438f_979e_29548e29b1e8-1280-light.png"
+ },
+ {
+  "route": "/projects/a1782bf8-c8bb-478b-9ba8-d43055b85cd9/runs/33cccb25-8e27-438f-979e-29548e29b1e8",
+  "viewport": 1280,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/projects/a1782bf8-c8bb-478b-9ba8-d43055b85cd9/runs/33cccb25-8e27-438f-979e-29548e29b1e8",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_a1782bf8_c8bb_478b_9ba8_d43055b85cd9_runs_33cccb25_8e27_438f_979e_29548e29b1e8-1280-dark.png"
+ },
+ {
+  "route": "/projects/a1782bf8-c8bb-478b-9ba8-d43055b85cd9/runs/33cccb25-8e27-438f-979e-29548e29b1e8",
+  "viewport": 375,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/projects/a1782bf8-c8bb-478b-9ba8-d43055b85cd9/runs/33cccb25-8e27-438f-979e-29548e29b1e8",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_a1782bf8_c8bb_478b_9ba8_d43055b85cd9_runs_33cccb25_8e27_438f_979e_29548e29b1e8-375-light.png"
+ },
+ {
+  "route": "/projects/a1782bf8-c8bb-478b-9ba8-d43055b85cd9/runs/33cccb25-8e27-438f-979e-29548e29b1e8",
+  "viewport": 375,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/projects/a1782bf8-c8bb-478b-9ba8-d43055b85cd9/runs/33cccb25-8e27-438f-979e-29548e29b1e8",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_a1782bf8_c8bb_478b_9ba8_d43055b85cd9_runs_33cccb25_8e27_438f_979e_29548e29b1e8-375-dark.png"
+ },
+ {
+  "route": "/projects/a1782bf8-c8bb-478b-9ba8-d43055b85cd9/runs/33cccb25-8e27-438f-979e-29548e29b1e8?section=jobs",
+  "viewport": 1280,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/projects/a1782bf8-c8bb-478b-9ba8-d43055b85cd9/runs/33cccb25-8e27-438f-979e-29548e29b1e8?section=jobs",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_a1782bf8_c8bb_478b_9ba8_d43055b85cd9_runs_33cccb25_8e27_438f_979e_29548e29b1e8_section_jobs-1280-light.png"
+ },
+ {
+  "route": "/projects/a1782bf8-c8bb-478b-9ba8-d43055b85cd9/runs/33cccb25-8e27-438f-979e-29548e29b1e8?section=jobs",
+  "viewport": 1280,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/projects/a1782bf8-c8bb-478b-9ba8-d43055b85cd9/runs/33cccb25-8e27-438f-979e-29548e29b1e8?section=jobs",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_a1782bf8_c8bb_478b_9ba8_d43055b85cd9_runs_33cccb25_8e27_438f_979e_29548e29b1e8_section_jobs-1280-dark.png"
+ },
+ {
+  "route": "/projects/a1782bf8-c8bb-478b-9ba8-d43055b85cd9/runs/33cccb25-8e27-438f-979e-29548e29b1e8?section=jobs",
+  "viewport": 375,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/projects/a1782bf8-c8bb-478b-9ba8-d43055b85cd9/runs/33cccb25-8e27-438f-979e-29548e29b1e8?section=jobs",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [
+    "table.w-full.caption-bottom",
+    "thead.[&_tr]:border-b",
+    "tr.border-b.transition-colors",
+    "th.h-10.text-left",
+    "div.relative.mr-3"
+   ],
+   "count": 26
+  },
+  "file": "projects_a1782bf8_c8bb_478b_9ba8_d43055b85cd9_runs_33cccb25_8e27_438f_979e_29548e29b1e8_section_jobs-375-light.png"
+ },
+ {
+  "route": "/projects/a1782bf8-c8bb-478b-9ba8-d43055b85cd9/runs/33cccb25-8e27-438f-979e-29548e29b1e8?section=jobs",
+  "viewport": 375,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/projects/a1782bf8-c8bb-478b-9ba8-d43055b85cd9/runs/33cccb25-8e27-438f-979e-29548e29b1e8?section=jobs",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [
+    "table.w-full.caption-bottom",
+    "thead.[&_tr]:border-b",
+    "tr.border-b.transition-colors",
+    "th.h-10.text-left",
+    "div.relative.mr-3"
+   ],
+   "count": 26
+  },
+  "file": "projects_a1782bf8_c8bb_478b_9ba8_d43055b85cd9_runs_33cccb25_8e27_438f_979e_29548e29b1e8_section_jobs-375-dark.png"
+ }
+]
