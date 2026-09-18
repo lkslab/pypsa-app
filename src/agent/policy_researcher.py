@@ -15,16 +15,14 @@ Runs through `subagent.run_nested`: the outer turn's model and usage, every
 registry call forwarded to the outer stream tagged "policy_researcher".
 """
 
-import logging
 from dataclasses import dataclass, field
 from typing import Any
 
-import yaml
 from pydantic import BaseModel, Field
-from pydantic_ai import Agent, ModelRetry, RunContext
+from pydantic_ai import Agent, RunContext
 from pydantic_ai.usage import RunUsage
 
-from agent.artifact_tools import read_artifact_impl
+from agent.artifact_tools import TRACKER_HEADING, read_tracker
 from agent.deps import TurnDeps
 from agent.knowledge import Countries, Model
 from agent.knowledge_tools import DEFAULT_MODEL, normalize_countries, render_countries
@@ -36,8 +34,6 @@ from agent.policy_tools import (
 )
 from agent.registry import RegistryError, Table
 from agent.subagent import run_nested
-
-log = logging.getLogger(__name__)
 
 POLICY_INSTRUCTIONS = """\
 You judge which policy registry rows bear on one study and return a typed
@@ -82,8 +78,6 @@ saying so.
 # The brief in one request in the common case, with room for a follow-up
 # query or two.
 POLICY_REQUEST_LIMIT = 4
-
-_TRACKER_HEADING = "Study framing (tracker.yaml):"
 
 
 class PolicyItem(BaseModel):
@@ -175,44 +169,6 @@ async def query_policy(
     )
 
 
-def render_tracker(text: str) -> str:
-    """The settled tracker keys as `key: value (why)` lines for the prompt."""
-    try:
-        doc = yaml.safe_load(text)
-    except yaml.YAMLError:
-        return "tracker.yaml could not be parsed"
-    keys = doc.get("keys") if isinstance(doc, dict) else None
-    if not isinstance(keys, dict) or not keys:
-        return "no keys settled yet"
-    lines = []
-    for key, entry in keys.items():
-        if isinstance(entry, dict):
-            value, why = entry.get("value"), entry.get("why", "")
-        else:
-            value, why = entry, ""
-        line = f"{key}: {value}"
-        if why:
-            line += f" ({why})"
-        lines.append(line)
-    return "\n".join(lines)
-
-
-async def _read_tracker(deps: TurnDeps) -> str | None:
-    """The tracker rendered for the prompt, or None when there is none."""
-    if deps.project is None:
-        return None
-    try:
-        text = await read_artifact_impl(deps, "tracker.yaml")
-    except ModelRetry as e:
-        log.warning(
-            "policy researcher could not read tracker.yaml: %s",
-            e,
-            extra={"project_id": deps.project.project_id},
-        )
-        return None
-    return render_tracker(text)
-
-
 def _dispatch_prompt(deps: PolicyDeps) -> str:
     lines = [
         f"Question: {deps.question}",
@@ -223,7 +179,7 @@ def _dispatch_prompt(deps: PolicyDeps) -> str:
     if deps.topic_id:
         lines.append(f"Topic: {deps.topic_id}")
     lines.append("")
-    lines.append(_TRACKER_HEADING)
+    lines.append(TRACKER_HEADING)
     lines.append(
         deps.tracker
         if deps.tracker is not None
@@ -265,7 +221,7 @@ async def run_policy_researcher(  # noqa: PLR0913 the dispatch's full framing, k
         technologies=wanted,
         topic_id=topic_id,
         prefetch=prefetch,
-        tracker=await _read_tracker(deps),
+        tracker=await read_tracker(deps, reader="policy researcher"),
     )
     return await run_nested(
         policy_agent,

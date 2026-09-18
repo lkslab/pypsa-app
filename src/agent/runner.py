@@ -83,10 +83,15 @@ method's own entries arrive through the fold, never transcribe them: its
 config entries fold into the base config and its payload (a rule, scripts,
 patches the card ships) is stitched onto the checkout at submit, so a
 method that ships one is executable as it stands. A method's invocation
-note names what the bundle's invocation block declares: extra_targets and
-verify_networks, as templates with {dotted.key} placeholders over the
-effective config ({run.name}, {planning_horizons}, a list-valued key fans
-out one path per element). Each tracker scenario becomes a scenarios
+note names what the bundle's invocation block declares: extra_targets (a
+list of path templates) and verify_networks (a list of {stage, path}
+entries, stage solved or collected), as templates with {dotted.key}
+placeholders over the effective config ({run.name}, {planning_horizons},
+a list-valued key fans out one path per element). The invocation block
+sits once at the bundle's top level beside methods, never inside an
+iteration: the referee refuses every key the contract does not declare
+where it finds it, so a misplaced block fails schema rather than silently
+dropping the method's heads from the run. Each tracker scenario becomes a scenarios
 entry, same names and order, holding only the config changes its varies
 sentence names; a scenario never sets foresight, planning_horizons or
 data.*. Never write run.*: the harness owns it (run.name, run.scenarios,

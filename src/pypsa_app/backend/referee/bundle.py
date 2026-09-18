@@ -13,7 +13,7 @@ import re
 from typing import Annotated, Any, Literal
 
 import yaml
-from pydantic import AliasChoices, BaseModel, Field, ValidationError
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, ValidationError
 from pydantic_core import ErrorDetails
 
 from pypsa_app.backend.referee.verdict import Verdict
@@ -40,7 +40,15 @@ KIND_RUNGS: dict[str, tuple[Rung, ...]] = {
 }
 
 
-class Justification(BaseModel):
+class _Strict(BaseModel):
+    """Every contract model refuses keys it does not declare, so a block in
+    the wrong place (an `invocation` inside an iteration) fails the schema
+    check instead of being dropped on the floor."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class Justification(_Strict):
     """The knowledge grounding: which card and rung justify a change.
 
     `card` is a carrier card id under `book`, or a method id when book is
@@ -53,58 +61,58 @@ class Justification(BaseModel):
     rung: Rung
 
 
-class VersionAnchor(BaseModel):
+class VersionAnchor(_Strict):
     """The model submodule commit the bundle was authored against."""
 
     ref: str = Field(min_length=1)
     date: str = Field(min_length=1)
 
 
-class ConfigPayload(BaseModel):
+class ConfigPayload(_Strict):
     key: str
     value: Any
     old_value: Any = None
 
 
-class CodePayload(BaseModel):
+class CodePayload(_Strict):
     file: str
     anchor: str | None = None
     content: str
 
 
-class RulePayload(BaseModel):
+class RulePayload(_Strict):
     file: str
     rule_name: str
     content: str
 
 
-class DataPayload(BaseModel):
+class DataPayload(_Strict):
     target: str
     source: str
 
 
-class ConfigChange(BaseModel):
+class ConfigChange(_Strict):
     kind: Literal["config"]
     payload: ConfigPayload
     justified_by: Justification
     supersedes: str | None = None
 
 
-class CodeChange(BaseModel):
+class CodeChange(_Strict):
     kind: Literal["code"]
     payload: CodePayload
     justified_by: Justification
     supersedes: str | None = None
 
 
-class RuleChange(BaseModel):
+class RuleChange(_Strict):
     kind: Literal["rule"]
     payload: RulePayload
     justified_by: Justification
     supersedes: str | None = None
 
 
-class DataChange(BaseModel):
+class DataChange(_Strict):
     kind: Literal["data"]
     payload: DataPayload
     justified_by: Justification
@@ -120,14 +128,14 @@ Change = Annotated[
 VerifyStage = Literal["prepared", "solved", "collected"]
 
 
-class VerifyNetwork(BaseModel):
+class VerifyNetwork(_Strict):
     """One network artifact a bundle's run must collect for post-run checks."""
 
     stage: VerifyStage
     path: str = Field(min_length=1)
 
 
-class Invocation(BaseModel):
+class Invocation(_Strict):
     """Extra workflow heads a bundle's run must build, beyond the model
     profile. `targets`/`replace_verify_networks` REPLACE the profile's own
     lists, for mode flips that make the profile's heads unbuildable.
@@ -142,7 +150,7 @@ class Invocation(BaseModel):
     replace_verify_networks: list[VerifyNetwork] | None = None
 
 
-class Trigger(BaseModel):
+class Trigger(_Strict):
     """What prompted an iteration. 'initial' for iteration 1."""
 
     kind: Literal["initial", "result-observation", "user-request"]
@@ -150,23 +158,23 @@ class Trigger(BaseModel):
     source: str | None = None
 
 
-class ExtractionOutput(BaseModel):
+class ExtractionOutput(_Strict):
     path: str
     contract: str
 
 
-class ExtractionCitation(BaseModel):
+class ExtractionCitation(_Strict):
     book: str = Field(min_length=1)
     metric: str = Field(min_length=1)
 
 
-class Extraction(BaseModel):
+class Extraction(_Strict):
     script: str
     outputs: list[ExtractionOutput] = Field(default_factory=list)
     justified_by: ExtractionCitation
 
 
-class RunRecord(BaseModel):
+class RunRecord(_Strict):
     """Filled after execution, the only post-hoc mutation on an iteration."""
 
     path: str
@@ -174,7 +182,7 @@ class RunRecord(BaseModel):
     note: str | None = None
 
 
-class Scenario(BaseModel):
+class Scenario(_Strict):
     """One case of a study: a name and only the config changes that differ
     in that case, laid over the iteration's common changes. A study that
     compares nothing declares none and runs as `DEFAULT_SCENARIO`."""
@@ -183,7 +191,7 @@ class Scenario(BaseModel):
     changes: list[ConfigChange] = Field(default_factory=list)
 
 
-class Iteration(BaseModel):
+class Iteration(_Strict):
     id: int
     trigger: Trigger
     changes: list[Change] = Field(default_factory=list)
@@ -194,7 +202,7 @@ class Iteration(BaseModel):
     run: RunRecord | None = None
 
 
-class Bundle(BaseModel):
+class Bundle(_Strict):
     schema_version: str
     problem: str
     model: ModelName
@@ -230,6 +238,28 @@ def is_global_scenario_key(key: str) -> bool:
 
 def _loc_path(error: ErrorDetails) -> str:
     return ".".join(str(part) for part in error["loc"])
+
+
+def _schema_message(error: ErrorDetails) -> str:
+    """One validation error as a finding. An unknown key names the place it
+    was found and, for the blocks the Runner tends to misplace, where the
+    contract wants it instead."""
+    loc = _loc_path(error)
+    if error["type"] != "extra_forbidden":
+        return f"{loc}: {error['msg']}" if loc else error["msg"]
+    key = str(error["loc"][-1])
+    hint = _MISPLACED_HINTS.get(key)
+    msg = f"{loc}: unknown key '{key}'"
+    return f"{msg}; {hint}" if hint else msg
+
+
+# Keys with one legal home in the contract, for the unknown-key message.
+_MISPLACED_HINTS: dict[str, str] = {
+    "invocation": "invocation belongs at the bundle's top level, beside methods",
+    "methods": "methods belongs at the bundle's top level, beside invocation",
+    "scenarios": "scenarios belongs on an iteration, beside its changes",
+    "changes": "changes belongs on an iteration or a scenario",
+}
 
 
 def _check_trigger(iteration: Iteration, verdict: Verdict) -> None:
@@ -371,9 +401,7 @@ def check_bundle(text: str) -> tuple[Bundle | None, Verdict]:
         bundle = Bundle.model_validate(raw)
     except ValidationError as e:
         for error in e.errors():
-            loc = _loc_path(error)
-            msg = f"{loc}: {error['msg']}" if loc else error["msg"]
-            verdict.fail("schema", msg)
+            verdict.fail("schema", _schema_message(error))
         return None, verdict
 
     _check_cross_field(bundle, verdict)

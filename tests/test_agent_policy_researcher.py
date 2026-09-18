@@ -19,13 +19,13 @@ from pydantic_ai.messages import (
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.usage import RunUsage
 
+from agent.artifact_tools import render_tracker
 from agent.deps import TurnDeps
 from agent.policy_researcher import (
     POLICY_REQUEST_LIMIT,
     PolicyBrief,
     PolicyFailure,
     policy_agent,
-    render_tracker,
     run_policy_researcher,
 )
 from agent.registry import record_ids

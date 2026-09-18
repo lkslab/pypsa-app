@@ -272,6 +272,40 @@ def test_invocation_with_extra_targets_and_verify_networks_round_trips() -> None
     assert bundle.invocation.replace_verify_networks is None
 
 
+def _fail_msgs(verdict) -> list[str]:
+    return [f.msg for f in verdict.findings if f.level == "fail"]
+
+
+def test_an_invocation_inside_an_iteration_fails_naming_its_home() -> None:
+    """The block is silently dropped otherwise, and with it the run's extra
+    targets: the run then builds none of the method's heads."""
+    text = VALID_BUNDLE.replace(
+        "    extraction: []\n",
+        "    extraction: []\n"
+        "    invocation:\n"
+        '      extra_targets: ["results/x/{a.b}.csv"]\n',
+        1,
+    )
+    assert "    invocation:" in text
+
+    bundle, verdict = check_bundle(text)
+
+    assert bundle is None
+    assert _fail_msgs(verdict) == [
+        (
+            "iterations.0.invocation: unknown key 'invocation'; "
+            "invocation belongs at the bundle's top level, beside methods"
+        )
+    ]
+
+
+def test_an_unknown_top_level_key_fails_the_schema() -> None:
+    bundle, verdict = check_bundle(VALID_BUNDLE + "notes_handled: [x]\n")
+
+    assert bundle is None
+    assert _fail_msgs(verdict) == ["notes_handled: unknown key 'notes_handled'"]
+
+
 def test_invocation_targets_not_a_list_fails_schema_naming_loc() -> None:
     text = VALID_BUNDLE.replace(
         "iterations:",
