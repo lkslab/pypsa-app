@@ -209,6 +209,7 @@ def test_subagents_index_names_each_with_its_tools() -> None:
         "results_analyst",
         "report_writer",
         "runner",
+        "assumptions_planner",
     ]
     assert rows[3] == {
         "name": "results_analyst",
@@ -280,6 +281,7 @@ def test_session_subagents_list_the_analyst_with_its_tools() -> None:
         "results_analyst",
         "report_writer",
         "runner",
+        "assumptions_planner",
     ]
     assert summaries[3].source == "src/agent/results_analyst.py"
     assert [t.name for t in summaries[3].tools] == [

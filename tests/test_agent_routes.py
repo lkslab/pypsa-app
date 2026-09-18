@@ -2262,11 +2262,13 @@ def test_a_session_lists_its_subagents_with_their_tools(
         "results_analyst",
         "report_writer",
         "runner",
+        "assumptions_planner",
     ]
     assert [t["name"] for t in r.json()[3]["tools"]] == [
         "get_scenarios",
         "run_python",
         "write_file",
+        "draw_figure",
         "attach_figure",
     ]
 

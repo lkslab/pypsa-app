@@ -33,3 +33,13 @@ solar,lifetime,40.0,years,DEA,,
 solar-utility,FOM,2.4757,%/year,DEA,,2020.0
 solar-utility,investment,482.4785,EUR/kW_e,DEA technology catalogue,,2020.0
 solar-utility,lifetime,40.0,years,DEA,,
+central air-sourced heat pump,FOM,0.2336,%/year,DEA,,2020.0
+central air-sourced heat pump,efficiency,3.2,per unit,DEA,,
+central air-sourced heat pump,investment,1143.7771,EUR/kW_th,DEA technology catalogue,,2020.0
+central air-sourced heat pump,lifetime,25.0,years,DEA,,
+biomass-to-methanol,FOM,1.3333,%/year,DEA,,2020.0
+biomass-to-methanol,efficiency,0.61,per unit,DEA,,
+biomass-to-methanol,efficiency-electricity,0.02,MWh_e/MWh_th,DEA,,
+biomass-to-methanol,efficiency-heat,0.22,per unit,DEA,,
+biomass-to-methanol,investment,3905.6951,EUR/kW_MeOH,DEA technology catalogue,,2020.0
+biomass-to-methanol,lifetime,20.0,years,DEA,,

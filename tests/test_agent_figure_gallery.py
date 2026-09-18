@@ -22,17 +22,18 @@ EXPECTED_ROWS = [
     "fig-capacity-map",
     "fig-energy-flows",
     "fig-dispatch-weeks",
+    "fig-conversion-graph",
     "fig-extra",
     "render failures",
 ]
 
 
-def test_gallery_has_one_row_per_chart_with_two_to_four_variants() -> None:
+def test_gallery_has_one_row_per_chart_with_two_to_five_variants() -> None:
     rows = figure_gallery.gallery()
 
     assert [row["name"] for row in rows] == EXPECTED_ROWS
     for row in rows:
-        assert 2 <= len(row["variants"]) <= 4, row["name"]
+        assert 2 <= len(row["variants"]) <= 5, row["name"]
         for variant in row["variants"]:
             assert variant["label"]
             assert variant["quirk"]
@@ -83,23 +84,67 @@ def test_assumptions_variants_come_from_the_real_builder() -> None:
     row = next(r for r in figure_gallery.gallery() if r["name"] == "fig-assumptions")
     three = row["variants"][1]["spec"]
 
-    # Five panels (both investment units, efficiency, lifetime, fuel), one bar
-    # series per horizon each.
-    assert len(three["option"]["series"]) == 5 * 3
-    assert set(three["datasets"]) == {"h2030", "h2040", "h2050"}
-    assert three["option"]["legend"]["data"] == ["2030", "2040", "2050"]
+    # Four panels (both investment units, efficiency, fuel) over the
+    # technologies that have each quantity, a horizon legend, the capacity
+    # factors of the renewables as ranges.
+    assert [t["text"] for t in three["option"]["title"]] == [
+        "Investment",
+        "Storage",
+        "Fuel cost",
+        "Efficiency",
+    ]
+    assert set(three["datasets"]) == {
+        "h2030",
+        "h2040",
+        "h2050",
+        "capacity_factors",
+        "efficiencies",
+        "fuels",
+    }
+    assert [e["name"] for e in three["option"]["legend"]["data"]] == [
+        "2030",
+        "2040",
+        "2050",
+    ]
     rows = {r[0]: r for r in three["datasets"]["h2050"]["rows"]}
     assert "hydrogen storage underground" in rows
-    assert rows["onwind"][1] == pytest.approx(1383.3059 * 0.74)
+    assert rows["onwind"][1] == round(1383.3059 * 0.74)
+    ranges = [s["name"] for s in three["option"]["series"] if s["type"] == "line"]
+    assert ranges == ["solar", "onwind", "offwind", "solar-hsat"]
     assert three["height"] > 360
 
     sparse = row["variants"][2]["spec"]
     # No technology of the sparse table has a fuel cost or an efficiency
-    # row, so those panels go.
+    # row; the efficiency panel stays for the renewables' capacity factors.
     assert [t["text"] for t in sparse["option"]["title"]] == [
         "Investment",
         "Storage",
-        "Lifetime",
+        "Efficiency",
+    ]
+
+    heating = row["variants"][3]["spec"]
+    # Power and heat share the investment panel: a hidden slot axis carries
+    # the dashed line between them and both sector names.
+    marks = [s for s in heating["option"]["series"] if s["name"] == "sectors"]
+    assert marks
+    assert marks[0]["markLine"]["data"] == [{"xAxis": 6}]
+    assert [a[0]["name"] for a in marks[0]["markArea"]["data"]] == ["Power", "Heat"]
+    slot_axis = heating["option"]["xAxis"][marks[0]["xAxisIndex"]]
+    assert slot_axis["type"] == "value"
+    assert (slot_axis["min"], slot_axis["max"], slot_axis["show"]) == (0, 10, False)
+    cops = [
+        s
+        for s in heating["option"]["series"]
+        if s["type"] == "scatter" and s["data"] and s["data"][0]["name"] == "cop"
+    ]
+    assert len(cops) == 3
+    assert cops[0]["label"]["formatter"] == "{@[1]}\n{t|COP}"
+
+    fuels = row["variants"][4]["spec"]
+    hollow = [s for s in fuels["option"]["series"] if s.get("symbol") == "emptyCircle"]
+    assert [(s["name"], s["data"][0]["name"]) for s in hollow] == [
+        ("BtL", "electricity"),
+        ("methanolisation", "heat"),
     ]
 
 

@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 from pydantic_ai import Agent, RunContext
 from pydantic_ai.usage import RunUsage
 
+from agent.artifact_tools import TRACKER_HEADING, read_tracker
 from agent.deps import TurnDeps
 from agent.figure_guide import FIGURE_GUIDE
 from agent.subagent import run_nested
@@ -55,6 +56,16 @@ longer than a few hundred rows. Key everything by carrier id (n.carriers'
 index, e.g. onwind, CCGT), never by nice name: the app colours and labels
 carriers from the id.
 
+The prompt ends with the study framing, the tracker's settled keys:
+question (the user's words), extraction (which numbers answer it),
+carriers (the technology the question is about, if one), scenarios (what
+each case changes), emissions_target, sectors. It decides what the charts
+show: fig-result answers the question with the extraction quantity, the
+single-scenario charts feature the named carriers where a choice is
+needed (which carriers to keep apart, which to fold into "other"), and
+captions say what each scenario changes. Without a framing, chart
+optimised capacity and note it in gaps.
+
 The four results charts are drawn by the app from your numbers with
 draw_figure(kind, data, name, caption): the layout, colours and display
 names are the app's, you hand over the data. name is the anchor exactly,
@@ -62,11 +73,11 @@ caption one line naming the scenario(s) and the quantity. A refused call
 names what to fix; a re-draw with the returned figure_id replaces the
 chart in place. The four, in this order:
 1. fig-result, kind grouped_bars: with more than one scenario, the
-   scenario comparison of the quantity the question asks (optimised
-   capacity unless it asks for energy, cost or emissions), data
-   {"categories": [carrier ids], "series": [{"name": scenario, "data":
-   [one value per category]} in scenario order], "unit": "GW"}; with one
-   scenario, the chart that answers the question on it.
+   scenario comparison of the extraction quantity (optimised capacity
+   when the framing names none), data {"categories": [carrier ids],
+   "series": [{"name": scenario, "data": [one value per category]} in
+   scenario order], "unit": "GW"}; with one scenario, the chart that
+   answers the question on it.
 2. fig-capacity-map, kind capacity_map: the primary scenario's optimised
    fleet on a map, data {"buses": [{"name", "lon", "lat", "capacity":
    {carrier: GW}}], "unit": "GW"} from n.buses x/y and optimal_capacity
@@ -91,10 +102,25 @@ chart in place. The four, in this order:
    take a representative fortnight, for a longer year.
 When the prompt carries a request instead, draw that one chart at anchor
 fig-extra with draw_figure when one of its kinds fits (stacked_bars is
-the fifth, one stacked series per carrier over categories), else write a
-figure.json following the figure guide below and attach it with
-attach_figure. A chart that is rejected twice or whose numbers cannot be
-computed is reported in gaps, not faked.
+the fifth, one stacked series per carrier over categories; conversion_graph
+the sixth, below), else write a figure.json following the figure guide
+below and attach it with attach_figure.
+conversion_graph shows qualitatively how the network converts energy
+between carriers, for a request about the model's structure, what can be
+built or how sectors couple: read one network as-is, data {"buses": [bus
+carriers], "generators": [{"name": carrier, "bus": bus carrier}],
+"storage": [{"name": carrier, "bus": bus carrier}] over stores and storage
+units, "links": [{"name": carrier, "inputs": [bus carriers], "outputs":
+[bus carriers]}], "sectors": {bus carrier: sector}}. n.buses.carrier maps
+a component's bus to its bus carrier; one entry per component carrier; a
+link's port i (bus0, bus1, bus2, ...) is an input when i is 0 or its
+efficiency is negative and an output otherwise; skip links whose ports all
+share one bus carrier (transmission, pipelines). Sectors come from the
+framing where it names them, else group the bus carriers yourself (power,
+heat, hydrogen, fuels, industry, transport, carbon); the app fills nodes
+by sector and colours edges by the bus carrier they touch.
+A chart that is rejected twice or whose numbers cannot be computed is
+reported in gaps, not faked.
 
 headline_numbers holds the figures your scripts printed, keyed plainly;
 with several scenarios, lead with the deltas against the reference
@@ -230,8 +256,9 @@ async def draw_figure(
 ) -> dict[str, Any]:
     """Have the app draw a standard chart from numbers and attach it under its anchor.
 
-    `kind` is grouped_bars, stacked_bars, energy_balance, sankey or
-    capacity_map; `data` the kind's payload as the instructions describe;
+    `kind` is grouped_bars, stacked_bars, energy_balance, sankey,
+    capacity_map or conversion_graph; `data` the kind's payload as the
+    instructions describe;
     `name` the anchor. A refused call says what to fix. Pass the
     `figure_id` of a prior draw to replace it in place, and `regions_file`
     (a GeoJSON under .pypsa-app/charts/) for a capacity map's regions.
@@ -295,6 +322,14 @@ async def run_results_analyst(
     ]
     if request:
         lines.append(f"Request: {request.strip()}")
+    tracker = await read_tracker(deps, reader="results analyst")
+    lines.append("")
+    lines.append(TRACKER_HEADING)
+    lines.append(
+        tracker
+        if tracker is not None
+        else "no tracker readable; chart optimised capacity and say so in gaps"
+    )
     return await run_nested(
         results_agent,
         "\n".join(lines),

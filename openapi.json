@@ -41,6 +41,80 @@
     "title": "AgentArtifactCheckResponse",
     "type": "object"
    },
+   "AgentAssumptionsCatalogueResponse": {
+    "description": "The rows the cost data holds for the study's horizons and the plan the\napp would draw without a planner.",
+    "properties": {
+     "catalogue": {
+      "items": {
+       "$ref": "#/components/schemas/AgentAssumptionsCatalogueRow"
+      },
+      "title": "Catalogue",
+      "type": "array"
+     },
+     "default_plan": {
+      "$ref": "#/components/schemas/AgentAssumptionsPlan"
+     },
+     "horizons": {
+      "items": {
+       "type": "integer"
+      },
+      "title": "Horizons",
+      "type": "array"
+     },
+     "source": {
+      "title": "Source",
+      "type": "string"
+     }
+    },
+    "required": [
+     "horizons",
+     "source",
+     "default_plan",
+     "catalogue"
+    ],
+    "title": "AgentAssumptionsCatalogueResponse",
+    "type": "object"
+   },
+   "AgentAssumptionsCatalogueRow": {
+    "description": "One cost-table row a plan may name.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "investment_unit": {
+      "title": "Investment Unit",
+      "type": "string"
+     },
+     "provides": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Provides",
+      "type": "array"
+     },
+     "side_products": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Side Products",
+      "type": "array"
+     },
+     "source": {
+      "title": "Source",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "investment_unit",
+     "provides",
+     "side_products",
+     "source"
+    ],
+    "title": "AgentAssumptionsCatalogueRow",
+    "type": "object"
+   },
    "AgentAssumptionsFigureResponse": {
     "description": "The stored assumptions chart plus the numbers it draws.",
     "properties": {
@@ -67,6 +141,13 @@
       "title": "Name",
       "type": "string"
      },
+     "notes": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Notes",
+      "type": "array"
+     },
      "numbers": {
       "additionalProperties": {
        "additionalProperties": {
@@ -90,6 +171,9 @@
       "title": "Numbers",
       "type": "object"
      },
+     "plan": {
+      "$ref": "#/components/schemas/AgentAssumptionsPlan"
+     },
      "source": {
       "title": "Source",
       "type": "string"
@@ -110,9 +194,90 @@
      "source",
      "horizons",
      "technologies",
-     "numbers"
+     "numbers",
+     "plan"
     ],
     "title": "AgentAssumptionsFigureResponse",
+    "type": "object"
+   },
+   "AgentAssumptionsGroup": {
+    "description": "One sector block of the assumptions chart: a label over its rows.",
+    "properties": {
+     "label": {
+      "maxLength": 40,
+      "minLength": 1,
+      "title": "Label",
+      "type": "string"
+     },
+     "technologies": {
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 40,
+      "minItems": 1,
+      "title": "Technologies",
+      "type": "array"
+     }
+    },
+    "required": [
+     "label",
+     "technologies"
+    ],
+    "title": "AgentAssumptionsGroup",
+    "type": "object"
+   },
+   "AgentAssumptionsPlan": {
+    "description": "What the assumptions chart shows: the rows, their sector blocks, and\nhow their efficiencies read.\n\nTechnology ids are cost-table row names. The groups partition the\ntechnologies in the order drawn; a technology outside every group lands\nin a trailing \"Other\" block. Efficiency kinds are listed only where they\ndiffer from a plain efficiency; side products name the `efficiency-<x>`\nparameters of the row to draw as hollow points.",
+    "properties": {
+     "efficiency_kinds": {
+      "additionalProperties": {
+       "enum": [
+        "efficiency",
+        "cop",
+        "round_trip"
+       ],
+       "type": "string"
+      },
+      "title": "Efficiency Kinds",
+      "type": "object"
+     },
+     "groups": {
+      "items": {
+       "$ref": "#/components/schemas/AgentAssumptionsGroup"
+      },
+      "maxItems": 8,
+      "title": "Groups",
+      "type": "array"
+     },
+     "plain_summary": {
+      "default": "",
+      "maxLength": 2000,
+      "title": "Plain Summary",
+      "type": "string"
+     },
+     "side_products": {
+      "additionalProperties": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      "title": "Side Products",
+      "type": "object"
+     },
+     "technologies": {
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 40,
+      "title": "Technologies",
+      "type": "array"
+     }
+    },
+    "required": [
+     "technologies"
+    ],
+    "title": "AgentAssumptionsPlan",
     "type": "object"
    },
    "AgentAssumptionsRequest": {
@@ -132,6 +297,16 @@
        }
       ],
       "title": "Horizons"
+     },
+     "plan": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/AgentAssumptionsPlan"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "technologies": {
       "anyOf": [
@@ -8447,6 +8622,69 @@
      }
     },
     "summary": "Create Assumptions Figure",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/figures/assumptions/catalogue": {
+   "get": {
+    "description": "The cost rows a plan may name for the horizons, and the default plan.\n\nWhat the assumptions planner chooses from before the consultant's tool\ndraws; the same data the draw reads.",
+    "operationId": "get_assumptions_catalogue_api_v1_agent_figures_assumptions_catalogue_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "horizons",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "items": {
+          "type": "integer"
+         },
+         "maxItems": 8,
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Horizons"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentAssumptionsCatalogueResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Assumptions Catalogue",
     "tags": [
      "agent"
     ]

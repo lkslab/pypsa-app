@@ -14,7 +14,7 @@
 // `animation: false` keeps zrender's loop from holding the process open.
 
 import { execFileSync } from "node:child_process"
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 
@@ -40,6 +40,8 @@ const CHROME_UI_HEIGHT = 88
 const [inputArg, outputArg] = process.argv.slice(2)
 const input = inputArg ? path.resolve(inputArg) : DEFAULT_INPUT
 const outDir = outputArg ? path.resolve(outputArg) : DEFAULT_OUTPUT
+// A renamed variant would otherwise leave its old images in the sheet.
+rmSync(outDir, { recursive: true, force: true })
 mkdirSync(outDir, { recursive: true })
 
 const style = {

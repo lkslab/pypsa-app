@@ -62,7 +62,7 @@ _MAX_TOTAL_CELLS = 200_000
 _MAX_SERIES = 50
 # The chart slot height a figure may ask the card for, in px.
 MIN_HEIGHT = 240
-MAX_HEIGHT = 720
+MAX_HEIGHT = 960
 DEFAULT_HEIGHT = 360
 # Coordinate pairs across every map a figure carries; a clustered pypsa-eur
 # regions file simplified for the web is a few thousand.

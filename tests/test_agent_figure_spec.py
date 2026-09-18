@@ -626,10 +626,10 @@ def test_height_is_read_and_defaulted() -> None:
     )
 
 
-@pytest.mark.parametrize("height", [100, 721, 300.0, True, "360"])
+@pytest.mark.parametrize("height", [100, 961, 300.0, True, "360"])
 def test_rejects_a_height_out_of_range_or_of_the_wrong_type(height: Any) -> None:
     findings = _findings(_figure(height=height))
-    assert "240 and 720" in _by_path(findings, "height").message
+    assert "240 and 960" in _by_path(findings, "height").message
 
 
 def test_maps_are_returned_and_a_map_series_must_name_one() -> None:

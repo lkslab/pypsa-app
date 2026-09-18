@@ -34,7 +34,6 @@ import copy
 import hashlib
 import json
 import logging
-import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
@@ -96,6 +95,8 @@ from pypsa_app.backend.services.project_workdir import (
     SESSION_RUNS_DIR,
     SUBMISSION_CONFIG,
     SUBMISSION_SCENARIOS,
+    BundleRunKey,
+    bundle_run_key,
     next_submission_index,
     project_dir,
     session_dir,
@@ -109,7 +110,6 @@ from pypsa_app.backend.services.run_dispatch import (
 )
 from pypsa_app.backend.services.run_status import TERMINAL_STATUSES, active_run_ids
 from pypsa_app.backend.settings import settings
-from snakedispatch.control import APP_DIR
 
 if TYPE_CHECKING:
     import uuid
@@ -132,34 +132,12 @@ BundleVerdict = Literal["pass", "fail", "infra-error"]
 # finished, and each earns its own verdict.
 _CRASHED: frozenset[RunStatus] = frozenset({RunStatus.CRASHED})
 
-_BUNDLE_CONFIGFILE_RE = re.compile(
-    rf"{re.escape(APP_DIR)}/sessions/[^/]+/{re.escape(SESSION_RUNS_DIR)}"
-    rf"/(\d+)/{re.escape(SUBMISSION_CONFIG)}"
-)
-
 
 class BundleError(DomainError):
     """A bundle could not be submitted. Client-facing, so the message is
     fail lines or a plain sentence, never a filesystem path."""
 
     status_code = 422
-
-
-@dataclass(frozen=True)
-class BundleRunKey:
-    """Which submission a bundle run belongs to, as its configfile path
-    encodes it. The scenarios live in the submission's manifest."""
-
-    submission: int
-
-
-def bundle_run_key(configfile: str) -> BundleRunKey | None:
-    """The submission a bundle run's configfile encodes, `None` on any other
-    shape."""
-    match = _BUNDLE_CONFIGFILE_RE.fullmatch(configfile)
-    if match is None:
-        return None
-    return BundleRunKey(submission=int(match.group(1)))
 
 
 @dataclass(frozen=True)

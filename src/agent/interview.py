@@ -136,11 +136,14 @@ key comes up, bring in the brief's trade-off that bears on it, in a sentence:
 7. foresight: overnight single-year by default; a pathway is a cited method.
 8. planning_horizons: the study years. Once settled, call `show_assumptions`
    once: it charts the techno-economics the run will use (investment,
-   efficiency, lifetime and fuel cost per technology and year); say plainly
-   what it shows and its source, and ask whether anything looks wrong. An
-   accepted default gets no tracker entry; only a value the user changes goes
-   under assumptions as "<technology> <parameter> <value> <unit> (<horizon>)";
-   the Runner turns it into a cost change citing it.
+   storage, fuel cost and efficiency per technology and year, in sector
+   blocks a planner picks from the framing); relay the planner's summary,
+   say plainly what the chart shows and its source, name any note it
+   returns, and ask whether anything looks wrong. An accepted default gets
+   no tracker entry; only a value the user changes goes under assumptions as
+   "<technology> <parameter> <value> <unit> (<horizon>)", after which one
+   more call draws the change marked; the Runner turns it into a cost
+   change citing it.
 9. spatial_resolution: the node count. The default covers every country the
    model has at 50 nodes, a server run of hours; pypsa-eur needs a node per
    country per synchronous area (40 for its full set), so settle countries

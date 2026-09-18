@@ -712,6 +712,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent/figures/assumptions/catalogue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Assumptions Catalogue
+         * @description The cost rows a plan may name for the horizons, and the default plan.
+         *
+         *     What the assumptions planner chooses from before the consultant's tool
+         *     draws; the same data the draw reads.
+         */
+        get: operations["get_assumptions_catalogue_api_v1_agent_figures_assumptions_catalogue_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/figures/draw": {
         parameters: {
             query?: never;
@@ -2274,6 +2297,36 @@ export interface components {
             tracker: components["schemas"]["Verdict"];
         };
         /**
+         * AgentAssumptionsCatalogueResponse
+         * @description The rows the cost data holds for the study's horizons and the plan the
+         *     app would draw without a planner.
+         */
+        AgentAssumptionsCatalogueResponse: {
+            /** Catalogue */
+            catalogue: components["schemas"]["AgentAssumptionsCatalogueRow"][];
+            default_plan: components["schemas"]["AgentAssumptionsPlan"];
+            /** Horizons */
+            horizons: number[];
+            /** Source */
+            source: string;
+        };
+        /**
+         * AgentAssumptionsCatalogueRow
+         * @description One cost-table row a plan may name.
+         */
+        AgentAssumptionsCatalogueRow: {
+            /** Id */
+            id: string;
+            /** Investment Unit */
+            investment_unit: string;
+            /** Provides */
+            provides: string[];
+            /** Side Products */
+            side_products: string[];
+            /** Source */
+            source: string;
+        };
+        /**
          * AgentAssumptionsFigureResponse
          * @description The stored assumptions chart plus the numbers it draws.
          */
@@ -2288,6 +2341,8 @@ export interface components {
             media_type: string;
             /** Name */
             name: string;
+            /** Notes */
+            notes?: string[];
             /** Numbers */
             numbers: {
                 [key: string]: {
@@ -2296,8 +2351,49 @@ export interface components {
                     };
                 };
             };
+            plan: components["schemas"]["AgentAssumptionsPlan"];
             /** Source */
             source: string;
+            /** Technologies */
+            technologies: string[];
+        };
+        /**
+         * AgentAssumptionsGroup
+         * @description One sector block of the assumptions chart: a label over its rows.
+         */
+        AgentAssumptionsGroup: {
+            /** Label */
+            label: string;
+            /** Technologies */
+            technologies: string[];
+        };
+        /**
+         * AgentAssumptionsPlan
+         * @description What the assumptions chart shows: the rows, their sector blocks, and
+         *     how their efficiencies read.
+         *
+         *     Technology ids are cost-table row names. The groups partition the
+         *     technologies in the order drawn; a technology outside every group lands
+         *     in a trailing "Other" block. Efficiency kinds are listed only where they
+         *     differ from a plain efficiency; side products name the `efficiency-<x>`
+         *     parameters of the row to draw as hollow points.
+         */
+        AgentAssumptionsPlan: {
+            /** Efficiency Kinds */
+            efficiency_kinds?: {
+                [key: string]: "efficiency" | "cop" | "round_trip";
+            };
+            /** Groups */
+            groups?: components["schemas"]["AgentAssumptionsGroup"][];
+            /**
+             * Plain Summary
+             * @default
+             */
+            plain_summary: string;
+            /** Side Products */
+            side_products?: {
+                [key: string]: string[];
+            };
             /** Technologies */
             technologies: string[];
         };
@@ -2308,6 +2404,7 @@ export interface components {
         AgentAssumptionsRequest: {
             /** Horizons */
             horizons?: number[] | null;
+            plan?: components["schemas"]["AgentAssumptionsPlan"] | null;
             /** Technologies */
             technologies?: string[] | null;
         };
@@ -5967,6 +6064,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentAssumptionsFigureResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_assumptions_catalogue_api_v1_agent_figures_assumptions_catalogue_get: {
+        parameters: {
+            query?: {
+                horizons?: number[] | null;
+            };
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentAssumptionsCatalogueResponse"];
                 };
             };
             /** @description Validation Error */

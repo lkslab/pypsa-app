@@ -327,23 +327,49 @@ async def promote_network_impl(
     return {"error": _back_channel_error(response)}
 
 
+async def fetch_assumptions_catalogue(
+    deps: TurnDeps, horizons: list[int] | None
+) -> dict[str, Any]:
+    """The cost rows a plan may name for the horizons, and the app's default
+    plan: what the assumptions planner chooses from."""
+    _require_project_dir(deps)
+    params = {"horizons": horizons} if horizons else None
+    try:
+        response = await deps.http.get(
+            f"{deps.app_base_url}/api/v1/agent/figures/assumptions/catalogue",
+            headers=_headers(deps),
+            params=params,
+        )
+    except httpx.HTTPError as e:
+        msg = f"Could not read the assumptions catalogue: {e}"
+        raise ModelRetry(msg) from e
+    if not response.is_success:
+        raise ModelRetry(_back_channel_error(response))
+    return json_dict(response)
+
+
 async def show_assumptions_impl(
     deps: TurnDeps,
     technologies: list[str] | None,
     horizons: list[int] | None,
+    plan: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Ask the app to draw the techno-economic sign-off chart for this session.
 
     The app reads the workflow's cost data, applies the cost config and
     stores the figure; the result carries the figure reference the chat
-    shows plus the numbers per horizon and technology.
+    shows plus the numbers per horizon and technology. A `plan` (the
+    assumptions planner's) travels only when there is one.
     """
     _require_project_dir(deps)
+    body: dict[str, Any] = {"technologies": technologies, "horizons": horizons}
+    if plan is not None:
+        body["plan"] = plan
     try:
         response = await deps.http.post(
             f"{deps.app_base_url}/api/v1/agent/figures/assumptions",
             headers=_headers(deps),
-            json={"technologies": technologies, "horizons": horizons},
+            json=body,
         )
     except httpx.HTTPError as e:
         msg = f"Could not draw the assumptions chart: {e}"

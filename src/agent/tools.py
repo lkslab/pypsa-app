@@ -16,6 +16,7 @@ from pydantic_ai import Agent, RunContext
 from pydantic_ai.tools import ToolDefinition
 
 from agent.artifact_tools import artifact_toolset
+from agent.assumptions_planner import show_assumptions_planned
 from agent.bundle_tools import bundle_toolset
 from agent.check_tools import check_toolset
 from agent.deps import TurnDeps, json_dict, json_list
@@ -36,7 +37,6 @@ from agent.workdir import (
     create_workspace_impl,
     promote_network_impl,
     read_file_impl,
-    show_assumptions_impl,
     workspace_status_impl,
 )
 
@@ -215,14 +215,23 @@ async def show_assumptions(
     """Show the techno-economic assumptions the run will use as a chart.
 
     The app draws it from the workflow's technology-data costs with the cost
-    config applied: investment, efficiency, lifetime and fuel cost per
-    technology and planning year, shown inline in the conversation. Omit
-    `technologies` for the electricity config's carriers, `horizons` for the
-    tracker's settled planning_horizons. Returns the figure reference and
-    `numbers`, per horizon and technology, which are what to quote to the
-    user; a default the user accepts needs no tracker entry.
+    config applied: investment, storage, fuel cost and efficiency per
+    technology and planning year, in sector blocks, shown inline in the
+    conversation. Without `technologies` a nested planner picks the rows
+    and the blocks from the study framing (the tracker, its topic and
+    carrier cards) on top of the electricity config's carriers and the
+    tracker's sectors; pass `technologies` only when the user names them.
+    Omit `horizons` for the tracker's settled planning_horizons. Returns
+    the figure reference, `numbers` per horizon and technology (what to
+    quote to the user), `plan` (what was drawn), `notes` (what a plan lost,
+    which tracker assumptions were ignored) and `planner` (its summary to
+    relay, or why it was skipped or failed). A default the user accepts
+    needs no tracker entry; a changed value goes under the tracker's
+    assumptions key and the next call draws it, marked.
     """
-    return await show_assumptions_impl(ctx.deps, technologies, horizons)
+    return await show_assumptions_planned(
+        ctx.deps, technologies, horizons, usage=ctx.usage, parent_id=ctx.tool_call_id
+    )
 
 
 @agent.tool(prepare=_exec_enabled)

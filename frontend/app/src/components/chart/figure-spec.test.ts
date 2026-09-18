@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import type { ECharts } from "echarts"
-import { bindFigure, probeTooltip, type FigureSpec, type FigureStyle } from "./figure-spec"
+import { bindFigure, breakAtHyphens, probeTooltip, type FigureSpec, type FigureStyle } from "./figure-spec"
 
 const plain: FigureStyle = { colorFor: () => undefined, nameFor: (name) => name }
 const styled = (color: string | undefined, name?: string): FigureStyle => ({
@@ -180,6 +180,65 @@ describe("bindFigure display names, item colours and maps", () => {
     nameFor: (n) => ({ onwind: "Onshore Wind", solar: "Solar" })[n] ?? n,
   }
 
+  it("breaks a hyphenated word at the hyphen when it would not fit the label width", () => {
+    expect(breakAtHyphens("Combined-Cycle Gas", 66, 11)).toBe("Combined-\nCycle Gas")
+    expect(breakAtHyphens("Combined-Cycle Gas", 200, 11)).toBe("Combined-Cycle Gas")
+    expect(breakAtHyphens("Open-Cycle Gas", 66, 11)).toBe("Open-Cycle Gas")
+    expect(breakAtHyphens("Biomass-to-liquid", 78, 11)).toBe("Biomass-to-\nliquid")
+    expect(breakAtHyphens("Combined-Cycle Gas", undefined, 11)).toBe("Combined-Cycle Gas")
+    const input: FigureSpec = {
+      version: 1,
+      option: {
+        xAxis: { type: "category", data: ["CCGT"], axisLabel: { width: 60, fontSize: 11 } },
+        yAxis: { type: "value" },
+        series: [{ type: "bar", data: [1] }],
+      },
+      datasets: {},
+    }
+    const named: FigureStyle = { colorFor: () => undefined, nameFor: () => "Combined-Cycle Gas" }
+    const out = bindFigure(input, named).option as { xAxis: { axisLabel: { formatter: (v: unknown) => string } } }
+    expect(out.xAxis.axisLabel.formatter("CCGT")).toBe("Combined-\nCycle Gas")
+  })
+
+  it("shows a category's related ids under its label and in the hover, and an item's detail line", () => {
+    const named: FigureStyle = {
+      colorFor: () => undefined,
+      nameFor: (n) => ({ gas: "Gas", CCGT: "Combined-Cycle Gas", "gas boiler": "Gas boiler" })[n] ?? n,
+    }
+    const input: FigureSpec = {
+      version: 1,
+      option: {
+        xAxis: { type: "category", data: [{ value: "gas", note: ["CCGT", "gas boiler"] }, "coal"] },
+        yAxis: { type: "value", name: "EUR/MWh" },
+        tooltip: { trigger: "axis" },
+        series: [{ type: "bar", name: "2030", data: [{ name: "gas", value: 28.4, detail: "IEA WEO" }, 9] }],
+      },
+      datasets: {},
+    }
+    const out = bindFigure(input, named).option as {
+      xAxis: { axisLabel: { formatter: (v: unknown) => string } }
+      tooltip: { formatter: (p: unknown) => string }
+    }
+    expect(out.xAxis.axisLabel.formatter("gas")).toBe("Gas\n(Combined-Cycle Gas, Gas boiler)")
+    expect(out.xAxis.axisLabel.formatter("coal")).toBe("coal")
+    const html = out.tooltip.formatter([
+      {
+        axisType: "xAxis.category",
+        axisValueLabel: "gas",
+        seriesName: "2030",
+        seriesType: "bar",
+        name: "gas",
+        value: 28.4,
+        data: { name: "gas", value: 28.4, detail: "IEA WEO" },
+        marker: "",
+      },
+    ])
+    expect(html).toContain("Gas <span")
+    expect(html).toContain("for Combined-Cycle Gas, Gas boiler")
+    expect(html).toContain("<b>28.4</b> EUR/MWh")
+    expect(html).toContain(">IEA WEO</span>")
+  })
+
   it("installs name formatters on the legend, category axes and labels without renaming anything", () => {
     const input = spec({
       option: {
@@ -286,6 +345,33 @@ describe("bindFigure display names, item colours and maps", () => {
     expect(out.height).toBe(480)
     // The same content always gets the same name.
     expect(Object.keys(bindFigure(input, style).maps)).toEqual([hashed])
+  })
+
+  it("colours a graph's edges by the bus carrier they name", () => {
+    const input = spec({
+      option: {
+        series: [
+          {
+            type: "graph",
+            name: "conversions",
+            itemStyle: { color: "#8c8c8c" },
+            data: [{ name: "AC" }, { name: "onwind" }],
+            links: [
+              { source: "onwind", target: "AC", carrier: "AC" },
+              { source: "AC", target: "onwind", carrier: "AC", lineStyle: { color: "#000" } },
+              { source: "AC", target: "onwind" },
+            ],
+          },
+        ],
+      },
+      datasets: {},
+    })
+    const out = bindFigure(input, styled("#70af1d", "AC")).option as {
+      series: { itemStyle: { color: string }; links: { lineStyle?: { color?: string } }[] }[]
+    }
+    expect(out.series[0].links.map((l) => l.lineStyle?.color)).toEqual(["#70af1d", "#000", undefined])
+    // The series' own colour is kept, so the sector fills stay untouched.
+    expect(out.series[0].itemStyle.color).toBe("#8c8c8c")
   })
 
   it("defaults the height and adds a grid only where axes exist without one", () => {

@@ -16,6 +16,7 @@ import yaml
 
 from pypsa_app.backend.services.agent import assumptions_figure as af
 from pypsa_app.backend.services.agent.figure_spec import validate_figure
+from pypsa_app.backend.services.agent.figure_templates import CapacityFactor
 
 COSTS = Path(__file__).parent / "fixtures" / "costs"
 COSTS_CFG = {
@@ -219,31 +220,67 @@ def test_build_figure_validates_with_one_series_per_horizon_and_panel() -> None:
 
     spec = validate_figure(json.dumps(figure).encode(), max_bytes=1 << 20)
     assert spec.height >= 240
-    # Five panels the data provides (investment per kW and per kWh, efficiency,
-    # lifetime, fuel), one bar series per horizon on each.
+    # Four panels the data provides (investment per kW and per kWh, efficiency,
+    # fuel), each over the technologies that have the quantity, one series
+    # per horizon: bars on the cost panels, points on the efficiency one.
     assert [(t["text"], t["subtext"]) for t in figure["option"]["title"]] == [
         ("Investment", "EUR/kW"),
         ("Storage", "EUR/kWh"),
-        ("Efficiency", "per unit"),
-        ("Lifetime", "years"),
+        ("Efficiency", "per unit · round trip for storage"),
         ("Fuel cost", "EUR/MWh th"),
     ]
-    assert len(figure["option"]["series"]) == 5 * 2
-    assert set(figure["datasets"]) == {"h2030", "h2040"}
+    # The battery's power capacity (its inverter) joins the per-kW panel and
+    # its round trip the efficiency one.
+    assert [x["data"] for x in figure["option"]["xAxis"]] == [
+        ["onwind", "CCGT", "battery storage"],
+        ["battery storage"],
+        ["CCGT", "battery storage"],
+        # The fuel panel is keyed by the fuel, naming what burns it.
+        [{"value": "gas", "note": ["CCGT"]}],
+    ]
+    kinds = [(s["type"], s["name"]) for s in figure["option"]["series"]]
+    assert kinds == [
+        ("bar", "2030"),
+        ("bar", "2040"),
+        ("bar", "2030"),
+        ("bar", "2040"),
+        ("scatter", "battery storage"),
+        ("scatter", "2030"),
+        ("scatter", "2040"),
+        ("bar", "2030"),
+        ("bar", "2040"),
+    ]
+    # Across horizons every series keeps the carrier colours and the later
+    # horizon is toned down; bar labels stay off.
+    first, second = figure["option"]["series"][:2]
+    assert first["colorBy"] == second["colorBy"] == "data"
+    assert first["itemStyle"]["opacity"] == 1.0
+    assert second["itemStyle"]["opacity"] == pytest.approx(0.35)
+    assert first["label"]["show"] is False
+    assert set(figure["datasets"]) == {"h2030", "h2040", "efficiencies", "fuels"}
     columns = figure["datasets"]["h2040"]["columns"]
     rows = {
         r[0]: dict(zip(columns, r, strict=True))
         for r in figure["datasets"]["h2040"]["rows"]
     }
-    assert rows["onwind"]["capex_eur_per_kw"] == pytest.approx(1200.0)
+    assert rows["onwind"]["capex_eur_per_kw"] == 1200
     assert rows["onwind"]["capex_eur_per_kwh"] is None  # not a store
     assert rows["battery storage"]["capex_eur_per_kwh"] == pytest.approx(120.0)
-    assert rows["battery storage"]["capex_eur_per_kw"] is None
-    assert rows["CCGT"]["fuel_eur_per_mwh_th"] == pytest.approx(28.4158)
-    # onwind has no efficiency or fuel row: fill values draw no bar.
+    assert rows["battery storage"]["capex_eur_per_kw"] == 214  # the inverter
+    round_trip = next(
+        s for s in figure["option"]["series"] if s["name"] == "battery storage"
+    )
+    assert round_trip["data"][0]["value"] == ["battery storage", 0.92]
+    assert round_trip["label"]["formatter"] == "{@[1]}\n{t|round trip}"
+    assert rows["CCGT"]["fuel_eur_per_mwh_th"] == pytest.approx(28.4)
+    # onwind has no efficiency or fuel row: fill values draw nothing.
     assert rows["onwind"]["efficiency"] is None
     assert rows["onwind"]["fuel_eur_per_mwh_th"] is None
-    assert figure["option"]["legend"]["data"] == ["2030", "2040"]
+    legend = figure["option"]["legend"]["data"]
+    assert [(e["name"], e["itemStyle"]["opacity"]) for e in legend] == [
+        ("2030", 1.0),
+        ("2040", pytest.approx(0.35)),
+    ]
 
 
 def test_build_figure_drops_panels_the_data_does_not_provide() -> None:
@@ -251,8 +288,54 @@ def test_build_figure_drops_panels_the_data_does_not_provide() -> None:
 
     figure = af.build_assumptions_figure(tables, ["onwind", "solar"])
 
-    assert [t["text"] for t in figure["option"]["title"]] == ["Investment", "Lifetime"]
-    assert len(figure["option"]["series"]) == 2
+    # Renewables carry no efficiency, fuel or per-kWh investment; lifetime is
+    # not charted at all.
+    assert [t["text"] for t in figure["option"]["title"]] == ["Investment"]
+    (bars,) = figure["option"]["series"]
+    # One horizon: bars coloured by carrier, values labelled, corners rounded.
+    assert bars["colorBy"] == "data"
+    # Each bar carries its row's source for the hover.
+    assert bars["data"] == [
+        {"name": "onwind", "value": 1383, "detail": "DEA technology catalogue"},
+        {"name": "solar", "value": 683, "detail": "DEA technology catalogue"},
+    ]
+    assert bars["label"]["show"] is True
+    assert bars["itemStyle"]["borderRadius"] == [5, 5, 0, 0]
+    assert "legend" not in figure["option"]
+
+
+def test_capacity_factors_draw_a_range_with_the_mean_beside_efficiencies() -> None:
+    tables = {2030: af.prepare_costs_table(_raw(2030), COSTS_CFG)}
+    cfs = {
+        "onwind": CapacityFactor(
+            low_region="IT", low=0.17, high_region="IE", high=0.39, mean=0.27
+        )
+    }
+
+    figure = af.build_assumptions_figure(tables, ["onwind", "CCGT"], cfs)
+
+    validate_figure(json.dumps(figure).encode(), max_bytes=1 << 20)
+    titles = {t["text"]: t["subtext"] for t in figure["option"]["title"]}
+    assert titles["Efficiency"].startswith("per unit · ")
+    assert "capacity factor" in titles["Efficiency"]
+    efficiency = figure["option"]["xAxis"][
+        [t["text"] for t in figure["option"]["title"]].index("Efficiency")
+    ]
+    assert efficiency["data"] == ["onwind", "CCGT"]
+    by_kind = {(s["type"], s["name"]): s for s in figure["option"]["series"]}
+    span = by_kind[("line", "onwind")]
+    assert [(d["name"], d["value"]) for d in span["data"]] == [
+        ("IT", ["onwind", 0.17]),
+        ("IE", ["onwind", 0.39]),
+    ]
+    mean = by_kind[("scatter", "onwind")]
+    assert mean["data"][0]["value"] == ["onwind", 0.27]
+    assert mean["data"][0]["label"]["formatter"] == "capacity factor"
+    points = by_kind[("scatter", "2030")]
+    assert points["data"] == [{"name": "CCGT", "value": ["CCGT", 0.58]}]
+    assert figure["datasets"]["capacity_factors"]["rows"] == [
+        ["onwind", "IT", 0.17, "IE", 0.39, 0.27]
+    ]
 
 
 def test_technology_numbers_are_json_friendly() -> None:
@@ -263,3 +346,75 @@ def test_technology_numbers_are_json_friendly() -> None:
     assert numbers["capex_eur_per_kw"] == pytest.approx(189.861)
     assert numbers["fuel_eur_per_mwh_th"] == 0
     assert json.dumps(numbers)
+
+
+# --- the user's changes -----------------------------------------------------------
+
+
+def test_parse_overrides_reads_the_tracker_entry_form() -> None:
+    parsed, ignored = af.parse_overrides(
+        [
+            "onwind investment 1200 EUR/kW (2030)",
+            "CCGT efficiency 0,6 per unit",
+            "battery storage lifetime 30 years (2040)",
+            "onwind cheaper please",
+            42,
+        ]
+    )
+
+    assert [
+        (o.technology, o.attribute, o.value, o.unit, o.horizon) for o in parsed
+    ] == [
+        ("onwind", "investment", 1200.0, "EUR/kW", 2030),
+        ("CCGT", "efficiency", 0.6, "per unit", None),
+        ("battery storage", "lifetime", 30.0, "years", 2040),
+    ]
+    assert len(ignored) == 2
+    assert ignored[0].startswith("Ignored assumption 'onwind cheaper please'")
+    assert af.parse_overrides(None) == ([], [])
+
+
+def test_apply_overrides_changes_the_cell_recomputes_costs_and_marks_the_bar() -> None:
+    tables = {
+        2030: af.prepare_costs_table(_raw(2030), COSTS_CFG),
+        2040: af.prepare_costs_table(_raw(2040), COSTS_CFG),
+    }
+    before = float(tables[2030].loc["onwind", "capital_cost"])
+    parsed, _ = af.parse_overrides(
+        [
+            "onwind investment 1200 EUR/kW (2030)",
+            "CCGT efficiency 0.6 per unit",
+            "warp drive investment 1 EUR/kW (2030)",
+            "onwind investment 1 EUR/kW (2050)",
+        ]
+    )
+
+    details, ignored = af.apply_overrides(tables, parsed)
+
+    dea = "(DEA technology catalogue)"
+    assert tables[2030].loc["onwind", "investment"] == 1200e3
+    assert tables[2030].loc["onwind", "capital_cost"] < before
+    # No horizon: every table.
+    assert tables[2030].loc["CCGT", "efficiency"] == 0.6
+    assert tables[2040].loc["CCGT", "efficiency"] == 0.6
+    assert details == {
+        "2030": {
+            "onwind": f"investment changed by you from 1383.31 {dea}",
+            "CCGT": f"efficiency changed by you from 0.58 {dea}",
+        },
+        "2040": {"CCGT": f"efficiency changed by you from 0.58 {dea}"},
+    }
+    assert [i.split(":")[0] for i in ignored] == [
+        "Ignored assumption 'warp drive investment 1 EUR/kW (2030)'",
+        "Ignored assumption 'onwind investment 1 EUR/kW (2050)'",
+    ]
+
+    figure = af.build_assumptions_figure(tables, ["onwind", "solar"], details=details)
+
+    investment = next(s for s in figure["option"]["series"] if s["name"] == "2030")
+    assert investment["data"][0] == {
+        "name": "onwind",
+        "value": 1200,
+        "detail": f"investment changed by you from 1383.31 {dea}",
+    }
+    assert investment["data"][1]["detail"] == "DEA technology catalogue"

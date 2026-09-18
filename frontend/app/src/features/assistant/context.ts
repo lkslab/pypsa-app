@@ -79,6 +79,7 @@ const SUBAGENT_LABEL: Record<string, string> = {
   results_analyst: "Results analyst",
   report_writer: "Report writer",
   runner: "Runner",
+  assumptions_planner: "Assumptions planner",
   plotter: "Plotter",
 }
 
@@ -93,6 +94,7 @@ const DISPATCHES: Record<string, string> = {
   analyse_results: "results_analyst",
   compile_report: "report_writer",
   compile_bundle: "runner",
+  show_assumptions: "assumptions_planner",
   plot: "plotter",
 }
 

@@ -54,9 +54,17 @@ interface SeriesEntry extends StyledItem {
   areaStyle?: { color?: unknown; [key: string]: unknown }
   label?: { formatter?: unknown; [key: string]: unknown }
   data?: unknown
+  links?: unknown
   map?: string
   datasetId?: unknown
   encode?: unknown
+}
+
+/** A graph edge; the conversion graph names the bus carrier each one touches. */
+interface GraphLink {
+  carrier?: unknown
+  lineStyle?: { color?: unknown; [key: string]: unknown }
+  [key: string]: unknown
 }
 
 interface AxisEntry {
@@ -117,6 +125,30 @@ function materialisePie(series: SeriesEntry, spec: FigureSpec) {
 }
 
 /** A short stable name for a map's content, so identical maps share one ECharts registration. */
+/**
+ * ECharts wraps a label only at spaces, so a hyphenated word wider than the
+ * label's width breaks mid-word ("Combined-C / ycle Gas"). Put a line break
+ * after each hyphen of a word that would not fit; short names stay whole.
+ * The width estimate is the usual sans-serif average of 0.55 em per glyph.
+ */
+export function breakAtHyphens(name: string, width: number | undefined, fontSize: number): string {
+  if (width === undefined || !name.includes("-")) return name
+  const fits = (text: string) => text.length * fontSize * 0.55 <= width
+  const breakWord = (word: string) => {
+    if (fits(word)) return word
+    // Greedy: keep hyphenated parts together while they fit the width.
+    const parts = word.split(/(?<=-)/)
+    const lines: string[] = []
+    for (const part of parts) {
+      const last = lines[lines.length - 1]
+      if (last !== undefined && fits(last + part)) lines[lines.length - 1] = last + part
+      else lines.push(part)
+    }
+    return lines.join("\n")
+  }
+  return name.split(" ").map(breakWord).join(" ")
+}
+
 function hashName(text: string): string {
   let h = 2166136261
   for (let i = 0; i < text.length; i++) {
@@ -176,11 +208,33 @@ function itemName(p: TooltipParams): string {
  * figure carried ("{b}: {c} TWh ({d}%)") is honoured with the same
  * substitutions, since it names the unit the client cannot know.
  */
+/** Category axis entries of the form `{value, note: [ids]}`: the ids related to a category. */
+function categoryNotes(axes: AxisEntry[]): Map<string, string[]> {
+  const notes = new Map<string, string[]>()
+  for (const axis of axes) {
+    if (axis.type !== "category" || !Array.isArray(axis.data)) continue
+    for (const entry of axis.data as unknown[]) {
+      if (!entry || typeof entry !== "object") continue
+      const { value, note } = entry as { value?: unknown; note?: unknown }
+      if (typeof value === "string" && Array.isArray(note)) notes.set(value, note.filter((n): n is string => typeof n === "string"))
+    }
+  }
+  return notes
+}
+
+/** A data item's `detail`: free text the hover shows under the value (a source, say). */
+function itemDetail(p: TooltipParams): string {
+  const data = p.data as { detail?: unknown } | null | undefined
+  return data && typeof data === "object" && typeof data.detail === "string" ? data.detail : ""
+}
+
 function tooltipFormatter(
   template: string | undefined,
   unitFor: (p: TooltipParams) => string,
   nameFor: FigureStyle["nameFor"],
+  noteFor: (value: string) => string = () => "",
 ) {
+  const muted = (text: string) => `<span style="opacity:.65;font-size:.9em">${escapeHtml(text)}</span>`
   const fill = (p: TooltipParams) => {
     const values = pointValues(p)
     const number = values.map(formatNumber).join(" / ")
@@ -196,18 +250,22 @@ function tooltipFormatter(
     }
     const unit = unitFor(p)
     const amount = `<b>${number}</b>${unit ? ` ${escapeHtml(unit)}` : ""}`
-    if (p.percent != null) return `${p.marker ?? ""}${name} ${amount} (${formatNumber(p.percent)}%)`
+    const detail = itemDetail(p)
+    const tail = detail ? `<br/>${muted(detail)}` : ""
+    if (p.percent != null) return `${p.marker ?? ""}${name} ${amount} (${formatNumber(p.percent)}%)${tail}`
     const label = series && name && series !== name ? `${series} · ${name}` : series || name
-    return `${p.marker ?? ""}${label ? `${label} ` : ""}${amount}`
+    return `${p.marker ?? ""}${label ? `${label} ` : ""}${amount}${tail}`
   }
   return (params: TooltipParams | TooltipParams[]) => {
     if (!Array.isArray(params)) return fill(params)
     if (!params.length) return ""
     const first = params[0]
-    const header = first.axisType?.startsWith("category")
-      ? escapeHtml(nameFor(first.axisValueLabel ?? ""))
-      : escapeHtml(first.axisValueLabel ?? "")
-    return [header, ...params.map(fill)].filter(Boolean).join("<br/>")
+    const raw = first.axisValueLabel ?? ""
+    // ECharts reports the axis as "xAxis.category" / "yAxis.category".
+    const category = first.axisType?.includes("category") ?? false
+    const note = category ? noteFor(raw) : ""
+    const header = category ? escapeHtml(nameFor(raw)) : escapeHtml(raw)
+    return [note ? `${header} ${muted(`for ${note}`)}` : header, ...params.map(fill)].filter(Boolean).join("<br/>")
   }
 }
 
@@ -263,19 +321,48 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle): BoundFigure {
         }
       }
     }
+    if (entry.type === "graph") {
+      // Conversion graph: nodes are filled by sector server-side; every
+      // edge names the bus carrier it touches and takes that carrier's colour.
+      for (const link of asList<GraphLink>(entry.links)) {
+        if (typeof link.carrier !== "string" || link.lineStyle?.color !== undefined) continue
+        const color = colorFor(link.carrier)
+        if (color) link.lineStyle = { ...link.lineStyle, color }
+      }
+    }
     if ((entry.type === "pie" || entry.type === "sankey") && entry.label?.formatter === undefined) {
       entry.label = { ...entry.label, formatter: (p: { name?: string }) => nameFor(p.name ?? "") }
     }
   }
 
-  const legend = option.legend as { formatter?: unknown; type?: string; [key: string]: unknown } | undefined
-  if (legend && legend.formatter === undefined) legend.formatter = (name: string) => nameFor(name)
-  if (legend && legend.type === undefined) legend.type = "scroll"
+  const legends = asList<{ formatter?: unknown; type?: string; [key: string]: unknown }>(option.legend)
+  for (const legend of legends) {
+    if (legend.formatter === undefined) legend.formatter = (name: string) => nameFor(name)
+    if (legend.type === undefined) legend.type = "scroll"
+  }
+  const legend = legends.length > 0
 
   const axes = [...asList<AxisEntry>(option.xAxis), ...asList<AxisEntry>(option.yAxis)]
+  const notes = categoryNotes(axes)
+  const noteFor = (value: string) => {
+    const ids = notes.get(value)
+    return ids?.length ? ids.map(nameFor).join(", ") : ""
+  }
   for (const axis of axes) {
     if (axis.type === "category" && axis.axisLabel?.formatter === undefined) {
-      axis.axisLabel = { ...axis.axisLabel, formatter: (value: unknown) => nameFor(String(value)) }
+      const label = axis.axisLabel as { width?: unknown; fontSize?: unknown } | undefined
+      const width = typeof label?.width === "number" ? label.width : undefined
+      const fontSize = typeof label?.fontSize === "number" ? label.fontSize : 12
+      // Plain text on purpose: a rich-text label would switch off ECharts'
+      // width-based word wrapping for the whole label.
+      axis.axisLabel = {
+        ...axis.axisLabel,
+        formatter: (value: unknown) => {
+          const name = breakAtHyphens(nameFor(String(value)), width, fontSize)
+          const note = noteFor(String(value))
+          return note ? `${name}\n(${note})` : name
+        },
+      }
     }
   }
 
@@ -288,7 +375,7 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle): BoundFigure {
   const tooltip = option.tooltip as { formatter?: unknown; [key: string]: unknown } | undefined
   if (tooltip && typeof tooltip.formatter !== "function") {
     const template = typeof tooltip.formatter === "string" ? tooltip.formatter : undefined
-    tooltip.formatter = tooltipFormatter(template, unitFor, nameFor)
+    tooltip.formatter = tooltipFormatter(template, unitFor, nameFor, noteFor)
   }
 
   // Light house defaults for a model-authored option that set none.

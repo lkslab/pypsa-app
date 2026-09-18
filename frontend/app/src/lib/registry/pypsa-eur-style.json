@@ -27,6 +27,10 @@
     "niceName": "BioSNG CC",
     "color": "#45233b"
   },
+  "BtL": {
+    "niceName": "Biomass-to-liquid",
+    "color": "#32CD32"
+  },
   "CC": {
     "niceName": "CC",
     "color": "#f29dae"
@@ -379,9 +383,17 @@
     "niceName": "Building retrofitting",
     "color": "#8487e8"
   },
+  "central air-sourced heat pump": {
+    "niceName": "Air heat pump (district)",
+    "color": "#36eb41"
+  },
   "central heat": {
     "niceName": "Central heat",
     "color": "#cc1f1f"
+  },
+  "central water tank storage": {
+    "niceName": "Water tank (district heat)",
+    "color": "#e69487"
   },
   "co2": {
     "niceName": "Co2",
@@ -423,9 +435,29 @@
     "niceName": "Curtailment",
     "color": "#d0d0d0"
   },
+  "decentral air-sourced heat pump": {
+    "niceName": "Air heat pump (buildings)",
+    "color": "#36eb41"
+  },
+  "decentral gas boiler": {
+    "niceName": "Gas boiler",
+    "color": "#db6a25"
+  },
+  "decentral ground-sourced heat pump": {
+    "niceName": "Ground heat pump",
+    "color": "#2fb537"
+  },
   "decentral heat": {
     "niceName": "Decentral heat",
     "color": "#750606"
+  },
+  "decentral resistive heater": {
+    "niceName": "Resistive heater",
+    "color": "#d8f9b8"
+  },
+  "decentral water tank storage": {
+    "niceName": "Water tank (building)",
+    "color": "#e69487"
   },
   "demand": {
     "niceName": "Demand",
@@ -801,7 +833,7 @@
   },
   "methanolisation": {
     "niceName": "Methanolisation",
-    "color": "#00FFBF"
+    "color": "#83d6d5"
   },
   "municipal solid waste": {
     "niceName": "Municipal solid waste",

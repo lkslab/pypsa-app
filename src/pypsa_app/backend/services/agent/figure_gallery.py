@@ -33,6 +33,10 @@ from pypsa_app.backend.services.agent.assumptions_figure import (
     build_assumptions_figure,
     prepare_costs_table,
 )
+from pypsa_app.backend.services.agent.assumptions_plan import (
+    default_plan,
+    template_args,
+)
 from pypsa_app.backend.services.agent.figure_spec import validate_figure
 from pypsa_app.backend.services.agent.figure_templates import FigureTemplateError
 from pypsa_app.backend.services.agent.figures import FIGURE_JSON_MAX_BYTES
@@ -187,6 +191,54 @@ _RAW_2030: tuple[tuple[str, str, float, str, str], ...] = (
     ("hydrogen storage underground", "FOM", 0.0, "%/year", "DEA"),
     ("hydrogen storage underground", "investment", 2.0, "EUR/kWh", "DEA"),
     ("hydrogen storage underground", "lifetime", 100.0, "years", "DEA"),
+    # Heating: heat pumps carry their coefficient of performance as the
+    # efficiency, boilers burn gas.
+    ("decentral air-sourced heat pump", "FOM", 2.0, "%/year", "DEA"),
+    ("decentral air-sourced heat pump", "efficiency", 3.4, "per unit", "DEA"),
+    ("decentral air-sourced heat pump", "investment", 1050.0, "EUR/kW_th", "DEA"),
+    ("decentral air-sourced heat pump", "lifetime", 18.0, "years", "DEA"),
+    ("central air-sourced heat pump", "FOM", 0.2, "%/year", "DEA"),
+    ("central air-sourced heat pump", "efficiency", 3.6, "per unit", "DEA"),
+    ("central air-sourced heat pump", "investment", 980.0, "EUR/kW_th", "DEA"),
+    ("central air-sourced heat pump", "lifetime", 25.0, "years", "DEA"),
+    ("decentral ground-sourced heat pump", "FOM", 2.0, "%/year", "DEA"),
+    ("decentral ground-sourced heat pump", "efficiency", 4.0, "per unit", "DEA"),
+    ("decentral ground-sourced heat pump", "investment", 1600.0, "EUR/kW_th", "DEA"),
+    ("decentral ground-sourced heat pump", "lifetime", 20.0, "years", "DEA"),
+    ("decentral resistive heater", "FOM", 2.0, "%/year", "DEA"),
+    ("decentral resistive heater", "efficiency", 0.99, "per unit", "DEA"),
+    ("decentral resistive heater", "investment", 100.0, "EUR/kW_th", "DEA"),
+    ("decentral resistive heater", "lifetime", 20.0, "years", "DEA"),
+    ("decentral gas boiler", "FOM", 2.0, "%/year", "DEA"),
+    ("decentral gas boiler", "efficiency", 0.95, "per unit", "DEA"),
+    ("decentral gas boiler", "fuel", 28.4158, "EUR/MWh_th", "IEA WEO"),
+    ("decentral gas boiler", "investment", 300.0, "EUR/kW_th", "DEA"),
+    ("decentral gas boiler", "lifetime", 20.0, "years", "DEA"),
+    ("central water tank storage", "investment", 0.75, "EUR/kWh", "DEA"),
+    ("central water tank storage", "lifetime", 40.0, "years", "DEA"),
+    ("decentral water tank storage", "investment", 19.0, "EUR/kWh", "DEA"),
+    ("decentral water tank storage", "lifetime", 20.0, "years", "DEA"),
+    # Fuels: conversion plants in per-kW of their product, feedstocks as fuel.
+    ("Fischer-Tropsch", "FOM", 3.0, "%/year", "DEA"),
+    ("Fischer-Tropsch", "efficiency", 0.7, "per unit", "DEA"),
+    ("Fischer-Tropsch", "investment", 980.0, "EUR/kW_FT", "DEA"),
+    ("Fischer-Tropsch", "lifetime", 25.0, "years", "DEA"),
+    ("electrobiofuels", "FOM", 3.0, "%/year", "DEA"),
+    ("electrobiofuels", "efficiency", 0.78, "per unit", "DEA"),
+    ("electrobiofuels", "investment", 1660.0, "EUR/kW_th", "DEA"),
+    ("electrobiofuels", "lifetime", 25.0, "years", "DEA"),
+    ("BtL", "FOM", 3.0, "%/year", "DEA"),
+    ("BtL", "efficiency", 0.42, "per unit", "DEA"),
+    ("BtL", "efficiency-electricity", 0.08, "per unit", "DEA"),
+    ("BtL", "investment", 3200.0, "EUR/kW_th", "DEA"),
+    ("BtL", "lifetime", 25.0, "years", "DEA"),
+    ("methanolisation", "FOM", 3.0, "%/year", "DEA"),
+    ("methanolisation", "efficiency", 0.86, "per unit", "DEA"),
+    ("methanolisation", "efficiency-heat", 0.1, "per unit", "DEA"),
+    ("methanolisation", "investment", 720.0, "EUR/kW_MeOH", "DEA"),
+    ("methanolisation", "lifetime", 25.0, "years", "DEA"),
+    ("solid biomass", "fuel", 12.0, "EUR/MWh_th", "JRC ENSPRESO"),
+    ("biogas", "fuel", 62.0, "EUR/MWh_th", "JRC ENSPRESO"),
 )
 
 # Investment learning per horizon, the ratio technology-data carries between
@@ -226,14 +278,56 @@ def _raw_costs(
     return pd.DataFrame(rows)
 
 
+# Mean capacity factors across a 37-node European model's regions, the
+# spread a study's renewables show between the poorest and the best site.
+_CAPACITY_FACTORS: dict[str, templates.CapacityFactor] = {
+    "onwind": templates.CapacityFactor(
+        low_region="IT", low=0.17, high_region="IE", high=0.39, mean=0.27
+    ),
+    "offwind": templates.CapacityFactor(
+        low_region="EE", low=0.33, high_region="IE", high=0.51, mean=0.42
+    ),
+    "solar": templates.CapacityFactor(
+        low_region="FI", low=0.09, high_region="ES", high=0.19, mean=0.13
+    ),
+    "solar-hsat": templates.CapacityFactor(
+        low_region="FI", low=0.11, high_region="ES", high=0.24, mean=0.16
+    ),
+}
+
+
+def _sectors(**groups: list[str]) -> dict[str, str]:
+    return {tech: name for name, techs in groups.items() for tech in techs}
+
+
+# The electricity config the sector-coupled variants extend: the default
+# plan for a settled sector adds that sector's curated rows to these.
+_GALLERY_CFG: dict[str, Any] = {
+    "electricity": {
+        "renewable_carriers": ["solar", "onwind", "offwind-ac"],
+        "conventional_carriers": ["CCGT"],
+        "extendable_carriers": {"StorageUnit": ["battery"]},
+    }
+}
+
+
+def _planned(tables: dict[int, pd.DataFrame], sectors: list[str]) -> dict[str, Any]:
+    """The production path: the default plan for the settled sectors, its
+    groups as sector blocks, its kinds and side products as efficiencies."""
+    techs, blocks, efficiencies = template_args(
+        default_plan(_GALLERY_CFG, tables, sectors=sectors), tables
+    )
+    return build_assumptions_figure(
+        tables,
+        techs,
+        _CAPACITY_FACTORS,
+        efficiencies=efficiencies,
+        sectors=blocks,
+    )
+
+
 def _assumptions_row() -> dict[str, Any]:
-    five = [
-        "onwind",
-        "solar",
-        "battery storage",
-        "hydrogen storage underground",
-        "OCGT",
-    ]
+    five = ["onwind", "offwind", "solar", "CCGT", "battery storage"]
     ten = [
         "solar",
         "onwind",
@@ -256,7 +350,7 @@ def _assumptions_row() -> dict[str, Any]:
         ("onwind", "lifetime"),
         ("solar", "lifetime"),
         ("solar", "investment"),
-        ("OCGT", "efficiency"),
+        ("CCGT", "efficiency"),
         ("gas", "fuel"),
     }
     tables_sparse = {
@@ -270,22 +364,40 @@ def _assumptions_row() -> dict[str, Any]:
         [
             _variant(
                 "One horizon, five technologies",
-                "The intended shape: storage investment on its own per-kWh "
-                "panel, no efficiency bar for a technology without one.",
-                build_assumptions_figure(tables_one, five),
+                "The intended shape: a storage's energy on the per-kWh panel "
+                "and its power (the mean of charger and discharger) on the "
+                "per-kW one, capacity factor ranges and round trips on the "
+                "efficiency panel.",
+                build_assumptions_figure(tables_one, five, _CAPACITY_FACTORS),
             ),
             _variant(
                 "Three horizons, the ten default technologies",
-                "Thirty-three bars in five panels, one palette colour per "
-                "horizon; the long technology names get the left margin.",
-                build_assumptions_figure(tables_three, [*ten, "solar-hsat"]),
+                "Bars per horizon in the palette, rows of at most seven "
+                "technologies, no value labels.",
+                build_assumptions_figure(
+                    tables_three, [*ten, "solar-hsat"], _CAPACITY_FACTORS
+                ),
             ),
             _variant(
                 "Missing rows in the cost data",
                 "Rows the dataset lacks draw no bar instead of the fill value, "
-                "and a panel no technology has a value for (fuel, efficiency) "
-                "goes.",
-                build_assumptions_figure(tables_sparse, five),
+                "and a panel no technology has a value for (fuel) goes.",
+                build_assumptions_figure(tables_sparse, five, _CAPACITY_FACTORS),
+            ),
+            _variant(
+                "A heating study",
+                "The default plan for a study whose tracker settles the "
+                "heating sector: power and heat blocks split by a dashed line "
+                "in every panel they share; heat pumps' efficiencies are "
+                "coefficients of performance.",
+                _planned(tables_one, ["heating"]),
+            ),
+            _variant(
+                "An electrobiofuels study",
+                "The default plan for the biomass and transport sectors: "
+                "three blocks; fuel processes with a side product in the "
+                "cost data show it as a hollow point per unit of input.",
+                _planned(tables_one, ["biomass", "transport"]),
             ),
         ],
     )
@@ -630,6 +742,288 @@ def _dispatch_row(rng: random.Random) -> dict[str, Any]:
     )
 
 
+# ── fig-conversion-graph: what converts into what ────────────────────────
+
+# The carrier-level structure of a presolved sector-coupled pypsa-eur
+# network (base_s_50, 2030, heat, transport, biomass, industry, agriculture,
+# distribution grid), read off n.links' ports: `name: inputs -> outputs`,
+# bus0 and every negative-efficiency port an input, the other ports outputs.
+_CONVERSIONS = (
+    "BEV charger: low voltage -> EV battery",
+    "CCGT: gas -> AC, co2",
+    "Fischer-Tropsch: H2, co2 stored -> oil, urban central heat",
+    "H2 Electrolysis: AC -> H2, urban central heat",
+    "HVC to air: non-sequestered HVC -> co2",
+    "Haber-Bosch: AC, H2 -> NH3, urban central heat",
+    "OCGT: gas -> AC, co2",
+    "OCGT methanol: methanol -> AC, co2",
+    "SMR: gas -> H2, co2",
+    "SMR CC: gas -> H2, co2, co2 stored",
+    "Sabatier: H2, co2 stored -> gas, urban central heat",
+    "V2G: EV battery -> low voltage",
+    "agriculture machinery oil: oil -> agriculture machinery oil, co2",
+    "ammonia cracker: NH3 -> H2",
+    "battery charger: AC -> battery",
+    "battery discharger: battery -> AC",
+    "biogas to gas: biogas, co2 -> gas",
+    "biomass to liquid: solid biomass, co2 -> oil",
+    "biomass-to-methanol: solid biomass, co2 -> methanol",
+    "co2 sequestered: co2 stored -> co2 sequestered",
+    "coal for industry: coal -> coal for industry, co2",
+    "electricity distribution grid: AC -> low voltage",
+    "electrobiofuels: solid biomass, H2, co2 -> oil",
+    "gas for industry: gas -> gas for industry, co2",
+    "gas for industry CC: gas -> gas for industry, co2, co2 stored",
+    "heat100-200 industry electric boiler steam: AC -> heat100-200 industry",
+    "heat100-200 industry gas: gas -> heat100-200 industry, co2",
+    "heat100-200 industry gas CC: gas -> heat100-200 industry, co2 stored, co2",
+    (
+        "heat100-200 industry industrial heat pump high temperature: "
+        "low voltage -> heat100-200 industry"
+    ),
+    (
+        "heat100-200 industry solid biomass: "
+        "solid biomass for industry -> heat100-200 industry"
+    ),
+    (
+        "heat100-200 industry solid biomass CC: "
+        "solid biomass for industry, co2, co2 stored -> heat100-200 industry"
+    ),
+    "heat200-500 industry gas: gas -> heat200-500 industry, co2",
+    "heat200-500 industry gas CC: gas -> heat200-500 industry, co2 stored, co2",
+    "heat200-500 industry hydrogen: H2 -> heat200-500 industry",
+    (
+        "heat200-500 industry solid biomass: "
+        "solid biomass for industry -> heat200-500 industry"
+    ),
+    (
+        "heat200-500 industry solid biomass CC: "
+        "solid biomass for industry, co2 -> heat200-500 industry, co2 stored"
+    ),
+    "heat>500 industry gas: gas -> heat>500 industry, co2",
+    "heat>500 industry gas CC: gas -> heat>500 industry, co2 stored, co2",
+    "heat>500 industry hydrogen: H2 -> heat>500 industry",
+    "home battery charger: low voltage -> home battery",
+    "home battery discharger: home battery -> low voltage",
+    "industry methanol: methanol -> industry methanol, co2",
+    "kerosene for aviation: oil -> kerosene for aviation, co2",
+    "land transport oil: oil -> land transport oil, co2",
+    "methanolisation: H2, AC, co2 stored -> methanol, urban central heat",
+    "naphtha for industry: oil -> naphtha for industry, process emissions",
+    "oil refining: oil primary -> oil, co2",
+    "process emissions: process emissions -> co2",
+    "process emissions CC: process emissions -> co2, co2 stored",
+    "rural air heat pump: low voltage -> rural heat",
+    "rural biomass boiler: solid biomass -> rural heat",
+    "rural gas boiler: gas -> rural heat, co2",
+    "rural ground heat pump: low voltage -> rural heat",
+    "shipping methanol: methanol -> shipping methanol, co2",
+    "shipping oil: oil -> shipping oil, co2",
+    "solid biomass for industry: solid biomass -> solid biomass for industry",
+    (
+        "solid biomass for industry CC: "
+        "solid biomass, co2 -> solid biomass for industry, co2 stored"
+    ),
+    "unsustainable bioliquids: unsustainable bioliquids, co2 -> oil",
+    "urban central air heat pump: low voltage -> urban central heat",
+    "urban central gas CHP: gas -> AC, urban central heat, co2",
+    "urban central gas CHP CC: gas -> AC, urban central heat, co2, co2 stored",
+    "urban central gas boiler: gas -> urban central heat, co2",
+    "urban central solid biomass CHP: solid biomass -> AC, urban central heat",
+    (
+        "urban central solid biomass CHP CC: "
+        "solid biomass, co2 -> AC, urban central heat, co2 stored"
+    ),
+    "urban decentral air heat pump: low voltage -> urban decentral heat",
+    "urban decentral biomass boiler: solid biomass -> urban decentral heat",
+    "urban decentral gas boiler: gas -> urban decentral heat, co2",
+)
+# (generator carrier, bus carrier) and (store or storage-unit carrier, bus
+# carrier) of the same network. A store mostly carries its bus's name.
+_GENERATORS = (
+    ("biogas", "biogas"),
+    ("co2-ets", "co2"),
+    ("coal", "coal"),
+    ("gas", "gas"),
+    ("nuclear", "AC"),
+    ("offwind-ac", "AC"),
+    ("offwind-dc", "AC"),
+    ("offwind-float", "AC"),
+    ("oil primary", "oil primary"),
+    ("onwind", "AC"),
+    ("ror", "AC"),
+    ("rural heat vent", "rural heat"),
+    ("rural solar thermal", "rural heat"),
+    ("solar", "AC"),
+    ("solar rooftop", "low voltage"),
+    ("solar-hsat", "AC"),
+    ("solid biomass", "solid biomass"),
+    ("unsustainable biogas", "biogas"),
+    ("unsustainable bioliquids", "unsustainable bioliquids"),
+    ("unsustainable solid biomass", "solid biomass"),
+    ("urban central heat vent", "urban central heat"),
+    ("urban central solar thermal", "urban central heat"),
+    ("urban decentral heat vent", "urban decentral heat"),
+    ("urban decentral solar thermal", "urban decentral heat"),
+)
+_STORAGE = (
+    ("PHS", "AC"),
+    ("hydro", "AC"),
+    ("EV battery", "EV battery"),
+    ("H2 Store", "H2"),
+    ("ammonia store", "NH3"),
+    ("battery", "battery"),
+    ("co2 sequestered", "co2 sequestered"),
+    ("co2 stored", "co2 stored"),
+    ("coal", "coal"),
+    ("gas", "gas"),
+    ("home battery", "home battery"),
+    ("methanol", "methanol"),
+    ("non-sequestered HVC", "non-sequestered HVC"),
+    ("oil", "oil"),
+)
+_BUS_SECTORS = _sectors(
+    Power=["AC", "low voltage", "battery", "home battery"],
+    Heat=["urban central heat", "urban decentral heat", "rural heat"],
+    Hydrogen=["H2", "NH3"],
+    Fuels=[
+        "gas",
+        "biogas",
+        "oil",
+        "oil primary",
+        "coal",
+        "methanol",
+        "solid biomass",
+        "unsustainable bioliquids",
+    ],
+    Industry=[
+        "heat100-200 industry",
+        "heat200-500 industry",
+        "heat>500 industry",
+        "gas for industry",
+        "coal for industry",
+        "solid biomass for industry",
+        "industry methanol",
+        "naphtha for industry",
+        "process emissions",
+        "non-sequestered HVC",
+    ],
+    Transport=[
+        "EV battery",
+        "land transport oil",
+        "shipping oil",
+        "shipping methanol",
+        "kerosene for aviation",
+        "agriculture machinery oil",
+    ],
+    Carbon=["co2", "co2 stored", "co2 sequestered"],
+)
+
+
+def _conversion_links(specs: tuple[str, ...]) -> list[dict[str, Any]]:
+    """`name: a, b -> c, d` lines as the template's link payloads."""
+    links = []
+    for spec in specs:
+        name, ports = spec.split(": ", 1)
+        inputs, outputs = ports.split(" -> ")
+        links.append(
+            {
+                "name": name,
+                "inputs": inputs.split(", "),
+                "outputs": outputs.split(", "),
+            }
+        )
+    return links
+
+
+def _conversion_payload(
+    *, buses: set[str] | None = None, sectors: bool = True
+) -> dict[str, Any]:
+    """The network's structure, restricted to the components on `buses`."""
+    links = _conversion_links(_CONVERSIONS)
+    generators = [{"name": g, "bus": b} for g, b in _GENERATORS]
+    storage = [{"name": s, "bus": b} for s, b in _STORAGE]
+    if buses is not None:
+        links = [
+            link
+            for link in links
+            if set(link["inputs"]) | set(link["outputs"]) <= buses
+        ]
+        generators = [g for g in generators if g["bus"] in buses]
+        storage = [s for s in storage if s["bus"] in buses]
+    return {
+        "generators": generators,
+        "storage": storage,
+        "links": links,
+        "sectors": _BUS_SECTORS if sectors else {},
+    }
+
+
+def _conversion_graph_row() -> dict[str, Any]:
+    power_heat = {
+        "AC",
+        "low voltage",
+        "battery",
+        "gas",
+        "solid biomass",
+        "H2",
+        "co2",
+        "urban central heat",
+        "urban decentral heat",
+        "rural heat",
+    }
+    electricity_only = {
+        "generators": [
+            {"name": g, "bus": "AC"}
+            for g in ("onwind", "offwind-ac", "offwind-dc", "solar", "ror", "nuclear")
+        ],
+        "storage": [
+            {"name": s, "bus": "AC"} for s in ("PHS", "hydro", "battery", "H2")
+        ],
+        "links": [],
+        "sectors": {"AC": "Power"},
+    }
+    return _row(
+        "fig-conversion-graph",
+        "How the network converts energy between carriers: bus carriers as "
+        "hubs, each link carrier a node between the carriers it draws from "
+        "and feeds, generators as leaves into their bus, storage cycling "
+        "with its bus. Fill is the sector, edges name the bus carrier they "
+        "touch.",
+        [
+            _drawn(
+                "Sector-coupled network",
+                "The whole presolved network, 145 nodes: dense in the middle "
+                "where gas, electricity and co2 meet; labels that overlap are "
+                "hidden until the reader zooms.",
+                "conversion_graph",
+                _conversion_payload(),
+            ),
+            _drawn(
+                "Power and heat",
+                "The heat-related slice: heat pumps and boilers sit between "
+                "electricity or gas and the three heat carriers, CHPs feed both.",
+                "conversion_graph",
+                _conversion_payload(buses=power_heat),
+            ),
+            _drawn(
+                "One bus",
+                "An electricity-only network: everything hangs off AC, storage "
+                "with an edge each way, no link nodes.",
+                "conversion_graph",
+                electricity_only,
+            ),
+            _drawn(
+                "No sectors given",
+                "The same slice without a sector map: every node falls into "
+                "'other' and the legend is one grey entry.",
+                "conversion_graph",
+                _conversion_payload(buses=power_heat, sectors=False),
+            ),
+        ],
+    )
+
+
 # ── fig-extra: the ad-hoc shapes the guide recommends ─────────────────────
 
 
@@ -854,6 +1248,7 @@ def gallery() -> list[dict[str, Any]]:
         _capacity_map_row(rng),
         _energy_flows_row(rng),
         _dispatch_row(rng),
+        _conversion_graph_row(),
         _extra_row(rng),
         _failures_row(),
     ]

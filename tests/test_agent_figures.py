@@ -1140,3 +1140,164 @@ def test_draw_reads_regions_from_the_charts_dir_only(
     )
     assert missing.status_code == 422
     assert "could not read" in missing.json()["detail"]
+
+
+def _write_tracker(project: Project, session_id: uuid.UUID, **keys: object) -> None:
+    sdir = session_dir(project, session_id)
+    sdir.mkdir(parents=True, exist_ok=True)
+    doc = {
+        "schema_version": "1",
+        "keys": {k: {"value": v, "why": "agreed"} for k, v in keys.items()},
+    }
+    (sdir / "tracker.yaml").write_text(yaml.safe_dump(doc))
+
+
+def test_assumptions_catalogue_lists_the_rows_and_the_default_plan(
+    agent_client: TestClient, db: Session
+) -> None:
+    owner = add_user(db)
+    project = _add_project(db, owner)
+    materialize_with_costs(project)
+    token, session = mint_turn(db, owner, project)
+    _write_tracker(project, session.id, sectors=["heating"])
+
+    response = agent_client.get(
+        f"{AGENT_PREFIX}/figures/assumptions/catalogue",
+        params={"horizons": [2030]},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["horizons"] == [2030]
+    assert body["source"] == "technology-data v0.15.0 (archive)"
+    plan = body["default_plan"]
+    assert plan["technologies"] == [
+        "onwind",
+        "solar",
+        "CCGT",
+        "battery inverter",
+        "battery storage",
+        "central air-sourced heat pump",
+    ]
+    assert [g["label"] for g in plan["groups"]] == ["Power", "Heat"]
+    assert plan["efficiency_kinds"] == {"central air-sourced heat pump": "cop"}
+    rows = {r["id"]: r for r in body["catalogue"]}
+    assert "efficiency" not in rows["onwind"]["provides"]
+    assert rows["biomass-to-methanol"]["side_products"] == ["electricity", "heat"]
+
+
+def test_assumptions_catalogue_without_a_checkout_is_409(
+    agent_client: TestClient, db: Session
+) -> None:
+    owner = add_user(db)
+    project = _add_project(db, owner)
+    token, _session = mint_turn(db, owner, project)
+
+    response = agent_client.get(
+        f"{AGENT_PREFIX}/figures/assumptions/catalogue",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 409
+
+
+def test_assumptions_figure_draws_a_posted_plan_and_notes_what_it_dropped(
+    agent_client: TestClient, db: Session
+) -> None:
+    owner = add_user(db)
+    project = _add_project(db, owner)
+    materialize_with_costs(project)
+    token, session = mint_turn(db, owner, project)
+
+    response = agent_client.post(
+        f"{AGENT_PREFIX}/figures/assumptions",
+        json={
+            "plan": {
+                "technologies": ["onwind", "warp drive", "biomass-to-methanol"],
+                "groups": [{"label": "Wind", "technologies": ["onwind"]}],
+                "side_products": {"biomass-to-methanol": ["heat"]},
+                "plain_summary": "wind and a fuel",
+            }
+        },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["technologies"] == ["onwind", "biomass-to-methanol"]
+    assert [g["label"] for g in body["plan"]["groups"]] == ["Wind", "Other"]
+    assert body["plan"]["plain_summary"] == "wind and a fuel"
+    assert body["notes"] == ["Dropped technologies the cost data lacks: warp drive"]
+    assert "Wind, Other blocks" in body["caption"]
+    stored = json.loads(figure_path(project, session.id, body["figure_id"]).read_text())
+    hollow = [s for s in stored["option"]["series"] if s.get("symbol") == "emptyCircle"]
+    assert [(s["name"], s["data"][0]["name"]) for s in hollow] == [
+        ("biomass-to-methanol", "heat")
+    ]
+
+
+def test_assumptions_figure_ignores_the_plan_when_technologies_are_explicit(
+    agent_client: TestClient, db: Session
+) -> None:
+    owner = add_user(db)
+    project = _add_project(db, owner)
+    materialize_with_costs(project)
+    token, _session = mint_turn(db, owner, project)
+
+    response = agent_client.post(
+        f"{AGENT_PREFIX}/figures/assumptions",
+        json={
+            "technologies": ["CCGT"],
+            "plan": {"technologies": ["onwind"], "plain_summary": "wind"},
+        },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["technologies"] == ["CCGT"]
+    assert body["plan"]["plain_summary"] == ""
+    assert body["notes"] == []
+
+
+def test_assumptions_figure_follows_the_trackers_sectors_and_changed_values(
+    agent_client: TestClient, db: Session
+) -> None:
+    owner = add_user(db)
+    project = _add_project(db, owner)
+    materialize_with_costs(project)
+    token, session = mint_turn(db, owner, project)
+    _write_tracker(
+        project,
+        session.id,
+        sectors=["heating"],
+        assumptions=["onwind investment 1200 EUR/kW (2030)", "make it cheap"],
+    )
+
+    response = agent_client.post(
+        f"{AGENT_PREFIX}/figures/assumptions",
+        json={},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["technologies"][-1] == "central air-sourced heat pump"
+    assert [g["label"] for g in body["plan"]["groups"]] == ["Power", "Heat"]
+    assert body["numbers"]["2030"]["onwind"]["capex_eur_per_kw"] == 1200
+    assert len(body["notes"]) == 1
+    assert body["notes"][0].startswith("Ignored assumption 'make it cheap'")
+    stored = json.loads(figure_path(project, session.id, body["figure_id"]).read_text())
+    series = stored["option"]["series"]
+    bars = next(s for s in series if s["type"] == "bar")
+    onwind = next(d for d in bars["data"] if d["name"] == "onwind")
+    assert onwind["value"] == 1200
+    assert onwind["detail"].startswith("investment changed by you from 1383.31")
+    assert any(s["name"] == "sectors" for s in series)
+    cops = [
+        s
+        for s in series
+        if s["type"] == "scatter" and s["data"] and s["data"][0]["name"] == "cop"
+    ]
+    assert len(cops) == 1

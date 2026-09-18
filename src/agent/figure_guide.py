@@ -13,7 +13,7 @@ references by id. For a dataset-driven chart, never put row data inside the
 option — a dataset entry in the option names only an id; the client fills
 it from the matching dataset as a header row plus rows. Every series'
 datasetId must resolve to one of those ids. Two optional keys beside them:
-`height`, the chart's height in px (240 to 720, default 360) for a chart
+`height`, the chart's height in px (240 to 960, default 360) for a chart
 that needs the room, and `maps`, named GeoJSON FeatureCollections a `geo`
 component or a `map` series refers to by name. Example:
 
@@ -48,7 +48,11 @@ in the option (within the option's own size cap), and it must be a
 directed acyclic graph. The tooltip's trigger is "axis" for a shared axis
 tooltip or "item" for one series or point; both take a template formatter
 string. Add a legend when there is more than one series. Name the value
-axis with its unit ("GW", "TWh"); the tooltip shows it. A dataZoom of type
+axis with its unit ("GW", "TWh"); the tooltip shows it. A category axis
+entry may be `{"value": id, "note": [ids]}` to show related ids under the
+label in parentheses (a fuel and the technologies burning it), and a data
+item may carry `"detail": "text"`, a muted line in the hover (a source).
+Both are rendered by the client, ids through the carrier names. A dataZoom of type
 "slider" lets the user scrub a long time series; give it room with
 grid.bottom of 80 or so. Never rotate category labels: with more than
 eight categories or long names put the categories on the y axis instead.

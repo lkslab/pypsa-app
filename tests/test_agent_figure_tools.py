@@ -7,14 +7,20 @@ import httpx
 import pytest
 import respx
 from pydantic_ai import ModelRetry
+from pydantic_ai.messages import ModelResponse, ToolCallPart
+from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.models.test import TestModel
+from pydantic_ai.usage import RunUsage
 
 from agent import tools
+from agent.assumptions_planner import planner_agent, show_assumptions_planned
 from agent.executor import LocalExecutor
 from agent.figure_guide import FIGURE_GUIDE
 from agent.interview import CONSULTANT
 from agent.results_analyst import RESULTS_INSTRUCTIONS
 from agent.schemas import ExecConfig, ProjectDirInfo
 from agent.tools import TurnDeps
+from agent.workdir import show_assumptions_impl
 from tests.helpers.agent import tool_names
 
 FIGURES_BACKCHANNEL = "http://app:8000/api/v1/agent/figures"
@@ -145,7 +151,7 @@ async def test_show_assumptions_posts_json_and_returns_the_reference(
         )
     )
 
-    result = await tools.show_assumptions_impl(deps, ["onwind"], [2030])
+    result = await show_assumptions_impl(deps, ["onwind"], [2030])
 
     assert json.loads(route.calls.last.request.content) == {
         "technologies": ["onwind"],
@@ -164,7 +170,7 @@ async def test_show_assumptions_refusal_is_a_retry(deps: TurnDeps) -> None:
     )
 
     with pytest.raises(ModelRetry, match="onwnd"):
-        await tools.show_assumptions_impl(deps, ["onwnd"], None)
+        await show_assumptions_impl(deps, ["onwnd"], None)
 
 
 async def test_show_assumptions_is_available_from_scoping_attach_figure_is_not(
@@ -206,3 +212,172 @@ def test_figure_guide_carves_sankey_out_of_the_dataset_recommendation() -> None:
     assert "sankey" not in FIGURE_GUIDE.split("Sankey is the one exception")[0]
     assert "nodes and links" in FIGURE_GUIDE
     assert "For a dataset-driven chart, never put row data" in FIGURE_GUIDE
+
+
+# --- show_assumptions with the planner ------------------------------------------
+
+ASSUMPTIONS = f"{FIGURES_BACKCHANNEL}/assumptions"
+CATALOGUE_ROUTE = f"{ASSUMPTIONS}/catalogue"
+ARTIFACTS_BACKCHANNEL = "http://app:8000/api/v1/agent/artifacts"
+DRAWN = {
+    "figure_id": "bbbb2222.json",
+    "name": "fig-assumptions",
+    "caption": "c",
+    "media_type": "application/json",
+    "source": "technology-data v0.15.0 (archive)",
+    "horizons": [2030],
+    "technologies": ["onwind"],
+    "numbers": {"2030": {"onwind": {"capex_eur_per_kw": 1383.3}}},
+    "plan": {"technologies": ["onwind"], "groups": [], "plain_summary": ""},
+    "notes": [],
+}
+CATALOGUE = {
+    "horizons": [2030],
+    "source": "technology-data v0.15.0 (archive)",
+    "default_plan": {
+        "technologies": ["onwind"],
+        "groups": [{"label": "Power", "technologies": ["onwind"]}],
+        "efficiency_kinds": {},
+        "side_products": {},
+        "plain_summary": "",
+    },
+    "catalogue": [
+        {
+            "id": "onwind",
+            "investment_unit": "EUR/kW",
+            "provides": ["investment"],
+            "side_products": [],
+            "source": "DEA",
+        }
+    ],
+}
+
+
+def _planner_model(outcome: dict, kind: str = "AssumptionsPlan") -> FunctionModel:
+    def model_fn(messages, info: AgentInfo) -> ModelResponse:
+        tool_name = next(t.name for t in info.output_tools if t.name.endswith(kind))
+        return ModelResponse(parts=[ToolCallPart(tool_name=tool_name, args=outcome)])
+
+    return FunctionModel(model_fn)
+
+
+def _mock_draw() -> respx.Route:
+    respx.get(f"{ARTIFACTS_BACKCHANNEL}/tracker.yaml").mock(
+        return_value=httpx.Response(404, json={"detail": "no tracker"})
+    )
+    return respx.post(ASSUMPTIONS).mock(return_value=httpx.Response(201, json=DRAWN))
+
+
+@respx.mock
+async def test_show_assumptions_posts_the_plan_when_the_planner_succeeds(
+    deps: TurnDeps,
+) -> None:
+    deps.model = TestModel()
+    catalogue = respx.get(CATALOGUE_ROUTE).mock(
+        return_value=httpx.Response(200, json=CATALOGUE)
+    )
+    draw = _mock_draw()
+    planned = {
+        "technologies": ["onwind"],
+        "groups": [{"label": "Wind", "technologies": ["onwind"]}],
+        "plain_summary": "Wind only.",
+        "rationale": "the question is about wind",
+    }
+
+    with planner_agent.override(model=_planner_model(planned)):
+        result = await show_assumptions_planned(
+            deps, None, [2030], usage=RunUsage(), parent_id="t1"
+        )
+
+    assert catalogue.calls.last.request.url.params.get_list("horizons") == ["2030"]
+    body = json.loads(draw.calls.last.request.content)
+    assert body["technologies"] is None
+    assert body["plan"] == {
+        "technologies": ["onwind"],
+        "groups": [{"label": "Wind", "technologies": ["onwind"]}],
+        "efficiency_kinds": {},
+        "side_products": {},
+        "plain_summary": "Wind only.",
+    }
+    assert result["figure_id"] == "bbbb2222.json"
+    assert result["planner"] == {
+        "status": "planned",
+        "summary": "Wind only.",
+        "rationale": "the question is about wind",
+    }
+
+
+@respx.mock
+async def test_show_assumptions_skips_the_planner_for_explicit_technologies(
+    deps: TurnDeps,
+) -> None:
+    deps.model = TestModel()
+    catalogue = respx.get(CATALOGUE_ROUTE).mock(
+        return_value=httpx.Response(200, json=CATALOGUE)
+    )
+    draw = _mock_draw()
+
+    result = await show_assumptions_planned(
+        deps, ["onwind"], None, usage=RunUsage(), parent_id="t1"
+    )
+
+    assert not catalogue.called
+    assert "plan" not in json.loads(draw.calls.last.request.content)
+    assert result["planner"] == {
+        "status": "skipped",
+        "reason": "explicit technologies",
+    }
+    assert result["figure_id"] == "bbbb2222.json"
+
+
+@respx.mock
+async def test_show_assumptions_skips_the_planner_without_a_model(
+    deps: TurnDeps,
+) -> None:
+    draw = _mock_draw()
+
+    result = await show_assumptions_planned(
+        deps, None, None, usage=RunUsage(), parent_id="t1"
+    )
+
+    assert "plan" not in json.loads(draw.calls.last.request.content)
+    assert result["planner"]["status"] == "skipped"
+
+
+@respx.mock
+async def test_show_assumptions_draws_the_default_when_the_planner_fails(
+    deps: TurnDeps,
+) -> None:
+    deps.model = TestModel()
+    respx.get(CATALOGUE_ROUTE).mock(return_value=httpx.Response(200, json=CATALOGUE))
+    draw = _mock_draw()
+
+    with planner_agent.override(
+        model=_planner_model({"error": "nothing to plan"}, "PlanFailure")
+    ):
+        result = await show_assumptions_planned(
+            deps, None, None, usage=RunUsage(), parent_id="t1"
+        )
+
+    assert "plan" not in json.loads(draw.calls.last.request.content)
+    assert result["planner"] == {"status": "failed", "error": "nothing to plan"}
+    assert result["figure_id"] == "bbbb2222.json"
+
+
+@respx.mock
+async def test_show_assumptions_draws_the_default_when_the_catalogue_is_refused(
+    deps: TurnDeps,
+) -> None:
+    deps.model = TestModel()
+    respx.get(CATALOGUE_ROUTE).mock(
+        return_value=httpx.Response(409, json={"detail": "no checkout yet"})
+    )
+    draw = _mock_draw()
+
+    result = await show_assumptions_planned(
+        deps, None, None, usage=RunUsage(), parent_id="t1"
+    )
+
+    assert "plan" not in json.loads(draw.calls.last.request.content)
+    assert result["planner"] == {"status": "failed", "error": "no checkout yet"}
+    assert result["figure_id"] == "bbbb2222.json"

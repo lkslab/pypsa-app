@@ -317,13 +317,51 @@ class AgentFigureCreatedResponse(BaseModel):
     media_type: str
 
 
+EfficiencyKindName = Literal["efficiency", "cop", "round_trip"]
+
+# The most rows a chart carries at all (the request's own bound), and the
+# most a planner's refinement keeps; the default plan is what the config
+# and the settled sectors add up to.
+MAX_CHART_TECHNOLOGIES = 40
+MAX_PLAN_TECHNOLOGIES = 12
+
+
+class AgentAssumptionsGroup(BaseModel):
+    """One sector block of the assumptions chart: a label over its rows."""
+
+    label: str = Field(min_length=1, max_length=40)
+    technologies: list[str] = Field(min_length=1, max_length=MAX_CHART_TECHNOLOGIES)
+
+
+class AgentAssumptionsPlan(BaseModel):
+    """What the assumptions chart shows: the rows, their sector blocks, and
+    how their efficiencies read.
+
+    Technology ids are cost-table row names. The groups partition the
+    technologies in the order drawn; a technology outside every group lands
+    in a trailing "Other" block. Efficiency kinds are listed only where they
+    differ from a plain efficiency; side products name the `efficiency-<x>`
+    parameters of the row to draw as hollow points.
+    """
+
+    technologies: list[str] = Field(max_length=MAX_CHART_TECHNOLOGIES)
+    groups: list[AgentAssumptionsGroup] = Field(default_factory=list, max_length=8)
+    efficiency_kinds: dict[str, EfficiencyKindName] = Field(default_factory=dict)
+    side_products: dict[str, list[str]] = Field(default_factory=dict)
+    plain_summary: str = Field(default="", max_length=2000)
+
+
 class AgentAssumptionsRequest(BaseModel):
     """What the consultant asks the assumptions figure to cover."""
 
     # Costs-table technology names; None draws the electricity config's carriers.
-    technologies: list[str] | None = Field(default=None, max_length=40)
+    technologies: list[str] | None = Field(
+        default=None, max_length=MAX_CHART_TECHNOLOGIES
+    )
     # Planning years; None takes the tracker's settled planning_horizons.
     horizons: list[int] | None = Field(default=None, max_length=8)
+    # A planner's refinement of the default plan; ignored with `technologies`.
+    plan: AgentAssumptionsPlan | None = None
 
 
 class AgentAssumptionsFigureResponse(AgentFigureCreatedResponse):
@@ -333,6 +371,33 @@ class AgentAssumptionsFigureResponse(AgentFigureCreatedResponse):
     horizons: list[int]
     technologies: list[str]
     numbers: dict[str, dict[str, dict[str, float | str | None]]]
+    # The plan actually drawn, after validation against the cost data.
+    plan: AgentAssumptionsPlan
+    # What was dropped from the posted plan and which tracker assumptions
+    # were ignored, one sentence each.
+    notes: list[str] = Field(default_factory=list)
+
+
+class AgentAssumptionsCatalogueRow(BaseModel):
+    """One cost-table row a plan may name."""
+
+    id: str
+    investment_unit: str
+    # The raw attributes the data provides for the row.
+    provides: list[str]
+    # The `efficiency-<product>` parameters the row carries.
+    side_products: list[str]
+    source: str
+
+
+class AgentAssumptionsCatalogueResponse(BaseModel):
+    """The rows the cost data holds for the study's horizons and the plan the
+    app would draw without a planner."""
+
+    horizons: list[int]
+    source: str
+    default_plan: AgentAssumptionsPlan
+    catalogue: list[AgentAssumptionsCatalogueRow]
 
 
 class AgentFigureListed(BaseModel):
