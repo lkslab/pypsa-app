@@ -19,7 +19,7 @@ import pandas as pd
 
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.services.record import connection_table, static_table
-from pypsa_app.backend.utils.serializers import is_nonfinite_float
+from pypsa_app.backend.utils.serializers import clean_float
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -196,17 +196,6 @@ def _empty_map() -> MapGeo:
     )
 
 
-def _clean_float(value: Any) -> float | None:
-    """`value` as a JSON-safe float, `None` for anything null, NaN or inf."""
-    if value is None or (isinstance(value, float) and pd.isna(value)):
-        return None
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    return None if is_nonfinite_float(number) else number
-
-
 def _clean_str(value: Any) -> str | None:
     if value is None or (isinstance(value, float) and pd.isna(value)):
         return None
@@ -354,7 +343,7 @@ def _build_locations(df: pd.DataFrame) -> MapLocations:
         country=[_clean_str(v) for v in df["country"]]
         if has_country
         else [None] * len(df),
-        v_nom=[_clean_float(v) for v in df["v_nom"]] if has_v_nom else [None] * len(df),
+        v_nom=[clean_float(v) for v in df["v_nom"]] if has_v_nom else [None] * len(df),
     )
 
 
@@ -398,8 +387,8 @@ def _build_edges(
         edges["y0"].append(y0)
         edges["x1"].append(x1)
         edges["y1"].append(y1)
-        edges["capacity"].append(_clean_float(rec.get("capacity")))
-        edges["length"].append(_clean_float(rec.get("length")))
+        edges["capacity"].append(clean_float(rec.get("capacity")))
+        edges["length"].append(clean_float(rec.get("length")))
     return edges
 
 
@@ -431,7 +420,7 @@ def _build_conversions(
                 carrier=_clean_str(rec.get("carrier")),
                 from_carrier=from_carrier,
                 to_carrier=to_carrier,
-                capacity=_clean_float(rec.get("capacity")),
+                capacity=clean_float(rec.get("capacity")),
             )
         )
     return result
@@ -487,7 +476,7 @@ def _build_units(
                 capacity=(
                     None
                     if CAPACITY_FIELD[row.component] is None
-                    else _clean_float(row.capacity)
+                    else clean_float(row.capacity)
                 ),
             )
             for row in group.itertuples()

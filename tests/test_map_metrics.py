@@ -357,6 +357,18 @@ def test_a_query_failure_is_a_chained_record_error(
     assert exc_info.value.__cause__ is not None
 
 
+def test_a_non_identifier_attribute_is_rejected_before_building_a_view(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    network_id = write_record_network(pypsa.Network(), tmp_path)
+    with new_session() as db:
+        row = db.get(Network, network_id)
+        record_path = Path(row.record_path)
+
+    with record_sql(record_path) as sql, pytest.raises(RecordError):
+        sql.output("bad; DROP TABLE static_Bus; --")
+
+
 # --- results columns (optimal_capacity, expanded_capacity, capex) ----------
 
 

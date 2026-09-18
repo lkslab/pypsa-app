@@ -410,6 +410,9 @@ class RecordSQL:
         return view
 
     def _long_view(self, prefix: str, attribute: str, frames: LazyFrames) -> str:
+        if not attribute.isidentifier():
+            msg = f"Attribute '{attribute}' is not a valid view name"
+            raise RecordError(msg)
         view = f"{prefix}_{attribute}"
         if view in self._views:
             return view

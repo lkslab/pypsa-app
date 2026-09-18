@@ -20,6 +20,17 @@ def is_nonfinite_float(value: Any) -> bool:
     return isinstance(value, float) and (math.isnan(value) or math.isinf(value))
 
 
+def clean_float(value: Any) -> float | None:
+    """`value` as a JSON-safe float, `None` for anything null, NaN or inf."""
+    if value is None or (isinstance(value, float) and pd.isna(value)):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return None if is_nonfinite_float(number) else number
+
+
 def _label(value: Any) -> str:
     """One index or column level as a string. Timestamps go out as ISO."""
     if isinstance(value, pd.Timestamp):

@@ -27,11 +27,12 @@ from typing import TYPE_CHECKING, TypedDict
 import pandas as pd
 
 from pypsa_app.backend.services.map_geo import (
+    BRANCH_COMPONENTS,
     UnknownBusCarrierError,
     resolve_bus_carrier,
 )
 from pypsa_app.backend.services.record import record_sql
-from pypsa_app.backend.utils.serializers import is_nonfinite_float
+from pypsa_app.backend.utils.serializers import clean_float
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -61,7 +62,6 @@ _BRANCH_NOMINAL: dict[str, str] = {
     "Link": "p_nom",
 }
 
-BRANCH_COMPONENTS = tuple(_BRANCH_NOMINAL)
 ONE_PORT_COMPONENTS = tuple(_ONE_PORT_NOMINAL)
 
 UNITS: dict[str, str] = {
@@ -478,14 +478,14 @@ def _bus_metrics(
     return MapBusMetrics(
         bus=list(grouped["bus"]),
         carrier=list(grouped["carrier"]),
-        installed_capacity=[_clean(v) for v in grouped["value"]],
+        installed_capacity=[clean_float(v) for v in grouped["value"]],
         optimal_capacity=(
-            [_clean(v) for v in grouped["opt_value"]] if has_results else None
+            [clean_float(v) for v in grouped["opt_value"]] if has_results else None
         ),
         expanded_capacity=(
-            [_clean(v) for v in grouped["expanded"]] if has_results else None
+            [clean_float(v) for v in grouped["expanded"]] if has_results else None
         ),
-        capex=[_clean(v) for v in grouped["capex"]] if has_results else None,
+        capex=[clean_float(v) for v in grouped["capex"]] if has_results else None,
     )
 
 
@@ -511,20 +511,9 @@ def _branch_metrics(
         name=list(transmission["name"]),
         component=list(transmission["component"]),
         carrier=[None if pd.isna(v) else str(v) for v in transmission["own_carrier"]],
-        nominal_capacity=[_clean(v) for v in transmission["nom"]],
-        optimal_capacity=[_clean(v) for v in transmission["nom_opt"]]
+        nominal_capacity=[clean_float(v) for v in transmission["nom"]],
+        optimal_capacity=[clean_float(v) for v in transmission["nom_opt"]]
         if has_results
         else None,
-        expanded_capacity=[_clean(v) for v in expanded] if has_results else None,
+        expanded_capacity=[clean_float(v) for v in expanded] if has_results else None,
     )
-
-
-def _clean(value: object) -> float | None:
-    """`value` as a JSON-safe float, `None` for anything null, NaN or inf."""
-    if value is None or (isinstance(value, float) and pd.isna(value)):
-        return None
-    try:
-        number = float(value)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
-        return None
-    return None if is_nonfinite_float(number) else number
