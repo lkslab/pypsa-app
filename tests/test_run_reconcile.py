@@ -1016,7 +1016,6 @@ async def test_run_reconcile_loop_resumes_a_settled_agent_run(
     with new_session() as fresh:
         row = fresh.get(Run, run.id)
         assert row.status == RunStatus.COMPLETED
-        assert row.agent_resumed is True
 
 
 # --- run_reconcile_loop: failure escalation ---------------------------------

@@ -68,12 +68,21 @@ _FAILURE_STATUSES = {RunStatus.FAILED, RunStatus.CRASHED}
 _RESUME_STATUSES = {RunStatus.COMPLETED, RunStatus.FAILED, RunStatus.CRASHED}
 
 
+
+# In-process claim set, standing in for the removed `Run.agent_resumed`
+# column: Task 2 replaces this whole claiming scheme with `AgentMonitor` rows
+# (`services/agent/monitors.py`), which persist the claim in the database
+# again. Until then this only dedupes within one process, matching the one
+# reconcile loop each process runs.
+_claimed_run_ids: set[uuid.UUID] = set()
+
+
 def find_pending_resumes() -> list[uuid.UUID]:
     """Claim resumable linked runs that have not resumed yet, at most once.
 
-    A claimed run is marked resumed and committed before its turn starts, so a
-    crash in that window drops the resume for good. Claimed runs are never
-    retried. Returns the claimed run ids.
+    A claimed run is recorded in ``_claimed_run_ids`` before its turn starts,
+    so a crash in that window drops the resume for good. Claimed runs are
+    never retried. Returns the claimed run ids.
 
     Skips a run whose session is mid-turn so a second turn never streams into it
     concurrently. Such a run stays unclaimed and is retried once the session
@@ -85,19 +94,19 @@ def find_pending_resumes() -> list[uuid.UUID]:
             select(Run).where(
                 Run.agent_session_id.isnot(None),
                 Run.status.in_(_RESUME_STATUSES),
-                Run.agent_resumed.is_(False),
             )
         ).all()
         run_ids: list[uuid.UUID] = []
         for run in runs:
+            if run.id in _claimed_run_ids:
+                continue
             session = run.agent_session
             if session is None or any(
                 m.status == "streaming" for m in session.messages
             ):
                 continue
-            run.agent_resumed = True
+            _claimed_run_ids.add(run.id)
             run_ids.append(run.id)
-        db.commit()
     return run_ids
 
 

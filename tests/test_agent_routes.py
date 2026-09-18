@@ -431,7 +431,6 @@ def _link_run(
     session_id: str,
     *,
     status: RunStatus,
-    agent_resumed: bool = False,
 ) -> Run:
     session = db.get(AgentSession, uuid.UUID(session_id))
     project = Project(name="p")
@@ -447,7 +446,6 @@ def _link_run(
         workflow="pypsa-eur",
         status=status,
         agent_session_id=session.id,
-        agent_resumed=agent_resumed,
     )
     db.add(run)
     db.commit()
@@ -473,11 +471,9 @@ def test_pending_run_reported_for_in_flight_run(agent_client, db: Session) -> No
     assert pending["status"] == "RUNNING"
 
 
-def test_pending_run_clears_once_terminal_and_resumed(
-    agent_client, db: Session
-) -> None:
+def test_pending_run_clears_once_terminal(agent_client, db: Session) -> None:
     session_id = _create_session(agent_client)
-    _link_run(db, session_id, status=RunStatus.COMPLETED, agent_resumed=True)
+    _link_run(db, session_id, status=RunStatus.COMPLETED)
 
     assert _session_row(agent_client, session_id)["pending_run"] is None
 

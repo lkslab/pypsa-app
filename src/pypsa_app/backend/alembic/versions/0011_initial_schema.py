@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0010
+Revision ID: 0011
 Revises:
-Create Date: 2026-09-17 23:35:32.998272
+Create Date: 2026-09-18 17:38:11.626019
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0010"
+revision: str = "0011"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -28,6 +28,7 @@ def upgrade() -> None:
         sa.Column("description", sa.Text(), nullable=True),
         sa.Column("path", sa.Text(), nullable=True),
         sa.Column("workflow_url", sa.Text(), nullable=True),
+        sa.Column("workspace_error", sa.Text(), nullable=True),
         sa.Column("workflow_sha", sa.String(length=40), nullable=True),
         sa.Column("workflow_ref", sa.String(length=255), nullable=True),
         sa.Column(
@@ -293,14 +294,50 @@ def upgrade() -> None:
         unique=False,
     )
     op.create_table(
+        "agent_monitors",
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("session_id", sa.Uuid(), nullable=False),
+        sa.Column("subject_id", sa.Uuid(), nullable=False),
+        sa.Column("kind", sa.String(length=8), nullable=False),
+        sa.Column("name", sa.String(length=255), nullable=False),
+        sa.Column("message", sa.Text(), nullable=False),
+        sa.Column("deadline", sa.TIMESTAMP(), nullable=True),
+        sa.Column("state", sa.String(length=8), nullable=False),
+        sa.Column("outcome", sa.JSON(), nullable=True),
+        sa.Column(
+            "created_at",
+            sa.TIMESTAMP(),
+            server_default=sa.text("(CURRENT_TIMESTAMP)"),
+            nullable=False,
+        ),
+        sa.Column("settled_at", sa.TIMESTAMP(), nullable=True),
+        sa.Column("delivered_at", sa.TIMESTAMP(), nullable=True),
+        sa.ForeignKeyConstraint(
+            ["session_id"], ["agent_sessions.id"], ondelete="CASCADE"
+        ),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(
+        op.f("ix_agent_monitors_session_id"),
+        "agent_monitors",
+        ["session_id"],
+        unique=False,
+    )
+    op.create_index(
+        op.f("ix_agent_monitors_state"), "agent_monitors", ["state"], unique=False
+    )
+    op.create_index(
+        op.f("ix_agent_monitors_subject_id"),
+        "agent_monitors",
+        ["subject_id"],
+        unique=False,
+    )
+    op.create_table(
         "runs",
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("backend_id", sa.Uuid(), nullable=True),
         sa.Column("project_id", sa.Uuid(), nullable=False),
         sa.Column("agent_session_id", sa.Uuid(), nullable=True),
-        sa.Column(
-            "agent_resumed", sa.Boolean(), server_default=sa.false(), nullable=False
-        ),
         sa.Column("kind", sa.String(length=16), server_default="study", nullable=False),
         sa.Column(
             "created_at",

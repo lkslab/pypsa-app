@@ -249,6 +249,10 @@ class Project(Base):
     # Git URL the project's runs execute from, pinned on the first run.
     workflow_url: Mapped[str | None] = mapped_column(Text)
 
+    # The last failed workspace clone's error, client-facing. Cleared to None
+    # once the workspace is ready or a retry is kicked off.
+    workspace_error: Mapped[str | None] = mapped_column(Text)
+
     # Immutable ground-truth commit the diff story measures against. Pinned once,
     # from the first run's git_sha or a lazy repair off the clone HEAD, never moved.
     workflow_sha: Mapped[str | None] = mapped_column(String(40))
@@ -416,6 +420,11 @@ class AgentSession(Base):
         cascade="all, delete-orphan",
         order_by="AgentMessage.created_at",
     )
+    monitors: Mapped[list["AgentMonitor"]] = relationship(
+        back_populates="session",
+        cascade="all, delete-orphan",
+        order_by="AgentMonitor.created_at",
+    )
 
 
 class AgentMessage(Base):
@@ -451,6 +460,64 @@ class AgentMessage(Base):
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False
     )
+
+
+class MonitorKind(enum.StrEnum):
+    """What an ``AgentMonitor`` watches. Either way, the subject is a Prefect
+    flow-run id: a run's own id, or a background task's."""
+
+    RUN = "run"
+    TASK = "task"
+
+
+class MonitorState(enum.StrEnum):
+    """An ``AgentMonitor``'s lifecycle state.
+
+    ARMED is the only open state; FIRED, EXPIRED and CLEARED are all settled,
+    distinguished by why the watch ended.
+    """
+
+    ARMED = "armed"
+    FIRED = "fired"
+    EXPIRED = "expired"
+    CLEARED = "cleared"
+
+
+class AgentMonitor(Base):
+    """One armed watch over a run or Prefect task, owned by a chat session.
+
+    Evaluated by the reconcile tick rather than a dedicated polling loop.
+    Settling (fired/expired/cleared) stamps ``settled_at``; a later turn that
+    actually carries the outcome to the model stamps ``delivered_at``.
+    """
+
+    __tablename__ = "agent_monitors"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("agent_sessions.id", ondelete="CASCADE"),
+        index=True,
+    )
+    session: Mapped["AgentSession"] = relationship(back_populates="monitors")
+
+    # The flow-run id being watched.
+    subject_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    kind: Mapped[MonitorKind] = mapped_column(String(8))
+    # Display name, e.g. a run's configfile or "workspace clone".
+    name: Mapped[str] = mapped_column(String(255))
+    # What armed it, model-facing.
+    message: Mapped[str] = mapped_column(Text)
+    deadline: Mapped[datetime | None] = mapped_column(TIMESTAMP)
+    state: Mapped[MonitorState] = mapped_column(
+        String(8), default=MonitorState.ARMED, nullable=False, index=True
+    )
+    outcome: Mapped[Any | None] = mapped_column(JSON)
+
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False
+    )
+    settled_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
+    delivered_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
 
 
 class RunStatus(enum.StrEnum):
@@ -560,10 +627,6 @@ class Run(Base):
     )
     agent_session: Mapped["AgentSession | None"] = relationship(
         foreign_keys=[agent_session_id]
-    )
-    # Cross-process marker so the reconcile loop fires the resume turn only once.
-    agent_resumed: Mapped[bool] = mapped_column(
-        Boolean, default=False, server_default=false(), nullable=False
     )
     # What kind of run this is, a plain study, a project's baseline reference
     # run, or a bundle's run onto its folded config. See schemas/run.py's

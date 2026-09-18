@@ -98,7 +98,6 @@ def _pending_runs(
         .where(
             Run.agent_session_id.in_(session_ids),
             Run.status.notin_(TERMINAL_STATUSES),
-            Run.agent_resumed.is_(False),
         )
         # Newest first, so the first row per session is the one kept below. One
         # in-flight run per session by the one-active-run rule, so this only
