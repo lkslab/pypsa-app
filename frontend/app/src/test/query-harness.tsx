@@ -8,7 +8,7 @@ import type { ReactNode } from "react"
 import { MemoryRouter } from "react-router"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { vi } from "vitest"
-import type { MapGeoResponse } from "@/lib/api/client"
+import type { MapGeoResponse, MapMetricsResponse } from "@/lib/api/client"
 import type { components, paths } from "@/lib/api/schema"
 
 type SchemaKey = keyof paths & string
@@ -78,6 +78,40 @@ export const EMPTY_MAP_GEO: MapGeoResponse = {
     y1: [],
     capacity: [],
     length: [],
+  },
+}
+
+/**
+ * A map metrics response with nothing to draw, the unsolved-network shape:
+ * has_results false, results-only arrays null. Route it at
+ * `/api/v1/networks/{id}/map/metrics` alongside EMPTY_MAP_GEO.
+ */
+export const EMPTY_MAP_METRICS: MapMetricsResponse = {
+  carrier: null,
+  has_results: false,
+  transmission_carriers: [],
+  units: {
+    installed_capacity: "MW",
+    optimal_capacity: "MW",
+    expanded_capacity: "MW",
+    capex: "currency",
+    nominal_capacity: "MW",
+  },
+  buses: {
+    bus: [],
+    carrier: [],
+    installed_capacity: [],
+    optimal_capacity: null,
+    expanded_capacity: null,
+    capex: null,
+  },
+  branches: {
+    component: [],
+    name: [],
+    carrier: [],
+    nominal_capacity: [],
+    optimal_capacity: null,
+    expanded_capacity: null,
   },
 }
 

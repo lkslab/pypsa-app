@@ -1,8 +1,8 @@
 """Artifact tools: read_artifact, write_artifact, edit_artifact.
 
 Thin wrappers over the artifact back-channel (task 5). Visibility is gated
-on the session having a project, not on exec being enabled, so artifacts
-work in server mode with code execution off.
+on a study being active, not on exec being enabled, so artifacts work in
+server mode with code execution off.
 """
 
 import json
@@ -49,25 +49,26 @@ async def deps(project: ProjectDirInfo):
             turn_token="tok",
             http=http,
             project=project,
+            active_skill="study",
         )
 
 
 # --- visibility gate --------------------------------------------------------
 
 
-async def test_artifact_tools_exposed_with_a_project(deps: TurnDeps) -> None:
+async def test_artifact_tools_exposed_when_study_active(deps: TurnDeps) -> None:
     assert ARTIFACT_TOOLS <= await tool_names(deps)
 
 
 async def test_artifact_tools_exposed_without_exec_config(deps: TurnDeps) -> None:
-    """The gate is on project, not exec_config, so server mode with exec off works."""
+    """The gate is on the skill, not exec_config, so server mode with exec off works."""
     assert deps.exec_config is None
 
     assert ARTIFACT_TOOLS <= await tool_names(deps)
 
 
-async def test_artifact_tools_hidden_without_a_project(deps: TurnDeps) -> None:
-    deps.project = None
+async def test_artifact_tools_hidden_without_active_skill(deps: TurnDeps) -> None:
+    deps.active_skill = None
 
     names = await tool_names(deps)
 
@@ -265,6 +266,7 @@ def _exec_request(project: ProjectDirInfo) -> TurnRequest:
         message_id="m1",
         user_id="u1",
         prompt="update the report",
+        active_skill="study",
         model=ModelConfig(
             model="claude-sonnet-4-5",
             api_key="k",
@@ -317,6 +319,7 @@ async def test_artifact_instructions_reach_the_model_without_exec(
         message_id="m1",
         user_id="u1",
         prompt="update the report",
+        active_skill="study",
         model=ModelConfig(
             model="claude-sonnet-4-5",
             api_key="k",

@@ -1,9 +1,9 @@
 """The check_artifacts tool, a read-only self-check over report.md and tracker.yaml.
 
 Thin wrapper over the artifacts/check back-channel. Visibility is gated on
-the session having a project, the same gate as the artifact and bundle
-tools. Returns a flat fix list built from both verdicts' FAIL findings, so
-there is one list to work down instead of two verdict shapes.
+a study being active, the same gate as the artifact and bundle tools.
+Returns a flat fix list built from both verdicts' FAIL findings, so there is
+one list to work down instead of two verdict shapes.
 """
 
 from typing import Any, Literal
@@ -15,6 +15,7 @@ from pydantic_ai.toolsets import FunctionToolset
 
 from agent.deps import TurnDeps, back_channel_error
 from agent.deps import headers as _headers
+from agent.skills import study_active
 
 check_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 
@@ -24,8 +25,8 @@ Stage = Literal["scoping", "pre-bundle", "post-oracle"]
 async def _check_enabled(
     ctx: RunContext[TurnDeps], tool_def: ToolDefinition
 ) -> ToolDefinition | None:
-    """Hide the self-check tool unless the turn has a project."""
-    return tool_def if ctx.deps.project is not None else None
+    """Hide the self-check tool unless a study is active."""
+    return tool_def if study_active(ctx.deps) else None
 
 
 def _fail_lines(verdict: dict[str, Any]) -> list[str]:

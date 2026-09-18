@@ -35,11 +35,18 @@ export function useNetworks(params: NetworkListParams, enabled = true) {
   })
 }
 
-export function useNetwork(id: string | undefined) {
-  return useQuery({
+/** Query options for one network by id, shared so useNetwork's cache entry and the import toast's one-shot fetch cannot drift apart. */
+function networkQuery(id: string | undefined) {
+  return {
     queryKey: keys.network(id),
     queryFn: async () =>
       unwrap(await api.GET("/api/v1/networks/{network_id}", { params: { path: { network_id: id! } } })),
+  }
+}
+
+export function useNetwork(id: string | undefined) {
+  return useQuery({
+    ...networkQuery(id),
     enabled: !!id,
     staleTime: 60_000,
   })
@@ -129,10 +136,25 @@ export function useImportNetwork() {
       const id = result?.data?.network_id
       // Offered, not forced: the import finishes long after the user moved on,
       // so stealing focus with a navigation would interrupt whatever they do now.
+      // The network's project is resolved on click rather than eagerly, so a
+      // late import that nobody opens never pays for the extra request.
       toast.success(
         "Network imported",
         id
-          ? { action: { label: "Open network", onClick: () => navigate(`/networks/${id}`) } }
+          ? {
+              action: {
+                label: "Open network",
+                onClick: () => {
+                  void qc
+                    .fetchQuery(networkQuery(id))
+                    // Path built inline rather than through lib/open's projectPath:
+                    // that module is built on this one, so importing it back here
+                    // would cycle.
+                    .then((network) => navigate(`/projects/${network.project_id}/networks/${network.id}`))
+                    .catch(showApiError)
+                },
+              },
+            }
           : undefined,
       )
     },
@@ -198,6 +220,25 @@ export function useMapGeo(networkId: string | undefined, carrier: string | undef
     queryFn: async () =>
       unwrap(
         await api.GET("/api/v1/networks/{network_id}/map", {
+          params: { path: { network_id: networkId! }, query: { carrier: carrier || undefined } },
+        }),
+      ),
+    enabled: !!networkId,
+    staleTime: Infinity,
+  })
+}
+
+/**
+ * One bus carrier's capacity statistics for the map lens. Cached forever per
+ * carrier, same rationale as useMapGeo: the record behind it never changes
+ * shape mid-session.
+ */
+export function useMapMetrics(networkId: string | undefined, carrier: string | undefined) {
+  return useQuery({
+    queryKey: keys.mapMetrics(networkId, carrier),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/networks/{network_id}/map/metrics", {
           params: { path: { network_id: networkId! }, query: { carrier: carrier || undefined } },
         }),
       ),

@@ -99,6 +99,7 @@ class AgentSessionResponse(BaseModel):
     model: str | None
     project_id: UUID
     instructions: str | None = None
+    active_skill: str | None = None
     created_at: datetime
     updated_at: datetime
     # Set by the route, not the ORM. Null unless a linked run is still in flight.
@@ -127,6 +128,18 @@ class AgentSessionUpdate(BaseModel):
     name: str | None = Field(default=None, max_length=255)
     model: str | None = Field(default=None, max_length=255)
     instructions: str | None = Field(default=None, max_length=64_000)
+
+
+class SkillActivate(BaseModel):
+    """Activate a skill, validated against the registry (`is_known_skill`),
+    never a hardcoded set, so a future skill slots in without a schema change.
+    """
+
+    skill: str = Field(min_length=1, max_length=64)
+
+
+class AgentSkillActivatedResponse(BaseModel):
+    active_skill: str
 
 
 class AgentSessionAdminResponse(BaseModel):
@@ -267,6 +280,12 @@ class AgentBaselineResponse(BaseModel):
 class AgentBaselineVariants(BaseModel):
     model: ModelName
     variants: list[str]
+
+
+class AgentWorkflowConfigsResponse(BaseModel):
+    """The workflow clone's own config files, workdir-relative POSIX paths."""
+
+    configs: list[str]
 
 
 class AgentArtifactCheckResponse(BaseModel):

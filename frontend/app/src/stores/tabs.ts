@@ -12,6 +12,7 @@
  * Everything outside the workspace (lists, runs, settings, admin) is ordinary
  * routing.
  */
+import { useMemo } from "react"
 import { create } from "zustand"
 import { persist } from "zustand/middleware"
 import { matchPath } from "react-router"
@@ -21,9 +22,21 @@ export type TabDescriptor =
   | { kind: "network"; networkId: string }
   | { kind: "report"; reportId: string }
   | { kind: "changes" }
+  | { kind: "run"; runId: string }
 
 /** Per-tab state keys that mirror the URL, as opposed to the store-only rest. */
-export type AddressableField = "component" | "row" | "mode" | "view" | "carrier"
+export type AddressableField =
+  | "component"
+  | "row"
+  | "mode"
+  | "view"
+  | "carrier"
+  | "section"
+  | "job"
+  | "preset"
+  | "buses"
+  | "branches"
+  | "scale"
 
 export interface TabEntry {
   key: string
@@ -52,16 +65,23 @@ export interface ProjectTabs {
 }
 
 export const tabKey = (d: TabDescriptor): string =>
-  d.kind === "network" ? `network:${d.networkId}` : d.kind === "report" ? `report:${d.reportId}` : "changes"
+  d.kind === "network"
+    ? `network:${d.networkId}`
+    : d.kind === "report"
+      ? `report:${d.reportId}`
+      : d.kind === "run"
+        ? `run:${d.runId}`
+        : "changes"
 
 /**
  * Addressable fields whose change is a history entry (like switching a page),
  * as opposed to a refinement of the current one (like selecting a row).
  */
 const PUSH_FIELDS: Record<TabDescriptor["kind"], AddressableField[]> = {
-  network: ["view"],
+  network: ["view", "carrier", "preset", "buses", "branches", "scale"],
   report: ["mode"],
   changes: [],
+  run: [],
 }
 
 /** Derived, so a new kind missed here cannot silently drop its persisted tabs. */
@@ -86,15 +106,32 @@ export function tabPath(projectId: string, entry: TabEntry): string {
     const query = params.toString()
     return query ? `${base}/reports/${desc.reportId}?${query}` : `${base}/reports/${desc.reportId}`
   }
+  if (desc.kind === "run") {
+    const section = str(state.section)
+    const job = str(state.job)
+    const params = new URLSearchParams()
+    if (section) params.set("section", section)
+    if (job) params.set("job", job)
+    const query = params.toString()
+    return query ? `${base}/runs/${desc.runId}?${query}` : `${base}/runs/${desc.runId}`
+  }
   const params = new URLSearchParams()
   const component = str(state.component)
   const row = str(state.row)
   const view = str(state.view)
   const carrier = str(state.carrier)
+  const preset = str(state.preset)
+  const buses = str(state.buses)
+  const branches = str(state.branches)
+  const scale = str(state.scale)
   if (component) params.set("component", component)
   if (row) params.set("row", row)
   if (view && view !== "map") params.set("view", view)
   if (carrier) params.set("carrier", carrier)
+  if (preset && preset !== "capacity") params.set("preset", preset)
+  if (buses && buses !== "optimal_capacity") params.set("buses", buses)
+  if (branches && branches !== "optimal_capacity") params.set("branches", branches)
+  if (scale && scale !== "1") params.set("scale", scale)
   const query = params.toString()
   return query ? `${base}/networks/${desc.networkId}?${query}` : `${base}/networks/${desc.networkId}`
 }
@@ -123,6 +160,14 @@ export function resolveTab(pathname: string, search = ""): ResolvedTab | null {
       addressable: { mode: q.get("mode") },
     }
   }
+  const run = matchPath("/projects/:projectId/runs/:id", pathname)
+  if (run?.params.projectId && run.params.id) {
+    return {
+      projectId: run.params.projectId,
+      desc: { kind: "run", runId: run.params.id },
+      addressable: { section: q.get("section"), job: q.get("job") },
+    }
+  }
   const network = matchPath("/projects/:projectId/networks/:id", pathname)
   if (network?.params.projectId && network.params.id) {
     return {
@@ -133,6 +178,10 @@ export function resolveTab(pathname: string, search = ""): ResolvedTab | null {
         row: q.get("row"),
         view: q.get("view"),
         carrier: q.get("carrier"),
+        preset: q.get("preset"),
+        buses: q.get("buses"),
+        branches: q.get("branches"),
+        scale: q.get("scale"),
       },
     }
   }
@@ -590,6 +639,15 @@ export const useTabStore = create<TabStore>()(
     },
   ),
 )
+
+/**
+ * The tabs open right now, one key per editor group, so a row in the sidebar
+ * or the project overview can mark itself current.
+ */
+export function useVisibleTabKeys(): Set<string> {
+  const groups = useTabStore(groupsOf)
+  return useMemo(() => new Set(groups.flatMap((g) => (g.activeKey ? [g.activeKey] : []))), [groups])
+}
 
 /** The focused network, or undefined when the focused tab is not a network. */
 export function useFocusedNetworkId(): string | undefined {

@@ -106,6 +106,7 @@ class TurnRegistry:
         workflow_url: str | None = None,
         model: str | None = None,
         instructions: str | None = None,
+        active_skill: str | None = None,
         app_url: str | None = None,
     ) -> None:
         """Spawn the background task streaming one turn from the agent service."""
@@ -129,6 +130,7 @@ class TurnRegistry:
                 workdir=workdir,
                 model=model,
                 instructions=instructions,
+                active_skill=active_skill,
                 app_url=app_url,
                 buffer=buffer,
                 registry=self,
@@ -178,6 +180,7 @@ def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context i
     *,
     prompt: str = "",
     instructions: str | None = None,
+    active_skill: str | None = None,
     app_url: str | None = None,
 ) -> dict[str, Any]:
     # Both URL settings are server-only, so local mode dials the address the
@@ -208,6 +211,7 @@ def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context i
         "prompt": prompt,
         "history": history,
         "instructions": instructions,
+        "active_skill": active_skill,
         "model": _model_block(model, db, user_id),
         "app": {
             "base_url": app_base_url,
@@ -299,6 +303,7 @@ async def _run_turn(  # noqa: PLR0913 keyword-only turn context threaded to the 
     workflow_url: str | None,
     model: str | None,
     instructions: str | None,
+    active_skill: str | None,
     app_url: str | None,
     buffer: TurnBuffer,
     registry: TurnRegistry,
@@ -322,6 +327,7 @@ async def _run_turn(  # noqa: PLR0913 keyword-only turn context threaded to the 
                     db,
                     prompt=prompt,
                     instructions=instructions,
+                    active_skill=active_skill,
                     app_url=app_url,
                 )
 

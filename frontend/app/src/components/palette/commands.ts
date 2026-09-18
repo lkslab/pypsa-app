@@ -8,6 +8,7 @@ import {
   FolderOpen,
   GitCompareArrows,
   Map as MapIcon,
+  MessageSquare,
   Monitor,
   Moon,
   Network,
@@ -38,7 +39,8 @@ import {
 } from "@/stores/tabs"
 import { useThemeStore } from "@/stores/theme"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
-import { standalonePath } from "@/lib/open"
+import { projectPath } from "@/lib/open"
+import { runLabel } from "@/lib/run-label"
 
 export interface CommandCtx {
   /** Set when the focused workspace tab is a network. */
@@ -54,6 +56,8 @@ export interface CommandCtx {
   canEditActiveProject?: boolean
   /** Route navigation, supplied by the palette (commands have no hook scope). */
   navigate: (to: string) => void
+  /** Current URL path, gates whether picking a chat session needs to navigate. */
+  pathname?: string
 }
 
 /** The focused group and its active tab — what the Editor commands act on. */
@@ -131,10 +135,9 @@ export const commands: Command[] = [
     },
   },
 
-  { id: "nav.networks", label: "Networks", group: "Navigation", icon: Network, run: (c) => c.navigate("/networks") },
   {
     id: "nav.runs",
-    label: "Runs",
+    label: "All runs",
     group: "Navigation",
     icon: Play,
     enabled: (c) => !!c.runsEnabled,
@@ -310,14 +313,15 @@ export const commands: Command[] = [
   },
 ]
 
-export function networkCommands(networks: { id: string; name?: string | null; filename: string }[]): Command[] {
+export function networkCommands(
+  networks: { id: string; name?: string | null; filename: string; project_id: string }[],
+): Command[] {
   return networks.map((n) => ({
     id: `network.${n.id}`,
     label: n.name || n.filename,
     group: "Open network",
     icon: Network,
-    // A network from the global list opens on its own page, outside any project.
-    run: (c) => c.navigate(standalonePath({ kind: "network", networkId: n.id })),
+    run: (c) => c.navigate(projectPath(n.project_id, { kind: "network", networkId: n.id })),
   }))
 }
 
@@ -331,13 +335,29 @@ export function projectCommands(projects: { id: string; name: string }[]): Comma
   }))
 }
 
-export function runCommands(runs: { id: string; workflow: string }[]): Command[] {
+export function runCommands(
+  runs: { id: string; workflow: string; configfile?: string | null; project_id: string }[],
+): Command[] {
   return runs.map((r) => ({
     id: `run.${r.id}`,
-    label: r.workflow,
+    label: runLabel(r.configfile, r.workflow),
     group: "Open run",
     icon: Play,
-    run: (c) => c.navigate(`/runs/${r.id}`),
+    run: (c) => c.navigate(projectPath(r.project_id, { kind: "run", runId: r.id })),
+  }))
+}
+
+export function sessionCommands(sessions: { id: string; name: string }[], projectId: string): Command[] {
+  return sessions.map((s) => ({
+    id: `chat.${s.id}`,
+    label: s.name,
+    group: "Open chat",
+    icon: MessageSquare,
+    run: (c) => {
+      useWorkspaceLayout.getState().setActiveSession(projectId, s.id)
+      useWorkspaceLayout.getState().show("chat")
+      if (!c.pathname?.startsWith(`/projects/${projectId}`)) c.navigate(`/projects/${projectId}`)
+    },
   }))
 }
 

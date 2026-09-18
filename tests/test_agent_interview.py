@@ -27,9 +27,9 @@ def _backticked_tool_mentions(text: str) -> set[str]:
 
 
 def _full_request() -> TurnRequest:
-    """A turn with a project, exec and knowledge all active.
+    """A turn with a project, exec, knowledge and the study skill all active.
 
-    Every conditionally hidden toolset (project-scoped, exec-scoped,
+    Every conditionally hidden toolset (study-scoped, exec-scoped,
     knowledge-scoped) is visible under this request, so the registered tool
     names it yields are the widest possible set.
     """
@@ -38,6 +38,7 @@ def _full_request() -> TurnRequest:
         message_id="m1",
         user_id="u1",
         prompt="hello",
+        active_skill="study",
         model=ModelConfig(
             model="claude-sonnet-4-5",
             api_key="k",

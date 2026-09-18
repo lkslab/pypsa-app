@@ -46,7 +46,7 @@ export function DeleteUserConfirm({
 
 type DeleteSessionRequest = Extract<DialogRequest, { kind: "deleteSession" }>
 
-/** Admin deleting another user's session, unlike the owner's one-click SessionHistory delete, needs a confirm gate since it destroys someone else's conversation. */
+/** Admin deleting another user's session, unlike the owner's one-click delete (the chat panel overflow menu or the sidebar chat-row context menu), needs a confirm gate since it destroys someone else's conversation. */
 export function DeleteSessionConfirm({
   request,
   onOpenChange,

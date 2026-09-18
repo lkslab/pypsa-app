@@ -10,10 +10,9 @@ from pydantic_ai import ModelRetry
 from agent import tools
 from agent.executor import LocalExecutor
 from agent.figure_guide import FIGURE_GUIDE
-from agent.interview import CONSULTANT
 from agent.schemas import ExecConfig, ProjectDirInfo
 from agent.tools import TurnDeps
-from tests.helpers.agent import tool_names
+from tests.helpers.agent import run_context, tool_names
 
 FIGURES_BACKCHANNEL = "http://app:8000/api/v1/agent/figures"
 
@@ -131,8 +130,12 @@ async def test_toolset_no_longer_exposes_plot(deps: TurnDeps) -> None:
     assert "attach_figure" in names
 
 
-async def test_instructions_contain_the_figure_guide() -> None:
-    assert FIGURE_GUIDE in CONSULTANT
+async def test_instructions_contain_the_figure_guide(deps: TurnDeps) -> None:
+    """The figure guide reaches an exec turn's instructions regardless of
+    the study skill, since attach_figure is visible whenever exec is on."""
+    instructions = tools.project_instructions(run_context(deps))
+
+    assert FIGURE_GUIDE in instructions
 
 
 def test_figure_guide_carves_sankey_out_of_the_dataset_recommendation() -> None:

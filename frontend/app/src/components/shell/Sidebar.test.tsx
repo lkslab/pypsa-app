@@ -1,8 +1,8 @@
 /**
  * The app shell's expanding sidebar. Fixed blocks divide it, brand and search,
- * the projects body, global nav, and the footer ending in the account profile.
- * These tests pin the block order, the gating, the edge rail toggle, and the
- * labeled Tasks row a refactor could quietly break.
+ * All runs, the project switcher, the explorer, and the footer ending in the
+ * account profile. These tests pin the block order, the gating, the edge rail
+ * toggle, and the labeled Tasks row a refactor could quietly break.
  */
 import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
@@ -36,8 +36,12 @@ let activeRunCount = { active: 0, failed: false }
 
 vi.mock("@/lib/api/queries", () => ({
   useActiveRunCount: () => activeRunCount,
-  useProjects: () => ({ data: undefined }),
+  useProjects: () => ({ data: { data: [], meta: { total: 0, offset: 0, limit: 100, count: 0 } } }),
+  useProject: () => ({ data: undefined }),
   useProjectContents: () => ({ data: undefined }),
+  useCreateProject: () => ({ mutateAsync: async () => ({}), isPending: false }),
+  useUpdateAgentSession: () => ({ mutate: () => {} }),
+  useDeleteAgentSession: () => ({ mutate: () => {} }),
   PROJECT_NAME_LOOKUP: {},
 }))
 
@@ -58,7 +62,7 @@ beforeEach(() => {
   useWorkspaceLayout.setState({ sidebar: true, currentProjectId: "", recentProjects: [], foldedCategories: [] })
 })
 
-function renderSidebar(path = "/networks") {
+function renderSidebar(path = "/projects") {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <QueryClientProvider client={testQueryClient()}>
@@ -73,11 +77,30 @@ function renderSidebar(path = "/networks") {
 }
 
 describe("Sidebar blocks", () => {
-  it("orders the projects body above global nav, ending in the account profile", () => {
+  it("orders the brand, All runs, then footer links, ending in the account profile", () => {
     renderSidebar()
     const links = screen.getAllByRole("link").map((l) => l.getAttribute("aria-label"))
-    // Brand, then global nav, then footer, in document order.
-    expect(links).toEqual(["PyPSA App", "Networks", "Runs", "Settings", "Admin"])
+    // Brand, then All runs, then footer, in document order.
+    expect(links).toEqual(["PyPSA App", "All runs", "Settings", "Admin"])
+  })
+
+  it("renders All runs above the project switcher", () => {
+    renderSidebar()
+    const allRuns = screen.getByRole("link", { name: "All runs" })
+    const switcher = screen.getByRole("button", { name: "Open a project" })
+    expect(allRuns.compareDocumentPosition(switcher) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it("keeps the footer order Tasks, Settings, Admin, account", () => {
+    authState = {
+      ...authState,
+      mode: "authenticated",
+      user: { username: "ada", email: "ada@example.com", avatar_url: null },
+    }
+    renderSidebar()
+    const footer = document.querySelector('[data-slot="sidebar-footer"]')!
+    const names = [...footer.querySelectorAll("[aria-label]")].map((el) => el.getAttribute("aria-label"))
+    expect(names).toEqual(["Tasks", "Settings", "Admin", "Account"])
   })
 
   it("has no flat Projects nav item", () => {
@@ -133,7 +156,7 @@ describe("Sidebar edge rail", () => {
       )
     }
     return render(
-      <MemoryRouter initialEntries={["/networks"]}>
+      <MemoryRouter initialEntries={["/projects"]}>
         <QueryClientProvider client={testQueryClient()}>
           <Controlled />
         </QueryClientProvider>
@@ -191,14 +214,19 @@ describe("Sidebar version badge", () => {
 })
 
 describe("Sidebar collapsed rail", () => {
-  it("carries search, nav, tasks, settings, account and the rail", () => {
+  it("carries brand, search, All runs (with badge), one switcher tile, tasks, settings, account and the rail, no Networks", () => {
+    activeRunCount = { active: 2, failed: false }
     useWorkspaceLayout.setState({ sidebar: false })
     renderSidebar()
     const present = (name: string | RegExp) =>
       screen.queryByRole("button", { name }) ?? screen.queryByRole("link", { name })
-    for (const name of [/search/i, "Networks", "Runs", "Tasks", "Settings", "Sidebar rail"]) {
+    for (const name of ["PyPSA App", /search/i, "All runs", "Tasks", "Settings", "Sidebar rail"]) {
       expect(present(name)).toBeInTheDocument()
     }
+    // The one project switcher tile, off a project route.
+    expect(screen.getAllByRole("button", { name: "Open a project" })).toHaveLength(1)
+    expect(screen.getByRole("status", { name: "2 active run(s)" })).toBeInTheDocument()
+    expect(present("Networks")).not.toBeInTheDocument()
   })
 })
 
@@ -211,10 +239,10 @@ describe("Sidebar runs badge", () => {
 })
 
 describe("Sidebar gating", () => {
-  it("hides Runs when runs are disabled", () => {
+  it("hides All runs when runs are disabled", () => {
     authState = { ...authState, runsEnabled: false }
     renderSidebar()
-    expect(screen.queryByRole("link", { name: "Runs" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: "All runs" })).not.toBeInTheDocument()
   })
 
   it("hides Admin unless the user may administer", () => {

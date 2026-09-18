@@ -176,6 +176,22 @@ describe("useDeleteRun", () => {
     expect(http.last()?.path).toBe("/api/v1/admin/runs/r1")
     expect(keys(invalidated)).toEqual([`["runs"]`, `["admin","runs"]`])
   })
+
+  it("closes the deleted run's tab — the cross-store contract", async () => {
+    useTabStore.getState().open({ kind: "run", runId: "r1" })
+    expect(groupsOf(useTabStore.getState()).some((g) => g.entries.some((e) => e.key.includes("r1")))).toBe(
+      true,
+    )
+
+    const { result } = setup(() => useDeleteRun())
+    result.current.mutate({ id: "r1" })
+
+    await waitFor(() =>
+      expect(
+        groupsOf(useTabStore.getState()).some((g) => g.entries.some((e) => e.key.includes("r1"))),
+      ).toBe(false),
+    )
+  })
 })
 
 describe("useCancelRun", () => {
@@ -197,6 +213,15 @@ describe("useImportNetwork", () => {
 
   it("offers the new network instead of opening it, so a late import cannot steal focus", async () => {
     taskRunner.mockResolvedValue({ data: { network_id: "n9" } })
+    http.route("/api/v1/networks/n9", {
+      id: "n9",
+      name: "",
+      filename: "n9.nc",
+      created_at: "2026-01-01T00:00:00Z",
+      project_id: "p9",
+      effective_role: "editor",
+      record_missing: false,
+    })
     const { result, invalidated } = setupWithLocation(() => useImportNetwork())
     result.current.hook.mutate({ url: "https://example.org/grid.nc" })
 
@@ -211,8 +236,10 @@ describe("useImportNetwork", () => {
     expect(options.action.label).toBe("Open network")
     expect(result.current.location.pathname).toBe("/")
 
+    // Resolved on click, through the same query useNetwork uses, not eagerly on import.
+    expect(http.requests.some((r) => r.path === "/api/v1/networks/n9")).toBe(false)
     options.action.onClick()
-    await waitFor(() => expect(result.current.location.pathname).toBe("/networks/n9"))
+    await waitFor(() => expect(result.current.location.pathname).toBe("/projects/p9/networks/n9"))
   })
 
   it("still reports the outcome after the dialog that started it is gone", async () => {

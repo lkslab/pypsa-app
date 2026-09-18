@@ -44,6 +44,7 @@ logger = logging.getLogger(__name__)
 _REF_EVENTS: dict[str, tuple[str, str, str | None]] = {
     "save_report": ("report-created", "report_id", None),
     "snakemake": ("run-created", "run_id", None),
+    "run_config": ("run-created", "run_id", None),
     # A reused baseline still returns run_id, but only a freshly dispatched
     # one should surface a new run chip.
     "ensure_baseline": ("run-created", "run_id", "created"),
@@ -108,6 +109,7 @@ async def turn_events(
                 exec_config=request.exec,
                 project=request.project,
                 instructions=request.instructions,
+                active_skill=request.active_skill,
                 knowledge=request.knowledge,
                 executor=executor or LocalExecutor(),
             )

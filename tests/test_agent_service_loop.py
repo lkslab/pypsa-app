@@ -39,6 +39,7 @@ def _request(
     prompt: str = "list my networks",
     history: list | None = None,
     instructions: str | None = None,
+    active_skill: str | None = None,
 ) -> TurnRequest:
     return TurnRequest(
         session_id="s1",
@@ -47,6 +48,7 @@ def _request(
         prompt=prompt,
         history=history or [],
         instructions=instructions,
+        active_skill=active_skill,
         model=ModelConfig(
             model="claude-sonnet-4-5",
             api_key="k",
@@ -56,12 +58,15 @@ def _request(
     )
 
 
-def _exec_request(project: ProjectDirInfo | None = None) -> TurnRequest:
+def _exec_request(
+    project: ProjectDirInfo | None = None, active_skill: str | None = None
+) -> TurnRequest:
     return TurnRequest(
         session_id="s1",
         message_id="m1",
         user_id="u1",
         prompt="run the workflow",
+        active_skill=active_skill,
         model=ModelConfig(
             model="claude-sonnet-4-5",
             api_key="k",
@@ -95,12 +100,42 @@ def _parse(events: list[str]) -> list[tuple[str, dict]]:
     return parsed
 
 
+# Per-run identifiers the `history` event carries from PydanticAI: they are
+# freshly minted on every run, so two independent runs never match on them.
+_VOLATILE_KEYS = frozenset({"timestamp", "run_id", "conversation_id"})
+
+
+def _stable(value: object) -> object:
+    """Drop the per-run identifier keys so two independent runs compare equal.
+
+    Everything else in the stream (event order, parts, tool ids, usage,
+    instructions) stays in the comparison; only the freshly minted per-run
+    identifiers are removed.
+    """
+    if isinstance(value, dict):
+        return {k: _stable(v) for k, v in value.items() if k not in _VOLATILE_KEYS}
+    if isinstance(value, tuple):
+        return tuple(_stable(v) for v in value)
+    if isinstance(value, list):
+        return [_stable(v) for v in value]
+    return value
+
+
+@respx.mock
 async def test_turn_sse_frames_the_same_events() -> None:
-    with agent.override(model=TestModel(custom_output_text="hello")):
+    # Pin TestModel to a single tool and mock its back channel: calling every
+    # exposed tool runs them concurrently, so their tool-result events arrive in
+    # a nondeterministic order that diverges between the two independent runs.
+    respx.get("http://app:8000/api/v1/agent/networks").mock(
+        return_value=httpx.Response(200, json=[{"id": "n1", "name": "scenario-a"}])
+    )
+    with agent.override(
+        model=TestModel(call_tools=["list_networks"], custom_output_text="hello")
+    ):
         framed = [e async for e in turn_sse(_request())]
         plain = [e async for e in turn_events(_request())]
     assert all(chunk.endswith("\n\n") for chunk in framed)
-    assert _parse(framed) == plain
+    assert _stable(_parse(framed)) == _stable(plain)
 
 
 @respx.mock
@@ -293,7 +328,7 @@ async def test_retrieval_discipline_reaches_the_model_request() -> None:
 
 @respx.mock
 async def test_consultant_instructions_reach_every_request() -> None:
-    """CONSULTANT is always on, with or without a project."""
+    """CONSULTANT and the skill-description floor are always on."""
     received: list[list] = []
 
     async def stream_model(messages, info: AgentInfo):
@@ -307,10 +342,11 @@ async def test_consultant_instructions_reach_every_request() -> None:
     assert len(received) == 2
     for messages in received:
         assert "PyPSA study consultant" in messages[-1].instructions
+        assert "/study" in messages[-1].instructions
 
 
 @respx.mock
-async def test_study_instructions_reach_the_model_request_with_a_project() -> None:
+async def test_study_instructions_reach_the_model_request_when_study_active() -> None:
     received: list[list] = []
 
     async def stream_model(messages, info: AgentInfo):
@@ -318,7 +354,7 @@ async def test_study_instructions_reach_the_model_request_with_a_project() -> No
         yield "ok"
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        [e async for e in turn_events(_exec_request())]
+        [e async for e in turn_events(_exec_request(active_skill="study"))]
 
     assert received
     instructions = received[0][-1].instructions
@@ -327,7 +363,8 @@ async def test_study_instructions_reach_the_model_request_with_a_project() -> No
 
 
 @respx.mock
-async def test_study_instructions_absent_without_a_project() -> None:
+async def test_study_instructions_absent_in_light_mode() -> None:
+    """STUDY stays off without the active_skill flag, even with a project."""
     received: list[list] = []
 
     async def stream_model(messages, info: AgentInfo):
@@ -335,7 +372,7 @@ async def test_study_instructions_absent_without_a_project() -> None:
         yield "ok"
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        [e async for e in turn_events(_request())]
+        [e async for e in turn_events(_exec_request())]
 
     assert received
     instructions = received[0][-1].instructions
@@ -403,6 +440,107 @@ async def test_snakemake_execute_emits_run_created() -> None:
 
 
 @respx.mock
+async def test_run_config_emits_run_created() -> None:
+    run_id = "8a3a2e6e-0000-0000-0000-000000000000"
+    route = respx.post("http://app:8000/api/v1/agent/runs").mock(
+        return_value=httpx.Response(
+            201, json={"run_id": run_id, "status": "queued", "name": "config.yaml"}
+        )
+    )
+
+    async def stream_model(messages, info: AgentInfo):
+        if len(messages) == 1:
+            args = json.dumps({"configfile": "config.yaml"})
+            yield {0: DeltaToolCall(name="run_config", json_args=args)}
+        else:
+            yield "Dispatched."
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        events = [e async for e in turn_events(_exec_request())]
+
+    assert route.called
+    # The body carries every AgentRunCreate field, explicit None where unset:
+    # run_config shares snakemake's dispatch helper, and the schema defaults
+    # them the same way, so this is wire-equivalent to omitting them.
+    assert json.loads(route.calls[0].request.content) == {
+        "configfile": "config.yaml",
+        "targets": None,
+        "snakemake_args": None,
+        "backend_id": None,
+    }
+    created = next(d for n, d in events if n == "run-created")
+    assert created["run_id"] == run_id
+    assert created["name"] == "config.yaml"
+
+
+@respx.mock
+async def test_run_config_available_without_exec_config() -> None:
+    """run_config is gated on project presence only, so it works in light mode
+    (no exec config) as well as study."""
+    run_id = "8a3a2e6e-0000-0000-0000-000000000000"
+    respx.post("http://app:8000/api/v1/agent/runs").mock(
+        return_value=httpx.Response(
+            201, json={"run_id": run_id, "status": "queued", "name": "config.yaml"}
+        )
+    )
+    project = ProjectDirInfo(
+        project_id="dead0000-0000-0000-0000-000000000000",
+        workflow_url="http://repo",
+        workdir="/nonexistent/projects/dead0000-0000-0000-0000-000000000000",
+    )
+    request = TurnRequest(
+        session_id="s1",
+        message_id="m1",
+        user_id="u1",
+        prompt="run the workflow",
+        model=ModelConfig(
+            model="claude-sonnet-4-5",
+            api_key="k",
+            base_url="https://api.anthropic.com/v1/",
+        ),
+        app=AppConfig(base_url="http://app:8000", turn_token="tok"),
+        project=project,
+    )
+
+    async def stream_model(messages, info: AgentInfo):
+        if len(messages) == 1:
+            args = json.dumps({"configfile": "config.yaml"})
+            yield {0: DeltaToolCall(name="run_config", json_args=args)}
+        else:
+            yield "Dispatched."
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        events = [e async for e in turn_events(request)]
+
+    created = next(d for n, d in events if n == "run-created")
+    assert created["run_id"] == run_id
+
+
+@respx.mock
+async def test_run_config_unknown_configfile_surfaces_error() -> None:
+    respx.post("http://app:8000/api/v1/agent/runs").mock(
+        return_value=httpx.Response(
+            404, json={"detail": "workflow has no config/does-not-exist.yaml"}
+        )
+    )
+
+    async def stream_model(messages, info: AgentInfo):
+        if len(messages) == 1:
+            args = json.dumps({"configfile": "config/does-not-exist.yaml"})
+            yield {0: DeltaToolCall(name="run_config", json_args=args)}
+        else:
+            yield "That config does not exist."
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        events = [e async for e in turn_events(_exec_request())]
+
+    names = [n for n, _ in events]
+    assert "run-created" not in names
+    result = next(d for n, d in events if n == "tool-result")
+    assert "does-not-exist" in result["summary"]
+
+
+@respx.mock
 async def test_ensure_baseline_emits_run_created() -> None:
     run_id = "8a3a2e6e-0000-0000-0000-000000000000"
     respx.post("http://app:8000/api/v1/agent/baseline").mock(
@@ -428,7 +566,7 @@ async def test_ensure_baseline_emits_run_created() -> None:
             yield "Baseline is running."
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = [e async for e in turn_events(_exec_request())]
+        events = [e async for e in turn_events(_exec_request(active_skill="study"))]
 
     created = next(d for n, d in events if n == "run-created")
     assert created["run_id"] == run_id
@@ -462,7 +600,7 @@ async def test_ensure_baseline_reuse_emits_no_run_created() -> None:
             yield "The baseline is ready."
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = [e async for e in turn_events(_exec_request())]
+        events = [e async for e in turn_events(_exec_request(active_skill="study"))]
 
     names = [n for n, _ in events]
     assert "tool-result" in names
@@ -495,7 +633,7 @@ async def test_submit_bundle_emits_run_created() -> None:
             yield "Bundle dispatched."
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = [e async for e in turn_events(_exec_request())]
+        events = [e async for e in turn_events(_exec_request(active_skill="study"))]
 
     created = next(d for n, d in events if n == "run-created")
     assert created["run_id"] == run_id

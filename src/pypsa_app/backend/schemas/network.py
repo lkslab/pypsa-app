@@ -148,3 +148,35 @@ class MapGeoResponse(BaseModel):
     edges: MapEdges
     units: dict[str, list[MapUnitGroup]]
     conversions: dict[str, list[MapConversion]]
+
+
+class MapBusMetrics(BaseModel):
+    bus: list[str]
+    carrier: list[str]
+    installed_capacity: list[float | None]
+    optimal_capacity: list[float | None] | None
+    expanded_capacity: list[float | None] | None
+    capex: list[float | None] | None
+
+
+class MapBranchMetrics(BaseModel):
+    name: list[str]
+    component: list[str]
+    carrier: list[str | None]
+    nominal_capacity: list[float | None]
+    optimal_capacity: list[float | None] | None
+    expanded_capacity: list[float | None] | None
+
+
+class MapMetricsResponse(BaseModel):
+    """Capacity statistics for one bus carrier.
+
+    See `services.map_metrics.network_map_metrics`.
+    """
+
+    carrier: str | None
+    has_results: bool
+    units: dict[str, str]
+    transmission_carriers: list[str]
+    buses: MapBusMetrics
+    branches: MapBranchMetrics

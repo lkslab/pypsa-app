@@ -31,3 +31,22 @@ export function lasso(sel: Selection, locs: Iterable<string>, shift: boolean): S
 export function clear(): Selection {
   return EMPTY
 }
+
+/** One selected branch, identified by its component and payload name. */
+export interface SelectedBranch {
+  component: string
+  name: string
+}
+
+/** A branch's storage key, e.g. `Line:l1`. */
+export function branchKeyOf(b: SelectedBranch): string {
+  return `${b.component}:${b.name}`
+}
+
+/** Inverse of `branchKeyOf`. Empty string, the unset state, parses to null. */
+export function parseBranch(raw: string): SelectedBranch | null {
+  if (raw === "") return null
+  const i = raw.indexOf(":")
+  if (i < 0) return null
+  return { component: raw.slice(0, i), name: raw.slice(i + 1) }
+}

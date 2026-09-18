@@ -1,9 +1,9 @@
 """Baseline tools: list_baseline_variants, ensure_baseline, get_baseline.
 
 Thin wrappers over the baseline back-channel (task 3). Visibility is gated on
-the session having a project, same as the artifact tools. When the turn also
-carries a knowledge config, every call fetches the knowledge checkout first,
-since the backend reads the model's config variants off the shared volume.
+a study being active, same as the artifact tools. When the turn also carries
+a knowledge config, every call fetches the knowledge checkout first, since
+the backend reads the model's config variants off the shared volume.
 """
 
 import json
@@ -43,18 +43,19 @@ async def deps(project: ProjectDirInfo):
             turn_token="tok",
             http=http,
             project=project,
+            active_skill="study",
         )
 
 
 # --- visibility gate --------------------------------------------------------
 
 
-async def test_baseline_tools_exposed_with_a_project(deps: TurnDeps) -> None:
+async def test_baseline_tools_exposed_when_study_active(deps: TurnDeps) -> None:
     assert BASELINE_TOOLS <= await tool_names(deps)
 
 
-async def test_baseline_tools_hidden_without_a_project(deps: TurnDeps) -> None:
-    deps.project = None
+async def test_baseline_tools_hidden_without_active_skill(deps: TurnDeps) -> None:
+    deps.active_skill = None
 
     names = await tool_names(deps)
 
@@ -229,6 +230,7 @@ async def test_baseline_instructions_reach_the_model(
         ),
         app=AppConfig(base_url="http://app:8000", turn_token="tok"),
         project=project,
+        active_skill="study",
     )
     with tools.agent.override(model=FunctionModel(stream_function=stream_model)):
         [e async for e in turn_events(request)]
