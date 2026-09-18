@@ -108,9 +108,9 @@ export default function ProjectAssistantPanel({
   // empty composer. Only the panel for the requested project reacts, and only
   // if the reader is allowed to start one.
   useEffect(() => {
-    if (intentProjectId === projectId && canStartSession) {
+    if (intentProjectId === projectId) {
       clearNewChatIntent()
-      startNewChat()
+      if (canStartSession) startNewChat()
     }
   }, [intentProjectId, projectId, canStartSession, clearNewChatIntent, startNewChat])
 
@@ -161,6 +161,7 @@ export default function ProjectAssistantPanel({
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
           {active && renaming ? (
             <RenameInput
+              key={active.id}
               initial={active.name}
               onDone={(value) => {
                 setRenaming(false)

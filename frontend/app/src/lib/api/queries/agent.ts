@@ -53,7 +53,7 @@ export function useCreateAgentSession({ projectId, onCreated }: CreateAgentSessi
       ),
     onSuccess: (session) => {
       qc.invalidateQueries({ queryKey: keys.agentSessions() })
-      qc.invalidateQueries({ queryKey: keys.projectRoot() })
+      qc.invalidateQueries({ queryKey: keys.projectContents(projectId) })
       onCreated(session)
       toast.success("Chat started")
     },
@@ -78,7 +78,7 @@ export async function createAgentSession(
     }),
   )
   void queryClient.invalidateQueries({ queryKey: keys.agentSessions() })
-  void queryClient.invalidateQueries({ queryKey: keys.projectRoot() })
+  void queryClient.invalidateQueries({ queryKey: keys.projectContents(projectId) })
   return session
 }
 

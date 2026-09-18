@@ -49,7 +49,7 @@ export function ProjectSwitcher({ expanded }: { expanded: boolean }) {
   const urlProjectId = matchPath("/projects/:projectId/*", pathname)?.params.projectId ?? ""
   const currentProjectId = useWorkspaceLayout((s) => s.currentProjectId)
   const recentProjects = useWorkspaceLayout((s) => s.recentProjects)
-  const { data } = useProjects(PROJECT_NAME_LOOKUP)
+  const { data, isPending } = useProjects(PROJECT_NAME_LOOKUP)
   const { start, starting } = useNewProject()
 
   const names = new Map((data?.data ?? []).map((p) => [p.id, p.name] as const))
@@ -68,7 +68,9 @@ export function ProjectSwitcher({ expanded }: { expanded: boolean }) {
       : resolvedRecents
   ).slice(0, 5)
 
-  if (!data && !current && menuProjects.length === 0) return null
+  // Gated on the unanswered state, not on a missing `data`, so an errored
+  // lookup still renders the trigger and its "All projects" / "New project" menu.
+  if (isPending && !current && menuProjects.length === 0) return null
 
   const label = current?.name ?? "Open a project"
 

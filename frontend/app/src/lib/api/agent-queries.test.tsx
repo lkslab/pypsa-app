@@ -133,7 +133,7 @@ describe("useCreateAgentSession", () => {
     })
     // No name means the server's default, so the body carries only the project.
     expect(http.last()?.body).toEqual({ project_id: "p1" })
-    expect(keys(invalidated)).toEqual([`["agent-sessions"]`, `["project"]`])
+    expect(keys(invalidated)).toEqual([`["agent-sessions"]`, `["project","p1","contents"]`])
     expect(created).toEqual(["s9"])
     // The assistant has no page of its own, so nothing navigates.
     expect(result.current.location.pathname).toBe("/")
@@ -162,7 +162,7 @@ describe("createAgentSession", () => {
     expect(session.id).toBe("s9")
     // Filed under a project, so the sidebar's Chats category (and any other
     // per-project view) must refetch, not just the session list.
-    expect(keys(invalidated)).toEqual([`["agent-sessions"]`, `["project"]`])
+    expect(keys(invalidated)).toEqual([`["agent-sessions"]`, `["project","p1","contents"]`])
   })
 
   it("throws on a refused create rather than returning a half session", async () => {

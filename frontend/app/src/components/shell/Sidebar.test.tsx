@@ -37,6 +37,7 @@ let activeRunCount = { active: 0, failed: false }
 vi.mock("@/lib/api/queries", () => ({
   useActiveRunCount: () => activeRunCount,
   useProjects: () => ({ data: { data: [], meta: { total: 0, offset: 0, limit: 100, count: 0 } } }),
+  useProject: () => ({ data: undefined }),
   useProjectContents: () => ({ data: undefined }),
   useCreateProject: () => ({ mutateAsync: async () => ({}), isPending: false }),
   useUpdateAgentSession: () => ({ mutate: () => {} }),

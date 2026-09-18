@@ -19,10 +19,9 @@ import {
 } from "@/components/ui/context-menu"
 import { RenameInput, requestNewChat } from "@/features/assistant"
 import {
-  PROJECT_NAME_LOOKUP,
   useDeleteAgentSession,
+  useProject,
   useProjectContents,
-  useProjects,
   useUpdateAgentSession,
 } from "@/lib/api/queries"
 import { useOpenInProject } from "@/lib/open"
@@ -155,7 +154,7 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
   const { pathname } = useLocation()
   const projectId = matchPath("/projects/:projectId/*", pathname)?.params.projectId
   const { data } = useProjectContents(projectId)
-  const { data: projects } = useProjects(PROJECT_NAME_LOOKUP)
+  const { data: project } = useProject(projectId)
   const open = useOpenInProject(projectId)
   const visible = useVisibleKeys()
   const activeSessions = useWorkspaceLayout((s) => s.activeSessions)
@@ -172,7 +171,6 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
   }))
   const runs = data?.runs ?? []
   const sessions = data?.sessions ?? []
-  const role = projects?.data.find((p) => p.id === projectId)?.effective_role ?? "viewer"
 
   return (
     <div className="flex flex-col">
@@ -226,7 +224,7 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
       <Category
         title="Chats"
         count={sessions.length}
-        action={canEdit(role) && <NewChatButton projectId={projectId} />}
+        action={!!project && canEdit(project.effective_role) && <NewChatButton projectId={projectId} />}
       >
         {sessions.map((session) => (
           <ChatRow
