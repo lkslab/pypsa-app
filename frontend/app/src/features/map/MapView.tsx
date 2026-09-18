@@ -42,6 +42,7 @@ import { TimeStrip } from "./time-strip"
 import {
   aggregateFrames,
   formatRange,
+  horizonSpan,
   parseRange,
   pickStep,
   stepIndices,
@@ -100,10 +101,13 @@ interface TimeQuery {
  * by a previously chosen step, so a deep link's step is picked once instead
  * of cascading through intermediate widenings across renders. A whole-horizon
  * range collapses to step undefined / window null, the same key as the very
- * first request, so it never refetches; a step matching what the server
- * already returned, with no window narrowing, also stays on that entry.
+ * first request, so it never refetches; a step matching the server's
+ * whole-horizon default, with no window narrowing, also stays on that entry
+ * - comparing against the currently displayed payload's own step instead
+ * would flip-flop between two cache keys forever on a range whose step sits
+ * strictly between the two.
  */
-function deriveTimeQuery(t: string, horizon: MapHorizon, datetime: boolean, serverStep: Step): TimeQuery {
+function deriveTimeQuery(t: string, horizon: MapHorizon, datetime: boolean): TimeQuery {
   const finest: Step = datetime ? "h" : "snapshot"
   const raw = parseRange(t, horizon, datetime, finest)
   if (formatRange(raw, horizon, datetime) === "") return { step: undefined, window: null, range: raw }
@@ -111,7 +115,8 @@ function deriveTimeQuery(t: string, horizon: MapHorizon, datetime: boolean, serv
   const step = pickStep(raw.end - raw.start, datetime)
   const range = parseRange(t, horizon, datetime, step)
   const window = windowFor(range, step, horizon)
-  const staysOnCache = step === serverStep && window === null
+  const defaultStep = pickStep(horizonSpan(horizon, datetime), datetime)
+  const staysOnCache = step === defaultStep && window === null
   return { step: staysOnCache ? undefined : step, window, range }
 }
 
@@ -173,7 +178,7 @@ export default function MapView({ networkId }: { networkId: string }) {
   } = useMapFrames(networkId, carrier, framesStep, framesWindow, framesEnabled)
 
   const timeQuery = useMemo(
-    () => (frames?.horizon ? deriveTimeQuery(t, frames.horizon, frames.datetime, frames.step) : null),
+    () => (frames?.horizon ? deriveTimeQuery(t, frames.horizon, frames.datetime) : null),
     [frames, t],
   )
   const range = timeQuery?.range ?? null
