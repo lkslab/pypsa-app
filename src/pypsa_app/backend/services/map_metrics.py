@@ -441,10 +441,7 @@ def _expanded_per_bus_carrier(kept: pd.DataFrame) -> pd.DataFrame:
         per_component["opt_value"] - per_component["value"]
     ).where(exceeds, 0.0)
     return (
-        per_component["expanded"]
-        .groupby(level=["bus", "carrier"])
-        .sum()
-        .reset_index()
+        per_component["expanded"].groupby(level=["bus", "carrier"]).sum().reset_index()
     )
 
 
