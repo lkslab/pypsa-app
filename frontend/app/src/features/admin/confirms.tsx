@@ -14,10 +14,10 @@ export function DeleteUserConfirm({
   onOpenChange: (open: boolean) => void
 }) {
   const remove = useDeleteUser()
-  // Ownership lives in project_members now, so deleting the account cascades
-  // only their memberships and sessions; the projects and networks they could
-  // reach stay. A sole-owner project refuses the delete instead (the 409 below).
-  const consequence = `“${request.label}”’s account, sessions and project memberships are removed permanently. Projects and networks they had access to stay. This cannot be undone.`
+  // The personal project cascades away with the account; shared projects and
+  // networks the user could reach stay. A project they own alone (not their
+  // personal one) refuses the delete instead (the 409 below).
+  const consequence = `“${request.label}”’s personal project and everything in it will be deleted. Projects they share with others stay, and a project they own alone blocks the delete until it is transferred or deleted.`
   // A sole-owner refusal's 409 detail renders in the dialog, not a toast, since the dialog stays open.
   const [refusal, setRefusal] = useState<string | null>(null)
 
