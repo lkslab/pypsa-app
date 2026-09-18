@@ -113,8 +113,9 @@ export function ChatPane({
     finishedRef.current.add(liveMessageId)
     if (turn.error) liveErrorsRef.current.set(liveMessageId, turn.error)
     qc.invalidateQueries({ queryKey: keys.agentSessions() })
+    if (projectId) qc.invalidateQueries({ queryKey: keys.projectContents(projectId) })
     refetch().then(() => setLiveMessageId((cur) => (cur === liveMessageId ? null : cur)))
-  }, [turn.status, turn.error, refetch, liveMessageId, qc])
+  }, [turn.status, turn.error, refetch, liveMessageId, qc, projectId])
 
   // Live pickup: once the pending run settles (terminal in the active list, or
   // gone after being seen there), refresh messages so the resume effect above

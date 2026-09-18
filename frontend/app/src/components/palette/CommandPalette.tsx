@@ -11,12 +11,19 @@ import {
 } from "@/components/ui/command"
 import { Kbd } from "@/components/ui/kbd"
 import { useAuth } from "@/stores/auth"
-import { NETWORK_NAME_LOOKUP, useNetworks, useProjects, useRuns } from "@/lib/api/queries"
+import { NETWORK_NAME_LOOKUP, useNetworks, useProjectContents, useProjects, useRuns } from "@/lib/api/queries"
 import { isMac } from "@/lib/keys"
 import { canEdit } from "@/lib/roles"
 import { usePaletteStore } from "@/stores/palette"
 import { useFocusedNetworkId, useTabStore } from "@/stores/tabs"
-import { groupedCommands, networkCommands, projectCommands, runCommands, type CommandCtx } from "./commands"
+import {
+  groupedCommands,
+  networkCommands,
+  projectCommands,
+  runCommands,
+  sessionCommands,
+  type CommandCtx,
+} from "./commands"
 import { searchCommandGroups } from "./search"
 
 function isTypingTarget(target: EventTarget | null) {
@@ -27,7 +34,8 @@ function isTypingTarget(target: EventTarget | null) {
 function PaletteBody({ onDone }: { onDone: () => void }) {
   const networkId = useFocusedNetworkId()
   const navigate = useNavigate()
-  const inWorkspace = useLocation().pathname.startsWith("/projects/")
+  const pathname = useLocation().pathname
+  const inWorkspace = pathname.startsWith("/projects/")
   const { runsEnabled, canAdminister, deploymentMode } = useAuth()
   const { data } = useNetworks(NETWORK_NAME_LOOKUP)
   // Same params as the runs list page, so this shares that query rather than adding one.
@@ -36,6 +44,8 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
   const { data: projects } = useProjects()
   const activeProjectId = useTabStore((s) => s.activeProjectId)
   const activeProjectRole = projects?.data?.find((p) => p.id === activeProjectId)?.effective_role
+  // Same params as the sidebar, so this shares its cache entry rather than adding one.
+  const { data: contents } = useProjectContents(activeProjectId || undefined)
   const [query, setQuery] = useState("")
 
   const ctx: CommandCtx = {
@@ -46,6 +56,7 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
     isLocal: deploymentMode === "local",
     canEditActiveProject: activeProjectRole !== undefined && canEdit(activeProjectRole),
     navigate,
+    pathname,
   }
 
   // Not memoized: Editor predicates read live store state, so a cached list would
@@ -55,6 +66,7 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
       ...networkCommands(data?.data ?? []),
       ...runCommands(runs?.data ?? []),
       ...projectCommands(projects?.data ?? []),
+      ...(activeProjectId ? sessionCommands(contents?.sessions ?? [], activeProjectId) : []),
     ]),
     query,
   )

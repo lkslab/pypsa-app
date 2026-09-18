@@ -14,6 +14,7 @@ import { AuthProvider } from "@/stores/auth-provider"
 import { useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { LIST_META, VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { requestNewChat, useNewChatIntent } from "./new-chat"
 import ProjectAssistantPanel from "./ProjectAssistantPanel"
 
 vi.mock("sonner", () => ({
@@ -54,6 +55,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   useWorkspaceLayout.setState({ activeSessions: {}, chat: true, sidebar: true, sizes: {} })
   useTabStore.setState({ projects: {}, activeProjectId: null })
+  useNewChatIntent.setState({ projectId: null })
   http = stubFetch()
   vi.stubGlobal(
     "EventSource",
@@ -123,14 +125,9 @@ const openSessionName = () => screen.getByTestId("active-session-name").textCont
 /** The header block holding the open-session name and its status dot. */
 const header = () => screen.getByTestId("active-session-name").parentElement as HTMLElement
 
-const openHistory = async () =>
-  userEvent.click(await screen.findByRole("button", { name: "Session history" }))
-
-const pickSession = async (name: string) => {
-  await openHistory()
-  await userEvent.click(await screen.findByRole("button", { name }))
-  await waitFor(() => expect(openSessionName()).toBe(name))
-}
+/** Open the header overflow menu for the named open session. */
+const openOverflow = async (name: string) =>
+  userEvent.click(await screen.findByRole("button", { name: `Actions for ${name}` }))
 
 describe("ProjectAssistantPanel", () => {
   it("asks only for the project's own sessions and lists them", async () => {
@@ -233,40 +230,27 @@ describe("ProjectAssistantPanel", () => {
     expect(openSessionName()).toBe("No session")
   })
 
-  it("returns to a session picked from history after starting a new chat", async () => {
-    routes({ sessions: TWO })
+  it("has no history button or view, since the panel no longer owns one", async () => {
+    routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+
     await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
-
-    await userEvent.click(screen.getByRole("button", { name: "New chat" }))
-    await screen.findByRole("heading", { name: "Where would you like to start?" })
-
-    await pickSession("Cost curve")
+    expect(screen.queryByRole("button", { name: "Session history" })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText("Search sessions")).not.toBeInTheDocument()
   })
 
-  it("comes back to the session the reader picked after a remount", async () => {
+  it("remembers a session per project rather than one for all of them, across a remount", async () => {
     routes({ sessions: TWO })
-    const first = renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
-
-    await pickSession("Cost curve")
-    first.unmount()
-    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
-
-    await waitFor(() => expect(openSessionName()).toBe("Cost curve"))
-  })
-
-  it("remembers a session per project rather than one for all of them", async () => {
-    routes({ sessions: TWO })
+    useWorkspaceLayout.setState({ activeSessions: { [ALPHA]: "s2" } })
     const alpha = renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
-
-    await pickSession("Cost curve")
+    await waitFor(() => expect(openSessionName()).toBe("Cost curve"))
     alpha.unmount()
-    const beta = renderUi(<ProjectAssistantPanel projectId={BETA} />)
 
+    const beta = renderUi(<ProjectAssistantPanel projectId={BETA} />)
     await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
     beta.unmount()
-    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
 
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
     await waitFor(() => expect(openSessionName()).toBe("Cost curve"))
   })
 
@@ -278,7 +262,15 @@ describe("ProjectAssistantPanel", () => {
     await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
   })
 
-  it("badges a waiting session in the header and the history list", async () => {
+  it("writes the resolved latest session back to the layout store's pointer", async () => {
+    routes({ sessions: TWO })
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+
+    await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
+    await waitFor(() => expect(useWorkspaceLayout.getState().activeSessions[ALPHA]).toBe("s1"))
+  })
+
+  it("badges a waiting session in the header", async () => {
     const waiting = {
       ...session("s1", "Grid capacity", ALPHA),
       pending_run: { run_id: "run-1", status: "RUNNING" },
@@ -288,29 +280,78 @@ describe("ProjectAssistantPanel", () => {
 
     await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
     expect(within(header()).getByRole("img", { name: "Running" })).toBeInTheDocument()
-
-    await openHistory()
-    const row = (await screen.findByRole("button", { name: "Grid capacity" })).closest(
-      "[role='listitem']",
-    ) as HTMLElement
-    expect(within(row).getByRole("img", { name: "Running" })).toBeInTheDocument()
   })
 
-  it("falls back to the next session when the active one is deleted", async () => {
+  it("offers the overflow menu's Rename and Delete only while a session is open", async () => {
+    routes({ sessions: [] })
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+
+    await screen.findByRole("heading", { name: "Where would you like to start?" })
+    expect(screen.queryByRole("button", { name: /^Actions for/ })).not.toBeInTheDocument()
+  })
+
+  it("opens Rename and Delete from the overflow menu when a session is open", async () => {
+    routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+    await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
+
+    await openOverflow("Grid capacity")
+    expect(await screen.findByRole("menuitem", { name: "Rename" })).toBeInTheDocument()
+    expect(screen.getByRole("menuitem", { name: "Delete" })).toBeInTheDocument()
+  })
+
+  it("commits a rename to the open session through the overflow menu", async () => {
+    routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+    await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
+
+    await openOverflow("Grid capacity")
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Rename" }))
+    const input = await screen.findByRole("textbox", { name: "Session name" })
+    await userEvent.clear(input)
+    await userEvent.type(input, "Renamed session{Enter}")
+
+    await waitFor(() =>
+      expect(
+        http.requests.find((r) => r.method === "PATCH" && r.path === "/api/v1/agent/sessions/s1")
+          ?.body,
+      ).toEqual({ name: "Renamed session" }),
+    )
+  })
+
+  it("leaves the name alone when Escape cancels a rename", async () => {
+    routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+    await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
+
+    await openOverflow("Grid capacity")
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Rename" }))
+    const input = await screen.findByRole("textbox", { name: "Session name" })
+    await userEvent.type(input, "Never mind")
+    await userEvent.keyboard("{Escape}")
+
+    await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
+    expect(http.requests.some((r) => r.method === "PATCH")).toBe(false)
+  })
+
+  it("falls back to the remaining session after deleting the open one from the overflow menu", async () => {
     routes({ sessions: TWO })
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
     await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
 
-    await openHistory()
-    await screen.findByRole("button", { name: "Grid capacity" })
     http.route(SESSIONS_PATH, [session("s2", "Cost curve", ALPHA)])
-    await userEvent.click(screen.getByRole("button", { name: "Delete Grid capacity" }))
+    await openOverflow("Grid capacity")
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }))
 
-    await userEvent.click(screen.getByRole("button", { name: "Back to chat" }))
+    await waitFor(() =>
+      expect(
+        http.requests.some((r) => r.method === "DELETE" && r.path === "/api/v1/agent/sessions/s1"),
+      ).toBe(true),
+    )
     await waitFor(() => expect(openSessionName()).toBe("Cost curve"))
   })
 
-  it("hides every new-session control for a viewer", async () => {
+  it("hides New chat for a viewer but keeps the overflow menu offering Rename and Delete", async () => {
     routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
     http.route(`/api/v1/projects/${ALPHA}`, project(ALPHA, "Alpha", "viewer"))
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
@@ -318,8 +359,33 @@ describe("ProjectAssistantPanel", () => {
     await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
     expect(screen.queryByRole("button", { name: "New chat" })).not.toBeInTheDocument()
 
-    await openHistory()
-    expect(screen.queryByRole("button", { name: "New chat" })).not.toBeInTheDocument()
+    await openOverflow("Grid capacity")
+    expect(await screen.findByRole("menuitem", { name: "Rename" })).toBeInTheDocument()
+    expect(screen.getByRole("menuitem", { name: "Delete" })).toBeInTheDocument()
+  })
+
+  it("opens the empty new-chat composer when requestNewChat targets this project", async () => {
+    routes({ sessions: TWO })
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+    await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
+
+    act(() => requestNewChat(ALPHA))
+
+    expect(
+      await screen.findByRole("heading", { name: "Where would you like to start?" }),
+    ).toBeInTheDocument()
+    expect(openSessionName()).toBe("No session")
+  })
+
+  it("ignores a new-chat request meant for a different project", async () => {
+    routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+    await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
+
+    act(() => requestNewChat(BETA))
+
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(openSessionName()).toBe("Grid capacity")
   })
 
   it("carries no chat toggle of its own, the shell header owns it", async () => {
@@ -433,13 +499,16 @@ describe("shell header chat toggle", () => {
     routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
     renderShell(`/projects/${ALPHA}`)
 
-    await screen.findByRole("button", { name: "New chat" })
+    // Scoped to the main landmark: the sidebar's Chats category carries its own
+    // "New chat" control now, same accessible name as the panel's.
+    const main = (await screen.findAllByRole("main"))[0]
+    await within(main).findByRole("button", { name: "New chat" })
     const toggle = await screen.findByRole("button", { name: /hide chat/i })
     expect(toggles()).toHaveLength(1)
     expect(toggle).toHaveAttribute("aria-pressed", "true")
 
     await userEvent.click(toggle)
-    expect(screen.queryByRole("button", { name: "New chat" })).not.toBeInTheDocument()
+    expect(within(main).queryByRole("button", { name: "New chat" })).not.toBeInTheDocument()
   })
 
   it("survives the closed panel and reopens it", async () => {
@@ -448,12 +517,13 @@ describe("shell header chat toggle", () => {
     renderShell(`/projects/${ALPHA}`)
 
     await screen.findByText("editor area")
+    const main = (await screen.findAllByRole("main"))[0]
     const toggle = await screen.findByRole("button", { name: /show chat/i })
     expect(toggle).toHaveAttribute("aria-pressed", "false")
-    expect(screen.queryByRole("button", { name: "New chat" })).not.toBeInTheDocument()
+    expect(within(main).queryByRole("button", { name: "New chat" })).not.toBeInTheDocument()
 
     await userEvent.click(toggle)
-    expect(await screen.findByRole("button", { name: "New chat" })).toBeInTheDocument()
+    expect(await within(main).findByRole("button", { name: "New chat" })).toBeInTheDocument()
   })
 
   it("stays off non-workspace routes", async () => {
@@ -480,11 +550,12 @@ describe("shell header chat toggle", () => {
     routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
     renderShell(`/projects/${ALPHA}`)
 
-    await screen.findByRole("button", { name: "New chat" })
+    const main = (await screen.findAllByRole("main"))[0]
+    await within(main).findByRole("button", { name: "New chat" })
     act(() => useTabStore.getState().close("g1", "network:n1"))
 
     const toggle = await screen.findByRole("button", { name: /hide chat/i })
     expect(toggle).toHaveAttribute("aria-disabled", "true")
-    expect(screen.getByRole("button", { name: "New chat" })).toBeInTheDocument()
+    expect(within(main).getByRole("button", { name: "New chat" })).toBeInTheDocument()
   })
 })

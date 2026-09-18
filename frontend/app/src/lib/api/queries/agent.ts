@@ -53,6 +53,7 @@ export function useCreateAgentSession({ projectId, onCreated }: CreateAgentSessi
       ),
     onSuccess: (session) => {
       qc.invalidateQueries({ queryKey: keys.agentSessions() })
+      qc.invalidateQueries({ queryKey: keys.projectContents(projectId) })
       onCreated(session)
       toast.success("Chat started")
     },
@@ -77,6 +78,7 @@ export async function createAgentSession(
     }),
   )
   void queryClient.invalidateQueries({ queryKey: keys.agentSessions() })
+  void queryClient.invalidateQueries({ queryKey: keys.projectContents(projectId) })
   return session
 }
 
@@ -98,6 +100,7 @@ export function useUpdateAgentSession(sessionId: string) {
       ),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: keys.agentSessions() })
+      qc.invalidateQueries({ queryKey: keys.projectRoot() })
     },
     onError: showApiError,
   })
@@ -138,6 +141,7 @@ export function useDeleteAgentSession() {
       toast.success("Chat deleted")
       qc.removeQueries({ queryKey: keys.agentMessages(id) })
       qc.invalidateQueries({ queryKey: keys.agentSessions() })
+      qc.invalidateQueries({ queryKey: keys.projectRoot() })
     },
     onError: showApiError,
   })

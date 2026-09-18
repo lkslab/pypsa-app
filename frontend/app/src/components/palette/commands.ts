@@ -8,6 +8,7 @@ import {
   FolderOpen,
   GitCompareArrows,
   Map as MapIcon,
+  MessageSquare,
   Monitor,
   Moon,
   Network,
@@ -55,6 +56,8 @@ export interface CommandCtx {
   canEditActiveProject?: boolean
   /** Route navigation, supplied by the palette (commands have no hook scope). */
   navigate: (to: string) => void
+  /** Current URL path, gates whether picking a chat session needs to navigate. */
+  pathname?: string
 }
 
 /** The focused group and its active tab — what the Editor commands act on. */
@@ -341,6 +344,20 @@ export function runCommands(
     group: "Open run",
     icon: Play,
     run: (c) => c.navigate(projectPath(r.project_id, { kind: "run", runId: r.id })),
+  }))
+}
+
+export function sessionCommands(sessions: { id: string; name: string }[], projectId: string): Command[] {
+  return sessions.map((s) => ({
+    id: `chat.${s.id}`,
+    label: s.name,
+    group: "Open chat",
+    icon: MessageSquare,
+    run: (c) => {
+      useWorkspaceLayout.getState().setActiveSession(projectId, s.id)
+      useWorkspaceLayout.getState().show("chat")
+      if (!c.pathname?.startsWith(`/projects/${projectId}`)) c.navigate(`/projects/${projectId}`)
+    },
   }))
 }
 

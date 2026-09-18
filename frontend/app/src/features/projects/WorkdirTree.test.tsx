@@ -3,14 +3,13 @@
  * query only while it is expanded. What is pinned here is that laziness, no
  * child request until a directory opens and no polling of a closed one, plus
  * the per-directory error state, that only network files offer Promote, that
- * firing it sends the path and the run it came from, session-remembered
- * expansion, and the empty states.
+ * firing it sends the path and the run it came from, click-driven expansion
+ * held locally by each mounted tree, and the empty states.
  */
 import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { stubFetch, testQueryClient, wrapper, type FetchStub, type RecordedRequest } from "@/test/query-harness"
-import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { WorkdirTree } from "./WorkdirTree"
 
 vi.mock("sonner", () => ({
@@ -51,7 +50,6 @@ const mount = (
 beforeEach(() => {
   vi.clearAllMocks()
   http = stubFetch()
-  useWorkspaceLayout.setState({ openDirs: {} })
 })
 
 afterEach(() => {
@@ -108,7 +106,7 @@ describe("WorkdirTree", () => {
     expect(dirRequests("results")).toHaveLength(resultsBefore)
   })
 
-  it("remembers expansion across unmount and remount within the session", async () => {
+  it("starts collapsed again on remount, expansion does not survive unmount", async () => {
     routeDirs({
       "": [{ name: "results", path: "results", kind: "dir", size: null }],
       results: [{ name: "base.nc", path: "results/base.nc", kind: "file", size: 2048 }],
@@ -120,7 +118,35 @@ describe("WorkdirTree", () => {
 
     mount()
 
-    expect(await screen.findByText("base.nc")).toBeInTheDocument()
+    await screen.findByText("results")
+    expect(screen.queryByText("base.nc")).not.toBeInTheDocument()
+  })
+
+  it("keeps expansion independent across two mounted trees", async () => {
+    routeDirs({
+      "": [{ name: "results", path: "results", kind: "dir", size: null }],
+      results: [{ name: "base.nc", path: "results/base.nc", kind: "file", size: 2048 }],
+    })
+    const client = testQueryClient()
+    const Wrapper = wrapper(client)
+    render(
+      <Wrapper>
+        <div data-testid="tree-a">
+          <WorkdirTree projectId={PROJECT_ID} />
+        </div>
+        <div data-testid="tree-b">
+          <WorkdirTree projectId={PROJECT_ID} />
+        </div>
+      </Wrapper>,
+    )
+
+    await screen.findAllByText("results")
+    const treeA = screen.getByTestId("tree-a")
+    const treeB = screen.getByTestId("tree-b")
+    await userEvent.click(within(treeA).getByText("results"))
+
+    expect(await within(treeA).findByText("base.nc")).toBeInTheDocument()
+    expect(within(treeB).queryByText("base.nc")).not.toBeInTheDocument()
   })
 
   it("offers Promote only on network files and passes the path and run id", async () => {

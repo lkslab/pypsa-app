@@ -2,9 +2,10 @@
  * The app shell's sidebar, built on the shadcn sidebar block. One column that
  * grows from an icon rail to a labeled column. The zustand layout store stays
  * the source of truth for the collapse state. The SidebarProvider in AppShell is
- * wired to it as a controlled component. Brand and search sit on top, the
- * scrollable projects body and global nav in the middle, then the footer rows
- * ending in the account profile. Collapsed, labels move into right-side tooltips.
+ * wired to it as a controlled component. Brand and search sit on top, then an
+ * All runs row, the project switcher and the explorer in the middle, then the
+ * footer rows ending in the account profile. Collapsed, labels move into
+ * right-side tooltips.
  */
 import { useEffect, type ComponentType, type ReactNode } from "react"
 import { ChevronsUpDown, LogOut, Play, Search, Settings, Shield } from "lucide-react"
@@ -40,7 +41,8 @@ import { logout, useAuth } from "@/stores/auth"
 import { usePaletteStore } from "@/stores/palette"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { cn } from "@/lib/utils"
-import { SidebarProjects } from "./SidebarProjects"
+import { ProjectSwitcher } from "./ProjectSwitcher"
+import { SidebarExplorer } from "./SidebarExplorer"
 import { TasksPopover } from "./TasksPopover"
 
 /** One global-nav entry, a link with a right-side tooltip when collapsed. */
@@ -75,7 +77,7 @@ function NavItem({
 }
 
 /**
- * Active-run count, an absolutely-positioned pill on the Runs row. A menu badge
+ * Active-run count, an absolutely-positioned pill on the All runs row. A menu badge
  * hides when the rail collapses, which is exactly when the count matters most,
  * so it overlays the icon corner instead and stays visible in both states.
  */
@@ -250,12 +252,17 @@ export function Sidebar() {
       </SidebarHeader>
 
       <SidebarContent>
-        <SidebarProjects expanded={expanded} />
-        <SidebarGroup className="mt-auto">
+        <SidebarGroup>
           <SidebarMenu>
-            {runsEnabled && <NavItem to="/runs" icon={Play} label="Runs" badge={<RunsBadge />} />}
+            {runsEnabled && <NavItem to="/runs" icon={Play} label="All runs" badge={<RunsBadge />} />}
           </SidebarMenu>
         </SidebarGroup>
+        <SidebarGroup className="mt-4">
+          <SidebarMenu>
+            <ProjectSwitcher expanded={expanded} />
+          </SidebarMenu>
+        </SidebarGroup>
+        <SidebarExplorer expanded={expanded} />
       </SidebarContent>
 
       <SidebarFooter>

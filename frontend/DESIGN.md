@@ -135,7 +135,7 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
 ## 6. Copy
 
 - Sentence case everywhere. No ALL CAPS, no `uppercase tracking-wide` section labels; use
-  `text-xs font-medium text-muted-foreground` (`shell/SidebarProjects.tsx`, `shell/TasksPopover.tsx`).
+  `text-xs font-medium text-muted-foreground` (`shell/SidebarExplorer.tsx`, `shell/TasksPopover.tsx`).
 - CTAs are verb + noun with one concrete verb per action app-wide: Create (project, user, report),
   Import (network), Open (folder), Start (chat), Launch (run), Delete, Save, Rename, Cancel run.
   Never "New X", never "Add", never bare "OK".
