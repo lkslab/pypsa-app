@@ -32,11 +32,11 @@ const SURFACE = "workspace-split"
 const CONTENT_LISTS = ["networks", "runs", "reports", "sessions"] as const
 
 /**
- * Whether the editor is empty *and* the active project has nothing in it yet
- * (or its contents are still loading, so a fresh project doesn't flash the
- * overview before settling back to empty) — the one state where the chat fills
- * the whole frame and cannot be hidden. Shared by the frame, the split
- * condition and the toggle so they never disagree.
+ * Whether the editor is empty and the active project has nothing in it yet.
+ * Loading counts as untouched too, so a fresh project doesn't flash the
+ * overview before settling back to empty. This is the one state where the
+ * chat fills the whole frame and cannot be hidden, shared by the frame, the
+ * split condition and the toggle so they never disagree.
  */
 function useChatFill(): boolean {
   const editorEmpty = useTabStore(isEditorEmpty)

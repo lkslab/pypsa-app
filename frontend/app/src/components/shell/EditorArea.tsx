@@ -25,7 +25,7 @@ export function EditorArea() {
   const projectId = matchPath("/projects/:projectId/*", pathname)?.params.projectId
 
   // An empty editor on a project route shows what the project holds instead of
-  // a bare placeholder; the placeholder itself is reserved for no project at all.
+  // a bare placeholder. The placeholder itself is reserved for no project at all.
   if (editorEmpty && projectId) {
     return (
       <Suspense fallback={<PageSkeleton />}>

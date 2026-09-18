@@ -275,10 +275,10 @@ const OVERVIEW_DIFF = {
 }
 
 describe("AppRoutes project overview", () => {
-  // Reset before and after: a preceding suite's project route (e.g. AppRoutes
-  // sidebar's own /projects/p1/networks/n1 setup) persists an open tab for p1
-  // into the tab store's localStorage-backed slice, which would otherwise make
-  // the editor non-empty here and hide the overview these tests are about.
+  // A preceding suite's project route (e.g. AppRoutes sidebar's own
+  // /projects/p1/networks/n1 setup) persists an open tab for p1 into the tab
+  // store's localStorage-backed slice, which would otherwise make the editor
+  // non-empty here and hide the overview these tests are about. Reset before and after.
   const resetStores = () => {
     useTabStore.setState({ projects: {}, activeProjectId: null })
     useDialogStore.setState({ open: null })
@@ -309,7 +309,7 @@ describe("AppRoutes project overview", () => {
     // The sidebar's Networks category mirrors the same row once a project tab
     // opens (both draw on the same contents query), so the row is scoped to
     // the routed content area (AppShell's own <main>, the innermost of the two
-    // nested "main" landmarks the shell renders) to pick the overview's own copy.
+    // nested `main` landmarks the shell renders) to pick the overview's own copy.
     const [, main] = await screen.findAllByRole("main")
     await userEvent.click(within(main).getByRole("button", { name: "Base network" }))
 
@@ -370,13 +370,13 @@ describe("AppRoutes project overview", () => {
 })
 
 describe("AppRoutes mis-filed artifacts", () => {
-  // An empty editor on a project route never shows a bare "not found": an
-  // untouched project hands the whole frame to the chat (AppRoutes project
-  // overview's last case above), and a populated one shows ProjectOverview
-  // instead (the rest of that suite). So these tests preseed an open tab,
-  // which makes the editor non-empty, to prove the URL's own "not found"
-  // still surfaces once there is something in the editor to lose. Isolated to
-  // this block so it never bleeds into the run-tab tests below.
+  // An empty editor on a project route no longer shows a bare "not found" on
+  // its own. An untouched project hands the whole frame to the chat (AppRoutes
+  // project overview's last case above), and a populated one shows
+  // ProjectOverview instead (the rest of that suite). These tests preseed an
+  // open tab so the editor has something to lose, which is what still
+  // surfaces the URL's own "not found". Isolated to this block so it never
+  // bleeds into the run-tab tests below.
   beforeEach(() => {
     useTabStore.setState({ projects: {}, activeProjectId: null })
   })
