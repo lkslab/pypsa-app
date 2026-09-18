@@ -93,7 +93,12 @@ export function AppDialogs() {
       )}
       {open?.kind === "open-local" && <OpenLocalDialog open onOpenChange={onOpenChange} />}
       {open?.kind === "edit-project" && (
-        <EditProjectDialog projectId={open.projectId} open onOpenChange={onOpenChange} />
+        <EditProjectDialog
+          projectId={open.projectId}
+          tab={open.tab}
+          open
+          onOpenChange={onOpenChange}
+        />
       )}
       {open?.kind === "delete-project" && (
         <DeleteProjectDialog projectId={open.projectId} onOpenChange={onOpenChange} />

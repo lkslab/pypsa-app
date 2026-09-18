@@ -22,6 +22,17 @@ interface ComboboxProps {
   emptyText?: string
   className?: string
   "aria-label"?: string
+  /**
+   * Reports the raw text as it's typed, for a caller driving `options` from a
+   * server search (e.g. a remote member lookup) rather than a fixed list.
+   */
+  onQueryChange?: (query: string) => void
+  /**
+   * Overrides the default label/keyword fuzzy filter. Pass `() => true` when
+   * `options` already reflects the query (server-side search), so the result
+   * isn't narrowed a second time on the client.
+   */
+  filter?: (option: ComboboxOption, query: string) => boolean
 }
 
 /**
@@ -37,6 +48,8 @@ export function Combobox({
   emptyText = "No results.",
   className,
   "aria-label": ariaLabel,
+  onQueryChange,
+  filter,
 }: ComboboxProps) {
   const selected = options.find((o) => o.value === value) ?? null
 
@@ -47,9 +60,12 @@ export function Combobox({
       onValueChange={(option) => {
         if (option) void onSelect(option.value)
       }}
+      onInputValueChange={onQueryChange}
       isItemEqualToValue={(a, b) => a.value === b.value}
-      filter={(option, query) =>
-        commandScore(option.label, query, [option.value, ...(option.keywords ?? [])]) > 0
+      filter={
+        filter ??
+        ((option, query) =>
+          commandScore(option.label, query, [option.value, ...(option.keywords ?? [])]) > 0)
       }
       autoHighlight
     >
