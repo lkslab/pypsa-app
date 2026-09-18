@@ -103,8 +103,8 @@ export function TimeStrip(props: {
           onValueCommitted={onValueCommitted}
         />
       </div>
-      {/* Own line below sm so the wide date range and the badge never clip against the slider row */}
-      <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto sm:flex-nowrap">
+      {/* Own line below md so the wide date range and the badge never clip against the slider row */}
+      <div className="flex w-full flex-wrap items-center gap-3 md:w-auto md:flex-nowrap">
         <span className="text-xs text-muted-foreground">
           {labelAt(local.start, horizon, datetime)} – {labelAt(local.end, horizon, datetime)}
         </span>
