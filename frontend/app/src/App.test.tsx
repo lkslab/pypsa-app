@@ -3,10 +3,15 @@
  * and the bare admin path are contracts with bookmarks, so they are pinned here.
  */
 import { render, screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { useLocation, useNavigationType } from "react-router"
+import { toast } from "sonner"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { useNewChatIntent } from "@/features/assistant/new-chat"
 import { AuthProvider } from "@/stores/auth-provider"
+import { useDialogStore } from "@/stores/dialogs"
 import { useTabStore } from "@/stores/tabs"
+import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import {
   EMPTY_CONTENTS,
   EMPTY_MAP_GEO,
@@ -26,6 +31,7 @@ import { AppRoutes } from "./App"
 import "@/features/projects/ProjectsListPage"
 import "@/features/workspace/WorkspaceShell"
 import "@/features/runs/RunTab"
+import "@/features/projects/ProjectOverview"
 
 // The logs tab opens an EventSource, which jsdom does not implement.
 vi.stubGlobal(
@@ -37,8 +43,10 @@ vi.stubGlobal(
   },
 )
 
+// `toast` is callable itself (a bare "Not implemented" notice) as well as
+// carrying the success/error/warning/info methods other routes under test use.
 vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
+  toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() }),
   Toaster: () => null,
 }))
 
@@ -233,12 +241,142 @@ describe("AppRoutes sidebar", () => {
   })
 })
 
+/** A pinned, populated project: the shape the overview renders as more than a skeleton. */
+const OVERVIEW_PROJECT = {
+  id: "p1",
+  name: "Acme",
+  effective_role: "owner" as const,
+  instance_visible: false,
+  is_personal: false,
+  via_admin: false,
+  path_missing: false,
+  workflow_url: "https://github.com/PyPSA/pypsa-eur",
+  workflow_ref: "v2026.1.0",
+  workflow_sha: "0123456789abcdef",
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+}
+
+const OVERVIEW_CONTENTS = {
+  networks: [{ id: "n1", name: "Base network" }],
+  runs: [{ id: "j1", workflow: "https://github.com/PyPSA/pypsa-eur", status: "QUEUED" as const, configfile: null }],
+  reports: [{ id: "r1", name: "Findings" }],
+  sessions: [],
+}
+
+const OVERVIEW_DIFF = {
+  base_sha: "abc",
+  from_tree: "abc",
+  to_tree: "def",
+  files: [
+    { path: "a.yaml", status: "modified" as const, additions: 1, deletions: 1 },
+    { path: "b.yaml", status: "added" as const, additions: 3, deletions: 0 },
+  ],
+}
+
+describe("AppRoutes project overview", () => {
+  // Reset before and after: a preceding suite's project route (e.g. AppRoutes
+  // sidebar's own /projects/p1/networks/n1 setup) persists an open tab for p1
+  // into the tab store's localStorage-backed slice, which would otherwise make
+  // the editor non-empty here and hide the overview these tests are about.
+  const resetStores = () => {
+    useTabStore.setState({ projects: {}, activeProjectId: null })
+    useDialogStore.setState({ open: null })
+    useWorkspaceLayout.setState({ chat: false })
+    useNewChatIntent.setState({ projectId: null })
+  }
+  beforeEach(resetStores)
+  afterEach(resetStores)
+
+  /** The bare project route, seeded with a pinned workflow, one of each content kind, and a two-file diff. */
+  const setupOverview = (effectiveRole: "owner" | "editor" | "viewer" = "owner") =>
+    setup("/projects/p1", (h) => {
+      h.route("/api/v1/projects/p1", { ...OVERVIEW_PROJECT, effective_role: effectiveRole })
+      h.route("/api/v1/projects/p1/contents", OVERVIEW_CONTENTS)
+      h.route("/api/v1/projects/p1/diff", OVERVIEW_DIFF)
+    })
+
+  it("shows the overview on the bare project route", async () => {
+    setupOverview()
+    expect(await screen.findByRole("heading", { name: "Acme" })).toBeInTheDocument()
+    expect(screen.getByText("https://github.com/PyPSA/pypsa-eur")).toBeInTheDocument()
+    expect(await screen.findByText("2 files changed")).toBeInTheDocument()
+  })
+
+  it("opens the network row as a tab and lands the URL on it", async () => {
+    setupOverview()
+    await screen.findByRole("heading", { name: "Acme" })
+    // The sidebar's Networks category mirrors the same row once a project tab
+    // opens (both draw on the same contents query), so the row is scoped to
+    // the routed content area (AppShell's own <main>, the innermost of the two
+    // nested "main" landmarks the shell renders) to pick the overview's own copy.
+    const [, main] = await screen.findAllByRole("main")
+    await userEvent.click(within(main).getByRole("button", { name: "Base network" }))
+
+    await waitFor(() => expect(location()).toBe("/projects/p1/networks/n1"), { timeout: 5000 })
+    expect(
+      within(screen.getByRole("tablist")).getByRole("tab", { name: /n1\.nc/ }),
+    ).toBeInTheDocument()
+  })
+
+  it("opens the changes tab from Open changes", async () => {
+    setupOverview()
+    await userEvent.click(await screen.findByRole("button", { name: "Open changes" }))
+
+    expect(await screen.findByRole("tab", { name: /changes/i })).toBeInTheDocument()
+  })
+
+  it("raises the visible upload dialog from Import network", async () => {
+    setupOverview()
+    await userEvent.click(await screen.findByRole("button", { name: "Import network" }))
+
+    expect(await screen.findByRole("dialog")).toBeInTheDocument()
+  })
+
+  it("brings up the assistant panel from Start chat", async () => {
+    setupOverview()
+    await userEvent.click(await screen.findByRole("button", { name: "Start chat" }))
+
+    expect(await screen.findByText(/assistant is not configured/i)).toBeInTheDocument()
+  })
+
+  it("calls the mocked toast for Launch run", async () => {
+    setupOverview()
+    await userEvent.click(await screen.findByRole("button", { name: "Launch run" }))
+
+    expect(toast).toHaveBeenCalledWith("Not implemented yet. Ask the assistant to launch a run.")
+  })
+
+  it("renders none of the three actions for a viewer", async () => {
+    setupOverview("viewer")
+    await screen.findByRole("heading", { name: "Acme" })
+
+    expect(screen.queryByRole("button", { name: "Import network" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Start chat" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Launch run" })).not.toBeInTheDocument()
+  })
+
+  it("keeps the chat filling the frame and renders no overview for an untouched project", async () => {
+    setup("/projects/p1", (h) => {
+      h.route("/api/v1/projects/p1", OVERVIEW_PROJECT)
+      // setup() already routes /api/v1/projects/p1/contents to EMPTY_CONTENTS.
+    })
+
+    expect(
+      await screen.findByText(/assistant is not configured/i, undefined, { timeout: 5000 }),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("heading", { name: "Acme" })).not.toBeInTheDocument()
+  })
+})
+
 describe("AppRoutes mis-filed artifacts", () => {
-  // A project workspace with nothing open hands the whole frame to the chat, so
-  // a genuinely fresh project shows "not found" in the editor only once a
-  // location the editor is already showing something for loses its tab. This is
-  // a pre-existing gap in the empty-frame rule (WorkspaceFrame/EditorArea), not
-  // fixed here. Isolated to this block so it never bleeds into the run-tab tests below.
+  // An empty editor on a project route never shows a bare "not found": an
+  // untouched project hands the whole frame to the chat (AppRoutes project
+  // overview's last case above), and a populated one shows ProjectOverview
+  // instead (the rest of that suite). So these tests preseed an open tab,
+  // which makes the editor non-empty, to prove the URL's own "not found"
+  // still surfaces once there is something in the editor to lose. Isolated to
+  // this block so it never bleeds into the run-tab tests below.
   beforeEach(() => {
     useTabStore.setState({ projects: {}, activeProjectId: null })
   })
