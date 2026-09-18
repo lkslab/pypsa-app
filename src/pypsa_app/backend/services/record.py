@@ -440,22 +440,13 @@ class RecordSQL:
 def _snapshot_count(record: DirectoryRecord) -> int:
     """The record's snapshot count, from its own `snapshot` dim axis.
 
-    Falls back to counting distinct non-null `snapshot` values off the first
-    input or output long frame that carries one, for the rare record without a
-    declared dim.
+    datarecord always declares the `snapshot` dim for any record this app
+    writes, so a record missing it raises rather than silently reading back a
+    wrong count from some other frame.
     """
-    if "snapshot" in record.dims:
-        row = record.dims["snapshot"].to_native().aggregate("count(*) AS n").fetchone()
-        return int(row[0]) if row else 0
-    for frames in (record.attributes, record.outputs):
-        for name in frames:
-            relation = cast("DuckDBPyRelation", frames[name].to_native())
-            if "snapshot" not in relation.columns:
-                continue
-            row = relation.aggregate("count(DISTINCT snapshot) AS n").fetchone()
-            if row and row[0]:
-                return int(row[0])
-    return 0
+    relation = cast("DuckDBPyRelation", record.dims["snapshot"].to_native())
+    row = relation.aggregate("count(*) AS n").fetchone()
+    return int(row[0]) if row else 0
 
 
 @contextmanager

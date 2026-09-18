@@ -682,18 +682,21 @@ def test_bus_side_expanded_capacity_is_gated_per_component(
     )
 
 
-def test_capex_of_the_overnight_cost_member_matches_statistics(
+def test_the_overnight_cost_member_actually_took_the_overnight_branch(
     solved_pair: SolvedPair,
 ) -> None:
+    """`store1` prices through `overnight_cost`/`discount_rate`/`lifetime`, not
+    `capital_cost` (left at its default 0.0). Its capex must differ from the
+    linear `e_nom_opt * capital_cost` term, or a bug that always fell back to
+    the linear term would still pass the bus-side parity test for the wrong
+    reason.
+    """
     body = solved_pair.solved.fetch(carrier="H2")
-    _optimal_ref, _expanded_ref, capex_ref = _results_reference(
-        solved_pair.network, "H2"
-    )
 
-    capex = _bus_metric_map(body, "capex")
-    assert capex[("h0", "hydrogen storage")] == pytest.approx(
-        capex_ref[("h0", "hydrogen storage")], abs=1e-6
-    )
+    capex = _bus_metric_map(body, "capex")[("h0", "hydrogen storage")]
+    store1 = solved_pair.network.stores.loc["store1"]
+    linear_term = store1["e_nom_opt"] * store1["capital_cost"]
+    assert capex != pytest.approx(linear_term)
 
 
 @pytest.mark.parametrize("carrier", ["AC", "H2"])

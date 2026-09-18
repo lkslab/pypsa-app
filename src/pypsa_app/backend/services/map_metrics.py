@@ -24,6 +24,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, TypedDict
 
+import numpy as np
 import pandas as pd
 
 from pypsa_app.backend.services.map_geo import (
@@ -215,15 +216,15 @@ def _branch_ports(
         statics = sql.query(f"SELECT * FROM {static_view}")  # noqa: S608
         nom_col = _BRANCH_NOMINAL[component]
         statics = statics.assign(
+            # Transformer carries no `carrier` attribute at all.
             own_carrier=statics["carrier"] if "carrier" in statics.columns else None,
-            active=statics["active"] if "active" in statics.columns else True,
+            active=statics["active"],
             nom=statics[nom_col],
             nom_opt=_opt_column(sql, f"{nom_col}_opt", statics["name"]),
         )
         statics["capex"] = _capex_column(sql, statics, nyears)
         statics = statics[["name", "own_carrier", "active", "nom", "nom_opt", "capex"]]
         merged = conns.merge(statics, on="name", how="left")
-        merged["active"] = merged["active"].fillna(value=True)
         merged["bus_carrier"] = merged["bus"].map(carrier_of_bus)
         merged["component"] = component
         frames.append(merged)
@@ -357,7 +358,15 @@ def _one_port_contributions(
         merged["value"] = merged["nom"]
         merged["opt_value"] = merged["nom_opt"]
         merged["component"] = component
-        columns = ["component", "bus", "carrier", "active", "value", "opt_value", "capex"]
+        columns = [
+            "component",
+            "bus",
+            "carrier",
+            "active",
+            "value",
+            "opt_value",
+            "capex",
+        ]
         frames.append(merged[columns])
     if not frames:
         return pd.DataFrame(
@@ -397,15 +406,13 @@ def _branch_contributions(
         )
     factors = _link_output_factors(sql)
 
-    def _factor(row: pd.Series) -> float:
-        if row["component"] == "Link":
-            if row["role"] == "input":
-                return -1.0
-            return factors.get((row["name"], row["bus"]), 1.0)
-        return -1.0 if row["role"] == "input" else 1.0
-
     out = on_x.copy()
-    factor = out.apply(_factor, axis=1)
+    factor = np.where(out["role"] == "input", -1.0, 1.0)
+    link_output = (out["component"] == "Link") & (out["role"] != "input")
+    if link_output.any():
+        pairs = zip(out["name"], out["bus"], strict=True)
+        keys = pd.Series(list(pairs), index=out.index)
+        factor = np.where(link_output, keys.map(factors).fillna(1.0), factor)
     out["value"] = out["nom"] * factor
     out["opt_value"] = out["nom_opt"] * factor
     return out.rename(columns={"own_carrier": "carrier"})[
