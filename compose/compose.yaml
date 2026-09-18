@@ -222,6 +222,10 @@ services:
       # assistant traces. An empty passthrough counts as unset, leaving tracing
       # off unless a real OTLP/HTTP endpoint is set on the host.
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      # This container's own AGENT_EXEC_RUNTIME (no env_file here, unlike api):
+      # interpolated from the same .env.local value passed via --env-file, so
+      # the one line there feeds both containers.
+      AGENT_EXEC_RUNTIME: ${AGENT_EXEC_RUNTIME:-disabled}
     volumes:
     - ../src:/app/src
     # The agent execs in the project tree, at the absolute path the app hands it per turn.
@@ -231,6 +235,10 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+      # Bumped to 180s by compose.sandbox.yaml: a microvm runtime loads the
+      # sandbox image tarball at boot, which takes far longer than a plain
+      # uvicorn start.
+      start_period: 30s
 
 volumes:
   postgres_data:

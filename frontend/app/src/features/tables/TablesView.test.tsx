@@ -77,7 +77,6 @@ beforeEach(() => {
     project_id: "p1",
     effective_role: "editor",
     record_missing: false,
-    owner: { id: "u1", username: "alice" },
     components_count: { Generator: 2 },
   })
   http.route(`/api/v1/networks/${NETWORK_ID}/components/Carrier`, emptyTable)

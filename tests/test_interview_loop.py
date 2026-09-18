@@ -40,6 +40,8 @@ from pypsa_app.backend.models import (
     AgentMessage,
     AgentSession,
     Project,
+    ProjectMember,
+    ProjectRole,
     Run,
     RunStatus,
     SnakedispatchBackend,
@@ -118,7 +120,8 @@ def _add_backend(db: Session) -> SnakedispatchBackend:
 def _mint_turn_with_registered_project(
     db: Session, user: User, repo: Path
 ) -> tuple[str, Project, AgentSession]:
-    project = Project(user_id=user.id, name="p", path=str(repo))
+    project = Project(name="p", path=str(repo))
+    project.members.append(ProjectMember(user_id=user.id, role=ProjectRole.OWNER))
     db.add(project)
     db.flush()
     session = AgentSession(user_id=user.id, project_id=project.id)

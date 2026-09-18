@@ -38,7 +38,6 @@ def create_agent_report(
     project = context.project
     content = markdown_to_report_content(body.markdown)
     report = Report(
-        user_id=user.id,
         project_id=project.id,
         name=body.name,
         content=content.model_dump(mode="json"),

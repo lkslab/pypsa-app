@@ -196,6 +196,7 @@ def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context i
             "timeout": settings.agent_exec_timeout,
             "output_cap": settings.agent_exec_output_cap,
             "default_repo_url": settings.default_workflow_repo,
+            "dryrun_timeout": settings.agent_dryrun_timeout,
         }
     # Every session lives in a project, so this block is never absent.
     project = db.get(Project, project_id) if db is not None else None
@@ -212,6 +213,7 @@ def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context i
     return {
         "session_id": str(session_id),
         "message_id": str(message_id),
+        "user_id": str(user_id),
         "prompt": prompt,
         "history": history,
         "instructions": instructions,

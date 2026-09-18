@@ -13,6 +13,7 @@ import asyncio
 import logging
 import uuid
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
@@ -23,6 +24,7 @@ from prefect.client.schemas.objects import StateType
 from prefect.states import State
 from sqlalchemy import select
 
+import pypsa_app.backend.main as main_module
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
@@ -51,8 +53,9 @@ from pypsa_app.backend.services.run_status import (
     REASON_TIMED_OUT,
     REASON_WORKER_LOST,
 )
+from pypsa_app.backend.services.spawners import SpawnerMismatchError
 from pypsa_app.backend.tasks.serving import LocalPrefect
-from snakedispatch.models import JobStatusResponse
+from snakedispatch.models import HealthResponse, JobStatusResponse
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
 from tests.helpers.flows import new_flow_run
 
@@ -105,15 +108,13 @@ def add_run(
     project_id: uuid.UUID | None = None,
     backend_id: uuid.UUID | None = None,
 ) -> Run:
-    owner = add_user(db)
     if project_id is None:
-        project = Project(user_id=owner.id, name="p")
+        project = Project(name="p")
         db.add(project)
         db.flush()
         project_id = project.id
     run = Run(
         id=run_id or uuid.uuid4(),
-        user_id=owner.id,
         project_id=project_id,
         workflow="pypsa-eur",
         status=status,
@@ -128,8 +129,7 @@ def add_run(
 
 def add_project_and_backend(db: Session) -> tuple[Project, SnakedispatchBackend]:
     """A project (for the probe's workdir) and a backend row to resolve."""
-    user = add_user(db)
-    project = Project(name=f"p-{uuid.uuid4().hex[:8]}", user_id=user.id)
+    project = Project(name=f"p-{uuid.uuid4().hex[:8]}")
     backend = SnakedispatchBackend(
         name=f"b-{uuid.uuid4().hex[:6]}", url="http://backend.invalid", is_active=True
     )
@@ -964,7 +964,7 @@ async def test_run_reconcile_loop_resumes_a_settled_agent_run(
     """Once reconcile_runs settles a linked run, the same loop iteration claims
     and resumes it."""
     user = add_user(db)
-    project = Project(user_id=user.id, name="p")
+    project = Project(name="p")
     db.add(project)
     db.flush()
 
@@ -976,7 +976,6 @@ async def test_run_reconcile_loop_resumes_a_settled_agent_run(
     await _set_state(flow_run_id, StateType.COMPLETED)
     run = Run(
         id=flow_run_id,
-        user_id=user.id,
         project_id=project.id,
         workflow="pypsa-eur",
         status=RunStatus.RUNNING,
@@ -1167,3 +1166,94 @@ def test_lifespan_exposes_reconcile_health_on_app_state(app_factory) -> None:
         )
     assert local_row is not None
     assert registry.get_name(local_row.id) == LOCAL_BACKEND_NAME
+
+
+def test_lifespan_refuses_to_boot_on_a_spawner_mismatch(
+    app_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`verify_agent_runtime` raising during the lifespan (right after the
+    backend-registry sync) must stop the app from ever serving, the same
+    `RuntimeError` idiom the rate-limit storage check already uses."""
+    app_factory()  # isolated sqlite db, migrated, settings patched onto tmp_path
+
+    async def _raise(_settings: object) -> None:
+        msg = (
+            "AGENT_EXEC_RUNTIME=microvm but the agent service reports runtime disabled"
+        )
+        raise SpawnerMismatchError(msg)
+
+    monkeypatch.setattr(main_module, "verify_agent_runtime", _raise)
+
+    app = create_app(settings_module.settings)
+    with (
+        pytest.raises(RuntimeError, match="AGENT_EXEC_RUNTIME"),
+        TestClient(app),
+    ):
+        pass
+
+
+def test_lifespan_refuses_to_boot_on_a_launcher_capacity_mismatch(
+    app_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`verify_launcher_runtimes` raising during the lifespan (right after
+    `verify_agent_runtime`) must stop the app from ever serving, the same
+    `RuntimeError` idiom the spawner-mismatch check already uses."""
+    app_factory()  # isolated sqlite db, migrated, settings patched onto tmp_path
+
+    def _raise(_settings: object, _registry: object) -> None:
+        msg = "RUN_VM_SLOTS=2 exceeds the hard cap max_vms=1 of compute backend cluster"
+        raise SpawnerMismatchError(msg)
+
+    monkeypatch.setattr(main_module, "verify_launcher_runtimes", _raise)
+
+    app = create_app(settings_module.settings)
+    with (
+        pytest.raises(RuntimeError, match="RUN_VM_SLOTS"),
+        TestClient(app),
+    ):
+        pass
+
+
+def test_lifespan_refuses_to_boot_when_run_vm_limits_cannot_be_created(
+    app_factory,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_session_store,
+) -> None:
+    """`ensure_run_vm_limits` raising during the lifespan (server mode, a
+    configured backend) must stop the app from ever serving, the same
+    `RuntimeError` idiom the rate-limit storage and spawner-mismatch checks
+    already use. Server mode's own boot dependencies (Redis for sessions,
+    real backend HTTP health) are faked out, since only the run-VM-limits
+    gate is under test here.
+    """
+    app_factory(
+        mode="server",
+        ratelimit_enabled=False,
+        snakedispatch_backends="fake=http://backend.invalid",
+    )
+    monkeypatch.setattr(
+        main_module,
+        "get_cache_service",
+        lambda: SimpleNamespace(ping=lambda: True),
+    )
+    install_fake_backend(
+        monkeypatch,
+        FakeComputeBackend(
+            health_response=HealthResponse(
+                status="ok", transport=True, runtime="disabled"
+            )
+        ),
+    )
+
+    async def _raise(**_kwargs: object) -> None:
+        msg = "boom"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(main_module, "ensure_run_vm_limits", _raise)
+
+    app = create_app(settings_module.settings)
+    with (
+        pytest.raises(RuntimeError, match="Prefect API unreachable"),
+        TestClient(app),
+    ):
+        pass

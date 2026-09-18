@@ -1,7 +1,7 @@
-import { Loader2, Trash2, User } from "lucide-react"
+import { Loader2, Trash2 } from "lucide-react"
 import { useNavigate } from "react-router"
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
-import { FacetFilter, ListTable, type ListColumn } from "@/components/list-controls"
+import { ListTable, type ListColumn } from "@/components/list-controls"
 import { ListBody, PAGE_SIZE } from "@/components/list-page"
 import { IconButton } from "@/components/icon-button"
 import { DateTime } from "@/components/date-time"
@@ -12,7 +12,6 @@ import type { NetworkResponse } from "@/lib/api/client"
 import { useAdminNetworks } from "@/lib/api/queries"
 
 const NETWORK_COLUMNS: ListColumn<NetworkResponse>[] = [
-  { value: "owner", label: "Owner", cellClassName: "text-sm", cell: (n) => n.owner.username },
   { value: "size", label: "Size", sortField: "record_size", cell: (n) => formatBytes(n.record_size) },
   {
     value: "created",
@@ -28,14 +27,13 @@ export function NetworksTab() {
   const { list, setList, params, visibleColumns, toggleSort, filtered, clearFilters } = useListState(
     "admin:networks",
     NETWORK_COLUMNS,
-    { sortBy: "created_at", pageSize: PAGE_SIZE, facets: ["owner"] },
+    { sortBy: "created_at", pageSize: PAGE_SIZE, facets: [] },
   )
-  const { owner, sortBy, sortDir } = list
+  const { sortBy, sortDir } = list
   const { data, isLoading, isFetching, error, refetch } = useAdminNetworks(params)
 
   const total = data?.meta.total ?? 0
   useOffsetGuard(list.offset, total, isLoading, setList)
-  const ownerOptions = (data?.meta.owners ?? []).map((u) => ({ value: u.username, label: u.username }))
 
   return (
     <ListBody
@@ -46,15 +44,6 @@ export function NetworksTab() {
       total={total}
       noun="network"
       searchPlaceholder="Search networks…"
-      facets={
-        <FacetFilter
-          title="Owner"
-          icon={User}
-          options={ownerOptions}
-          selected={owner}
-          onChange={(v) => setList({ owner: v, offset: 0 })}
-        />
-      }
       trailing={isFetching && <Loader2 className="size-3.5 animate-spin text-muted-foreground" />}
     >
       <ListTable

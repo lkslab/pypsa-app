@@ -23,7 +23,7 @@ Versioning: CalVer, `YYYY.MINOR.MICRO` (MINOR is the month, MICRO the same-month
 
 ### Python/Backend
 ```bash
-uv sync --extra dev --extra server  # Install all extras (the unit suite needs the server extra installed to pass)
+uv sync --extra dev --extra server  # Install all extras (the unit suite needs the server extra installed to pass; the sandbox extra, microsandbox, is KVM-only and never required locally)
 uv run pypsa-app --reload            # Run dev server in local mode (API at :8000, opens a browser)
 uv run pypsa-app ~/my-study          # Same, registering a directory (project) or network file (.nc/.h5/.xlsx) first
 uv run pypsa-app --no-browser        # Same without the browser; --info prints the installation info
@@ -73,7 +73,10 @@ make test-integration  # black-box HTTP suite against that stack
 make test-e2e          # Playwright browser journeys against that stack
 make test-stack-down   # tear it down (-v, so the next boot starts empty)
 
-make check-compose  # render every compose stack shape (dev/test/isolated/preview), Docker-only, not part of `make check`
+make check-compose  # render every compose stack shape (dev/test/isolated/sandbox/preview), Docker-only, not part of `make check`
+
+make sandbox-images  # build both microVM guest images: data/sandbox-images/{sandbox,runner}.tar
+bash scripts/build_sandbox_images.sh runner  # just the run VM's guest image, what tests/snakedispatch/test_transport_microvm_kvm.py boots
 ```
 
 `make dev` is live: the `api` container bind-mounts `src/` and runs with `--reload`, and a
@@ -81,6 +84,42 @@ make check-compose  # render every compose stack shape (dev/test/isolated/previe
 and hard-refresh the browser. No need to re-run `make dev` after a change. App at http://localhost:8000.
 
 Raw compose (what the Makefile wraps): `docker compose -f compose/compose.yaml --env-file compose/.env.local up --build`.
+
+`AGENT_EXEC_RUNTIME` (`compose/.env.local`) is one line feeding two containers: the `api` and the
+`agent` both read it, and the app refuses to boot on a mismatch with the agent's own report. It
+defaults to `unsafe-process` (tool calls run unsandboxed); the launcher's own `local_runtime`
+(`compose/snakedispatch.config.yaml`, `SNAKEDISPATCH_LOCAL_RUNTIME` overrides it) defaults the same
+way for runs. `compose/compose.sandbox.yaml` is an opt-in overlay switching both to `microvm`,
+picked up only on a host with `/dev/kvm`: the Makefile probes
+`KVM_GID := $(shell test -e /dev/kvm && stat -c %g /dev/kvm)` (GNU `stat`; empty, hence no overlay,
+on any host without the device — including a Mac, where `stat -c` isn't even the right flag) and
+adds `-f compose/compose.sandbox.yaml` to `COMPOSE`/`COMPOSE_TEST`/`COMPOSE_ISO` whenever it is
+non-empty. The probe only runs when nothing already set `KVM_GID`, so an env var or a command-line
+override always wins — `KVM_GID= make dev` forces the base stack even on a KVM host. On a host
+where the overlay is in play, `make dev`, `make test-stack-up` and `make test-stack-up-isolated`
+also depend on `make sandbox-images`, which shells out to the build script's own `--check` first
+per target so a tarball that already reflects the current Dockerfile and pinned requirements isn't
+rebuilt on every invocation. The overlay gives the `agent` and `snakedispatch` containers `/dev/kvm`
+and `KVM_GID`; `entrypoint.sh` adds `appuser` to a group sharing that gid (creating one if the
+host's doesn't already exist in the container) before dropping to it via `gosu`, so the sandbox
+runtime opens the device without the container running as root or gaining capabilities. It refuses
+to boot instead if `KVM_GID=0` (the device is owned by the root group on the host) rather than put
+appuser in root.
+
+Both `microvm` runtimes need a warm pixi cache: `AGENT_PIXI_CACHE_DIR`/`SNAKEDISPATCH_PIXI_CACHE_DIR`
+(and the optional `*_DOWNLOAD_CACHE_DIR`) point each container at the same host-side
+`data/snakedispatch/pixi-cache` bind mount, and a cold cache measured 48x slower installing a
+workflow's conda env than a warm one in the spike this replaced. Warm it once with
+`docker compose exec snakedispatch pixi install --manifest-path <workdir>/pyproject.toml`, or by
+running a workflow once under `local_runtime: unsafe-process` first. microsandbox itself keeps no
+state outside the spawner container (`/home/appuser/.microsandbox`), so restarting `agent` or
+`snakedispatch` silently ends every run VM it held; the reconcile poller (`run_sync_interval`) is
+what notices and marks those runs crashed. `RUN_VM_SLOTS`/`RUN_VM_PER_PROJECT` (`Settings`, both
+server-only) cap concurrent run VMs host-wide and per project, mirrored into Prefect global
+concurrency limits (`services/run_limits.py`) the run flow acquires before launching.
+`RUN_VM_SLOTS` must not exceed a microvm launcher's own `SNAKEDISPATCH_MAX_VMS`: the app refuses
+to boot on that mismatch (`verify_launcher_runtimes`), so raising one without the other is a
+boot failure, not a silent overcommit.
 
 ### Test suites
 
@@ -90,7 +129,7 @@ Four suites, only the first two of which `make check` runs:
 |---|---|---|
 | Backend unit/in-process | `tests/` | nothing (sqlite; postgres too when `TEST_POSTGRES_URL` is set) |
 | Frontend component | `frontend/app/src/**/*.test.tsx` | nothing |
-| Black-box integration | `tests/integration/` | the compose stack (`make test-stack-up`) |
+| Black-box integration | `tests/integration/` | the compose stack (`make test-stack-up`); sandboxed on a KVM host, `unsafe-process` otherwise |
 | Browser e2e | `e2e/` (Playwright, top-level: it tests the stack, not the frontend package) | the same stack |
 
 The integration suite is carried by a marker: `pyproject.toml` sets `addopts = "-m 'not integration'"`
@@ -98,12 +137,46 @@ and `tests/integration/conftest.py` auto-marks everything under the directory, s
 `uv run pytest` never touches it and a later `-m integration` re-selects it. It is strictly
 black-box — HTTP only, real auth endpoints, no app imports, no DB access.
 
+The integration suite runs in two shapes. On the blacksmith-hosted `Integration` job it runs
+`unsafe-process`: no `/dev/kvm`, so tool calls and workflow runs execute directly in the
+containers and the tests taking the `sandboxed_stack` fixture (in `test_agent_tools.py` and
+`test_sandbox_runs.py` — each also has "any stack" tests that run in both shapes) skip;
+`test_launcher_restart.py` skips there too, but because it's opt-in via
+`PYPSA_APP_TEST_LAUNCHER_CONTAINER`, not because of the shape. On the hosted-`ubuntu-latest`
+`Integration (KVM)` job the stack comes up sandboxed and the `sandboxed_stack` tests run for real.
+Two env vars key the shape-dependent behavior: `PYPSA_APP_TEST_REQUIRE_SANDBOX=1` fails the
+`sandboxed_stack` tests instead of skipping them when the fixture finds the stack isn't sandboxed
+(set on the KVM job so a regression there fails loudly instead of quietly skipping back to green),
+and
+`PYPSA_APP_TEST_LAUNCHER_CONTAINER=pypsa-app-snakedispatch` opts into the docker-driven launcher
+restart test, `tests/integration/test_launcher_restart.py`, the one sanctioned exception to the
+suite's no-stack-management rule (it shells out to `docker restart` on the named container). The
+stack's assistant talks to a scripted fake model (`tests/helpers/fakellm.py`, service `fakellm`)
+instead of a real provider, wired in by the `compose/compose.fakellm.yaml` overlay: the
+`Makefile`'s `COMPOSE_TEST` and `COMPOSE_ISO` always add it, `COMPOSE` (the dev stack) and the
+preview stacks never do, so only test stacks ever talk to the fake instead of a configured
+provider.
+
 In the unit suite, the Prefect test harness is marker-gated: tests that submit or execute Prefect
 flows (or read flow-run state through the API) carry `pytest.mark.prefect` (usually file-level
 `pytestmark`), which lazily boots the shared session harness; unmarked tests skip the ~4s boot and
 any flow submission from one raises a RuntimeError telling you to add the marker. Shared test
 helpers live in the `tests/helpers/` package (`git`, `wait_for`, flow/agent/network fixtures) —
 extend those instead of redefining per-file `_git`-style helpers.
+
+Sandbox tests carry `pytest.mark.kvm` and are gated the same way in `tests/conftest.py`: skipped
+locally without a usable `/dev/kvm` and a sandbox image, but `REQUIRE_KVM_TESTS=1` turns that skip
+into a failure. `.github/workflows/checks.yaml`'s `Sandbox (KVM)` job runs on hosted `ubuntu-latest`
+(the runner class with `/dev/kvm` nested-virt support) with that env var set, so a collection bug
+that silently drops every `kvm` test fails the job instead of passing green — pytest exits 5 when a
+marker selects nothing. One sanctioned exception: hosted runners intermittently come up with no
+`/dev/kvm` at all, and the job then soft-passes with a warning, skipping the image build and the
+`kvm` tests (the SDK-mocked runtime tests still run). That is a stopgap to replace with a runner
+class that guarantees nested virt. The udev-rule step is shared with `Integration (KVM)` through
+the `.github/actions/enable-kvm` composite action (output `available`), so that job carries the
+same soft-pass caveat: a runner with no `/dev/kvm` at all lets it go green having only run its
+unsandboxed steps, while a device that exists but stays unwritable still fails it. Both jobs are
+meant to be required checks; branch protection is configured out of band, not in this repo.
 
 Both stack suites bootstrap the *first admin* through `POST /api/v1/auth/setup`, which succeeds
 exactly once per database. So `BOOTSTRAP_USER` in `tests/integration/conftest.py` and `E2E_USER` in
@@ -264,7 +337,7 @@ HPC, is one Prefect flow run — the flow-run id is the run id, so the flow load
 instead of being handed one — and executes the same four Prefect tasks (prepare, launch, monitor,
 finalize) over a synchronous `ComputeBackend` protocol (`services/compute/`) whose vocabulary is
 the launcher's own pydantic models: `LocalComputeBackend` wraps Snakedispatch's `ShellBackend` over
-its in-process transport for local mode, `HttpComputeBackend` speaks the launcher's six HTTP routes
+its in-process `ProcessTransport` for local mode, `HttpComputeBackend` speaks the launcher's six HTTP routes
 for server mode. `monitor` tails the backend's console and event streams by byte offset, appending
 console text to the app-side log (`services/run_storage.py`) and projecting events onto `run_jobs`
 rows (`services/run_record.py`); `finalize` is the catch-all for every non-monitor way the flow

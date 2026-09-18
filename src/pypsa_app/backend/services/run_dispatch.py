@@ -146,7 +146,6 @@ def _insert_run(
     db: Session,
     *,
     flow_run_id: uuid.UUID,
-    user: User,
     project: Project,
     backend: SnakedispatchBackend,
     params: RunCreateParams,
@@ -159,7 +158,6 @@ def _insert_run(
     """
     run = Run(
         id=flow_run_id,
-        user_id=user.id,
         backend_id=backend.id,
         project_id=project.id,
         agent_session_id=params.agent_session_id,
@@ -174,7 +172,7 @@ def _insert_run(
     )
     db.add(run)
     db.commit()
-    db.refresh(run, ["owner", "backend", "networks", "agent_session"])
+    db.refresh(run, ["backend", "networks", "agent_session"])
     return run
 
 
@@ -216,7 +214,6 @@ async def dispatch_run(
         _insert_run,
         db,
         flow_run_id=flow_run.id,
-        user=user,
         project=project,
         backend=backend,
         params=params,

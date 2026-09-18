@@ -1,14 +1,35 @@
+# KVM_GID is the host's /dev/kvm group id, empty when there is no device (e.g.
+# this Mac) or `stat` isn't the GNU flavour that understands `-c`. Either way an
+# empty value is the correct "no KVM here" answer, so this is deliberately not
+# hardened further. Only probed when nothing already set KVM_GID, so an
+# environment or command-line value always wins - including forcing the
+# overlay off on a KVM host with `KVM_GID= make dev`. Exported so docker
+# compose (invoked below) can interpolate it for compose.sandbox.yaml.
+ifeq ($(origin KVM_GID),undefined)
+KVM_GID := $(shell test -e /dev/kvm && stat -c %g /dev/kvm 2>/dev/null)
+endif
+export KVM_GID
+
+# The KVM overlay, picked up only when KVM_GID is non-empty.
+SANDBOX_OVERLAY := $(if $(KVM_GID),-f compose/compose.sandbox.yaml,)
+
+# Depend on the sandbox image tarball only on a KVM host; elsewhere the overlay
+# isn't in play and nothing needs it.
+SANDBOX_DEP := $(if $(KVM_GID),sandbox-images,)
+
 # A gitignored compose/compose.local.yaml, when present, is layered onto the dev
 # stack only (e.g. to bind-mount a sibling knowledge checkout over the submodule).
-COMPOSE := docker compose -f compose/compose.yaml $(if $(wildcard compose/compose.local.yaml),-f compose/compose.local.yaml) --env-file compose/.env.local
+COMPOSE := docker compose -f compose/compose.yaml $(if $(wildcard compose/compose.local.yaml),-f compose/compose.local.yaml) $(SANDBOX_OVERLAY) --env-file compose/.env.local
 
-# The same stack plus the fixture git server and the test-only env overrides.
-COMPOSE_TEST := docker compose -f compose/compose.yaml -f compose/compose.test.yaml --env-file compose/.env.local
+# The same stack plus the fixture git server, the test-only env overrides and
+# the scripted fake model (compose.fakellm.yaml) that lets the integration
+# suite drive an assistant turn without a real provider key.
+COMPOSE_TEST := docker compose -f compose/compose.yaml -f compose/compose.test.yaml -f compose/compose.fakellm.yaml $(SANDBOX_OVERLAY) --env-file compose/.env.local
 
 # The test stack isolated for side-by-side runs: reset container names, publish
 # only the API on $$APP_PORT. jarvis-dev headless runs set COMPOSE_PROJECT_NAME
 # and APP_PORT per run so two coexist on one host.
-COMPOSE_ISO := docker compose -f compose/compose.yaml -f compose/compose.test.yaml -f compose/compose.headless.yaml --env-file compose/.env.local
+COMPOSE_ISO := docker compose -f compose/compose.yaml -f compose/compose.test.yaml -f compose/compose.fakellm.yaml -f compose/compose.headless.yaml $(SANDBOX_OVERLAY) --env-file compose/.env.local
 
 # Follows every service into .compose.log (truncated each time). Disowned so
 # closing the terminal does not stop it.
@@ -18,7 +39,7 @@ FOLLOW = nohup $(COMPOSE) logs -f > .compose.log 2>&1 & echo "logs -> .compose.l
 # after one `make dev` frontend edits are live (hard-refresh); backend uses --reload.
 WATCH = cd frontend/app && nohup npx vite build --watch > ../../.vite.log 2>&1 & echo "frontend watch -> .vite.log"
 
-.PHONY: dev knowledge check check-compose migration render-gallery down logs test-stack-up test-stack-up-isolated test-stack-down test-stack-down-isolated test-integration test-e2e
+.PHONY: dev knowledge check check-compose migration render-gallery down logs test-stack-up test-stack-up-isolated test-stack-down test-stack-down-isolated test-integration test-e2e sandbox-images
 
 # Regenerate the single squashed Alembic revision, bumping its id. Deletes the
 # current revision and autogenerates a fresh one from the models, then applies
@@ -41,7 +62,7 @@ knowledge:
 # into the image build, so the container never needs .git.
 SCM_VERSION = uv run --quiet --with setuptools-scm --no-project python -c 'from setuptools_scm import get_version; print(get_version())'
 
-dev: knowledge
+dev: knowledge $(SANDBOX_DEP)
 	cd frontend/app && [ -d node_modules ] || npm ci
 	cd frontend/app && npx vite build
 	PYPSA_APP_VERSION="$$($(SCM_VERSION))" $(COMPOSE) up -d --build --wait
@@ -76,6 +97,17 @@ render-gallery:
 check-compose:
 	bash scripts/check_compose.sh
 
+# Builds both microVM guest images and saves them as
+# data/sandbox-images/{sandbox,runner}.tar (settings load them at boot, or
+# point at a registry reference instead). The agent's tool-call sandbox, and
+# the run VM guest the launcher and the agent's dry-run job class both boot.
+# A prerequisite of dev/test-stack-up on a KVM host, so this needs the
+# script's own staleness check first per target. Without it, every
+# invocation would rebuild and re-export the multi-hundred-MB tarballs even
+# when they already reflect the current Dockerfile and pinned requirements.
+sandbox-images:
+	for t in sandbox runner; do bash scripts/build_sandbox_images.sh --check $$t || bash scripts/build_sandbox_images.sh $$t || exit 1; done
+
 # Stops the stack and the disowned frontend watcher.
 down:
 	$(COMPOSE) down
@@ -87,7 +119,7 @@ logs:
 # Boots the stack the integration and e2e suites run against: `dev` without the
 # log follower and frontend watcher, plus the fixture workflow repo the gitserver
 # container serves.
-test-stack-up: knowledge
+test-stack-up: knowledge $(SANDBOX_DEP)
 	scripts/build_fixture_repo.sh
 	cd frontend/app && [ -d node_modules ] || npm ci
 	cd frontend/app && npx vite build
@@ -95,7 +127,7 @@ test-stack-up: knowledge
 
 # Same stack, isolated for concurrent runs (see COMPOSE_ISO). The caller sets
 # COMPOSE_PROJECT_NAME and APP_PORT; the API lands on 127.0.0.1:$$APP_PORT.
-test-stack-up-isolated: knowledge
+test-stack-up-isolated: knowledge $(SANDBOX_DEP)
 	scripts/build_fixture_repo.sh
 	cd frontend/app && [ -d node_modules ] || npm ci
 	cd frontend/app && npx vite build

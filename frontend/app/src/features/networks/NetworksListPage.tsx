@@ -1,5 +1,5 @@
 import { useRef, useState, type DragEvent } from "react"
-import { Download, Folder, Loader2, MoreHorizontal, Pencil, Plus, Trash2, User } from "lucide-react"
+import { Download, Folder, Loader2, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -72,13 +72,6 @@ const COLUMNS: ListColumn<NetworkResponse>[] = [
     cell: (n) => <ProjectCell projectId={n.project_id} />,
   },
   {
-    value: "owner",
-    label: "Owner",
-    className: "hidden md:table-cell",
-    cellClassName: "text-sm",
-    cell: (n) => n.owner.username,
-  },
-  {
     value: "created",
     label: "Created",
     sortField: "created_at",
@@ -117,16 +110,14 @@ export default function NetworksListPage() {
   const { list, setList, params, visibleColumns, toggleSort, filtered, clearFilters } = useListState(
     "list",
     COLUMNS,
-    { sortBy: "created_at", pageSize: PAGE_SIZE, facets: ["owner", "project"] },
+    { sortBy: "created_at", pageSize: PAGE_SIZE, facets: ["project"] },
   )
-  const { offset, sortBy, sortDir, owner, project } = list
+  const { offset, sortBy, sortDir, project } = list
   const projectOptions = useProjectFacetOptions()
   const { data, isLoading, isFetching, error, refetch } = useNetworks(params)
 
   const total = data?.meta.total ?? 0
   useOffsetGuard(offset, total, isLoading, setList)
-
-  const ownerOptions = (data?.meta.owners ?? []).map((u) => ({ value: u.username, label: u.username }))
 
   const [dragging, setDragging] = useState(false)
   // Enter and leave fire per child, so a depth count keeps the overlay steady.
@@ -199,22 +190,13 @@ export default function NetworksListPage() {
           noun="network"
           searchPlaceholder="Search networks…"
           facets={
-            <>
-              <FacetFilter
-                title="Owner"
-                icon={User}
-                options={ownerOptions}
-                selected={owner}
-                onChange={(v) => setList({ owner: v, offset: 0 })}
-              />
-              <FacetFilter
-                title="Project"
-                icon={Folder}
-                options={projectOptions}
-                selected={project}
-                onChange={(v) => setList({ project: v, offset: 0 })}
-              />
-            </>
+            <FacetFilter
+              title="Project"
+              icon={Folder}
+              options={projectOptions}
+              selected={project}
+              onChange={(v) => setList({ project: v, offset: 0 })}
+            />
           }
           trailing={
             <>

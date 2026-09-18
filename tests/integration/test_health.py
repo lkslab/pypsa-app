@@ -21,6 +21,10 @@ def test_health_ok(anon: httpx.Client) -> None:
     # compose stack is a miswired stack, the one thing this test exists to
     # catch.
     assert body["status"] == "healthy"
+    # "unsandboxed" is informational (an honestly reported unsafe-process
+    # runtime), not a failure, so the compose stack's default config answers
+    # it here without degrading the overall status.
     assert all(
-        check["status"] in {"healthy", "skipped"} for check in body["checks"].values()
+        check["status"] in {"healthy", "skipped", "unsandboxed"}
+        for check in body["checks"].values()
     )

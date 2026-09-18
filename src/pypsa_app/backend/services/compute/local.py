@@ -1,10 +1,10 @@
 """`LocalComputeBackend`: `ComputeBackend` over an in-process `ShellBackend`.
 
-`ShellBackend`'s methods are async; the run flow is a synchronous Prefect
-flow polling in a loop, so this hides that async surface behind one private
-event loop rather than an `asyncio.run` per call, which would tear down and
-rebuild the loop (and, for a real transport, whatever it holds open) on
-every single method call.
+`ShellBackend` runs over a `ProcessTransport` here; its methods are async,
+and the run flow is a synchronous Prefect flow polling in a loop, so this
+hides that async surface behind one private event loop rather than an
+`asyncio.run` per call, which would tear down and rebuild the loop (and, for
+a real transport, whatever it holds open) on every single method call.
 
 The only module under `pypsa_app` allowed to import `snakedispatch.backend`,
 `snakedispatch.transports` or `snakedispatch.config` (`test_layering.py`'s
@@ -27,17 +27,22 @@ from pypsa_app.backend.services.compute import (
 from pypsa_app.backend.services.project_workdir import snakemake_cache_dir
 from pypsa_app.backend.settings import settings
 from snakedispatch.backend import JobNotFoundError as LauncherJobNotFoundError
-from snakedispatch.backend import LaunchError, ShellBackend
+from snakedispatch.backend import LaunchError, ShellBackend, WorkdirBusyError
 from snakedispatch.config import LauncherConfig
 from snakedispatch.control import validate_job_id
 from snakedispatch.transport import TransportError
-from snakedispatch.transports.local import LocalTransport
+from snakedispatch.transports.process import ProcessTransport
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from snakedispatch.control import Stream
-    from snakedispatch.models import JobCreate, JobStatusResponse, TailResponse
+    from snakedispatch.models import (
+        HealthResponse,
+        JobCreate,
+        JobStatusResponse,
+        TailResponse,
+    )
 
 __all__ = ["LocalComputeBackend"]
 
@@ -72,7 +77,9 @@ def _map_errors() -> Iterator[None]:
     corrupt control file: a partially written `exitcode` or `pid`, a
     truncated `git.json`), the same class of bug `snakedispatch/routes.py`
     leaves to its own default 500 rather than misreporting as a 422 client
-    error.
+    error. `WorkdirBusyError` -> 409 mirrors `routes.py`'s own mapping for
+    the HTTP adapter, so a live sibling run reports the same client-facing
+    reason in local mode instead of escaping as an unmapped `RuntimeError`.
     """
     try:
         yield
@@ -80,6 +87,8 @@ def _map_errors() -> Iterator[None]:
         raise JobNotFoundError(404, str(exc)) from exc
     except LaunchError as exc:
         raise ComputeError(500, str(exc)) from exc
+    except WorkdirBusyError as exc:
+        raise ComputeError(409, str(exc)) from exc
     except TransportError as exc:
         raise ComputeError(503, str(exc)) from exc
     except ValueError as exc:
@@ -105,16 +114,21 @@ class LocalComputeBackend:
 
     @classmethod
     def from_settings(cls) -> LocalComputeBackend:
-        """Build over a `LocalTransport`, configured from the app's own settings.
+        """Build over a `ProcessTransport`, configured from the app's own settings.
 
+        `local_runtime` is pinned to `unsafe-process`: local mode has always
+        run workflows unsandboxed on this machine, and the launcher's own
+        default (`disabled`) would otherwise refuse every local run outright.
         `cache_dir` is launcher-wide, so every local run, a registered
         directory's included, shares the app-wide between-workflow cache.
         """
         config = LauncherConfig(
+            transport="process",
+            local_runtime="unsafe-process",
             pixi_path=settings.pixi_path,
             cache_dir=str(snakemake_cache_dir()),
         )
-        return cls(ShellBackend(LocalTransport(), config))
+        return cls(ShellBackend(ProcessTransport(), config))
 
     def create(self, job_id: str, spec: JobCreate) -> JobStatusResponse:
         _validate_job_id(job_id)
@@ -153,6 +167,7 @@ class LocalComputeBackend:
         with self._lock, _map_errors():
             self._loop.run_until_complete(self._shell.delete(job_id, workdir))
 
-    def health(self) -> bool:
-        """Always reachable: the launcher is this same process."""
-        return True
+    def health(self) -> HealthResponse | None:
+        """The launcher's own health payload, always reachable in-process."""
+        with self._lock:
+            return self._loop.run_until_complete(self._shell.health())

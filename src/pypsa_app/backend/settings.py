@@ -392,6 +392,26 @@ class Settings(BaseSettings):
         ),
         json_schema_extra={"server_only": True, "category": "Runs"},
     )
+    run_vm_slots: int = Field(
+        default=1,
+        ge=1,
+        description=(
+            "Size of the 'run-vm-slots' Prefect global concurrency limit: how "
+            "many run VMs may exist on the launcher's host at once. Applies "
+            "only to backends reporting the microvm runtime."
+        ),
+        json_schema_extra={"server_only": True, "category": "Runs"},
+    )
+    run_vm_per_project: int = Field(
+        default=1,
+        ge=1,
+        description=(
+            "Size of each project's 'run-vm-project-<id>' Prefect global "
+            "concurrency limit: how many run VMs one project may hold at once. "
+            "Applies only to backends reporting the microvm runtime."
+        ),
+        json_schema_extra={"server_only": True, "category": "Runs"},
+    )
     callback_url_allowed_domains: str = Field(
         default="",
         description=(
@@ -526,12 +546,14 @@ class Settings(BaseSettings):
             "depends_on": "agent_service_url",
         },
     )
-    agent_exec_enabled: bool | None = Field(
-        default=None,
+    agent_exec_runtime: Literal["microvm", "disabled", "unsafe-process"] = Field(
+        default="disabled",
         description=(
-            "Enable agent code execution tools "
-            "(unsandboxed, keep off on multi-user deployments). "
-            "Unset defaults on in local mode, off in server mode."
+            "Runtime the assistant's tool calls execute under. Must equal "
+            "the agent service's own AGENT_EXEC_RUNTIME setting. "
+            "unsafe-process runs model code unsandboxed on the host, keep "
+            "off shared or public deployments; disabled refuses every tool "
+            "call."
         ),
         json_schema_extra={
             "server_only": True,
@@ -560,6 +582,16 @@ class Settings(BaseSettings):
     agent_exec_python: str = Field(
         default="python3",
         description="Interpreter used for the run_python tool.",
+        json_schema_extra={
+            "server_only": True,
+            "category": "Agent",
+            "depends_on": "agent_service_url",
+        },
+    )
+    agent_dryrun_timeout: int = Field(
+        default=300,
+        ge=1,
+        description="Wall clock limit in seconds for one snakemake dry-run call.",
         json_schema_extra={
             "server_only": True,
             "category": "Agent",
@@ -615,11 +647,18 @@ class Settings(BaseSettings):
         return bool(self.agent_service_url and self.agent_service_secret)
 
     @property
+    def resolved_agent_exec_runtime(
+        self,
+    ) -> Literal["microvm", "disabled", "unsafe-process"]:
+        """Local mode always runs unsandboxed; server mode honours the setting."""
+        if self.is_local:
+            return "unsafe-process"
+        return self.agent_exec_runtime
+
+    @property
     def agent_exec_active(self) -> bool:
-        """Explicit setting wins, otherwise on in local mode and off in server."""
-        if "agent_exec_enabled" in self.model_fields_set:
-            return bool(self.agent_exec_enabled)
-        return self.is_local
+        """Whether the assistant's tool-call exec is available at all."""
+        return self.resolved_agent_exec_runtime != "disabled"
 
     # Caching
     redis_url: str | None = Field(

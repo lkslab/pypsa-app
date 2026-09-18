@@ -1,7 +1,7 @@
 """How a run executes in local mode, end to end through the real seam.
 
 `LocalComputeBackend` (`services/compute/local.py`) wraps a genuine
-`ShellBackend` over `LocalTransport`: a real detached subprocess, a real
+`ShellBackend` over `ProcessTransport`: a real detached subprocess, a real
 process group, real control-directory files, with only `pixi` faked
 (`tests/snakedispatch/fakes.py`'s `write_fake_pixi`) so no real snakemake
 executes. Driven through `POST /runs/` on the local sentinel backend, the
@@ -31,7 +31,7 @@ from sqlalchemy import select
 
 from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import Project, Run, RunStatus, SnakedispatchBackend, User
+from pypsa_app.backend.models import Project, Run, RunStatus, SnakedispatchBackend
 from pypsa_app.backend.services import run_storage
 from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
 from pypsa_app.backend.services.project_workdir import project_dir, snakemake_cache_dir
@@ -79,8 +79,7 @@ def _head_sha(repo: Path) -> str:
 
 
 def _project(db: Session, **kwargs: object) -> Project:
-    user = db.scalar(select(User).where(User.username == "system"))
-    project = Project(name=f"p-{uuid.uuid4().hex[:8]}", user_id=user.id, **kwargs)
+    project = Project(name=f"p-{uuid.uuid4().hex[:8]}", **kwargs)
     db.add(project)
     db.commit()
     return project
@@ -232,16 +231,22 @@ def test_local_run_gets_cache_flags_and_env_before_configfile(
 
     argv = argv_log.read_text().splitlines()
     cache_dir = str(snakemake_cache_dir())
+    job_id = res.json()["id"]
+    # The wrapper's own `--unlock` invocation runs first and logs its own
+    # argv (just `--unlock --configfile ...`, no cache flags), so the main
+    # invocation's `--configfile` is only ever found from `cache_index` on.
     cache_index = argv.index("--cache")
     assert argv[cache_index : cache_index + 3] == [
         "--cache",
         "--local-storage-prefix",
-        storage_prefix_path(cache_dir),
+        storage_prefix_path(cache_dir, job_id),
     ]
-    assert cache_index < argv.index("--configfile")
+    assert cache_index < argv.index("--configfile", cache_index)
     assert argv[-1] == f"SNAKEMAKE_OUTPUT_CACHE={output_cache_path(cache_dir)}"
     assert Path(output_cache_path(cache_dir)).is_dir()
-    assert Path(storage_prefix_path(cache_dir)).is_dir()
+    # The wrapper removes its own per-job storage subdirectory once the run
+    # exits, so only the shared parent survives.
+    assert not Path(storage_prefix_path(cache_dir, job_id)).exists()
 
 
 def test_registered_project_run_shares_the_app_wide_cache(

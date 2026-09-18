@@ -1,0 +1,238 @@
+"""The runtime seam: build_runtime, ProcessRuntime, DisabledRuntime, and the
+agent service's lifespan/health/turns wiring on top of it."""
+
+import sys
+import types
+from collections.abc import AsyncIterator
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from pydantic_ai.models.test import TestModel
+
+import agent.main as agent_main
+from agent.executor import LocalExecutor
+from agent.runtime import (
+    DisabledExecutor,
+    DisabledRuntime,
+    ProcessRuntime,
+    RuntimeHealth,
+    RuntimeUnavailableError,
+    build_runtime,
+)
+from agent.settings import AgentSettings
+from agent.tools import agent as pydantic_agent
+
+
+async def test_build_runtime_returns_process_runtime_for_unsafe_process() -> None:
+    runtime = build_runtime(AgentSettings(exec_runtime="unsafe-process"))
+    assert isinstance(runtime, ProcessRuntime)
+    assert runtime.name == "unsafe-process"
+    assert runtime.exec_allowed is True
+
+
+async def test_build_runtime_returns_disabled_runtime_by_default() -> None:
+    runtime = build_runtime(AgentSettings())
+    assert isinstance(runtime, DisabledRuntime)
+    assert runtime.name == "disabled"
+    assert runtime.exec_allowed is False
+
+
+async def test_build_runtime_microvm_raises_when_sandbox_import_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # agent.sandbox may already be imported by another test module (e.g.
+    # test_agent_sandbox_runtime.py at collection time), in which case
+    # `from agent import sandbox` below would resolve straight from the
+    # `agent` package's cached `sandbox` attribute -- checked before sys.modules
+    # -- without ever re-touching `microsandbox`. Clear both so build_runtime's
+    # lazy import re-executes agent/sandbox.py and hits the poisoned entry below.
+    monkeypatch.delitem(sys.modules, "agent.sandbox", raising=False)
+    monkeypatch.delattr("agent.sandbox", raising=False)
+    monkeypatch.setitem(sys.modules, "microsandbox", None)
+    settings = AgentSettings(
+        exec_runtime="microvm",
+        sandbox_image="ghcr.io/x/y:1",
+        runner_image="ghcr.io/x/runner:1",
+        pixi_cache_dir="/cache/pixi",
+    )
+    with pytest.raises(RuntimeUnavailableError):
+        build_runtime(settings)
+
+
+async def test_build_runtime_microvm_propagates_a_broken_sandbox_import(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An installed microsandbox missing a symbol agent.sandbox imports (an
+    SDK bump renaming one, say) is a bug, not the missing extra: it must not
+    come back as "install the sandbox extra"."""
+    monkeypatch.delitem(sys.modules, "agent.sandbox", raising=False)
+    monkeypatch.delattr("agent.sandbox", raising=False)
+    monkeypatch.setitem(sys.modules, "microsandbox", types.ModuleType("microsandbox"))
+    settings = AgentSettings(
+        exec_runtime="microvm",
+        sandbox_image="ghcr.io/x/y:1",
+        runner_image="ghcr.io/x/runner:1",
+        pixi_cache_dir="/cache/pixi",
+    )
+    with pytest.raises(ImportError) as excinfo:
+        build_runtime(settings)
+    assert not isinstance(excinfo.value, ModuleNotFoundError)
+
+
+async def test_process_runtime_executor_is_local_executor() -> None:
+    runtime = ProcessRuntime()
+    await runtime.start()
+    executor = runtime.executor_for("u1")
+    assert isinstance(executor, LocalExecutor)
+    await runtime.stop()
+
+
+def test_process_runtime_health_reports_unsandboxed() -> None:
+    health = ProcessRuntime().health()
+    assert health.runtime == "unsafe-process"
+    assert health.kvm_available is None
+    assert health.image_digest is None
+
+
+def test_disabled_runtime_health() -> None:
+    health = DisabledRuntime().health()
+    assert health.runtime == "disabled"
+    assert health.kvm_available is None
+
+
+async def test_disabled_runtime_executor_refuses_to_run() -> None:
+    runtime = DisabledRuntime()
+    await runtime.start()
+    executor = runtime.executor_for("u1")
+    assert isinstance(executor, DisabledExecutor)
+    result = await executor.run(["echo", "hi"], cwd=None, timeout=5, output_cap=1024)
+    assert result.stdout == ""
+    assert result.stderr == "Code execution is disabled on this instance."
+    assert result.exit_code == -1
+    assert result.truncated is False
+    assert result.timed_out is False
+    await runtime.stop()
+
+
+def test_health_endpoint_reports_the_disabled_runtime(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("AGENT_EXEC_RUNTIME", "disabled")
+    with TestClient(agent_main.app) as client:
+        response = client.get("/health")
+    assert response.json() == {
+        "status": "ok",
+        "runtime": "disabled",
+        "image_digest": None,
+        "runner_image_digest": None,
+        "kvm_available": None,
+    }
+
+
+def _turn_body(*, with_exec: bool = True) -> dict:
+    body: dict = {
+        "session_id": "s1",
+        "message_id": "m1",
+        "user_id": "u1",
+        "prompt": "hi",
+        "model": {"model": "claude", "base_url": "http://llm"},
+        "app": {"base_url": "http://app", "turn_token": "t"},
+    }
+    if with_exec:
+        body["exec"] = {
+            "python": "python3",
+            "timeout": 30,
+            "output_cap": 4096,
+            "default_repo_url": "http://repo",
+            "dryrun_timeout": 300,
+        }
+        body["project"] = {
+            "project_id": "11111111-1111-1111-1111-111111111111",
+            "workflow_url": "http://repo",
+            "workdir": "/nonexistent",
+        }
+    return body
+
+
+def test_turns_hides_exec_tools_when_runtime_disabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("AGENT_EXEC_RUNTIME", "disabled")
+    model = TestModel(call_tools=[], custom_output_text="ok")
+    with pydantic_agent.override(model=model), TestClient(agent_main.app) as client:
+        response = client.post("/turns", json=_turn_body(with_exec=True))
+        assert response.status_code == 200
+
+    names = {t.name for t in model.last_model_request_parameters.function_tools}
+    # The exec-gated workspace tools are hidden: a disabled runtime strips the
+    # turn's exec config, so `_workspace_enabled` sees no exec config. (The
+    # command tools themselves live on the diagnostician subagent, never on
+    # the consultant the model sees here.)
+    assert "read_file" not in names
+
+
+def test_turns_wires_the_disabled_executor_when_runtime_disabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Hiding the tools is not the only guard: the loop's LocalExecutor
+    default must never be what a disabled runtime's turn runs against."""
+    monkeypatch.setenv("AGENT_EXEC_RUNTIME", "disabled")
+    seen: dict[str, Any] = {}
+
+    async def fake_turn_sse(
+        request: Any, *, executor: Any = None
+    ) -> AsyncIterator[str]:
+        seen["exec"] = request.exec
+        seen["executor"] = executor
+        yield "data: {}\n\n"
+
+    monkeypatch.setattr(agent_main, "turn_sse", fake_turn_sse)
+    with TestClient(agent_main.app) as client:
+        response = client.post("/turns", json=_turn_body(with_exec=True))
+        assert response.status_code == 200
+
+    assert seen["exec"] is None
+    assert isinstance(seen["executor"], DisabledExecutor)
+
+
+def test_turns_exposes_exec_tools_when_runtime_allows_exec(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("AGENT_EXEC_RUNTIME", "unsafe-process")
+    model = TestModel(call_tools=[], custom_output_text="ok")
+    with pydantic_agent.override(model=model), TestClient(agent_main.app) as client:
+        response = client.post("/turns", json=_turn_body(with_exec=True))
+        assert response.status_code == 200
+
+    names = {t.name for t in model.last_model_request_parameters.function_tools}
+    # An exec-capable runtime keeps the turn's exec config, so the exec-gated
+    # workspace tools show. (run_python/run_shell live on the diagnostician
+    # subagent, dispatched from a consultant tool, not on the consultant.)
+    assert "read_file" in names
+
+
+class _FailingRuntime:
+    name = "disabled"
+    exec_allowed = False
+
+    async def start(self) -> None:
+        msg = "boom"
+        raise RuntimeUnavailableError(msg)
+
+    async def stop(self) -> None:
+        return
+
+    def health(self) -> RuntimeHealth:  # pragma: no cover, never reached
+        raise AssertionError
+
+    def executor_for(self, user_id: str):  # pragma: no cover, never reached
+        raise AssertionError
+
+
+def test_lifespan_start_failure_fails_test_client_entry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(agent_main, "build_runtime", lambda settings: _FailingRuntime())
+    with pytest.raises(RuntimeUnavailableError), TestClient(agent_main.app):
+        pass

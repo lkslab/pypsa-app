@@ -41,13 +41,13 @@ COPY pyproject.toml uv.lock README.md ./
 ARG SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP
 RUN : "${SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP:?required build arg, compute it on the host}" \
     && export SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP \
-    && uv sync --frozen --extra server --no-dev --no-install-project
+    && uv sync --frozen --extra server --extra sandbox --no-dev --no-install-project
 
 COPY src/ src/
 COPY MANIFEST.in ./
 
 RUN export SETUPTOOLS_SCM_PRETEND_VERSION_FOR_PYPSA_APP \
-    && uv sync --frozen --extra server --no-dev
+    && uv sync --frozen --extra server --extra sandbox --no-dev
 
 # Stage 3: Runtime stage (pypsa-app backend)
 FROM python:3.14-slim@sha256:cad9a2c871761c413caa6fdd6441c783451e740a48aaeba60ae62a8b53525ef6 AS backend
@@ -97,3 +97,52 @@ EXPOSE 8000
 
 ENTRYPOINT ["/app/entrypoint.sh"]
 CMD ["pypsa-app"]
+
+# Stage 4: Sandbox stage (the agent's per-tool-call microVM image)
+#
+# Deliberately minimal: no pixi, no conda solver, no app code. Only the
+# scientific stack the agent's tools import at runtime, installed with plain
+# pip from a pinned top-level requirements file (docker/sandbox/requirements.txt).
+FROM python:3.14-slim@sha256:cad9a2c871761c413caa6fdd6441c783451e740a48aaeba60ae62a8b53525ef6 AS sandbox
+
+COPY docker/sandbox/requirements.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir -r /tmp/requirements.txt && rm /tmp/requirements.txt
+
+RUN groupadd -r appuser -g 1000 && \
+    useradd -r -u 1000 -g appuser -m -s /bin/bash appuser
+
+USER appuser
+WORKDIR /tmp
+
+CMD ["sleep", "infinity"]
+
+
+# Stage 5: Runner stage (guest image for workflow-run microVMs)
+#
+# Pixi brings the workflow's own Python, so no interpreter, app code or logger
+# plugin lives here. Built straight off the Debian release `python:3.14-slim`
+# itself is built on (see the `backend`/`sandbox` stages), not off that image,
+# so no PYTHON_VERSION/PYTHON_SHA256 env or interpreter ever reaches the guest.
+FROM debian:trixie-slim@sha256:d7e12182ce18b85b93007c1dedf31f2d29e01ccf3182cc4017c709b6259bc132 AS runner
+
+ARG PIXI_VERSION=0.69.0
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    bash \
+    ca-certificates \
+    curl \
+    git \
+    procps \
+    && rm -rf /var/lib/apt/lists/*
+
+ADD https://pixi.sh/install.sh /pixi-installer.sh
+RUN PIXI_VERSION="$PIXI_VERSION" PIXI_NO_PATH_UPDATE=1 PIXI_HOME=/usr/local \
+    sh /pixi-installer.sh && rm /pixi-installer.sh
+
+RUN groupadd -r appuser -g 1000 && \
+    useradd -r -u 1000 -g appuser -m -s /bin/bash appuser
+
+USER appuser
+WORKDIR /tmp
+
+CMD ["sleep", "infinity"]

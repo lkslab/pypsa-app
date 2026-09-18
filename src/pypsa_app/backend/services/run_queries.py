@@ -36,7 +36,6 @@ from pypsa_app.backend.pagination import (
     list_meta,
 )
 from pypsa_app.backend.policy import Access, effective_role, visible_projects_clause
-from pypsa_app.backend.schemas.auth import UserPublicResponse
 from pypsa_app.backend.schemas.backend import BackendPublicResponse
 from pypsa_app.backend.schemas.run import (
     RunJobFailure,
@@ -67,7 +66,6 @@ def _run_summary_fields(run: Run, role: ProjectRole) -> dict[str, Any]:
         "id": run.id,
         "status": run.status,
         "kind": run.kind,
-        "owner": UserPublicResponse.model_validate(run.owner),
         "project_id": run.project_id,
         "effective_role": role,
         "agent_session_id": run.agent_session_id,
@@ -114,15 +112,10 @@ def run_response(run: Run, access: Access) -> RunResponse:
     )
 
 
-def _build_run_field_map(user: User, db: Session) -> FieldMap:
-    # 'owner' accepts "me" (current user) or a username.
-    username_to_id = name_to_id(db, User, "username", "user")
+def _build_run_field_map(db: Session) -> FieldMap:
     return {
         "status": FieldSpec(Run.status, enum_coercer(RunStatus)),
         "workflow": FieldSpec(Run.workflow, str),
-        "owner": FieldSpec(
-            Run.user_id, lambda s: user.id if s == "me" else username_to_id(s)
-        ),
         "git_ref": FieldSpec(Run.git_ref, str),
         "configfile": FieldSpec(Run.configfile, str),
         "backend": FieldSpec(
@@ -151,7 +144,6 @@ def _run_filter_options(
 
     present_statuses = set(distinct(Run.status))
     backend_ids = distinct(Run.backend_id)
-    owner_ids = distinct(Run.user_id)
 
     return {
         # Declaration order, not alphabetical: it is the run lifecycle.
@@ -166,11 +158,6 @@ def _run_filter_options(
                 .order_by(SnakedispatchBackend.name)
             ).all()
             if backend_ids
-            else None
-        ),
-        "owners": (
-            db.scalars(select(User).where(User.id.in_(owner_ids))).all()
-            if owner_ids
             else None
         ),
     }
@@ -192,7 +179,6 @@ def _list_runs(
     query: Select[tuple[Run]] = (
         select(Run)
         .options(
-            joinedload(Run.owner),
             joinedload(Run.backend),
             joinedload(Run.project).selectinload(Project.members),
         )
@@ -204,7 +190,7 @@ def _list_runs(
     query = apply_filter_to_query(
         query,
         filters.filter_q,
-        _build_run_field_map(user, db),
+        _build_run_field_map(db),
         text_fields=(Run.workflow, Run.configfile),
     )
 

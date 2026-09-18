@@ -35,6 +35,7 @@ class ExecConfig(BaseModel):
     timeout: int
     output_cap: int
     default_repo_url: str
+    dryrun_timeout: int
 
 
 # The referee's stages, mirrored here since agent code never imports the app.
@@ -66,6 +67,7 @@ class KnowledgeConfig(BaseModel):
 class TurnRequest(BaseModel):
     session_id: str
     message_id: str
+    user_id: str
     prompt: str = Field(min_length=1)
     history: list[HistoryEntry] = Field(default_factory=list)
     instructions: str | None = None

@@ -335,6 +335,16 @@
   opacity: 1;
 }
 
+/* Strip the outer table card (grey padded box), keep the inner bordered table.
+   Tracks streamdown 2.5 internals, re-check on upgrade. */
+[data-slot="ai-response"] [data-streamdown="table-wrapper"] {
+  border: none;
+  background: transparent;
+  padding: 0;
+  gap: 0;
+  margin: 0.75rem 0;
+}
+
 /* Stock fields are bg-transparent, which dissolves into the canvas. Filled here
    instead of editing the stock ui/ components, so registry re-pulls stay clean.
    Dark mode keeps its own alpha fills. */

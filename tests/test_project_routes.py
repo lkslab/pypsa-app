@@ -55,22 +55,19 @@ def app(app_factory) -> FastAPI:
     )
 
 
-def add_network(
-    db: Session, owner: User, project: Project, name: str = "net"
-) -> Network:
+def add_network(db: Session, project: Project, name: str = "net") -> Network:
     """Like the shared factory, but with a real on-disk record (under
     networks_path, which delete treats as owned) since this file's cascade
     tests check that the file, not just the row, is cleaned up."""
     path = settings.networks_path / str(uuid.uuid4())
     path.mkdir(parents=True, exist_ok=True)
     (path / "record.parquet").write_bytes(b"parquet-ish")
-    return _add_network_row(db, project, user=owner, name=name, record_path=str(path))
+    return _add_network_row(db, project, name=name, record_path=str(path))
 
 
-def add_run(db: Session, owner: User, project: Project, workflow: str = "wf") -> Run:
+def add_run(db: Session, project: Project, workflow: str = "wf") -> Run:
     run = Run(
         id=uuid.uuid4(),
-        user_id=owner.id,
         project_id=project.id,
         workflow=workflow,
     )
@@ -79,9 +76,8 @@ def add_run(db: Session, owner: User, project: Project, workflow: str = "wf") ->
     return run
 
 
-def add_report(db: Session, owner: User, project: Project, name: str = "rep") -> Report:
+def add_report(db: Session, project: Project, name: str = "rep") -> Report:
     report = Report(
-        user_id=owner.id,
         project_id=project.id,
         name=name,
     )
@@ -386,11 +382,11 @@ def test_contents_lists_all_four_kinds(app: FastAPI, db: Session) -> None:
     owner = admin_user(db)
     project = add_project(db, owner)
     other = add_project(db, owner, name="other")
-    network = add_network(db, owner, project, name="in-net")
-    run = add_run(db, owner, project, workflow="in-wf")
-    report = add_report(db, owner, project, name="in-rep")
+    network = add_network(db, project, name="in-net")
+    run = add_run(db, project, workflow="in-wf")
+    report = add_report(db, project, name="in-rep")
     session = add_session(db, owner, project, name="in-sess")
-    add_network(db, owner, other, name="other-net")
+    add_network(db, other, name="other-net")
 
     res = TestClient(app).get(f"/projects/{project.id}/contents")
 
@@ -407,9 +403,9 @@ def test_contents_lists_all_four_kinds(app: FastAPI, db: Session) -> None:
 def test_delete_takes_the_whole_project_with_it(app: FastAPI, db: Session) -> None:
     owner = admin_user(db)
     project = add_project(db, owner)
-    network = add_network(db, owner, project)
-    run = add_run(db, owner, project)
-    report = add_report(db, owner, project)
+    network = add_network(db, project)
+    run = add_run(db, project)
+    report = add_report(db, project)
     session = add_session(db, owner, project)
     network_record = Path(network.record_path)
     project_workdir = project_dir(project)
@@ -436,10 +432,10 @@ def test_delete_leaves_everything_outside_the_project_alone(
     owner = admin_user(db)
     project = add_project(db, owner)
     other = add_project(db, owner, name="other")
-    add_network(db, owner, project)
-    elsewhere = add_network(db, owner, other, name="elsewhere")
-    loose_run = add_run(db, owner, other)
-    loose_report = add_report(db, owner, other)
+    add_network(db, project)
+    elsewhere = add_network(db, other, name="elsewhere")
+    loose_run = add_run(db, other)
+    loose_report = add_report(db, other)
     loose_session = add_session(db, owner, other)
 
     res = TestClient(app).delete(f"/projects/{project.id}")

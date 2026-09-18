@@ -1,19 +1,25 @@
 """`ShellBackend` over `FakeTransport`, exercises the SSH-shaped paths.
 
 Every scenario that needs to control exactly what a fake process does under
-signals (stays alive through a liveness poll, dies at once) gets its own
+termination (stays alive through a liveness poll, dies at once) gets its own
 tiny `FakeTransport` subclass local to this file, rather than teaching the
 shared `FakeTransport` more tricks than the rest of the suite needs.
 """
 
 from __future__ import annotations
 
-import signal
-
 import pytest
 
 from snakedispatch import control
-from snakedispatch.backend import JobNotFoundError, LaunchError, ShellBackend
+from snakedispatch.backend import (
+    JobNotFoundError,
+    LauncherBusyError,
+    LaunchError,
+    LocalRunsDisabledError,
+    ShellBackend,
+    WorkdirBusyError,
+)
+from snakedispatch.caching import storage_prefix_path
 from snakedispatch.config import LauncherConfig
 from snakedispatch.models import JobCreate
 from snakedispatch.plugin import DEPLOYED_PLUGIN_PATH
@@ -22,22 +28,27 @@ from tests.snakedispatch.fakes import FakeTransport
 
 WORKDIR = "/work/project"
 JOB_ID = "job-1"
+SIBLING_ID = "job-0"
 
 
 def _config(**overrides: object) -> LauncherConfig:
+    # Most of this file's scenarios exercise `create`/`cancel`/`delete`, which
+    # need runs enabled; `TestLocalRunsDisabled` overrides `local_runtime`
+    # back to the real default to exercise the refusal itself.
+    overrides.setdefault("local_runtime", "unsafe-process")
     return LauncherConfig(**overrides)  # type: ignore[arg-type]
 
 
-def _marker() -> str:
-    return str(control.control_file(WORKDIR, JOB_ID, control.RUN_SCRIPT))
+def _marker(job_id: str = JOB_ID) -> str:
+    return str(control.control_file(WORKDIR, job_id, control.RUN_SCRIPT))
 
 
-def _pid_path() -> str:
-    return str(control.control_file(WORKDIR, JOB_ID, control.PID_FILE))
+def _pid_path(job_id: str = JOB_ID) -> str:
+    return str(control.control_file(WORKDIR, job_id, control.PID_FILE))
 
 
-def _exit_path() -> str:
-    return str(control.control_file(WORKDIR, JOB_ID, control.EXIT_FILE))
+def _exit_path(job_id: str = JOB_ID) -> str:
+    return str(control.control_file(WORKDIR, job_id, control.EXIT_FILE))
 
 
 def _console_path() -> str:
@@ -46,7 +57,8 @@ def _console_path() -> str:
 
 class _RecordingTransport(FakeTransport):
     """Records each `run` call's `cwd`, and simulates the wrapper writing its
-    own pid the instant it is spawned, so `create` never has to poll.
+    own pid and going live the instant it is spawned, so `create` never has
+    to poll.
     """
 
     def __init__(self) -> None:
@@ -63,25 +75,63 @@ class _RecordingTransport(FakeTransport):
         self.run_cwds.append(cwd)
         return await super().run(cmd, cwd=cwd, timeout=timeout)
 
-    async def spawn_detached(self, script: str, *, cwd: str) -> None:
-        await super().spawn_detached(script, cwd=cwd)
+    async def spawn_detached(
+        self,
+        script: str,
+        *,
+        job_id: str,
+        workdir: str,
+        max_duration: float | None = None,
+    ) -> None:
+        await super().spawn_detached(
+            script, job_id=job_id, workdir=workdir, max_duration=max_duration
+        )
         pid_path = script.rsplit("/", 1)[0] + f"/{control.PID_FILE}"
         self.files[pid_path] = b"4242"
+        self.alive_jobs.add(job_id)
+
+
+class _FailsOnceSpawnTransport(_RecordingTransport):
+    """`spawn_detached` raises once (a busy launcher, a boot failure, ...),
+    then behaves like `_RecordingTransport` on every later call."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.spawn_attempts = 0
+
+    async def spawn_detached(
+        self,
+        script: str,
+        *,
+        job_id: str,
+        workdir: str,
+        max_duration: float | None = None,
+    ) -> None:
+        self.spawn_attempts += 1
+        if self.spawn_attempts == 1:
+            raise LauncherBusyError
+        await super().spawn_detached(
+            script, job_id=job_id, workdir=workdir, max_duration=max_duration
+        )
 
 
 class _SlowToDieTransport(FakeTransport):
-    """Never dies from SIGTERM during a liveness poll, SIGKILL kills it at once."""
+    """Never dies until a forced `terminate`, which kills it at once."""
 
     def __init__(self) -> None:
         super().__init__()
         self._dead = False
 
-    async def kill_group(self, pid: int, sig: int) -> bool:
-        self.killed.append((pid, sig))
-        if sig == signal.SIGKILL:
-            self._dead = True
-            return False
+    async def is_alive(self, job_id: str, workdir: str) -> bool:
         return not self._dead
+
+    async def terminate(
+        self, job_id: str, workdir: str, *, force: bool = False
+    ) -> bool:
+        self.terminated.append((job_id, force))
+        if force:
+            self._dead = True
+        return True
 
 
 class _ExitsDuringLivenessProbeTransport(FakeTransport):
@@ -89,24 +139,9 @@ class _ExitsDuringLivenessProbeTransport(FakeTransport):
     between `status`'s first exit-file read and its liveness probe.
     """
 
-    async def kill_group(self, pid: int, sig: int) -> bool:
-        self.files[_exit_path()] = b"0"
-        return await super().kill_group(pid, sig)
-
-
-class _DiesOnAnySignalTransport(FakeTransport):
-    """Reports dead as soon as any non-zero signal has been sent."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self._dead = False
-
-    async def kill_group(self, pid: int, sig: int) -> bool:
-        self.killed.append((pid, sig))
-        if sig != 0:
-            self._dead = True
-            return True
-        return not self._dead
+    async def is_alive(self, job_id: str, workdir: str) -> bool:
+        self.files[_exit_path(job_id)] = b"0"
+        return await super().is_alive(job_id, workdir)
 
 
 class TestCreate:
@@ -174,6 +209,22 @@ class TestCreate:
         assert transport.commands == []
         assert status.git_sha == "deadbeef"
 
+    async def test_max_duration_seconds_reaches_the_transport(self) -> None:
+        """The VM-level lifetime cap lives on `spec.max_duration_seconds`;
+        `create` must forward it to `spawn_detached` or the cap is silently
+        dead on every backend that acts on it (the microVM transport).
+        """
+        transport = _RecordingTransport()
+        transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
+        transport.responses["status --porcelain"] = CommandResult(0, "", "")
+        backend = ShellBackend(transport, _config())
+        spec = JobCreate(workdir_path=WORKDIR, max_duration_seconds=3600)
+
+        await backend.create(JOB_ID, spec)
+
+        [(_, _, _, max_duration)] = transport.spawned
+        assert max_duration == 3600
+
     async def test_git_probe_failure_raises_launch_error(self) -> None:
         transport = _RecordingTransport()
         transport.responses["rev-parse HEAD"] = CommandResult(
@@ -189,6 +240,63 @@ class TestCreate:
         # no half-launched control directory behind.
         assert transport.files == {}
 
+    async def test_spawn_failure_removes_the_marker_so_a_retry_relaunches(
+        self,
+    ) -> None:
+        """`run.sh` is written before `spawn_detached`, so a launch that
+        never started (the microVM cap, a boot failure, ...) must not leave
+        it behind. `create`'s own idempotency check at the top would
+        otherwise see it on a retry, short-circuit to `status()`, and report
+        `queued` forever with nothing ever launched.
+        """
+        transport = _FailsOnceSpawnTransport()
+        transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
+        transport.responses["status --porcelain"] = CommandResult(0, "", "")
+        backend = ShellBackend(transport, _config())
+
+        with pytest.raises(LauncherBusyError):
+            await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
+
+        cdir = str(control.control_dir(WORKDIR, JOB_ID))
+        assert not any(key.startswith(cdir) for key in transport.files)
+
+        status, created = await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
+
+        assert created is True
+        assert status.state == "running"
+        assert transport.spawn_attempts == 2
+
+
+class TestCreateWorkdirBusyGuard:
+    async def test_raises_when_a_sibling_job_is_running(self) -> None:
+        transport = _RecordingTransport()
+        transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
+        transport.responses["status --porcelain"] = CommandResult(0, "", "")
+        transport.files[_marker(SIBLING_ID)] = b"#!/bin/bash\n"
+        transport.files[_pid_path(SIBLING_ID)] = b"111"
+        transport.alive_jobs.add(SIBLING_ID)
+        backend = ShellBackend(transport, _config())
+
+        with pytest.raises(WorkdirBusyError):
+            await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
+
+        # Refused before ever touching git or writing this job's own files.
+        assert transport.run_cwds == []
+        assert _marker() not in transport.files
+
+    async def test_proceeds_when_the_sibling_has_already_exited(self) -> None:
+        transport = _RecordingTransport()
+        transport.responses["rev-parse HEAD"] = CommandResult(0, "deadbeef\n", "")
+        transport.responses["status --porcelain"] = CommandResult(0, "", "")
+        transport.files[_marker(SIBLING_ID)] = b"#!/bin/bash\n"
+        transport.files[_exit_path(SIBLING_ID)] = b"0"
+        backend = ShellBackend(transport, _config())
+
+        status, created = await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
+
+        assert created is True
+        assert status.job_id == JOB_ID
+
 
 class TestStatus:
     async def test_maps_exitcode(self) -> None:
@@ -201,20 +309,22 @@ class TestStatus:
 
         assert status.state == "exited"
         assert status.exit_code == 3
+        assert transport.released == [JOB_ID]
 
-    async def test_maps_live_pid_to_running(self) -> None:
+    async def test_maps_live_job_to_running(self) -> None:
         transport = FakeTransport()
         transport.files[_marker()] = b"#!/bin/bash\n"
         transport.files[_pid_path()] = b"555"
-        transport.alive_pids.add(555)
+        transport.alive_jobs.add(JOB_ID)
         backend = ShellBackend(transport, _config())
 
         status = await backend.status(JOB_ID, WORKDIR)
 
         assert status.state == "running"
         assert status.exit_code is None
+        assert transport.released == []
 
-    async def test_maps_dead_pid_to_exited_without_exit_code(self) -> None:
+    async def test_maps_absent_job_to_exited_without_exit_code(self) -> None:
         transport = FakeTransport()
         transport.files[_marker()] = b"#!/bin/bash\n"
         transport.files[_pid_path()] = b"556"
@@ -224,6 +334,7 @@ class TestStatus:
 
         assert status.state == "exited"
         assert status.exit_code is None
+        assert transport.released == [JOB_ID]
 
     async def test_no_pid_or_exitcode_is_queued(self) -> None:
         transport = FakeTransport()
@@ -233,6 +344,7 @@ class TestStatus:
         status = await backend.status(JOB_ID, WORKDIR)
 
         assert status.state == "queued"
+        assert transport.released == []
 
     async def test_missing_job_raises_not_found(self) -> None:
         backend = ShellBackend(FakeTransport(), _config())
@@ -249,8 +361,8 @@ class TestStatus:
         transport = _ExitsDuringLivenessProbeTransport()
         transport.files[_marker()] = b"#!/bin/bash\n"
         transport.files[_pid_path()] = b"777"
-        # Not in alive_pids: the liveness probe reports the group gone,
-        # racing with the exit file that appears in that same call.
+        # Not in alive_jobs. The liveness probe reports the job gone, racing
+        # with the exit file that appears in that same call.
         backend = ShellBackend(transport, _config())
 
         status = await backend.status(JOB_ID, WORKDIR)
@@ -276,7 +388,9 @@ class TestTail:
 
 
 class TestCancel:
-    async def test_sends_term_then_kill_after_the_liveness_poll(self) -> None:
+    async def test_sends_soft_then_forced_terminate_after_the_liveness_poll(
+        self,
+    ) -> None:
         transport = _SlowToDieTransport()
         transport.files[_marker()] = b"#!/bin/bash\n"
         transport.files[_pid_path()] = b"999"
@@ -284,8 +398,8 @@ class TestCancel:
 
         result = await backend.cancel(JOB_ID, WORKDIR)
 
-        assert (999, signal.SIGTERM) in transport.killed
-        assert (999, signal.SIGKILL) in transport.killed
+        assert (JOB_ID, False) in transport.terminated
+        assert (JOB_ID, True) in transport.terminated
         assert any(cmd.startswith("scancel:") for cmd in transport.commands)
         assert result.state == "exited"
 
@@ -298,19 +412,43 @@ class TestCancel:
         result = await backend.cancel(JOB_ID, WORKDIR)
 
         assert result.state == "exited"
-        assert transport.killed == []
+        assert transport.terminated == []
+
+    async def test_removes_the_storage_prefix_after_a_forced_kill(self) -> None:
+        transport = _SlowToDieTransport()
+        transport.files[_marker()] = b"#!/bin/bash\n"
+        transport.files[_pid_path()] = b"999"
+        cache_dir = "/cache"
+        prefix = storage_prefix_path(cache_dir, JOB_ID)
+        transport.files[f"{prefix}/incomplete.marker"] = b"x"
+        backend = ShellBackend(transport, _config(cache_dir=cache_dir))
+
+        await backend.cancel(JOB_ID, WORKDIR)
+
+        assert not any(key.startswith(prefix) for key in transport.files)
+
+    async def test_no_storage_prefix_removal_without_cache_dir(self) -> None:
+        transport = _SlowToDieTransport()
+        transport.files[_marker()] = b"#!/bin/bash\n"
+        transport.files[_pid_path()] = b"999"
+        backend = ShellBackend(transport, _config())
+
+        # Must not raise even though there is no cache_dir to compute a
+        # prefix from.
+        await backend.cancel(JOB_ID, WORKDIR)
 
 
 class TestDelete:
     async def test_cancels_a_running_job_first(self) -> None:
-        transport = _DiesOnAnySignalTransport()
+        transport = FakeTransport()
         transport.files[_marker()] = b"#!/bin/bash\n"
         transport.files[_pid_path()] = b"123"
+        transport.alive_jobs.add(JOB_ID)
         backend = ShellBackend(transport, _config())
 
         await backend.delete(JOB_ID, WORKDIR)
 
-        assert (123, signal.SIGTERM) in transport.killed
+        assert (JOB_ID, False) in transport.terminated
         assert _marker() not in transport.files
         assert _pid_path() not in transport.files
 
@@ -325,3 +463,136 @@ class TestDelete:
 
         assert _marker() not in transport.files
         assert f"{WORKDIR}/results/output.txt" in transport.files
+
+    async def test_records_a_release(self) -> None:
+        transport = FakeTransport()
+        transport.files[_marker()] = b"#!/bin/bash\n"
+        transport.files[_exit_path()] = b"0"
+        backend = ShellBackend(transport, _config())
+
+        await backend.delete(JOB_ID, WORKDIR)
+
+        assert JOB_ID in transport.released
+
+    async def test_removes_the_storage_prefix(self) -> None:
+        transport = FakeTransport()
+        transport.files[_marker()] = b"#!/bin/bash\n"
+        transport.files[_exit_path()] = b"0"
+        cache_dir = "/cache"
+        prefix = storage_prefix_path(cache_dir, JOB_ID)
+        transport.files[f"{prefix}/leftover"] = b"x"
+        backend = ShellBackend(transport, _config(cache_dir=cache_dir))
+
+        await backend.delete(JOB_ID, WORKDIR)
+
+        assert not any(key.startswith(prefix) for key in transport.files)
+
+
+class TestLocalRunsDisabled:
+    async def test_create_raises_when_process_transport_is_disabled(self) -> None:
+        transport = FakeTransport()
+        backend = ShellBackend(
+            transport, LauncherConfig(transport="process", local_runtime="disabled")
+        )
+
+        with pytest.raises(LocalRunsDisabledError):
+            await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
+
+        assert transport.files == {}
+
+
+class TestHealth:
+    async def test_reports_transport_and_runtime(self) -> None:
+        transport = FakeTransport()
+        backend = ShellBackend(
+            transport,
+            LauncherConfig(transport="process", local_runtime="unsafe-process"),
+        )
+
+        result = await backend.health()
+
+        assert result.status == "ok"
+        assert result.transport is True
+        assert result.runtime == "unsafe-process"
+        assert result.image_digest is None
+        assert result.kvm_available is None
+
+    async def test_reports_disabled_runtime(self) -> None:
+        transport = FakeTransport()
+        backend = ShellBackend(
+            transport, LauncherConfig(transport="process", local_runtime="disabled")
+        )
+
+        result = await backend.health()
+
+        assert result.runtime == "disabled"
+
+    async def test_fills_image_digest_and_kvm_available_from_the_transport(
+        self,
+    ) -> None:
+        transport = FakeTransport()
+        transport.image_digest = "sha256:x"
+        transport.kvm_available = True
+        backend = ShellBackend(
+            transport,
+            LauncherConfig(transport="process", local_runtime="unsafe-process"),
+        )
+
+        result = await backend.health()
+
+        assert result.image_digest == "sha256:x"
+        assert result.kvm_available is True
+        # unsafe-process never reports VM sizing fields, even with a
+        # transport that happens to carry image/kvm data.
+        assert result.vm_cpus is None
+        assert result.vm_memory_mib is None
+        assert result.max_vms is None
+        assert result.host_memory_mib is None
+
+    async def test_microvm_runtime_fills_vm_sizing_fields(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr("snakedispatch.backend.host_memory_mib", lambda: 65536)
+        transport = FakeTransport()
+        transport.image_digest = "sha256:x"
+        transport.kvm_available = True
+        backend = ShellBackend(
+            transport,
+            LauncherConfig(
+                transport="process",
+                local_runtime="microvm",
+                image="ghcr.io/example/runner:latest",
+                pixi_cache_dir="/data/pixi-cache",
+                vm_cpus=4,
+                vm_memory_mib=8192,
+                max_vms=2,
+            ),
+        )
+
+        result = await backend.health()
+
+        assert result.image_digest == "sha256:x"
+        assert result.kvm_available is True
+        assert result.vm_cpus == 4
+        assert result.vm_memory_mib == 8192
+        assert result.max_vms == 2
+        assert result.host_memory_mib == 65536
+
+
+class TestStartAndStop:
+    async def test_delegate_to_the_transport(self) -> None:
+        calls: list[str] = []
+
+        class _TrackingTransport(FakeTransport):
+            async def start(self) -> None:
+                calls.append("start")
+
+            async def stop(self) -> None:
+                calls.append("stop")
+
+        backend = ShellBackend(_TrackingTransport(), _config())
+
+        await backend.start()
+        await backend.stop()
+
+        assert calls == ["start", "stop"]

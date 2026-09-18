@@ -155,23 +155,6 @@ def sync_local_backend(db: Session) -> SnakedispatchBackend:
     return local_row
 
 
-def probe_backends(registry: BackendRegistry) -> None:
-    """Non-fatal startup health check over every backend the registry holds.
-
-    ``health()`` never raises by contract — each adapter reports an
-    unreachable backend as a ``False`` return, not an exception — so this
-    only branches on that boolean: INFO when reachable, WARNING when not.
-    Either way the app still starts; an unreachable backend at startup does
-    not stop it from serving.
-    """
-    for backend_id, backend in registry.all_backends().items():
-        name = registry.get_name(backend_id)
-        if backend.health():
-            logger.info("Compute backend %s connected", name)
-        else:
-            logger.warning("Compute backend %s unreachable at startup", name)
-
-
 def is_local_backend(backend: SnakedispatchBackend | None) -> bool:
     """True when ``backend`` is the local Prefect sentinel backend.
 
@@ -193,7 +176,6 @@ __all__ = [
     # through this module attribute, so one test patch covers registry and probe.
     "compute_backend_for",
     "is_local_backend",
-    "probe_backends",
     "sync_backends",
     "sync_local_backend",
 ]

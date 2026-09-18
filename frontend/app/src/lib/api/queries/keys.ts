@@ -80,7 +80,6 @@ export const keys = {
   adminRunsList: (params: RunListParams) => ["admin", "runs", params],
   adminUsers: () => ["admin", "users"],
   adminBackends: () => ["admin", "backends"],
-  adminUserStats: (userId: string | undefined) => ["admin", "user-stats", userId],
   adminSessions: () => ["admin", "sessions"],
   adminSessionsList: (params: AdminSessionListParams) => ["admin", "sessions", params],
 

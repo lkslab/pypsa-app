@@ -10,8 +10,54 @@ from pathlib import Path
 
 import pytest
 
-from agent.executor import LocalExecutor
+from agent.executor import (
+    ExecutorError,
+    LocalExecutor,
+    SandboxBusyError,
+    SandboxStartError,
+    decode_capped,
+    workdir_lock,
+)
 from tests.helpers.waiting import wait_for
+
+
+def test_decode_capped_returns_text_and_truncated_flag() -> None:
+    text, truncated = decode_capped(bytearray(b"abcdef"), output_cap=3)
+    assert text == "abc"
+    assert truncated is True
+
+
+def test_decode_capped_not_truncated_when_under_cap() -> None:
+    text, truncated = decode_capped(bytearray(b"hi"), output_cap=10)
+    assert text == "hi"
+    assert truncated is False
+
+
+async def test_workdir_lock_returns_the_same_lock_for_the_same_path(
+    tmp_path: Path,
+) -> None:
+    lock_a = workdir_lock(tmp_path)
+    lock_b = workdir_lock(tmp_path)
+    assert lock_a is lock_b
+
+
+async def test_workdir_lock_returns_different_locks_for_different_paths(
+    tmp_path: Path,
+) -> None:
+    lock_a = workdir_lock(tmp_path / "a")
+    lock_b = workdir_lock(tmp_path / "b")
+    assert lock_a is not lock_b
+
+
+def test_executor_error_detail_is_the_model_facing_message() -> None:
+    err = ExecutorError("something went wrong")
+    assert err.detail == "something went wrong"
+
+
+def test_sandbox_busy_and_start_errors_are_executor_errors() -> None:
+    assert isinstance(SandboxBusyError("busy"), ExecutorError)
+    assert isinstance(SandboxStartError("boom"), ExecutorError)
+    assert SandboxBusyError("busy").detail == "busy"
 
 
 async def test_captures_stdout_and_exit_code(tmp_path: Path) -> None:

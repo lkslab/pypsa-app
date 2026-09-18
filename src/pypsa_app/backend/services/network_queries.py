@@ -19,7 +19,6 @@ from pypsa_app.backend.filters import (
     FieldMap,
     FieldSpec,
     apply_filter_to_query,
-    name_to_id,
     project_coercer,
 )
 from pypsa_app.backend.models import Network, Project, User
@@ -29,7 +28,6 @@ from pypsa_app.backend.pagination import (
     list_meta,
 )
 from pypsa_app.backend.policy import Access, effective_role, visible_projects_clause
-from pypsa_app.backend.schemas.auth import UserPublicResponse
 from pypsa_app.backend.schemas.network import (
     NetworkListMeta,
     NetworkListResponse,
@@ -39,8 +37,6 @@ from pypsa_app.backend.services.project_workdir import under_projects_root
 from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-
     from sqlalchemy import Select
     from sqlalchemy.orm import Session
 
@@ -100,7 +96,6 @@ def network_response(network: Network, access: Access) -> NetworkResponse:
         components_count=network.components_count,
         meta=network.meta,
         facets=network.facets,
-        owner=UserPublicResponse.model_validate(network.owner),
         source_run_id=network.source_run_id,
         project_id=network.project_id,
         effective_role=role,
@@ -108,12 +103,8 @@ def network_response(network: Network, access: Access) -> NetworkResponse:
     )
 
 
-def _build_network_field_map(user: User, db: Session) -> FieldMap:
-    username_to_id = name_to_id(db, User, "username", "user")
+def _build_network_field_map() -> FieldMap:
     return {
-        "owner": FieldSpec(
-            Network.user_id, lambda s: user.id if s == "me" else username_to_id(s)
-        ),
         "project": FieldSpec(Network.project_id, project_coercer),
     }
 
@@ -129,10 +120,7 @@ def _list_networks(
     """
     query: Select[tuple[Network]] = (
         select(Network)
-        .options(
-            joinedload(Network.owner),
-            joinedload(Network.project).selectinload(Project.members),
-        )
+        .options(joinedload(Network.project).selectinload(Project.members))
         .join(Project, Network.project_id == Project.id)
     )
 
@@ -142,7 +130,7 @@ def _list_networks(
     query = apply_filter_to_query(
         query,
         filters.filter_q,
-        _build_network_field_map(user, db),
+        _build_network_field_map(),
         text_fields=(Network.filename, Network.name),
     )
 
@@ -155,25 +143,9 @@ def _list_networks(
     )
     networks = db.scalars(networks_query).all()
 
-    # Owners of every matching network, not just the current page — the filter
-    # dropdown has to offer names the user cannot currently see.
-    all_owners: Sequence[User] = []
-    owners_query = (
-        select(Network.user_id)
-        .distinct()
-        .join(Project, Network.project_id == Project.id)
-    )
-    if restrict:
-        owners_query = owners_query.where(visible_projects_clause(user))
-    owner_ids = db.scalars(owners_query).all()
-    if owner_ids:
-        all_owners = db.scalars(select(User).where(User.id.in_(owner_ids))).all()
-
     return NetworkListResponse(
         data=[network_response(n, effective_role(user, n.project)) for n in networks],
-        meta=NetworkListMeta.model_validate(
-            {**list_meta(total, filters, len(networks)), "owners": all_owners}
-        ),
+        meta=NetworkListMeta.model_validate(list_meta(total, filters, len(networks))),
     )
 
 

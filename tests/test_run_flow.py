@@ -20,7 +20,6 @@ from typing import TYPE_CHECKING
 
 import pytest
 from prefect.exceptions import TerminationSignal
-from sqlalchemy import select
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
@@ -29,7 +28,6 @@ from pypsa_app.backend.models import (
     RunJobStatus,
     RunStatus,
     SnakedispatchBackend,
-    User,
     utcnow,
 )
 from pypsa_app.backend.services import run_storage
@@ -70,8 +68,7 @@ def _fast_monitor(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _project(db: Session, **kwargs: object) -> Project:
-    user = db.scalar(select(User).where(User.username == "system"))
-    project = Project(name=f"p-{uuid.uuid4().hex[:8]}", user_id=user.id, **kwargs)
+    project = Project(name=f"p-{uuid.uuid4().hex[:8]}", **kwargs)
     db.add(project)
     db.commit()
     return project
@@ -95,10 +92,8 @@ def _queued_run(
     db: Session, project: Project, backend: SnakedispatchBackend, **kwargs: object
 ) -> Run:
     flow_run = new_flow_run(run_flow.run_workflow_flow)
-    user = db.scalar(select(User).where(User.username == "system"))
     run = Run(
         id=flow_run.id,
-        user_id=user.id,
         project_id=project.id,
         backend_id=backend.id,
         workflow=kwargs.pop("workflow", WORKFLOW_URL),
@@ -691,10 +686,8 @@ def _running_run(
     db: Session, project: Project, backend: SnakedispatchBackend, **kwargs: object
 ) -> Run:
     """A RUNNING row with no flow run behind it, as a dead worker leaves one."""
-    user = db.scalar(select(User).where(User.username == "system"))
     run = Run(
         id=uuid.uuid4(),
-        user_id=user.id,
         project_id=project.id,
         backend_id=backend.id,
         workflow=kwargs.pop("workflow", WORKFLOW_URL),

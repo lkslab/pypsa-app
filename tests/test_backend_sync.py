@@ -1,6 +1,10 @@
 """Startup backend-sync: the DB half (`sync_backends`/`sync_local_backend`)
 and the registry it feeds (`BackendRegistry.load`).
 
+The startup health probe over the registry is `verify_launcher_runtimes`
+(`tests/test_spawners.py`); it used to be a separate `probe_backends` pass
+here, folded away to stop probing every backend twice at boot.
+
 The lifespan assertion (a real `create_app` run populating
 `app.state.backend_registry`) lives in `test_run_reconcile.py`, extending its
 existing lifespan test.

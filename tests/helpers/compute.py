@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 
 from pypsa_app.backend.services import backend_registry
 from pypsa_app.backend.tasks import run_flow
-from snakedispatch.models import JobStatusResponse, TailResponse
+from snakedispatch.models import HealthResponse, JobStatusResponse, TailResponse
 
 if TYPE_CHECKING:
     import pytest
@@ -24,6 +24,10 @@ if TYPE_CHECKING:
     from snakedispatch.models import JobCreate
 
 __all__ = ["FakeComputeBackend", "install_fake_backend", "wait_for_create_calls"]
+
+# The default `health()` answer, matching the fixed value every caller got
+# before `health_response` became settable.
+_DEFAULT_HEALTH = HealthResponse(status="ok", transport=True, runtime="unsafe-process")
 
 
 class FakeComputeBackend:
@@ -45,22 +49,32 @@ class FakeComputeBackend:
     advancing anything itself. An entry that is an ``Exception`` instance is
     raised instead of returned, same as a ``statuses`` entry, so a test can
     script a transient tail failure on a specific call.
+
+    ``health()`` returns ``health_response`` verbatim (default: a healthy
+    ``unsafe-process`` report), mutable on the instance after construction —
+    a startup-probe or `/health` test that only cares about health can build
+    one with no ``statuses`` at all.
     """
 
     def __init__(
         self,
-        statuses: list[JobStatusResponse | Exception],
+        statuses: list[JobStatusResponse | Exception] = (),  # type: ignore[assignment]
         console: list[str | Exception] = (),  # type: ignore[assignment]
         events: list[str | Exception] = (),  # type: ignore[assignment]
+        health_response: HealthResponse | None = _DEFAULT_HEALTH,
     ) -> None:
         self._statuses = statuses
         self._console = list(console)
         self._events = list(events)
+        self.health_response = health_response
         self._position = 0
         self._console_calls = 0
         self._events_calls = 0
         self._current: JobStatusResponse | None = None
         self.created: list[tuple[str, JobCreate]] = []
+        # One `time.monotonic()` reading per `create` call, in order, so a
+        # test can prove one run's launch happened only after another's.
+        self.created_at: list[float] = []
         self.cancelled: list[str] = []
         self.deleted: list[str] = []
         # Every (stream, offset) a tail call was made with, in order, so a
@@ -79,6 +93,7 @@ class FakeComputeBackend:
 
     def create(self, job_id: str, spec: JobCreate) -> JobStatusResponse:
         self.created.append((job_id, spec))
+        self.created_at.append(time.monotonic())
         return self._next(job_id)
 
     def status(self, job_id: str, workdir: str) -> JobStatusResponse:
@@ -120,8 +135,8 @@ class FakeComputeBackend:
     def delete(self, job_id: str, workdir: str) -> None:
         self.deleted.append(job_id)
 
-    def health(self) -> bool:
-        return True
+    def health(self) -> HealthResponse | None:
+        return self.health_response
 
 
 def install_fake_backend(

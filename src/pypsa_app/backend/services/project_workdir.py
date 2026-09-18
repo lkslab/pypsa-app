@@ -16,11 +16,13 @@ import logging
 import os
 import re
 import shutil
+import stat
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from pypsa_app.backend.errors import DomainError, UnsupportedSourceError
+from pypsa_app.backend.services.guest_stat import guest_symlink_target, read_guest_stat
 from pypsa_app.backend.services.network_import import (
     check_source_suffix,
     import_network_file,
@@ -36,7 +38,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.models import Network, Project, Run, User
+    from pypsa_app.backend.models import Network, Project, Run
 
 logger = logging.getLogger(__name__)
 
@@ -285,6 +287,60 @@ def delete_project_dir(project: Project) -> None:
     shutil.rmtree(project_dir(project), ignore_errors=True)
 
 
+def _resolve_guest_target(leaf: Path, raw_target: str) -> Path:
+    """Resolve a pseudo-symlink's recorded target text against its own dir.
+
+    Pure path math. An absolute target is used as-is, a relative one is joined
+    onto the pseudo-link's own parent, mirroring how a real symlink's relative
+    target resolves. No existence or containment check here.
+    """
+    target_path = Path(raw_target)
+    joined = target_path if target_path.is_absolute() else leaf.parent / target_path
+    return joined.resolve()
+
+
+def _is_pseudo_symlink_terminus(path: Path) -> bool:
+    """Whether `path` is a target `_resolve_pseudo_symlink` may terminate at.
+
+    Only a plain, existing regular file qualifies: a directory or a target
+    that is itself a pseudo-symlink is refused instead of followed, so a
+    pseudo-symlink resolves at most one hop deep. No multi-hop chains.
+    """
+    if not path.is_file():
+        return False
+    return guest_symlink_target(path) is None
+
+
+def _resolve_pseudo_symlink(
+    root: Path, leaf: Path, raw_target: str, *, must_exist: bool
+) -> Path:
+    """Resolve a guest-written pseudo-symlink at leaf to its target.
+
+    Checked against the same two containments a real link gets, the shared
+    snakemake cache or back inside root itself (re-checked for a dot-hidden
+    segment, since unlike a real symlink this never gets a free
+    `Path.resolve()` follow-through). A target that is itself a directory or
+    another pseudo-symlink refuses the same way a dangling link does — see
+    `_is_pseudo_symlink_terminus`. Anything else 404s too.
+    """
+    target = _resolve_guest_target(leaf, raw_target)
+    cache_root = snakemake_cache_dir().resolve()
+    if target.is_relative_to(cache_root):
+        if must_exist and not _is_pseudo_symlink_terminus(target):
+            raise InvalidPathError(404, f"File not found: {leaf.name}")
+        return target
+
+    root_resolved = root.resolve()
+    if target.is_relative_to(root_resolved):
+        hidden = target.relative_to(root_resolved).parts
+        if not any(part.startswith(".") for part in hidden) and (
+            not must_exist or _is_pseudo_symlink_terminus(target)
+        ):
+            return target
+
+    raise InvalidPathError(404, f"File not found: {leaf.name}")
+
+
 def _resolve_visible(root: Path, rel_path: str, *, must_exist: bool) -> Path:
     """Resolve a key inside root, refusing escapes and dot-prefixed segments.
 
@@ -294,7 +350,10 @@ def _resolve_visible(root: Path, rel_path: str, *, must_exist: bool) -> Path:
     `snakemake_cache_dir()` returns its resolved target (not the live link, so a
     post-check symlink flip can't retarget a later open). Every other symlink is
     resolved and re-checked, so an alias resolving onto a dot segment (`.git`,
-    `.pypsa-app`) is refused like a direct dot-prefixed key.
+    `.pypsa-app`) is refused like a direct dot-prefixed key. A guest-written
+    pseudo-symlink (a run microVM's file layer records a guest symlink as a
+    regular file carrying an xattr, never a real symlink) gets the same
+    treatment as the one sanctioned case, checked against both containments.
     """
     candidate = root / rel_path
     if rel_path in ("", "."):
@@ -314,12 +373,42 @@ def _resolve_visible(root: Path, rel_path: str, *, must_exist: bool) -> Path:
             if must_exist and not target.exists():
                 raise InvalidPathError(404, f"File not found: {leaf.name}")
             return target
+    else:
+        raw_target = guest_symlink_target(leaf)
+        if raw_target is not None:
+            return _resolve_pseudo_symlink(
+                root, leaf, raw_target, must_exist=must_exist
+            )
 
     path = validate_path(candidate, base_dir=root, must_exist=must_exist)
     hidden = path.relative_to(root.resolve()).parts
     if any(part.startswith(".") for part in hidden):
         raise InvalidPathError(404, f"File not found: {path.name}")
     return path
+
+
+def _entry_size(root: Path, child: os.DirEntry[str]) -> int:
+    """A listed file's reported size, following a pseudo-symlink to its target.
+
+    A real symlink's size comes through `child.stat()` already. A
+    pseudo-symlink is a regular file to the filesystem, so its target needs
+    its own lookup through the same containment `_resolve_pseudo_symlink`
+    enforces, so a listing can't become a metadata oracle for a
+    guest-controlled target string. Returns `0` when that containment check
+    refuses, the same as a missing target.
+    """
+    leaf = Path(child.path)
+    raw_target = guest_symlink_target(leaf)
+    if raw_target is None:
+        return child.stat().st_size
+    try:
+        target = _resolve_pseudo_symlink(root, leaf, raw_target, must_exist=True)
+    except (InvalidPathError, OSError):
+        return 0
+    try:
+        return target.stat().st_size
+    except OSError:
+        return 0
 
 
 def list_workdir(project: Project, rel_path: str = "") -> list[WorkdirEntry]:
@@ -347,8 +436,9 @@ def list_workdir(project: Project, rel_path: str = "") -> list[WorkdirEntry]:
                 if child.is_dir():
                     entries.append(WorkdirEntry(child.name, path, "dir", None))
                 elif child.is_file():
-                    size = child.stat().st_size
-                    entries.append(WorkdirEntry(child.name, path, "file", size))
+                    entries.append(
+                        WorkdirEntry(child.name, path, "file", _entry_size(root, child))
+                    )
             except OSError:
                 # A live run can remove an entry between the scandir and the stat.
                 continue
@@ -368,8 +458,9 @@ def write_workdir_file(
 
     Needs the checkout to exist, since a write into an empty project dir would
     leave `workspace.clone_workspace` with a non-empty target it refuses to
-    clone into. A key that already exists as a symlink is unlinked first, so the
-    upload lands in a fresh file instead of writing through the link.
+    clone into. A key that already exists as a real or pseudo symlink is
+    unlinked first, so the upload lands in a fresh file instead of writing
+    through the link into the shared cache.
     """
     root = project_dir(project)
     # Key first, so an escape is refused as one whether or not a clone exists.
@@ -380,7 +471,9 @@ def write_workdir_file(
     rel = Path(rel_path)
     path = root.resolve() / rel
     path.parent.mkdir(parents=True, exist_ok=True)
-    if path.is_symlink():
+    guest_stat = read_guest_stat(path)
+    is_pseudo_symlink = guest_stat is not None and stat.S_ISLNK(guest_stat.mode)
+    if path.is_symlink() or is_pseudo_symlink:
         path.unlink()
     try:
         size = stream_to_file_with_limit(chunks, path, max_bytes)
@@ -391,7 +484,7 @@ def write_workdir_file(
 
 
 def promote_network(
-    db: Session, project: Project, rel_path: str, user: User, run: Run | None = None
+    db: Session, project: Project, rel_path: str, run: Run | None = None
 ) -> Network:
     """Promote a workdir network file into a Network row owned by the project.
 
@@ -408,13 +501,13 @@ def promote_network(
     except UnsupportedSourceError as exc:
         msg = f"{exc}, got: {rel_path}"
         raise UnsupportedSourceError(msg) from exc
-    tmp = make_temp_path(user.id, suffix)
+    tmp = make_temp_path(project.id, suffix)
     shutil.copy(source, tmp)
     try:
         return import_network_file(
             tmp,
             original_filename=display_name,
-            user_id=user.id,
+            path_key=project.id,
             db=db,
             source_run_id=run.id if run else None,
             source_path=rel_path,

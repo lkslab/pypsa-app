@@ -18,7 +18,6 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 import pytest
-from sqlalchemy import select
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
@@ -26,7 +25,6 @@ from pypsa_app.backend.models import (
     Run,
     RunStatus,
     SnakedispatchBackend,
-    User,
 )
 from pypsa_app.backend.services import run_reconcile, run_storage
 from pypsa_app.backend.services.compute.local import LocalComputeBackend
@@ -38,7 +36,7 @@ from pypsa_app.backend.tasks import run_flow
 from snakedispatch.backend import ShellBackend
 from snakedispatch.config import LauncherConfig
 from snakedispatch.models import JobCreate
-from snakedispatch.transports.local import LocalTransport
+from snakedispatch.transports.process import ProcessTransport
 from tests.helpers.compute import install_fake_backend
 from tests.helpers.git import git
 from tests.helpers.waiting import wait_for
@@ -83,8 +81,13 @@ def make_local_backend(tmp_path: Path):
         pixi_dir = tmp_path / "pixi_home"
         pixi_dir.mkdir(exist_ok=True)
         pixi = write_fake_pixi(pixi_dir, **pixi_kwargs)
-        config = LauncherConfig(pixi_path=str(pixi), launch_timeout=5.0)
-        return LocalComputeBackend(ShellBackend(LocalTransport(), config))
+        config = LauncherConfig(
+            transport="process",
+            local_runtime="unsafe-process",
+            pixi_path=str(pixi),
+            launch_timeout=5.0,
+        )
+        return LocalComputeBackend(ShellBackend(ProcessTransport(), config))
 
     return _make
 
@@ -93,10 +96,7 @@ def _stale_running_run(db: Session, workdir: Path) -> Run:
     """A RUNNING row with no flow run behind it and a long-silent heartbeat,
     exactly what a restart leaves: registered project at ``workdir``, real
     backend row, ``created_at`` past the submit-visibility lag."""
-    user = db.scalar(select(User).where(User.username == "system"))
-    project = Project(
-        name=f"p-{uuid.uuid4().hex[:8]}", user_id=user.id, path=str(workdir)
-    )
+    project = Project(name=f"p-{uuid.uuid4().hex[:8]}", path=str(workdir))
     backend_row = SnakedispatchBackend(
         name=f"b-{uuid.uuid4().hex[:6]}", url="http://backend.invalid", is_active=True
     )
@@ -104,7 +104,6 @@ def _stale_running_run(db: Session, workdir: Path) -> Run:
     db.commit()
     run = Run(
         id=uuid.uuid4(),
-        user_id=user.id,
         project_id=project.id,
         backend_id=backend_row.id,
         workflow=str(workdir),

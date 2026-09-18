@@ -6,19 +6,20 @@ import asyncio
 import contextlib
 import os
 import shutil
+import signal
 import subprocess
 from pathlib import Path
 
 from snakedispatch.transport import CommandResult, Transport, TransportError
 
 
-class LocalTransport(Transport):
+class ProcessTransport(Transport):
     """Executes everything as a subprocess of the current machine."""
 
     def __init__(self) -> None:
         # Detached runs we spawned, kept so we can reap them. An unreaped
         # child lingers as a zombie whose group leader still answers
-        # `killpg(.., 0)`, masking a killed run as alive (see kill_group).
+        # `killpg(.., 0)`, masking a killed run as alive (see `_signal`).
         self._spawned: dict[int, subprocess.Popen[bytes]] = {}
 
     async def run(
@@ -51,7 +52,14 @@ class LocalTransport(Transport):
             stderr=stderr.decode("utf-8", errors="replace"),
         )
 
-    async def spawn_detached(self, script: str, *, cwd: str) -> None:
+    async def spawn_detached(
+        self,
+        script: str,
+        *,
+        job_id: str,  # noqa: ARG002 unused, the pid file is this transport's handle
+        workdir: str,
+        max_duration: float | None = None,  # noqa: ARG002 no host-side timeout locally
+    ) -> None:
         # Own session instead of nohup, macOS nohup dies with "can't detach
         # from console" under launchd services such as the CI runner.
         # Drop any that have since finished so the map stays bounded and
@@ -61,7 +69,7 @@ class LocalTransport(Transport):
         proc = await asyncio.to_thread(
             subprocess.Popen,
             ["bash", script],
-            cwd=cwd,
+            cwd=workdir,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -101,7 +109,33 @@ class LocalTransport(Transport):
 
         return await asyncio.to_thread(_size)
 
-    async def kill_group(self, pid: int, signal: int) -> bool:
+    async def list_dir(self, path: str) -> list[str]:
+        def _list() -> list[str]:
+            p = Path(path)
+            if not p.is_dir():
+                return []
+            return [child.name for child in p.iterdir()]
+
+        return await asyncio.to_thread(_list)
+
+    async def is_alive(self, job_id: str, workdir: str) -> bool:
+        pid = await self.read_pid(job_id, workdir)
+        if pid is None:
+            return False
+        return await self._signal(pid, 0)
+
+    async def terminate(
+        self, job_id: str, workdir: str, *, force: bool = False
+    ) -> bool:
+        pid = await self.read_pid(job_id, workdir)
+        if pid is None:
+            return False
+        return await self._signal(pid, signal.SIGKILL if force else signal.SIGTERM)
+
+    async def release(self, job_id: str, workdir: str) -> None:
+        """A plain process needs no resource release beyond exiting."""
+
+    async def _signal(self, pid: int, sig: int) -> bool:
         def _kill() -> bool:
             # Reap first if this is one of ours and it has exited, else its
             # zombie leader would still answer killpg and read as alive.
@@ -109,7 +143,7 @@ class LocalTransport(Transport):
             if proc is not None and proc.poll() is not None:
                 del self._spawned[pid]
             try:
-                os.killpg(os.getpgid(pid), signal)
+                os.killpg(os.getpgid(pid), sig)
             except ProcessLookupError:
                 return False
             return True

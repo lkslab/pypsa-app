@@ -341,7 +341,7 @@ def _add_backend(
 
 
 def _registered_project(db: Session, user: User, repo: Path) -> Project:
-    project = Project(user_id=user.id, name="p", path=str(repo))
+    project = Project(name="p", path=str(repo))
     project.members.append(ProjectMember(user_id=user.id, role=ProjectRole.OWNER))
     db.add(project)
     db.commit()
@@ -1239,7 +1239,6 @@ def _bundle_run(
 ) -> Run:
     run = Run(
         id=uuid.uuid4(),
-        user_id=user.id,
         project_id=project.id if project is not None else None,
         agent_session_id=session_id,
         workflow="dummy",
@@ -1652,11 +1651,9 @@ def test_settle_bundle_run_project_gone_settles_infra_error(
 ) -> None:
     """A run whose project id no longer resolves, since SQLite does not
     enforce SET NULL on deletion."""
-    user = add_user(db)
     session_id = uuid.uuid4()
     run = Run(
         id=uuid.uuid4(),
-        user_id=user.id,
         project_id=uuid.uuid4(),
         agent_session_id=session_id,
         workflow="dummy",

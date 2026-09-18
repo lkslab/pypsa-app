@@ -1,4 +1,4 @@
-"""`ShellBackend` over a real `LocalTransport`, real bash `run.sh`, fake `pixi`.
+"""`ShellBackend` over a real `ProcessTransport`, real bash `run.sh`, fake `pixi`.
 
 Every test runs the actual wrapper script (`build_wrapper_script`) as a real
 subprocess against a temporary git checkout. Only `pixi` itself is faked
@@ -17,12 +17,12 @@ from typing import TYPE_CHECKING
 import pytest
 
 from snakedispatch import control
-from snakedispatch.backend import LaunchError, ShellBackend
+from snakedispatch.backend import LaunchError, ShellBackend, WorkdirBusyError
 from snakedispatch.config import LauncherConfig
 from snakedispatch.events import parse_events
 from snakedispatch.models import JobCreate
 from snakedispatch.plugin import DEPLOYED_PLUGIN_PATH
-from snakedispatch.transports.local import LocalTransport
+from snakedispatch.transports.process import ProcessTransport
 from tests.helpers.git import git
 from tests.snakedispatch.fakes import write_fake_pixi
 
@@ -47,8 +47,9 @@ def _control_dir(workdir: Path) -> Path:
 
 
 def _backend(pixi_path: Path, **overrides: object) -> ShellBackend:
+    overrides.setdefault("local_runtime", "unsafe-process")
     config = LauncherConfig(pixi_path=str(pixi_path), launch_timeout=5.0, **overrides)  # type: ignore[arg-type]
-    return ShellBackend(LocalTransport(), config)
+    return ShellBackend(ProcessTransport(), config)
 
 
 async def _wait_for_exit(
@@ -184,6 +185,41 @@ class TestStatusAndTail:
         console = (_control_dir(workdir) / control.CONSOLE_LOG).read_text()
         assert "line one" in console
         assert "line two" in console
+
+    async def test_unlock_output_is_never_truncated_by_the_main_invocation(
+        self, workdir: Path, pixi_dir: Path
+    ) -> None:
+        """The wrapper's `--unlock` line appends to the console log, and the
+        main invocation right after it must append too. Truncating there
+        would corrupt the app's byte-offset tailing (an offset already past
+        the unlock output, then the file shrinking out from under it)."""
+        pixi = write_fake_pixi(
+            pixi_dir,
+            unlock_lines=["unlocking"],
+            lines=["line one", "line two"],
+            sleep=0.2,
+        )
+        backend = _backend(pixi)
+
+        await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+        console_path = _control_dir(workdir) / control.CONSOLE_LOG
+        sizes: list[int] = []
+        for _ in range(50):
+            if console_path.exists():
+                sizes.append(console_path.stat().st_size)
+            await asyncio.sleep(0.05)
+
+        final = await _wait_for_exit(backend, JOB_ID, str(workdir))
+        assert final.exit_code == 0
+
+        console = console_path.read_text()
+        assert "unlocking" in console
+        assert "line one" in console
+        assert "line two" in console
+        assert console.index("unlocking") < console.index("line one")
+        # Never shrinks. A truncating main invocation would drop the file
+        # back below the unlock output's size partway through.
+        assert sizes == sorted(sizes)
 
     async def test_nonzero_exit_code_surfaces(
         self, workdir: Path, pixi_dir: Path
@@ -327,10 +363,14 @@ class TestCreateWithCache:
         lines = argv_log.read_text().splitlines()
         assert "--cache" in lines
         assert "--local-storage-prefix" in lines
-        assert str(cache_dir / "storage") in lines
+        assert str(cache_dir / "storage" / JOB_ID) in lines
         assert lines[-1] == f"SNAKEMAKE_OUTPUT_CACHE={cache_dir / 'output-cache'}"
         assert (cache_dir / "output-cache").is_dir()
+        # The wrapper removes its own per-job storage subdirectory once
+        # snakemake exits, so the shared parent survives empty rather than
+        # leaking a cancelled run's leftovers into the next one.
         assert (cache_dir / "storage").is_dir()
+        assert list((cache_dir / "storage").iterdir()) == []
 
     async def test_a_run_opting_out_gets_no_cache_flags_despite_cache_dir(
         self, workdir: Path, pixi_dir: Path, tmp_path: Path
@@ -365,3 +405,46 @@ class TestCreateWithCache:
         lines = argv_log.read_text().splitlines()
         assert "--cache" not in lines
         assert lines[-1] == "SNAKEMAKE_OUTPUT_CACHE="
+
+    async def test_cancel_removes_the_storage_prefix(
+        self, workdir: Path, pixi_dir: Path, tmp_path: Path
+    ) -> None:
+        pixi = write_fake_pixi(pixi_dir, sleep=30.0)
+        cache_dir = tmp_path / "cache"
+        backend = _backend(pixi, cache_dir=str(cache_dir))
+        await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+        storage_dir = cache_dir / "storage" / JOB_ID
+        assert storage_dir.is_dir()
+
+        await backend.cancel(JOB_ID, str(workdir))
+
+        assert not storage_dir.exists()
+
+
+class TestCreateWorkdirBusyGuard:
+    async def test_second_job_is_refused_while_the_first_is_running(
+        self, workdir: Path, pixi_dir: Path
+    ) -> None:
+        pixi = write_fake_pixi(pixi_dir, sleep=30.0)
+        backend = _backend(pixi)
+        await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+
+        with pytest.raises(WorkdirBusyError):
+            await backend.create("job-2", JobCreate(workdir_path=str(workdir)))
+
+        await backend.cancel(JOB_ID, str(workdir))
+
+    async def test_proceeds_once_the_first_job_has_exited(
+        self, workdir: Path, pixi_dir: Path
+    ) -> None:
+        pixi = write_fake_pixi(pixi_dir, sleep=0.1)
+        backend = _backend(pixi)
+        await backend.create(JOB_ID, JobCreate(workdir_path=str(workdir)))
+        await _wait_for_exit(backend, JOB_ID, str(workdir))
+
+        status, created = await backend.create(
+            "job-2", JobCreate(workdir_path=str(workdir))
+        )
+
+        assert created is True
+        assert status.job_id == "job-2"

@@ -1,4 +1,15 @@
-"""Generate .env.example and markdown docs from Pydantic settings."""
+"""Generate .env.example and markdown docs from Pydantic settings.
+
+Renders three settings classes: the app's own `Settings` (grouped by its
+per-field `category`), then `agent.settings.AgentSettings` under
+one `Agent service` heading with `AGENT_<FIELD>` names, then
+`snakedispatch.config.LauncherConfig` under one `Snakedispatch launcher`
+heading with `SNAKEDISPATCH_<FIELD>` names and nested
+`SNAKEDISPATCH_SSH__<FIELD>` names for `SSHSettings`. Those two sections
+render every line commented, since they configure separate processes, not
+the app's own env file — except `AGENT_EXEC_RUNTIME`, which the app section
+already renders once (it must equal the agent service's own setting).
+"""
 
 import logging
 from collections import defaultdict
@@ -8,10 +19,19 @@ from typing import Any
 from pydantic.fields import FieldInfo
 from pydantic_core import PydanticUndefined
 
+from agent.settings import AgentSettings
 from pypsa_app.backend.settings import DERIVED_DATABASE_URL, Settings
+from snakedispatch.config import LauncherConfig, SSHSettings
 
 ROOT = Path(__file__).parent.parent
 logger = logging.getLogger(__name__)
+
+AGENT_SERVICE_HEADING = "Agent service"
+SNAKEDISPATCH_HEADING = "Snakedispatch launcher"
+
+# exec_runtime is rendered once already, as the app's own AGENT_EXEC_RUNTIME
+# (Settings.agent_exec_runtime), which must equal this value.
+_AGENT_FIELDS_SHARED_WITH_APP = frozenset({"exec_runtime"})
 
 # Fields rendered uncommented with this fixed value instead of the code
 # default, so the generated env example actually boots server mode.
@@ -66,6 +86,73 @@ def grouped_fields() -> dict[str, list[tuple[str, FieldInfo]]]:
     return groups
 
 
+def agent_service_fields() -> list[tuple[str, FieldInfo]]:
+    """AgentSettings fields as (env name, field), AGENT_-prefixed.
+
+    Excludes exec_runtime, rendered once already as the app's own
+    AGENT_EXEC_RUNTIME.
+    """
+    return [
+        (f"AGENT_{name.upper()}", field)
+        for name, field in AgentSettings.model_fields.items()
+        if name not in _AGENT_FIELDS_SHARED_WITH_APP
+    ]
+
+
+def snakedispatch_fields() -> list[tuple[str, FieldInfo]]:
+    """LauncherConfig fields as (env name, field), SNAKEDISPATCH_-prefixed.
+
+    ssh itself is a nested settings object with no scalar env var; its
+    fields render as SNAKEDISPATCH_SSH__<FIELD> instead.
+    """
+    fields = [
+        (f"SNAKEDISPATCH_{name.upper()}", field)
+        for name, field in LauncherConfig.model_fields.items()
+        if name != "ssh"
+    ]
+    fields += [
+        (f"SNAKEDISPATCH_SSH__{name.upper()}", field)
+        for name, field in SSHSettings.model_fields.items()
+    ]
+    return fields
+
+
+def render_env_field(
+    lines: list[str], env_name: str, field: FieldInfo, *, force_commented: bool
+) -> None:
+    """Append one field's `.env.example` lines (comment + KEY=value)."""
+    if field.description:
+        lines.append(f"# {field.description}")
+    field_name = env_name.lower()
+    if field_name in SERVER_TEMPLATE:
+        val: str | None = SERVER_TEMPLATE[field_name]
+        prefix = ""
+    else:
+        val = format_val(field.default)
+        prefix = "# " if (force_commented or is_commented(field)) else ""
+    lines += [f"{prefix}{env_name}={val or ''}", ""]
+
+
+def render_doc_section(
+    heading: str, rows: list[tuple[str, FieldInfo, str]]
+) -> list[str]:
+    """One `## heading` table: rows of (env name, field, mode column value)."""
+    lines = [
+        f"## {heading}",
+        "",
+        "| Variable | Description | Default | Mode |",
+        "|----------|-------------|---------|------|",
+    ]
+    for env_name, field, mode in rows:
+        val = format_val(field.default)
+        default_str = "-" if val is None else f"`{val}`"
+        lines.append(
+            f"| `{env_name}` | {field.description or ''} | {default_str} | {mode} |"
+        )
+    lines.append("")
+    return lines
+
+
 def generate_env() -> str:
     lines = [
         "# Copy this file to .env and adjust values as needed.",
@@ -76,15 +163,16 @@ def generate_env() -> str:
     for cat, fields in grouped_fields().items():
         lines += [f"# {cat}", "# " + "-" * len(cat), ""]
         for name, field in fields:
-            if field.description:
-                lines.append(f"# {field.description}")
-            if name in SERVER_TEMPLATE:
-                val: str | None = SERVER_TEMPLATE[name]
-                prefix = ""
-            else:
-                val = format_val(field.default)
-                prefix = "# " if is_commented(field) else ""
-            lines += [f"{prefix}{name.upper()}={val or ''}", ""]
+            render_env_field(lines, name.upper(), field, force_commented=False)
+
+    for heading, fields in (
+        (AGENT_SERVICE_HEADING, agent_service_fields()),
+        (SNAKEDISPATCH_HEADING, snakedispatch_fields()),
+    ):
+        lines += [f"# {heading}", "# " + "-" * len(heading), ""]
+        for env_name, field in fields:
+            render_env_field(lines, env_name, field, force_commented=True)
+
     return "\n".join(lines) + DOCKER_VARS
 
 
@@ -94,23 +182,37 @@ def generate_docs() -> str:
         "",
         "Environment variables for PyPSA App.",
         "",
+        (
+            "The Mode column reads `both` or `server` for the app's own settings "
+            "(read from the app's own env file); `agent` marks a variable read by "
+            "the separate agent service (`AGENT_` prefix) and `snakedispatch` one "
+            "read by the separate launcher process (`SNAKEDISPATCH_` prefix) — "
+            "neither is set through the app's env file."
+        ),
+        "",
     ]
     for cat, fields in grouped_fields().items():
-        lines += [
-            f"## {cat}",
-            "",
-            "| Variable | Description | Default | Mode |",
-            "|----------|-------------|---------|------|",
-        ]
-        for name, field in fields:
-            val = format_val(field.default)
-            default_str = "-" if val is None else f"`{val}`"
-            mode = "server" if get_extra(field, "server_only") else "both"
-            lines.append(
-                f"| `{name.upper()}` | {field.description or ''} "
-                f"| {default_str} | {mode} |"
+        rows = [
+            (
+                name.upper(),
+                field,
+                "server" if get_extra(field, "server_only") else "both",
             )
-        lines.append("")
+            for name, field in fields
+        ]
+        lines += render_doc_section(cat, rows)
+
+    lines += render_doc_section(
+        AGENT_SERVICE_HEADING,
+        [(env_name, field, "agent") for env_name, field in agent_service_fields()],
+    )
+    lines += render_doc_section(
+        SNAKEDISPATCH_HEADING,
+        [
+            (env_name, field, "snakedispatch")
+            for env_name, field in snakedispatch_fields()
+        ],
+    )
     return "\n".join(lines)
 
 

@@ -192,19 +192,48 @@ def test_delete_hits_exact_path_and_query_and_returns_none() -> None:
 # --- health (GET) ----------------------------------------------------------------
 
 
-def test_health_is_true_on_200() -> None:
-    backend = _backend(
-        lambda request: httpx.Response(200, json={"status": "ok", "transport": True})
-    )
-
-    assert backend.health() is True
-
-
-def test_health_is_false_on_503() -> None:
+def test_health_parses_the_200_payload() -> None:
     backend = _backend(
         lambda request: httpx.Response(
-            503, json={"status": "degraded", "transport": False}
+            200,
+            json={"status": "ok", "transport": True, "runtime": "unsafe-process"},
         )
     )
 
-    assert backend.health() is False
+    health = backend.health()
+
+    assert health is not None
+    assert health.status == "ok"
+    assert health.transport is True
+    assert health.runtime == "unsafe-process"
+
+
+def test_health_parses_the_503_degraded_payload() -> None:
+    backend = _backend(
+        lambda request: httpx.Response(
+            503,
+            json={"status": "degraded", "transport": False, "runtime": "disabled"},
+        )
+    )
+
+    health = backend.health()
+
+    assert health is not None
+    assert health.status == "degraded"
+    assert health.transport is False
+    assert health.runtime == "disabled"
+
+
+def test_health_returns_none_on_connect_error() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("boom")
+
+    backend = _backend(handler)
+
+    assert backend.health() is None
+
+
+def test_health_returns_none_on_non_json_body() -> None:
+    backend = _backend(lambda request: httpx.Response(200, text="not json"))
+
+    assert backend.health() is None

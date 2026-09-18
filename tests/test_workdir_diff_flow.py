@@ -151,7 +151,7 @@ def test_run_ignores_a_git_ref_in_the_body_and_dispatches_the_pin(
 
 
 def test_ensure_ground_truth_returns_existing_pin(app: FastAPI, db) -> None:
-    project = Project(user_id=_only_user(db), name="p", workflow_sha="pinned")
+    project = Project(name="p", workflow_sha="pinned")
     db.add(project)
     db.commit()
 
@@ -162,7 +162,7 @@ def test_ensure_ground_truth_repairs_from_clone_head(
     app: FastAPI, db, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # A clone always implies a pinned URL, so the retroactive repair sets sha only.
-    project = Project(user_id=_only_user(db), name="p", workflow_url=WORKFLOW)
+    project = Project(name="p", workflow_url=WORKFLOW)
     db.add(project)
     db.commit()
 
@@ -180,7 +180,7 @@ def test_ensure_ground_truth_none_when_url_unset_mid_clone(
     # A fresh workspace mid-creation. The clone dir exists but the atomic
     # url+ref+sha pin has not committed yet. Repairing sha alone here would
     # publish a sha with a None url, so it must write nothing and return None.
-    project = Project(user_id=_only_user(db), name="p")
+    project = Project(name="p")
     db.add(project)
     db.commit()
 
@@ -195,7 +195,7 @@ def test_ensure_ground_truth_none_when_url_unset_mid_clone(
 def test_ensure_ground_truth_none_without_clone(
     app: FastAPI, db, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    project = Project(user_id=_only_user(db), name="p")
+    project = Project(name="p")
     db.add(project)
     db.commit()
 
@@ -204,12 +204,6 @@ def test_ensure_ground_truth_none_without_clone(
     assert ensure_ground_truth(db, project) is None
     with new_session() as fresh:
         assert fresh.get(Project, project.id).workflow_sha is None
-
-
-def _only_user(db) -> uuid.UUID:
-    from pypsa_app.backend.models import User
-
-    return db.query(User).first().id
 
 
 # --- clone_workspace, against a real local git repo ----------------------
@@ -238,7 +232,7 @@ def _make_local_repo(tmp_path, *, branch: str = "master") -> str:
 
 def test_clone_workspace_pins_url_ref_and_sha(app: FastAPI, db, tmp_path) -> None:
     repo = _make_local_repo(tmp_path)
-    project = Project(user_id=_only_user(db), name="p")
+    project = Project(name="p")
     db.add(project)
     db.commit()
     project_id = project.id
@@ -257,7 +251,7 @@ def test_clone_workspace_pins_url_ref_and_sha(app: FastAPI, db, tmp_path) -> Non
 
 def test_clone_workspace_is_idempotent_once(app: FastAPI, db, tmp_path) -> None:
     repo = _make_local_repo(tmp_path)
-    project = Project(user_id=_only_user(db), name="p")
+    project = Project(name="p")
     db.add(project)
     db.commit()
     project_id = project.id
@@ -286,7 +280,7 @@ def test_clone_workspace_treats_an_existing_clone_as_already_in_progress(
     that entirely.
     """
     repo = _make_local_repo(tmp_path)
-    project = Project(user_id=_only_user(db), name="p")
+    project = Project(name="p")
     db.add(project)
     db.commit()
     project_id = project.id
@@ -315,7 +309,7 @@ def test_clone_workspace_non_git_non_empty_target_error_has_no_path(
 ) -> None:
     """The refusal names the rule, never the server's internal workdir path."""
     repo = _make_local_repo(tmp_path)
-    project = Project(user_id=_only_user(db), name="p")
+    project = Project(name="p")
     db.add(project)
     db.commit()
     project_id = project.id
@@ -539,9 +533,7 @@ def _git_wt(project_id, *args: str) -> str:
 
 def _cloned_project(db, tmp_path, *, instance_visible: bool = False) -> uuid.UUID:
     """A project with a real workflow clone (a committed Snakefile) and a pin."""
-    project = Project(
-        user_id=_only_user(db), name="p", instance_visible=instance_visible
-    )
+    project = Project(name="p", instance_visible=instance_visible)
     db.add(project)
     db.commit()
     project_id = project.id
@@ -680,7 +672,7 @@ def test_diff_invalid_sha_is_422(app: FastAPI, db, tmp_path) -> None:
 
 
 def test_diff_without_clone_is_404(app: FastAPI, db) -> None:
-    project = Project(user_id=_only_user(db), name="p")
+    project = Project(name="p")
     db.add(project)
     db.commit()
     client = TestClient(app)
@@ -767,7 +759,7 @@ def _make_config_repo(tmp_path, *, with_default: bool = True) -> str:
 
 def _cloned_config_project(db, tmp_path, *, with_default: bool = True) -> uuid.UUID:
     """A project cloned from a repo whose pin carries the stock default config."""
-    project = Project(user_id=_only_user(db), name="p")
+    project = Project(name="p")
     db.add(project)
     db.commit()
     project_id = project.id
@@ -789,7 +781,6 @@ def _add_run(
     with new_session() as db:
         run = Run(
             id=run_id,
-            user_id=_only_user(db),
             project_id=project_id,
             workflow=WORKFLOW,
             configfile=configfile,
@@ -837,7 +828,7 @@ def test_run_deviations_404_without_snapshot(app: FastAPI, db, tmp_path) -> None
 
 
 def test_run_deviations_404_without_pin(app: FastAPI, db) -> None:
-    project = Project(user_id=_only_user(db), name="p")
+    project = Project(name="p")
     db.add(project)
     db.commit()
     run_id = _add_run(project.id, config_snapshot="a: 1\n")
@@ -902,7 +893,7 @@ def test_workspace_deviations_baseline_stays_at_pin(app: FastAPI, db, tmp_path) 
 
 
 def test_workspace_deviations_404_without_clone(app: FastAPI, db) -> None:
-    project = Project(user_id=_only_user(db), name="p")
+    project = Project(name="p")
     db.add(project)
     db.commit()
     client = TestClient(app)
