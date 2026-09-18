@@ -42,7 +42,7 @@ export interface AuthState {
   isAdmin: boolean
   /** The administration surface is meaningful — there are other accounts to manage. */
   canAdminister: boolean
-  /** Which sharing settings are on, from `version.sharing`. Both false when the block is absent (feature-test stubs) or the deployment is local, where neither means anything. */
+  /** Which sharing settings are on, from `version.sharing`. Both false in local mode, where neither means anything. */
   sharing: { instanceVisible: boolean; memberLookup: boolean }
 }
 

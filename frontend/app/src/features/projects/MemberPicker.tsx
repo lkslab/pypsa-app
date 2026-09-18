@@ -1,11 +1,9 @@
 /**
- * Resolves a user to add to a project. With `sharing.memberLookup` on, this is
- * the shared `Combobox` fed by a live substring search, picking an option just
- * marks it chosen — `onPick` fires once the caller's own "Add" confirms it. With
- * lookup off, there is no list to browse, so the widget degrades to a plain
- * "Username or email" field with its own inline Add that resolves the exact
- * text through the same endpoint and reports the single match, or toasts when
- * there isn't one.
+ * Resolves a user to add to a project: a searchable combobox when
+ * `sharing.memberLookup` is on, a plain identity field otherwise. Picking a
+ * combobox option only marks it chosen, so the caller confirms with its own
+ * Add button; the plain field's `onPick` fires immediately once it resolves
+ * the typed text.
  */
 import { useState } from "react"
 import { toast } from "sonner"
