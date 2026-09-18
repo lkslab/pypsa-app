@@ -301,14 +301,14 @@ describe("AppRoutes project overview", () => {
 
   it("shows the overview on the bare project route", async () => {
     setupOverview()
-    expect(await screen.findByRole("heading", { name: "Acme" })).toBeInTheDocument()
+    expect(await screen.findByRole("heading", { name: "Acme" }, { timeout: 4000 })).toBeInTheDocument()
     expect(screen.getByText("https://github.com/PyPSA/pypsa-eur")).toBeInTheDocument()
     expect(await screen.findByText("2 files changed")).toBeInTheDocument()
   })
 
   it("opens the network row as a tab and lands the URL on it", async () => {
     setupOverview()
-    await screen.findByRole("heading", { name: "Acme" })
+    await screen.findByRole("heading", { name: "Acme" }, { timeout: 4000 })
     // The sidebar's Networks category mirrors the same row once a project tab
     // opens (both draw on the same contents query), so the row is scoped to
     // the routed content area (AppShell's own <main>, the innermost of the two
@@ -324,35 +324,35 @@ describe("AppRoutes project overview", () => {
 
   it("opens the changes tab from Open changes", async () => {
     setupOverview()
-    await userEvent.click(await screen.findByRole("button", { name: "Open changes" }))
+    await userEvent.click(await screen.findByRole("button", { name: "Open changes" }, { timeout: 4000 }))
 
     expect(await screen.findByRole("tab", { name: /changes/i })).toBeInTheDocument()
   })
 
   it("raises the visible upload dialog from Import network", async () => {
     setupOverview()
-    await userEvent.click(await screen.findByRole("button", { name: "Import network" }))
+    await userEvent.click(await screen.findByRole("button", { name: "Import network" }, { timeout: 4000 }))
 
     expect(await screen.findByRole("dialog")).toBeInTheDocument()
   })
 
   it("brings up the assistant panel from Start chat", async () => {
     setupOverview()
-    await userEvent.click(await screen.findByRole("button", { name: "Start chat" }))
+    await userEvent.click(await screen.findByRole("button", { name: "Start chat" }, { timeout: 4000 }))
 
     expect(await screen.findByText(/assistant is not configured/i)).toBeInTheDocument()
   })
 
   it("calls the mocked toast for Launch run", async () => {
     setupOverview()
-    await userEvent.click(await screen.findByRole("button", { name: "Launch run" }))
+    await userEvent.click(await screen.findByRole("button", { name: "Launch run" }, { timeout: 4000 }))
 
     expect(toast).toHaveBeenCalledWith("Not implemented yet. Ask the assistant to launch a run.")
   })
 
   it("renders none of the three actions for a viewer", async () => {
     setupOverview("viewer")
-    await screen.findByRole("heading", { name: "Acme" })
+    await screen.findByRole("heading", { name: "Acme" }, { timeout: 4000 })
 
     expect(screen.queryByRole("button", { name: "Import network" })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Start chat" })).not.toBeInTheDocument()

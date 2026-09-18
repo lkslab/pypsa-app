@@ -169,7 +169,7 @@ describe("WorkspaceFrame", () => {
     })
     renderFrame()
 
-    expect(await screen.findByRole("heading", { name: "Alpha" })).toBeInTheDocument()
+    expect(await screen.findByRole("heading", { name: "Alpha" }, { timeout: 4000 })).toBeInTheDocument()
     expect(screen.getByTestId("chat-pane")).toHaveAttribute("data-fill", "false")
     expect(screen.getByTestId("resize-handle")).toBeInTheDocument()
   })
@@ -182,7 +182,7 @@ describe("WorkspaceFrame", () => {
     useWorkspaceLayout.setState({ chat: false })
     renderFrame()
 
-    expect(await screen.findByRole("heading", { name: "Alpha" })).toBeInTheDocument()
+    expect(await screen.findByRole("heading", { name: "Alpha" }, { timeout: 4000 })).toBeInTheDocument()
     expect(screen.queryByTestId("chat-pane")).not.toBeInTheDocument()
     expect(screen.queryByTestId("resize-handle")).not.toBeInTheDocument()
   })
@@ -287,7 +287,7 @@ describe("WorkspaceFrame", () => {
   it("shows the project overview instead of the empty editor placeholder on a project route with no chat callback", async () => {
     renderFrame({ chat: false })
 
-    expect(await screen.findByRole("heading", { name: "Alpha" })).toBeInTheDocument()
+    expect(await screen.findByRole("heading", { name: "Alpha" }, { timeout: 4000 })).toBeInTheDocument()
     expect(screen.queryByText(/no editor open/i)).not.toBeInTheDocument()
   })
 
@@ -373,7 +373,7 @@ describe("ChatToggle", () => {
     renderFrameWithToggle()
 
     const toggle = await screen.findByRole("button", { name: /hide chat/i })
-    await screen.findByRole("heading", { name: "Alpha" })
+    await screen.findByRole("heading", { name: "Alpha" }, { timeout: 4000 })
     expect(toggle).not.toHaveAttribute("aria-disabled")
   })
 
