@@ -93,6 +93,24 @@ describe("tabPath / resolveTab round trip", () => {
     const r = roundTrip(entry({ kind: "network", networkId: "n1" }), "other-project")
     expect(r.projectId).toBe("other-project")
   })
+
+  it("run round trip carries section and job", () => {
+    const e = entry({ kind: "run", runId: "r1" }, { section: "jobs", job: "3" })
+    expect(tabPath("p1", e)).toBe("/projects/p1/runs/r1?section=jobs&job=3")
+    const r = roundTrip(e)
+    expect(r.projectId).toBe("p1")
+    expect(r.desc).toEqual({ kind: "run", runId: "r1" })
+    expect(r.addressable).toEqual({ section: "jobs", job: "3" })
+  })
+
+  it("run with no state serializes to the bare path", () => {
+    expect(tabPath("p1", entry({ kind: "run", runId: "r1" }))).toBe("/projects/p1/runs/r1")
+  })
+
+  it("run with only job serializes without section", () => {
+    const e = entry({ kind: "run", runId: "r1" }, { job: "3" })
+    expect(tabPath("p1", e)).toBe("/projects/p1/runs/r1?job=3")
+  })
 })
 
 describe("resolveTab", () => {
@@ -105,6 +123,7 @@ describe("resolveTab", () => {
     expect(resolveTab("/networks")).toBeNull()
     expect(resolveTab("/networks/n1")).toBeNull()
     expect(resolveTab("/runs/r1")).toBeNull()
+    expect(resolveTab("/projects/p1/runs")).toBeNull()
     expect(resolveTab("/reports/r1")).toBeNull()
     expect(resolveTab("/login")).toBeNull()
   })
@@ -145,6 +164,28 @@ describe("view and carrier history semantics", () => {
   })
 })
 
+describe("run section history semantics", () => {
+  const store = () => useTabStore.getState()
+
+  beforeEach(() => {
+    useTabStore.setState({
+      projects: {
+        p1: {
+          groups: [{ id: "g1", entries: [entry({ kind: "run", runId: "r0" })], activeKey: "run:r0" }],
+          focusedGroupId: "g1",
+        },
+      },
+      activeProjectId: "p1",
+    })
+  })
+
+  it("switching section produces a replace (no history key change)", () => {
+    const before = historyKey(store())
+    store().setTabState("g1", "run:r0", { section: "jobs" })
+    expect(historyKey(store())).toBe(before)
+  })
+})
+
 describe("mergePersistedGroups", () => {
   it("repairs an entry with no state rather than dropping the tab", () => {
     const { groups } = mergePersistedGroups({
@@ -162,17 +203,24 @@ describe("mergePersistedGroups", () => {
       groups: [
         {
           id: "g1",
-          entries: [
-            { key: "runs", desc: { kind: "runs" }, state: {} },
-            { key: "run:r1", desc: { kind: "run", runId: "r1" }, state: {} },
-            entry({ kind: "network", networkId: "n1" }),
-          ],
+          entries: [{ key: "runs", desc: { kind: "runs" }, state: {} }, entry({ kind: "network", networkId: "n1" })],
           activeKey: "runs",
         },
       ],
       focusedGroupId: "g1",
     })
     expect(groups[0].entries.map((e) => e.key)).toEqual(["network:n1"])
+  })
+
+  it("keeps a persisted run entry", () => {
+    const { groups } = mergePersistedGroups({
+      groups: [
+        { id: "g1", entries: [{ key: "run:r1", desc: { kind: "run", runId: "r1" }, state: {} }], activeKey: "run:r1" },
+      ],
+      focusedGroupId: "g1",
+    })
+    expect(groups[0].entries.map((e) => e.key)).toEqual(["run:r1"])
+    expect(tabPath("p1", groups[0].entries[0])).toBe("/projects/p1/runs/r1")
   })
 
   it("keeps a persisted changes tab", () => {

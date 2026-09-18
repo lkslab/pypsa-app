@@ -2,7 +2,7 @@
  * Journey 2: make a project, launch a run in it, and watch it reach a terminal
  * state on the run page.
  *
- * The one journey that drives the whole execution chain from the browser: the
+ * The one journey that drives the whole execution chain from the browser, the
  * one-click project launcher, then snakedispatch, pixi and snakemake underneath,
  * watched as it reaches a terminal status on the run page. Provisioning the
  * workspace and submitting the run are agent-driven in the app now (no manual
@@ -44,10 +44,10 @@ test.setTimeout(WORKSPACE_TIMEOUT_MS + RUN_TIMEOUT_MS + 2 * 60_000)
 /**
  * Make a project (the one-click launcher), provision its workspace and submit
  * a run against `configfile`, all through the API - the storageState cookie
- * authorizes both. Returns the run id so the caller can hand back to the
- * browser and watch the run itself.
+ * authorizes both. Returns the project and run id so the caller can hand back
+ * to the browser and watch the run itself, in its project's run tab.
  */
-async function launchRun(page: Page, configfile: string): Promise<string> {
+async function launchRun(page: Page, configfile: string): Promise<{ projectId: string; runId: string }> {
   await page.goto("/projects")
   // The one-click launcher makes a project (auto-named) with an empty workspace
   // and drops us in it. Two New project buttons exist while the list is empty
@@ -58,13 +58,12 @@ async function launchRun(page: Page, configfile: string): Promise<string> {
   const projectId = page.url().match(/\/projects\/([0-9a-f-]{36})/)?.[1]
   expect(projectId).toBeTruthy()
 
-  // The launcher leaves the workspace empty; in the app the assistant clones a
-  // workflow into it on request. There is no manual run form to drive from the
-  // browser anymore, so provision the workspace and submit the run through the
-  // API, then hand back to the browser to watch the run itself. The Accept
-  // header keeps the SPA catch-all from answering these API calls with HTML.
-  // An empty body clones DEFAULT_WORKFLOW_REPO (the fixture, set in
-  // compose/compose.test.yaml).
+  // The launcher leaves the workspace empty, the assistant clones a workflow
+  // into it on request now, so there is no manual run form to drive from the
+  // browser. Provision the workspace and submit the run through the API, then
+  // hand back to the browser to watch the run itself. The Accept header keeps
+  // the SPA catch-all from answering these API calls with HTML. An empty body
+  // clones DEFAULT_WORKFLOW_REPO (the fixture, set in compose/compose.test.yaml).
   const json = { Accept: "application/json", "Content-Type": "application/json" }
   const provision = await page.request.post(`/api/v1/projects/${projectId}/workspace`, {
     headers: json,
@@ -72,8 +71,8 @@ async function launchRun(page: Page, configfile: string): Promise<string> {
   })
   expect(provision.ok(), await provision.text()).toBeTruthy()
 
-  // A provisioned project's clone is made by the workspace task, never by a run:
-  // a run started before it lands fails with "no workflow clone". Poll the
+  // A provisioned project's clone is made by the workspace task, never by a run,
+  // and a run started before it lands fails with no workflow clone. Poll the
   // workspace endpoint until it is ready.
   await expect
     .poll(
@@ -103,14 +102,23 @@ async function launchRun(page: Page, configfile: string): Promise<string> {
   const runId = (await runRes.json()).id as string
   expect(runId).toBeTruthy()
 
-  return runId
+  return { projectId: projectId!, runId }
 }
 
 test("a run launched from a new project reaches completed", async ({ page }) => {
-  const runId = await launchRun(page, CONFIGFILE)
+  const { projectId, runId } = await launchRun(page, CONFIGFILE)
 
-  // Hand back to the browser: open the just-submitted run and watch it there.
-  await page.goto(`/runs/${runId}`)
+  // The sidebar's run row opens the same run tab a direct link would - drive
+  // it through the row once here, since the other test just proves the URL.
+  await page.goto(`/projects/${projectId}`)
+  // `sidebar-inner` is the desktop branch only, same scoping as journey 3's
+  // workspace test - the header crumb publishes the same project name as a
+  // second element with role=link, so the row must be scoped to the rail.
+  const sidebar = page.locator('[data-slot="sidebar-inner"]')
+  await sidebar.getByRole("button", { name: "config.yaml" }).click()
+
+  await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/runs/${runId}`))
+  await expect(page.getByRole("tab", { name: "config.yaml" })).toBeVisible()
 
   // A live run opens on Logs. Overview is the section that stays quiet, which
   // keeps the status badge below the only thing on screen reading as a status.
@@ -120,7 +128,9 @@ test("a run launched from a new project reaches completed", async ({ page }) => 
   // outlet (components/shell/AppShell.tsx) inside the sidebar's own
   // (components/ui/sidebar.tsx), and the inner one is the run's page.
   const runPage = page.getByRole("main").last()
-  const status = runPage.getByText(RUN_STATUS)
+  // Scoped to the status badge: the run tab's status glyph (RunStatusDot) carries
+  // an SVG <title> with the same label, so a bare getByText would match two nodes.
+  const status = runPage.locator('[data-slot="badge"]').filter({ hasText: RUN_STATUS })
 
   await expect(status).toBeVisible()
 
@@ -132,7 +142,7 @@ test("a run launched from a new project reaches completed", async ({ page }) => 
   await expect
     .poll(
       async () => {
-        // `.catch`: only a terminal label may abort the poll. A read that throws
+        // Only a terminal label may abort the poll via `.catch`. A read that throws
         // (the badge detached mid-render, or the regex transiently matching two
         // nodes while React swaps it) means keep polling, as `toHaveText` would.
         const label = (await status.innerText().catch(() => "")).trim()
@@ -145,13 +155,15 @@ test("a run launched from a new project reaches completed", async ({ page }) => 
 })
 
 test("a failing run names the failing rule on the Overview", async ({ page }) => {
-  const runId = await launchRun(page, FAIL_CONFIGFILE)
+  const { projectId, runId } = await launchRun(page, FAIL_CONFIGFILE)
 
-  await page.goto(`/runs/${runId}`)
+  await page.goto(`/projects/${projectId}/runs/${runId}`)
   await page.getByRole("tab", { name: "Overview" }).click()
 
   const runPage = page.getByRole("main").last()
-  const status = runPage.getByText(RUN_STATUS)
+  // Scoped to the status badge: the run tab's status glyph (RunStatusDot) carries
+  // an SVG <title> with the same label, so a bare getByText would match two nodes.
+  const status = runPage.locator('[data-slot="badge"]').filter({ hasText: RUN_STATUS })
 
   await expect(status).toBeVisible()
 

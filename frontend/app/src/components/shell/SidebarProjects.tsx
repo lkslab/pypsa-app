@@ -9,7 +9,7 @@
  */
 import { useMemo } from "react"
 import { ChevronDown, ChevronRight, FileText, Folder, FolderOpen } from "lucide-react"
-import { Link, matchPath, useLocation, useNavigate } from "react-router"
+import { Link, matchPath, useLocation } from "react-router"
 import { Empty as PanelEmpty, Row } from "@/components/list-rows"
 import { PypsaIcon } from "@/components/PypsaIcon"
 import { SidebarGroup, SidebarGroupLabel } from "@/components/ui/sidebar"
@@ -19,19 +19,13 @@ import { PROJECT_NAME_LOOKUP, useProjectContents, useProjects, useWorkdirDir } f
 import { WorkdirTree } from "@/features/projects"
 import { useOpenInProject } from "@/lib/open"
 import { canEdit } from "@/lib/roles"
+import { runLabel } from "@/lib/run-label"
 import { groupsOf, tabKey, useTabStore, type TabDescriptor } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { cn } from "@/lib/utils"
 
 /** First two letters of the name, for a collapsed tile. */
 const initials = (name: string) => name.slice(0, 2).toUpperCase()
-
-/** Repo name from a workflow URL, the run's fallback label. */
-const repoName = (workflow: string) => workflow.replace(/\.git$/, "").split("/").filter(Boolean).pop() ?? workflow
-
-/** Basename of the config file, the run's label when it has one. */
-const runLabel = (configfile: string | null | undefined, workflow: string) =>
-  configfile?.split("/").pop() || repoName(workflow)
 
 /**
  * A foldable tree category. The heading toggles the fold, shared across projects
@@ -77,7 +71,6 @@ function ProjectTree({ projectId, canPromote }: { projectId: string; canPromote:
   const { data: workdir } = useWorkdirDir(projectId, "")
   const open = useOpenInProject(projectId)
   const visible = useVisibleKeys()
-  const navigate = useNavigate()
 
   if (!data?.networks) return null
 
@@ -135,11 +128,14 @@ function ProjectTree({ projectId, canPromote }: { projectId: string; canPromote:
       {data.runs.length > 0 && (
         <Category title="Runs" count={data.runs.length}>
           {data.runs.map((run) => {
+            const desc = { kind: "run", runId: run.id } as TabDescriptor
+            const key = tabKey(desc)
             const label = runLabel(run.configfile, run.workflow)
             return (
               <Row
-                key={run.id}
-                onClick={() => navigate(`/runs/${run.id}`)}
+                key={key}
+                active={visible.has(key)}
+                onClick={() => open(desc)}
                 icon={<RunStatusDot status={run.status} />}
                 label={label}
                 title={label}

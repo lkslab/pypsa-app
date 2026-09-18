@@ -57,18 +57,19 @@ describe("groupedCommands", () => {
     expect(ids(groupedCommands({ ...FULL, runsEnabled: false }))).not.toContain("nav.runs")
   })
 
+  it("labels the runs navigation All runs", () => {
+    expect(commands.find((c) => c.id === "nav.runs")?.label).toBe("All runs")
+  })
+
   it("offers no manual run creation — the assistant starts runs", () => {
     expect(ids(groupedCommands(FULL))).not.toContain("create.run")
   })
 
-  it("offers no navigation to the withdrawn reports and assistant pages", () => {
+  it("offers no navigation to the withdrawn reports, assistant and networks pages", () => {
     const all = ids(groupedCommands(FULL))
     expect(all).not.toContain("nav.reports")
     expect(all).not.toContain("nav.assistant")
-  })
-
-  it("keeps an unconditional command under every context", () => {
-    expect(ids(groupedCommands({ navigate }))).toContain("nav.networks")
+    expect(all).not.toContain("nav.networks")
   })
 
   it("offers Import project only in local mode, where the register endpoint exists", () => {
@@ -128,7 +129,7 @@ describe("groupedCommands", () => {
   })
 
   it("appends dynamic commands into their group", () => {
-    const dynamic = networkCommands([{ id: "n1", name: "Grid", filename: "grid.nc" }])
+    const dynamic = networkCommands([{ id: "n1", name: "Grid", filename: "grid.nc", project_id: "p1" }])
     const all = ids(groupedCommands(FULL, dynamic))
     for (const cmd of dynamic) expect(all).toContain(cmd.id)
   })
@@ -193,11 +194,18 @@ describe("create.report", () => {
 describe("dynamic command builders", () => {
   it("labels a network by name, falling back to its filename", () => {
     const [named, unnamed] = networkCommands([
-      { id: "a", name: "Grid", filename: "grid.nc" },
-      { id: "b", name: null, filename: "other.nc" },
+      { id: "a", name: "Grid", filename: "grid.nc", project_id: "p1" },
+      { id: "b", name: null, filename: "other.nc", project_id: "p1" },
     ])
     expect(named?.label).toContain("Grid")
     expect(unnamed?.label).toContain("other.nc")
+  })
+
+  it("navigates a network to its in-project path", () => {
+    const [cmd] = networkCommands([{ id: "n1", name: "Grid", filename: "grid.nc", project_id: "p1" }])
+    const routes: string[] = []
+    cmd.run({ ...FULL, navigate: (to) => routes.push(to) })
+    expect(routes).toEqual(["/projects/p1/networks/n1"])
   })
 
   it("opens one project per entry at its workspace route", () => {
@@ -214,12 +222,28 @@ describe("dynamic command builders", () => {
   it("gives every command a distinct id so the palette can key on it", () => {
     const built = [
       ...networkCommands([
-        { id: "a", name: "A", filename: "a.nc" },
-        { id: "b", name: "B", filename: "b.nc" },
+        { id: "a", name: "A", filename: "a.nc", project_id: "p1" },
+        { id: "b", name: "B", filename: "b.nc", project_id: "p1" },
       ]),
-      ...runCommands([{ id: "r1", workflow: "wf" }]),
+      ...runCommands([{ id: "r1", workflow: "wf", project_id: "p1" }]),
       ...projectCommands([{ id: "p1", name: "P" }]),
     ]
     expect(new Set(built.map((c) => c.id)).size).toBe(built.length)
+  })
+
+  it("labels a run by its config basename, falling back to the repo name", () => {
+    const [withConfig, withoutConfig] = runCommands([
+      { id: "r1", workflow: "https://github.com/org/wf.git", configfile: "config/test.yaml", project_id: "p1" },
+      { id: "r2", workflow: "https://github.com/org/wf.git", configfile: null, project_id: "p1" },
+    ])
+    expect(withConfig?.label).toBe("test.yaml")
+    expect(withoutConfig?.label).toBe("wf")
+  })
+
+  it("navigates a run to its in-project run path", () => {
+    const [cmd] = runCommands([{ id: "r1", workflow: "wf", project_id: "p1" }])
+    const routes: string[] = []
+    cmd.run({ ...FULL, navigate: (to) => routes.push(to) })
+    expect(routes).toEqual(["/projects/p1/runs/r1"])
   })
 })

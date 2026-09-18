@@ -183,7 +183,7 @@ describe("SidebarProjects expanded", () => {
     expect(await screen.findByRole("link", { name: /all projects/i })).toHaveAttribute("href", "/projects")
   })
 
-  it("demotes the last visited project to a recent row on a run page", async () => {
+  it("demotes the last visited project to a recent row off a project URL", async () => {
     useWorkspaceLayout.setState({ currentProjectId: "A" })
     renderProjects("A", true, "/runs/j1")
 
@@ -192,7 +192,7 @@ describe("SidebarProjects expanded", () => {
     expect(alpha).not.toHaveAttribute("aria-current", "page")
     expect(alpha.className).toContain("text-muted-foreground")
     expect(screen.getByText("Recent")).toBeInTheDocument()
-    // And no tree, so the run page never fetches the project's contents.
+    // And no tree, so a non-project URL never fetches a project's contents.
     expect(fetchStub.requests.some((r) => r.path.includes("/contents"))).toBe(false)
   })
 
@@ -296,7 +296,7 @@ describe("SidebarProjects tree rows", () => {
     expect(marked[0]).toHaveTextContent("Base case")
   })
 
-  it("labels a run by its config file and navigates to its page", async () => {
+  it("labels a run by its config file and opens it as a tab, marking the row active", async () => {
     fetchStub.route(
       "/api/v1/projects/A/contents",
       contents({
@@ -314,7 +314,11 @@ describe("SidebarProjects tree rows", () => {
     renderProjects("A")
 
     await userEvent.click(await screen.findByText("config.validator.yaml"))
-    expect(path()).toBe("/runs/j1")
+
+    expect(screen.getByRole("button", { name: /config\.validator\.yaml/ })).toHaveAttribute(
+      "aria-current",
+      "true",
+    )
   })
 
   it("falls back to the repo name when a run has no config file", async () => {

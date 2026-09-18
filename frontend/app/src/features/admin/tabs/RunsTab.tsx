@@ -11,6 +11,7 @@ import { useListState, useOffsetGuard } from "@/stores/use-list-state"
 import type { RunSummary } from "@/lib/api/client"
 import { useAdminRuns } from "@/lib/api/queries"
 import { RunStatusBadge } from "@/components/run-status"
+import { projectPath } from "@/lib/open"
 
 const RUN_COLUMNS: ListColumn<RunSummary>[] = [
   { value: "status", label: "Status", cell: (r) => <RunStatusBadge status={r.status} /> },
@@ -80,11 +81,11 @@ export function RunsTab() {
         sortDir={sortDir}
         onSort={toggleSort}
         rowKey={(r) => r.id}
-        onRowClick={(r) => navigate(`/runs/${r.id}`)}
+        onRowClick={(r) => navigate(projectPath(r.project_id, { kind: "run", runId: r.id }))}
         renderPrimaryCell={(r) => (
           <button
             className="max-w-72 truncate font-medium hover:underline"
-            onClick={() => navigate(`/runs/${r.id}`)}
+            onClick={() => navigate(projectPath(r.project_id, { kind: "run", runId: r.id }))}
           >
             {r.workflow}
           </button>

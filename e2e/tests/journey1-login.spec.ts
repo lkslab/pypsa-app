@@ -1,5 +1,5 @@
 /**
- * Journey 1: a signed-out visitor logs in and reaches the networks list.
+ * Journey 1: a signed-out visitor logs in and reaches the projects list.
  *
  * The one journey that must start anonymous, so it throws away the session the
  * `setup` project stored. Journeys 2 and 3 omit this `test.use` and inherit it.
@@ -9,7 +9,7 @@ import { E2E_USER, ensureUser } from "../helpers/api"
 
 test.use({ storageState: { cookies: [], origins: [] } })
 
-test("logging in from the landing page lands on the networks list", async ({ page, request }) => {
+test("logging in from the landing page lands on the projects list", async ({ page, request }) => {
   // The stack may be cold. Without an admin, /login bounces to /setup.
   await ensureUser(request)
 
@@ -25,14 +25,4 @@ test("logging in from the landing page lands on the networks list", async ({ pag
   // `next` was "/", which the route table redirects to the projects list.
   await expect(page).toHaveURL(/\/projects$/)
   await expect(page.getByRole("link", { name: "PyPSA App" })).toBeVisible()
-
-  await page.getByRole("link", { name: "Networks" }).click()
-  await expect(page).toHaveURL(/\/networks$/)
-  await expect(page.getByRole("heading", { name: "Networks", level: 1 })).toBeVisible()
-
-  // The table holds the rows when the stack has networks and the empty state
-  // when it does not, and the count line sits under both. A warm stack may hold
-  // data, so neither is asserted away.
-  await expect(page.getByRole("table")).toBeVisible()
-  await expect(page.getByText(/^\d+ networks?\b/)).toBeVisible()
 })

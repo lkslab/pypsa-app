@@ -13,7 +13,7 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
 - Type scale, report document only: `text-xl` title, `text-base` section, `text-sm` body
   (`features/reports/ReportDocument.tsx`, `features/reports/Section.tsx`).
 - Weights: `font-semibold` page titles, `font-medium` emphasis and headers, regular body. Hierarchy descends
-  in weight and tone, never in size alone. `font-mono text-xs` for paths, ids, logs (`features/runs/RunDetailPage.tsx`).
+  in weight and tone, never in size alone. `font-mono text-xs` for paths, ids, logs (`features/runs/RunTab.tsx`).
 - Spacing: Tailwind 4px grid only. No arbitrary `[Npx]` sizes; `h-[22px]` is `h-6`, `[35px]` is `h-9`.
   Page container `px-6 py-10 gap-8` (`features/projects/ProjectsListPage.tsx`), sections `gap-8`, inside a
   block `gap-2` to `gap-4`, toolbars `px-3 py-1.5` (`components/shell/IdentityBar.tsx`).
@@ -47,15 +47,15 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
   `p.text-sm.text-muted-foreground` left, actions right (`ProjectsListPage.tsx`). Admin `max-w-6xl`.
 - Detail page: `flex h-full flex-col` > `IdentityBar` (`h-9 border-b bg-background px-3`, actions pinned
   right) > `SectionTabs` (`TabsList variant="line" m-2`) > body (`shell/IdentityBar.tsx`,
-  `shell/SectionTabs.tsx`, `features/runs/RunDetailPage.tsx`). Tabs switch sections, never hold actions.
+  `shell/SectionTabs.tsx`, `features/runs/RunTab.tsx`). Tabs switch sections, never hold actions.
 - Form page: `mx-auto max-w-4xl px-6 py-10`, list-page header row, then one `SettingsSection` per topic:
   `grid md:grid-cols-[14rem_minmax(0,1fr)] gap-8 py-6 border-b last:border-b-0`, left cell
   `h2.text-sm.font-medium` + one-line `p.text-xs.text-muted-foreground`, right cell the controls at
   `max-w-sm`. No `Card` (`features/settings/SettingsPage.tsx`).
 - Containers: white space groups, surfaces emphasize. One `Card` per view at most, and only around a table
   or a floating panel. No card inside a card, no bordered section wrappers.
-- Metadata: one `·`-separated `text-xs text-muted-foreground` line (`RunDetailPage.tsx` log toolbar,
-  `features/networks/NetworksListPage.tsx`).
+- Metadata: one `·`-separated `text-xs text-muted-foreground` line (`RunTab.tsx` log toolbar,
+  `features/runs/RunsListPage.tsx`).
 - Metric blocks (reports, run overview): label `text-xs text-muted-foreground`, hero number
   `text-2xl font-semibold tabular-nums`, one context or delta line, one metadata line, left-aligned. No
   sparkline without an axis.
@@ -116,7 +116,7 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
 - Every input has a `FieldLabel`. Placeholder is an example value, never an instruction and never
   "e.g." (`placeholder="Search projects…"`, `placeholder="sk-…"`).
 - Input by intent: up to four options `ToggleGroup` (`SettingsPage.tsx` theme), more `Select`, long or
-  searchable lists `Combobox` (`RunDetailPage.tsx`). Booleans `Switch`.
+  searchable lists `Combobox` (`RunTab.tsx`). Booleans `Switch`.
 - Over five fields: rest under a `Collapsible` "Advanced" (`BlockDialog.tsx`). Password inputs get a
   show/hide toggle in an `InputGroup` and live requirement feedback.
 - Dialog forms are a `<form onSubmit>` so Enter submits, autofocus the first field, carry a Cancel
@@ -150,7 +150,7 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
 - No entrance or stagger animation on page content, tables, or panels.
 - Overlays keep the shadcn `tw-animate-css` defaults (`src/index.css` line 3).
 - Transitions only on color, opacity, transform, 120 to 200 ms (`transition-colors`,
-  `transition-opacity` in `RunDetailPage.tsx`). `animate-spin` for spinners, `animate-pulse` for skeletons.
+  `transition-opacity` in `RunTab.tsx`). `animate-spin` for spinners, `animate-pulse` for skeletons.
 
 ## 8. Accessibility and responsive
 
@@ -188,7 +188,7 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
 New screens must match one of these (`src/App.tsx` route table):
 
 - `/projects` list page: `features/projects/ProjectsListPage.tsx`
-- `/runs/:runId` detail page: `features/runs/RunDetailPage.tsx`
+- `/projects/:projectId/runs/:runId` run tab: `features/runs/RunTab.tsx`
 - `/settings` form page: `features/settings/SettingsPage.tsx`
 
 Screenshots (`frontend/screenshots/<route>-{light,dark}.png`, 1440px wide) are captured once the code
