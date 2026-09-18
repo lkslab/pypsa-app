@@ -1,10 +1,11 @@
 /**
  * The workspace frame, one of three states depending on whether the editor has
- * anything open and whether the chat is showing. An empty editor hands the whole
- * frame to the chat, full width - there is nothing else to look at yet. Once a
- * tab is open the frame splits the editor and the chat side by side (draggable,
- * remembered per session), or shows the editor alone when the chat is closed
- * or off-screen. The project tree lives in the app sidebar, not here.
+ * anything open and whether the chat is showing. An empty editor in an untouched
+ * project hands the whole frame to the chat, full width - there is nothing else
+ * to look at yet. Once a tab is open, or the project has any content, the frame
+ * splits the editor and the chat side by side (draggable, remembered per
+ * session), or shows the editor alone when the chat is closed or off-screen.
+ * The project tree lives in the app sidebar, not here.
  */
 import { Suspense, useEffect, useState, type ReactNode } from "react"
 import { PanelRight } from "lucide-react"
