@@ -130,7 +130,7 @@ test("a network opens as a tab in its project", async ({ page, request }) => {
   // that emits no such node, so a narrower viewport here would time out silently
   // instead of failing loudly.
   const sidebar = page.locator('[data-slot="sidebar-inner"]')
-  await expect(sidebar.getByRole("link", { name: projectName })).toBeVisible()
+  await expect(sidebar.getByRole("button", { name: projectName })).toBeVisible()
   await expect(sidebar.getByRole("button", { name: "Networks", exact: true })).toBeVisible()
 
   const outlineEntry = sidebar.getByRole("button", { name: networkName })

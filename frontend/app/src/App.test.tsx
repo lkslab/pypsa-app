@@ -172,6 +172,67 @@ describe("AppRoutes", () => {
   })
 })
 
+/** A minimal project row, named for the switcher, list-endpoint shaped. */
+const projectRow = (id: string, name: string) => ({
+  id,
+  name,
+  effective_role: "owner" as const,
+  instance_visible: false,
+  is_personal: false,
+  via_admin: false,
+  path_missing: false,
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+})
+
+/** The sidebar's own root, mounted only once auth resolves past the loading spinner. */
+const sidebarInner = () =>
+  waitFor(() => {
+    const el = document.querySelector('[data-slot="sidebar-inner"]')
+    if (!el) throw new Error("sidebar not mounted yet")
+    return el as HTMLElement
+  })
+
+describe("AppRoutes sidebar", () => {
+  it("shows the switcher naming the project and the four category headings on a network route", async () => {
+    setup("/projects/p1/networks/n1", (h) => {
+      h.route("/api/v1/projects/", { data: [projectRow("p1", "Acme")], meta: { ...LIST_META, total: 1, count: 1 } })
+    })
+
+    const sidebar = await sidebarInner()
+    await within(sidebar).findByRole("button", { name: "Acme" })
+    for (const heading of ["Networks", "Runs", "Reports", "Chats"]) {
+      expect(within(sidebar).getByRole("button", { name: heading })).toBeInTheDocument()
+    }
+  })
+
+  it("reads Open a project off a project route, with no category heading and the All runs row still there", async () => {
+    setup("/settings", (h) => {
+      h.route("/api/v1/version/", { ...VERSION, runs_enabled: true })
+    })
+
+    const sidebar = await sidebarInner()
+    await within(sidebar).findByRole("button", { name: "Open a project" })
+    expect(within(sidebar).getByRole("link", { name: "All runs" })).toBeInTheDocument()
+    for (const heading of ["Networks", "Runs", "Reports", "Chats"]) {
+      expect(within(sidebar).queryByRole("button", { name: heading })).not.toBeInTheDocument()
+    }
+  })
+
+  it("shows nothing below the switcher on the runs list route and fires no /contents request", async () => {
+    setup("/runs", (h) => {
+      h.route("/api/v1/version/", { ...VERSION, runs_enabled: true })
+    })
+
+    const sidebar = await sidebarInner()
+    await within(sidebar).findByRole("button", { name: "Open a project" })
+    for (const heading of ["Networks", "Runs", "Reports", "Chats"]) {
+      expect(within(sidebar).queryByRole("button", { name: heading })).not.toBeInTheDocument()
+    }
+    expect(http.requests.some((r) => r.path.includes("/contents"))).toBe(false)
+  })
+})
+
 describe("AppRoutes mis-filed artifacts", () => {
   // A project workspace with nothing open hands the whole frame to the chat, so
   // a genuinely fresh project shows "not found" in the editor only once a

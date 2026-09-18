@@ -40,7 +40,8 @@ import { logout, useAuth } from "@/stores/auth"
 import { usePaletteStore } from "@/stores/palette"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { cn } from "@/lib/utils"
-import { SidebarProjects } from "./SidebarProjects"
+import { ProjectSwitcher } from "./ProjectSwitcher"
+import { SidebarExplorer } from "./SidebarExplorer"
 import { TasksPopover } from "./TasksPopover"
 
 /** One global-nav entry, a link with a right-side tooltip when collapsed. */
@@ -250,12 +251,17 @@ export function Sidebar() {
       </SidebarHeader>
 
       <SidebarContent>
-        <SidebarProjects expanded={expanded} />
-        <SidebarGroup className="mt-auto">
+        <SidebarGroup>
           <SidebarMenu>
-            {runsEnabled && <NavItem to="/runs" icon={Play} label="Runs" badge={<RunsBadge />} />}
+            {runsEnabled && <NavItem to="/runs" icon={Play} label="All runs" badge={<RunsBadge />} />}
           </SidebarMenu>
         </SidebarGroup>
+        <SidebarGroup className="mt-4">
+          <SidebarMenu>
+            <ProjectSwitcher expanded={expanded} />
+          </SidebarMenu>
+        </SidebarGroup>
+        <SidebarExplorer expanded={expanded} />
       </SidebarContent>
 
       <SidebarFooter>

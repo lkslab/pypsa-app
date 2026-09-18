@@ -499,13 +499,16 @@ describe("shell header chat toggle", () => {
     routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
     renderShell(`/projects/${ALPHA}`)
 
-    await screen.findByRole("button", { name: "New chat" })
+    // Scoped to the main landmark: the sidebar's Chats category carries its own
+    // "New chat" control now, same accessible name as the panel's.
+    const main = (await screen.findAllByRole("main"))[0]
+    await within(main).findByRole("button", { name: "New chat" })
     const toggle = await screen.findByRole("button", { name: /hide chat/i })
     expect(toggles()).toHaveLength(1)
     expect(toggle).toHaveAttribute("aria-pressed", "true")
 
     await userEvent.click(toggle)
-    expect(screen.queryByRole("button", { name: "New chat" })).not.toBeInTheDocument()
+    expect(within(main).queryByRole("button", { name: "New chat" })).not.toBeInTheDocument()
   })
 
   it("survives the closed panel and reopens it", async () => {
@@ -514,12 +517,13 @@ describe("shell header chat toggle", () => {
     renderShell(`/projects/${ALPHA}`)
 
     await screen.findByText("editor area")
+    const main = (await screen.findAllByRole("main"))[0]
     const toggle = await screen.findByRole("button", { name: /show chat/i })
     expect(toggle).toHaveAttribute("aria-pressed", "false")
-    expect(screen.queryByRole("button", { name: "New chat" })).not.toBeInTheDocument()
+    expect(within(main).queryByRole("button", { name: "New chat" })).not.toBeInTheDocument()
 
     await userEvent.click(toggle)
-    expect(await screen.findByRole("button", { name: "New chat" })).toBeInTheDocument()
+    expect(await within(main).findByRole("button", { name: "New chat" })).toBeInTheDocument()
   })
 
   it("stays off non-workspace routes", async () => {
@@ -546,11 +550,12 @@ describe("shell header chat toggle", () => {
     routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
     renderShell(`/projects/${ALPHA}`)
 
-    await screen.findByRole("button", { name: "New chat" })
+    const main = (await screen.findAllByRole("main"))[0]
+    await within(main).findByRole("button", { name: "New chat" })
     act(() => useTabStore.getState().close("g1", "network:n1"))
 
     const toggle = await screen.findByRole("button", { name: /hide chat/i })
     expect(toggle).toHaveAttribute("aria-disabled", "true")
-    expect(screen.getByRole("button", { name: "New chat" })).toBeInTheDocument()
+    expect(within(main).getByRole("button", { name: "New chat" })).toBeInTheDocument()
   })
 })
