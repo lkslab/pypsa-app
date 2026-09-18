@@ -113,6 +113,7 @@ export function ChatPane({
     finishedRef.current.add(liveMessageId)
     if (turn.error) liveErrorsRef.current.set(liveMessageId, turn.error)
     qc.invalidateQueries({ queryKey: keys.agentSessions() })
+    qc.invalidateQueries({ queryKey: keys.projectRoot() })
     refetch().then(() => setLiveMessageId((cur) => (cur === liveMessageId ? null : cur)))
   }, [turn.status, turn.error, refetch, liveMessageId, qc])
 

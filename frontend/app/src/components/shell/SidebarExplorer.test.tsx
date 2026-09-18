@@ -338,6 +338,35 @@ describe("SidebarExplorer chat rows (routed shell)", () => {
     ).toBeInTheDocument()
   })
 
+  it("does not fold the Chats category when the Chats plus is clicked", async () => {
+    routes([session("s1", "Grid capacity")])
+    renderShell(`/projects/${ALPHA}`)
+
+    await waitFor(() => expect(screen.getByTestId("active-session-name").textContent).toBe("Grid capacity"))
+    await userEvent.click(within(explorer()).getByRole("button", { name: "New chat" }))
+
+    expect(useWorkspaceLayout.getState().foldedCategories).toEqual([])
+  })
+
+  it("refreshes the Chats list after a session delete invalidates project contents", async () => {
+    routes([session("s1", "Grid capacity")])
+    // The invalidation this guards against refetches project contents right away
+    // (before a test could react and re-stub afterwards), so key the stubbed
+    // response itself off whether the delete has already gone out.
+    fetchStub.route(`/api/v1/projects/${ALPHA}/contents`, () =>
+      fetchStub.requests.some((r) => r.method === "DELETE" && r.path === "/api/v1/agent/sessions/s1")
+        ? EMPTY_CONTENTS
+        : { ...EMPTY_CONTENTS, sessions: [session("s1", "Grid capacity")] },
+    )
+    renderShell(`/projects/${ALPHA}`)
+
+    await within(explorer()).findByText("Grid capacity")
+    await userEvent.pointer({ keys: "[MouseRight]", target: within(explorer()).getByText("Grid capacity") })
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }))
+
+    await waitFor(() => expect(within(explorer()).queryByText("Grid capacity")).not.toBeInTheDocument())
+  })
+
   it("hides the Chats plus for a viewer", async () => {
     routes([session("s1", "Grid capacity")], "viewer")
     renderShell(`/projects/${ALPHA}`)

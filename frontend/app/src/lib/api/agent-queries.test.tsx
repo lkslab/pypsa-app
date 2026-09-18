@@ -7,6 +7,7 @@ import { renderHook, waitFor } from "@testing-library/react"
 import { useLocation } from "react-router"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { recordInvalidations, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { queryClient } from "./query-client"
 import {
   createAgentSession,
   useAgentMessages,
@@ -96,7 +97,7 @@ describe("useUpdateAgentSession", () => {
       path: "/api/v1/agent/sessions/s1",
       body: { model: "claude-haiku-4-5" },
     })
-    expect(keys(invalidated)).toEqual([`["agent-sessions"]`])
+    expect(keys(invalidated)).toEqual([`["agent-sessions"]`, `["project"]`])
   })
 
   it("resets to the default with a null model", async () => {
@@ -132,7 +133,7 @@ describe("useCreateAgentSession", () => {
     })
     // No name means the server's default, so the body carries only the project.
     expect(http.last()?.body).toEqual({ project_id: "p1" })
-    expect(keys(invalidated)).toEqual([`["agent-sessions"]`])
+    expect(keys(invalidated)).toEqual([`["agent-sessions"]`, `["project"]`])
     expect(created).toEqual(["s9"])
     // The assistant has no page of its own, so nothing navigates.
     expect(result.current.location.pathname).toBe("/")
@@ -150,6 +151,7 @@ describe("useCreateAgentSession", () => {
 describe("createAgentSession", () => {
   it("posts a session for a project id only learned at call time", async () => {
     http.reply({ id: "s9", name: "New session", project_id: "p1" })
+    const invalidated = recordInvalidations(queryClient)
     const session = await createAgentSession("p1")
 
     expect(http.last()).toMatchObject({
@@ -158,6 +160,9 @@ describe("createAgentSession", () => {
       body: { project_id: "p1" },
     })
     expect(session.id).toBe("s9")
+    // Filed under a project, so the sidebar's Chats category (and any other
+    // per-project view) must refetch, not just the session list.
+    expect(keys(invalidated)).toEqual([`["agent-sessions"]`, `["project"]`])
   })
 
   it("throws on a refused create rather than returning a half session", async () => {
@@ -187,6 +192,6 @@ describe("useDeleteAgentSession", () => {
 
     expect(http.last()).toMatchObject({ method: "DELETE", path: "/api/v1/agent/sessions/s1" })
     expect(client.getQueryData(["agent-messages", "s1"])).toBeUndefined()
-    expect(keys(invalidated)).toEqual([`["agent-sessions"]`])
+    expect(keys(invalidated)).toEqual([`["agent-sessions"]`, `["project"]`])
   })
 })

@@ -86,11 +86,8 @@ function NewChatButton({ projectId }: { projectId: string }) {
     <button
       type="button"
       aria-label="New chat"
-      onClick={(e) => {
-        e.stopPropagation()
-        requestNewChat(projectId)
-      }}
-      className="flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground opacity-0 hover:bg-list-item-hover hover:text-foreground group-hover:opacity-100"
+      onClick={() => requestNewChat(projectId)}
+      className="flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground opacity-0 hover:bg-list-item-hover hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
     >
       <Plus className="size-3.5" />
     </button>
