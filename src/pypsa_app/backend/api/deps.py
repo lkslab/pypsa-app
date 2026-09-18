@@ -149,17 +149,21 @@ def resolve_access(
     if project is None:
         raise HTTPException(404, not_found)
 
+    instance_visible_enabled = settings.sharing_instance_visible_enabled
     access = effective_role(
-        user,
-        project,
-        instance_visible_enabled=settings.sharing_instance_visible_enabled,
+        user, project, instance_visible_enabled=instance_visible_enabled
     )
     if access.role is None:
         raise HTTPException(404, not_found)
     if not satisfies(access, minimum):
         raise HTTPException(403, f"You need the {minimum.value} role on this project.")
 
-    if access.via_admin and (request.method != "GET" or not project.instance_visible):
+    # The GET exemption below only holds while the setting is on: with it off,
+    # effective_role granted no implicit viewer, so an admin's read is a
+    # genuine override on a project nobody else can see, not a plain read of
+    # something already open to everyone.
+    project_open_to_everyone = instance_visible_enabled and project.instance_visible
+    if access.via_admin and (request.method != "GET" or not project_open_to_everyone):
         audit_admin_override(
             user, project, action=f"{request.method} {request.url.path}"
         )

@@ -393,6 +393,26 @@ def test_admin_reading_an_instance_visible_project_is_not_audited(
     assert not [r for r in caplog.records if r.message == "admin.override"]
 
 
+def test_admin_reading_an_instance_visible_project_is_audited_when_sharing_is_off(
+    app: FastAPI,
+    db: Session,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With the setting off, effective_role grants no implicit viewer, so an
+    admin's GET is a genuine override, not a plain read of an open project."""
+    project = add_project(db, add_user(db), instance_visible=True, name="open")
+    authenticate_as(app, admin_user(db))
+    monkeypatch.setattr(settings, "sharing_instance_visible_enabled", False)
+
+    with caplog.at_level(logging.INFO, logger="pypsa_app.backend.audit"):
+        res = TestClient(app).get(f"/projects/{project.id}")
+
+    assert res.status_code == 200
+    [record] = [r for r in caplog.records if r.message == "admin.override"]
+    assert record.project_id == str(project.id)
+
+
 def test_unknown_project_is_404(app: FastAPI) -> None:
     res = TestClient(app).get(f"/projects/{uuid.uuid4()}")
 
