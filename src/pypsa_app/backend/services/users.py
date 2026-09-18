@@ -1,5 +1,4 @@
-"""Users service: admin list/stats/create/role/approve/reset/disable/enable/delete,
-plus user-backend assignment."""
+"""Users service: admin list/stats/create/role/approve/reset/disable/enable/delete."""
 
 import logging
 from uuid import UUID
@@ -317,27 +316,3 @@ def get_user_or_raise(db: Session, user_id: UUID) -> User:
     if user is None:
         raise UserAdminError(404, "User not found")
     return user
-
-
-def assign_backend(db: Session, user: User, backend: SnakedispatchBackend) -> None:
-    """Link a user to a backend. Refuses if the pair already exists."""
-    if backend in user.backends:
-        msg = "User already assigned to this backend"
-        raise UserAdminError(409, msg)
-
-    user.backends.append(backend)
-    db.commit()
-
-    logger.info("User %s assigned to backend %s", user.username, backend.name)
-
-
-def unassign_backend(db: Session, user: User, backend: SnakedispatchBackend) -> None:
-    """Unlink a user from a backend. Refuses if the pair does not exist."""
-    if backend not in user.backends:
-        msg = "User is not assigned to this backend"
-        raise UserAdminError(404, msg)
-
-    user.backends.remove(backend)
-    db.commit()
-
-    logger.info("User %s unassigned from backend %s", user.username, backend.name)

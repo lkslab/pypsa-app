@@ -61,50 +61,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/backends/{backend_id}/users": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Backend Users
-         * @description List users assigned to a backend.
-         */
-        get: operations["list_backend_users_api_v1_admin_backends__backend_id__users_get"];
-        put?: never;
-        /**
-         * Assign User To Backend
-         * @description Assign a user to a backend.
-         */
-        post: operations["assign_user_to_backend_api_v1_admin_backends__backend_id__users_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/backends/{backend_id}/users/{user_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /**
-         * Unassign User From Backend
-         * @description Remove a user from a backend.
-         */
-        delete: operations["unassign_user_from_backend_api_v1_admin_backends__backend_id__users__user_id__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/admin/cache/networks": {
         parameters: {
             query?: never;
@@ -414,52 +370,6 @@ export interface paths {
          */
         post: operations["approve_user_api_v1_admin_users__user_id__approve_post"];
         delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/users/{user_id}/backends": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List User Backends
-         * @description List backends assigned to a user.
-         */
-        get: operations["list_user_backends_api_v1_admin_users__user_id__backends_get"];
-        put?: never;
-        /**
-         * Assign Backend To User
-         * @description Assign a backend to a user (mirror of POST /backends/{id}/users).
-         */
-        post: operations["assign_backend_to_user_api_v1_admin_users__user_id__backends_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/users/{user_id}/backends/{backend_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /**
-         * Unassign Backend From User
-         * @description Remove a backend from a user.
-         *
-         *     Mirror of DELETE /backends/{id}/users/{user_id}.
-         */
-        delete: operations["unassign_backend_from_user_api_v1_admin_users__user_id__backends__backend_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2617,17 +2527,6 @@ export interface components {
             setup_required: boolean;
         };
         /**
-         * BackendAssign
-         * @description Request body for assigning a backend to a user.
-         */
-        BackendAssign: {
-            /**
-             * Backend Id
-             * Format: uuid
-             */
-            backend_id: string;
-        };
-        /**
          * BackendPublicResponse
          * @description Backend info visible to regular users (no internal URL).
          */
@@ -4223,17 +4122,6 @@ export interface components {
             message_id: string;
         };
         /**
-         * UserBackendAssign
-         * @description Request body for assigning a user to a backend.
-         */
-        UserBackendAssign: {
-            /**
-             * User Id
-             * Format: uuid
-             */
-            user_id: string;
-        };
-        /**
          * UserCreate
          * @description Request body for an admin creating an active user with a password.
          */
@@ -4498,108 +4386,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BackendResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_backend_users_api_v1_admin_backends__backend_id__users_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Backend UUID */
-                backend_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["UserResponse"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    assign_user_to_backend_api_v1_admin_backends__backend_id__users_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Backend UUID */
-                backend_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UserBackendAssign"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MessageResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    unassign_user_from_backend_api_v1_admin_backends__backend_id__users__user_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description User UUID */
-                user_id: string;
-                /** @description Backend UUID */
-                backend_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MessageResponse"];
                 };
             };
             /** @description Validation Error */
@@ -5100,107 +4886,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_user_backends_api_v1_admin_users__user_id__backends_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description User UUID */
-                user_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BackendResponse"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    assign_backend_to_user_api_v1_admin_users__user_id__backends_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description User UUID */
-                user_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["BackendAssign"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MessageResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    unassign_backend_from_user_api_v1_admin_users__user_id__backends__backend_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                backend_id: string;
-                /** @description User UUID */
-                user_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MessageResponse"];
                 };
             };
             /** @description Validation Error */

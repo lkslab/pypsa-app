@@ -1289,6 +1289,47 @@ def test_agent_run_unknown_backend_is_403(
     assert r.json()["detail"] == "You don't have access to the requested backend"
 
 
+def test_agent_run_with_a_restricted_backend_is_403_for_a_non_allowlisted_member(
+    agent_client: TestClient, db: Session
+) -> None:
+    """The back channel shares resolve_run_target, so a member picking a
+    backend restricted to someone else 403s exactly like the human route. A
+    second, unrestricted backend keeps ``available`` non-empty, so the
+    request lands on the specific-backend 403 branch rather than the
+    no-backends-at-all 503."""
+    user = add_user(db)
+    token, _, project = _mint_turn_with_project(db, user)
+    _mark_workflow_cloned(project)
+    backend = _add_backend(db)
+    _add_backend(db, "other-backend")
+    other = add_user(db)
+    backend.allowlist_users.append(other)
+    db.commit()
+
+    r = _submit_run(
+        agent_client, token, configfile="a.yaml", backend_id=str(backend.id)
+    )
+
+    assert r.status_code == 403
+    assert r.json()["detail"] == "You don't have access to the requested backend"
+
+
+def test_agent_run_with_an_unrestricted_backend_succeeds_for_a_member(
+    agent_client: TestClient, db: Session, monkeypatch
+) -> None:
+    user = add_user(db)
+    token, _, project = _mint_turn_with_project(db, user)
+    _mark_workflow_cloned(project)
+    backend = _add_backend(db)
+    _mock_client(monkeypatch)
+
+    r = _submit_run(
+        agent_client, token, configfile="a.yaml", backend_id=str(backend.id)
+    )
+
+    assert r.status_code == 201, r.text
+
+
 def test_agent_run_ambiguous_backend_is_400(
     agent_client: TestClient, db: Session
 ) -> None:
