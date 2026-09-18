@@ -50,10 +50,10 @@ def dispatch_network(*, snapshots: pd.DatetimeIndex | None = None) -> pypsa.Netw
     transmission, `dc1` a transmission link, `electro1` an AC->H2 conversion
     link, `conv3` a three-port AC/AC/H2 link, `pipeline1` H2-H2 transmission).
     `line1`/`tr1` carry `x`/`r` so `optimize` can post-process them. Loads at
-    `a2` and `h0` vary over the snapshots; `wind1` prices through
+    `a2` and `h0` vary over the snapshots. `wind1` prices through
     `marginal_cost` so the LP has a well-posed objective.
 
-    `snapshots` defaults to 6 hourly snapshots from 2024-01-01; pass a
+    `snapshots` defaults to 6 hourly snapshots from 2024-01-01. Pass a
     differently-timed index of the same length to shift the time series.
     """
     n = pypsa.Network()
@@ -198,7 +198,7 @@ def _energy_reference(n: pypsa.Network, bus_carrier: str) -> pd.DataFrame:
             nice_names=False,
             drop_zero=False,
             # `round=None` inherits the module's coarse default (see
-            # `test_map_metrics._results_reference`); ask for full precision.
+            # `test_map_metrics._results_reference`), so ask for full precision here.
             round=12,
         )
         .groupby(level=["bus", "carrier"])

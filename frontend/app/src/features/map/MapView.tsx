@@ -101,7 +101,7 @@ interface TimeQuery {
  * by a previously chosen step, so a deep link's step is picked once instead
  * of cascading through intermediate widenings across renders. A whole-horizon
  * range collapses to step undefined / window null, the same key as the very
- * first request, so it never refetches; a step matching the server's
+ * first request, so it never refetches. A step matching the server's
  * whole-horizon default, with no window narrowing, also stays on that entry
  * - comparing against the currently displayed payload's own step instead
  * would flip-flop between two cache keys forever on a range whose step sits

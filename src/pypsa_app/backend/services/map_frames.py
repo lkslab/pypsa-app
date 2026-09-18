@@ -7,7 +7,7 @@ transmission branch set stays one definition. Never builds a `pypsa.Network`.
 Vocabulary, matching the parity contract this module is built against (see
 `.docs/map-time/shared.md`). `X` is the resolved bus carrier, `T(X)` its
 transmission carriers. Per snapshot, a one-port member contributes at its
-attached `X` bus with its own `sign` column, reading the `p` output; a branch
+attached `X` bus with its own `sign` column, reading the `p` output. A branch
 member contributes at each of its ports on an `X` bus with sign -1, reading
 `p{k}`, `k` being that port's 0-based position by connection `order_key`.
 Members whose own carrier is in `T(X)` are excluded from the bus side.
@@ -73,8 +73,8 @@ _DAY_THRESHOLD = 24.0 * 90.0
 # members, `p0` for branch ports.
 _RESULT_OUTPUTS = frozenset({"p", "p0"})
 
-# `map_metrics.ONE_PORT_COMPONENTS` omits Load (it has no nominal-capacity
-# attribute); energy balance needs it, with its own `sign` of -1.
+# `map_metrics.ONE_PORT_COMPONENTS` omits Load, which has no nominal-capacity
+# attribute, but energy balance needs it, with its own `sign` of -1.
 _ONE_PORT_COMPONENTS = (*ONE_PORT_COMPONENTS, "Load")
 
 # `end - start`, for a single-snapshot horizon, has no real spacing to read.
@@ -147,7 +147,7 @@ def network_map_frames(
     first carrier by name. Raises `UnknownBusCarrierError` when `bus_carrier`
     is given and no bus carries it.
 
-    `step` defaults to `pick_step` of the whole horizon; a timestamp step on a
+    `step` defaults to `pick_step` of the whole horizon. A timestamp step on a
     non-timestamp axis is coerced to `"snapshot"`. `start`/`end` window the
     snapshots (inclusive/exclusive) and are ignored on a non-timestamp axis.
 
@@ -304,7 +304,7 @@ def _energy_unit(buses: pd.DataFrame, resolved: str) -> str:
 def _to_naive_utc(value: datetime) -> datetime:
     """`value` converted to UTC with tzinfo dropped, unchanged if already naive.
 
-    The snapshot axis is a naive TIMESTAMP; DuckDB compares a TIMESTAMPTZ
+    The snapshot axis is a naive TIMESTAMP. DuckDB compares a TIMESTAMPTZ
     against it through its own session time zone, not necessarily UTC, so an
     aware bound must be normalised before binding.
     """
@@ -442,7 +442,7 @@ def _one_port_rows(
 ) -> pd.DataFrame:
     """`(bus, carrier, sign, output_view, name)` rows, one per active `X`-bus port.
 
-    Every one-port member reads the `p` output; `output_view` is carried as a
+    Every one-port member reads the `p` output. `output_view` is carried as a
     column so the caller can group contributions by which output view to join.
     """
     frames = []

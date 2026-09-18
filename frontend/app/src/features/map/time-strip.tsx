@@ -16,8 +16,8 @@ export function TimeStrip(props: {
   horizon: MapHorizon | null
   datetime: boolean
   step: Step
-  // Null exactly when horizon is - the locked and no-horizon-yet branches
-  // below return before either prop is read.
+  // Null exactly when horizon is null, the locked and no-horizon-yet
+  // branches below return before either prop is read.
   range: Range | null
   onRange: (r: Range) => void
   locked: boolean
