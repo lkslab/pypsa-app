@@ -128,7 +128,9 @@ test("a run launched from a new project reaches completed", async ({ page }) => 
   // outlet (components/shell/AppShell.tsx) inside the sidebar's own
   // (components/ui/sidebar.tsx), and the inner one is the run's page.
   const runPage = page.getByRole("main").last()
-  const status = runPage.getByText(RUN_STATUS)
+  // Scoped to the status badge: the run tab's status glyph (RunStatusDot) carries
+  // an SVG <title> with the same label, so a bare getByText would match two nodes.
+  const status = runPage.locator('[data-slot="badge"]').filter({ hasText: RUN_STATUS })
 
   await expect(status).toBeVisible()
 
@@ -159,7 +161,9 @@ test("a failing run names the failing rule on the Overview", async ({ page }) =>
   await page.getByRole("tab", { name: "Overview" }).click()
 
   const runPage = page.getByRole("main").last()
-  const status = runPage.getByText(RUN_STATUS)
+  // Scoped to the status badge: the run tab's status glyph (RunStatusDot) carries
+  // an SVG <title> with the same label, so a bare getByText would match two nodes.
+  const status = runPage.locator('[data-slot="badge"]').filter({ hasText: RUN_STATUS })
 
   await expect(status).toBeVisible()
 
