@@ -1,24 +1,19 @@
-"""Admin user management routes.
-
-Includes CRUD and user-side mirrors of the user↔backend many-to-many
-relationship.
-"""
+"""Admin user management routes."""
 
 from typing import Annotated
-from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Response
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import (
     get_active_user,
+    get_backend_registry,
     get_db,
     get_user,
     require_permission,
 )
 from pypsa_app.backend.models import (
     Permission,
-    SnakedispatchBackend,
     User,
 )
 from pypsa_app.backend.pagination import FilteredListParams
@@ -29,9 +24,9 @@ from pypsa_app.backend.schemas.auth import (
     UserResponse,
     UserRoleUpdate,
 )
-from pypsa_app.backend.schemas.backend import BackendAssign, BackendResponse
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.services import users as users_service
+from pypsa_app.backend.services.backend_registry import BackendRegistry
 from pypsa_app.backend.services.email import send_account_approved_email
 
 router = APIRouter()
@@ -133,49 +128,8 @@ def delete_user(
     user: Annotated[User, Depends(get_user(Permission.USERS_MANAGE))],
     admin: Annotated[User, Depends(get_active_user)],
     db: Annotated[Session, Depends(get_db)],
+    registry: Annotated[BackendRegistry, Depends(get_backend_registry)],
 ) -> MessageResponse:
-    """Delete a user"""
-    username = users_service.delete_user(db, user, actor=admin)
+    """Delete a user, taking their personal project along with it."""
+    username = users_service.delete_user(db, user, actor=admin, registry=registry)
     return MessageResponse(message=f"User {username} deleted successfully")
-
-
-# --- User-side many-to-many mirrors ---
-
-
-@router.get("/users/{user_id}/backends", response_model=list[BackendResponse])
-def list_user_backends(
-    user: Annotated[User, Depends(get_user(Permission.BACKENDS_MANAGE))],
-) -> list[SnakedispatchBackend]:
-    """List backends assigned to a user."""
-    return user.backends
-
-
-@router.post("/users/{user_id}/backends")
-def assign_backend_to_user(
-    body: BackendAssign,
-    user: Annotated[User, Depends(get_user(Permission.BACKENDS_MANAGE))],
-    db: Annotated[Session, Depends(get_db)],
-) -> MessageResponse:
-    """Assign a backend to a user (mirror of POST /backends/{id}/users)."""
-    backend = users_service.get_backend_or_raise(db, body.backend_id)
-    users_service.assign_backend(db, user, backend)
-    return MessageResponse(
-        message=f"Backend {backend.name} assigned to user {user.username}"
-    )
-
-
-@router.delete("/users/{user_id}/backends/{backend_id}")
-def unassign_backend_from_user(
-    backend_id: UUID,
-    user: Annotated[User, Depends(get_user(Permission.BACKENDS_MANAGE))],
-    db: Annotated[Session, Depends(get_db)],
-) -> MessageResponse:
-    """Remove a backend from a user.
-
-    Mirror of DELETE /backends/{id}/users/{user_id}.
-    """
-    backend = users_service.get_backend_or_raise(db, backend_id)
-    users_service.unassign_backend(db, user, backend)
-    return MessageResponse(
-        message=f"Backend {backend.name} removed from user {user.username}"
-    )

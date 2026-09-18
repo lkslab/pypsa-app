@@ -188,14 +188,44 @@ def test_effective_role_matrix(
     if member_role is not None:
         membered(p, u, member_role)
 
-    assert effective_role(u, p) == expected
+    assert effective_role(u, p, instance_visible_enabled=True) == expected
+
+
+# --- effective_role: the instance_visible_enabled flag itself -------------
+
+
+def test_instance_visible_flag_on_plus_setting_enabled_gives_viewer() -> None:
+    u = user()
+    p = project(instance_visible=True)
+
+    assert effective_role(u, p, instance_visible_enabled=True) == Access(
+        role=ProjectRole.VIEWER, via_admin=False
+    )
+
+
+def test_instance_visible_flag_on_plus_setting_disabled_gives_no_access() -> None:
+    u = user()
+    p = project(instance_visible=True)
+
+    assert effective_role(u, p, instance_visible_enabled=False) == Access(
+        role=None, via_admin=False
+    )
+
+
+def test_membership_still_wins_when_instance_visible_enabled_is_false() -> None:
+    u = user()
+    p = membered(project(instance_visible=True), u, ProjectRole.EDITOR)
+
+    assert effective_role(u, p, instance_visible_enabled=False) == Access(
+        role=ProjectRole.EDITOR, via_admin=False
+    )
 
 
 def test_admin_with_an_explicit_editor_row_resolves_editor_not_owner() -> None:
     admin = user(UserRole.ADMIN)
     p = membered(project(), admin, ProjectRole.EDITOR)
 
-    access = effective_role(admin, p)
+    access = effective_role(admin, p, instance_visible_enabled=True)
 
     assert access == Access(role=ProjectRole.EDITOR, via_admin=False)
 
@@ -204,7 +234,7 @@ def test_admin_without_a_row_resolves_owner_via_admin() -> None:
     admin = user(UserRole.ADMIN)
     p = project()
 
-    access = effective_role(admin, p)
+    access = effective_role(admin, p, instance_visible_enabled=True)
 
     assert access == Access(role=ProjectRole.OWNER, via_admin=True)
 
@@ -213,7 +243,9 @@ def test_disabled_admin_resolves_no_access() -> None:
     admin = user(UserRole.ADMIN, UserStatus.DISABLED)
     p = project()
 
-    assert effective_role(admin, p) == Access(role=None, via_admin=False)
+    assert effective_role(admin, p, instance_visible_enabled=True) == Access(
+        role=None, via_admin=False
+    )
 
 
 def test_local_modes_synthetic_system_admin_gets_the_same_admin_bypass() -> None:
@@ -222,7 +254,9 @@ def test_local_modes_synthetic_system_admin_gets_the_same_admin_bypass() -> None
     system.id = uuid.uuid4()
     p = project()
 
-    assert effective_role(system, p) == Access(role=ProjectRole.OWNER, via_admin=True)
+    assert effective_role(system, p, instance_visible_enabled=True) == Access(
+        role=ProjectRole.OWNER, via_admin=True
+    )
 
 
 # --- membership_role: the row alone, no admin or visibility bypass --------
@@ -281,11 +315,18 @@ def test_visible_projects_clause_agrees_with_effective_role_row_by_row_for_non_a
 
     for caller in (owner, viewer, stranger):
         visible_ids = set(
-            db.scalars(select(Project.id).where(visible_projects_clause(caller))).all()
+            db.scalars(
+                select(Project.id).where(
+                    visible_projects_clause(caller, instance_visible_enabled=True)
+                )
+            ).all()
         )
         for candidate in (mine, visible_to_all, private_to_others):
             db.refresh(candidate)
-            expected = effective_role(caller, candidate).role is not None
+            expected = (
+                effective_role(caller, candidate, instance_visible_enabled=True).role
+                is not None
+            )
             assert (candidate.id in visible_ids) is expected, (
                 caller.username,
                 candidate.name,
@@ -302,11 +343,15 @@ def test_visible_projects_clause_hides_from_admins_what_effective_role_would_gra
     hidden = add_project(db, owner, name="hidden-from-admins-list")
 
     visible_ids = set(
-        db.scalars(select(Project.id).where(visible_projects_clause(admin))).all()
+        db.scalars(
+            select(Project.id).where(
+                visible_projects_clause(admin, instance_visible_enabled=True)
+            )
+        ).all()
     )
 
     assert hidden.id not in visible_ids
-    assert effective_role(admin, hidden) == Access(
+    assert effective_role(admin, hidden, instance_visible_enabled=True) == Access(
         role=ProjectRole.OWNER, via_admin=True
     )
 
@@ -321,7 +366,31 @@ def test_visible_projects_clause_admin_still_sees_memberships_and_instance_visib
     mine = add_project(db, admin, name="mine")
 
     visible_ids = set(
-        db.scalars(select(Project.id).where(visible_projects_clause(admin))).all()
+        db.scalars(
+            select(Project.id).where(
+                visible_projects_clause(admin, instance_visible_enabled=True)
+            )
+        ).all()
     )
 
     assert visible_ids == {visible.id, mine.id}
+
+
+def test_visible_projects_clause_excludes_instance_visible_when_disabled(
+    db: Session,
+) -> None:
+    owner = add_user(db)
+    stranger = add_user(db)
+    mine = add_project(db, stranger, name="mine")
+    visible_to_all = add_project(db, owner, instance_visible=True, name="open")
+
+    visible_ids = set(
+        db.scalars(
+            select(Project.id).where(
+                visible_projects_clause(stranger, instance_visible_enabled=False)
+            )
+        ).all()
+    )
+
+    assert visible_ids == {mine.id}
+    assert visible_to_all.id not in visible_ids

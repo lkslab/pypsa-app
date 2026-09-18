@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING
 import httpx
 from prefect.deployments.flow_runs import arun_deployment
 from prefect.exceptions import ObjectNotFound
-from sqlalchemy import select
+from sqlalchemy import exists, or_, select
 from starlette.concurrency import run_in_threadpool
 
 from pypsa_app.backend.errors import DomainError, TaskBackendUnavailableError
@@ -30,6 +30,7 @@ from pypsa_app.backend.models import (
     RunStatus,
     SnakedispatchBackend,
     User,
+    backend_allowlist,
 )
 from pypsa_app.backend.permissions import is_admin
 from pypsa_app.backend.services.backend_registry import is_local_backend
@@ -73,7 +74,10 @@ class RunCreateParams:
 def get_user_backends(user: User, db: Session) -> Sequence[SnakedispatchBackend]:
     """Return active backends available to the user.
 
-    An admin gets all active backends, bypassing the assignment table.
+    An admin gets every active backend. A member gets every active backend
+    with no allowlist rows at all (open to everyone) plus every active
+    backend with a row naming them: a backend is restricted exactly when it
+    has at least one allowlist row.
     """
     if is_admin(user):
         return db.scalars(
@@ -81,10 +85,24 @@ def get_user_backends(user: User, db: Session) -> Sequence[SnakedispatchBackend]
             .where(SnakedispatchBackend.is_active.is_(True))
             .order_by(SnakedispatchBackend.name)
         ).all()
+
+    is_restricted = exists(
+        select(backend_allowlist.c.backend_id).where(
+            backend_allowlist.c.backend_id == SnakedispatchBackend.id
+        )
+    )
+    is_allowlisted_for_user = exists(
+        select(backend_allowlist.c.backend_id).where(
+            backend_allowlist.c.backend_id == SnakedispatchBackend.id,
+            backend_allowlist.c.user_id == user.id,
+        )
+    )
     return db.scalars(
         select(SnakedispatchBackend)
-        .join(SnakedispatchBackend.users)
-        .where(User.id == user.id, SnakedispatchBackend.is_active.is_(True))
+        .where(
+            SnakedispatchBackend.is_active.is_(True),
+            or_(~is_restricted, is_allowlisted_for_user),
+        )
         .order_by(SnakedispatchBackend.name)
     ).all()
 

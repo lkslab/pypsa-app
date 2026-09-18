@@ -40,3 +40,13 @@ class TaskBackendUnavailableError(DomainError):
     """A background flow could not be submitted during a Prefect startup window."""
 
     status_code = 503
+
+
+class SharingDisabledError(DomainError):
+    """A project tried to turn on instance-wide visibility while the instance
+    has sharing disabled."""
+
+    status_code = 422
+
+    def __init__(self) -> None:
+        super().__init__("Instance-wide visibility is disabled on this instance")

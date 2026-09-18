@@ -28,9 +28,12 @@ def add_user(
     *,
     role: UserRole = UserRole.MEMBER,
     status: UserStatus = UserStatus.ACTIVE,
+    email: str | None = None,
 ) -> User:
     """A committed user with a unique username, active by default."""
-    user = User(username=f"u-{uuid.uuid4().hex[:8]}", role=role, status=status)
+    user = User(
+        username=f"u-{uuid.uuid4().hex[:8]}", role=role, status=status, email=email
+    )
     db.add(user)
     db.commit()
     db.refresh(user)

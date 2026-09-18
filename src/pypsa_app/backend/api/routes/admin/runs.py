@@ -22,6 +22,7 @@ from pypsa_app.backend.schemas.run import RunListResponse
 from pypsa_app.backend.services import run_control
 from pypsa_app.backend.services.backend_registry import BackendRegistry
 from pypsa_app.backend.services.run_queries import list_all_runs_page
+from pypsa_app.backend.settings import settings
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -49,7 +50,11 @@ def delete_run_admin(
     if not run:
         raise HTTPException(404, "Run not found")
 
-    access = effective_role(admin, run.project)
+    access = effective_role(
+        admin,
+        run.project,
+        instance_visible_enabled=settings.sharing_instance_visible_enabled,
+    )
     # via_admin always resolves to OWNER, so it must be audited explicitly or
     # satisfies would silently wave it through.
     if access.via_admin or not satisfies(access, ProjectRole.EDITOR):

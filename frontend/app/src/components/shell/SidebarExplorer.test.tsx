@@ -22,6 +22,12 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
 }))
 
+vi.mock("@/components/ui/resizable", () => ({
+  ResizablePanelGroup: ({ children }: { children?: React.ReactNode }) => <div data-testid="panel-group">{children}</div>,
+  ResizablePanel: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  ResizableHandle: () => <div data-testid="resize-handle" />,
+}))
+
 const PROJECTS = "/api/v1/projects/"
 const ALPHA = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 const SESSIONS_PATH = "/api/v1/agent/sessions/"
@@ -226,10 +232,9 @@ describe("SidebarExplorer chat rows (routed shell)", () => {
     for (const s of sessions) fetchStub.route(`/api/v1/agent/sessions/${s.id}/messages`, [], 200)
   }
 
-  // No tab is opened, so the editor stays empty and WorkspaceFrame renders the
-  // chat panel alone (fill mode) rather than the resizable editor/chat split -
-  // the split's drag handle is a real focusable element that would otherwise
-  // steal focus away from the rename input mid-test.
+  // The resizable split is mocked above (see the module-level vi.mock), since
+  // its real drag handle is a focusable element that would otherwise steal
+  // focus away from the rename input mid-test.
   const renderShell = (path: string) => {
     const Wrapper = wrapper(testQueryClient(), [path])
     return render(

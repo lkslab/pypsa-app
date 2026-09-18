@@ -26,10 +26,16 @@ export type DialogRequest =
   | { kind: "deleteSession"; id: string; label: string }
   | { kind: "createUser" }
   | { kind: "resetPassword"; id: string; label: string }
+  /** Admin-only: edit which users may use a snakedispatch backend. */
+  | { kind: "backendAllowlist"; id: string; label: string }
   /** Adopt a checkout or a `.nc` file on this machine. Local mode only. */
   | { kind: "open-local" }
-  /** The project is read by id, so a rename elsewhere cannot leave stale words here. */
-  | { kind: "edit-project"; projectId: string }
+  /**
+   * The project is read by id, so a rename elsewhere cannot leave stale words
+   * here. `tab` picks which of the dialog's tabs opens; omitted, it defaults to
+   * "general" for an owner and "members" for anyone else.
+   */
+  | { kind: "edit-project"; projectId: string; tab?: "general" | "members" }
   | { kind: "delete-project"; projectId: string }
 
 interface DialogStore {

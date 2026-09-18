@@ -1,22 +1,20 @@
-"""Admin Snakedispatch-backend management + backend-side user assignments."""
+"""Admin Snakedispatch-backend management."""
 
 from collections.abc import Sequence
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from pypsa_app.backend.api.deps import (
+    get_active_user,
     get_backend,
     get_db,
-    get_user,
     require_permission,
 )
 from pypsa_app.backend.models import Permission, SnakedispatchBackend, User
-from pypsa_app.backend.schemas.auth import UserResponse
-from pypsa_app.backend.schemas.backend import BackendResponse, UserBackendAssign
-from pypsa_app.backend.schemas.common import MessageResponse
+from pypsa_app.backend.schemas.backend import BackendAllowlistUpdate, BackendResponse
 from pypsa_app.backend.services import users as users_service
 
 router = APIRouter()
@@ -29,7 +27,9 @@ def list_backends(
 ) -> Sequence[SnakedispatchBackend]:
     """List all registered Snakedispatch backends."""
     return db.scalars(
-        select(SnakedispatchBackend).order_by(SnakedispatchBackend.name)
+        select(SnakedispatchBackend)
+        .options(selectinload(SnakedispatchBackend.allowlist_users))
+        .order_by(SnakedispatchBackend.name)
     ).all()
 
 
@@ -43,42 +43,16 @@ def get_backend_detail(
     return backend
 
 
-@router.get("/backends/{backend_id}/users", response_model=list[UserResponse])
-def list_backend_users(
+@router.put("/backends/{backend_id}/allowlist", response_model=BackendResponse)
+def set_backend_allowlist(
+    body: BackendAllowlistUpdate,
     backend: Annotated[
         SnakedispatchBackend, Depends(get_backend(Permission.BACKENDS_MANAGE))
     ],
-) -> list[User]:
-    """List users assigned to a backend."""
-    return backend.users
-
-
-@router.post("/backends/{backend_id}/users")
-def assign_user_to_backend(
-    body: UserBackendAssign,
+    admin: Annotated[User, Depends(get_active_user)],
     db: Annotated[Session, Depends(get_db)],
-    backend: Annotated[
-        SnakedispatchBackend, Depends(get_backend(Permission.BACKENDS_MANAGE))
-    ],
-) -> MessageResponse:
-    """Assign a user to a backend."""
-    user = users_service.get_user_or_raise(db, body.user_id)
-    users_service.assign_backend(db, user, backend)
-    return MessageResponse(
-        message=f"User {user.username} assigned to backend {backend.name}"
-    )
-
-
-@router.delete("/backends/{backend_id}/users/{user_id}")
-def unassign_user_from_backend(
-    user: Annotated[User, Depends(get_user(Permission.BACKENDS_MANAGE))],
-    backend: Annotated[
-        SnakedispatchBackend, Depends(get_backend(Permission.BACKENDS_MANAGE))
-    ],
-    db: Annotated[Session, Depends(get_db)],
-) -> MessageResponse:
-    """Remove a user from a backend."""
-    users_service.unassign_backend(db, user, backend)
-    return MessageResponse(
-        message=f"User {user.username} removed from backend {backend.name}"
+) -> SnakedispatchBackend:
+    """Replace a backend's whole allowlist atomically."""
+    return users_service.set_backend_allowlist(
+        db, backend, user_ids=body.user_ids, actor=admin
     )

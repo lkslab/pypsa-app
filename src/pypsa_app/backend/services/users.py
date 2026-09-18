@@ -1,5 +1,4 @@
-"""Users service: admin list/stats/create/role/approve/reset/disable/enable/delete,
-plus user-backend assignment."""
+"""Users service: admin list/stats/create/role/approve/reset/disable/enable/delete."""
 
 import logging
 from uuid import UUID
@@ -8,6 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from pypsa_app.backend.audit import audit_backend_event
 from pypsa_app.backend.auth import session as session_module
 from pypsa_app.backend.auth.password import hash_password
 from pypsa_app.backend.errors import DomainError
@@ -37,7 +37,11 @@ from pypsa_app.backend.schemas.auth import (
     UserResponse,
 )
 from pypsa_app.backend.schemas.common import ListMeta
-from pypsa_app.backend.services.project import ensure_personal_project
+from pypsa_app.backend.services.backend_registry import BackendRegistry
+from pypsa_app.backend.services.project import (
+    delete_project_cascade,
+    ensure_personal_project,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -263,12 +267,17 @@ def _sole_owned_non_personal_project_count(db: Session, user: User) -> int:
     )
 
 
-def delete_user(db: Session, user: User, *, actor: User) -> str:
-    """Delete a user and return the deleted username.
+def delete_user(
+    db: Session, user: User, *, actor: User, registry: BackendRegistry
+) -> str:
+    """Delete a user, their personal project, and return the deleted username.
 
     Refuses while the user still owns a non-personal project, so nothing is
     left ownerless or silently destroyed by the cascade out from under a
-    co-owner.
+    co-owner. The personal project cascades away with the account: its
+    networks and their records, reports, sessions, runs and workdir all go
+    with it. Memberships and sessions in other projects follow FK cascades;
+    content the user created elsewhere stays, now unattributed.
     """
     if user.id == actor.id:
         raise UserAdminError(400, "Cannot delete yourself")
@@ -279,20 +288,19 @@ def delete_user(db: Session, user: User, *, actor: User) -> str:
         raise UserAdminError(409, msg)
 
     username = user.username
+    personal_project = ensure_personal_project(db, user)
+    try:
+        delete_project_cascade(personal_project, db, registry, allow_personal=True)
+    except Exception:
+        db.rollback()
+        raise
+
     db.delete(user)
     db.commit()
 
     logger.info("User deleted: %s by %s", username, actor.username)
 
     return username
-
-
-def get_backend_or_raise(db: Session, backend_id: UUID) -> SnakedispatchBackend:
-    """Fetch a backend by id, refusing with 404 if it does not exist."""
-    backend = db.get(SnakedispatchBackend, backend_id)
-    if backend is None:
-        raise UserAdminError(404, "Backend not found")
-    return backend
 
 
 def get_user_or_raise(db: Session, user_id: UUID) -> User:
@@ -303,25 +311,38 @@ def get_user_or_raise(db: Session, user_id: UUID) -> User:
     return user
 
 
-def assign_backend(db: Session, user: User, backend: SnakedispatchBackend) -> None:
-    """Link a user to a backend. Refuses if the pair already exists."""
-    if backend in user.backends:
-        msg = "User already assigned to this backend"
-        raise UserAdminError(409, msg)
+def set_backend_allowlist(
+    db: Session,
+    backend: SnakedispatchBackend,
+    *,
+    user_ids: list[UUID],
+    actor: User,
+) -> SnakedispatchBackend:
+    """Replace ``backend``'s whole allowlist atomically.
 
-    user.backends.append(backend)
+    An unknown id 404s before anything is written. An empty list clears the
+    allowlist, reopening the backend to every member. The audit event fires
+    only when the set actually changed.
+    """
+    unique_ids = list(dict.fromkeys(user_ids))
+    users = [get_user_or_raise(db, user_id) for user_id in unique_ids]
+
+    current_ids = set(backend.allowlist_user_ids)
+    new_ids = set(unique_ids)
+    added = new_ids - current_ids
+    removed = current_ids - new_ids
+
+    backend.allowlist_users = users
     db.commit()
+    db.refresh(backend)
 
-    logger.info("User %s assigned to backend %s", user.username, backend.name)
+    if added or removed:
+        audit_backend_event(
+            "backend.allowlist_changed",
+            actor=actor,
+            backend=backend,
+            added=",".join(str(user_id) for user_id in sorted(added)),
+            removed=",".join(str(user_id) for user_id in sorted(removed)),
+        )
 
-
-def unassign_backend(db: Session, user: User, backend: SnakedispatchBackend) -> None:
-    """Unlink a user from a backend. Refuses if the pair does not exist."""
-    if backend not in user.backends:
-        msg = "User is not assigned to this backend"
-        raise UserAdminError(404, msg)
-
-    user.backends.remove(backend)
-    db.commit()
-
-    logger.info("User %s unassigned from backend %s", user.username, backend.name)
+    return backend

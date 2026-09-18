@@ -9,7 +9,11 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.__version__ import __version__
 from pypsa_app.backend.api.deps import get_current_user_optional, get_db
 from pypsa_app.backend.models import User
-from pypsa_app.backend.schemas.version import AuthCapabilities, VersionResponse
+from pypsa_app.backend.schemas.version import (
+    AuthCapabilities,
+    SharingCapabilities,
+    VersionResponse,
+)
 from pypsa_app.backend.services.agent.capability import agent_capability
 from pypsa_app.backend.services.auth import login_capable_user_exists
 from pypsa_app.backend.services.runtime_settings import password_login_enabled
@@ -46,6 +50,17 @@ def _auth_capabilities(db: Session) -> AuthCapabilities:
     )
 
 
+def _sharing_capabilities() -> SharingCapabilities:
+    """Local mode reports both false, a single-user instance has no one to
+    share with; server mode mirrors the two settings."""
+    if settings.is_local:
+        return SharingCapabilities(instance_visible=False, member_lookup=False)
+    return SharingCapabilities(
+        instance_visible=settings.sharing_instance_visible_enabled,
+        member_lookup=settings.sharing_member_lookup_enabled,
+    )
+
+
 @router.get("/")
 def get_version(
     db: Annotated[Session, Depends(get_db)],
@@ -62,6 +77,7 @@ def get_version(
         agent=agent.state,
         agent_models=agent.models,
         auth=_auth_capabilities(db),
+        sharing=_sharing_capabilities(),
         map_style_url=settings.map_style_url,
         map_style_url_dark=settings.map_style_url_dark,
     )

@@ -43,6 +43,7 @@ from pypsa_app.backend.services.report import (
     report_response,
     set_report_networks,
 )
+from pypsa_app.backend.settings import settings
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -62,6 +63,7 @@ def list_reports(
     Visibility follows only the report's own project, not the networks it
     references.
     """
+    visible_enabled = settings.sharing_instance_visible_enabled
     query = (
         select(Report)
         .join(Project, Report.project_id == Project.id)
@@ -69,7 +71,7 @@ def list_reports(
             joinedload(Report.project).selectinload(Project.members),
             joinedload(Report.networks),
         )
-        .where(visible_projects_clause(user))
+        .where(visible_projects_clause(user, instance_visible_enabled=visible_enabled))
     )
     if network_id is not None:
         query = query.join(
@@ -79,7 +81,13 @@ def list_reports(
         query, filter_q, {"project": FieldSpec(Report.project_id, project_coercer)}
     )
     reports = db.scalars(query.order_by(Report.updated_at.desc())).unique().all()
-    return [report_response(r, effective_role(user, r.project)) for r in reports]
+    return [
+        report_response(
+            r,
+            effective_role(user, r.project, instance_visible_enabled=visible_enabled),
+        )
+        for r in reports
+    ]
 
 
 @router.post("/", status_code=201)

@@ -6,12 +6,13 @@ import { useDocumentTitle } from "@/lib/document-title"
 import { useAuth } from "@/stores/auth"
 import { useNavigate, useParams } from "react-router"
 import { UsersTab } from "./tabs/UsersTab"
+import { ProjectsTab } from "./tabs/ProjectsTab"
 import { NetworksTab } from "./tabs/NetworksTab"
 import { RunsTab } from "./tabs/RunsTab"
 import { BackendsTab } from "./tabs/BackendsTab"
 import { SessionsTab } from "./tabs/SessionsTab"
 
-const RESOURCES = ["users", "networks", "runs", "backends", "sessions"] as const
+const RESOURCES = ["users", "projects", "networks", "runs", "backends", "sessions"] as const
 type Resource = (typeof RESOURCES)[number]
 
 /** The same label capitalized in text rather than in CSS, for the tab title. */
@@ -47,7 +48,7 @@ export default function AdminPage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Administration</h1>
           <p className="text-sm text-muted-foreground">
-            Every account, network, run, backend and assistant session on this server.
+            Every account, project, network, run, backend and assistant session on this server.
           </p>
         </div>
 
@@ -65,6 +66,11 @@ export default function AdminPage() {
             <Card className="gap-0 py-0">
               <UsersTab />
             </Card>
+          )}
+          {active === "projects" && (
+            <div className="px-3 py-2">
+              <ProjectsTab />
+            </div>
           )}
           {active === "networks" && (
             <div className="px-3 py-2">

@@ -1,0 +1,218 @@
+/**
+ * ProjectOverview: the bare project route. Pins the key-value block (workflow
+ * pin, changes summary, role), the three content sections mirroring
+ * SidebarExplorer's rows, the viewer/local-mode chrome gates, and the three
+ * header actions.
+ */
+import { render, screen } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { MemoryRouter } from "react-router"
+import { QueryClientProvider } from "@tanstack/react-query"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { useNewChatIntent } from "@/features/assistant/new-chat"
+import { AuthContext, type AuthState } from "@/stores/auth"
+import { useDialogStore } from "@/stores/dialogs"
+import { groupsOf, useTabStore } from "@/stores/tabs"
+import { useWorkspaceLayout } from "@/stores/workspace-layout"
+import { EMPTY_CONTENTS, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
+import ProjectOverview from "./ProjectOverview"
+
+const toastMock = vi.fn()
+vi.mock("sonner", () => ({
+  toast: (...args: unknown[]) => toastMock(...args),
+}))
+
+const ALPHA = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+
+const project = (overrides: Partial<Record<string, unknown>> = {}) => ({
+  id: ALPHA,
+  name: "Alpha",
+  description: "A test project",
+  effective_role: "owner" as const,
+  instance_visible: false,
+  is_personal: false,
+  via_admin: false,
+  path_missing: false,
+  workflow_url: "https://github.com/PyPSA/pypsa-eur",
+  workflow_ref: "v2026.1.0",
+  workflow_sha: "0123456789abcdef",
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+  ...overrides,
+})
+
+let fetchStub: FetchStub
+
+beforeEach(() => {
+  fetchStub = stubFetch()
+  toastMock.mockClear()
+  useTabStore.setState({ projects: {}, activeProjectId: ALPHA })
+  useDialogStore.setState({ open: null })
+  useNewChatIntent.setState({ projectId: null })
+  useWorkspaceLayout.setState({ chat: false })
+  fetchStub.route(`/api/v1/projects/${ALPHA}/contents`, EMPTY_CONTENTS)
+  fetchStub.route(`/api/v1/projects/${ALPHA}/diff`, { body: null }, 404)
+})
+
+const AUTH: AuthState = {
+  mode: "authenticated",
+  deploymentMode: "server",
+  user: null,
+  version: null,
+  runsEnabled: false,
+  agent: "unavailable",
+  agentModels: [],
+  setupRequired: false,
+  registrationEnabled: false,
+  passwordLoginEnabled: true,
+  oidcEnabled: false,
+  oidcProviderName: null,
+  isAdmin: false,
+  canAdminister: false,
+  sharing: { instanceVisible: false, memberLookup: false },
+}
+
+function renderOverview(deploymentMode: "local" | "server" = "server") {
+  return render(
+    <MemoryRouter>
+      <QueryClientProvider client={testQueryClient()}>
+        <AuthContext.Provider value={{ ...AUTH, deploymentMode }}>
+          <ProjectOverview projectId={ALPHA} />
+        </AuthContext.Provider>
+      </QueryClientProvider>
+    </MemoryRouter>,
+  )
+}
+
+describe("ProjectOverview", () => {
+  it("renders name, description, workflow URL and ref", async () => {
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
+    fetchStub.route(`/api/v1/projects/${ALPHA}/diff`, { body: null }, 404)
+    renderOverview()
+
+    expect(await screen.findByRole("heading", { name: "Alpha" })).toBeInTheDocument()
+    expect(screen.getByText("A test project")).toBeInTheDocument()
+    expect(screen.getByText("https://github.com/PyPSA/pypsa-eur")).toBeInTheDocument()
+    expect(screen.getByText("v2026.1.0")).toBeInTheDocument()
+    expect(screen.getByText("01234567")).toBeInTheDocument()
+  })
+
+  it("shows Not pinned and no ref row for an unpinned project", async () => {
+    fetchStub.route(
+      `/api/v1/projects/${ALPHA}`,
+      project({ workflow_url: null, workflow_ref: null, workflow_sha: null }),
+    )
+    renderOverview()
+
+    await screen.findByRole("heading", { name: "Alpha" })
+    expect(screen.getByText("Not pinned")).toBeInTheDocument()
+    expect(screen.queryByText("Pinned ref")).not.toBeInTheDocument()
+  })
+
+  it("hides the changes row when the diff 404s", async () => {
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
+    fetchStub.route(`/api/v1/projects/${ALPHA}/diff`, { body: null }, 404)
+    renderOverview()
+
+    await screen.findByRole("heading", { name: "Alpha" })
+    expect(screen.queryByText("Changes")).not.toBeInTheDocument()
+  })
+
+  it("shows the file count and opens the changes tab from a diff with files", async () => {
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
+    fetchStub.route(`/api/v1/projects/${ALPHA}/diff`, {
+      base_sha: "abc",
+      from_tree: "abc",
+      to_tree: "def",
+      files: [
+        { path: "a.yaml", status: "modified", additions: 1, deletions: 1 },
+        { path: "b.yaml", status: "added", additions: 3, deletions: 0 },
+        { path: "c.yaml", status: "deleted", additions: 0, deletions: 5 },
+      ],
+    })
+    renderOverview()
+
+    expect(await screen.findByText("3 files changed")).toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: "Open changes" }))
+
+    expect(groupsOf(useTabStore.getState())[0].entries.map((e) => e.key)).toEqual(["changes"])
+  })
+
+  it("hides all three actions for a viewer", async () => {
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project({ effective_role: "viewer" }))
+    renderOverview()
+
+    await screen.findByRole("heading", { name: "Alpha" })
+    expect(screen.queryByRole("button", { name: "Import network" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Start chat" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Launch run" })).not.toBeInTheDocument()
+  })
+
+  it("hides the Role row in local mode", async () => {
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
+    renderOverview("local")
+
+    await screen.findByRole("heading", { name: "Alpha" })
+    expect(screen.queryByText("Role")).not.toBeInTheDocument()
+  })
+
+  it("shows the Role row outside local mode", async () => {
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
+    renderOverview("server")
+
+    await screen.findByRole("heading", { name: "Alpha" })
+    expect(screen.getByText("Role")).toBeInTheDocument()
+    expect(screen.getByText("Owner")).toBeInTheDocument()
+  })
+
+  it("opens a network row as a tab and marks it current", async () => {
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
+    fetchStub.route(`/api/v1/projects/${ALPHA}/contents`, {
+      ...EMPTY_CONTENTS,
+      networks: [{ id: "n1", name: "Base case" }],
+    })
+    renderOverview()
+
+    await userEvent.click(await screen.findByText("Base case"))
+
+    expect(groupsOf(useTabStore.getState())[0].entries.map((e) => e.key)).toEqual(["network:n1"])
+    expect(screen.getByRole("button", { name: /base case/i })).toHaveAttribute("aria-current", "true")
+  })
+
+  it("fires the not-implemented toast for Launch run", async () => {
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
+    renderOverview()
+
+    await userEvent.click(await screen.findByRole("button", { name: "Launch run" }))
+
+    expect(toastMock).toHaveBeenCalledWith("Not implemented yet. Ask the assistant to launch a run.")
+  })
+
+  it("puts uploadNetwork with the project id in the dialog store for Import network", async () => {
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
+    renderOverview()
+
+    await userEvent.click(await screen.findByRole("button", { name: "Import network" }))
+
+    expect(useDialogStore.getState().open).toEqual({ kind: "uploadNetwork", projectId: ALPHA })
+  })
+
+  it("sets the new-chat intent and shows the chat panel for Start chat", async () => {
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
+    renderOverview()
+
+    await userEvent.click(await screen.findByRole("button", { name: "Start chat" }))
+
+    expect(useNewChatIntent.getState().projectId).toBe(ALPHA)
+    expect(useWorkspaceLayout.getState().chat).toBe(true)
+  })
+
+  it("shows ErrorState with a retry instead of a forever skeleton when the project 500s", async () => {
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, { detail: "boom" }, 500)
+    renderOverview()
+
+    expect(await screen.findByText(/could not load/i)).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /try again/i })).toBeInTheDocument()
+    expect(screen.queryByRole("heading", { name: "Alpha" })).not.toBeInTheDocument()
+  })
+})

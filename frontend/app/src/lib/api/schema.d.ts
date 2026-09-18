@@ -61,31 +61,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/backends/{backend_id}/users": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Backend Users
-         * @description List users assigned to a backend.
-         */
-        get: operations["list_backend_users_api_v1_admin_backends__backend_id__users_get"];
-        put?: never;
-        /**
-         * Assign User To Backend
-         * @description Assign a user to a backend.
-         */
-        post: operations["assign_user_to_backend_api_v1_admin_backends__backend_id__users_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/backends/{backend_id}/users/{user_id}": {
+    "/api/v1/admin/backends/{backend_id}/allowlist": {
         parameters: {
             query?: never;
             header?: never;
@@ -93,13 +69,13 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put?: never;
-        post?: never;
         /**
-         * Unassign User From Backend
-         * @description Remove a user from a backend.
+         * Set Backend Allowlist
+         * @description Replace a backend's whole allowlist atomically.
          */
-        delete: operations["unassign_user_from_backend_api_v1_admin_backends__backend_id__users__user_id__delete"];
+        put: operations["set_backend_allowlist_api_v1_admin_backends__backend_id__allowlist_put"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -245,6 +221,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List All Projects
+         * @description List every project (admin only), regardless of membership.
+         *
+         *     Each row carries its owners, member count and the four content counts
+         *     (networks, runs, reports, sessions), and reports ``instance_visible`` raw
+         *     rather than masked by whether the setting is currently enabled.
+         */
+        get: operations["list_all_projects_api_v1_admin_projects_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/runs": {
         parameters: {
             query?: never;
@@ -367,7 +367,7 @@ export interface paths {
         post?: never;
         /**
          * Delete User
-         * @description Delete a user
+         * @description Delete a user, taking their personal project along with it.
          */
         delete: operations["delete_user_api_v1_admin_users__user_id__delete"];
         options?: never;
@@ -390,52 +390,6 @@ export interface paths {
          */
         post: operations["approve_user_api_v1_admin_users__user_id__approve_post"];
         delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/users/{user_id}/backends": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List User Backends
-         * @description List backends assigned to a user.
-         */
-        get: operations["list_user_backends_api_v1_admin_users__user_id__backends_get"];
-        put?: never;
-        /**
-         * Assign Backend To User
-         * @description Assign a backend to a user (mirror of POST /backends/{id}/users).
-         */
-        post: operations["assign_backend_to_user_api_v1_admin_users__user_id__backends_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/users/{user_id}/backends/{backend_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /**
-         * Unassign Backend From User
-         * @description Remove a backend from a user.
-         *
-         *     Mirror of DELETE /backends/{id}/users/{user_id}.
-         */
-        delete: operations["unassign_backend_from_user_api_v1_admin_users__user_id__backends__backend_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1741,13 +1695,13 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Update Project
+         * Update Project Endpoint
          * @description Update project properties. Owner (or admin) only.
          *
          *     A personal project's name cannot be changed, only its description and
          *     instance_visible.
          */
-        patch: operations["update_project_api_v1_projects__project_id__patch"];
+        patch: operations["update_project_endpoint_api_v1_projects__project_id__patch"];
         trace?: never;
     };
     "/api/v1/projects/{project_id}/config/deviations": {
@@ -1838,6 +1792,79 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Project Members
+         * @description List every membership row on a project, owners first.
+         */
+        get: operations["list_project_members_api_v1_projects__project_id__members_get"];
+        put?: never;
+        /**
+         * Add Project Member
+         * @description Add a user to a project. Owner (or admin) only.
+         */
+        post: operations["add_project_member_api_v1_projects__project_id__members_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/members/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lookup Project Members
+         * @description Search active users by username or email, to add as a member.
+         *
+         *     Substring matching is gated behind `settings.sharing_member_lookup_enabled`;
+         *     off, only an exact username or email match returns.
+         */
+        get: operations["lookup_project_members_api_v1_projects__project_id__members_lookup_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/members/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove Project Member
+         * @description Remove a member from a project. Owner (or admin) only; an owner may
+         *     remove themselves too, subject to the last-owner rule.
+         */
+        delete: operations["remove_project_member_api_v1_projects__project_id__members__user_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Project Member Role
+         * @description Change a member's role. Owner (or admin) only; an owner may change
+         *     their own role too, subject to the last-owner rule.
+         */
+        patch: operations["update_project_member_role_api_v1_projects__project_id__members__user_id__patch"];
         trace?: never;
     };
     "/api/v1/projects/{project_id}/promote": {
@@ -2352,6 +2379,57 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AdminProjectListResponse */
+        AdminProjectListResponse: {
+            /** Data */
+            data: components["schemas"]["AdminProjectResponse"][];
+            meta: components["schemas"]["ListMeta"];
+        };
+        /**
+         * AdminProjectResponse
+         * @description A project row as the admin project list reports it.
+         *
+         *     Unlike ``ProjectResponse``, ``instance_visible`` is the raw stored value,
+         *     never masked by whether instance-wide visibility is currently enabled —
+         *     an admin auditing projects needs to see what is actually on the row.
+         *     Ownership and content are reported as counts plus the owner list, not the
+         *     caller's own role, since this list has no "caller's role" to speak of.
+         */
+        AdminProjectResponse: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Instance Visible */
+            instance_visible: boolean;
+            /** Is Personal */
+            is_personal: boolean;
+            /** Member Count */
+            member_count: number;
+            /** Name */
+            name: string;
+            /** Network Count */
+            network_count: number;
+            /** Owners */
+            owners: components["schemas"]["UserPublicResponse"][];
+            /** Report Count */
+            report_count: number;
+            /** Run Count */
+            run_count: number;
+            /** Session Count */
+            session_count: number;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
         /**
          * AgentArtifactCheckResponse
          * @description The report and tracker checks' verdicts at one stage of the harness.
@@ -3040,15 +3118,12 @@ export interface components {
             setup_required: boolean;
         };
         /**
-         * BackendAssign
-         * @description Request body for assigning a backend to a user.
+         * BackendAllowlistUpdate
+         * @description Body replacing a backend's whole allowlist.
          */
-        BackendAssign: {
-            /**
-             * Backend Id
-             * Format: uuid
-             */
-            backend_id: string;
+        BackendAllowlistUpdate: {
+            /** User Ids */
+            user_ids: string[];
         };
         /**
          * BackendPublicResponse
@@ -3070,6 +3145,8 @@ export interface components {
          * @description Full backend info for admin endpoints.
          */
         BackendResponse: {
+            /** Allowlist User Ids */
+            allowlist_user_ids: string[];
             /**
              * Created At
              * Format: date-time
@@ -3634,6 +3711,14 @@ export interface components {
             /** Count */
             count: number;
         };
+        /**
+         * MemberLookupResponse
+         * @description Users an owner's search box can offer to add.
+         */
+        MemberLookupResponse: {
+            /** Data */
+            data: components["schemas"]["UserPublicResponse"][];
+        };
         /** MessageResponse */
         MessageResponse: {
             /** Message */
@@ -3864,6 +3949,44 @@ export interface components {
             /** Data */
             data: components["schemas"]["ProjectResponse"][];
             meta: components["schemas"]["ProjectListMeta"];
+        };
+        /**
+         * ProjectMemberAdd
+         * @description Add an existing, already-known user to a project by id.
+         */
+        ProjectMemberAdd: {
+            /** @default viewer */
+            role: components["schemas"]["ProjectRole"];
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+        };
+        /** ProjectMemberListResponse */
+        ProjectMemberListResponse: {
+            /** Data */
+            data: components["schemas"]["ProjectMemberResponse"][];
+        };
+        /**
+         * ProjectMemberResponse
+         * @description One user's role on a project, as the membership list shows it.
+         */
+        ProjectMemberResponse: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            role: components["schemas"]["ProjectRole"];
+            user: components["schemas"]["UserPublicResponse"];
+        };
+        /**
+         * ProjectMemberRoleUpdate
+         * @description Change one member's role.
+         */
+        ProjectMemberRoleUpdate: {
+            role: components["schemas"]["ProjectRole"];
         };
         /** ProjectNetworkRef */
         ProjectNetworkRef: {
@@ -4540,6 +4663,19 @@ export interface components {
             username: string;
         };
         /**
+         * SharingCapabilities
+         * @description Which sharing settings are on, so the client knows which UI to offer.
+         *
+         *     Local mode reports both false: there is only one user, so neither
+         *     instance-wide visibility nor a member search means anything there.
+         */
+        SharingCapabilities: {
+            /** Instance Visible */
+            instance_visible: boolean;
+            /** Member Lookup */
+            member_lookup: boolean;
+        };
+        /**
          * SkillActivate
          * @description Activate a skill, validated against the registry (`is_known_skill`),
          *     never a hardcoded set, so a future skill slots in without a schema change.
@@ -4765,17 +4901,6 @@ export interface components {
             message_id: string;
         };
         /**
-         * UserBackendAssign
-         * @description Request body for assigning a user to a backend.
-         */
-        UserBackendAssign: {
-            /**
-             * User Id
-             * Format: uuid
-             */
-            user_id: string;
-        };
-        /**
          * UserCreate
          * @description Request body for an admin creating an active user with a password.
          */
@@ -4799,6 +4924,21 @@ export interface components {
             /** Data */
             data: components["schemas"]["UserResponse"][];
             meta: components["schemas"]["ListMeta"];
+        };
+        /**
+         * UserPublicResponse
+         * @description Minimal public user info for embedding in other responses
+         */
+        UserPublicResponse: {
+            /** Avatar Url */
+            avatar_url?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Username */
+            username: string;
         };
         /**
          * UserResponse
@@ -4896,6 +5036,7 @@ export interface components {
             pypsa_version: string;
             /** Runs Enabled */
             runs_enabled: boolean;
+            sharing: components["schemas"]["SharingCapabilities"];
             /** Version */
             version: string;
         };
@@ -5043,39 +5184,7 @@ export interface operations {
             };
         };
     };
-    list_backend_users_api_v1_admin_backends__backend_id__users_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Backend UUID */
-                backend_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["UserResponse"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    assign_user_to_backend_api_v1_admin_backends__backend_id__users_post: {
+    set_backend_allowlist_api_v1_admin_backends__backend_id__allowlist_put: {
         parameters: {
             query?: never;
             header?: never;
@@ -5087,7 +5196,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["UserBackendAssign"];
+                "application/json": components["schemas"]["BackendAllowlistUpdate"];
             };
         };
         responses: {
@@ -5097,41 +5206,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MessageResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    unassign_user_from_backend_api_v1_admin_backends__backend_id__users__user_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description User UUID */
-                user_id: string;
-                /** @description Backend UUID */
-                backend_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MessageResponse"];
+                    "application/json": components["schemas"]["BackendResponse"];
                 };
             };
             /** @description Validation Error */
@@ -5308,6 +5383,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PermissionsResponse"];
+                };
+            };
+        };
+    };
+    list_all_projects_api_v1_admin_projects_get: {
+        parameters: {
+            query?: {
+                offset?: number;
+                limit?: number;
+                sort_by?: string | null;
+                sort_dir?: ("asc" | "desc") | null;
+                /** @description JSON-encoded FilterAst (see backend.filters). */
+                filter_q?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminProjectListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -5596,107 +5707,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_user_backends_api_v1_admin_users__user_id__backends_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description User UUID */
-                user_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BackendResponse"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    assign_backend_to_user_api_v1_admin_users__user_id__backends_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description User UUID */
-                user_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["BackendAssign"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MessageResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    unassign_backend_from_user_api_v1_admin_users__user_id__backends__backend_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                backend_id: string;
-                /** @description User UUID */
-                user_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MessageResponse"];
                 };
             };
             /** @description Validation Error */
@@ -7979,7 +7989,7 @@ export interface operations {
             };
         };
     };
-    update_project_api_v1_projects__project_id__patch: {
+    update_project_endpoint_api_v1_projects__project_id__patch: {
         parameters: {
             query?: never;
             header?: never;
@@ -8141,6 +8151,176 @@ export interface operations {
                 };
                 content: {
                     "text/plain": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_project_members_api_v1_projects__project_id__members_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectMemberListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_project_member_api_v1_projects__project_id__members_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectMemberAdd"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectMemberResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    lookup_project_members_api_v1_projects__project_id__members_lookup_get: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberLookupResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_project_member_api_v1_projects__project_id__members__user_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_project_member_role_api_v1_projects__project_id__members__user_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectMemberRoleUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectMemberResponse"];
                 };
             };
             /** @description Validation Error */

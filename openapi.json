@@ -1,6 +1,101 @@
 {
  "components": {
   "schemas": {
+   "AdminProjectListResponse": {
+    "properties": {
+     "data": {
+      "items": {
+       "$ref": "#/components/schemas/AdminProjectResponse"
+      },
+      "title": "Data",
+      "type": "array"
+     },
+     "meta": {
+      "$ref": "#/components/schemas/ListMeta"
+     }
+    },
+    "required": [
+     "data",
+     "meta"
+    ],
+    "title": "AdminProjectListResponse",
+    "type": "object"
+   },
+   "AdminProjectResponse": {
+    "description": "A project row as the admin project list reports it.\n\nUnlike ``ProjectResponse``, ``instance_visible`` is the raw stored value,\nnever masked by whether instance-wide visibility is currently enabled \u2014\nan admin auditing projects needs to see what is actually on the row.\nOwnership and content are reported as counts plus the owner list, not the\ncaller's own role, since this list has no \"caller's role\" to speak of.",
+    "properties": {
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "instance_visible": {
+      "title": "Instance Visible",
+      "type": "boolean"
+     },
+     "is_personal": {
+      "title": "Is Personal",
+      "type": "boolean"
+     },
+     "member_count": {
+      "title": "Member Count",
+      "type": "integer"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "network_count": {
+      "title": "Network Count",
+      "type": "integer"
+     },
+     "owners": {
+      "items": {
+       "$ref": "#/components/schemas/UserPublicResponse"
+      },
+      "title": "Owners",
+      "type": "array"
+     },
+     "report_count": {
+      "title": "Report Count",
+      "type": "integer"
+     },
+     "run_count": {
+      "title": "Run Count",
+      "type": "integer"
+     },
+     "session_count": {
+      "title": "Session Count",
+      "type": "integer"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "title": "Updated At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "is_personal",
+     "instance_visible",
+     "owners",
+     "member_count",
+     "network_count",
+     "run_count",
+     "report_count",
+     "session_count",
+     "created_at",
+     "updated_at"
+    ],
+    "title": "AdminProjectResponse",
+    "type": "object"
+   },
    "AgentArtifactCheckResponse": {
     "description": "The report and tracker checks' verdicts at one stage of the harness.",
     "properties": {
@@ -1833,19 +1928,22 @@
     "title": "AuthCapabilities",
     "type": "object"
    },
-   "BackendAssign": {
-    "description": "Request body for assigning a backend to a user.",
+   "BackendAllowlistUpdate": {
+    "description": "Body replacing a backend's whole allowlist.",
     "properties": {
-     "backend_id": {
-      "format": "uuid",
-      "title": "Backend Id",
-      "type": "string"
+     "user_ids": {
+      "items": {
+       "format": "uuid",
+       "type": "string"
+      },
+      "title": "User Ids",
+      "type": "array"
      }
     },
     "required": [
-     "backend_id"
+     "user_ids"
     ],
-    "title": "BackendAssign",
+    "title": "BackendAllowlistUpdate",
     "type": "object"
    },
    "BackendPublicResponse": {
@@ -1876,6 +1974,14 @@
    "BackendResponse": {
     "description": "Full backend info for admin endpoints.",
     "properties": {
+     "allowlist_user_ids": {
+      "items": {
+       "format": "uuid",
+       "type": "string"
+      },
+      "title": "Allowlist User Ids",
+      "type": "array"
+     },
      "created_at": {
       "format": "date-time",
       "title": "Created At",
@@ -1916,7 +2022,8 @@
      "name",
      "is_active",
      "url",
-     "created_at"
+     "created_at",
+     "allowlist_user_ids"
     ],
     "title": "BackendResponse",
     "type": "object"
@@ -3475,6 +3582,23 @@
     "title": "MapUnitGroup",
     "type": "object"
    },
+   "MemberLookupResponse": {
+    "description": "Users an owner's search box can offer to add.",
+    "properties": {
+     "data": {
+      "items": {
+       "$ref": "#/components/schemas/UserPublicResponse"
+      },
+      "title": "Data",
+      "type": "array"
+     }
+    },
+    "required": [
+     "data"
+    ],
+    "title": "MemberLookupResponse",
+    "type": "object"
+   },
    "MessageResponse": {
     "properties": {
      "message": {
@@ -4064,6 +4188,77 @@
      "meta"
     ],
     "title": "ProjectListResponse",
+    "type": "object"
+   },
+   "ProjectMemberAdd": {
+    "description": "Add an existing, already-known user to a project by id.",
+    "properties": {
+     "role": {
+      "$ref": "#/components/schemas/ProjectRole",
+      "default": "viewer"
+     },
+     "user_id": {
+      "format": "uuid",
+      "title": "User Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "user_id"
+    ],
+    "title": "ProjectMemberAdd",
+    "type": "object"
+   },
+   "ProjectMemberListResponse": {
+    "properties": {
+     "data": {
+      "items": {
+       "$ref": "#/components/schemas/ProjectMemberResponse"
+      },
+      "title": "Data",
+      "type": "array"
+     }
+    },
+    "required": [
+     "data"
+    ],
+    "title": "ProjectMemberListResponse",
+    "type": "object"
+   },
+   "ProjectMemberResponse": {
+    "description": "One user's role on a project, as the membership list shows it.",
+    "properties": {
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "role": {
+      "$ref": "#/components/schemas/ProjectRole"
+     },
+     "user": {
+      "$ref": "#/components/schemas/UserPublicResponse"
+     }
+    },
+    "required": [
+     "user",
+     "role",
+     "created_at"
+    ],
+    "title": "ProjectMemberResponse",
+    "type": "object"
+   },
+   "ProjectMemberRoleUpdate": {
+    "description": "Change one member's role.",
+    "properties": {
+     "role": {
+      "$ref": "#/components/schemas/ProjectRole"
+     }
+    },
+    "required": [
+     "role"
+    ],
+    "title": "ProjectMemberRoleUpdate",
     "type": "object"
    },
    "ProjectNetworkRef": {
@@ -5896,6 +6091,25 @@
     "title": "SetupRequest",
     "type": "object"
    },
+   "SharingCapabilities": {
+    "description": "Which sharing settings are on, so the client knows which UI to offer.\n\nLocal mode reports both false: there is only one user, so neither\ninstance-wide visibility nor a member search means anything there.",
+    "properties": {
+     "instance_visible": {
+      "title": "Instance Visible",
+      "type": "boolean"
+     },
+     "member_lookup": {
+      "title": "Member Lookup",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "instance_visible",
+     "member_lookup"
+    ],
+    "title": "SharingCapabilities",
+    "type": "object"
+   },
    "SkillActivate": {
     "description": "Activate a skill, validated against the registry (`is_known_skill`),\nnever a hardcoded set, so a future skill slots in without a schema change.",
     "properties": {
@@ -6352,21 +6566,6 @@
     "title": "TurnStartedResponse",
     "type": "object"
    },
-   "UserBackendAssign": {
-    "description": "Request body for assigning a user to a backend.",
-    "properties": {
-     "user_id": {
-      "format": "uuid",
-      "title": "User Id",
-      "type": "string"
-     }
-    },
-    "required": [
-     "user_id"
-    ],
-    "title": "UserBackendAssign",
-    "type": "object"
-   },
    "UserCreate": {
     "description": "Request body for an admin creating an active user with a password.",
     "properties": {
@@ -6437,6 +6636,37 @@
      "meta"
     ],
     "title": "UserListResponse",
+    "type": "object"
+   },
+   "UserPublicResponse": {
+    "description": "Minimal public user info for embedding in other responses",
+    "properties": {
+     "avatar_url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Avatar Url"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "username": {
+      "title": "Username",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "username"
+    ],
+    "title": "UserPublicResponse",
     "type": "object"
    },
    "UserResponse": {
@@ -6649,6 +6879,9 @@
       "title": "Runs Enabled",
       "type": "boolean"
      },
+     "sharing": {
+      "$ref": "#/components/schemas/SharingCapabilities"
+     },
      "version": {
       "title": "Version",
       "type": "string"
@@ -6663,6 +6896,7 @@
      "agent",
      "agent_models",
      "auth",
+     "sharing",
      "map_style_url",
      "map_style_url_dark"
     ],
@@ -6920,58 +7154,10 @@
     ]
    }
   },
-  "/api/v1/admin/backends/{backend_id}/users": {
-   "get": {
-    "description": "List users assigned to a backend.",
-    "operationId": "list_backend_users_api_v1_admin_backends__backend_id__users_get",
-    "parameters": [
-     {
-      "description": "Backend UUID",
-      "in": "path",
-      "name": "backend_id",
-      "required": true,
-      "schema": {
-       "description": "Backend UUID",
-       "format": "uuid",
-       "title": "Backend Id",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "items": {
-          "$ref": "#/components/schemas/UserResponse"
-         },
-         "title": "Response List Backend Users Api V1 Admin Backends  Backend Id  Users Get",
-         "type": "array"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "List Backend Users",
-    "tags": [
-     "admin"
-    ]
-   },
-   "post": {
-    "description": "Assign a user to a backend.",
-    "operationId": "assign_user_to_backend_api_v1_admin_backends__backend_id__users_post",
+  "/api/v1/admin/backends/{backend_id}/allowlist": {
+   "put": {
+    "description": "Replace a backend's whole allowlist atomically.",
+    "operationId": "set_backend_allowlist_api_v1_admin_backends__backend_id__allowlist_put",
     "parameters": [
      {
       "description": "Backend UUID",
@@ -6990,7 +7176,7 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/UserBackendAssign"
+        "$ref": "#/components/schemas/BackendAllowlistUpdate"
        }
       }
      },
@@ -7001,7 +7187,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/MessageResponse"
+         "$ref": "#/components/schemas/BackendResponse"
         }
        }
       },
@@ -7018,65 +7204,7 @@
       "description": "Validation Error"
      }
     },
-    "summary": "Assign User To Backend",
-    "tags": [
-     "admin"
-    ]
-   }
-  },
-  "/api/v1/admin/backends/{backend_id}/users/{user_id}": {
-   "delete": {
-    "description": "Remove a user from a backend.",
-    "operationId": "unassign_user_from_backend_api_v1_admin_backends__backend_id__users__user_id__delete",
-    "parameters": [
-     {
-      "description": "User UUID",
-      "in": "path",
-      "name": "user_id",
-      "required": true,
-      "schema": {
-       "description": "User UUID",
-       "format": "uuid",
-       "title": "User Id",
-       "type": "string"
-      }
-     },
-     {
-      "description": "Backend UUID",
-      "in": "path",
-      "name": "backend_id",
-      "required": true,
-      "schema": {
-       "description": "Backend UUID",
-       "format": "uuid",
-       "title": "Backend Id",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/MessageResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Unassign User From Backend",
+    "summary": "Set Backend Allowlist",
     "tags": [
      "admin"
     ]
@@ -7342,6 +7470,117 @@
      }
     },
     "summary": "Get Permissions",
+    "tags": [
+     "admin"
+    ]
+   }
+  },
+  "/api/v1/admin/projects": {
+   "get": {
+    "description": "List every project (admin only), regardless of membership.\n\nEach row carries its owners, member count and the four content counts\n(networks, runs, reports, sessions), and reports ``instance_visible`` raw\nrather than masked by whether the setting is currently enabled.",
+    "operationId": "list_all_projects_api_v1_admin_projects_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "offset",
+      "required": false,
+      "schema": {
+       "default": 0,
+       "minimum": 0,
+       "title": "Offset",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 100,
+       "maximum": 500,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "sort_by",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Sort By"
+      }
+     },
+     {
+      "in": "query",
+      "name": "sort_dir",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "asc",
+          "desc"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Sort Dir"
+      }
+     },
+     {
+      "description": "JSON-encoded FilterAst (see backend.filters).",
+      "in": "query",
+      "name": "filter_q",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "JSON-encoded FilterAst (see backend.filters).",
+       "title": "Filter Q"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AdminProjectListResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List All Projects",
     "tags": [
      "admin"
     ]
@@ -7803,7 +8042,7 @@
   },
   "/api/v1/admin/users/{user_id}": {
    "delete": {
-    "description": "Delete a user",
+    "description": "Delete a user, taking their personal project along with it.",
     "operationId": "delete_user_api_v1_admin_users__user_id__delete",
     "parameters": [
      {
@@ -7932,166 +8171,6 @@
      }
     },
     "summary": "Approve User",
-    "tags": [
-     "admin"
-    ]
-   }
-  },
-  "/api/v1/admin/users/{user_id}/backends": {
-   "get": {
-    "description": "List backends assigned to a user.",
-    "operationId": "list_user_backends_api_v1_admin_users__user_id__backends_get",
-    "parameters": [
-     {
-      "description": "User UUID",
-      "in": "path",
-      "name": "user_id",
-      "required": true,
-      "schema": {
-       "description": "User UUID",
-       "format": "uuid",
-       "title": "User Id",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "items": {
-          "$ref": "#/components/schemas/BackendResponse"
-         },
-         "title": "Response List User Backends Api V1 Admin Users  User Id  Backends Get",
-         "type": "array"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "List User Backends",
-    "tags": [
-     "admin"
-    ]
-   },
-   "post": {
-    "description": "Assign a backend to a user (mirror of POST /backends/{id}/users).",
-    "operationId": "assign_backend_to_user_api_v1_admin_users__user_id__backends_post",
-    "parameters": [
-     {
-      "description": "User UUID",
-      "in": "path",
-      "name": "user_id",
-      "required": true,
-      "schema": {
-       "description": "User UUID",
-       "format": "uuid",
-       "title": "User Id",
-       "type": "string"
-      }
-     }
-    ],
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/BackendAssign"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/MessageResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Assign Backend To User",
-    "tags": [
-     "admin"
-    ]
-   }
-  },
-  "/api/v1/admin/users/{user_id}/backends/{backend_id}": {
-   "delete": {
-    "description": "Remove a backend from a user.\n\nMirror of DELETE /backends/{id}/users/{user_id}.",
-    "operationId": "unassign_backend_from_user_api_v1_admin_users__user_id__backends__backend_id__delete",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "backend_id",
-      "required": true,
-      "schema": {
-       "format": "uuid",
-       "title": "Backend Id",
-       "type": "string"
-      }
-     },
-     {
-      "description": "User UUID",
-      "in": "path",
-      "name": "user_id",
-      "required": true,
-      "schema": {
-       "description": "User UUID",
-       "format": "uuid",
-       "title": "User Id",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/MessageResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Unassign Backend From User",
     "tags": [
      "admin"
     ]
@@ -11695,7 +11774,7 @@
    },
    "patch": {
     "description": "Update project properties. Owner (or admin) only.\n\nA personal project's name cannot be changed, only its description and\ninstance_visible.",
-    "operationId": "update_project_api_v1_projects__project_id__patch",
+    "operationId": "update_project_endpoint_api_v1_projects__project_id__patch",
     "parameters": [
      {
       "description": "Project UUID",
@@ -11742,7 +11821,7 @@
       "description": "Validation Error"
      }
     },
-    "summary": "Update Project",
+    "summary": "Update Project Endpoint",
     "tags": [
      "projects"
     ]
@@ -11999,6 +12078,275 @@
      }
     },
     "summary": "Get Project Diff File",
+    "tags": [
+     "projects"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/members": {
+   "get": {
+    "description": "List every membership row on a project, owners first.",
+    "operationId": "list_project_members_api_v1_projects__project_id__members_get",
+    "parameters": [
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProjectMemberListResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Project Members",
+    "tags": [
+     "projects"
+    ]
+   },
+   "post": {
+    "description": "Add a user to a project. Owner (or admin) only.",
+    "operationId": "add_project_member_api_v1_projects__project_id__members_post",
+    "parameters": [
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ProjectMemberAdd"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProjectMemberResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Add Project Member",
+    "tags": [
+     "projects"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/members/lookup": {
+   "get": {
+    "description": "Search active users by username or email, to add as a member.\n\nSubstring matching is gated behind `settings.sharing_member_lookup_enabled`;\noff, only an exact username or email match returns.",
+    "operationId": "lookup_project_members_api_v1_projects__project_id__members_lookup_get",
+    "parameters": [
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "q",
+      "required": true,
+      "schema": {
+       "minLength": 1,
+       "title": "Q",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MemberLookupResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Lookup Project Members",
+    "tags": [
+     "projects"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/members/{user_id}": {
+   "delete": {
+    "description": "Remove a member from a project. Owner (or admin) only; an owner may\nremove themselves too, subject to the last-owner rule.",
+    "operationId": "remove_project_member_api_v1_projects__project_id__members__user_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "user_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "User Id",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Remove Project Member",
+    "tags": [
+     "projects"
+    ]
+   },
+   "patch": {
+    "description": "Change a member's role. Owner (or admin) only; an owner may change\ntheir own role too, subject to the last-owner rule.",
+    "operationId": "update_project_member_role_api_v1_projects__project_id__members__user_id__patch",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "user_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "User Id",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ProjectMemberRoleUpdate"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProjectMemberResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Update Project Member Role",
     "tags": [
      "projects"
     ]
