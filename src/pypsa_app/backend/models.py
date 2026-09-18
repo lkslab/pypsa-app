@@ -420,7 +420,12 @@ class AgentSession(Base):
         cascade="all, delete-orphan",
         order_by="AgentMessage.created_at",
     )
-    monitors: Mapped[list["AgentMonitor"]] = relationship(
+    # Named distinctly from the API's "monitors" (the armed, status-joined,
+    # route-assembled shape in ``AgentSessionResponse``): this is the ORM's
+    # own raw, unfiltered collection, and the two must never collide under
+    # ``from_attributes`` or a session's response would lazy-load every
+    # settled row on every list, N+1, instead of a real service query.
+    monitor_rows: Mapped[list["AgentMonitor"]] = relationship(
         back_populates="session",
         cascade="all, delete-orphan",
         order_by="AgentMonitor.created_at",
@@ -498,7 +503,7 @@ class AgentMonitor(Base):
         ForeignKey("agent_sessions.id", ondelete="CASCADE"),
         index=True,
     )
-    session: Mapped["AgentSession"] = relationship(back_populates="monitors")
+    session: Mapped["AgentSession"] = relationship(back_populates="monitor_rows")
 
     # The flow-run id being watched.
     subject_id: Mapped[uuid.UUID] = mapped_column(index=True)

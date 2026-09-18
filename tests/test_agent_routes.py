@@ -2,7 +2,7 @@
 
 import time
 import uuid
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -10,7 +10,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import get_current_user_optional
@@ -20,7 +20,7 @@ from pypsa_app.backend.api.routes.agent.backchannel import (
 )
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.api.routes.version import router as version_router
-from pypsa_app.backend.database import new_session
+from pypsa_app.backend.database import get_engine, new_session
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentMonitor,
@@ -42,6 +42,7 @@ from pypsa_app.backend.models import (
     UserRole,
     UserStatus,
 )
+from pypsa_app.backend.schemas.agent import AgentSessionResponse, MonitorResponse
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services import backend_registry as registry_module
 from pypsa_app.backend.services.agent import monitors as monitors_module
@@ -518,6 +519,70 @@ def test_session_monitors_drops_a_fired_monitor(agent_client, db: Session) -> No
     db.commit()
 
     assert _session_row(agent_client, session_id)["monitors"] == []
+
+
+def test_agent_session_response_model_validate_does_not_select_monitor_rows(
+    agent_client, db: Session
+) -> None:
+    """``model_validate(session)`` must never touch (and so never lazy-load)
+    ``AgentSession.monitor_rows``: an earlier fix routed the field through a
+    ``mode="before"`` validator that discarded the rows only after
+    ``from_attributes`` had already loaded them, one query per session in
+    ``list_sessions``.
+    """
+    session_id = _create_session(agent_client)
+    session = db.get(AgentSession, uuid.UUID(session_id))
+    monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=uuid.uuid4(),
+        name="a.yaml",
+        message="watching",
+    )
+    db.expire_all()
+    fresh = db.get(AgentSession, uuid.UUID(session_id))
+
+    statements: list[str] = []
+
+    def _capture(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    engine = get_engine()
+    event.listen(engine, "before_cursor_execute", _capture)
+    try:
+        AgentSessionResponse.model_validate(fresh)
+    finally:
+        event.remove(engine, "before_cursor_execute", _capture)
+
+    assert not any("agent_monitors" in s for s in statements)
+
+
+def test_agent_session_response_explicit_monitors_kwarg_survives_validation() -> None:
+    """A direct construction with ``monitors=[...]`` must keep the value: the
+    field name carries no alias or before-validator that could silently
+    empty it, unlike the earlier (buggy) fix for the ORM name collision.
+    """
+    monitor = MonitorResponse(
+        id=uuid.uuid4(),
+        kind="run",
+        subject_id=uuid.uuid4(),
+        name="a.yaml",
+        state="armed",
+        started_at=datetime.now(UTC),
+    )
+
+    response = AgentSessionResponse(
+        id=uuid.uuid4(),
+        name="s",
+        model=None,
+        project_id=uuid.uuid4(),
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
+        monitors=[monitor],
+    )
+
+    assert response.monitors == [monitor]
 
 
 def test_event_role_message_serializes(agent_client, db: Session) -> None:
@@ -2174,6 +2239,55 @@ def test_post_monitor_unknown_subject_is_404(
     r = agent_client.post(
         f"{AGENT_PREFIX}/monitors",
         json={"subject_id": str(uuid.uuid4())},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 404, r.text
+
+
+def test_post_monitor_run_in_another_project_is_404(
+    agent_client: TestClient, db: Session
+) -> None:
+    """A run id that exists, but not in the turn's own project, must read as
+    unknown rather than leaking another project's run."""
+    user = add_user(db, UserRole.ADMIN)
+    token, _session, _project = _mint_turn_with_project(db, user)
+    _other_token, _other_session, other_project = _mint_turn_with_project(db, user)
+    backend = _add_backend(db)
+    run = Run(
+        id=uuid.uuid4(),
+        backend_id=backend.id,
+        project_id=other_project.id,
+        workflow="x",
+        status=RunStatus.RUNNING,
+    )
+    db.add(run)
+    db.commit()
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/monitors",
+        json={"subject_id": str(run.id)},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 404, r.text
+
+
+def test_post_monitor_task_owned_by_another_user_is_404(
+    agent_client: TestClient, db: Session
+) -> None:
+    """A task id that exists, but was queued by someone else, must read as
+    unknown rather than letting a caller watch another user's task."""
+    user = add_user(db, UserRole.ADMIN)
+    token, _session, _project = _mint_turn_with_project(db, user)
+    other_user = add_user(db, UserRole.ADMIN)
+    task_id = uuid.uuid4()
+    db.add(TaskOwner(task_id=str(task_id), user_id=other_user.id))
+    db.commit()
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/monitors",
+        json={"subject_id": str(task_id)},
         headers={"Authorization": f"Bearer {token}"},
     )
 

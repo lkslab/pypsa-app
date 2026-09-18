@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field
 
 from pypsa_app.backend.models import DEFAULT_SESSION_NAME, RunStatus
 from pypsa_app.backend.referee.bundle import ModelName
@@ -116,21 +116,16 @@ class AgentSessionResponse(BaseModel):
     active_skill: str | None = None
     created_at: datetime
     updated_at: datetime
-    # Set by the route, not the ORM. Every currently armed monitor on this session.
-    monitors: list[MonitorResponse] = []
+    # Set by the route, not the ORM. Every currently armed monitor on this
+    # session. The ORM's own ``AgentSession.monitor_rows`` relationship is
+    # named distinctly (see its docstring), so this field never collides with
+    # it under ``from_attributes``: ``model_validate(session)`` always starts
+    # this at the empty default, with no lazy-load, and the route's own
+    # assignment (``active_monitors``' armed-only, status-joined rows) is the
+    # only thing that ever populates it.
+    monitors: list[MonitorResponse] = Field(default_factory=list)
 
     model_config = ConfigDict(from_attributes=True)
-
-    @field_validator("monitors", mode="before")
-    @classmethod
-    def _ignore_orm_relationship(cls, _value: object) -> list[MonitorResponse]:
-        """``AgentSession.monitors`` is the ORM's own (unfiltered, unjoined)
-        relationship of the same name; ``model_validate(session)`` would
-        otherwise seed this field from it. The route always overwrites the
-        field afterward with ``active_monitors``' armed-only, status-joined
-        rows, so validation never needs the ORM's own list at all.
-        """
-        return []
 
 
 class AgentSessionCreate(BaseModel):
