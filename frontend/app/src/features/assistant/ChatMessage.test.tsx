@@ -42,7 +42,7 @@ describe("ChatMessage parts", () => {
     renderTurn(assistantTurn([{ type: "run-ref", run_id: RUN_ID, name: "cfg.yaml" }]))
 
     const link = await screen.findByRole("link", { name: /cfg\.yaml/ })
-    expect(link).toHaveAttribute("href", `/runs/${RUN_ID}`)
+    expect(link).toHaveAttribute("href", `/projects/p1/runs/${RUN_ID}`)
   })
 
   it("renders a report-ref part as a report link", () => {

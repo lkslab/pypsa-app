@@ -61,13 +61,14 @@ async def deps(project: ProjectDirInfo):
             turn_token="tok",
             http=http,
             project=project,
+            active_skill="study",
         )
 
 
 # --- visibility gate --------------------------------------------------------
 
 
-async def test_submit_bundle_exposed_with_a_project(deps: TurnDeps) -> None:
+async def test_submit_bundle_exposed_when_study_active(deps: TurnDeps) -> None:
     assert "submit_bundle" in await tool_names(deps)
 
 
@@ -167,6 +168,7 @@ async def test_bundle_instructions_reach_the_model(project: ProjectDirInfo) -> N
         ),
         app=AppConfig(base_url="http://app:8000", turn_token="tok"),
         project=project,
+        active_skill="study",
     )
     with tools.agent.override(model=FunctionModel(stream_function=stream_model)):
         [e async for e in turn_events(request)]
@@ -176,3 +178,10 @@ async def test_bundle_instructions_reach_the_model(project: ProjectDirInfo) -> N
     # The fixture project sits at pre-bundle, whose block names the submit.
     assert "Stage: pre-bundle." in instructions
     assert "submit_bundle" in instructions
+
+
+async def test_submit_bundle_hidden_without_active_skill(deps: TurnDeps) -> None:
+    """Light mode: past scoping but without the study skill, no bundle tool."""
+    deps.active_skill = None
+
+    assert "submit_bundle" not in await tool_names(deps)

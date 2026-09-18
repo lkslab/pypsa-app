@@ -317,7 +317,7 @@ def test_tools_of_a_project_session_follow_its_stage(tmp_path: Path) -> None:
     from pypsa_app.backend.models import Project
 
     project = Project(name="p", path=str(tmp_path))
-    session = AgentSession(project=project)
+    session = AgentSession(project=project, active_skill="study")
 
     scoping = {t.name for t in asyncio.run(session_tools(session, "scoping"))}
     pre_bundle = {t.name for t in asyncio.run(session_tools(session, "pre-bundle"))}

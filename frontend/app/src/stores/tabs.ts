@@ -25,6 +25,7 @@ export type TabDescriptor =
   | { kind: "network"; networkId: string }
   | { kind: "report"; reportId: string }
   | { kind: "changes" }
+  | { kind: "run"; runId: string }
   /** The gallery of every chart the assistant can draw. One tab per project. */
   | { kind: "figures" }
   | { kind: "file"; path: string; sessionId?: string }
@@ -39,7 +40,18 @@ export type TabDescriptor =
   | { kind: "knowledge"; sessionId: string; path: string; query?: string }
 
 /** Per-tab state keys that mirror the URL, as opposed to the store-only rest. */
-export type AddressableField = "component" | "row" | "mode" | "view" | "carrier"
+export type AddressableField =
+  | "component"
+  | "row"
+  | "mode"
+  | "view"
+  | "carrier"
+  | "section"
+  | "job"
+  | "preset"
+  | "buses"
+  | "branches"
+  | "scale"
 
 export interface TabEntry {
   key: string
@@ -72,15 +84,17 @@ export const tabKey = (d: TabDescriptor): string =>
     ? `network:${d.networkId}`
     : d.kind === "report"
       ? `report:${d.reportId}`
-      : d.kind === "file"
-        ? `file:${d.sessionId ?? ""}:${d.path}`
-        : d.kind === "context"
-          ? `context:${d.sessionId}`
-          : d.kind === "knowledge"
-            ? `knowledge:${d.sessionId}:${d.path}${d.query ? `?${d.query}` : ""}`
-            : d.kind === "figures"
-              ? "figures"
-              : "changes"
+      : d.kind === "run"
+        ? `run:${d.runId}`
+        : d.kind === "file"
+          ? `file:${d.sessionId ?? ""}:${d.path}`
+          : d.kind === "context"
+            ? `context:${d.sessionId}`
+            : d.kind === "knowledge"
+              ? `knowledge:${d.sessionId}:${d.path}${d.query ? `?${d.query}` : ""}`
+              : d.kind === "figures"
+                ? "figures"
+                : "changes"
 
 /** Encode each segment but keep the slashes, so the path stays a real path. */
 export const encodePath = (path: string): string => path.split("/").map(encodeURIComponent).join("/")
@@ -90,9 +104,10 @@ export const encodePath = (path: string): string => path.split("/").map(encodeUR
  * as opposed to a refinement of the current one (like selecting a row).
  */
 const PUSH_FIELDS: Record<TabDescriptor["kind"], AddressableField[]> = {
-  network: ["view"],
+  network: ["view", "carrier", "preset", "buses", "branches", "scale"],
   report: ["mode"],
   changes: [],
+  run: [],
   figures: [],
   file: [],
   context: [],
@@ -131,15 +146,32 @@ export function tabPath(projectId: string, entry: TabEntry): string {
     const query = params.toString()
     return query ? `${base}/reports/${desc.reportId}?${query}` : `${base}/reports/${desc.reportId}`
   }
+  if (desc.kind === "run") {
+    const section = str(state.section)
+    const job = str(state.job)
+    const params = new URLSearchParams()
+    if (section) params.set("section", section)
+    if (job) params.set("job", job)
+    const query = params.toString()
+    return query ? `${base}/runs/${desc.runId}?${query}` : `${base}/runs/${desc.runId}`
+  }
   const params = new URLSearchParams()
   const component = str(state.component)
   const row = str(state.row)
   const view = str(state.view)
   const carrier = str(state.carrier)
+  const preset = str(state.preset)
+  const buses = str(state.buses)
+  const branches = str(state.branches)
+  const scale = str(state.scale)
   if (component) params.set("component", component)
   if (row) params.set("row", row)
   if (view && view !== "map") params.set("view", view)
   if (carrier) params.set("carrier", carrier)
+  if (preset && preset !== "capacity") params.set("preset", preset)
+  if (buses && buses !== "optimal_capacity") params.set("buses", buses)
+  if (branches && branches !== "optimal_capacity") params.set("branches", branches)
+  if (scale && scale !== "1") params.set("scale", scale)
   const query = params.toString()
   return query ? `${base}/networks/${desc.networkId}?${query}` : `${base}/networks/${desc.networkId}`
 }
@@ -207,6 +239,14 @@ export function resolveTab(pathname: string, search = ""): ResolvedTab | null {
       addressable: { mode: q.get("mode") },
     }
   }
+  const run = matchPath("/projects/:projectId/runs/:id", pathname)
+  if (run?.params.projectId && run.params.id) {
+    return {
+      projectId: run.params.projectId,
+      desc: { kind: "run", runId: run.params.id },
+      addressable: { section: q.get("section"), job: q.get("job") },
+    }
+  }
   const network = matchPath("/projects/:projectId/networks/:id", pathname)
   if (network?.params.projectId && network.params.id) {
     return {
@@ -217,6 +257,10 @@ export function resolveTab(pathname: string, search = ""): ResolvedTab | null {
         row: q.get("row"),
         view: q.get("view"),
         carrier: q.get("carrier"),
+        preset: q.get("preset"),
+        buses: q.get("buses"),
+        branches: q.get("branches"),
+        scale: q.get("scale"),
       },
     }
   }

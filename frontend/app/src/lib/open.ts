@@ -1,6 +1,6 @@
 import { useCallback } from "react"
 import { useNavigate } from "react-router"
-import { useProjectContents } from "@/lib/api/queries"
+import { useNetwork, useProjectContents, useReport, useRun } from "@/lib/api/queries"
 import type { ProjectContentsResponse } from "@/lib/api/client"
 import { encodePath, openTab, type TabDescriptor } from "@/stores/tabs"
 
@@ -37,9 +37,33 @@ export function memberOf(contents: ProjectContentsResponse | undefined, desc: Ta
     return true
   }
   if (!contents) return undefined
-  return desc.kind === "network"
-    ? contents.networks.some((n) => n.id === desc.networkId)
-    : contents.reports.some((r) => r.id === desc.reportId)
+  if (desc.kind === "network") return contents.networks.some((n) => n.id === desc.networkId)
+  if (desc.kind === "run") return contents.runs.some((r) => r.id === desc.runId)
+  return contents.reports.some((r) => r.id === desc.reportId)
+}
+
+export interface ArtifactHome {
+  /** The project the artifact's own response names, undefined while unknown. */
+  projectId: string | undefined
+  /** The artifact could not be read at all (any query error). */
+  missing: boolean
+}
+
+/**
+ * An artifact's own project, straight from the artifact's endpoint rather than
+ * a project's contents, the seam UrlSync uses to redirect a mis-filed URL to
+ * where the artifact actually lives, even when the route's project cannot say
+ * whether it holds it. `changes` and `null` name no artifact, so both yield an
+ * unknown, non-missing home.
+ */
+export function useArtifactHome(desc: TabDescriptor | null): ArtifactHome {
+  const network = useNetwork(desc?.kind === "network" ? desc.networkId : undefined)
+  const report = useReport(desc?.kind === "report" ? desc.reportId : undefined)
+  const run = useRun(desc?.kind === "run" ? desc.runId : undefined)
+  if (desc?.kind === "network") return { projectId: network.data?.project_id, missing: network.isError }
+  if (desc?.kind === "report") return { projectId: report.data?.project_id, missing: report.isError }
+  if (desc?.kind === "run") return { projectId: run.data?.project_id, missing: run.isError }
+  return { projectId: undefined, missing: false }
 }
 
 /**
@@ -68,9 +92,10 @@ export function useProjectMembership(projectId: string | undefined): MemberCheck
 
 /**
  * Open an artifact inside a project workspace. Members become tabs, everything
- * else goes to its standalone page rather than joining a project it is not in.
- * An undecided verdict does nothing, so a click never lands somewhere the
- * settled answer would not have sent it.
+ * else navigates to the artifact's own address, letting UrlSync settle it there
+ * (its own project, or "not found" if it has none). An undecided verdict does
+ * nothing, so a click never lands somewhere the settled answer would not have
+ * sent it.
  */
 export function useOpenInProject(projectId: string | undefined) {
   const member = useProjectMembership(projectId)
@@ -80,36 +105,24 @@ export function useOpenInProject(projectId: string | undefined) {
       const verdict = member(desc)
       if (verdict === "pending") return
       if (verdict === "member") openTab(desc)
-      else navigate(standalonePath(desc))
+      else if (projectId) navigate(projectPath(projectId, desc))
     },
-    [member, navigate],
+    [member, navigate, projectId],
   )
 }
-
-/**
- * Where an artifact falls back to outside a project workspace. A network has a
- * page of its own. A report is reachable only through its project, so it falls
- * through to the projects list, which is where that project can be found again.
- */
-export const standalonePath = (desc: TabDescriptor): string =>
-  desc.kind === "network" ? `/networks/${desc.networkId}` : "/projects"
 
 /** The address an artifact opens at inside a project's workspace. */
 export const projectPath = (projectId: string, desc: TabDescriptor): string => {
   const base = `/projects/${projectId}`
   if (desc.kind === "network") return `${base}/networks/${desc.networkId}`
   if (desc.kind === "report") return `${base}/reports/${desc.reportId}`
+  if (desc.kind === "run") return `${base}/runs/${desc.runId}`
   if (desc.kind === "file") return `${base}/files/${encodePath(desc.path)}`
   if (desc.kind === "figures") return `${base}/figures`
+  if (desc.kind === "context") return `${base}/context/${encodeURIComponent(desc.sessionId)}`
+  if (desc.kind === "knowledge") {
+    const path = `${base}/knowledge/${encodeURIComponent(desc.sessionId)}/${encodePath(desc.path)}`
+    return desc.query ? `${path}?${desc.query}` : path
+  }
   return `${base}/changes`
-}
-
-/**
- * Open an artifact from a global list. Those lists span every project, so a row
- * click opens the artifact on its own page rather than as a tab in whichever
- * project happens to be active.
- */
-export function useOpenStandalone() {
-  const navigate = useNavigate()
-  return useCallback((desc: TabDescriptor) => navigate(standalonePath(desc)), [navigate])
 }

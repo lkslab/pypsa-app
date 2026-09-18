@@ -152,6 +152,7 @@ async def turn_events(
                 exec_config=request.exec,
                 project=request.project,
                 instructions=request.instructions,
+                active_skill=request.active_skill,
                 knowledge=request.knowledge,
                 events=events,
                 executor=executor or LocalExecutor(),

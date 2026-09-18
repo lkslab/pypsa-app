@@ -20,6 +20,9 @@ around this app's own tools, dropping narration lines, the AskUserQuestion
 prohibition, the baseline.txt and SESSION COMPLETE sentinels, the
 compute-envelope gate and the baseline run itself (every network a figure
 reads is one of the study's own scenario runs).
+`agent.skills` indexes `STUDY` as the study skill's text; this module
+checks `deps.active_skill` directly and must not import from it at module
+level, since `skills.py` imports this one.
 """
 
 from pathlib import Path
@@ -277,9 +280,12 @@ def study_text(stage: Stage) -> str:
 
 
 def study_instructions(ctx: RunContext[TurnDeps]) -> str:
-    """The interview method, for a session with a project, at its stage."""
+    """The interview method, for a project session with the study skill
+    active, at its stage. Light mode (no active skill) reads none of it."""
     project = ctx.deps.project
-    return study_text(project.stage) if project is not None else ""
+    if project is None or ctx.deps.active_skill != "study":
+        return ""
+    return study_text(project.stage)
 
 
 def chat_instructions(ctx: RunContext[TurnDeps]) -> str:

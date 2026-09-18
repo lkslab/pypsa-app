@@ -5,6 +5,7 @@
 import { useEffect, useRef } from "react"
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
+import { closeDeletedTab } from "@/stores/tabs"
 import { api, ApiError, unwrap, type RunListResponse } from "../client"
 import { invalidateRunLists, keys } from "./keys"
 import { showApiError } from "./shared"
@@ -135,9 +136,10 @@ export function useDeleteRun() {
       admin
         ? unwrap(await api.DELETE("/api/v1/admin/runs/{run_id}", { params: { path: { run_id: id } } }))
         : unwrap(await api.DELETE("/api/v1/runs/{run_id}", { params: { path: { run_id: id } } })),
-    onSuccess: () => {
+    onSuccess: (_data, { id }) => {
       toast.success("Run deleted")
       invalidateRunLists(qc)
+      closeDeletedTab({ kind: "run", runId: id })
     },
     onError: showApiError,
   })

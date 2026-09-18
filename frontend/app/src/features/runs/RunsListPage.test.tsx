@@ -5,10 +5,16 @@
  */
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { useLocation } from "react-router"
 import { beforeEach, describe, expect, it } from "vitest"
 import { AuthProvider } from "@/stores/auth-provider"
 import { LIST_META, ME, RUN, VERSION, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import RunsListPage from "./RunsListPage"
+
+function LocationProbe() {
+  const { pathname } = useLocation()
+  return <div data-testid="location">{pathname}</div>
+}
 
 let http: FetchStub
 
@@ -31,6 +37,23 @@ const setup = (mode: "local" | "server") => {
     </Wrapper>,
   )
 }
+
+describe("RunsListPage title", () => {
+  it("titles the page All runs", async () => {
+    http.route("/api/v1/version/", { ...VERSION, mode: "local", auth_enabled: false, runs_enabled: true })
+    http.route("/api/v1/projects/", { data: [], meta: LIST_META })
+    http.route("/api/v1/runs/", { data: [], meta: { ...LIST_META, statuses: [], backends: [] } })
+    const Wrapper = wrapper(testQueryClient())
+    render(
+      <Wrapper>
+        <AuthProvider>
+          <RunsListPage />
+        </AuthProvider>
+      </Wrapper>,
+    )
+    expect(await screen.findByText("All runs")).toBeInTheDocument()
+  })
+})
 
 describe("RunsListPage denied state", () => {
   it("shows the install hint on a local deployment", async () => {
@@ -59,6 +82,29 @@ const runRow = (patch: Partial<typeof RUN> = {}) => ({
   git_ref: null,
   git_dirty: false,
   ...patch,
+})
+
+describe("RunsListPage navigation", () => {
+  it("opens a row in its project's run tab", async () => {
+    http.route("/api/v1/version/", { ...VERSION, mode: "local", auth_enabled: false, runs_enabled: true })
+    http.route("/api/v1/projects/", { data: [], meta: LIST_META })
+    http.route("/api/v1/runs/", {
+      data: [runRow()],
+      meta: { ...LIST_META, total: 1, count: 1, statuses: [], backends: [] },
+    })
+    const Wrapper = wrapper(testQueryClient())
+    render(
+      <Wrapper>
+        <AuthProvider>
+          <RunsListPage />
+        </AuthProvider>
+        <LocationProbe />
+      </Wrapper>,
+    )
+
+    await userEvent.click(await screen.findByText("https://github.com/org/wf.git"))
+    expect(screen.getByTestId("location")).toHaveTextContent("/projects/p1/runs/run-1")
+  })
 })
 
 describe("RunsListPage dirty marker", () => {

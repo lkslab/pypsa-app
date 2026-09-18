@@ -2,8 +2,8 @@
 
 The tool takes no parameters. The model, the study frame and every scenario
 the runs need come from the session's own `bundle.yaml` and `tracker.yaml`.
-Visible once the study is past scoping, the same gate as the other
-project-scoped toolsets.
+Visible once an active study is past scoping, the same gate as the other
+study-scoped toolsets.
 """
 
 from http import HTTPStatus
@@ -16,6 +16,7 @@ from pydantic_ai.toolsets import FunctionToolset
 
 from agent.deps import TurnDeps, back_channel_error, json_dict
 from agent.deps import headers as _headers
+from agent.skills import study_active
 
 bundle_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 
@@ -23,9 +24,11 @@ bundle_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 async def _bundle_enabled(
     ctx: RunContext[TurnDeps], tool_def: ToolDefinition
 ) -> ToolDefinition | None:
-    """Hide the bundle tool until the study is past scoping."""
+    """Hide the bundle tool until an active study is past scoping."""
     project = ctx.deps.project
-    return tool_def if project is not None and project.stage != "scoping" else None
+    if project is None or project.stage == "scoping":
+        return None
+    return tool_def if study_active(ctx.deps) else None
 
 
 async def submit_bundle_impl(deps: TurnDeps) -> dict[str, Any]:

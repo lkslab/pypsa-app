@@ -10,7 +10,7 @@ import { useDialogStore } from "@/stores/dialogs"
 import { usePaletteStore } from "@/stores/palette"
 import { useTabStore } from "@/stores/tabs"
 import { useThemeStore } from "@/stores/theme"
-import { stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
+import { EMPTY_CONTENTS, stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
 import { CommandPalette } from "./CommandPalette"
 
 const setup = () => {
@@ -81,10 +81,10 @@ describe("CommandPalette", () => {
     const user = userEvent.setup()
     setup()
     await user.keyboard("{Control>}k{/Control}")
-    expect(screen.getByRole("option", { name: "Networks" })).toBeInTheDocument()
+    expect(screen.getByRole("option", { name: "Import network" })).toBeInTheDocument()
     await user.type(screen.getByPlaceholderText(/type a command/i), "thm lgh")
     expect(screen.getByRole("option", { name: "Theme: light" })).toBeInTheDocument()
-    expect(screen.queryByRole("option", { name: "Networks" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("option", { name: "Import network" })).not.toBeInTheDocument()
   })
 
   it("runs the arrow-selected command on Enter and closes", async () => {
@@ -129,5 +129,20 @@ describe("Import network project scoping", () => {
     await runImportNetwork()
 
     expect(useDialogStore.getState().open).toEqual({ kind: "uploadNetwork", projectId: "p1" })
+  })
+})
+
+describe("Chat sessions in the palette", () => {
+  it("surfaces a session of the active project as an Open chat entry", async () => {
+    const http = setup()
+    http.route("/api/v1/projects/", projectList("p1", "editor"))
+    http.route("/api/v1/projects/p1/contents", { ...EMPTY_CONTENTS, sessions: [{ id: "s1", name: "Grid tweaks" }] })
+    useTabStore.setState({ activeProjectId: "p1" })
+
+    const user = userEvent.setup()
+    await user.keyboard("{Control>}k{/Control}")
+    await user.type(screen.getByPlaceholderText(/type a command/i), "Grid tweaks")
+
+    expect(await screen.findByRole("option", { name: "Grid tweaks" })).toBeInTheDocument()
   })
 })

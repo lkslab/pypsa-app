@@ -58,6 +58,9 @@ vi.mock("maplibre-gl", () => {
     unproject() {
       return { lng: 0, lat: 0 }
     }
+    getBounds() {
+      return { toArray: () => [[-180, -90], [180, 90]] }
+    }
   }
   // The map feature registers its bundled worker at module scope, so the
   // stand-in needs the hook even when no Map is ever constructed.

@@ -38,8 +38,8 @@ export function NotFound({
         </EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
-        <Button variant={variant} render={<Link to="/networks" />}>
-          Go to networks
+        <Button variant={variant} render={<Link to="/projects" />}>
+          Go to projects
         </Button>
       </EmptyContent>
     </Empty>

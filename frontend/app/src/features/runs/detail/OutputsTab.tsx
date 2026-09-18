@@ -3,6 +3,7 @@ import { Link } from "react-router"
 import { Button } from "@/components/ui/button"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { WorkdirTree } from "@/features/projects"
+import { projectPath } from "@/lib/open"
 
 export function OutputsTab({
   projectId,
@@ -11,7 +12,7 @@ export function OutputsTab({
   live,
   canPromote,
 }: {
-  projectId: string | undefined
+  projectId: string
   runId: string
   networks: { id: string; name?: string | null; filename: string }[]
   live: boolean
@@ -32,7 +33,7 @@ export function OutputsTab({
                     variant="outline"
                     size="sm"
                     className="ml-auto h-7"
-                    render={<Link to={`/networks/${n.id}`} />}
+                    render={<Link to={projectPath(projectId, { kind: "network", networkId: n.id })} />}
                   >
                     <ExternalLink className="size-3.5" />
                     Open

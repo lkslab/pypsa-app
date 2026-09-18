@@ -1,12 +1,13 @@
 /**
  * The project workdir as a lazily loaded tree. Each directory is one backend
  * listing, fetched by a query that mounts only while the directory is expanded,
- * so a live mount polls exactly what is on screen. Expansion is remembered per
- * project for the session. Every file offers a download, and a produced `.nc`
+ * so a live mount polls exactly what is on screen. Expansion is local state
+ * held by the mounted tree, so two mounted trees never share it and neither
+ * survives unmount. Every file offers a download, and a produced `.nc`
  * file offers to be promoted into a project-owned network. Mounted on a run
  * page it passes the run id along, so the network records where it came from.
  */
-import { useEffect, useMemo } from "react"
+import { useEffect, useMemo, useState } from "react"
 import {
   ChevronRight,
   Download,
@@ -30,7 +31,6 @@ import { Empty as PanelEmpty, ErrorState, Row } from "@/components/list-rows"
 import { formatBytes } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { useProjectWorkspace, usePromoteNetwork, useWorkdirDir } from "@/lib/api/queries"
-import { useWorkspaceLayout } from "@/stores/workspace-layout"
 
 interface WorkdirEntry {
   name: string
@@ -115,23 +115,30 @@ function FileRow({
   )
 }
 
+/** The expansion state a tree holds locally, threaded down to every branch. */
+interface Expansion {
+  openPaths: string[]
+  toggle: (path: string) => void
+}
+
 function DirBranch({
   dir,
   projectId,
   live,
   runId,
   actions,
+  expansion,
 }: {
   dir: WorkdirEntry
   projectId: string
   live: boolean
   runId?: string
   actions: TreeActions
+  expansion: Expansion
 }) {
-  const open = useWorkspaceLayout((s) => s.openDirs[projectId]?.includes(dir.path) ?? false)
-  const toggleDir = useWorkspaceLayout((s) => s.toggleDir)
+  const open = expansion.openPaths.includes(dir.path)
   return (
-    <Collapsible open={open} onOpenChange={() => toggleDir(projectId, dir.path)}>
+    <Collapsible open={open} onOpenChange={() => expansion.toggle(dir.path)}>
       <CollapsibleTrigger className="flex h-6 w-full items-center gap-1.5 px-5 text-panel hover:bg-list-item-hover">
         <ChevronRight className={cn("size-3 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")} />
         <Folder className="size-3.5 shrink-0 text-muted-foreground" />
@@ -139,7 +146,9 @@ function DirBranch({
       </CollapsibleTrigger>
       <CollapsibleContent className="pl-3">
         {/* Mounted only while open, so a closed directory's query never polls. */}
-        {open && <DirNode projectId={projectId} path={dir.path} live={live} runId={runId} actions={actions} />}
+        {open && (
+          <DirNode projectId={projectId} path={dir.path} live={live} runId={runId} actions={actions} expansion={expansion} />
+        )}
       </CollapsibleContent>
     </Collapsible>
   )
@@ -151,12 +160,14 @@ function DirNode({
   live,
   runId,
   actions,
+  expansion,
 }: {
   projectId: string
   path: string
   live: boolean
   runId?: string
   actions: TreeActions
+  expansion: Expansion
 }) {
   const { data, isLoading, error, refetch } = useWorkdirDir(projectId, path, live)
 
@@ -173,7 +184,15 @@ function DirNode({
     <>
       {data.entries.map((entry) =>
         entry.kind === "dir" ? (
-          <DirBranch key={entry.path} dir={entry} projectId={projectId} live={live} runId={runId} actions={actions} />
+          <DirBranch
+            key={entry.path}
+            dir={entry}
+            projectId={projectId}
+            live={live}
+            runId={runId}
+            actions={actions}
+            expansion={expansion}
+          />
         ) : (
           <FileRow key={entry.path} file={entry} projectId={projectId} runId={runId} actions={actions} />
         ),
@@ -235,12 +254,21 @@ export function WorkdirTree({
     () => ({ promote, openDiff, openFile, canPromote }),
     [promote, openDiff, openFile, canPromote],
   )
+  const [openPaths, setOpenPaths] = useState<string[]>([])
+  const expansion = useMemo<Expansion>(
+    () => ({
+      openPaths,
+      toggle: (path) =>
+        setOpenPaths((prev) => (prev.includes(path) ? prev.filter((p) => p !== path) : [...prev, path])),
+    }),
+    [openPaths],
+  )
 
   if (!projectId) return <PanelEmpty>No files yet.</PanelEmpty>
 
   return (
     <div className="flex flex-col">
-      <DirNode projectId={projectId} path="" live={live} runId={runId} actions={actions} />
+      <DirNode projectId={projectId} path="" live={live} runId={runId} actions={actions} expansion={expansion} />
     </div>
   )
 }

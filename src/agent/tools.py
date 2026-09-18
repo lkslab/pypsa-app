@@ -31,10 +31,13 @@ from agent.report_tools import report_toolset
 from agent.run_tools import run_toolset
 from agent.runner_tools import runner_toolset
 from agent.scope_tools import scope_toolset
+from agent.skills import skill_descriptions
 from agent.workdir import (
     _project_dir_path,
+    activate_skill_impl,
     attach_figure_impl,
     create_workspace_impl,
+    list_workflow_configs_impl,
     promote_network_impl,
     read_file_impl,
     workspace_status_impl,
@@ -42,7 +45,23 @@ from agent.workdir import (
 
 logger = logging.getLogger(__name__)
 
-INSTRUCTIONS = CONSULTANT
+INSTRUCTIONS = CONSULTANT + "\nSkills the user can activate:\n" + skill_descriptions()
+
+_EXEC_WORKFLOW_GUIDANCE = """\
+Check `git status` and `git diff` first, the tree may carry edits from
+earlier turns. A full workflow runs through the `snakemake` tool (dry-run
+with execute=False, then execute=True to dispatch) or, for a one-off run of
+a chosen config, the `run_config` tool; never the shell, where it is
+rejected and would time out anyway. A dispatched run finishes later and the
+conversation resumes automatically when it does, so never wait or poll for
+it. After a failed run, diagnose
+it, then prepare and dry-run-validate a fix, and wait for the user's
+confirmation before redispatching. Once a run has solved a network,
+`promote_network` turns its output file (.nc, .h5 or .xlsx) into a saved
+network in the app. `attach_figure` shows a figure file from the project
+directory in the chat: a `.json` file is a chart following the figure
+guide below, a `.png`, `.svg` or `.html` file is shown as a static file.
+"""
 
 
 agent: Agent[TurnDeps, str] = Agent(
@@ -110,10 +129,13 @@ async def _exec_enabled(
 async def _project_present(
     ctx: RunContext[TurnDeps], tool_def: ToolDefinition
 ) -> ToolDefinition | None:
-    """Hide create_workspace unless the turn has a project.
+    """Hide create_workspace and list_workflow_configs unless the turn has a
+    project.
 
-    Unlike the other exec tools, create_workspace only queues an app-owned
-    Prefect git clone, so it needs no exec config to be safe to expose.
+    Unlike the other exec tools, all three only reach the app's own back
+    channel (a queued Prefect git clone, a config listing, or a run dispatch
+    over it), so none needs an exec config to be safe to expose. run_config
+    is available in light mode as well as study.
     """
     return tool_def if ctx.deps.project is not None else None
 
@@ -159,6 +181,28 @@ async def save_report(
     )
     response.raise_for_status()
     return json_dict(response)
+
+
+@agent.tool
+async def activate_skill(ctx: RunContext[TurnDeps], skill: str) -> dict[str, Any]:
+    """Turn on a guided skill (e.g. "study") for the rest of the session.
+
+    Call this ONLY after the user has confirmed they want the guided study,
+    never on your own initiative from a suggestion you made in prose. It
+    takes effect starting the next turn.
+    """
+    return await activate_skill_impl(ctx.deps, skill)
+
+
+@agent.tool(prepare=_project_present)
+async def list_workflow_configs(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
+    """List the config files that exist in the project's cloned workflow.
+
+    Reads the actual clone, so this is what to use to find a real configfile
+    (e.g. config/test/config.validator.yaml) and to answer "what can I run
+    here".
+    """
+    return await list_workflow_configs_impl(ctx.deps)
 
 
 @agent.tool(prepare=_project_present)

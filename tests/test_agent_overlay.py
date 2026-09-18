@@ -16,7 +16,12 @@ import pytest
 from fastapi import FastAPI
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.models import Project, ProjectMember, ProjectRole, User
+from pypsa_app.backend.models import (
+    Project,
+    ProjectMember,
+    ProjectRole,
+    User,
+)
 from pypsa_app.backend.referee.bundle import Bundle
 from pypsa_app.backend.services.agent.overlay import (
     OverlayError,
@@ -59,7 +64,7 @@ def _user(db: Session) -> User:
 def _provisioned(db: Session, tmp_path: Path) -> Project:
     user = _user(db)
     repo = init_repo(tmp_path / "repo", _FILES)
-    project = Project(user_id=user.id, name="p", path=None)
+    project = Project(name="p", path=None)
     project.members.append(ProjectMember(user_id=user.id, role=ProjectRole.OWNER))
     db.add(project)
     db.commit()
@@ -73,7 +78,7 @@ def _provisioned(db: Session, tmp_path: Path) -> Project:
 def _registered(db: Session, tmp_path: Path) -> Project:
     user = _user(db)
     repo = init_repo(tmp_path / "repo", _FILES)
-    project = Project(user_id=user.id, name="p", path=str(repo))
+    project = Project(name="p", path=str(repo))
     project.members.append(ProjectMember(user_id=user.id, role=ProjectRole.OWNER))
     db.add(project)
     db.commit()
@@ -163,7 +168,8 @@ def test_stage_stale_patch_fails_naming_the_patch(
     oracle: a fail naming the patch, never a half-applied overlay."""
     user = _user(db)
     repo = init_repo(tmp_path / "repo", {**_FILES, "Snakefile": "rule other:\n"})
-    project = Project(user_id=user.id, name="p", path=None)
+    project = Project(name="p", path=None)
+    project.members.append(ProjectMember(user_id=user.id, role=ProjectRole.OWNER))
     db.add(project)
     db.commit()
     db.refresh(project)
@@ -335,7 +341,8 @@ def test_stage_without_a_checkout_skips(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     user = _user(db)
-    project = Project(user_id=user.id, name="p", path=None)
+    project = Project(name="p", path=None)
+    project.members.append(ProjectMember(user_id=user.id, role=ProjectRole.OWNER))
     db.add(project)
     db.commit()
     db.refresh(project)
@@ -491,7 +498,8 @@ def test_apply_refuses_a_registered_project_and_a_missing_checkout(
         apply_overlay(registered, empty_overlay(""))
 
     user = _user(db)
-    bare = Project(user_id=user.id, name="bare", path=None)
+    bare = Project(name="bare", path=None)
+    bare.members.append(ProjectMember(user_id=user.id, role=ProjectRole.OWNER))
     db.add(bare)
     db.commit()
     db.refresh(bare)

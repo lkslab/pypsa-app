@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
 
+from agent.skills import is_known_skill
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.filters import FieldMap, apply_filter_to_query
 from pypsa_app.backend.models import (
@@ -58,6 +59,12 @@ class ToolCallNotFoundError(DomainError):
 
     def __init__(self) -> None:
         super().__init__("Tool call not found")
+
+
+class UnknownSkillError(DomainError):
+    """Refused: activation named a skill the app does not know."""
+
+    status_code = 422
 
 
 @dataclass(frozen=True)
@@ -111,6 +118,21 @@ def open_turn(
     db.refresh(session)
 
     return OpenedTurn(message_id=assistant_message.id, history=build_history(session))
+
+
+def activate_skill(db: Session, session: AgentSession, skill: str) -> None:
+    """Turn on a skill for the rest of the session, one-way and sticky.
+
+    Shared by the deterministic session route (the composer's `/study`
+    control) and the model-proposed back channel, so both refuse an unknown
+    skill through the same `UnknownSkillError` identity. Re-activating the
+    same skill is an idempotent no-op; this never clears one.
+    """
+    if not is_known_skill(skill):
+        msg = f"Unknown skill: {skill!r}"
+        raise UnknownSkillError(msg)
+    session.active_skill = skill
+    db.commit()
 
 
 def delete_agent_session(session: AgentSession, db: Session) -> None:

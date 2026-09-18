@@ -35,11 +35,13 @@ test("capture design reference screenshots", async ({ page }) => {
     headers: { Accept: "application/json" },
   })
   const runs = await runsResponse.json()
-  const runId: string | undefined = Array.isArray(runs?.data) ? runs.data[0]?.id : undefined
+  const run = Array.isArray(runs?.data) ? runs.data[0] : undefined
+  const runId: string | undefined = run?.id
+  const projectId: string | undefined = run?.project_id
 
   const routes: { route: string; stem: string }[] = [{ route: "/projects", stem: "projects" }]
-  if (runId) {
-    routes.push({ route: `/runs/${runId}`, stem: "runs-runId" })
+  if (runId && projectId) {
+    routes.push({ route: `/projects/${projectId}/runs/${runId}`, stem: "runs-runId" })
   } else {
     test.info().annotations.push({
       type: "skip",

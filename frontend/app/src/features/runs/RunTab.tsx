@@ -17,13 +17,9 @@ import { IconButton } from "@/components/icon-button"
 import { IdentityBar } from "@/components/shell/IdentityBar"
 import { SectionTabs, type SectionDef } from "@/components/shell/SectionTabs"
 import { useAuth } from "@/stores/auth"
-import { useDocumentTitle } from "@/lib/document-title"
 import { isTerminalRun, useRun } from "@/lib/api/queries"
-import { Link, useNavigate, useParams, useSearchParams } from "react-router"
-import { useUrlField } from "@/stores/use-url-field"
 import { DateTime } from "@/components/date-time"
 import { DetailSkeleton } from "@/components/skeletons"
-import { useBreadcrumb } from "@/stores/breadcrumb"
 import { showDialog } from "@/stores/dialogs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { canEdit, ROLE_LABEL } from "@/lib/roles"
@@ -35,6 +31,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { useTabEntry, useTabField } from "@/stores/tab-context"
+import { closeDeletedTab } from "@/stores/tabs"
 import { LogViewer } from "./detail/LogViewer"
 import { OutputsTab } from "./detail/OutputsTab"
 import { ConfigTab } from "./detail/ConfigTab"
@@ -51,53 +49,34 @@ const SECTIONS: SectionDef[] = [
 ]
 const SECTION_IDS = new Set(SECTIONS.map((s) => s.id))
 
-export default function RunDetailPage() {
-  const { runId: id } = useParams()
+/** The workspace-tab surface of a run, for watching a run next to its project. */
+export default function RunTab() {
+  const { entry, setState } = useTabEntry()
+  const id = entry.desc.kind === "run" ? entry.desc.runId : undefined
   const { runsEnabled, mode, deploymentMode } = useAuth()
   // Hooks run before the guards below, so the id is withheld rather than the
   // call skipped: a server with runs off has nothing to answer with.
   const { data: run, error, refetch } = useRun(runsEnabled ? id : undefined)
   const projects = useProjectLookup()
-  const navigate = useNavigate()
   const setActiveSession = useWorkspaceLayout((s) => s.setActiveSession)
   const showPanel = useWorkspaceLayout((s) => s.show)
-  // The section rides the URL, so a logs link and an outputs link are different
-  // addresses. Switching refines the same place, so it replaces rather than pushes.
-  // A live run lands on Logs and a finished one on Overview, but the fallback is
-  // locked to the first resolved status so a later flip does not yank the viewer
-  // off the section they are reading. An explicit ?section= always wins.
+  // The section is per-tab state, so a logs tab and an outputs tab of the same
+  // run are different addresses. A live run lands on Logs and a finished one on
+  // Overview, but the fallback is locked to the first resolved status so a later
+  // flip does not yank the viewer off the section they are reading.
   const initialSection = useRef<string | null>(null)
   if (run && !initialSection.current)
     initialSection.current = isTerminalRun(run.status) ? "overview" : "logs"
   const defaultSection = initialSection.current ?? "logs"
-  const [rawSection, setSection] = useUrlField("section", defaultSection)
-  // A stale deep link (e.g. `?section=workflow` from the retired Workflow
-  // tab) must land on the default section instead of matching no tab and
-  // rendering a blank body.
+  const [rawSection, setSection] = useTabField("section", defaultSection)
+  // A stale section (e.g. from the retired Workflow tab) must land on the
+  // default section instead of matching no tab and rendering a blank body.
   const section = SECTION_IDS.has(rawSection) ? rawSection : defaultSection
   // The job a viewer asked to see, e.g. from the failure banner's "Show job".
-  // Rides its own URL field so it survives a refresh alongside the section.
-  const [job, setJob] = useUrlField("job", "")
-  // Two sequential useUrlField setters would each compute their patch off the
-  // same pre-click search params and the second would clobber the first, so
-  // this jumps both fields in one navigation instead.
-  const [, setSearchParams] = useSearchParams()
+  const [job, setJob] = useTabField("job", "")
   const onShowJob = (snakemakeJobId: number) => {
-    setSearchParams(
-      (prev) => {
-        const next = new URLSearchParams(prev)
-        next.set("job", String(snakemakeJobId))
-        next.set("section", "jobs")
-        return next
-      },
-      { replace: true },
-    )
+    setState({ job: String(snakemakeJobId), section: "jobs" })
   }
-
-  // The workflow names the run in the header crumb and the tab title, nothing
-  // while it loads.
-  useBreadcrumb(run ? [{ label: run.workflow }] : [])
-  useDocumentTitle(run?.workflow)
 
   if (mode === "loading") return null
   if (!runsEnabled)
@@ -111,16 +90,20 @@ export default function RunDetailPage() {
     )
   if (!id) return null
 
-  // A page pointing at a run that is gone (deleted elsewhere, stale deep link).
-  // Without this the header sits on its spinner forever. Only fires when nothing
-  // ever loaded, since a failed poll of a run already on screen is not gone.
+  // A tab pointing at a run that is gone (deleted elsewhere, stale state). Only
+  // fires when nothing ever loaded, since a failed poll of a run already on
+  // screen is not gone.
   if (error && !run) {
     return (
       <div className="flex h-full flex-col gap-3 p-6">
         <ErrorState error={error} onRetry={() => void refetch()} className="rounded-lg border p-6" />
         <div>
-          <Button variant="outline" size="sm" render={<Link to="/runs" />}>
-            Back to runs
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => closeDeletedTab({ kind: "run", runId: id })}
+          >
+            Close tab
           </Button>
         </div>
       </div>
@@ -136,13 +119,12 @@ export default function RunDetailPage() {
   const label = run.workflow
   const writable = canEdit(run.effective_role)
 
-  // Reopen the chat that dispatched this run on the session that owns it. Needs a
-  // project, since the chat panel only exists inside a project workspace.
+  // Reopen the chat that dispatched this run on the session that owns it. The
+  // tab already sits in the run's project, so there is nowhere to navigate.
   const openDispatchingChat = () => {
-    if (!run?.agent_session_id) return
+    if (!run.agent_session_id) return
     setActiveSession(run.project_id, run.agent_session_id)
     showPanel("chat")
-    navigate(`/projects/${run.project_id}`)
   }
 
   return (

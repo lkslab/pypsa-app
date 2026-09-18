@@ -48,6 +48,7 @@ def _full_request(stage: Stage) -> TurnRequest:
         message_id="m1",
         user_id="u1",
         prompt="hello",
+        active_skill="study",
         model=ModelConfig(
             model="claude-sonnet-4-5",
             api_key="k",

@@ -155,6 +155,42 @@ def test_backchannel_report_joins_the_sessions_project(
     assert report.project_id == project.id
 
 
+def test_backchannel_activates_skill(agent_client: TestClient, db: Session) -> None:
+    """The model-called route flips the same column the session endpoint does."""
+    owner = add_user(db)
+    project = _add_project(db, owner)
+    token = _mint_turn(db, owner, project)
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/activate-skill",
+        json={"skill": "study"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 200, r.text
+    assert r.json() == {"active_skill": "study"}
+    session = db.scalars(
+        select(AgentSession).where(AgentSession.project_id == project.id)
+    ).one()
+    assert session.active_skill == "study"
+
+
+def test_backchannel_activate_unknown_skill_is_422(
+    agent_client: TestClient, db: Session
+) -> None:
+    owner = add_user(db)
+    project = _add_project(db, owner)
+    token = _mint_turn(db, owner, project)
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/activate-skill",
+        json={"skill": "nope"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 422
+
+
 def test_backchannel_member_removed_from_project_is_404_on_networks(
     agent_client: TestClient, db: Session
 ) -> None:
@@ -314,6 +350,58 @@ def test_update_other_users_session_is_404(agent_client, other_user_client) -> N
         f"{AGENT_PREFIX}/sessions/{session_id}", json={"model": None}
     )
     assert r.status_code == 404
+
+
+def test_activate_skill(agent_client) -> None:
+    session_id = _create_session(agent_client)
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/{session_id}/activate-skill",
+        json={"skill": "study"},
+    )
+
+    assert r.status_code == 200, r.text
+    assert r.json()["active_skill"] == "study"
+
+
+def test_activate_skill_on_other_users_session_is_404(
+    agent_client, other_user_client
+) -> None:
+    session_id = _create_session(agent_client)
+
+    r = other_user_client.post(
+        f"{AGENT_PREFIX}/sessions/{session_id}/activate-skill",
+        json={"skill": "study"},
+    )
+
+    assert r.status_code == 404
+
+
+def test_activate_unknown_skill_is_422(agent_client) -> None:
+    session_id = _create_session(agent_client)
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/{session_id}/activate-skill",
+        json={"skill": "nope"},
+    )
+
+    assert r.status_code == 422
+
+
+def test_reactivating_skill_is_idempotent(agent_client) -> None:
+    session_id = _create_session(agent_client)
+
+    agent_client.post(
+        f"{AGENT_PREFIX}/sessions/{session_id}/activate-skill",
+        json={"skill": "study"},
+    )
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/{session_id}/activate-skill",
+        json={"skill": "study"},
+    )
+
+    assert r.status_code == 200, r.text
+    assert r.json()["active_skill"] == "study"
 
 
 def test_create_session_creates_its_dir_eagerly(
@@ -1612,7 +1700,6 @@ def test_agent_run_status_of_a_bundle_run_names_its_scenarios(
     )
     run = Run(
         id=uuid.uuid4(),
-        user_id=user.id,
         backend_id=backend.id,
         project_id=project.id,
         agent_session_id=session.id,
@@ -2196,11 +2283,21 @@ def test_a_strangers_knowledge_document_is_404(
     assert r.status_code == 404
 
 
+def _activate_study(db: Session, session_id: str) -> None:
+    """Flip the persisted skill the way the /study menu does, so the study
+    toolsets and instructions load for the session."""
+    session = db.get(AgentSession, uuid.UUID(session_id))
+    assert session is not None
+    session.active_skill = "study"
+    db.commit()
+
+
 def test_a_fresh_project_session_hands_the_model_the_scoping_toolset(
     agent_client: TestClient, db: Session
 ) -> None:
     """No tracker yet, so the session is at scoping: no plot, bundle or exec tools."""
     session_id, _project = _session_with_project(db, _caller(db))
+    _activate_study(db, session_id)
 
     r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/tools")
 
@@ -2229,6 +2326,7 @@ def test_a_settled_tracker_moves_the_session_to_the_pre_bundle_toolset(
     from tests.test_referee_tracker import GOOD_TRACKER
 
     session_id, project = _session_with_project(db, _caller(db))
+    _activate_study(db, session_id)
     sdir = create_session_dir(project, uuid.UUID(session_id))
     (sdir / "tracker.yaml").write_text(GOOD_TRACKER)
 
@@ -2301,7 +2399,6 @@ def test_agent_run_status_carries_status_reason_error_and_failed_job(
     backend = _add_backend(db)
     run = Run(
         id=uuid.uuid4(),
-        user_id=user.id,
         project_id=project.id,
         backend_id=backend.id,
         agent_session_id=session.id,

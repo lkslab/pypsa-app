@@ -20,6 +20,7 @@ class TurnDeps:
     exec_config: ExecConfig | None = None
     project: ProjectDirInfo | None = None
     instructions: str | None = None
+    active_skill: str | None = None
     executor: Executor = field(default_factory=LocalExecutor)
     knowledge: KnowledgeConfig | None = None
     model: Model | None = None

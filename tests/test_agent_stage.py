@@ -10,6 +10,8 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.models import (
     AgentSession,
     Project,
+    ProjectMember,
+    ProjectRole,
     Run,
     RunStatus,
     User,
@@ -40,7 +42,8 @@ def _user(db: Session) -> User:
 
 
 def _session(db: Session, user: User) -> tuple[Project, AgentSession]:
-    project = Project(user_id=user.id, name="p")
+    project = Project(name="p")
+    project.members.append(ProjectMember(user_id=user.id, role=ProjectRole.OWNER))
     db.add(project)
     db.commit()
     session = AgentSession(user_id=user.id, project_id=project.id)
@@ -71,7 +74,6 @@ def _run(
 ) -> Run:
     run = Run(
         id=uuid.uuid4(),
-        user_id=user.id,
         project_id=project.id,
         agent_session_id=session.id,
         workflow="https://example.invalid/wf",

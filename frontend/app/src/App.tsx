@@ -14,11 +14,8 @@ import { AuthProvider } from "@/stores/auth-provider"
 import { LoginPage, RegisterPage, SetupPage } from "@/features/auth"
 import { queryClient } from "@/lib/api/query-client"
 
-const NetworksListPage = lazy(() => import("@/features/networks/NetworksListPage"))
-const NetworkPage = lazy(() => import("@/features/networks/NetworkPage"))
 const ProjectsListPage = lazy(() => import("@/features/projects/ProjectsListPage"))
 const RunsListPage = lazy(() => import("@/features/runs/RunsListPage"))
-const RunDetailPage = lazy(() => import("@/features/runs/RunDetailPage"))
 const WorkspaceShell = lazy(() => import("@/features/workspace/WorkspaceShell"))
 const SettingsPage = lazy(() => import("@/features/settings/SettingsPage"))
 const AdminPage = lazy(() => import("@/features/admin/AdminPage"))
@@ -72,10 +69,7 @@ export function AppRoutes() {
       <Route path="/setup" element={<SetupPage />} />
       <Route element={<RootLayout />}>
         <Route index element={<Navigate to="/projects" replace />} />
-        <Route path="networks" element={<NetworksListPage />} />
-        <Route path="networks/:networkId" element={<NetworkPage />} />
         <Route path="runs" element={<RunsListPage />} />
-        <Route path="runs/:runId" element={<RunDetailPage />} />
         <Route path="projects" element={<ProjectsListPage />} />
         <Route path="projects/:projectId/*" element={<WorkspaceShell />} />
         <Route path="settings" element={<SettingsPage />} />

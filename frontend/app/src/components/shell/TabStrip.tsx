@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react"
-import { BookOpen, ChartColumn, FileCode2, FileText, FolderOpen, GitCompareArrows, X, type LucideIcon } from "lucide-react"
+import { BookOpen, ChartColumn, FileCode2, FileText, FolderOpen, GitCompareArrows, Play, X } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import { PypsaIcon } from "@/components/PypsaIcon"
 import {
@@ -14,9 +14,12 @@ import { dropTargetForElements } from "@atlaskit/pragmatic-drag-and-drop/element
 import { autoScrollForElements } from "@atlaskit/pragmatic-drag-and-drop-auto-scroll/element"
 import { isTabDragData, type TabDragData, type TailDropData } from "./use-tab-drop"
 import { useEdgeDraggable } from "./use-edge-drag"
-import { useNetwork, useReport } from "@/lib/api/queries"
-import { basename } from "@/lib/format"
+import { useNetwork, useReport, useRun } from "@/lib/api/queries"
+import { useAuth } from "@/stores/auth"
 import { ReportsMenu } from "@/features/reports"
+import { RunStatusDot } from "@/components/run-status"
+import { basename, formatDate } from "@/lib/format"
+import { runLabel } from "@/lib/run-label"
 import { requestCloseOthers, requestCloseTab } from "@/stores/close-guard"
 import {
   activeEntry,
@@ -29,16 +32,6 @@ import {
 } from "@/stores/tabs"
 import { cn } from "@/lib/utils"
 import { knowledgeTitle } from "@/features/assistant"
-
-const ICONS: Record<TabDescriptor["kind"], LucideIcon> = {
-  network: PypsaIcon,
-  report: FileText,
-  changes: GitCompareArrows,
-  figures: ChartColumn,
-  file: FileCode2,
-  context: FolderOpen,
-  knowledge: BookOpen,
-}
 
 function NetworkName({ networkId }: { networkId: string }) {
   // Reads the detail cache when it is warm and fetches when it is not. The list
@@ -53,14 +46,82 @@ function ReportName({ reportId }: { reportId: string }) {
   return <>{report ? report.name : "…"}</>
 }
 
-function Title({ desc }: { desc: TabDescriptor }) {
-  if (desc.kind === "network") return <NetworkName networkId={desc.networkId} />
-  if (desc.kind === "report") return <ReportName reportId={desc.reportId} />
-  if (desc.kind === "file") return <>{basename(desc.path)}</>
-  if (desc.kind === "context") return <>Context</>
-  if (desc.kind === "figures") return <>Figures</>
-  if (desc.kind === "knowledge") return <>{knowledgeTitle(desc.path)}</>
-  return <>Changes</>
+/** The run tab's icon and name, a status dot once loaded, a muted glyph before. */
+function RunLabel({ runId }: { runId: string }) {
+  const { runsEnabled } = useAuth()
+  const { data: run } = useRun(runsEnabled ? runId : undefined)
+  return (
+    <>
+      {run ? (
+        <RunStatusDot status={run.status} className="shrink-0" />
+      ) : (
+        <Play className="size-3.5 shrink-0 text-muted-foreground opacity-60" />
+      )}
+      <span
+        className="truncate"
+        title={run ? (run.started_at ? `Started ${formatDate(run.started_at)}` : "Not started") : undefined}
+      >
+        {run ? runLabel(run.configfile, run.workflow) : "…"}
+      </span>
+    </>
+  )
+}
+
+/** A tab's icon and name, one shape per descriptor kind. */
+function TabLabel({ desc }: { desc: TabDescriptor }) {
+  if (desc.kind === "network")
+    return (
+      <>
+        <PypsaIcon className="size-3.5 shrink-0 opacity-60" />
+        <span className="truncate">
+          <NetworkName networkId={desc.networkId} />
+        </span>
+      </>
+    )
+  if (desc.kind === "report")
+    return (
+      <>
+        <FileText className="size-3.5 shrink-0 opacity-60" />
+        <span className="truncate">
+          <ReportName reportId={desc.reportId} />
+        </span>
+      </>
+    )
+  if (desc.kind === "run") return <RunLabel runId={desc.runId} />
+  if (desc.kind === "file")
+    return (
+      <>
+        <FileCode2 className="size-3.5 shrink-0 opacity-60" />
+        <span className="truncate">{basename(desc.path)}</span>
+      </>
+    )
+  if (desc.kind === "context")
+    return (
+      <>
+        <FolderOpen className="size-3.5 shrink-0 opacity-60" />
+        <span className="truncate">Context</span>
+      </>
+    )
+  if (desc.kind === "figures")
+    return (
+      <>
+        <ChartColumn className="size-3.5 shrink-0 opacity-60" />
+        <span className="truncate">Figures</span>
+      </>
+    )
+  if (desc.kind === "knowledge")
+    return (
+      <>
+        <BookOpen className="size-3.5 shrink-0 opacity-60" />
+        <span className="truncate">{knowledgeTitle(desc.path)}</span>
+      </>
+    )
+  return (
+    <>
+      <GitCompareArrows className="size-3.5 shrink-0 opacity-60" />
+      <span className="truncate">Changes</span>
+    </>
+  )
 }
 
 function Tab({
@@ -88,7 +149,6 @@ function Tab({
   // close/closeOthers go through the guard rather than the store, so a tab holding
   // edits that exist nowhere else cannot be closed by accident.
   const { activate, splitRight, moveToOtherGroup } = useTabStore.getState()
-  const Icon = ICONS[entry.desc.kind]
   const data: TabDragData = { type: "tab", groupId, key: entry.key, index }
   const { ref, dragging, closestEdge } = useEdgeDraggable<HTMLDivElement>({
     dragData: data,
@@ -141,10 +201,7 @@ function Tab({
               )}
             />
           )}
-          <Icon className="size-3.5 shrink-0 opacity-60" />
-          <span className="truncate">
-            <Title desc={entry.desc} />
-          </span>
+          <TabLabel desc={entry.desc} />
           <IconButton
             label="Close tab"
             size="icon-xs"

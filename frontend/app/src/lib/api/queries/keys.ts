@@ -32,6 +32,11 @@ export const keys = {
     networkId,
     carrier ?? "",
   ],
+  mapMetrics: (networkId: string | undefined, carrier: string | undefined) => [
+    "map-metrics",
+    networkId,
+    carrier ?? "",
+  ],
 
   projects: () => ["projects"],
   projectsList: (params: ProjectListParams) => ["projects", params],

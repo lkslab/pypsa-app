@@ -40,6 +40,7 @@ from pypsa_app.backend.schemas.agent import (
     AgentSessionUpdate,
     FigureRenderFailure,
     PendingRun,
+    SkillActivate,
     ToolCallDetail,
     TurnStartedResponse,
 )
@@ -63,6 +64,9 @@ from pypsa_app.backend.services.agent.knowledge_docs import (
     session_document,
     session_subagents,
     session_tools,
+)
+from pypsa_app.backend.services.agent.session import (
+    activate_skill as activate_skill_service,
 )
 from pypsa_app.backend.services.agent.session import (
     delete_agent_session,
@@ -188,6 +192,26 @@ def update_session(
     if "instructions" in body.model_fields_set:
         session.instructions = body.instructions or None
     db.commit()
+    db.refresh(session)
+    return session
+
+
+@router.post(
+    "/sessions/{session_id}/activate-skill", response_model=AgentSessionResponse
+)
+def activate_skill(
+    session_id: uuid.UUID,
+    body: SkillActivate,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_active_user)],
+) -> AgentSession:
+    """Deterministic, app-called activation (e.g. the composer's `/study`
+    control), never routed through the model. One-way, this only sets a
+    known skill and never clears one, so re-activating the same skill is an
+    idempotent no-op.
+    """
+    session = _own_session(db, user, session_id)
+    activate_skill_service(db, session, body.skill)
     db.refresh(session)
     return session
 
@@ -405,6 +429,7 @@ async def post_message(
         workdir=project_dir(session.project),
         model=session.model,
         instructions=session.instructions,
+        active_skill=session.active_skill,
         # In local mode the back-channel dials the address the browser reached
         # the app on, since no app URL is configured there.
         app_url=str(request.base_url).rstrip("/"),

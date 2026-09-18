@@ -5,7 +5,8 @@ report.md and tracker.yaml; `check_artifacts_impl` returns both verdicts
 with one flat fix list, `check_tracker` hands the consultant the tracker's
 share alone, since report.md is the report writer's and its findings are
 not the consultant's to fix. Visibility is gated on the session having a
-project, the same gate as the artifact and bundle tools.
+project with the study skill active, the same gate as the artifact and
+bundle tools.
 """
 
 from typing import Any
@@ -18,6 +19,7 @@ from pydantic_ai.toolsets import FunctionToolset
 from agent.deps import TurnDeps, back_channel_error
 from agent.deps import headers as _headers
 from agent.schemas import Stage
+from agent.skills import study_active
 
 check_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 
@@ -25,8 +27,10 @@ check_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 async def _check_enabled(
     ctx: RunContext[TurnDeps], tool_def: ToolDefinition
 ) -> ToolDefinition | None:
-    """Hide the self-check tool unless the turn has a project."""
-    return tool_def if ctx.deps.project is not None else None
+    """Hide the self-check tool unless the turn has a project with the study
+    skill active."""
+    deps = ctx.deps
+    return tool_def if deps.project is not None and study_active(deps) else None
 
 
 def fail_lines(verdict: dict[str, Any]) -> list[str]:

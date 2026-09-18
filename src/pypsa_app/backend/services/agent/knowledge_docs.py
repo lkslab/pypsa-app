@@ -247,6 +247,7 @@ def _session_deps(
         exec_config=exec_config,
         project=project_info,
         knowledge=KnowledgeConfig(root=str(settings.knowledge_path)),
+        active_skill=session.active_skill,
     )
 
 

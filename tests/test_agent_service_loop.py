@@ -43,6 +43,7 @@ def _request(
     prompt: str = "list my networks",
     history: list | None = None,
     instructions: str | None = None,
+    active_skill: str | None = None,
 ) -> TurnRequest:
     return TurnRequest(
         session_id="s1",
@@ -51,6 +52,7 @@ def _request(
         prompt=prompt,
         history=history or [],
         instructions=instructions,
+        active_skill=active_skill,
         model=ModelConfig(
             model="claude-sonnet-4-5",
             api_key="k",
@@ -61,7 +63,9 @@ def _request(
 
 
 def _exec_request(
-    project: ProjectDirInfo | None = None, stage: Stage = "post-oracle"
+    project: ProjectDirInfo | None = None,
+    stage: Stage = "post-oracle",
+    active_skill: str | None = None,
 ) -> TurnRequest:
     """A turn with exec and a project; post-oracle, where the exec tools show."""
     return TurnRequest(
@@ -69,6 +73,7 @@ def _exec_request(
         message_id="m1",
         user_id="u1",
         prompt="run the workflow",
+        active_skill=active_skill,
         model=ModelConfig(
             model="claude-sonnet-4-5",
             api_key="k",
@@ -103,12 +108,42 @@ def _parse(events: list[str]) -> list[tuple[str, dict]]:
     return parsed
 
 
+# Per-run identifiers the `history` event carries from PydanticAI: they are
+# freshly minted on every run, so two independent runs never match on them.
+_VOLATILE_KEYS = frozenset({"timestamp", "run_id", "conversation_id"})
+
+
+def _stable(value: object) -> object:
+    """Drop the per-run identifier keys so two independent runs compare equal.
+
+    Everything else in the stream (event order, parts, tool ids, usage,
+    instructions) stays in the comparison; only the freshly minted per-run
+    identifiers are removed.
+    """
+    if isinstance(value, dict):
+        return {k: _stable(v) for k, v in value.items() if k not in _VOLATILE_KEYS}
+    if isinstance(value, tuple):
+        return tuple(_stable(v) for v in value)
+    if isinstance(value, list):
+        return [_stable(v) for v in value]
+    return value
+
+
+@respx.mock
 async def test_turn_sse_frames_the_same_events() -> None:
-    with agent.override(model=TestModel(custom_output_text="hello")):
+    # Pin TestModel to a single tool and mock its back channel: calling every
+    # exposed tool runs them concurrently, so their tool-result events arrive in
+    # a nondeterministic order that diverges between the two independent runs.
+    respx.get("http://app:8000/api/v1/agent/networks").mock(
+        return_value=httpx.Response(200, json=[{"id": "n1", "name": "scenario-a"}])
+    )
+    with agent.override(
+        model=TestModel(call_tools=["list_networks"], custom_output_text="hello")
+    ):
         framed = [e async for e in turn_sse(_request())]
         plain = [e async for e in turn_events(_request())]
     assert all(chunk.endswith("\n\n") for chunk in framed)
-    assert _parse(framed) == plain
+    assert _stable(_parse(framed)) == _stable(plain)
 
 
 @respx.mock
@@ -305,7 +340,7 @@ async def test_the_research_dispatches_reach_the_model_request() -> None:
 
 @respx.mock
 async def test_consultant_instructions_reach_every_request() -> None:
-    """CONSULTANT is always on, with or without a project."""
+    """CONSULTANT and the skill-description floor are always on."""
     received: list[list] = []
 
     async def stream_model(messages, info: AgentInfo):
@@ -319,6 +354,7 @@ async def test_consultant_instructions_reach_every_request() -> None:
     assert len(received) == 2
     for messages in received:
         assert "PyPSA study consultant" in messages[-1].instructions
+        assert "/study" in messages[-1].instructions
     # The chat block, with save_report, reaches only the session without a project.
     assert "save_report" in received[0][-1].instructions
     assert "save_report" not in received[1][-1].instructions
@@ -336,7 +372,12 @@ async def test_study_instructions_reach_the_model_request_at_the_projects_stage(
         yield "ok"
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        [e async for e in turn_events(_exec_request(stage="scoping"))]
+        [
+            e
+            async for e in turn_events(
+                _exec_request(stage="scoping", active_skill="study")
+            )
+        ]
 
     assert received
     instructions = received[0][-1].instructions
@@ -364,7 +405,8 @@ async def test_a_pre_bundle_turn_reads_the_pre_bundle_block() -> None:
 
 
 @respx.mock
-async def test_study_instructions_absent_without_a_project() -> None:
+async def test_study_instructions_absent_in_light_mode() -> None:
+    """STUDY stays off without the active_skill flag, even with a project."""
     received: list[list] = []
 
     async def stream_model(messages, info: AgentInfo):
@@ -372,7 +414,7 @@ async def test_study_instructions_absent_without_a_project() -> None:
         yield "ok"
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        [e async for e in turn_events(_request())]
+        [e async for e in turn_events(_exec_request())]
 
     assert received
     instructions = received[0][-1].instructions
@@ -452,7 +494,7 @@ async def test_submit_bundle_emits_one_run_created_per_scenario() -> None:
             yield "Bundle dispatched."
 
     with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = [e async for e in turn_events(_exec_request())]
+        events = [e async for e in turn_events(_exec_request(active_skill="study"))]
 
     created = [d for n, d in events if n == "run-created"]
     assert [(d["run_id"], d["name"]) for d in created] == [

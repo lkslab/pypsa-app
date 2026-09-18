@@ -52,7 +52,7 @@ def _project(db: Session) -> tuple[User, Project]:
     user = User(username=f"sf-{uuid.uuid4().hex[:8]}", status=UserStatus.ACTIVE)
     db.add(user)
     db.commit()
-    project = Project(user_id=user.id, name="p", path=None)
+    project = Project(name="p", path=None)
     project.members.append(ProjectMember(user_id=user.id, role=ProjectRole.OWNER))
     db.add(project)
     db.commit()

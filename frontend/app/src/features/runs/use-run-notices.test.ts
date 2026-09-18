@@ -1,12 +1,16 @@
 /**
  * The completion notices skip agent-dispatched runs. Those resume their own
  * chat, so a global toast would be a second, redundant signal. Manual runs
- * still toast on the flip to a terminal status.
+ * still toast on the flip to a terminal status, and the toast action opens the
+ * run's in-project tab.
  */
-import { act, renderHook, waitFor } from "@testing-library/react"
+import { createElement, type ReactNode } from "react"
+import { QueryClientProvider } from "@tanstack/react-query"
+import { act, renderHook, screen, waitFor } from "@testing-library/react"
+import { MemoryRouter, useLocation } from "react-router"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { toast } from "sonner"
-import { LIST_META, stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
+import { LIST_META, stubFetch, testQueryClient } from "@/test/query-harness"
 import { useRunCompletionNotices } from "./use-run-notices"
 
 vi.mock("sonner", () => ({
@@ -20,6 +24,7 @@ const run = (overrides: Record<string, unknown> = {}) => ({
   status: "RUNNING",
   workflow: "pypsa-eur",
   agent_session_id: null,
+  project_id: "p1",
   ...overrides,
 })
 
@@ -28,12 +33,26 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+/** Publishes the router location as text, mounted alongside the hook so a
+ * test can read where the toast action navigated to. */
+function LocationProbe() {
+  return createElement("div", { "data-testid": "location" }, useLocation().pathname)
+}
+
 function setup(initial: unknown[]) {
   const http = stubFetch()
   http.route("/api/v1/runs/", { data: [], meta: LIST_META })
   const client = testQueryClient()
   client.setQueryData(RUNS_KEY, { data: initial, meta: {} })
-  renderHook(() => useRunCompletionNotices(), { wrapper: wrapper(client) })
+  renderHook(() => useRunCompletionNotices(), {
+    wrapper: ({ children }: { children: ReactNode }) =>
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(QueryClientProvider, { client }, children),
+        createElement(LocationProbe),
+      ),
+  })
   return client
 }
 
@@ -65,5 +84,21 @@ describe("useRunCompletionNotices", () => {
     // The one toast is the manual run, the agent run never announces itself here.
     expect((toast.success as ReturnType<typeof vi.fn>).mock.calls[0][0]).toContain("pypsa-eur")
     expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it("opens the run's in-project tab from the toast action", async () => {
+    const client = setup([run()])
+
+    act(() => {
+      client.setQueryData(RUNS_KEY, { data: [run({ status: "COMPLETED" })], meta: {} })
+    })
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1))
+    const [, options] = (toast.success as ReturnType<typeof vi.fn>).mock.calls[0]
+    act(() => {
+      options.action.onClick()
+    })
+
+    expect(screen.getByTestId("location")).toHaveTextContent("/projects/p1/runs/r1")
   })
 })

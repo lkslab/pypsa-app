@@ -140,6 +140,7 @@ export function useCreateAgentSession({ projectId, onCreated }: CreateAgentSessi
       ),
     onSuccess: (session) => {
       qc.invalidateQueries({ queryKey: keys.agentSessions() })
+      qc.invalidateQueries({ queryKey: keys.projectContents(projectId) })
       onCreated(session)
       toast.success("Chat started")
     },
@@ -164,6 +165,7 @@ export async function createAgentSession(
     }),
   )
   void queryClient.invalidateQueries({ queryKey: keys.agentSessions() })
+  void queryClient.invalidateQueries({ queryKey: keys.projectContents(projectId) })
   return session
 }
 
@@ -181,6 +183,29 @@ export function useUpdateAgentSession(sessionId: string) {
         await api.PATCH("/api/v1/agent/sessions/{session_id}", {
           params: { path: { session_id: sessionId } },
           body: patch,
+        }),
+      ),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: keys.agentSessions() })
+      qc.invalidateQueries({ queryKey: keys.projectRoot() })
+    },
+    onError: showApiError,
+  })
+}
+
+/**
+ * Deterministic activation of a skill on a session, the composer's `/study`
+ * control, never routed through the model. One-way, it only sets a known
+ * skill and never clears one, so re-activating the same skill is a no-op.
+ */
+export function useActivateSkill(sessionId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (skill: string) =>
+      unwrap(
+        await api.POST("/api/v1/agent/sessions/{session_id}/activate-skill", {
+          params: { path: { session_id: sessionId } },
+          body: { skill },
         }),
       ),
     onSuccess: () => {
@@ -203,6 +228,7 @@ export function useDeleteAgentSession() {
       toast.success("Chat deleted")
       qc.removeQueries({ queryKey: keys.agentMessages(id) })
       qc.invalidateQueries({ queryKey: keys.agentSessions() })
+      qc.invalidateQueries({ queryKey: keys.projectRoot() })
     },
     onError: showApiError,
   })

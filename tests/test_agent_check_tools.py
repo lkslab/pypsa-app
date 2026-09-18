@@ -1,7 +1,7 @@
 """The check_tracker tool, a read-only self-check over the artifact back-channel.
 
-Thin wrapper over the artifacts/check route. Visibility is gated on the
-session having a project, same as the artifact and bundle tools.
+Thin wrapper over the artifacts/check route. Visibility is gated on a study
+being active, same as the artifact and bundle tools.
 """
 
 import httpx
@@ -76,6 +76,7 @@ async def deps(project: ProjectDirInfo):
             turn_token="tok",
             http=http,
             project=project,
+            active_skill="study",
         )
 
 
@@ -213,3 +214,9 @@ async def test_check_artifacts_surfaces_transport_error(deps: TurnDeps) -> None:
     result = await check_tools.check_artifacts_impl(deps, "scoping")
 
     assert "error" in result
+
+
+async def test_check_tracker_hidden_without_active_skill(deps: TurnDeps) -> None:
+    deps.active_skill = None
+
+    assert "check_tracker" not in await _tool_names(deps)

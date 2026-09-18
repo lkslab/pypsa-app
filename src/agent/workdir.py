@@ -123,6 +123,35 @@ async def create_workspace_impl(
     return {"error": detail}
 
 
+async def list_workflow_configs_impl(deps: TurnDeps) -> dict[str, Any]:
+    """List the config files that exist in the project's cloned workflow."""
+    try:
+        response = await deps.http.get(
+            f"{deps.app_base_url}/api/v1/agent/workflow-configs",
+            headers=_headers(deps),
+        )
+    except httpx.HTTPError as e:
+        return {"error": f"Could not list workflow configs: {e}"}
+    if response.is_success:
+        return json_dict(response)
+    return {"error": _back_channel_error(response)}
+
+
+async def activate_skill_impl(deps: TurnDeps, skill: str) -> dict[str, Any]:
+    """Turn on a skill for the rest of the session through the app."""
+    try:
+        response = await deps.http.post(
+            f"{deps.app_base_url}/api/v1/agent/activate-skill",
+            headers=_headers(deps),
+            json={"skill": skill},
+        )
+    except httpx.HTTPError as e:
+        return {"error": f"Could not activate the skill: {e}"}
+    if response.is_success:
+        return json_dict(response)
+    return {"error": _back_channel_error(response)}
+
+
 async def workspace_status_impl(deps: TurnDeps) -> dict[str, Any]:
     """The project's clone status through the app: pending, ready, failed or absent."""
     try:

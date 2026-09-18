@@ -22,9 +22,14 @@ function renderCrumbs(path: string) {
 
 describe("ShellBreadcrumbs", () => {
   it("renders the root crumb from the first pathname segment", () => {
-    renderCrumbs("/networks/n1")
-    const root = screen.getByRole("link", { name: "Networks" })
-    expect(root).toHaveAttribute("href", "/networks")
+    renderCrumbs("/projects/p1")
+    const root = screen.getByRole("link", { name: "Projects" })
+    expect(root).toHaveAttribute("href", "/projects")
+  })
+
+  it("roots the runs section at All runs", () => {
+    renderCrumbs("/runs")
+    expect(screen.getByRole("link", { name: "All runs" })).toHaveAttribute("href", "/runs")
   })
 
   it("falls back to Home for unknown sections", () => {
@@ -34,7 +39,7 @@ describe("ShellBreadcrumbs", () => {
 
   it("renders a trailing segment without href as the current page", () => {
     useBreadcrumbStore.setState({ segments: [{ label: "grid.nc" }] })
-    renderCrumbs("/networks/n1")
+    renderCrumbs("/projects/p1/networks/n1")
     const page = screen.getByText("grid.nc")
     expect(page).toHaveAttribute("aria-current", "page")
     expect(page.closest("a")).toBeNull()
@@ -42,10 +47,10 @@ describe("ShellBreadcrumbs", () => {
 
   it("renders a trailing segment with href as a link", () => {
     useBreadcrumbStore.setState({
-      segments: [{ label: "grid.nc", href: "/networks/n1" }, { label: "Statistics" }],
+      segments: [{ label: "grid.nc", href: "/projects/p1/networks/n1" }, { label: "Statistics" }],
     })
-    renderCrumbs("/networks/n1")
-    expect(screen.getByRole("link", { name: "grid.nc" })).toHaveAttribute("href", "/networks/n1")
+    renderCrumbs("/projects/p1/networks/n1")
+    expect(screen.getByRole("link", { name: "grid.nc" })).toHaveAttribute("href", "/projects/p1/networks/n1")
     expect(screen.getByText("Statistics")).toHaveAttribute("aria-current", "page")
   })
 })

@@ -521,6 +521,30 @@ export interface paths {
         patch: operations["update_user_role_api_v1_admin_users__user_id__role_patch"];
         trace?: never;
     };
+    "/api/v1/agent/activate-skill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Activate Skill
+         * @description Turn on a skill for the rest of the session, one-way and sticky.
+         *
+         *     The model calls this only after the user has confirmed they want the
+         *     guided flow, so a VIEWER's turn token is enough here, same as every
+         *     other read the assistant does on the caller's behalf.
+         */
+        post: operations["activate_skill_api_v1_agent_activate_skill_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/artifacts/check": {
         parameters: {
             query?: never;
@@ -960,6 +984,29 @@ export interface paths {
         patch: operations["update_session_api_v1_agent_sessions__session_id__patch"];
         trace?: never;
     };
+    "/api/v1/agent/sessions/{session_id}/activate-skill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Activate Skill
+         * @description Deterministic, app-called activation (e.g. the composer's `/study`
+         *     control), never routed through the model. One-way, this only sets a
+         *     known skill and never clears one, so re-activating the same skill is an
+         *     idempotent no-op.
+         */
+        post: operations["activate_skill_api_v1_agent_sessions__session_id__activate_skill_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/sessions/{session_id}/artifacts/check": {
         parameters: {
             query?: never;
@@ -1206,6 +1253,30 @@ export interface paths {
          * @description The tool definitions a turn of this session hands the model, at its stage.
          */
         get: operations["list_session_tools_api_v1_agent_sessions__session_id__tools_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/workflow-configs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Agent Workflow Configs
+         * @description The session project's own config files, to pick one to run.
+         *
+         *     Reads the clone itself, never the knowledge base's shipped baseline
+         *     fixtures, so a real project's configs (e.g.
+         *     `config/test/config.validator.yaml`) show up here.
+         */
+        get: operations["get_agent_workflow_configs_api_v1_agent_workflow_configs_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1524,6 +1595,28 @@ export interface paths {
          *     No network is built for this either, and nothing here is cached server-side.
          */
         get: operations["get_network_map_api_v1_networks__network_id__map_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/networks/{network_id}/map/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Network Map Metrics
+         * @description One bus carrier's capacity statistics, read straight from the record.
+         *
+         *     No network is built for this either, and nothing here is cached server-side.
+         */
+        get: operations["get_network_map_metrics_api_v1_networks__network_id__map_metrics_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2787,6 +2880,8 @@ export interface components {
         };
         /** AgentSessionResponse */
         AgentSessionResponse: {
+            /** Active Skill */
+            active_skill?: string | null;
             /**
              * Created At
              * Format: date-time
@@ -2852,6 +2947,11 @@ export interface components {
             /** Unshared Keys */
             unshared_keys?: string[];
         };
+        /** AgentSkillActivatedResponse */
+        AgentSkillActivatedResponse: {
+            /** Active Skill */
+            active_skill: string;
+        };
         /**
          * AgentVerifyPath
          * @description One verify network of a scenario, workdir-relative.
@@ -2861,6 +2961,14 @@ export interface components {
             path: string;
             /** Stage */
             stage: string;
+        };
+        /**
+         * AgentWorkflowConfigsResponse
+         * @description The workflow clone's own config files, workdir-relative POSIX paths.
+         */
+        AgentWorkflowConfigsResponse: {
+            /** Configs */
+            configs: string[];
         };
         /**
          * AgentWorkspaceCreate
@@ -3381,6 +3489,36 @@ export interface components {
             /** Password */
             password: string;
         };
+        /** MapBranchMetrics */
+        MapBranchMetrics: {
+            /** Carrier */
+            carrier: (string | null)[];
+            /** Component */
+            component: string[];
+            /** Expanded Capacity */
+            expanded_capacity: (number | null)[] | null;
+            /** Name */
+            name: string[];
+            /** Nominal Capacity */
+            nominal_capacity: (number | null)[];
+            /** Optimal Capacity */
+            optimal_capacity: (number | null)[] | null;
+        };
+        /** MapBusMetrics */
+        MapBusMetrics: {
+            /** Bus */
+            bus: string[];
+            /** Capex */
+            capex: (number | null)[] | null;
+            /** Carrier */
+            carrier: string[];
+            /** Expanded Capacity */
+            expanded_capacity: (number | null)[] | null;
+            /** Installed Capacity */
+            installed_capacity: (number | null)[];
+            /** Optimal Capacity */
+            optimal_capacity: (number | null)[] | null;
+        };
         /** MapCarrier */
         MapCarrier: {
             /** Branches */
@@ -3464,6 +3602,26 @@ export interface components {
             x: number[];
             /** Y */
             y: number[];
+        };
+        /**
+         * MapMetricsResponse
+         * @description Capacity statistics for one bus carrier.
+         *
+         *     See `services.map_metrics.network_map_metrics`.
+         */
+        MapMetricsResponse: {
+            branches: components["schemas"]["MapBranchMetrics"];
+            buses: components["schemas"]["MapBusMetrics"];
+            /** Carrier */
+            carrier: string | null;
+            /** Has Results */
+            has_results: boolean;
+            /** Transmission Carriers */
+            transmission_carriers: string[];
+            /** Units */
+            units: {
+                [key: string]: string;
+            };
         };
         /** MapUnitGroup */
         MapUnitGroup: {
@@ -4380,6 +4538,15 @@ export interface components {
             password: string;
             /** Username */
             username: string;
+        };
+        /**
+         * SkillActivate
+         * @description Activate a skill, validated against the registry (`is_known_skill`),
+         *     never a hardcoded set, so a future skill slots in without a schema change.
+         */
+        SkillActivate: {
+            /** Skill */
+            skill: string;
         };
         /**
          * StatisticSpec
@@ -5677,6 +5844,41 @@ export interface operations {
             };
         };
     };
+    activate_skill_api_v1_agent_activate_skill_post: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SkillActivate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentSkillActivatedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     check_agent_artifacts_api_v1_agent_artifacts_check_get: {
         parameters: {
             query?: {
@@ -6469,6 +6671,41 @@ export interface operations {
             };
         };
     };
+    activate_skill_api_v1_agent_sessions__session_id__activate_skill_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SkillActivate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentSessionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     check_session_artifacts_api_v1_agent_sessions__session_id__artifacts_check_get: {
         parameters: {
             query?: {
@@ -6849,6 +7086,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ToolSpec"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_agent_workflow_configs_api_v1_agent_workflow_configs_get: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentWorkflowConfigsResponse"];
                 };
             };
             /** @description Validation Error */
@@ -7424,6 +7692,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MapGeoResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_network_map_metrics_api_v1_networks__network_id__map_metrics_get: {
+        parameters: {
+            query?: {
+                carrier?: string | null;
+            };
+            header?: never;
+            path: {
+                /** @description Network UUID */
+                network_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapMetricsResponse"];
                 };
             };
             /** @description Validation Error */
