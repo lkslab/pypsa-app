@@ -39,7 +39,7 @@ def create_agent_monitor(
     run_status = None
     if monitor.kind == MonitorKind.RUN:
         run = db.get(Run, monitor.subject_id)
-        run_status = run.status.value if run is not None else None
+        run_status = run.status if run is not None else None
     return to_response(monitor, run_status)
 
 

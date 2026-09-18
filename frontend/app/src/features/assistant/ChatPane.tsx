@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { Loader2 } from "lucide-react"
 import type { KeyboardEvent } from "react"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Conversation, ConversationContent } from "@/components/ai-elements/conversation"
 import { PromptInput } from "@/components/ai-elements/prompt-input"
 import { RunChip } from "@/features/runs"
@@ -67,8 +67,11 @@ export function ChatPane({
   const [liveMessageId, setLiveMessageId] = useState<string | null>(null)
   const turn = useAgentTurn(sessionId, liveMessageId)
   const activeRuns = useActiveRunSummaries()
-  const monitors = sessions?.find((s) => s.id === sessionId)?.monitors ?? []
-  const runMonitors = monitors.filter((m) => m.kind === "run")
+  const monitors = useMemo(
+    () => sessions?.find((s) => s.id === sessionId)?.monitors ?? [],
+    [sessions, sessionId],
+  )
+  const runMonitors = useMemo(() => monitors.filter((m) => m.kind === "run"), [monitors])
   // Fired-once guard so a settled run invalidates exactly once, and a run seen
   // live so its later absence reads as "finished" rather than "not yet listed".
   const handledRunRef = useRef<Set<string>>(new Set())
@@ -121,10 +124,11 @@ export function ChatPane({
   // Live pickup: once a monitored run settles (terminal in the active list, or
   // gone after being seen there), refresh messages so the resume effect above
   // arms the new streaming turn, and sessions so the waiting line clears. Walks
-  // every run monitor, each guarded independently, so several settling at once
-  // each fire the refresh exactly once.
+  // every run monitor, each guarded independently so it is only counted once,
+  // but several settling in the same pass still fire one shared refresh.
   useEffect(() => {
     if (activeRuns == null) return
+    let anySettled = false
     for (const monitor of runMonitors) {
       const id = monitor.subject_id
       if (handledRunRef.current.has(id)) continue
@@ -137,10 +141,12 @@ export function ChatPane({
       const gone = row == null && seenActiveRef.current.has(id)
       if (!terminal && !gone) continue
       handledRunRef.current.add(id)
-      qc.invalidateQueries({ queryKey: ["agent-messages", sessionId] })
-      qc.invalidateQueries({ queryKey: keys.agentSessions() })
-      setAwaitingResume(true)
+      anySettled = true
     }
+    if (!anySettled) return
+    qc.invalidateQueries({ queryKey: ["agent-messages", sessionId] })
+    qc.invalidateQueries({ queryKey: keys.agentSessions() })
+    setAwaitingResume(true)
   }, [runMonitors, activeRuns, qc, sessionId])
 
   // The settle above races the server's not-yet-committed resume turn, so poll

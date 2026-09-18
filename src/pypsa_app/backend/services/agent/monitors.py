@@ -192,7 +192,7 @@ def arm_by_subject(
     raise MonitorSubjectNotFoundError(msg)
 
 
-def to_response(monitor: AgentMonitor, run_status: str | None) -> MonitorResponse:
+def to_response(monitor: AgentMonitor, run_status: RunStatus | None) -> MonitorResponse:
     """One monitor row as the client-facing shape, ``run_status`` supplied by
     the caller so every caller shares the one run/monitor join."""
     return MonitorResponse(
@@ -227,7 +227,7 @@ def active_monitors(
     by_session: dict[uuid.UUID, list[MonitorResponse]] = {}
     for monitor, run_status in rows:
         by_session.setdefault(monitor.session_id, []).append(
-            to_response(monitor, run_status.value if run_status is not None else None)
+            to_response(monitor, run_status)
         )
     return by_session
 

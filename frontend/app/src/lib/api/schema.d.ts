@@ -3223,8 +3223,7 @@ export interface components {
             kind: "run" | "task";
             /** Name */
             name: string;
-            /** Run Status */
-            run_status?: string | null;
+            run_status?: components["schemas"]["RunStatus"] | null;
             /**
              * Started At
              * Format: date-time

@@ -2830,13 +2830,12 @@
      "run_status": {
       "anyOf": [
        {
-        "type": "string"
+        "$ref": "#/components/schemas/RunStatus"
        },
        {
         "type": "null"
        }
-      ],
-      "title": "Run Status"
+      ]
      },
      "started_at": {
       "format": "date-time",

@@ -94,8 +94,9 @@ class MonitorResponse(BaseModel):
     name: str
     state: Literal["armed", "fired", "expired", "cleared"]
     started_at: datetime
-    # RunStatus value for a run-kind monitor, null for a task-kind one.
-    run_status: str | None = None
+    # Set for a run-kind monitor, null for a task-kind one or a run-kind one
+    # whose subject no longer exists (the outer join in active_monitors).
+    run_status: RunStatus | None = None
 
 
 class AgentMonitorArm(BaseModel):

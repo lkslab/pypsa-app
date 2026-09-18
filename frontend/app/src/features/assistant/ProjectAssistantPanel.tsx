@@ -34,7 +34,6 @@ import { NewChatComposer } from "./NewChatComposer"
 import { RenameInput } from "./RenameInput"
 import { useNewChatIntent } from "./new-chat"
 import { RunStatusDot } from "@/components/run-status"
-import type { RunStatus } from "@/lib/api/client"
 import {
   projectFilterQ,
   useAgentSessions,
@@ -83,10 +82,12 @@ export default function ProjectAssistantPanel({
   const renameSession = useUpdateAgentSession(active?.id ?? "")
   const deleteSession = useDeleteAgentSession()
   // The header badges the open session's own armed monitors: a run monitor by
-  // its status, or a plain spinner when only a task is being waited on.
+  // its status, or a plain spinner while a task is armed, or the run monitor's
+  // subject has none to show yet (e.g. the run row it joined against is gone).
   const activeMonitors = active?.monitors ?? []
   const activeRunMonitor = activeMonitors.find((m) => m.kind === "run")
-  const activeTaskOnly = activeMonitors.some((m) => m.kind === "task")
+  const activeRunStatus = activeRunMonitor?.run_status
+  const hasTaskMonitor = activeMonitors.some((m) => m.kind === "task")
 
   const startNewChat = useCallback(() => {
     setStartingNew(true)
@@ -179,13 +180,16 @@ export default function ProjectAssistantPanel({
               {active?.name ?? "No session"}
             </span>
           )}
-          {activeRunMonitor && <RunStatusDot status={activeRunMonitor.run_status as RunStatus} />}
-          {!activeRunMonitor && activeTaskOnly && (
-            <Loader2
-              role="img"
-              aria-label="Waiting"
-              className="size-3.5 shrink-0 animate-spin text-muted-foreground"
-            />
+          {activeRunStatus ? (
+            <RunStatusDot status={activeRunStatus} />
+          ) : (
+            (activeRunMonitor || hasTaskMonitor) && (
+              <Loader2
+                role="img"
+                aria-label="Waiting"
+                className="size-3.5 shrink-0 animate-spin text-muted-foreground"
+              />
+            )
           )}
         </div>
         {active && (

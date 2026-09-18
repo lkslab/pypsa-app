@@ -1043,7 +1043,7 @@ describe("ChatPane waiting on monitors", () => {
     expect(screen.getAllByRole("link")).toHaveLength(1)
   })
 
-  it("invalidates messages and sessions once the run monitor's run settles", async () => {
+  it("invalidates messages and sessions exactly once when the run monitor's run settles", async () => {
     const { client } = setup(withRunMonitor)
     await screen.findByText(/waiting on 1 run/i)
 
@@ -1061,8 +1061,43 @@ describe("ChatPane waiting on monitors", () => {
     })
 
     await waitFor(() => {
-      expect(invalidated).toContainEqual(["agent-messages", "s1"])
-      expect(invalidated).toContainEqual(["agent-sessions"])
+      expect(invalidated.filter((k) => k[0] === "agent-messages" && k[1] === "s1")).toHaveLength(1)
+      expect(invalidated.filter((k) => k[0] === "agent-sessions")).toHaveLength(1)
+    })
+  })
+
+  it("invalidates messages and sessions exactly once when two run monitors settle together", async () => {
+    const { client } = setup({
+      sessions: [session({ monitors: [runMonitor(), runMonitor({ id: "mon-3", subject_id: "run-2" })] })],
+      runs: [
+        { ...RUN, id: "run-1", status: "RUNNING" as const, configfile: "cfg.yaml" },
+        { ...RUN, id: "run-2", status: "RUNNING" as const, configfile: "cfg2.yaml" },
+      ],
+    })
+    await screen.findByText(/waiting on 2 runs/i)
+
+    const invalidated = recordInvalidations(client)
+    // Both runs reach a terminal status in the same polled list update.
+    http.route("/api/v1/runs/", {
+      data: [
+        { ...RUN, id: "run-1", status: "COMPLETED", configfile: "cfg.yaml" },
+        { ...RUN, id: "run-2", status: "COMPLETED", configfile: "cfg2.yaml" },
+      ],
+      meta: LIST_META,
+    })
+    act(() => {
+      client.setQueryData(RUNS_KEY, {
+        data: [
+          { id: "run-1", status: "COMPLETED", configfile: "cfg.yaml" },
+          { id: "run-2", status: "COMPLETED", configfile: "cfg2.yaml" },
+        ],
+        meta: {},
+      })
+    })
+
+    await waitFor(() => {
+      expect(invalidated.filter((k) => k[0] === "agent-messages" && k[1] === "s1")).toHaveLength(1)
+      expect(invalidated.filter((k) => k[0] === "agent-sessions")).toHaveLength(1)
     })
   })
 })
