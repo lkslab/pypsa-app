@@ -233,7 +233,7 @@ function formatMw(value: number): string {
   return `${sign}${significant(abs / 1_000_000, 3)} TW`
 }
 
-/** Currency in compact k/M/B notation at 3 significant digits, rounded before the scale is picked (see formatMw). */
+/** Currency in compact k/M/B notation at 3 significant digits, pre-rounded before the scale is picked (see formatMw). */
 function formatCurrency(value: number): string {
   const sign = value < 0 ? "-" : ""
   const abs = Number(Math.abs(value).toPrecision(3))
