@@ -525,7 +525,7 @@ def test_agent_session_response_model_validate_does_not_select_monitor_rows(
     agent_client, db: Session
 ) -> None:
     """``model_validate(session)`` must never touch (and so never lazy-load)
-    ``AgentSession.monitor_rows``: an earlier fix routed the field through a
+    ``AgentSession.monitor_rows``. An earlier fix routed the field through a
     ``mode="before"`` validator that discarded the rows only after
     ``from_attributes`` had already loaded them, one query per session in
     ``list_sessions``.
@@ -559,7 +559,7 @@ def test_agent_session_response_model_validate_does_not_select_monitor_rows(
 
 
 def test_agent_session_response_explicit_monitors_kwarg_survives_validation() -> None:
-    """A direct construction with ``monitors=[...]`` must keep the value: the
+    """A direct construction with ``monitors=[...]`` must keep the value, the
     field name carries no alias or before-validator that could silently
     empty it, unlike the earlier (buggy) fix for the ORM name collision.
     """

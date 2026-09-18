@@ -763,8 +763,8 @@ async def monitor(
     Use it for a run or task id learned some other way, e.g. one the user
     names. A run or task this session dispatched itself already carries its
     own monitor, and the context above already lists every monitor currently
-    armed, never call this for one of those. timeout is in seconds; omitted,
-    a task gets its default deadline and a run none. Ends the turn: the
+    armed, never call this for one of those. timeout is in seconds, and left
+    out a task gets its default deadline and a run none. Ends the turn, the
     session resumes automatically once the watch fires.
     """
     return await monitor_impl(ctx.deps, subject_id, timeout)

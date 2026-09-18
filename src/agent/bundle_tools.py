@@ -33,8 +33,8 @@ async def _bundle_enabled(
 async def submit_bundle_impl(deps: TurnDeps) -> dict[str, Any]:
     """POST the session's bundle for execution, returning the created run.
 
-    Halts the turn on success: submission always arms a monitor over the
-    freshly dispatched run, so the caller never polls it back.
+    Halts the turn on success, since submission always arms a monitor over
+    the freshly dispatched run, so the caller never polls it back.
     """
     try:
         response = await deps.http.post(

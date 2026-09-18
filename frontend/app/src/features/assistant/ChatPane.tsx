@@ -123,9 +123,8 @@ export function ChatPane({
 
   // Live pickup: once a monitored run settles (terminal in the active list, or
   // gone after being seen there), refresh messages so the resume effect above
-  // arms the new streaming turn, and sessions so the waiting line clears. Walks
-  // every run monitor, each guarded independently so it is only counted once,
-  // but several settling in the same pass still fire one shared refresh.
+  // arms the new streaming turn, and sessions so the waiting line clears.
+  // Several monitors settling in the same pass still fire one shared refresh.
   useEffect(() => {
     if (activeRuns == null) return
     let anySettled = false
@@ -397,8 +396,7 @@ function liveStatus(status: AgentTurnStatus): TurnView["status"] {
   return "streaming"
 }
 
-/** "1 run and 1 task", "2 runs", "1 task" — a count per monitor kind, in that
- * order, joined for the waiting line. */
+/** Renders counts like `1 run and 1 task`, `2 runs`, or `1 task`, one clause per monitor kind, in order. */
 function monitorSummary(monitors: MonitorResponse[]): string {
   const runs = monitors.filter((m) => m.kind === "run").length
   const tasks = monitors.filter((m) => m.kind === "task").length

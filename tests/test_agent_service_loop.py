@@ -889,7 +889,7 @@ async def test_unreachable_endpoint_becomes_error_event() -> None:
 
 @respx.mock
 async def test_run_config_monitor_halts_and_hides_every_tool() -> None:
-    """A run_config dispatch that comes back with a monitor_id halts: the
+    """A run_config dispatch that comes back with a monitor_id halts, the
     model's next request carries no tools at all and the halt notice, so it
     gets exactly one more request to report and end the turn."""
     run_id = "8a3a2e6e-0000-0000-0000-000000000000"

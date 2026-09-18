@@ -45,7 +45,7 @@ def heal_orphaned_streaming() -> int:
     still live in it. At startup no turn is live yet, so every streaming row
     is provably orphaned and safe to settle. Returns the count healed.
 
-    Sound only for a single API process: with more than one worker a sibling
+    Sound only for a single API process, with more than one worker a sibling
     may be genuinely streaming, so liveness must move off the in-memory
     buffer first.
     """
@@ -102,7 +102,7 @@ def _prepare_delivery(delivery: Delivery) -> dict[str, Any] | None:
         history = build_history(session)
         # After the event message is written, so the still-claimed monitors
         # (already stamped delivered by claim_deliveries) never resurface as
-        # notes here; only what settled since carry a note.
+        # notes here, only what settled since carries a note.
         monitors = monitor_context(db, session)
         project = session.project
         return {

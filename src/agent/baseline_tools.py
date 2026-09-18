@@ -54,12 +54,10 @@ async def ensure_baseline_impl(
 ) -> dict[str, Any]:
     """Find or dispatch the project's baseline run for a model and variant.
 
-    Halts the turn when the found or dispatched run is not ready yet: the
-    route only arms a monitor over a living run, so a `monitor_id` on the
-    response is exactly the condition to wait on rather than report and move
-    on. A terminal, failed run comes back `ready: false` with no monitor to
-    halt on, so the model sees the failure this same turn instead of being
-    stranded.
+    Halts the turn when the run is not ready yet, since only a `monitor_id`
+    in the response means there is something to wait on. A terminal, failed
+    run comes back `ready: false` with no monitor, so the model sees the
+    failure this same turn instead of being stranded.
     """
     try:
         response = await deps.http.post(

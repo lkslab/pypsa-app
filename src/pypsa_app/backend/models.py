@@ -420,11 +420,10 @@ class AgentSession(Base):
         cascade="all, delete-orphan",
         order_by="AgentMessage.created_at",
     )
-    # Named distinctly from the API's "monitors" (the armed, status-joined,
-    # route-assembled shape in ``AgentSessionResponse``): this is the ORM's
-    # own raw, unfiltered collection, and the two must never collide under
-    # ``from_attributes`` or a session's response would lazy-load every
-    # settled row on every list, N+1, instead of a real service query.
+    # Named distinctly from the API's ``monitors`` (the armed, status-joined
+    # shape in ``AgentSessionResponse``), so the two never collide under
+    # ``from_attributes``, which would otherwise lazy-load every settled row
+    # on every list instead of the real service query.
     monitor_rows: Mapped[list["AgentMonitor"]] = relationship(
         back_populates="session",
         cascade="all, delete-orphan",
@@ -468,8 +467,8 @@ class AgentMessage(Base):
 
 
 class MonitorKind(enum.StrEnum):
-    """What an ``AgentMonitor`` watches. Either way, the subject is a Prefect
-    flow-run id: a run's own id, or a background task's."""
+    """What an ``AgentMonitor`` watches, a run's own flow-run id or a
+    background task's."""
 
     RUN = "run"
     TASK = "task"
@@ -478,7 +477,7 @@ class MonitorKind(enum.StrEnum):
 class MonitorState(enum.StrEnum):
     """An ``AgentMonitor``'s lifecycle state.
 
-    ARMED is the only open state; FIRED, EXPIRED and CLEARED are all settled,
+    ARMED is the only open state, FIRED, EXPIRED and CLEARED are all settled,
     distinguished by why the watch ended.
     """
 
@@ -492,8 +491,8 @@ class AgentMonitor(Base):
     """One armed watch over a run or Prefect task, owned by a chat session.
 
     Evaluated by the reconcile tick rather than a dedicated polling loop.
-    Settling (fired/expired/cleared) stamps ``settled_at``; a later turn that
-    actually carries the outcome to the model stamps ``delivered_at``.
+    Settling (fired/expired/cleared) stamps ``settled_at``, and a later turn
+    that actually carries the outcome to the model stamps ``delivered_at``.
     """
 
     __tablename__ = "agent_monitors"
@@ -508,7 +507,7 @@ class AgentMonitor(Base):
     # The flow-run id being watched.
     subject_id: Mapped[uuid.UUID] = mapped_column(index=True)
     kind: Mapped[MonitorKind] = mapped_column(String(8))
-    # Display name, e.g. a run's configfile or "workspace clone".
+    # Display name, e.g. a run's configfile or `workspace clone`.
     name: Mapped[str] = mapped_column(String(255))
     # What armed it, model-facing.
     message: Mapped[str] = mapped_column(Text)

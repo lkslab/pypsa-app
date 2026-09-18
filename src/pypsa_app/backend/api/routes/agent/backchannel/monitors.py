@@ -26,7 +26,7 @@ def create_agent_monitor(
 ) -> MonitorResponse:
     """Arm a watch over a project run the session did not start, or a task
     the caller queued in an earlier turn. Either way, viewer access is
-    enough: arming only ever watches, it never dispatches anything new.
+    enough, arming only ever watches and never dispatches anything new.
     """
     monitor = arm_by_subject(
         db,

@@ -275,7 +275,7 @@ async def create_project_workspace(
             ref=ref,
         )
     except Exception as exc:
-        # The pin already committed above; if it never even made it onto a
+        # The pin already committed above, so if it never even made it onto a
         # queue, nothing else will ever run the flow's own failure path.
         record_workspace_failure(project.id, str(exc))
         raise

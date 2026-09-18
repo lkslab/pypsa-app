@@ -125,10 +125,8 @@ def record_workspace_failure(project_id: uuid.UUID, error: str) -> None:
     Called from the flow's own failure path and from a route whose
     ``queue_task`` call fails after the pin already committed, so a project
     left pinned but never cloned reports why instead of sitting at "absent"
-    forever. The pin itself is untouched: a retry must pass the same url (or
-    none) rather than being free to repin. A missing project (e.g. deleted
-    mid-flight) is a silent no-op, this is already a failure path. A landed
-    clone always wins: a late failure record racing behind a clone that
+    forever. The pin stays put, a retry must pass the same url or none. A
+    landed clone always wins, a late failure record racing behind one that
     already published its sha is dropped rather than stamping a stale error
     onto an otherwise-ready workspace.
     """

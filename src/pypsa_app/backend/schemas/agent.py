@@ -117,13 +117,9 @@ class AgentSessionResponse(BaseModel):
     active_skill: str | None = None
     created_at: datetime
     updated_at: datetime
-    # Set by the route, not the ORM. Every currently armed monitor on this
-    # session. The ORM's own ``AgentSession.monitor_rows`` relationship is
-    # named distinctly (see its docstring), so this field never collides with
-    # it under ``from_attributes``: ``model_validate(session)`` always starts
-    # this at the empty default, with no lazy-load, and the route's own
-    # assignment (``active_monitors``' armed-only, status-joined rows) is the
-    # only thing that ever populates it.
+    # Set by the route, not the ORM, every currently armed monitor on this
+    # session. Kept separate from the ORM's own ``monitor_rows`` relationship
+    # (see its docstring) to avoid a lazy-load collision under ``from_attributes``.
     monitors: list[MonitorResponse] = Field(default_factory=list)
 
     model_config = ConfigDict(from_attributes=True)

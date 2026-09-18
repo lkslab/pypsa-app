@@ -1,16 +1,17 @@
-"""The monitor state machine: arm, evaluate, expire, claim.
+"""The monitor state machine (arm, evaluate, expire, claim).
 
 An ``AgentMonitor`` watches one Prefect flow-run id on behalf of a chat
 session, either a run's own id (kind ``run``) or a background task's (kind
-``task``). Nothing polls on its own: the reconcile tick (``run_sync_interval``)
-is the only evaluator, calling ``evaluate_monitors`` once per pass. Run-kind
-monitors are decided from the ``runs`` table alone; task-kind monitors go
-through ``tasks/dispatch.status_from_flow_run``, the same Prefect-state
-mapping the task-status poll route uses, so no second mapping exists.
+``task``). Nothing polls on its own, the reconcile tick
+(``run_sync_interval``) is the only evaluator, calling ``evaluate_monitors``
+once per pass. Run-kind monitors are decided from the ``runs`` table alone,
+task-kind monitors go through ``tasks/dispatch.status_from_flow_run``, the
+same Prefect-state mapping the task-status poll route uses, so no second
+mapping exists.
 
 ``claim_deliveries`` then hands each session's settled (fired or expired)
-monitors to ``services/agent/resume.py`` as one ``Delivery``, which is what
-actually carries the outcome into the session as a turn.
+monitors to ``services/agent/resume.py`` as one ``Delivery``, which actually
+carries the outcome into the session as a turn.
 """
 
 from __future__ import annotations
@@ -61,8 +62,8 @@ RUN_FIRE_STATUSES = frozenset(
     {RunStatus.COMPLETED, RunStatus.FAILED, RunStatus.CRASHED}
 )
 
-# read_flow_runs is capped by the server's own default page limit; chunking
-# mirrors run_reconcile's own batching, for the same reason.
+# read_flow_runs is capped by the server's own default page limit, chunking
+# mirrors run_reconcile's own batching for the same reason.
 _FLOW_RUN_QUERY_BATCH = 200
 
 _LOG_TAIL_LINES = 100
@@ -74,8 +75,8 @@ _RESULT_JSON_CAP = 2000
 
 # A task-kind monitor's decision, computed on the event loop (it needs a
 # Prefect read) and applied to the row afterwards in a thread (it needs the
-# DB). "armed" means no transition this pass; the caller decides whether the
-# deadline has since passed.
+# DB). `armed` means no transition this pass, and the caller decides whether
+# the deadline has since passed.
 _TaskDecision = tuple[Literal["fire", "clear", "armed"], dict[str, Any]]
 
 
@@ -109,9 +110,9 @@ def arm_monitor(
     Returns the existing row when one is already armed for this
     (session, subject_id) pair rather than arming a redundant second watch,
     so a tool the model calls twice on the same run or task never doubles up
-    its delivery. ``timeout`` is capped at ``MONITOR_MAX_TIMEOUT``; left
-    unset, a task gets ``TASK_DEFAULT_TIMEOUT`` and a run gets no deadline at
-    all, since a run's own terminal states are the only signal it needs.
+    its delivery. ``timeout`` is capped at ``MONITOR_MAX_TIMEOUT``, and left
+    unset a task gets ``TASK_DEFAULT_TIMEOUT`` while a run gets no deadline,
+    since a run's own terminal states are the only signal it needs.
     """
     existing = db.scalar(
         select(AgentMonitor).where(
@@ -156,9 +157,9 @@ def arm_by_subject(
     or task the session did not itself start (a UI-started run, or a task
     queued by an earlier turn).
 
-    Resolves the kind from the id alone: a ``runs`` row with that id in the
+    Resolves the kind from the id alone. A ``runs`` row with that id in the
     turn's project is a run (its own linkage to this session is not
-    required, since the model may watch a run a human started); otherwise a
+    required, since the model may watch a run a human started), otherwise a
     ``TaskOwner`` row for the turn's user is a task. Neither is a 404.
     """
     run = db.scalar(
@@ -247,7 +248,7 @@ def _clear(monitor: AgentMonitor, outcome: dict[str, Any], now: datetime) -> Non
 def _maybe_expire(
     monitor: AgentMonitor, current: dict[str, Any], now: datetime
 ) -> None:
-    """Expire ``monitor`` only once its deadline has passed; otherwise a no-op.
+    """Expire ``monitor`` only once its deadline has passed, a no-op otherwise.
 
     ``current`` is whatever this pass observed (a run's status, or a task's
     Prefect-mapped state), folded into the expiry outcome so the model-facing
@@ -273,7 +274,7 @@ def _select_armed_monitors() -> list[tuple[uuid.UUID, MonitorKind, uuid.UUID]]:
 async def _read_flow_runs(ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, FlowRun]:
     """Every id's flow run, batched under the server's page cap.
 
-    Mirrors ``run_reconcile._read_flow_runs``: no DB session is open while
+    Mirrors ``run_reconcile._read_flow_runs``, no DB session is open while
     this awaits.
     """
     by_id: dict[uuid.UUID, FlowRun] = {}
@@ -379,9 +380,9 @@ def _apply_monitor_updates(
 async def evaluate_monitors() -> None:
     """One evaluation pass over every armed monitor.
 
-    Three steps, none holding a DB session across the Prefect read: select
+    Three steps, none holding a DB session across the Prefect read. Select
     the armed rows (thread), read the task-kind subjects' flow runs and
-    decide their fate (this coroutine, no session open), write every
+    decide their fate (this coroutine, no session open), then write every
     transition back (thread, re-checking each row is still armed first).
     """
     armed = await asyncio.to_thread(_select_armed_monitors)
@@ -420,7 +421,7 @@ def _claim_delivered(db: Session, monitor_id: uuid.UUID, now: datetime) -> bool:
     won the race.
 
     A conditional ``UPDATE ... WHERE delivered_at IS NULL``, not a
-    select-then-write: ``claim_deliveries`` (the reconcile tick) and
+    select-then-write, since ``claim_deliveries`` (the reconcile tick) and
     ``monitor_context`` (a turn opening) can both reach the same settled row
     at once, and only whichever's UPDATE lands first may actually claim it.
     The other sees ``rowcount == 0`` and leaves the row alone, so a monitor
@@ -440,7 +441,7 @@ def claim_deliveries() -> list[Delivery]:
     Selects fired or expired rows with ``delivered_at`` still null, skips a
     session that has any streaming message (a turn is already live in it, so
     a resume turn would collide), and atomically stamps ``delivered_at`` on
-    the rest before returning. Cleared rows are never claimed here: they ride
+    the rest before returning. Cleared rows are never claimed here, they ride
     the next turn's opening context instead, whenever the model starts one on
     its own.
     """
@@ -584,18 +585,16 @@ def outcome_text(db: Session, monitor: AgentMonitor) -> str:
 
 
 def monitor_context(db: Session, session: AgentSession) -> dict[str, Any]:
-    """The turn-opening ``MonitorContext`` shape for ``session``: every still
-    armed row, plus one note per row that settled since the last turn and no
+    """The turn-opening ``MonitorContext`` shape for ``session``, every still
+    armed row plus one note per row that settled since the last turn and no
     event message has yet carried.
 
-    Every settled, undelivered row this turns into a note is atomically
-    claimed through ``_claim_delivered`` first (the same guard
-    ``claim_deliveries`` uses), so a row the reconcile tick claims out from
-    under this call in the same window is skipped here rather than turned
-    into a second, duplicate note. A cleared row's note reuses
-    ``outcome_text``'s own CLEARED wording, which already says what actually
-    happened (cancelled, deleted, revoked), not a single generic phrase for
-    every clear.
+    Each settled, undelivered row is atomically claimed through
+    ``_claim_delivered`` first (the same guard ``claim_deliveries`` uses), so
+    a row the reconcile tick claims in the same window is skipped here
+    rather than turned into a duplicate note. A cleared row's note reuses
+    ``outcome_text``'s CLEARED wording, which already names what happened
+    (cancelled, deleted, revoked) instead of one generic phrase.
     """
     armed_rows = db.scalars(
         select(AgentMonitor)

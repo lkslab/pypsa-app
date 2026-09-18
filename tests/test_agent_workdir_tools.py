@@ -86,7 +86,7 @@ async def test_exec_tools_refuse_before_the_workspace_exists(
 ) -> None:
     """A launcher-fresh project has no workdir on disk yet, and the exec
     tools must say so instead of leaking the subprocess errno. `absent` with
-    no armed clone monitor is the ordinary case: nothing has ever tried to
+    no armed clone monitor is the ordinary case, nothing has ever tried to
     clone it, so this just points at create_workspace."""
     respx.get(WORKSPACE_BACKCHANNEL).mock(
         return_value=httpx.Response(200, json={"status": "absent"})
@@ -126,7 +126,7 @@ async def test_exec_tools_refuse_when_the_clone_failed(
 async def test_exec_tools_refuse_and_halt_when_the_clone_is_armed(
     exec_config: ExecConfig, tmp_path: Path
 ) -> None:
-    """`absent` with an armed clone-task monitor names it and halts: the
+    """`absent` with an armed clone-task monitor names it and halts, the
     session resumes on its own once the clone lands, so the exec tool must
     not offer the model anything else to try this turn."""
     respx.get(WORKSPACE_BACKCHANNEL).mock(
@@ -161,7 +161,7 @@ async def test_exec_tools_refuse_without_halting_on_an_unrelated_task_monitor(
     exec_config: ExecConfig, tmp_path: Path
 ) -> None:
     """An armed task monitor that is not the clone (e.g. a bundle-run task
-    the model itself armed) must not be mistaken for the clone monitor: the
+    the model itself armed) must not be mistaken for the clone monitor, the
     workspace is still just absent and unwatched from this tool's view."""
     respx.get(WORKSPACE_BACKCHANNEL).mock(
         return_value=httpx.Response(200, json={"status": "absent"})
@@ -518,7 +518,7 @@ async def test_get_run_status_passes_through_fields(deps: TurnDeps) -> None:
 
 @respx.mock
 async def test_get_run_status_monitored_and_running_halts(deps: TurnDeps) -> None:
-    """A monitored running run halts instead of reporting: the model would
+    """A monitored running run halts instead of reporting, the model would
     otherwise be tempted to poll it back itself next turn."""
     run_id = "11111111-2222-3333-4444-555555555555"
     deps.monitors = MonitorContext(

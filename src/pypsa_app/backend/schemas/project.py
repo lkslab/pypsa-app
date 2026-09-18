@@ -143,8 +143,8 @@ class WorkspaceCreateRequest(BaseModel):
 class WorkspaceStatusResponse(BaseModel):
     """Whether a project's workflow clone exists, and its pinned workflow.
 
-    "failed" reports the last clone attempt's error text; a retry (same url,
-    or none) clears it back to "absent" until the clone lands.
+    `failed` reports the last clone attempt's error text, and a retry (same
+    url, or none) clears it back to `absent` until the clone lands.
     """
 
     status: Literal["absent", "ready", "failed"]

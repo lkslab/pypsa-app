@@ -1,7 +1,7 @@
 """The monitor state machine and delivery turn.
 
 ``evaluate_monitors``/``claim_deliveries`` (``services/agent/monitors.py``)
-own arming, firing, expiring and claiming; ``start_resume_turn``
+own arming, firing, expiring and claiming, while ``start_resume_turn``
 (``services/agent/resume.py``) only carries a claimed ``Delivery`` into its
 session as one event message and starts the turn. ``TurnRegistry.start`` is
 faked so no real turn runs.
@@ -334,7 +334,7 @@ def _raising_flow() -> None:
 
 @flow(name="test-monitor-task-noop")
 def _noop_task_flow() -> None:
-    """Never actually run; only its flow-run id and forced state matter."""
+    """Never actually run, only its flow-run id and forced state matter."""
 
 
 async def _set_state(flow_run_id: uuid.UUID, state_type: StateType) -> None:
@@ -715,7 +715,7 @@ async def test_open_turn_cleared_deleted_run_note_says_deleted_not_cancelled(
 
 
 def test_open_turn_leaves_armed_monitors_armed(app: FastAPI, db: Session) -> None:
-    """A user message never clears an armed monitor; only the tick does."""
+    """A user message never clears an armed monitor, only the tick does."""
     _make_ready(db)
     user = add_user(db)
     project = add_project(db, user)
@@ -779,7 +779,7 @@ def test_claim_delivered_is_atomic_second_call_loses_the_race(
     app: FastAPI, db: Session
 ) -> None:
     """The conditional UPDATE both `claim_deliveries` and `monitor_context`
-    share: whichever writer reaches a settled row first claims it, the other
+    share, whichever writer reaches a settled row first claims it, the other
     gets `rowcount == 0` back and must not deliver it a second time."""
     user = add_user(db)
     project = add_project(db, user)
@@ -808,7 +808,7 @@ def test_claim_delivered_is_atomic_second_call_loses_the_race(
 async def test_claim_deliveries_skips_a_monitor_monitor_context_already_claimed(
     app: FastAPI, db: Session
 ) -> None:
-    """Simulates the race directly: `monitor_context` (a turn opening) reaches
+    """Simulates the race directly, `monitor_context` (a turn opening) reaches
     a fired monitor first and claims it as a note, so the tick's
     `claim_deliveries` must not also deliver it."""
     user = add_user(db)

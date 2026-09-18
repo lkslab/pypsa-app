@@ -690,7 +690,7 @@ def test_a_successful_clone_clears_a_stale_error_and_wins_over_a_late_failure(
     assert project.workflow_sha == sha
     assert project.workspace_error is None
 
-    # A landed clone always wins: a late failure record racing behind it is
+    # A landed clone always wins, a late failure record racing behind it is
     # dropped rather than stamping a stale error onto a ready workspace.
     record_workspace_failure(project.id, "late failure, arrived after the clone")
     db.refresh(project)
@@ -732,7 +732,7 @@ def test_create_workspace_clone_failure_leaves_the_pin_and_records_the_error(
         message="the failed clone never recorded an error",
     )
 
-    # The pin stays: a retry must pass the same url or none, not a fresh one.
+    # The pin stays, a retry must pass the same url or none, not a fresh one.
     db.refresh(project)
     assert project.workflow_url == "https://example.invalid/study.git"
 
@@ -804,7 +804,7 @@ def test_create_workspace_retry_clears_the_error_then_lands_ready(
         _failed, timeout=20, interval=0.05, message="clone never recorded a failure"
     )
 
-    # No url: reuses the pin, clears the error.
+    # No url reuses the pin and clears the error.
     retry = client.post(f"/projects/{project.id}/workspace", json={})
     assert retry.status_code == 202, retry.text
 

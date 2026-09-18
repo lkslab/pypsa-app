@@ -81,9 +81,9 @@ export default function ProjectAssistantPanel({
   const active = opened || (startingNew ? undefined : sessions?.[0])
   const renameSession = useUpdateAgentSession(active?.id ?? "")
   const deleteSession = useDeleteAgentSession()
-  // The header badges the open session's own armed monitors: a run monitor by
-  // its status, or a plain spinner while a task is armed, or the run monitor's
-  // subject has none to show yet (e.g. the run row it joined against is gone).
+  // The header badges the open session's armed monitors, a run monitor by its
+  // status when known, or a plain spinner covering it or an armed task since
+  // the joined run row can be gone.
   const activeMonitors = active?.monitors ?? []
   const activeRunMonitor = activeMonitors.find((m) => m.kind === "run")
   const activeRunStatus = activeRunMonitor?.run_status

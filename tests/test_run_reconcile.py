@@ -1015,7 +1015,7 @@ async def test_run_reconcile_loop_settles_and_delivers_a_run_monitor(
     with pytest.raises(asyncio.CancelledError):
         # The loop's own `finally` awaits whatever delivery task it
         # scheduled just before this cancellation, so it has already
-        # finished by the time this call returns; no separate gather is
+        # finished by the time this call returns, no separate gather is
         # needed here.
         await run_reconcile.run_reconcile_loop(
             interval=0,
