@@ -116,6 +116,9 @@ const isCachedVersion = (v: unknown): v is CachedVersion =>
 
 const readCachedVersion = (): CachedVersion | null => readJson(VERSION_CACHE_KEY, isCachedVersion)
 
+// Drop the local segment (+g<sha>.d<date>) and the .postN tag, the badge keeps just the release and dev count.
+export const shortVersion = (version: string): string => version.split("+")[0].replace(/\.post\d+/, "")
+
 /**
  * Version chip beside the brand. Shows the app version, hovering reveals the
  * pypsa version too. Paints the cached payload first so it never flashes empty.
@@ -131,8 +134,7 @@ function VersionBadge() {
   }, [freshVersion])
 
   if (!version) return null
-  // Drop the local segment (+g<sha>.d<date>) and the .postN tag, the badge keeps just the release and dev count.
-  const short = version.version.split("+")[0].replace(/\.post\d+/, "")
+  const short = shortVersion(version.version)
   return (
     <Tooltip>
       <TooltipTrigger
