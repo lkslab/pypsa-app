@@ -1,4 +1,3 @@
-import { useState } from "react"
 import { FolderOpen, FolderPlus, Globe, Loader2, MoreHorizontal, Pencil, Trash2 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -19,13 +18,14 @@ import { ColumnsMenu, ListTable, type ListColumn } from "@/components/list-contr
 import { ListBody, ListShell, PAGE_SIZE } from "@/components/list-page"
 import { IconButton } from "@/components/icon-button"
 import type { ProjectResponse } from "@/lib/api/client"
-import { useCreateProject, useProjects } from "@/lib/api/queries"
+import { useProjects } from "@/lib/api/queries"
 import { DateTime } from "@/components/date-time"
 import { useNavigate } from "react-router"
 import { canOwn, ROLE_LABEL } from "@/lib/roles"
 import { useAuth } from "@/stores/auth"
 import { showDialog } from "@/stores/dialogs"
 import { useListState, useOffsetGuard } from "@/stores/use-list-state"
+import { useNewProject } from "./new-project"
 
 const COLUMNS: ListColumn<ProjectResponse>[] = [
   {
@@ -52,51 +52,21 @@ const COLUMNS: ListColumn<ProjectResponse>[] = [
   },
 ]
 
-/** Lowest N such that `Untitled project N` is not already in the list, starting at 1. */
-function untitledName(projects: ProjectResponse[]): string {
-  const taken = new Set(
-    projects
-      .map((p) => /^Untitled project (\d+)$/.exec(p.name)?.[1])
-      .filter((n): n is string => n !== undefined)
-      .map(Number),
-  )
-  let n = 1
-  while (taken.has(n)) n++
-  return `Untitled project ${n}`
-}
-
 /**
  * Names a project and navigates there, leaving no session behind so the
  * workspace opens on the launch page. The workspace stays empty, the
  * assistant clones a workflow into it on request.
  */
 function NewProjectLauncher({
-  projects,
   className,
   variant = "default",
 }: {
-  projects: ProjectResponse[]
   className?: string
 } & Pick<React.ComponentProps<typeof Button>, "variant">) {
-  const navigate = useNavigate()
-  const createProject = useCreateProject()
-  const [starting, setStarting] = useState(false)
-
-  const start = async () => {
-    setStarting(true)
-    let project
-    try {
-      project = await createProject.mutateAsync({ name: untitledName(projects) })
-    } catch {
-      // The mutation has already reported it.
-      setStarting(false)
-      return
-    }
-    navigate(`/projects/${project.id}`)
-  }
+  const { start, starting } = useNewProject()
 
   return (
-    <Button disabled={starting} onClick={() => void start()} className={className} variant={variant}>
+    <Button disabled={starting} onClick={start} className={className} variant={variant}>
       {starting ? <Loader2 className="size-4 animate-spin" /> : <FolderPlus className="size-4" />}
       New project
     </Button>
@@ -140,7 +110,7 @@ export default function ProjectsListPage() {
               Import project
             </Button>
           )}
-          <NewProjectLauncher projects={data?.data ?? []} />
+          <NewProjectLauncher />
         </>
       }
     >
@@ -247,7 +217,7 @@ export default function ProjectsListPage() {
                 </EmptyDescription>
               </EmptyHeader>
               <EmptyContent>
-                <NewProjectLauncher projects={data?.data ?? []} variant="outline" />
+                <NewProjectLauncher variant="outline" />
               </EmptyContent>
             </Empty>
           }
