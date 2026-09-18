@@ -1,8 +1,8 @@
 /**
  * The app shell's expanding sidebar. Fixed blocks divide it, brand and search,
- * the projects body, global nav, and the footer ending in the account profile.
- * These tests pin the block order, the gating, the edge rail toggle, and the
- * labeled Tasks row a refactor could quietly break.
+ * All runs, the project switcher, the explorer, and the footer ending in the
+ * account profile. These tests pin the block order, the gating, the edge rail
+ * toggle, and the labeled Tasks row a refactor could quietly break.
  */
 import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"

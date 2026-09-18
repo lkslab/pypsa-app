@@ -18,7 +18,7 @@ export interface WorkspaceLayoutState {
   chat: boolean
   /** Projects visited before the current one, recent-first, capped at RECENT_CAP. */
   recentProjects: string[]
-  /** Tree category names folded shut, global across projects. Empty means all open. */
+  /** Explorer category names folded shut, global across projects. Empty means all open. */
   foldedCategories: string[]
   /**
    * The last visited project, the freshest recents entry. The sidebar shows a
@@ -33,7 +33,7 @@ export interface WorkspaceLayoutState {
   show: (panel: LayoutPanel) => void
   /** Make a project current, demoting the previous current to the front of recents. */
   visitProject: (projectId: string) => void
-  /** Fold or unfold a tree category (Networks/Reports/Runs) for every project. */
+  /** Fold or unfold an explorer category (Networks/Runs/Reports/Chats) for every project. */
   toggleCategory: (category: string) => void
   /** null forgets the project's session. */
   setActiveSession: (projectId: string, sessionId: string | null) => void

@@ -180,7 +180,7 @@ describe("SidebarExplorer rows", () => {
  * Chat rows need a real assistant panel alongside to prove a click actually
  * opens that session, so these run in the panel's own routed-shell harness
  * (AppShell + WorkspaceFrame), with the explorer mounted next to it the way
- * Sidebar.tsx will host it once it is wired in.
+ * Sidebar.tsx hosts it.
  */
 describe("SidebarExplorer chat rows (routed shell)", () => {
   const project = (effective_role: "owner" | "editor" | "viewer" = "owner") => ({
