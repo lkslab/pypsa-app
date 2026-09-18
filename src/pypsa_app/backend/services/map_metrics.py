@@ -13,6 +13,11 @@ contributes to the bus-side table at each port on an `X` bus, when active and
 its own carrier is not in `T(X)`. The branch-side table lists the transmission
 branches themselves (active `Line`/`Link`/`Transformer` members with more than
 one port on an `X` bus), independent of `T(X)` membership.
+
+`capex` for members priced with `overnight_cost` annuitizes over
+`nyears = snapshot_count / 8760`, assuming unit snapshot weights because the
+record carries no snapshot weightings. See
+https://github.com/lkslab/pypsa-app/issues/234.
 """
 
 from __future__ import annotations

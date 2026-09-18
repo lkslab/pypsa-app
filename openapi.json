@@ -2088,6 +2088,209 @@
     "title": "LoginRequest",
     "type": "object"
    },
+   "MapBranchMetrics": {
+    "properties": {
+     "carrier": {
+      "items": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "title": "Carrier",
+      "type": "array"
+     },
+     "component": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Component",
+      "type": "array"
+     },
+     "expanded_capacity": {
+      "anyOf": [
+       {
+        "items": {
+         "anyOf": [
+          {
+           "type": "number"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Expanded Capacity"
+     },
+     "name": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Name",
+      "type": "array"
+     },
+     "nominal_capacity": {
+      "items": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "title": "Nominal Capacity",
+      "type": "array"
+     },
+     "optimal_capacity": {
+      "anyOf": [
+       {
+        "items": {
+         "anyOf": [
+          {
+           "type": "number"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Optimal Capacity"
+     }
+    },
+    "required": [
+     "name",
+     "component",
+     "carrier",
+     "nominal_capacity",
+     "optimal_capacity",
+     "expanded_capacity"
+    ],
+    "title": "MapBranchMetrics",
+    "type": "object"
+   },
+   "MapBusMetrics": {
+    "properties": {
+     "bus": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Bus",
+      "type": "array"
+     },
+     "capex": {
+      "anyOf": [
+       {
+        "items": {
+         "anyOf": [
+          {
+           "type": "number"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Capex"
+     },
+     "carrier": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Carrier",
+      "type": "array"
+     },
+     "expanded_capacity": {
+      "anyOf": [
+       {
+        "items": {
+         "anyOf": [
+          {
+           "type": "number"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Expanded Capacity"
+     },
+     "installed_capacity": {
+      "items": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "title": "Installed Capacity",
+      "type": "array"
+     },
+     "optimal_capacity": {
+      "anyOf": [
+       {
+        "items": {
+         "anyOf": [
+          {
+           "type": "number"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Optimal Capacity"
+     }
+    },
+    "required": [
+     "bus",
+     "carrier",
+     "installed_capacity",
+     "optimal_capacity",
+     "expanded_capacity",
+     "capex"
+    ],
+    "title": "MapBusMetrics",
+    "type": "object"
+   },
    "MapCarrier": {
     "properties": {
      "branches": {
@@ -2407,6 +2610,56 @@
      "v_nom"
     ],
     "title": "MapLocations",
+    "type": "object"
+   },
+   "MapMetricsResponse": {
+    "description": "Capacity statistics for one bus carrier.\n\nSee `services.map_metrics.network_map_metrics`.",
+    "properties": {
+     "branches": {
+      "$ref": "#/components/schemas/MapBranchMetrics"
+     },
+     "buses": {
+      "$ref": "#/components/schemas/MapBusMetrics"
+     },
+     "carrier": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Carrier"
+     },
+     "has_results": {
+      "title": "Has Results",
+      "type": "boolean"
+     },
+     "transmission_carriers": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Transmission Carriers",
+      "type": "array"
+     },
+     "units": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "title": "Units",
+      "type": "object"
+     }
+    },
+    "required": [
+     "carrier",
+     "has_results",
+     "units",
+     "transmission_carriers",
+     "buses",
+     "branches"
+    ],
+    "title": "MapMetricsResponse",
     "type": "object"
    },
    "MapUnitGroup": {
@@ -9469,6 +9722,68 @@
      }
     },
     "summary": "Get Network Map",
+    "tags": [
+     "networks"
+    ]
+   }
+  },
+  "/api/v1/networks/{network_id}/map/metrics": {
+   "get": {
+    "description": "One bus carrier's capacity statistics, read straight from the record.\n\nNo network is built for this either, and nothing here is cached server-side.",
+    "operationId": "get_network_map_metrics_api_v1_networks__network_id__map_metrics_get",
+    "parameters": [
+     {
+      "description": "Network UUID",
+      "in": "path",
+      "name": "network_id",
+      "required": true,
+      "schema": {
+       "description": "Network UUID",
+       "format": "uuid",
+       "title": "Network Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "carrier",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Carrier"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MapMetricsResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Network Map Metrics",
     "tags": [
      "networks"
     ]
