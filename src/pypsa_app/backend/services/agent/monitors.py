@@ -19,17 +19,18 @@ import asyncio
 import json
 import logging
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any, Literal, NamedTuple
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
 
 from prefect import get_client
 from prefect.client.schemas.filters import FlowRunFilter, FlowRunFilterId
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 if TYPE_CHECKING:
     import uuid
     from collections.abc import Sequence
 
     from prefect.client.schemas.objects import FlowRun
+    from sqlalchemy.engine import CursorResult
     from sqlalchemy.orm import Session
 
 from pypsa_app.backend.database import new_session
@@ -414,14 +415,34 @@ async def evaluate_monitors() -> None:
     )
 
 
+def _claim_delivered(db: Session, monitor_id: uuid.UUID, now: datetime) -> bool:
+    """Atomically stamp one monitor's ``delivered_at``, true only if this call
+    won the race.
+
+    A conditional ``UPDATE ... WHERE delivered_at IS NULL``, not a
+    select-then-write: ``claim_deliveries`` (the reconcile tick) and
+    ``monitor_context`` (a turn opening) can both reach the same settled row
+    at once, and only whichever's UPDATE lands first may actually claim it.
+    The other sees ``rowcount == 0`` and leaves the row alone, so a monitor
+    is never delivered twice.
+    """
+    result = db.execute(
+        update(AgentMonitor)
+        .where(AgentMonitor.id == monitor_id, AgentMonitor.delivered_at.is_(None))
+        .values(delivered_at=now)
+    )
+    return cast("CursorResult[Any]", result).rowcount > 0
+
+
 def claim_deliveries() -> list[Delivery]:
     """Claim every session's settled, undelivered monitors as one delivery.
 
     Selects fired or expired rows with ``delivered_at`` still null, skips a
     session that has any streaming message (a turn is already live in it, so
-    a resume turn would collide), and stamps ``delivered_at`` on the rest
-    before returning. Cleared rows are never claimed here: they ride the next
-    turn's opening context instead, whenever the model starts one on its own.
+    a resume turn would collide), and atomically stamps ``delivered_at`` on
+    the rest before returning. Cleared rows are never claimed here: they ride
+    the next turn's opening context instead, whenever the model starts one on
+    its own.
     """
     with new_session() as db:
         settled = db.scalars(
@@ -447,11 +468,15 @@ def claim_deliveries() -> list[Delivery]:
                 m.status == "streaming" for m in session.messages
             ):
                 continue
-            for monitor in monitors:
-                monitor.delivered_at = now
-            deliveries.append(
-                Delivery(session_id=session_id, monitor_ids=[m.id for m in monitors])
-            )
+            claimed_ids = [
+                monitor.id
+                for monitor in monitors
+                if _claim_delivered(db, monitor.id, now)
+            ]
+            if claimed_ids:
+                deliveries.append(
+                    Delivery(session_id=session_id, monitor_ids=claimed_ids)
+                )
         db.commit()
         return deliveries
 
@@ -558,31 +583,19 @@ def outcome_text(db: Session, monitor: AgentMonitor) -> str:
     return _task_outcome_text(monitor)
 
 
-def _settled_note(db: Session, monitor: AgentMonitor) -> str:
-    """One note line for a settled monitor no turn has yet carried.
-
-    A cleared monitor gets the short cancellation wording; a fired or
-    expired one the tick never delivered gets the same paragraph a delivery
-    turn would have carried.
-    """
-    if monitor.state == MonitorState.CLEARED:
-        kind_word = "Run" if monitor.kind == MonitorKind.RUN else "Task"
-        return (
-            f"{kind_word} {monitor.name} ({monitor.subject_id}) was cancelled, "
-            "its monitor is cleared."
-        )
-    return outcome_text(db, monitor)
-
-
 def monitor_context(db: Session, session: AgentSession) -> dict[str, Any]:
     """The turn-opening ``MonitorContext`` shape for ``session``: every still
     armed row, plus one note per row that settled since the last turn and no
     event message has yet carried.
 
-    Every settled, undelivered row it turns into a note gets ``delivered_at``
-    stamped and committed here, so the same row never resurfaces as a note on
-    a later call, whether that call is the next turn this function opens or
-    the resume path that already stamped it through ``claim_deliveries``.
+    Every settled, undelivered row this turns into a note is atomically
+    claimed through ``_claim_delivered`` first (the same guard
+    ``claim_deliveries`` uses), so a row the reconcile tick claims out from
+    under this call in the same window is skipped here rather than turned
+    into a second, duplicate note. A cleared row's note reuses
+    ``outcome_text``'s own CLEARED wording, which already says what actually
+    happened (cancelled, deleted, revoked), not a single generic phrase for
+    every clear.
     """
     armed_rows = db.scalars(
         select(AgentMonitor)
@@ -615,11 +628,13 @@ def monitor_context(db: Session, session: AgentSession) -> dict[str, Any]:
         )
         .order_by(AgentMonitor.created_at)
     ).all()
-    notes = [_settled_note(db, monitor) for monitor in undelivered]
+    now = utcnow()
+    notes = [
+        outcome_text(db, monitor)
+        for monitor in undelivered
+        if _claim_delivered(db, monitor.id, now)
+    ]
     if undelivered:
-        now = utcnow()
-        for monitor in undelivered:
-            monitor.delivered_at = now
         db.commit()
 
     return {"armed": armed, "notes": notes}

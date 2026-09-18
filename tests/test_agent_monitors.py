@@ -669,9 +669,9 @@ async def test_open_turn_returns_armed_list_and_stamps_a_cleared_note_delivered(
             "deadline": None,
         }
     ]
-    assert opened.monitors["notes"] == [
-        f"Run b.yaml ({cancelled.id}) was cancelled, its monitor is cleared."
-    ]
+    assert opened.monitors["notes"] == [monitors_module.outcome_text(db, cleared)]
+    assert "Monitor" in opened.monitors["notes"][0]
+    assert "cleared: CANCELLED" in opened.monitors["notes"][0]
     db.refresh(cleared)
     assert cleared.delivered_at is not None
 
@@ -683,6 +683,35 @@ async def test_open_turn_returns_armed_list_and_stamps_a_cleared_note_delivered(
 
     assert opened_again.monitors["notes"] == []
     assert opened_again.monitors["armed"] == opened.monitors["armed"]
+
+
+async def test_open_turn_cleared_deleted_run_note_says_deleted_not_cancelled(
+    app: FastAPI, db: Session
+) -> None:
+    """A monitor cleared because its run row is gone must say so, not the
+    generic "was cancelled" wording that used to cover every clear."""
+    _make_ready(db)
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=uuid.uuid4(),
+        name="gone",
+        message="watching",
+    )
+    await monitors_module.evaluate_monitors()
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.CLEARED
+    assert monitor.outcome == {"status": "deleted"}
+
+    opened = open_turn(db, session, user, "hi")
+
+    assert opened.monitors["notes"] == [monitors_module.outcome_text(db, monitor)]
+    assert "deleted" in opened.monitors["notes"][0]
+    assert "cancelled" not in opened.monitors["notes"][0]
 
 
 def test_open_turn_leaves_armed_monitors_armed(app: FastAPI, db: Session) -> None:
@@ -742,6 +771,64 @@ async def test_open_turn_fired_undelivered_monitor_becomes_a_note_not_redelivere
     for message in session.messages:
         message.status = "complete"
     db.commit()
+
+    assert monitors_module.claim_deliveries() == []
+
+
+def test_claim_delivered_is_atomic_second_call_loses_the_race(
+    app: FastAPI, db: Session
+) -> None:
+    """The conditional UPDATE both `claim_deliveries` and `monitor_context`
+    share: whichever writer reaches a settled row first claims it, the other
+    gets `rowcount == 0` back and must not deliver it a second time."""
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.COMPLETED)
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name="a.yaml",
+        message="watching",
+    )
+    now = monitors_module.utcnow()
+
+    first = monitors_module._claim_delivered(db, monitor.id, now)
+    second = monitors_module._claim_delivered(db, monitor.id, now)
+    db.commit()
+
+    assert first is True
+    assert second is False
+    db.refresh(monitor)
+    assert monitor.delivered_at is not None
+
+
+async def test_claim_deliveries_skips_a_monitor_monitor_context_already_claimed(
+    app: FastAPI, db: Session
+) -> None:
+    """Simulates the race directly: `monitor_context` (a turn opening) reaches
+    a fired monitor first and claims it as a note, so the tick's
+    `claim_deliveries` must not also deliver it."""
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.COMPLETED)
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name="a.yaml",
+        message="watching",
+    )
+    await monitors_module.evaluate_monitors()
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.FIRED
+
+    context = monitors_module.monitor_context(db, session)
+    assert context["notes"] == [monitors_module.outcome_text(db, monitor)]
 
     assert monitors_module.claim_deliveries() == []
 
