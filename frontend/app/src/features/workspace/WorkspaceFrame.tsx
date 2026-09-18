@@ -8,6 +8,7 @@
  */
 import { Suspense, useEffect, useState, type ReactNode } from "react"
 import { PanelRight } from "lucide-react"
+import { matchPath, useLocation } from "react-router"
 import {
   ResizableHandle,
   ResizablePanel,
@@ -17,6 +18,7 @@ import {
 import { Spinner } from "@/components/ui/spinner"
 import { IconButton } from "@/components/icon-button"
 import { useIsMobile } from "@/hooks/use-mobile"
+import { useProjectContents } from "@/lib/api/queries"
 import { isMac, KEYS } from "@/lib/keys"
 import { cn } from "@/lib/utils"
 import { isEditorEmpty, useTabStore } from "@/stores/tabs"
@@ -25,19 +27,38 @@ import { useWorkspaceLayout } from "@/stores/workspace-layout"
 /** The split's key in the layout store's per-surface sizes. */
 const SURFACE = "workspace-split"
 
+/** The four lists `useProjectContents` returns, all empty for an untouched project. */
+const CONTENT_LISTS = ["networks", "runs", "reports", "sessions"] as const
+
+/**
+ * Whether the editor is empty *and* the active project has nothing in it yet
+ * (or its contents are still loading, so a fresh project doesn't flash the
+ * overview before settling back to empty) — the one state where the chat fills
+ * the whole frame and cannot be hidden. Shared by the frame, the split
+ * condition and the toggle so they never disagree.
+ */
+function useChatFill(): boolean {
+  const editorEmpty = useTabStore(isEditorEmpty)
+  const { pathname } = useLocation()
+  const projectId = matchPath("/projects/:projectId/*", pathname)?.params.projectId
+  const { data: contents, isLoading } = useProjectContents(projectId)
+  const untouched = isLoading || !contents || CONTENT_LISTS.every((key) => contents[key].length === 0)
+  return editorEmpty && untouched
+}
+
 /**
  * The one chat toggle, at home in the shell header. Renders nothing below
- * `md`. Disabled (but still hoverable, for the tooltip) while the editor is
- * empty, since the chat already fills the frame there and cannot be hidden.
+ * `md`. Disabled (but still hoverable, for the tooltip) in the chat-fill
+ * state, since the chat already fills the frame there and cannot be hidden.
  */
 export function ChatToggle() {
   const open = useWorkspaceLayout((s) => s.chat)
   const toggle = useWorkspaceLayout((s) => s.toggle)
   const isMobile = useIsMobile()
-  const editorEmpty = useTabStore(isEditorEmpty)
+  const chatFill = useChatFill()
   if (isMobile) return null
 
-  if (editorEmpty) {
+  if (chatFill) {
     return (
       <IconButton
         label="Hide chat"
@@ -107,25 +128,25 @@ export function WorkspaceFrame({
   chat?: (opts: { fill: boolean }) => ReactNode
   children: ReactNode
 }) {
-  const editorEmpty = useTabStore(isEditorEmpty)
+  const chatFill = useChatFill()
   const chatOpen = useWorkspaceLayout((s) => s.chat)
   const isMobile = useIsMobile()
 
   // mod+alt+B toggles the chat, mirroring VS Code. The sidebar owns mod+B. A
-  // no-op while the editor is empty - the chat already fills the frame there.
+  // no-op in the chat-fill state - the chat already fills the frame there.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (!(isMac ? e.metaKey : e.ctrlKey) || e.shiftKey || !e.altKey) return
       if (e.key.toLowerCase() !== "b") return
       e.preventDefault()
-      if (isEditorEmpty(useTabStore.getState())) return
+      if (chatFill) return
       useWorkspaceLayout.getState().toggle("chat")
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
-  }, [])
+  }, [chatFill])
 
-  if (chat && editorEmpty) {
+  if (chat && chatFill) {
     return (
       <div className="flex min-h-0 flex-1 flex-col">
         <Suspense fallback={<Spinner />}>{chat({ fill: true })}</Suspense>
@@ -133,7 +154,7 @@ export function WorkspaceFrame({
     )
   }
 
-  if (chat && !editorEmpty && chatOpen && !isMobile) {
+  if (chat && !chatFill && chatOpen && !isMobile) {
     return <WorkspaceSplit chat={chat}>{children}</WorkspaceSplit>
   }
 

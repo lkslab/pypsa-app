@@ -68,6 +68,7 @@ beforeEach(() => {
   })
   fetchStub.route("/api/v1/projects/", { data: [], meta: { ...LIST_META, limit: 100 } })
   fetchStub.route("/api/v1/projects/A/contents", EMPTY_CONTENTS)
+  fetchStub.route("/api/v1/projects/A/diff", { body: null }, 404)
   fetchStub.route("/api/v1/reports/", [])
   fetchStub.route("/api/v1/auth/me", ME)
   fetchStub.route("/api/v1/version/", { ...VERSION, agent: "ready" as const })
@@ -84,10 +85,10 @@ function AgentProbe() {
 
 type AgentState = "unavailable" | "unconfigured" | "ready"
 
-const renderFrame = ({ chat = true, agent = "ready" as AgentState } = {}) => {
+const renderFrame = ({ chat = true, agent = "ready" as AgentState, path = "/projects/A" } = {}) => {
   fetchStub.route("/api/v1/version/", { ...VERSION, agent })
   return render(
-    <MemoryRouter initialEntries={["/projects/A"]}>
+    <MemoryRouter initialEntries={[path]}>
       <QueryClientProvider client={testQueryClient()}>
         <AuthProvider>
           <AgentProbe />
@@ -103,10 +104,10 @@ const renderFrame = ({ chat = true, agent = "ready" as AgentState } = {}) => {
 }
 
 /** The frame plus a standalone header toggle beside it, as the shell composes them. */
-const renderFrameWithToggle = ({ chat = true, agent = "ready" as AgentState } = {}) => {
+const renderFrameWithToggle = ({ chat = true, agent = "ready" as AgentState, path = "/projects/A" } = {}) => {
   fetchStub.route("/api/v1/version/", { ...VERSION, agent })
   return render(
-    <MemoryRouter initialEntries={["/projects/A"]}>
+    <MemoryRouter initialEntries={[path]}>
       <QueryClientProvider client={testQueryClient()}>
         <AuthProvider>
           <AgentProbe />
@@ -147,6 +148,31 @@ describe("WorkspaceFrame", () => {
 
     expect(await screen.findByTestId("chat-pane")).toHaveAttribute("data-fill", "true")
     expect(screen.queryByRole("tab")).not.toBeInTheDocument()
+    expect(screen.queryByTestId("resize-handle")).not.toBeInTheDocument()
+  })
+
+  it("renders the project overview split with the chat once a touched project's editor is empty", async () => {
+    fetchStub.route("/api/v1/projects/A/contents", {
+      ...EMPTY_CONTENTS,
+      networks: [{ id: "n1", name: "Base case" }],
+    })
+    renderFrame()
+
+    expect(await screen.findByRole("heading", { name: "Alpha" })).toBeInTheDocument()
+    expect(screen.getByTestId("chat-pane")).toHaveAttribute("data-fill", "false")
+    expect(screen.getByTestId("resize-handle")).toBeInTheDocument()
+  })
+
+  it("renders the project overview alone once a touched project's editor is empty and the chat is closed", async () => {
+    fetchStub.route("/api/v1/projects/A/contents", {
+      ...EMPTY_CONTENTS,
+      networks: [{ id: "n1", name: "Base case" }],
+    })
+    useWorkspaceLayout.setState({ chat: false })
+    renderFrame()
+
+    expect(await screen.findByRole("heading", { name: "Alpha" })).toBeInTheDocument()
+    expect(screen.queryByTestId("chat-pane")).not.toBeInTheDocument()
     expect(screen.queryByTestId("resize-handle")).not.toBeInTheDocument()
   })
 
@@ -236,8 +262,8 @@ describe("WorkspaceFrame", () => {
     expect(screen.getByTestId("resize-handle")).toHaveAttribute("data-with-handle", "false")
   })
 
-  it("shows the empty editor placeholder with no chat callback, whatever the store says", async () => {
-    renderFrame({ chat: false })
+  it("shows the empty editor placeholder outside a project route, whatever the store says", async () => {
+    renderFrame({ chat: false, path: "/reports" })
 
     expect(await screen.findByText(/no editor open/i)).toBeInTheDocument()
     expect(chat()).not.toBeInTheDocument()
@@ -245,6 +271,13 @@ describe("WorkspaceFrame", () => {
     act(() => openTab())
     await screen.findByRole("tab")
     expect(chat()).not.toBeInTheDocument()
+  })
+
+  it("shows the project overview instead of the empty editor placeholder on a project route with no chat callback", async () => {
+    renderFrame({ chat: false })
+
+    expect(await screen.findByRole("heading", { name: "Alpha" })).toBeInTheDocument()
+    expect(screen.queryByText(/no editor open/i)).not.toBeInTheDocument()
   })
 
   it("discards sizes persisted under the old surface key but keeps the new one", async () => {
@@ -319,6 +352,18 @@ describe("ChatToggle", () => {
     await userEvent.click(toggle)
     expect(screen.getByTestId("chat-pane")).toBeInTheDocument()
     expect(useWorkspaceLayout.getState().chat).toBe(true)
+  })
+
+  it("is enabled once a touched project's contents load, even with the editor still empty", async () => {
+    fetchStub.route("/api/v1/projects/A/contents", {
+      ...EMPTY_CONTENTS,
+      networks: [{ id: "n1", name: "Base case" }],
+    })
+    renderFrameWithToggle()
+
+    const toggle = await screen.findByRole("button", { name: /hide chat/i })
+    await screen.findByRole("heading", { name: "Alpha" })
+    expect(toggle).not.toHaveAttribute("aria-disabled")
   })
 
   it("is enabled once a tab is open and a click hides the chat", async () => {

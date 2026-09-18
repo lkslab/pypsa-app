@@ -1,8 +1,12 @@
+import { lazy, Suspense } from "react"
 import { matchPath, useLocation } from "react-router"
+import { PageSkeleton } from "@/components/skeletons"
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable"
-import { focusedGroupIdOf, groupsOf, resolveTab, useTabStore } from "@/stores/tabs"
+import { focusedGroupIdOf, groupsOf, isEditorEmpty, resolveTab, useTabStore } from "@/stores/tabs"
 import { EditorGroup, EmptyEditor } from "./EditorGroup"
 import { useTabDropMonitor } from "./use-tab-drop"
+
+const ProjectOverview = lazy(() => import("@/features/projects/ProjectOverview"))
 
 /**
  * The editor groups: one full-size, or two side by side. A location the store
@@ -14,9 +18,21 @@ export function EditorArea() {
   useTabDropMonitor()
   const groups = useTabStore(groupsOf)
   const focusedGroupId = useTabStore(focusedGroupIdOf)
+  const editorEmpty = useTabStore(isEditorEmpty)
   const { pathname, search } = useLocation()
   // The project root is the empty workspace's own projection, not a bad URL.
   const notFound = !matchPath("/projects/:projectId", pathname) && !resolveTab(pathname, search)
+  const projectId = matchPath("/projects/:projectId/*", pathname)?.params.projectId
+
+  // An empty editor on a project route shows what the project holds instead of
+  // a bare placeholder; the placeholder itself is reserved for no project at all.
+  if (editorEmpty && projectId) {
+    return (
+      <Suspense fallback={<PageSkeleton />}>
+        <ProjectOverview projectId={projectId} />
+      </Suspense>
+    )
+  }
 
   // No groups at all means no project is active yet, so the column has nothing
   // to lay out and says what it would hold instead.
