@@ -7,12 +7,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { stubFetch, type FetchStub } from "@/test/query-harness"
 import { groupsOf, useTabStore } from "@/stores/tabs"
+import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import {
   commands,
   groupedCommands,
   networkCommands,
   projectCommands,
   runCommands,
+  sessionCommands,
   type CommandCtx,
 } from "./commands"
 
@@ -245,5 +247,51 @@ describe("dynamic command builders", () => {
     const routes: string[] = []
     cmd.run({ ...FULL, navigate: (to) => routes.push(to) })
     expect(routes).toEqual(["/projects/p1/runs/r1"])
+  })
+})
+
+describe("sessionCommands", () => {
+  afterEach(() => {
+    useWorkspaceLayout.setState({ activeSessions: {}, chat: true })
+  })
+
+  it("labels a session by its name, grouped as Open chat", () => {
+    const [cmd] = sessionCommands([{ id: "s1", name: "First chat" }], "p1")
+    expect(cmd.label).toBe("First chat")
+    expect(cmd.group).toBe("Open chat")
+  })
+
+  it("gives every session command a distinct id", () => {
+    const built = sessionCommands(
+      [
+        { id: "s1", name: "First chat" },
+        { id: "s2", name: "Second chat" },
+      ],
+      "p1",
+    )
+    expect(new Set(built.map((c) => c.id)).size).toBe(built.length)
+    expect(built.map((c) => c.id)).toEqual(["chat.s1", "chat.s2"])
+  })
+
+  it("sets the active session and shows the chat panel without navigating from inside the project's workspace", () => {
+    const [cmd] = sessionCommands([{ id: "s1", name: "First chat" }], "p1")
+    useWorkspaceLayout.setState({ chat: false })
+    const routes: string[] = []
+
+    cmd.run({ ...FULL, navigate: (to) => routes.push(to), pathname: "/projects/p1/networks/n1" })
+
+    expect(useWorkspaceLayout.getState().activeSessions).toEqual({ p1: "s1" })
+    expect(useWorkspaceLayout.getState().chat).toBe(true)
+    expect(routes).toEqual([])
+  })
+
+  it("navigates into the project when picked from another route", () => {
+    const [cmd] = sessionCommands([{ id: "s1", name: "First chat" }], "p1")
+    const routes: string[] = []
+
+    cmd.run({ ...FULL, navigate: (to) => routes.push(to), pathname: "/runs" })
+
+    expect(useWorkspaceLayout.getState().activeSessions).toEqual({ p1: "s1" })
+    expect(routes).toEqual(["/projects/p1"])
   })
 })
