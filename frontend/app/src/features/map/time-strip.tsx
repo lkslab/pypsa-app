@@ -84,7 +84,7 @@ export function TimeStrip(props: {
   }
 
   return (
-    <div className="flex shrink-0 items-center gap-3 border-t bg-background px-3 py-2">
+    <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-t bg-background px-3 py-2">
       <IconButton
         label={playing ? "Pause" : "Play"}
         onClick={() => setPlaying((p) => !p)}
@@ -103,10 +103,13 @@ export function TimeStrip(props: {
           onValueCommitted={onValueCommitted}
         />
       </div>
-      <span className="whitespace-nowrap text-xs text-muted-foreground">
-        {labelAt(local.start, horizon, datetime)} – {labelAt(local.end, horizon, datetime)}
-      </span>
-      <span className="whitespace-nowrap text-xs text-muted-foreground">{describeStep(step)}</span>
+      {/* Own line below sm so the wide date range and the badge never clip against the slider row */}
+      <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto sm:flex-nowrap">
+        <span className="text-xs text-muted-foreground">
+          {labelAt(local.start, horizon, datetime)} – {labelAt(local.end, horizon, datetime)}
+        </span>
+        <span className="whitespace-nowrap text-xs text-muted-foreground">{describeStep(step)}</span>
+      </div>
     </div>
   )
 }
