@@ -335,6 +335,7 @@ async def post_message(
         model=session.model,
         instructions=session.instructions,
         active_skill=session.active_skill,
+        monitors=opened.monitors,
         # In local mode the back-channel dials the address the browser reached
         # the app on, since no app URL is configured there.
         app_url=str(request.base_url).rstrip("/"),

@@ -34,10 +34,11 @@ from pypsa_app.backend.models import (
     RunStatus,
     User,
 )
-from pypsa_app.backend.services import run_storage
+from pypsa_app.backend.services import run_storage, runtime_settings
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent import resume as resume_module
 from pypsa_app.backend.services.agent.monitors import Delivery
+from pypsa_app.backend.services.agent.session import open_turn
 from tests.helpers.flows import new_flow_run
 from tests.helpers.networks import add_network as _add_network_row
 from tests.helpers.users import add_project, add_user
@@ -96,6 +97,13 @@ def _capture_start_turn(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> list[d
     calls: list[dict] = []
     monkeypatch.setattr(app.state.turns, "start", lambda **kw: calls.append(kw))
     return calls
+
+
+def _make_ready(db: Session) -> None:
+    """Store a usable model config, the precondition `open_turn` checks
+    (through `agent_capability`) before it will open a turn at all."""
+    runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
+    runtime_settings.set_value(db, runtime_settings.KEY_MODELS, "m1")
 
 
 # --- arm_monitor -------------------------------------------------------------
@@ -614,6 +622,170 @@ async def test_start_resume_turn_session_gone_returns_without_writing(
 
     assert calls == []
     assert db.query(AgentMessage).count() == 0
+
+
+# --- monitor_context / open_turn ------------------------------------------
+
+
+async def test_open_turn_returns_armed_list_and_stamps_a_cleared_note_delivered(
+    app: FastAPI, db: Session
+) -> None:
+    _make_ready(db)
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    running = add_run(db, project=project, status=RunStatus.RUNNING)
+    armed = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=running.id,
+        name="a.yaml",
+        message="watching a",
+    )
+    cancelled = add_run(db, project=project, status=RunStatus.CANCELLED)
+    cleared = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=cancelled.id,
+        name="b.yaml",
+        message="watching b",
+    )
+    await monitors_module.evaluate_monitors()
+    db.refresh(cleared)
+    assert cleared.state == MonitorState.CLEARED
+    assert cleared.delivered_at is None
+
+    opened = open_turn(db, session, user, "hi")
+
+    assert opened.monitors["armed"] == [
+        {
+            "id": str(armed.id),
+            "kind": "run",
+            "subject_id": str(running.id),
+            "name": "a.yaml",
+            "started_at": armed.created_at.isoformat(),
+            "deadline": None,
+        }
+    ]
+    assert opened.monitors["notes"] == [
+        f"Run b.yaml ({cancelled.id}) was cancelled, its monitor is cleared."
+    ]
+    db.refresh(cleared)
+    assert cleared.delivered_at is not None
+
+    for message in session.messages:
+        message.status = "complete"
+    db.commit()
+
+    opened_again = open_turn(db, session, user, "and now?")
+
+    assert opened_again.monitors["notes"] == []
+    assert opened_again.monitors["armed"] == opened.monitors["armed"]
+
+
+def test_open_turn_leaves_armed_monitors_armed(app: FastAPI, db: Session) -> None:
+    """A user message never clears an armed monitor; only the tick does."""
+    _make_ready(db)
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.RUNNING)
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name="a.yaml",
+        message="watching",
+    )
+
+    open_turn(db, session, user, "hi")
+
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.ARMED
+    assert monitor.delivered_at is None
+
+
+async def test_open_turn_fired_undelivered_monitor_becomes_a_note_not_redelivered(
+    app: FastAPI, db: Session
+) -> None:
+    """A monitor the tick fired but never delivered (no live reconcile pass
+    yet) still surfaces as a note the moment the user opens a turn, and the
+    tick must not deliver it again afterward."""
+    _make_ready(db)
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.COMPLETED)
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name="a.yaml",
+        message="watching",
+    )
+    await monitors_module.evaluate_monitors()
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.FIRED
+    assert monitor.delivered_at is None
+
+    opened = open_turn(db, session, user, "hi")
+
+    assert len(opened.monitors["notes"]) == 1
+    assert opened.monitors["notes"][0] == monitors_module.outcome_text(db, monitor)
+    db.refresh(monitor)
+    assert monitor.delivered_at is not None
+
+    for message in session.messages:
+        message.status = "complete"
+    db.commit()
+
+    assert monitors_module.claim_deliveries() == []
+
+
+async def test_start_resume_turn_monitors_lists_still_armed_excludes_claimed(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _capture_start_turn(app, monkeypatch)
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run_a = add_run(
+        db, project=project, status=RunStatus.COMPLETED, configfile="a.yaml"
+    )
+    monitor_a = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run_a.id,
+        name="a.yaml",
+        message="watching a",
+    )
+    run_b = add_run(db, project=project, status=RunStatus.RUNNING, configfile="b.yaml")
+    monitor_b = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run_b.id,
+        name="b.yaml",
+        message="watching b",
+    )
+
+    await monitors_module.evaluate_monitors()
+    deliveries = monitors_module.claim_deliveries()
+    assert len(deliveries) == 1
+    delivery = deliveries[0]
+    assert delivery.monitor_ids == [monitor_a.id]
+
+    await resume_module.start_resume_turn(delivery, app.state.turns)
+
+    assert len(calls) == 1
+    monitors_ctx = calls[0]["monitors"]
+    assert monitors_ctx["notes"] == []
+    assert [m["id"] for m in monitors_ctx["armed"]] == [str(monitor_b.id)]
 
 
 # --- fired run text ------------------------------------------------------

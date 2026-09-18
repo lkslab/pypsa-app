@@ -158,6 +158,28 @@ def session_instructions(ctx: RunContext[TurnDeps]) -> str:
     return ctx.deps.instructions or ""
 
 
+@agent.instructions
+def monitor_instructions(ctx: RunContext[TurnDeps]) -> str:
+    """Tell the model what it is already watching and what settled since its
+    last turn, so it never re-arms a monitor already waking this session and
+    never misses a watch that cleared without its own delivery turn."""
+    monitors = ctx.deps.monitors
+    if monitors is None or (not monitors.armed and not monitors.notes):
+        return ""
+    lines: list[str] = []
+    if monitors.armed:
+        lines.append("Armed monitors, already waking this session, never re-arm one:")
+        lines += [
+            f"- run {m.name}, id {m.subject_id}, monitor {m.id}, "
+            f"armed {m.started_at}, deadline {m.deadline or 'none'}"
+            for m in monitors.armed
+        ]
+    if monitors.notes:
+        lines.append("Since your last turn:")
+        lines += [f"- {note}" for note in monitors.notes]
+    return "\n".join(lines)
+
+
 def _project_dir_path(project: ProjectDirInfo) -> Path:
     """The project directory the session's exec tools operate in."""
     return Path(project.workdir)

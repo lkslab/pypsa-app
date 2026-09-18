@@ -12,8 +12,10 @@ from agent.executor import ExecResult
 from agent.loop import turn_events, turn_sse
 from agent.schemas import (
     AppConfig,
+    ArmedMonitor,
     ExecConfig,
     ModelConfig,
+    MonitorContext,
     ProjectDirInfo,
     RecordedEntry,
     TextEntry,
@@ -40,6 +42,7 @@ def _request(
     history: list | None = None,
     instructions: str | None = None,
     active_skill: str | None = None,
+    monitors: MonitorContext | None = None,
 ) -> TurnRequest:
     return TurnRequest(
         session_id="s1",
@@ -49,6 +52,7 @@ def _request(
         history=history or [],
         instructions=instructions,
         active_skill=active_skill,
+        monitors=monitors,
         model=ModelConfig(
             model="claude-sonnet-4-5",
             api_key="k",
@@ -378,6 +382,63 @@ async def test_study_instructions_absent_in_light_mode() -> None:
     instructions = received[0][-1].instructions
     assert "check_artifacts" not in instructions
     assert "submit_bundle" not in instructions
+
+
+@respx.mock
+async def test_monitor_instructions_reach_the_model_request() -> None:
+    """The armed list and the settled notes both land in the model's
+    instructions, in the wording `monitor_instructions` renders."""
+    received: list[list] = []
+
+    async def stream_model(messages, info: AgentInfo):
+        received.append(list(messages))
+        yield "ok"
+
+    request = _request(
+        monitors=MonitorContext(
+            armed=[
+                ArmedMonitor(
+                    id="mon-1",
+                    kind="run",
+                    subject_id="run-1",
+                    name="a.yaml",
+                    started_at="2026-01-01T00:00:00",
+                    deadline=None,
+                )
+            ],
+            notes=["Run b.yaml (run-2) was cancelled, its monitor is cleared."],
+        )
+    )
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        [e async for e in turn_events(request)]
+
+    assert received
+    instructions = received[0][-1].instructions
+    assert "Armed monitors, already waking this session, never re-arm one:" in (
+        instructions
+    )
+    assert "run a.yaml, id run-1, monitor mon-1" in instructions
+    assert "armed 2026-01-01T00:00:00, deadline none" in instructions
+    assert "Since your last turn:" in instructions
+    assert "Run b.yaml (run-2) was cancelled, its monitor is cleared." in instructions
+
+
+@respx.mock
+async def test_monitor_instructions_empty_without_a_context() -> None:
+    """No `monitors` block on the request renders no monitor instructions."""
+    received: list[list] = []
+
+    async def stream_model(messages, info: AgentInfo):
+        received.append(list(messages))
+        yield "ok"
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        [e async for e in turn_events(_request())]
+
+    assert received
+    instructions = received[0][-1].instructions
+    assert "Armed monitors" not in instructions
+    assert "Since your last turn" not in instructions
 
 
 @respx.mock

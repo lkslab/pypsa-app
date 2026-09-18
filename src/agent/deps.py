@@ -7,7 +7,7 @@ import httpx
 from pydantic_ai.models import Model
 
 from agent.executor import Executor, LocalExecutor
-from agent.schemas import ExecConfig, KnowledgeConfig, ProjectDirInfo
+from agent.schemas import ExecConfig, KnowledgeConfig, MonitorContext, ProjectDirInfo
 
 
 @dataclass
@@ -22,6 +22,7 @@ class TurnDeps:
     executor: Executor = field(default_factory=LocalExecutor)
     knowledge: KnowledgeConfig | None = None
     model: Model | None = None
+    monitors: MonitorContext | None = None
 
 
 def headers(deps: TurnDeps) -> dict[str, str]:

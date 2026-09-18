@@ -558,6 +558,73 @@ def outcome_text(db: Session, monitor: AgentMonitor) -> str:
     return _task_outcome_text(monitor)
 
 
+def _settled_note(db: Session, monitor: AgentMonitor) -> str:
+    """One note line for a settled monitor no turn has yet carried.
+
+    A cleared monitor gets the short cancellation wording; a fired or
+    expired one the tick never delivered gets the same paragraph a delivery
+    turn would have carried.
+    """
+    if monitor.state == MonitorState.CLEARED:
+        kind_word = "Run" if monitor.kind == MonitorKind.RUN else "Task"
+        return (
+            f"{kind_word} {monitor.name} ({monitor.subject_id}) was cancelled, "
+            "its monitor is cleared."
+        )
+    return outcome_text(db, monitor)
+
+
+def monitor_context(db: Session, session: AgentSession) -> dict[str, Any]:
+    """The turn-opening ``MonitorContext`` shape for ``session``: every still
+    armed row, plus one note per row that settled since the last turn and no
+    event message has yet carried.
+
+    Every settled, undelivered row it turns into a note gets ``delivered_at``
+    stamped and committed here, so the same row never resurfaces as a note on
+    a later call, whether that call is the next turn this function opens or
+    the resume path that already stamped it through ``claim_deliveries``.
+    """
+    armed_rows = db.scalars(
+        select(AgentMonitor)
+        .where(
+            AgentMonitor.session_id == session.id,
+            AgentMonitor.state == MonitorState.ARMED,
+        )
+        .order_by(AgentMonitor.created_at)
+    ).all()
+    armed = [
+        {
+            "id": str(monitor.id),
+            "kind": str(monitor.kind),
+            "subject_id": str(monitor.subject_id),
+            "name": monitor.name,
+            "started_at": monitor.created_at.isoformat(),
+            "deadline": (
+                monitor.deadline.isoformat() if monitor.deadline is not None else None
+            ),
+        }
+        for monitor in armed_rows
+    ]
+
+    undelivered = db.scalars(
+        select(AgentMonitor)
+        .where(
+            AgentMonitor.session_id == session.id,
+            AgentMonitor.state != MonitorState.ARMED,
+            AgentMonitor.delivered_at.is_(None),
+        )
+        .order_by(AgentMonitor.created_at)
+    ).all()
+    notes = [_settled_note(db, monitor) for monitor in undelivered]
+    if undelivered:
+        now = utcnow()
+        for monitor in undelivered:
+            monitor.delivered_at = now
+        db.commit()
+
+    return {"armed": armed, "notes": notes}
+
+
 __all__ = [
     "MONITOR_MAX_TIMEOUT",
     "RUN_FIRE_STATUSES",
@@ -569,6 +636,7 @@ __all__ = [
     "arm_monitor",
     "claim_deliveries",
     "evaluate_monitors",
+    "monitor_context",
     "outcome_text",
     "to_response",
 ]

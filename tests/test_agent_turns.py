@@ -356,6 +356,21 @@ def test_build_payload_knowledge_root(monkeypatch: pytest.MonkeyPatch) -> None:
     assert payload["knowledge"] == {"root": str(turns.settings.knowledge_path)}
 
 
+def test_build_payload_monitors_none_by_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    payload = turns._build_payload(*_build_payload_args())
+    assert payload["monitors"] is None
+
+
+def test_build_payload_monitors_forwarded(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    monitors = {"armed": [{"id": "m1"}], "notes": ["a note"]}
+    payload = turns._build_payload(*_build_payload_args(), monitors=monitors)
+    assert payload["monitors"] == monitors
+
+
 def test_build_payload_carries_message_id(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     message_id = uuid.uuid4()
@@ -582,6 +597,38 @@ async def test_start_turn_passes_session_active_skill_into_payload(
     await asyncio.wait_for(registry._tasks[msg.id], 5)
 
     assert captured["active_skill"] == "study"
+
+
+async def test_start_turn_passes_monitors_into_payload(
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
+) -> None:
+    test_user, session, msg = seed_streaming_message(db)
+
+    captured: dict = {}
+
+    async def fake_stream(payload):
+        captured.update(payload)
+        yield TurnEvent("done", {})
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+
+    monitors = {"armed": [{"id": "m1"}], "notes": []}
+    registry.start(
+        session_id=session.id,
+        message_id=msg.id,
+        user_id=test_user.id,
+        history=[],
+        prompt="hi",
+        project_id=session.project_id,
+        workdir=Path("/data/x"),
+        monitors=monitors,
+    )
+    await asyncio.wait_for(registry._tasks[msg.id], 5)
+
+    assert captured["monitors"] == monitors
 
 
 def test_agent_session_response_serializes_active_skill(db: Session) -> None:

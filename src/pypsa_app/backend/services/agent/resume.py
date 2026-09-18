@@ -30,7 +30,7 @@ from pypsa_app.backend.models import (
     utcnow,
 )
 from pypsa_app.backend.services.agent.history import build_history
-from pypsa_app.backend.services.agent.monitors import outcome_text
+from pypsa_app.backend.services.agent.monitors import monitor_context, outcome_text
 from pypsa_app.backend.services.project_workdir import project_dir
 
 logger = logging.getLogger(__name__)
@@ -71,10 +71,10 @@ def _prepare_delivery(delivery: Delivery) -> dict[str, Any] | None:
         if session is None:
             return None
 
-        monitors = db.scalars(
+        delivered_monitors = db.scalars(
             select(AgentMonitor).where(AgentMonitor.id.in_(delivery.monitor_ids))
         ).all()
-        by_id = {monitor.id: monitor for monitor in monitors}
+        by_id = {monitor.id: monitor for monitor in delivered_monitors}
         ordered = [by_id[mid] for mid in delivery.monitor_ids if mid in by_id]
 
         text = "\n\n".join(outcome_text(db, monitor) for monitor in ordered)
@@ -100,6 +100,10 @@ def _prepare_delivery(delivery: Delivery) -> dict[str, Any] | None:
         db.refresh(session)
 
         history = build_history(session)
+        # After the event message is written, so the still-claimed monitors
+        # (already stamped delivered by claim_deliveries) never resurface as
+        # notes here; only what settled since carry a note.
+        monitors = monitor_context(db, session)
         project = session.project
         return {
             "session_id": session.id,
@@ -113,6 +117,7 @@ def _prepare_delivery(delivery: Delivery) -> dict[str, Any] | None:
             "model": session.model,
             "instructions": session.instructions,
             "active_skill": session.active_skill,
+            "monitors": monitors,
         }
 
 

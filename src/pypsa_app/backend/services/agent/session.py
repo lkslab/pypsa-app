@@ -24,6 +24,7 @@ from pypsa_app.backend.schemas.agent import (
 )
 from pypsa_app.backend.services.agent.capability import agent_capability
 from pypsa_app.backend.services.agent.history import build_history
+from pypsa_app.backend.services.agent.monitors import monitor_context
 
 if TYPE_CHECKING:
     import uuid
@@ -64,6 +65,7 @@ class OpenedTurn:
 
     message_id: uuid.UUID
     history: list[dict[str, Any]]
+    monitors: dict[str, Any]
 
 
 def derive_title(content: str) -> str:
@@ -108,7 +110,11 @@ def open_turn(
     db.commit()
     db.refresh(session)
 
-    return OpenedTurn(message_id=assistant_message.id, history=build_history(session))
+    return OpenedTurn(
+        message_id=assistant_message.id,
+        history=build_history(session),
+        monitors=monitor_context(db, session),
+    )
 
 
 def activate_skill(db: Session, session: AgentSession, skill: str) -> None:

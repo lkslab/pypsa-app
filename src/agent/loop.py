@@ -111,6 +111,7 @@ async def turn_events(
                 instructions=request.instructions,
                 active_skill=request.active_skill,
                 knowledge=request.knowledge,
+                monitors=request.monitors,
                 executor=executor or LocalExecutor(),
             )
             try:
