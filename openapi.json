@@ -2519,6 +2519,210 @@
     "title": "MapEdges",
     "type": "object"
    },
+   "MapFrameBranches": {
+    "properties": {
+     "carrier": {
+      "items": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "title": "Carrier",
+      "type": "array"
+     },
+     "component": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Component",
+      "type": "array"
+     },
+     "flow": {
+      "items": {
+       "items": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "type": "array"
+      },
+      "title": "Flow",
+      "type": "array"
+     },
+     "name": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Name",
+      "type": "array"
+     }
+    },
+    "required": [
+     "name",
+     "component",
+     "carrier",
+     "flow"
+    ],
+    "title": "MapFrameBranches",
+    "type": "object"
+   },
+   "MapFrameBuses": {
+    "properties": {
+     "bus": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Bus",
+      "type": "array"
+     },
+     "carrier": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Carrier",
+      "type": "array"
+     },
+     "energy": {
+      "items": {
+       "items": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "type": "array"
+      },
+      "title": "Energy",
+      "type": "array"
+     }
+    },
+    "required": [
+     "bus",
+     "carrier",
+     "energy"
+    ],
+    "title": "MapFrameBuses",
+    "type": "object"
+   },
+   "MapFrameSteps": {
+    "properties": {
+     "start": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Start",
+      "type": "array"
+     },
+     "weight": {
+      "items": {
+       "type": "number"
+      },
+      "title": "Weight",
+      "type": "array"
+     }
+    },
+    "required": [
+     "start",
+     "weight"
+    ],
+    "title": "MapFrameSteps",
+    "type": "object"
+   },
+   "MapFramesResponse": {
+    "description": "Time-varying energy balance and flow for one bus carrier, per step.\n\nSee `services.map_frames.network_map_frames`.",
+    "properties": {
+     "branches": {
+      "$ref": "#/components/schemas/MapFrameBranches"
+     },
+     "buses": {
+      "$ref": "#/components/schemas/MapFrameBuses"
+     },
+     "carrier": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Carrier"
+     },
+     "datetime": {
+      "title": "Datetime",
+      "type": "boolean"
+     },
+     "has_results": {
+      "title": "Has Results",
+      "type": "boolean"
+     },
+     "horizon": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/MapHorizon"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "step": {
+      "enum": [
+       "snapshot",
+       "h",
+       "D",
+       "W"
+      ],
+      "title": "Step",
+      "type": "string"
+     },
+     "steps": {
+      "$ref": "#/components/schemas/MapFrameSteps"
+     },
+     "transmission_carriers": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Transmission Carriers",
+      "type": "array"
+     },
+     "units": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "title": "Units",
+      "type": "object"
+     }
+    },
+    "required": [
+     "carrier",
+     "has_results",
+     "datetime",
+     "step",
+     "units",
+     "horizon",
+     "transmission_carriers",
+     "steps",
+     "buses",
+     "branches"
+    ],
+    "title": "MapFramesResponse",
+    "type": "object"
+   },
    "MapGeoResponse": {
     "description": "The map lens' payload for one bus carrier. See `services.map_geo.network_map`.",
     "properties": {
@@ -2581,6 +2785,29 @@
      "conversions"
     ],
     "title": "MapGeoResponse",
+    "type": "object"
+   },
+   "MapHorizon": {
+    "properties": {
+     "count": {
+      "title": "Count",
+      "type": "integer"
+     },
+     "end": {
+      "title": "End",
+      "type": "string"
+     },
+     "start": {
+      "title": "Start",
+      "type": "string"
+     }
+    },
+    "required": [
+     "start",
+     "end",
+     "count"
+    ],
+    "title": "MapHorizon",
     "type": "object"
    },
    "MapLocations": {
@@ -9755,6 +9982,124 @@
      }
     },
     "summary": "Get Network Map",
+    "tags": [
+     "networks"
+    ]
+   }
+  },
+  "/api/v1/networks/{network_id}/map/frames": {
+   "get": {
+    "description": "One bus carrier's time-varying energy balance and flow, per step.\n\nRead straight from the record, no network built and nothing cached\nserver-side. `start`/`end` window the snapshots, inclusive/exclusive.",
+    "operationId": "get_network_map_frames_api_v1_networks__network_id__map_frames_get",
+    "parameters": [
+     {
+      "description": "Network UUID",
+      "in": "path",
+      "name": "network_id",
+      "required": true,
+      "schema": {
+       "description": "Network UUID",
+       "format": "uuid",
+       "title": "Network Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "carrier",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Carrier"
+      }
+     },
+     {
+      "in": "query",
+      "name": "step",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "snapshot",
+          "h",
+          "D",
+          "W"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Step"
+      }
+     },
+     {
+      "in": "query",
+      "name": "start",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date-time",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Start"
+      }
+     },
+     {
+      "in": "query",
+      "name": "end",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date-time",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "End"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MapFramesResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Network Map Frames",
     "tags": [
      "networks"
     ]
