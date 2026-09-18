@@ -2,9 +2,10 @@
 
 Most tools call the pypsa-app API. The exec tools additionally run commands
 through the executor seam inside the session's project directory, and are hidden
-unless the turn carries both an exec config and a project. create_workspace is
-the exception, since it only queues an app-owned Prefect git clone, not
-unsandboxed exec, so it is hidden only for lack of a project.
+unless the turn carries both an exec config and a project. create_workspace and
+list_workflow_configs are the exceptions, since they only call the app's own
+back channel, not unsandboxed exec, so they are hidden only for lack of a
+project.
 """
 
 import logging
@@ -25,14 +26,32 @@ from agent.check_tools import check_toolset
 from agent.deps import TurnDeps, back_channel_error, json_dict, json_list
 from agent.deps import headers as _headers
 from agent.executor import ExecResult, ExecutorError, JobClass
+from agent.figure_guide import FIGURE_GUIDE
 from agent.interview import CONSULTANT, study_instructions
 from agent.knowledge_tools import knowledge_toolset
 from agent.policy_tools import policy_toolset
 from agent.schemas import ExecConfig, ProjectDirInfo
+from agent.skills import skill_descriptions, study_active
 
 logger = logging.getLogger(__name__)
 
-INSTRUCTIONS = CONSULTANT
+INSTRUCTIONS = CONSULTANT + "\nSkills the user can activate:\n" + skill_descriptions()
+
+_EXEC_WORKFLOW_GUIDANCE = """\
+Check `git status` and `git diff` first, the tree may carry edits from
+earlier turns. A full workflow runs through the `snakemake` tool (dry-run
+with execute=False, then execute=True to dispatch) or, for a one-off run of
+a chosen config, the `run_config` tool; never the shell, where it is
+rejected and would time out anyway. A dispatched run finishes later and the
+conversation resumes automatically when it does, so never wait or poll for
+it. After a failed run, diagnose
+it, then prepare and dry-run-validate a fix, and wait for the user's
+confirmation before redispatching. Once a run has solved a network,
+`promote_network` turns its output file (.nc, .h5 or .xlsx) into a saved
+network in the app. `attach_figure` shows a figure file from the project
+directory in the chat: a `.json` file is a chart following the figure
+guide below, a `.png`, `.svg` or `.html` file is shown as a static file.
+"""
 
 
 agent: Agent[TurnDeps, str] = Agent(
@@ -71,10 +90,13 @@ async def _exec_enabled(
 async def _project_present(
     ctx: RunContext[TurnDeps], tool_def: ToolDefinition
 ) -> ToolDefinition | None:
-    """Hide create_workspace unless the turn has a project.
+    """Hide create_workspace, list_workflow_configs and run_config unless the
+    turn has a project.
 
-    Unlike the other exec tools, create_workspace only queues an app-owned
-    Prefect git clone, so it needs no exec config to be safe to expose.
+    Unlike the other exec tools, all three only reach the app's own back
+    channel (a queued Prefect git clone, a config listing, or a run dispatch
+    over it), so none needs an exec config to be safe to expose. run_config
+    is available in light mode as well as study.
     """
     return tool_def if ctx.deps.project is not None else None
 
@@ -85,8 +107,11 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
 
     The working-directory and clone guidance applies whenever a project
     exists, exec on or off, since create_workspace only queues an app-owned
-    clone. The code-execution workflow lines (dispatch, promote, check git
-    status/diff) only apply when the turn also carries an exec config.
+    clone. The code-execution workflow lines (dispatch, promote,
+    attach_figure, the figure guide) only apply when the turn also carries
+    an exec config, light mode or study. The .pypsa-app/ artifact-tools
+    clause only applies while the study skill is active, so light-mode
+    project guidance stays uncluttered.
     """
     deps = ctx.deps
     if deps.project is None:
@@ -106,21 +131,22 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
             "If the directory is empty, call create_workspace to clone and "
             "pin a workflow into it."
         )
+    if study_active(deps):
+        pypsa_app_clause = (
+            " .pypsa-app/ inside it is app state, not workflow content; "
+            "report.md, tracker.yaml and bundle.yaml there are managed "
+            "through the artifact tools, direct writes under .pypsa-app/ "
+            "remain off limits."
+        )
+    else:
+        pypsa_app_clause = ""
     project_context = (
         f"This session works in {root}, {checkout_clause}; tool paths "
-        "are relative to it. .pypsa-app/ inside it is app state, not workflow "
-        "content; report.md, tracker.yaml and bundle.yaml there are managed "
-        "through the artifact tools, direct writes under .pypsa-app/ remain "
-        f"off limits. {empty_clause}"
+        f"are relative to it.{pypsa_app_clause} {empty_clause}"
     )
     if deps.exec_config is None:
         return project_context
-    return (
-        f"{project_context} Otherwise edit the "
-        "config, dispatch with the snakemake tool, read outputs in place, and "
-        "promote a solved network with promote_network. Check `git status` and "
-        "`git diff` first; the tree may carry edits from earlier turns."
-    )
+    return f"{project_context}\n\n{_EXEC_WORKFLOW_GUIDANCE}\n{FIGURE_GUIDE}"
 
 
 agent.instructions(study_instructions)
@@ -230,6 +256,65 @@ async def create_workspace_impl(
     return {"error": detail}
 
 
+async def list_workflow_configs_impl(deps: TurnDeps) -> dict[str, Any]:
+    """List the config files that exist in the project's cloned workflow."""
+    try:
+        response = await deps.http.get(
+            f"{deps.app_base_url}/api/v1/agent/workflow-configs",
+            headers=_headers(deps),
+        )
+    except httpx.HTTPError as e:
+        return {"error": f"Could not list workflow configs: {e}"}
+    if response.is_success:
+        return json_dict(response)
+    return {"error": _back_channel_error(response)}
+
+
+async def activate_skill_impl(deps: TurnDeps, skill: str) -> dict[str, Any]:
+    """Turn on a skill for the rest of the session through the app."""
+    try:
+        response = await deps.http.post(
+            f"{deps.app_base_url}/api/v1/agent/activate-skill",
+            headers=_headers(deps),
+            json={"skill": skill},
+        )
+    except httpx.HTTPError as e:
+        return {"error": f"Could not activate the skill: {e}"}
+    if response.is_success:
+        return json_dict(response)
+    return {"error": _back_channel_error(response)}
+
+
+async def _dispatch_run(
+    deps: TurnDeps,
+    configfile: str | None,
+    targets: list[str] | None = None,
+    extra_args: list[str] | None = None,
+) -> dict[str, Any]:
+    """POST a run dispatch through the app's back channel.
+
+    Shared by `snakemake_impl`'s execute branch and `run_config_impl`, the
+    two tools that actually dispatch a run rather than just dry-run or
+    inspect one.
+    """
+    try:
+        response = await deps.http.post(
+            f"{deps.app_base_url}/api/v1/agent/runs",
+            headers=_headers(deps),
+            json={
+                "configfile": configfile,
+                "targets": targets,
+                "snakemake_args": extra_args,
+                "backend_id": None,
+            },
+        )
+    except httpx.HTTPError as e:
+        return {"error": f"Could not dispatch the run: {e}"}
+    if response.is_success:
+        return json_dict(response)
+    return {"error": _back_channel_error(response)}
+
+
 async def snakemake_impl(
     deps: TurnDeps,
     targets: list[str] | None = None,
@@ -258,22 +343,9 @@ async def snakemake_impl(
             timeout=exec_config.dryrun_timeout,
             job="dryrun",
         )
-    try:
-        response = await deps.http.post(
-            f"{deps.app_base_url}/api/v1/agent/runs",
-            headers=_headers(deps),
-            json={
-                "configfile": configfile,
-                "targets": targets,
-                "snakemake_args": extra_args,
-                "backend_id": None,
-            },
-        )
-    except httpx.HTTPError as e:
-        return {"error": f"Could not dispatch the run: {e}"}
-    if response.is_success:
-        return json_dict(response)
-    return {"error": _back_channel_error(response)}
+    return await _dispatch_run(
+        deps, configfile=configfile, targets=targets, extra_args=extra_args
+    )
 
 
 async def get_run_status_impl(deps: TurnDeps, run_id: str) -> dict[str, Any]:
@@ -288,6 +360,11 @@ async def get_run_status_impl(deps: TurnDeps, run_id: str) -> dict[str, Any]:
     if response.is_success:
         return json_dict(response)
     return {"error": _back_channel_error(response)}
+
+
+async def run_config_impl(deps: TurnDeps, configfile: str) -> dict[str, Any]:
+    """Dispatch a one-off run of a chosen config through the app, run-and-view only."""
+    return await _dispatch_run(deps, configfile=configfile)
 
 
 async def run_python_impl(deps: TurnDeps, script: str) -> dict[str, Any]:
@@ -457,6 +534,17 @@ async def save_report(
     return json_dict(response)
 
 
+@agent.tool
+async def activate_skill(ctx: RunContext[TurnDeps], skill: str) -> dict[str, Any]:
+    """Turn on a guided skill (e.g. "study") for the rest of the session.
+
+    Call this ONLY after the user has confirmed they want the guided study,
+    never on your own initiative from a suggestion you made in prose. It
+    takes effect starting the next turn.
+    """
+    return await activate_skill_impl(ctx.deps, skill)
+
+
 @agent.tool(prepare=_project_present)
 async def create_workspace(
     ctx: RunContext[TurnDeps], workflow: str | None = None, ref: str | None = None
@@ -470,6 +558,29 @@ async def create_workspace(
     checkout is not there yet.
     """
     return await create_workspace_impl(ctx.deps, workflow, ref)
+
+
+@agent.tool(prepare=_project_present)
+async def list_workflow_configs(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
+    """List the config files that exist in the project's cloned workflow.
+
+    Reads the actual clone, not the knowledge base's shipped baseline
+    fixtures, so this is what to use to find a real configfile to pass to
+    snakemake here (e.g. config/test/config.validator.yaml) — use this
+    instead of list_baseline_variants to answer "what can I run here".
+    """
+    return await list_workflow_configs_impl(ctx.deps)
+
+
+@agent.tool(prepare=_project_present)
+async def run_config(ctx: RunContext[TurnDeps], configfile: str) -> dict[str, Any]:
+    """Dispatch a one-off run of a chosen workflow config through the app.
+
+    Pick configfile from list_workflow_configs. Returns a run reference
+    immediately while the run executes in the background — never poll it;
+    the session resumes on its own once the run settles.
+    """
+    return await run_config_impl(ctx.deps, configfile)
 
 
 @agent.tool(prepare=_exec_enabled)

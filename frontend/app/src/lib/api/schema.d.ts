@@ -521,6 +521,30 @@ export interface paths {
         patch: operations["update_user_role_api_v1_admin_users__user_id__role_patch"];
         trace?: never;
     };
+    "/api/v1/agent/activate-skill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Activate Skill
+         * @description Turn on a skill for the rest of the session, one-way and sticky.
+         *
+         *     The model calls this only after the user has confirmed they want the
+         *     guided flow, so a VIEWER's turn token is enough here, same as every
+         *     other read the assistant does on the caller's behalf.
+         */
+        post: operations["activate_skill_api_v1_agent_activate_skill_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/artifacts/check": {
         parameters: {
             query?: never;
@@ -840,6 +864,29 @@ export interface paths {
         patch: operations["update_session_api_v1_agent_sessions__session_id__patch"];
         trace?: never;
     };
+    "/api/v1/agent/sessions/{session_id}/activate-skill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Activate Skill
+         * @description Deterministic, app-called activation (e.g. the composer's `/study`
+         *     control), never routed through the model. One-way, this only sets a
+         *     known skill and never clears one, so re-activating the same skill is an
+         *     idempotent no-op.
+         */
+        post: operations["activate_skill_api_v1_agent_sessions__session_id__activate_skill_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/sessions/{session_id}/artifacts/check": {
         parameters: {
             query?: never;
@@ -999,6 +1046,30 @@ export interface paths {
          *     owns the session but gets 403 here.
          */
         post: operations["post_message_api_v1_agent_sessions__session_id__messages_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/workflow-configs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Agent Workflow Configs
+         * @description The session project's own config files, to pick one to run.
+         *
+         *     Reads the clone itself, never the knowledge base's shipped baseline
+         *     fixtures, so a real project's configs (e.g.
+         *     `config/test/config.validator.yaml`) show up here.
+         */
+        get: operations["get_agent_workflow_configs_api_v1_agent_workflow_configs_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2355,6 +2426,8 @@ export interface components {
         };
         /** AgentSessionResponse */
         AgentSessionResponse: {
+            /** Active Skill */
+            active_skill?: string | null;
             /**
              * Created At
              * Format: date-time
@@ -2398,6 +2471,19 @@ export interface components {
             model?: string | null;
             /** Name */
             name?: string | null;
+        };
+        /** AgentSkillActivatedResponse */
+        AgentSkillActivatedResponse: {
+            /** Active Skill */
+            active_skill: string;
+        };
+        /**
+         * AgentWorkflowConfigsResponse
+         * @description The workflow clone's own config files, workdir-relative POSIX paths.
+         */
+        AgentWorkflowConfigsResponse: {
+            /** Configs */
+            configs: string[];
         };
         /**
          * AgentWorkspaceCreate
@@ -3865,6 +3951,15 @@ export interface components {
             username: string;
         };
         /**
+         * SkillActivate
+         * @description Activate a skill, validated against the registry (`is_known_skill`),
+         *     never a hardcoded set, so a future skill slots in without a schema change.
+         */
+        SkillActivate: {
+            /** Skill */
+            skill: string;
+        };
+        /**
          * StatisticSpec
          * @description One statistic in a batch, tagged with the key its result comes back under.
          */
@@ -5089,6 +5184,41 @@ export interface operations {
             };
         };
     };
+    activate_skill_api_v1_agent_activate_skill_post: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SkillActivate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentSkillActivatedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     check_agent_artifacts_api_v1_agent_artifacts_check_get: {
         parameters: {
             query?: {
@@ -5697,6 +5827,41 @@ export interface operations {
             };
         };
     };
+    activate_skill_api_v1_agent_sessions__session_id__activate_skill_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SkillActivate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentSessionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     check_session_artifacts_api_v1_agent_sessions__session_id__artifacts_check_get: {
         parameters: {
             query?: {
@@ -5947,6 +6112,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TurnStartedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_agent_workflow_configs_api_v1_agent_workflow_configs_get: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentWorkflowConfigsResponse"];
                 };
             };
             /** @description Validation Error */

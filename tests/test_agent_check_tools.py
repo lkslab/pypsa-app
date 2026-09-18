@@ -1,7 +1,7 @@
 """The check_artifacts tool, a read-only self-check over the artifact back-channel.
 
-Thin wrapper over the artifacts/check route. Visibility is gated on the
-session having a project, same as the artifact and bundle tools.
+Thin wrapper over the artifacts/check route. Visibility is gated on a study
+being active, same as the artifact and bundle tools.
 """
 
 import httpx
@@ -74,6 +74,7 @@ async def deps(project: ProjectDirInfo):
             turn_token="tok",
             http=http,
             project=project,
+            active_skill="study",
         )
 
 
@@ -86,12 +87,12 @@ async def _tool_names(deps: TurnDeps) -> set[str]:
     return {t.name for t in model.last_model_request_parameters.function_tools}
 
 
-async def test_check_artifacts_exposed_with_a_project(deps: TurnDeps) -> None:
+async def test_check_artifacts_exposed_when_study_active(deps: TurnDeps) -> None:
     assert "check_artifacts" in await _tool_names(deps)
 
 
-async def test_check_artifacts_hidden_without_a_project(deps: TurnDeps) -> None:
-    deps.project = None
+async def test_check_artifacts_hidden_without_active_skill(deps: TurnDeps) -> None:
+    deps.active_skill = None
 
     names = await _tool_names(deps)
 

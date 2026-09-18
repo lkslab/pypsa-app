@@ -1,16 +1,21 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { Loader2 } from "lucide-react"
+import type { KeyboardEvent } from "react"
 import { useEffect, useRef, useState } from "react"
 import { Conversation, ConversationContent } from "@/components/ai-elements/conversation"
 import { PromptInput } from "@/components/ai-elements/prompt-input"
 import { RunChip } from "@/features/runs"
 import { ChatMessage } from "./ChatMessage"
 import { ModelPicker } from "./ModelPicker"
+import { SlashMenu } from "./SlashMenu"
+import { matchSlashCommands } from "./slash-commands"
 import { partsText, type TurnView } from "./turn"
 import { type AgentTurnStatus, useAgentTurn } from "@/lib/api/agent-stream"
 import type { AgentMessageResponse } from "@/lib/api/client"
 import {
   isTerminalRun,
+  keys,
+  useActivateSkill,
   useActiveRunSummaries,
   useAgentMessages,
   useAgentSessions,
@@ -53,10 +58,12 @@ export function ChatPane({
   const send = useSendAgentMessage(sessionId)
   const cancel = useCancelAgentSession(sessionId)
   const updateSession = useUpdateAgentSession(sessionId)
+  const activateSkill = useActivateSkill(sessionId)
   const { agentModels } = useAuth()
   // Selecting the default stores null, so the session follows a later change of
   // the instance default.
   const sessionModel = sessions?.find((s) => s.id === sessionId)?.model ?? agentModels[0]
+  const activeSkill = sessions?.find((s) => s.id === sessionId)?.active_skill ?? null
   const [liveMessageId, setLiveMessageId] = useState<string | null>(null)
   const turn = useAgentTurn(sessionId, liveMessageId)
   const activeRuns = useActiveRunSummaries()
@@ -69,6 +76,13 @@ export function ChatPane({
   const changeCardCountRef = useRef(0)
   const [awaitingResume, setAwaitingResume] = useState(false)
   const [input, setInput] = useState("")
+  // slashHighlight is the keyboard-nav position, slashDismissed records an
+  // Escape for the text currently typed. handleInputChange clears the
+  // dismissal on further typing, so a fresh `/` always reopens the menu.
+  const [slashHighlight, setSlashHighlight] = useState(0)
+  const [slashDismissed, setSlashDismissed] = useState(false)
+  const slashItems = slashDismissed ? [] : (matchSlashCommands(input) ?? [])
+  const slashOpen = slashItems.length > 0
   // Ids the client has already seen through to a terminal state. A message can
   // stay "streaming" in a stale refetch (e.g. an orphaned turn the server hasn't
   // healed yet), so without this the resume effect below would re-arm the same
@@ -90,13 +104,17 @@ export function ChatPane({
 
   // Hand a finished turn over to its persisted message. The id guards on entry and
   // on clear stop a second refetch and keep a send that lands mid-refetch armed.
+  // Also invalidates sessions, since the model's activate-skill tool may
+  // have flipped active_skill mid-turn and the slash control reads it off
+  // this same list.
   useEffect(() => {
     if (!liveMessageId) return
     if (turn.status !== "done" && turn.status !== "error" && turn.status !== "cancelled") return
     finishedRef.current.add(liveMessageId)
     if (turn.error) liveErrorsRef.current.set(liveMessageId, turn.error)
+    qc.invalidateQueries({ queryKey: keys.agentSessions() })
     refetch().then(() => setLiveMessageId((cur) => (cur === liveMessageId ? null : cur)))
-  }, [turn.status, turn.error, refetch, liveMessageId])
+  }, [turn.status, turn.error, refetch, liveMessageId, qc])
 
   // Live pickup: once the pending run settles (terminal in the active list, or
   // gone after being seen there), refresh messages so the resume effect above
@@ -115,7 +133,7 @@ export function ChatPane({
     if (!terminal && !gone) return
     handledRunRef.current.add(id)
     qc.invalidateQueries({ queryKey: ["agent-messages", sessionId] })
-    qc.invalidateQueries({ queryKey: ["agent-sessions"] })
+    qc.invalidateQueries({ queryKey: keys.agentSessions() })
     setAwaitingResume(true)
   }, [pendingRun, activeRuns, qc, sessionId])
 
@@ -146,7 +164,7 @@ export function ChatPane({
     const count = turn.parts.filter((p) => p.type === "run-ref").length
     if (count > runRefCountRef.current) {
       runRefCountRef.current = count
-      qc.invalidateQueries({ queryKey: ["agent-sessions"] })
+      qc.invalidateQueries({ queryKey: keys.agentSessions() })
     }
   }, [turn.parts, qc])
   // A change card means the turn touched the tree, so the project's diff and
@@ -216,11 +234,49 @@ export function ChatPane({
     return undefined
   }
 
+  const handleInputChange = (v: string) => {
+    setInput(v)
+    setSlashDismissed(false)
+    setSlashHighlight(0)
+  }
+
+  // A skill already active is not offered, so this never re-triggers it.
+  // Only a successful activation clears the composer, matching `submit`'s
+  // convention: a failed one (422/network) keeps the typed text.
+  const handleSlashSelect = (command: string) => {
+    if (command === activeSkill) return
+    setSlashDismissed(false)
+    setSlashHighlight(0)
+    activateSkill.mutate(command, { onSuccess: () => setInput("") })
+  }
+
+  // No-op when the menu is closed, so normal Enter-to-submit passes through.
+  // Otherwise Enter picks the highlighted entry instead of submitting the
+  // literal text, and arrows move the highlight without leaving the textarea.
+  const handleComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (!slashOpen) return
+    if (event.key === "ArrowDown") {
+      event.preventDefault()
+      setSlashHighlight((i) => (i + 1) % slashItems.length)
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault()
+      setSlashHighlight((i) => (i - 1 + slashItems.length) % slashItems.length)
+    } else if (event.key === "Enter") {
+      event.preventDefault()
+      const item = slashItems[slashHighlight]
+      if (item) handleSlashSelect(item.command)
+    } else if (event.key === "Escape") {
+      event.preventDefault()
+      setSlashDismissed(true)
+    }
+  }
+
   const composer = (
     <PromptInput
       className="mx-auto w-full max-w-3xl"
       value={input}
-      onChange={setInput}
+      onChange={handleInputChange}
+      onKeyDown={handleComposerKeyDown}
       onSubmit={submit}
       status={streaming ? "streaming" : "ready"}
       onStop={() =>
@@ -244,6 +300,17 @@ export function ChatPane({
           value={sessionModel}
           onChange={(m) => updateSession.mutate({ model: m === agentModels[0] ? null : m })}
         />
+      }
+      menuSlot={
+        slashOpen ? (
+          <SlashMenu
+            items={slashItems}
+            activeSkill={activeSkill}
+            highlightedIndex={slashHighlight}
+            onHighlight={setSlashHighlight}
+            onSelect={handleSlashSelect}
+          />
+        ) : undefined
       }
     />
   )

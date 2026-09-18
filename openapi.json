@@ -815,6 +815,17 @@
    },
    "AgentSessionResponse": {
     "properties": {
+     "active_skill": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Active Skill"
+     },
      "created_at": {
       "format": "date-time",
       "title": "Created At",
@@ -924,6 +935,36 @@
      }
     },
     "title": "AgentSessionUpdate",
+    "type": "object"
+   },
+   "AgentSkillActivatedResponse": {
+    "properties": {
+     "active_skill": {
+      "title": "Active Skill",
+      "type": "string"
+     }
+    },
+    "required": [
+     "active_skill"
+    ],
+    "title": "AgentSkillActivatedResponse",
+    "type": "object"
+   },
+   "AgentWorkflowConfigsResponse": {
+    "description": "The workflow clone's own config files, workdir-relative POSIX paths.",
+    "properties": {
+     "configs": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Configs",
+      "type": "array"
+     }
+    },
+    "required": [
+     "configs"
+    ],
+    "title": "AgentWorkflowConfigsResponse",
     "type": "object"
    },
    "AgentWorkspaceCreate": {
@@ -4783,6 +4824,22 @@
     "title": "SetupRequest",
     "type": "object"
    },
+   "SkillActivate": {
+    "description": "Activate a skill, validated against the registry (`is_known_skill`),\nnever a hardcoded set, so a future skill slots in without a schema change.",
+    "properties": {
+     "skill": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Skill",
+      "type": "string"
+     }
+    },
+    "required": [
+     "skill"
+    ],
+    "title": "SkillActivate",
+    "type": "object"
+   },
    "StatisticSpec": {
     "description": "One statistic in a batch, tagged with the key its result comes back under.",
     "properties": {
@@ -7012,6 +7069,59 @@
     ]
    }
   },
+  "/api/v1/agent/activate-skill": {
+   "post": {
+    "description": "Turn on a skill for the rest of the session, one-way and sticky.\n\nThe model calls this only after the user has confirmed they want the\nguided flow, so a VIEWER's turn token is enough here, same as every\nother read the assistant does on the caller's behalf.",
+    "operationId": "activate_skill_api_v1_agent_activate_skill_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SkillActivate"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentSkillActivatedResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Activate Skill",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
   "/api/v1/agent/artifacts/check": {
    "get": {
     "description": "Run the report and tracker checks at stage. Read-only, scaffolds on first read.\n\nRegistered ahead of ``/artifacts/{name}`` so \"check\" is never swallowed as\nan artifact name. ``run_prefix`` is only looked up for stage\n``post-oracle``, the newest completed bundle run of the session if one\nexists, else None.",
@@ -7959,6 +8069,60 @@
     ]
    }
   },
+  "/api/v1/agent/sessions/{session_id}/activate-skill": {
+   "post": {
+    "description": "Deterministic, app-called activation (e.g. the composer's `/study`\ncontrol), never routed through the model. One-way, this only sets a\nknown skill and never clears one, so re-activating the same skill is an\nidempotent no-op.",
+    "operationId": "activate_skill_api_v1_agent_sessions__session_id__activate_skill_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SkillActivate"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentSessionResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Activate Skill",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
   "/api/v1/agent/sessions/{session_id}/artifacts/check": {
    "get": {
     "description": "Run the report and tracker checks at stage, owner only.\n\nRegistered ahead of ``/artifacts/{name}`` so check is never swallowed as\nan artifact name.",
@@ -8372,6 +8536,49 @@
      }
     },
     "summary": "Post Message",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/workflow-configs": {
+   "get": {
+    "description": "The session project's own config files, to pick one to run.\n\nReads the clone itself, never the knowledge base's shipped baseline\nfixtures, so a real project's configs (e.g.\n`config/test/config.validator.yaml`) show up here.",
+    "operationId": "get_agent_workflow_configs_api_v1_agent_workflow_configs_get",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentWorkflowConfigsResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Agent Workflow Configs",
     "tags": [
      "agent"
     ]

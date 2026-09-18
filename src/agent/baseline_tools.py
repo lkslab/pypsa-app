@@ -6,7 +6,7 @@ reused by every figure that compares against it. `ensure_baseline` finds or
 dispatches it and returns immediately, `get_baseline` reads its current status
 without dispatching anything.
 
-Visible whenever the turn has a project, same gate as the artifact tools.
+Visible whenever a study is active, same gate as the artifact tools.
 """
 
 from http import HTTPStatus
@@ -20,6 +20,7 @@ from pydantic_ai.toolsets import FunctionToolset
 from agent.deps import TurnDeps, back_channel_error, json_dict
 from agent.deps import headers as _headers
 from agent.knowledge import Model
+from agent.skills import study_active
 
 baseline_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 
@@ -27,8 +28,8 @@ baseline_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 async def _baseline_enabled(
     ctx: RunContext[TurnDeps], tool_def: ToolDefinition
 ) -> ToolDefinition | None:
-    """Hide the baseline tools unless the turn has a project."""
-    return tool_def if ctx.deps.project is not None else None
+    """Hide the baseline tools unless a study is active."""
+    return tool_def if study_active(ctx.deps) else None
 
 
 async def list_baseline_variants_impl(deps: TurnDeps, model: Model) -> dict[str, Any]:
