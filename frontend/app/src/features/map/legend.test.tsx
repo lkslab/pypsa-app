@@ -1,0 +1,77 @@
+import { render, screen } from "@testing-library/react"
+import { describe, expect, it, vi } from "vitest"
+import { MapLegend } from "./legend"
+
+const entries = [
+  { carrier: "wind", name: "Wind", color: "#111111", hidden: false },
+  { carrier: "solar", name: "Solar", color: "#222222", hidden: true },
+]
+
+const references = {
+  circles: [
+    { value: 900, radiusPx: 36 },
+    { value: 200, radiusPx: 18 },
+  ],
+  line: { value: 500, widthPx: 8 },
+}
+
+describe("MapLegend", () => {
+  it("renders title, unit and entry names", () => {
+    render(<MapLegend title="Optimal capacity" unit="MW" entries={entries} onToggle={vi.fn()} references={references} />)
+    expect(screen.getByText("Optimal capacity")).toBeInTheDocument()
+    expect(screen.getByText("MW")).toBeInTheDocument()
+    expect(screen.getByText("Wind")).toBeInTheDocument()
+    expect(screen.getByText("Solar")).toBeInTheDocument()
+  })
+
+  it("fires onToggle with the carrier when a row is clicked", () => {
+    const onToggle = vi.fn()
+    render(<MapLegend title="t" unit="MW" entries={entries} onToggle={onToggle} references={references} />)
+    screen.getByText("Wind").closest("button")!.click()
+    expect(onToggle).toHaveBeenCalledWith("wind")
+  })
+
+  it("dims a hidden entry", () => {
+    render(<MapLegend title="t" unit="MW" entries={entries} onToggle={vi.fn()} references={references} />)
+    const windButton = screen.getByText("Wind").closest("button")!
+    const solarButton = screen.getByText("Solar").closest("button")!
+    expect(solarButton.className).not.toBe(windButton.className)
+  })
+
+  it("renders reference circles at the given radii, larger value gets larger radius", () => {
+    const { container } = render(
+      <MapLegend title="t" unit="MW" entries={entries} onToggle={vi.fn()} references={references} />,
+    )
+    const circles = container.querySelectorAll("circle")
+    expect(circles).toHaveLength(2)
+    const radii = Array.from(circles).map((c) => Number(c.getAttribute("r")))
+    expect(radii).toEqual([36, 18])
+    expect(radii[0]).toBeGreaterThan(radii[1])
+    expect(screen.getByText("900 MW")).toBeInTheDocument()
+    expect(screen.getByText("200 MW")).toBeInTheDocument()
+  })
+
+  it("renders the reference line at its width when present", () => {
+    const { container } = render(
+      <MapLegend title="t" unit="MW" entries={entries} onToggle={vi.fn()} references={references} />,
+    )
+    const line = container.querySelector("line")
+    expect(line).not.toBeNull()
+    expect(line!.getAttribute("stroke-width")).toBe("8")
+    expect(screen.getByText("500 MW")).toBeInTheDocument()
+  })
+
+  it("renders no line when references.line is null", () => {
+    const { container } = render(
+      <MapLegend title="t" unit="MW" entries={entries} onToggle={vi.fn()} references={{ circles: [], line: null }} />,
+    )
+    expect(container.querySelector("line")).toBeNull()
+  })
+
+  it("renders nothing when entries is empty", () => {
+    const { container } = render(
+      <MapLegend title="t" unit="MW" entries={[]} onToggle={vi.fn()} references={references} />,
+    )
+    expect(container.firstChild).toBeNull()
+  })
+})

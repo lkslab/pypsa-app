@@ -19,8 +19,18 @@ import { useSetTabState, useTabField, useTabState } from "@/stores/tab-context"
 import { bounds, lassoHits, type LngLat } from "./geometry"
 import { branchKeys, buildLayers, type BranchKey } from "./layers"
 import { MapHoverCard, type HoverTarget } from "./hover"
-import { BRANCH_METRICS, BUS_METRICS, branchValues, busGlyphs, resolveMetrics, type BranchMetric, type BusMetric } from "./model"
-import { maxVisibleTotal } from "./glyphs"
+import { MapLegend } from "./legend"
+import {
+  BRANCH_METRICS,
+  BUS_METRICS,
+  branchValues,
+  busGlyphs,
+  glyphCarriers,
+  resolveMetrics,
+  type BranchMetric,
+  type BusMetric,
+} from "./model"
+import { legendReferences, maxVisibleTotal, MAX_RADIUS_PX, MAX_WIDTH_PX } from "./glyphs"
 import { MapPalette, type Basemap } from "./palette"
 import { branchKeyOf, clear, click, lasso, parseBranch, type MapMode, type Selection } from "./selection"
 import { MapToolbar } from "./toolbar"
@@ -203,6 +213,10 @@ export default function MapView({ networkId }: { networkId: string }) {
   }, [mapReady])
 
   const maxTotal = useMemo(() => maxVisibleTotal(glyphs, viewBounds), [glyphs, viewBounds])
+  const maxBranchValue = useMemo(
+    () => branchVals.reduce((max: number, v) => (v !== null && v > max ? v : max), 0),
+    [branchVals],
+  )
 
   const layers = useMemo(
     () =>
@@ -380,6 +394,34 @@ export default function MapView({ networkId }: { networkId: string }) {
   const hoverUnit =
     hover?.target.kind === "edge" ? (metrics?.units[resolved.branch.metric] ?? "MW") : (metrics?.units[resolved.bus.metric] ?? "MW")
 
+  const toggleHiddenCarrier = useCallback(
+    (carrierId: string) => {
+      const next = new Set(hiddenCarriers)
+      if (next.has(carrierId)) next.delete(carrierId)
+      else next.add(carrierId)
+      setMapState({ hiddenCarriers: [...next] })
+    },
+    [hiddenCarriers, setMapState],
+  )
+
+  const legendUnit = metrics?.units[resolved.bus.metric] ?? "MW"
+  const busMetricLabel = BUS_METRICS.find((m) => m.id === buses)?.label ?? buses
+  const legendTitle = resolved.bus.fallback ? `${busMetricLabel} (showing installed capacity)` : busMetricLabel
+  const legendEntries = useMemo(
+    () =>
+      glyphCarriers(metrics, resolved.bus.metric).map((c) => ({
+        carrier: c,
+        name: nameFor(c),
+        color: colorFor(c),
+        hidden: hiddenCarriers.has(c),
+      })),
+    [metrics, resolved.bus.metric, hiddenCarriers, nameFor, colorFor],
+  )
+  const legendRefs = useMemo(
+    () => legendReferences(maxTotal, maxBranchValue, MAX_RADIUS_PX * scale, MAX_WIDTH_PX * scale),
+    [maxTotal, maxBranchValue, scale],
+  )
+
   return (
     <div className="flex h-full w-full flex-col overflow-hidden">
       <MapToolbar
@@ -471,6 +513,18 @@ export default function MapView({ networkId }: { networkId: string }) {
                   basemap,
                   onBasemap: setBasemap,
                 }}
+              />
+            </div>
+          )}
+
+          {geo && (
+            <div className="pointer-events-auto">
+              <MapLegend
+                title={legendTitle}
+                unit={legendUnit}
+                entries={legendEntries}
+                onToggle={toggleHiddenCarrier}
+                references={legendRefs}
               />
             </div>
           )}
