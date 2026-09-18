@@ -21,6 +21,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import type { ProjectResponse } from "@/lib/api/client"
 import {
@@ -33,6 +34,7 @@ import {
 } from "@/lib/api/queries"
 import { canOwn } from "@/lib/roles"
 import { useAuth } from "@/stores/auth"
+import { MembersPanel } from "./MembersPanel"
 
 interface DialogProps {
   open: boolean
@@ -86,22 +88,56 @@ export function OpenLocalDialog({ open, onOpenChange }: DialogProps) {
  * The shell mounts the form only once the project is there, so an edit made
  * while it was still loading cannot freeze empty values into the draft.
  */
-export function EditProjectDialog({ projectId, open, onOpenChange }: DialogProps & { projectId: string }) {
+export function EditProjectDialog({
+  projectId,
+  tab,
+  open,
+  onOpenChange,
+}: DialogProps & { projectId: string; tab?: "general" | "members" }) {
   const { data: project } = useProject(projectId)
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent className="md:max-w-lg">
         <DialogHeader>
           <DialogTitle>Project settings</DialogTitle>
         </DialogHeader>
         {project ? (
-          <EditProjectForm project={project} onOpenChange={onOpenChange} />
+          <EditProjectTabs project={project} initialTab={tab} onOpenChange={onOpenChange} />
         ) : (
           <Spinner className="py-8" />
         )}
       </DialogContent>
     </Dialog>
+  )
+}
+
+function EditProjectTabs({
+  project,
+  initialTab,
+  onOpenChange,
+}: {
+  project: ProjectResponse
+  initialTab?: "general" | "members"
+  onOpenChange: (open: boolean) => void
+}) {
+  // A non-owner has nothing to do on General (every field there is disabled),
+  // so the dialog opens straight on Members unless the request named a tab.
+  const [tab, setTab] = useState(initialTab ?? (canOwn(project.effective_role) ? "general" : "members"))
+
+  return (
+    <Tabs value={tab} onValueChange={(v) => setTab(v as "general" | "members")}>
+      <TabsList className="grid w-full grid-cols-2">
+        <TabsTrigger value="general">General</TabsTrigger>
+        <TabsTrigger value="members">Members</TabsTrigger>
+      </TabsList>
+      <TabsContent value="general" className="mt-4">
+        <EditProjectForm project={project} onOpenChange={onOpenChange} />
+      </TabsContent>
+      <TabsContent value="members" className="mt-4">
+        <MembersPanel project={project} />
+      </TabsContent>
+    </Tabs>
   )
 }
 
@@ -113,10 +149,13 @@ function EditProjectForm({
   onOpenChange: (open: boolean) => void
 }) {
   const update = useUpdateProject(project.id)
-  // Local mode has no one to share with, so the instance-visible switch does not exist there.
-  const canShare = useAuth().deploymentMode !== "local"
-  // A personal project's name is the account's own, not the owner's to rename.
-  const canRename = canOwn(project.effective_role) && !project.is_personal
+  const isOwner = canOwn(project.effective_role)
+  // Only an owner may change these at all; a personal project's name is the
+  // account's own on top of that, not even its owner's to rename.
+  const canRename = isOwner && !project.is_personal
+  // The instance-visible switch only exists when sharing is on for the
+  // instance — local mode and a server with it off both answer false.
+  const canShare = useAuth().sharing.instanceVisible
   const [form, setForm] = useState({
     name: project.name,
     description: project.description ?? "",
@@ -156,6 +195,7 @@ function EditProjectForm({
           id="edit-project-description"
           rows={2}
           value={form.description}
+          disabled={!isOwner}
           onChange={(e) => set({ description: e.target.value })}
         />
       </Field>
@@ -165,6 +205,7 @@ function EditProjectForm({
           <Switch
             id="edit-project-visible"
             checked={form.instanceVisible}
+            disabled={!isOwner}
             onCheckedChange={(v) => set({ instanceVisible: v })}
           />
         </div>
@@ -176,7 +217,7 @@ function EditProjectForm({
         <Button
           type="submit"
           className="min-w-24"
-          disabled={(canRename && !form.name.trim()) || update.isPending}
+          disabled={!isOwner || (canRename && !form.name.trim()) || update.isPending}
         >
           {update.isPending && <Loader2 className="size-4 animate-spin" />}
           Save

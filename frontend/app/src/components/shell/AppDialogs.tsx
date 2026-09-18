@@ -52,6 +52,9 @@ const CreateUserDialog = lazy(() =>
 const ResetPasswordDialog = lazy(() =>
   import("@/features/admin/dialogs").then((m) => ({ default: m.ResetPasswordDialog })),
 )
+const BackendAllowlistDialog = lazy(() =>
+  import("@/features/admin/BackendAllowlistDialog").then((m) => ({ default: m.BackendAllowlistDialog })),
+)
 
 /** Every app dialog and confirm, mounted once. */
 export function AppDialogs() {
@@ -91,9 +94,17 @@ export function AppDialogs() {
       {open?.kind === "resetPassword" && (
         <ResetPasswordDialog request={open} open onOpenChange={onOpenChange} />
       )}
+      {open?.kind === "backendAllowlist" && (
+        <BackendAllowlistDialog backendId={open.id} label={open.label} open onOpenChange={onOpenChange} />
+      )}
       {open?.kind === "open-local" && <OpenLocalDialog open onOpenChange={onOpenChange} />}
       {open?.kind === "edit-project" && (
-        <EditProjectDialog projectId={open.projectId} open onOpenChange={onOpenChange} />
+        <EditProjectDialog
+          projectId={open.projectId}
+          tab={open.tab}
+          open
+          onOpenChange={onOpenChange}
+        />
       )}
       {open?.kind === "delete-project" && (
         <DeleteProjectDialog projectId={open.projectId} onOpenChange={onOpenChange} />

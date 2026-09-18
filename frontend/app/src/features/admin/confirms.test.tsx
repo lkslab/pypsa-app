@@ -1,8 +1,8 @@
 /**
- * Ownership lives in project_members now, so deleting a user cascades only their
- * sessions and memberships — the projects and networks they could reach stay,
- * and a sole-owner project refuses the delete with a 409. These tests pin that
- * wording and the refusal path.
+ * Deleting a user cascades their personal project away with the account, but
+ * shared projects and networks they could reach stay, and a project they own
+ * alone (other than the personal one) refuses the delete with a 409. These
+ * tests pin that wording and the refusal path.
  */
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
@@ -39,8 +39,10 @@ const deleted = () => http.requests.find((r) => r.method === "DELETE")
 describe("DeleteUserConfirm", () => {
   it("states what deleting the account removes and keeps", () => {
     setup()
-    expect(screen.getByText(/account, sessions and project memberships are removed/)).toBeInTheDocument()
-    expect(screen.getByText(/cannot be undone/i)).toBeInTheDocument()
+    expect(
+      screen.getByText(/personal project and everything in it will be deleted/),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/transferred or deleted/)).toBeInTheDocument()
   })
 
   it("deletes on confirm", async () => {

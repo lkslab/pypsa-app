@@ -131,6 +131,13 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `SMTP_USE_TLS` | Use TLS/STARTTLS for SMTP connection | `true` | server |
 | `SMTP_FROM_ADDRESS` | Sender email address for notifications | `noreply@pypsa-app.local` | server |
 
+## Sharing
+
+| Variable | Description | Default | Mode |
+|----------|-------------|---------|------|
+| `SHARING_INSTANCE_VISIBLE_ENABLED` | Allow a project owner to mark their project instance-wide visible, granting every active user an implicit viewer role on it. Off refuses the flag everywhere: no implicit viewer, no listing, and responses report it false even where the row still carries it. | `true` | server |
+| `SHARING_MEMBER_LOOKUP_ENABLED` | Allow substring matching when a project owner searches for a user to add as a member. Off restricts a search to an exact username or email match. | `true` | server |
+
 ## Agent service
 
 | Variable | Description | Default | Mode |

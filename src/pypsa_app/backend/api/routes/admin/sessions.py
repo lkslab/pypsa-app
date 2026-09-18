@@ -32,6 +32,7 @@ from pypsa_app.backend.services.agent.session import (
     delete_agent_session,
     list_sessions_page,
 )
+from pypsa_app.backend.settings import settings
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -71,7 +72,11 @@ def delete_session_admin(
     """Delete any assistant session (admin only)."""
     agent_session = _load_session(db, session_id)
 
-    access = effective_role(admin, agent_session.project)
+    access = effective_role(
+        admin,
+        agent_session.project,
+        instance_visible_enabled=settings.sharing_instance_visible_enabled,
+    )
     # via_admin already resolves to OWNER and would pass the check below
     # silently, so audit it explicitly.
     if access.via_admin or not satisfies(access, ProjectRole.EDITOR):

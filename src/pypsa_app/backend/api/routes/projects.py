@@ -64,6 +64,7 @@ from pypsa_app.backend.services.project import (
     list_projects_page,
     project_contents,
     project_response,
+    update_project,
 )
 from pypsa_app.backend.services.project_registry import (
     browse_directory,
@@ -123,7 +124,11 @@ def create_project_endpoint(
     project = create_project(
         db, owner=user, name=body.name, description=body.description
     )
-    return project_response(project, Access(role=ProjectRole.OWNER, via_admin=False))
+    return project_response(
+        project,
+        Access(role=ProjectRole.OWNER, via_admin=False),
+        instance_visible_enabled=settings.sharing_instance_visible_enabled,
+    )
 
 
 @router.get("/{project_id}")
@@ -131,7 +136,11 @@ def get_project(
     auth: Annotated[Authorized[Project], Depends(require_project())],
 ) -> ProjectResponse:
     """Get a project by ID."""
-    return project_response(auth.model, auth.access)
+    return project_response(
+        auth.model,
+        auth.access,
+        instance_visible_enabled=settings.sharing_instance_visible_enabled,
+    )
 
 
 @router.get("/{project_id}/contents")
@@ -145,7 +154,7 @@ def get_project_contents(
 
 
 @router.patch("/{project_id}")
-def update_project(
+def update_project_endpoint(
     body: ProjectUpdate,
     auth: Annotated[Authorized[Project], Depends(require_project(ProjectRole.OWNER))],
     db: Annotated[Session, Depends(get_db)],
@@ -155,23 +164,17 @@ def update_project(
     A personal project's name cannot be changed, only its description and
     instance_visible.
     """
-    project = auth.model
-
-    # Presence rather than value. An explicit null clears the description,
-    # while an absent field leaves what is there.
-    sent = body.model_fields_set
-    if body.name is not None:
-        if project.is_personal:
-            raise PersonalProjectError
-        project.name = body.name
-    if "description" in sent:
-        project.description = body.description
-    if body.instance_visible is not None:
-        project.instance_visible = body.instance_visible
-
-    db.commit()
-    db.refresh(project)
-    return project_response(project, auth.access)
+    visible_enabled = settings.sharing_instance_visible_enabled
+    project = update_project(
+        db,
+        auth.model,
+        body,
+        actor=auth.user,
+        instance_visible_enabled=visible_enabled,
+    )
+    return project_response(
+        project, auth.access, instance_visible_enabled=visible_enabled
+    )
 
 
 @router.delete("/{project_id}")
@@ -235,7 +238,11 @@ async def register_project(
         )
         return JSONResponse(status_code=202, content=queued.model_dump())
     project = await run_in_threadpool(register_project_dir, db, Path(body.path), user)
-    return project_response(project, Access(role=ProjectRole.OWNER, via_admin=False))
+    return project_response(
+        project,
+        Access(role=ProjectRole.OWNER, via_admin=False),
+        instance_visible_enabled=settings.sharing_instance_visible_enabled,
+    )
 
 
 @local_router.get(

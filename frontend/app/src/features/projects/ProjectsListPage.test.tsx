@@ -141,10 +141,22 @@ describe("ProjectsListPage", () => {
     expect(screen.queryByRole("button", { name: /create project/i })).not.toBeInTheDocument()
   })
 
-  it("hides the row menu entirely for a viewer", async () => {
+  it("offers only Members to a viewer, no Settings or Delete", async () => {
     setup({ projects: [{ ...project, effective_role: "viewer" }] })
     await screen.findByText("Nordics 2040")
-    expect(screen.queryByRole("button", { name: /project actions/i })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: /project actions/i }))
+    expect(await screen.findByRole("menuitem", { name: /members/i })).toBeInTheDocument()
+    expect(screen.queryByRole("menuitem", { name: /settings/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole("menuitem", { name: /delete/i })).not.toBeInTheDocument()
+  })
+
+  it("offers Members, Settings and Delete to an owner", async () => {
+    setup()
+    await screen.findByText("Nordics 2040")
+    await userEvent.click(screen.getByRole("button", { name: /project actions/i }))
+    expect(await screen.findByRole("menuitem", { name: /members/i })).toBeInTheDocument()
+    expect(screen.getByRole("menuitem", { name: /settings/i })).toBeInTheDocument()
+    expect(screen.getByRole("menuitem", { name: /delete/i })).toBeInTheDocument()
   })
 
   it("offers Settings but no Delete for a personal project", async () => {

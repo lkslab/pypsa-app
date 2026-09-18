@@ -34,6 +34,7 @@ const AUTH: AuthState = {
   oidcProviderName: null,
   isAdmin: false,
   canAdminister: false,
+  sharing: { instanceVisible: false, memberLookup: false },
 }
 
 const seedTabs = (entries: TabEntry[], activeKey: string | null) => {

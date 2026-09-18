@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0010
+Revision ID: 0011
 Revises:
-Create Date: 2026-09-17 23:35:32.998272
+Create Date: 2026-09-18 18:16:30.469607
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0010"
+revision: str = "0011"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -152,6 +152,16 @@ def upgrade() -> None:
         op.f("ix_agent_sessions_user_id"), "agent_sessions", ["user_id"], unique=False
     )
     op.create_table(
+        "backend_allowlist",
+        sa.Column("user_id", sa.Uuid(), nullable=False),
+        sa.Column("backend_id", sa.Uuid(), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["backend_id"], ["snakedispatch_backends.id"], ondelete="CASCADE"
+        ),
+        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("user_id", "backend_id"),
+    )
+    op.create_table(
         "federated_identities",
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("user_id", sa.Uuid(), nullable=False),
@@ -237,16 +247,6 @@ def upgrade() -> None:
     )
     op.create_index(
         op.f("ix_task_owners_user_id"), "task_owners", ["user_id"], unique=False
-    )
-    op.create_table(
-        "user_backends",
-        sa.Column("user_id", sa.Uuid(), nullable=False),
-        sa.Column("backend_id", sa.Uuid(), nullable=False),
-        sa.ForeignKeyConstraint(
-            ["backend_id"], ["snakedispatch_backends.id"], ondelete="CASCADE"
-        ),
-        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
-        sa.PrimaryKeyConstraint("user_id", "backend_id"),
     )
     op.create_table(
         "user_settings",

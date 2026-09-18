@@ -4,6 +4,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { useNavigate } from "react-router"
+import { ROLE_LABEL, type ProjectRole } from "@/lib/roles"
 import { revealTasks } from "@/stores/shell"
 import { closeDeletedTab, removeProjectTabs } from "@/stores/tabs"
 import { runTask } from "../tasks"
@@ -11,12 +12,17 @@ import {
   api,
   ApiError,
   unwrap,
+  unwrapVoid,
+  type MemberLookupResponse,
   type ProjectContentsResponse,
   type ProjectCreate,
   type ProjectListResponse,
+  type ProjectMemberListResponse,
+  type ProjectMemberResponse,
   type ProjectRegisterRequest,
   type ProjectUpdate,
   type TaskQueuedResponse,
+  type UserPublicResponse,
 } from "../client"
 import { invalidateNetworkLists, invalidateProjectLists, invalidateRunLists, keys } from "./keys"
 import { showApiError, type FilterAst } from "./shared"
@@ -296,4 +302,111 @@ export function useDeleteProject() {
     },
     onError: showApiError,
   })
+}
+
+// ---------- Membership ----------
+
+const invalidateMembership = (qc: ReturnType<typeof useQueryClient>, projectId: string) => {
+  // projectMembers is a prefix of every memberLookup key, so this also drops cached searches.
+  qc.invalidateQueries({ queryKey: keys.projectMembers(projectId) })
+  qc.invalidateQueries({ queryKey: keys.project(projectId) })
+}
+
+export function useProjectMembers(projectId: string | undefined) {
+  return useQuery<ProjectMemberListResponse>({
+    queryKey: keys.projectMembers(projectId),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/projects/{project_id}/members", {
+          params: { path: { project_id: projectId! } },
+        }),
+      ),
+    enabled: !!projectId,
+  })
+}
+
+export function useAddMember(projectId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (body: { user_id: string; role: ProjectRole }): Promise<ProjectMemberResponse> =>
+      unwrap(
+        await api.POST("/api/v1/projects/{project_id}/members", {
+          params: { path: { project_id: projectId } },
+          body,
+        }),
+      ),
+    onSuccess: (member) => {
+      toast.success(`Added ${member.user.username}`)
+      invalidateMembership(qc, projectId)
+    },
+    onError: showApiError,
+  })
+}
+
+export function useChangeMemberRole(projectId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ userId, role }: { userId: string; role: ProjectRole }) =>
+      unwrap(
+        await api.PATCH("/api/v1/projects/{project_id}/members/{user_id}", {
+          params: { path: { project_id: projectId, user_id: userId } },
+          body: { role },
+        }),
+      ),
+    onSuccess: (_data, { role }) => {
+      toast.success(`Role set to ${ROLE_LABEL[role]}`)
+      invalidateMembership(qc, projectId)
+    },
+    onError: showApiError,
+  })
+}
+
+export function useRemoveMember(projectId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (userId: string) =>
+      unwrapVoid(
+        await api.DELETE("/api/v1/projects/{project_id}/members/{user_id}", {
+          params: { path: { project_id: projectId, user_id: userId } },
+        }),
+      ),
+    onSuccess: () => {
+      toast.success("Member removed")
+      invalidateMembership(qc, projectId)
+    },
+    onError: showApiError,
+  })
+}
+
+async function lookupMemberResponse(projectId: string, q: string): Promise<MemberLookupResponse> {
+  return unwrap(
+    await api.GET("/api/v1/projects/{project_id}/members/lookup", {
+      params: { path: { project_id: projectId }, query: { q } },
+    }),
+  )
+}
+
+/**
+ * Users an owner's search box can offer to add. The substring-vs-exact behaviour
+ * behind `q` is a settings-gated backend concern (`sharing.memberLookup`); this
+ * hook just calls the endpoint the schema exposes either way and only fires past
+ * two characters, so a single keystroke doesn't round-trip.
+ */
+export function useMemberLookup(projectId: string | undefined, q: string, enabled: boolean) {
+  const trimmed = q.trim()
+  return useQuery<MemberLookupResponse>({
+    queryKey: keys.memberLookup(projectId, trimmed),
+    queryFn: async () => lookupMemberResponse(projectId!, trimmed),
+    enabled: enabled && !!projectId && trimmed.length >= 2,
+    staleTime: 30_000,
+  })
+}
+
+/**
+ * Plain async lookup for the exact-entry path: a caller typing a full username or
+ * email and pressing enter, which must resolve even when `sharing.memberLookup` is
+ * off and the substring search behind the hook above never fires.
+ */
+export async function lookupMember(projectId: string, q: string): Promise<UserPublicResponse[]> {
+  return (await lookupMemberResponse(projectId, q)).data
 }

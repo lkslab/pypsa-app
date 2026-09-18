@@ -334,6 +334,36 @@ def test_an_editors_rename_is_403_but_an_owner_renames_and_toggles_visibility(
     assert res.json()["instance_visible"] is True
 
 
+def test_patch_flipping_instance_visible_logs_the_event_resend_logs_nothing(
+    app: FastAPI, db: Session, caplog: pytest.LogCaptureFixture
+) -> None:
+    owner = add_user(db)
+    project = add_project(db, owner)
+    authenticate_as(app, owner)
+    client = TestClient(app)
+
+    with caplog.at_level(logging.INFO, logger="pypsa_app.backend.audit"):
+        flipped = client.patch(
+            f"/projects/{project.id}", json={"instance_visible": True}
+        )
+        assert flipped.status_code == 200
+        [record] = [
+            r for r in caplog.records if r.message == "project.visibility_changed"
+        ]
+        assert record.actor_id == str(owner.id)
+        assert record.project_id == str(project.id)
+        assert record.instance_visible == "True"
+        caplog.clear()
+
+        resent = client.patch(
+            f"/projects/{project.id}", json={"instance_visible": True}
+        )
+        assert resent.status_code == 200
+        assert not [
+            r for r in caplog.records if r.message == "project.visibility_changed"
+        ]
+
+
 def test_admin_reading_a_hidden_project_they_do_not_belong_to_is_audited(
     app: FastAPI, db: Session, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -341,12 +371,12 @@ def test_admin_reading_a_hidden_project_they_do_not_belong_to_is_audited(
     admin = admin_user(db)
     authenticate_as(app, admin)
 
-    with caplog.at_level(logging.INFO, logger="pypsa_app.backend.api.deps"):
+    with caplog.at_level(logging.INFO, logger="pypsa_app.backend.audit"):
         res = TestClient(app).get(f"/projects/{project.id}")
 
     assert res.status_code == 200
-    [record] = [r for r in caplog.records if r.message == "Admin override"]
-    assert record.admin_id == str(admin.id)
+    [record] = [r for r in caplog.records if r.message == "admin.override"]
+    assert record.actor_id == str(admin.id)
     assert record.project_id == str(project.id)
 
 
@@ -356,11 +386,31 @@ def test_admin_reading_an_instance_visible_project_is_not_audited(
     project = add_project(db, add_user(db), instance_visible=True, name="open")
     authenticate_as(app, admin_user(db))
 
-    with caplog.at_level(logging.INFO, logger="pypsa_app.backend.api.deps"):
+    with caplog.at_level(logging.INFO, logger="pypsa_app.backend.audit"):
         res = TestClient(app).get(f"/projects/{project.id}")
 
     assert res.status_code == 200
-    assert not [r for r in caplog.records if r.message == "Admin override"]
+    assert not [r for r in caplog.records if r.message == "admin.override"]
+
+
+def test_admin_reading_an_instance_visible_project_is_audited_when_sharing_is_off(
+    app: FastAPI,
+    db: Session,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With the setting off, effective_role grants no implicit viewer, so an
+    admin's GET is a genuine override, not a plain read of an open project."""
+    project = add_project(db, add_user(db), instance_visible=True, name="open")
+    authenticate_as(app, admin_user(db))
+    monkeypatch.setattr(settings, "sharing_instance_visible_enabled", False)
+
+    with caplog.at_level(logging.INFO, logger="pypsa_app.backend.audit"):
+        res = TestClient(app).get(f"/projects/{project.id}")
+
+    assert res.status_code == 200
+    [record] = [r for r in caplog.records if r.message == "admin.override"]
+    assert record.project_id == str(project.id)
 
 
 def test_unknown_project_is_404(app: FastAPI) -> None:
@@ -747,3 +797,74 @@ def test_browse_of_a_missing_directory_is_a_404(app: FastAPI, tmp_path: Path) ->
     )
 
     assert res.status_code == 404, res.text
+
+
+# --- sharing_instance_visible_enabled --------------------------------------
+
+
+def test_instance_visible_project_is_404_to_a_stranger_when_the_setting_is_off(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = add_project(db, add_user(db), instance_visible=True)
+    authenticate_as(app, add_user(db))
+    client = TestClient(app)
+
+    assert client.get(f"/projects/{project.id}").status_code == 200
+
+    monkeypatch.setattr(settings, "sharing_instance_visible_enabled", False)
+
+    assert client.get(f"/projects/{project.id}").status_code == 404
+
+
+def test_list_omits_an_instance_visible_project_when_the_setting_is_off(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stranger = add_user(db)
+    add_project(db, stranger, instance_visible=True, name="theirs-public")
+    caller = add_user(db)
+    add_project(db, caller, name="mine")
+    authenticate_as(app, caller)
+    monkeypatch.setattr(settings, "sharing_instance_visible_enabled", False)
+
+    res = TestClient(app).get("/projects/")
+
+    assert res.status_code == 200
+    assert {p["name"] for p in res.json()["data"]} == {"mine"}
+
+
+def test_patch_setting_instance_visible_is_422_when_disabled_description_still_works(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = add_user(db)
+    project = add_project(db, owner)
+    authenticate_as(app, owner)
+    monkeypatch.setattr(settings, "sharing_instance_visible_enabled", False)
+    client = TestClient(app)
+
+    turned_on = client.patch(f"/projects/{project.id}", json={"instance_visible": True})
+    assert turned_on.status_code == 422
+    assert (
+        turned_on.json()["detail"]
+        == "Instance-wide visibility is disabled on this instance"
+    )
+
+    description_only = client.patch(
+        f"/projects/{project.id}", json={"description": "notes"}
+    )
+    assert description_only.status_code == 200
+    assert description_only.json()["description"] == "notes"
+
+
+def test_response_reports_instance_visible_false_when_disabled_even_if_the_row_is_true(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = admin_user(db)
+    project = add_project(db, owner, instance_visible=True)
+    monkeypatch.setattr(settings, "sharing_instance_visible_enabled", False)
+
+    res = TestClient(app).get(f"/projects/{project.id}")
+
+    assert res.status_code == 200
+    assert res.json()["instance_visible"] is False
+    db.refresh(project)
+    assert project.instance_visible is True

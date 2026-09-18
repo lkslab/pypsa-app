@@ -69,6 +69,7 @@ const AUTH: AuthState = {
   oidcProviderName: null,
   isAdmin: false,
   canAdminister: false,
+  sharing: { instanceVisible: false, memberLookup: false },
 }
 
 function renderOverview(deploymentMode: "local" | "server" = "server") {
