@@ -8,7 +8,6 @@ slow import flow does not sit between the assertion and what it is about.
 from __future__ import annotations
 
 import shutil
-import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -19,10 +18,11 @@ from fastapi.testclient import TestClient
 from pypsa_app.backend.api.routes.networks import router as networks_router
 from pypsa_app.backend.cache import get_network_cache
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import Network, Project
-from pypsa_app.backend.services.record import write_network_record
+from pypsa_app.backend.models import Network
+from tests.helpers.networks import write_record_network
 
 if TYPE_CHECKING:
+    import uuid
     from pathlib import Path
 
     import httpx
@@ -84,23 +84,7 @@ class MapClient:
 
 
 def _write(app: FastAPI, network: pypsa.Network, tmp_path: Path) -> MapClient:
-    record_path = tmp_path / "records" / uuid.uuid4().hex
-    record_path.parent.mkdir(parents=True, exist_ok=True)
-    write_network_record(network, record_path)
-
-    with new_session() as db:
-        project = Project(name="p")
-        db.add(project)
-        db.flush()
-        row = Network(
-            project_id=project.id,
-            filename="grid.nc",
-            record_path=str(record_path),
-        )
-        db.add(row)
-        db.commit()
-        network_id = row.id
-
+    network_id = write_record_network(network, tmp_path)
     return MapClient(TestClient(app), network_id)
 
 

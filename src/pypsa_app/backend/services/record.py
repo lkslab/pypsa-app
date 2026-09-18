@@ -41,11 +41,25 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
     import pandas as pd
+    from datarecord.record import LazyFrames
     from duckdb import DuckDBPyRelation
 
 # Ingest formats accepted anywhere in the app. Compared against a lowercased
 # suffix, so matching stays case-insensitive.
 SUPPORTED_SOURCE_SUFFIXES: frozenset[str] = frozenset({".nc", ".h5", ".xlsx"})
+
+# Columns of every long input/output frame a record holds, one row per
+# attribute value that differs from its default.
+LONG_COLUMNS = (
+    "name",
+    "bus",
+    "snapshot",
+    "period",
+    "scenario",
+    "attribute",
+    "breakpoint",
+    "value",
+)
 
 # Listed in error messages, so the user is told what the app does accept.
 ACCEPTED_SOURCE_SUFFIXES = ", ".join(sorted(SUPPORTED_SOURCE_SUFFIXES))
@@ -327,3 +341,124 @@ def _dtype_name(dtype: object) -> str:
     """
     base = str(dtype).split("(")[0]
     return _DTYPE_NAMES.get(base, base.lower())
+
+
+class RecordSQL:
+    """Named DuckDB views over one record, for callers that write their own SQL.
+
+    Every view lives on the record's own connection and is created at most
+    once per instance, the first time it is asked for. A caller that wants a
+    frame reader instead of raw SQL should use one of the functions above.
+    """
+
+    def __init__(self, record: DirectoryRecord) -> None:
+        self._record = record
+        self.components = frozenset(record.components)
+        self.connections = frozenset(record.connections)
+        self.outputs = frozenset(record.outputs)
+        self.snapshot_count = _snapshot_count(record)
+        self._views: set[str] = set()
+
+    def static(self, component: str) -> str:
+        """The `static_<component>` view name, the component's whole static frame.
+
+        Raises `ComponentNotFoundError` when the record holds no such component.
+        """
+        return self._member_view("static", component, self._record.components)
+
+    def connections_of(self, component: str) -> str:
+        """The `conn_<component>` view name, the component's connection rows.
+
+        Raises `ComponentNotFoundError` when the record holds no such component.
+        """
+        return self._member_view("conn", component, self._record.connections)
+
+    def output(self, attribute: str) -> str:
+        """The `output_<attribute>` view name, `LONG_COLUMNS` with `value` as DOUBLE.
+
+        Zero rows when the record holds no such output attribute, rather than
+        an error, since an absent output means every value is 0.
+        """
+        return self._long_view("output", attribute, self._record.outputs)
+
+    def attribute(self, attribute: str) -> str:
+        """The `input_<attribute>` view name, `LONG_COLUMNS` with `value` as DOUBLE.
+
+        Zero rows when the record holds no such input attribute.
+        """
+        return self._long_view("input", attribute, self._record.attributes)
+
+    def query(self, sql: str, params: dict[str, object] | None = None) -> pd.DataFrame:
+        """Run `sql` against the record's connection, its views included."""
+        try:
+            return cast(
+                "pd.DataFrame", self._record.con.execute(sql, params or {}).fetchdf()
+            )
+        except Exception as exc:
+            msg = "the record could not be queried"
+            raise RecordError(msg) from exc
+
+    def _member_view(self, prefix: str, component: str, frames: LazyFrames) -> str:
+        view = f"{prefix}_{component}"
+        if component not in frames:
+            msg = f"Component '{component}' not found"
+            raise ComponentNotFoundError(msg)
+        if view not in self._views:
+            relation = cast("DuckDBPyRelation", frames[component].to_native())
+            relation.create_view(view)
+            self._views.add(view)
+        return view
+
+    def _long_view(self, prefix: str, attribute: str, frames: LazyFrames) -> str:
+        if not attribute.isidentifier():
+            msg = f"Attribute '{attribute}' is not a valid view name"
+            raise RecordError(msg)
+        view = f"{prefix}_{attribute}"
+        if view in self._views:
+            return view
+        if attribute in frames:
+            relation = cast("DuckDBPyRelation", frames[attribute].to_native())
+            projection = ", ".join(
+                "CAST(value AS DOUBLE) AS value" if c == "value" else c
+                for c in LONG_COLUMNS
+            )
+            relation.project(projection).create_view(view)
+        else:
+            projection = ", ".join(
+                "CAST(NULL AS DOUBLE) AS value"
+                if c == "value"
+                else f"CAST(NULL AS VARCHAR) AS {c}"
+                for c in LONG_COLUMNS
+            )
+            self._record.con.execute(
+                f"CREATE OR REPLACE VIEW {view} AS SELECT {projection} WHERE FALSE"
+            )
+        self._views.add(view)
+        return view
+
+
+def _snapshot_count(record: DirectoryRecord) -> int:
+    """The record's snapshot count, from its own `snapshot` dim axis.
+
+    datarecord always declares the `snapshot` dim for any record this app
+    writes, so a record missing it raises rather than silently reading back a
+    wrong count from some other frame.
+    """
+    relation = cast("DuckDBPyRelation", record.dims["snapshot"].to_native())
+    row = relation.aggregate("count(*) AS n").fetchone()
+    return int(row[0]) if row else 0
+
+
+@contextmanager
+def record_sql(record_path: Path) -> Iterator[RecordSQL]:
+    """A `RecordSQL` door onto the record at `record_path`.
+
+    A context manager so the views' lifetime is scoped to the block, even
+    though closing the record's own in-memory connection would drop them
+    anyway.
+    """
+    record = open_record(record_path)
+    try:
+        yield RecordSQL(record)
+    finally:
+        record.con.close()

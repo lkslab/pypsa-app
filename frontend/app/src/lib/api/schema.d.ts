@@ -1394,6 +1394,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/networks/{network_id}/map/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Network Map Metrics
+         * @description One bus carrier's capacity statistics, read straight from the record.
+         *
+         *     No network is built for this either, and nothing here is cached server-side.
+         */
+        get: operations["get_network_map_metrics_api_v1_networks__network_id__map_metrics_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/plots/generate": {
         parameters: {
             query?: never;
@@ -2981,6 +3003,36 @@ export interface components {
             /** Password */
             password: string;
         };
+        /** MapBranchMetrics */
+        MapBranchMetrics: {
+            /** Carrier */
+            carrier: (string | null)[];
+            /** Component */
+            component: string[];
+            /** Expanded Capacity */
+            expanded_capacity: (number | null)[] | null;
+            /** Name */
+            name: string[];
+            /** Nominal Capacity */
+            nominal_capacity: (number | null)[];
+            /** Optimal Capacity */
+            optimal_capacity: (number | null)[] | null;
+        };
+        /** MapBusMetrics */
+        MapBusMetrics: {
+            /** Bus */
+            bus: string[];
+            /** Capex */
+            capex: (number | null)[] | null;
+            /** Carrier */
+            carrier: string[];
+            /** Expanded Capacity */
+            expanded_capacity: (number | null)[] | null;
+            /** Installed Capacity */
+            installed_capacity: (number | null)[];
+            /** Optimal Capacity */
+            optimal_capacity: (number | null)[] | null;
+        };
         /** MapCarrier */
         MapCarrier: {
             /** Branches */
@@ -3064,6 +3116,26 @@ export interface components {
             x: number[];
             /** Y */
             y: number[];
+        };
+        /**
+         * MapMetricsResponse
+         * @description Capacity statistics for one bus carrier.
+         *
+         *     See `services.map_metrics.network_map_metrics`.
+         */
+        MapMetricsResponse: {
+            branches: components["schemas"]["MapBranchMetrics"];
+            buses: components["schemas"]["MapBusMetrics"];
+            /** Carrier */
+            carrier: string | null;
+            /** Has Results */
+            has_results: boolean;
+            /** Transmission Carriers */
+            transmission_carriers: string[];
+            /** Units */
+            units: {
+                [key: string]: string;
+            };
         };
         /** MapUnitGroup */
         MapUnitGroup: {
@@ -6718,6 +6790,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MapGeoResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_network_map_metrics_api_v1_networks__network_id__map_metrics_get: {
+        parameters: {
+            query?: {
+                carrier?: string | null;
+            };
+            header?: never;
+            path: {
+                /** @description Network UUID */
+                network_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapMetricsResponse"];
                 };
             };
             /** @description Validation Error */
