@@ -85,9 +85,10 @@ from pypsa_app.backend.services.workdir_git import (
     snapshot_tree,
 )
 from pypsa_app.backend.services.workspace import (
+    begin_workspace_attempt,
     ensure_ground_truth,
     pin_workspace_workflow,
-    unpin_workspace_workflow,
+    record_workspace_failure,
     workspace_status,
 )
 from pypsa_app.backend.settings import settings
@@ -263,6 +264,7 @@ async def create_project_workspace(
     if workspace_status(project) == "ready" or project.workflow_sha is not None:
         raise HTTPException(409, "project already has a workspace")
     workflow_url, ref = pin_workspace_workflow(db, project, body.workflow, body.ref)
+    begin_workspace_attempt(db, project)
     try:
         return await queue_task(
             create_workspace_flow,
@@ -272,10 +274,10 @@ async def create_project_workspace(
             workflow_url=workflow_url,
             ref=ref,
         )
-    except Exception:
+    except Exception as exc:
         # The pin already committed above; if it never even made it onto a
-        # queue, nothing else will ever clear it.
-        unpin_workspace_workflow(db, project)
+        # queue, nothing else will ever run the flow's own failure path.
+        record_workspace_failure(project.id, str(exc))
         raise
 
 
@@ -292,6 +294,7 @@ def get_project_workspace(
         ensure_ground_truth(db, project)
     return WorkspaceStatusResponse(
         status=workspace_status(project),
+        error=project.workspace_error,
         workflow_url=project.workflow_url,
         workflow_ref=project.workflow_ref,
         workflow_sha=project.workflow_sha,

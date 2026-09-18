@@ -17,6 +17,7 @@ from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.api.routes.agent.backchannel import (
     workspace as agent_workspace_module,
 )
+from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.api.routes.version import router as version_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
@@ -1907,6 +1908,64 @@ def test_agent_workspace_requeue_uses_the_pinned_ref_not_the_request_ref(
             "ref": "release-v1",
         },
     ]
+
+
+def test_agent_workspace_queue_task_failure_records_the_error_and_reports_failed(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _, project = _mint_turn_with_project(db, user, workflow_url=None)
+
+    async def boom_queue_task(flow, *, owner, db, **kwargs):
+        msg = "submission failed"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(agent_workspace_module, "queue_task", boom_queue_task)
+    client = TestClient(app, raise_server_exceptions=False)
+
+    res = client.post(
+        f"{AGENT_PREFIX}/workspace",
+        json={"workflow": "https://example.invalid/study.git"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert res.status_code == 500, res.text
+
+    db.refresh(project)
+    assert project.workflow_url == "https://example.invalid/study.git"
+    assert project.workspace_error == "submission failed"
+
+    status = client.get(
+        f"{AGENT_PREFIX}/workspace", headers={"Authorization": f"Bearer {token}"}
+    )
+    assert status.json()["status"] == "failed"
+    assert status.json()["error"] == "submission failed"
+
+
+def test_agent_workspace_get_matches_the_project_route(
+    app: FastAPI, db: Session
+) -> None:
+    """The back channel and the project route read the same service, so a
+    failed workspace reports identically through both."""
+    app.include_router(projects_router, prefix="/projects")
+    client = TestClient(app)
+    user = add_user(db, UserRole.ADMIN)
+    token, _, project = _mint_turn_with_project(db, user)
+    project.workspace_error = "repository not found"
+    db.commit()
+
+    agent_res = client.get(
+        f"{AGENT_PREFIX}/workspace", headers={"Authorization": f"Bearer {token}"}
+    )
+    project_res = client.get(f"/projects/{project.id}/workspace")
+
+    assert agent_res.status_code == 200, agent_res.text
+    assert project_res.status_code == 200, project_res.text
+    assert agent_res.json()["status"] == project_res.json()["status"] == "failed"
+    assert (
+        agent_res.json()["error"]
+        == project_res.json()["error"]
+        == "repository not found"
+    )
 
 
 def test_agent_promote_run_from_another_project_is_422(
