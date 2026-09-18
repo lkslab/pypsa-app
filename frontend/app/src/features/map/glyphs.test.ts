@@ -1,0 +1,185 @@
+import { describe, expect, it } from "vitest"
+import {
+  MAX_RADIUS_PX,
+  branchWidth,
+  degPerPx,
+  ladderFloor,
+  legendReferences,
+  maxVisibleTotal,
+  radiusFor,
+  wedgeAngles,
+  wedgePolygon,
+} from "./glyphs"
+
+describe("degPerPx", () => {
+  it("shrinks y as latitude grows, x stays fixed for a given zoom", () => {
+    const equator = degPerPx(5, 0)
+    const midLat = degPerPx(5, 60)
+    expect(midLat.x).toBeCloseTo(equator.x)
+    expect(midLat.y).toBeLessThan(equator.y)
+  })
+
+  it("follows the web mercator 512px tile formula", () => {
+    const dpp = degPerPx(0, 0)
+    expect(dpp.x).toBeCloseTo(360 / 512)
+    expect(dpp.y).toBeCloseTo(360 / 512)
+  })
+})
+
+describe("wedgeAngles", () => {
+  it("spans the full circle proportional to value, in input order", () => {
+    const wedges = wedgeAngles([
+      { carrier: "AC", value: 1 },
+      { carrier: "DC", value: 3 },
+    ])
+    expect(wedges[0]).toMatchObject({ start: 0, end: Math.PI / 2 })
+    expect(wedges[1].start).toBeCloseTo(Math.PI / 2)
+    expect(wedges[1].end).toBeCloseTo(2 * Math.PI)
+  })
+
+  it("shares the boundary angle between adjacent wedges", () => {
+    const wedges = wedgeAngles([
+      { carrier: "AC", value: 2 },
+      { carrier: "DC", value: 2 },
+      { carrier: "gas", value: 4 },
+    ])
+    expect(wedges[1].start).toBeCloseTo(wedges[0].end)
+    expect(wedges[2].start).toBeCloseTo(wedges[1].end)
+  })
+
+  it("degenerates to zero-width wedges when the total is zero", () => {
+    const wedges = wedgeAngles([{ carrier: "AC", value: 0 }])
+    expect(wedges[0].start).toBe(0)
+    expect(wedges[0].end).toBe(0)
+  })
+})
+
+describe("wedgePolygon", () => {
+  const dpp = { x: 1, y: 1 }
+
+  it("lands a quarter wedge's end vertex west of center, going CCW", () => {
+    const poly = wedgePolygon([0, 0], 10, 0, Math.PI / 2, dpp)
+    const end = poly[poly.length - 2]
+    expect(end[0]).toBeCloseTo(-10)
+    expect(end[1]).toBeCloseTo(0)
+  })
+
+  it("closes center-arc-center", () => {
+    const poly = wedgePolygon([5, 5], 10, 0, Math.PI / 2, dpp)
+    expect(poly[0]).toEqual([5, 5])
+    expect(poly[poly.length - 1]).toEqual([5, 5])
+  })
+
+  it("samples ceil(5 * |span|) + 1 arc points between the two center points", () => {
+    const span = Math.PI / 2
+    const poly = wedgePolygon([0, 0], 10, 0, span, dpp)
+    const expectedArcPoints = Math.ceil(5 * span) + 1
+    expect(poly.length).toBe(expectedArcPoints + 2)
+  })
+})
+
+describe("radiusFor", () => {
+  it("is area-true: radius doubles (area quadruples) when the value quadruples", () => {
+    const base = radiusFor(10, 100, MAX_RADIUS_PX)
+    const quadrupled = radiusFor(40, 100, MAX_RADIUS_PX)
+    expect(quadrupled).toBeCloseTo(2 * base)
+  })
+
+  it("is 0 when total is 0", () => {
+    expect(radiusFor(0, 100, MAX_RADIUS_PX)).toBe(0)
+  })
+
+  it("is 0 when maxTotal is 0", () => {
+    expect(radiusFor(10, 0, MAX_RADIUS_PX)).toBe(0)
+  })
+})
+
+describe("maxVisibleTotal", () => {
+  const glyphs = [
+    { x: 0, y: 0, total: 5 },
+    { x: 10, y: 10, total: 50 },
+    { x: 100, y: 100, total: 500 },
+  ]
+
+  it("takes the largest total among glyphs inside bounds", () => {
+    const bounds: [[number, number], [number, number]] = [
+      [-1, -1],
+      [20, 20],
+    ]
+    expect(maxVisibleTotal(glyphs, bounds)).toBe(50)
+  })
+
+  it("falls back to the global max when bounds is null", () => {
+    expect(maxVisibleTotal(glyphs, null)).toBe(500)
+  })
+
+  it("falls back to the global max when nothing is inside bounds", () => {
+    const bounds: [[number, number], [number, number]] = [
+      [1000, 1000],
+      [2000, 2000],
+    ]
+    expect(maxVisibleTotal(glyphs, bounds)).toBe(500)
+  })
+
+  it("is 0 for an empty glyph list", () => {
+    expect(maxVisibleTotal([], null)).toBe(0)
+  })
+})
+
+describe("branchWidth", () => {
+  it("follows sqrt scaling", () => {
+    const quarter = branchWidth(25, 100, 8)
+    expect(quarter).toBeCloseTo(4)
+  })
+
+  it("never goes below 1px", () => {
+    expect(branchWidth(0, 100, 8)).toBe(1)
+  })
+
+  it("is exactly 1px when value is null", () => {
+    expect(branchWidth(null, 100, 8)).toBe(1)
+  })
+
+  it("is 1px when maxValue is 0", () => {
+    expect(branchWidth(10, 0, 8)).toBe(1)
+  })
+})
+
+describe("ladderFloor", () => {
+  it.each([
+    [1, 1],
+    [1.9, 1],
+    [2, 2],
+    [4.9, 2],
+    [5, 5],
+    [9.9, 5],
+    [10, 10],
+    [15, 10],
+    [0.7, 0.5],
+    [0.3, 0.2],
+    [999, 500],
+    [2500, 2000],
+  ])("floors %s to the ladder value %s", (input, expected) => {
+    expect(ladderFloor(input)).toBeCloseTo(expected)
+  })
+})
+
+describe("legendReferences", () => {
+  it("returns two deduplicated circles and a line", () => {
+    const refs = legendReferences(1000, 100, 36, 8)
+    expect(refs.circles.map((c) => c.value)).toEqual([1000, 200])
+    expect(refs.circles[0].radiusPx).toBeCloseTo(36)
+    expect(refs.line).not.toBeNull()
+    expect(refs.line?.value).toBe(100)
+  })
+
+  it("dedupes the two circles when both floor to the same ladder value", () => {
+    const refs = legendReferences(0, 100, 36, 8)
+    expect(refs.circles.length).toBe(1)
+  })
+
+  it("is null for the line when maxBranchValue is 0", () => {
+    const refs = legendReferences(1000, 0, 36, 8)
+    expect(refs.line).toBeNull()
+  })
+})
