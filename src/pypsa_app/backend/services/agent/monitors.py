@@ -33,6 +33,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import (
     AgentMonitor,
     AgentSession,
@@ -40,11 +41,16 @@ from pypsa_app.backend.models import (
     MonitorState,
     Run,
     RunStatus,
+    TaskOwner,
     utcnow,
 )
+from pypsa_app.backend.schemas.agent import MonitorResponse
 from pypsa_app.backend.services import run_storage
 from pypsa_app.backend.services.agent.bundle import settle_bundle_run
 from pypsa_app.backend.tasks.dispatch import status_from_flow_run
+
+if TYPE_CHECKING:
+    from pypsa_app.backend.models import Project, User
 
 logger = logging.getLogger(__name__)
 
@@ -127,6 +133,102 @@ def arm_monitor(
     db.commit()
     db.refresh(monitor)
     return monitor
+
+
+class MonitorSubjectNotFoundError(DomainError):
+    """``arm_by_subject`` was handed an id that names neither a run in the
+    turn's project nor a task the turn's own user queued."""
+
+    status_code = 404
+
+
+def arm_by_subject(
+    db: Session,
+    *,
+    session: AgentSession,
+    user: User,
+    project: Project,
+    subject_id: uuid.UUID,
+    timeout: timedelta | None,
+) -> AgentMonitor:
+    """Arm a watch over ``subject_id`` on the caller's own say-so, for a run
+    or task the session did not itself start (a UI-started run, or a task
+    queued by an earlier turn).
+
+    Resolves the kind from the id alone: a ``runs`` row with that id in the
+    turn's project is a run (its own linkage to this session is not
+    required, since the model may watch a run a human started); otherwise a
+    ``TaskOwner`` row for the turn's user is a task. Neither is a 404.
+    """
+    run = db.scalar(
+        select(Run).where(Run.id == subject_id, Run.project_id == project.id)
+    )
+    if run is not None:
+        name = run.configfile or run.workflow
+        return arm_monitor(
+            db,
+            session=session,
+            kind=MonitorKind.RUN,
+            subject_id=subject_id,
+            name=name,
+            message=f"Watching run {subject_id} ({name}).",
+            timeout=timeout,
+        )
+    owner_id = db.scalar(
+        select(TaskOwner.user_id).where(TaskOwner.task_id == str(subject_id))
+    )
+    if owner_id == user.id:
+        return arm_monitor(
+            db,
+            session=session,
+            kind=MonitorKind.TASK,
+            subject_id=subject_id,
+            name="task",
+            message=f"Watching task {subject_id}.",
+            timeout=timeout,
+        )
+    msg = f"No run or task {subject_id} to monitor"
+    raise MonitorSubjectNotFoundError(msg)
+
+
+def to_response(monitor: AgentMonitor, run_status: str | None) -> MonitorResponse:
+    """One monitor row as the client-facing shape, ``run_status`` supplied by
+    the caller so every caller shares the one run/monitor join."""
+    return MonitorResponse(
+        id=monitor.id,
+        kind=monitor.kind,
+        subject_id=monitor.subject_id,
+        name=monitor.name,
+        state=monitor.state,
+        started_at=monitor.created_at,
+        run_status=run_status,
+    )
+
+
+def active_monitors(
+    db: Session, session_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, list[MonitorResponse]]:
+    """Every armed monitor for ``session_ids``, one query left-joined to
+    ``runs.status`` so a run-kind monitor's row carries its subject's current
+    status, grouped by session and ordered by arming time.
+    """
+    if not session_ids:
+        return {}
+    rows = db.execute(
+        select(AgentMonitor, Run.status)
+        .outerjoin(Run, Run.id == AgentMonitor.subject_id)
+        .where(
+            AgentMonitor.session_id.in_(session_ids),
+            AgentMonitor.state == MonitorState.ARMED,
+        )
+        .order_by(AgentMonitor.created_at)
+    ).all()
+    by_session: dict[uuid.UUID, list[MonitorResponse]] = {}
+    for monitor, run_status in rows:
+        by_session.setdefault(monitor.session_id, []).append(
+            to_response(monitor, run_status.value if run_status is not None else None)
+        )
+    return by_session
 
 
 def _fire(monitor: AgentMonitor, outcome: dict[str, Any], now: datetime) -> None:
@@ -461,8 +563,12 @@ __all__ = [
     "RUN_FIRE_STATUSES",
     "TASK_DEFAULT_TIMEOUT",
     "Delivery",
+    "MonitorSubjectNotFoundError",
+    "active_monitors",
+    "arm_by_subject",
     "arm_monitor",
     "claim_deliveries",
     "evaluate_monitors",
     "outcome_text",
+    "to_response",
 ]

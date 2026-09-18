@@ -12,6 +12,7 @@ from pypsa_app.backend.api.routes.agent.backchannel import (
     bundle,
     configs,
     figures,
+    monitors,
     networks,
     reports,
     runs,
@@ -30,5 +31,6 @@ router.include_router(baseline.router)
 router.include_router(bundle.router)
 router.include_router(configs.router)
 router.include_router(skills.router)
+router.include_router(monitors.router)
 
 __all__ = ["router"]

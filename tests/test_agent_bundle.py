@@ -23,10 +23,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.agent import router as agent_router
+from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     AgentMessage,
+    AgentMonitor,
     AgentSession,
     MonitorKind,
+    MonitorState,
     Project,
     ProjectMember,
     ProjectRole,
@@ -606,6 +609,15 @@ def test_route_submits_and_returns_manifest_path(
     assert body["variant"] == "config.yaml"
     assert body["manifest_path"] == "runs/1/manifest.json"
     assert RENDERED_TARGET in body["targets"]
+    monitor_id = uuid.UUID(body["monitor_id"])
+    with new_session() as fresh:
+        monitor = fresh.get(AgentMonitor, monitor_id)
+        assert monitor is not None
+        assert monitor.session_id == session.id
+        assert monitor.subject_id == uuid.UUID(body["run_id"])
+        assert monitor.kind == MonitorKind.RUN
+        assert monitor.name == "bundle-o1"
+        assert monitor.state == MonitorState.ARMED
 
 
 def test_route_no_bundle_yet_is_422(

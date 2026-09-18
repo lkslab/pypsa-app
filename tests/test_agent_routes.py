@@ -2,6 +2,7 @@
 
 import time
 import uuid
+from datetime import timedelta
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -22,7 +23,10 @@ from pypsa_app.backend.api.routes.version import router as version_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     AgentMessage,
+    AgentMonitor,
     AgentSession,
+    MonitorKind,
+    MonitorState,
     Network,
     Project,
     ProjectMember,
@@ -33,12 +37,14 @@ from pypsa_app.backend.models import (
     RunJobStatus,
     RunStatus,
     SnakedispatchBackend,
+    TaskOwner,
     User,
     UserRole,
     UserStatus,
 )
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services import backend_registry as registry_module
+from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent.artifacts import peek_artifact, write_artifact
 from pypsa_app.backend.services.project import ensure_personal_project
 from pypsa_app.backend.services.project_workdir import (
@@ -458,25 +464,60 @@ def _session_row(agent_client, session_id: str) -> dict:
     return next(s for s in rows if s["id"] == session_id)
 
 
-def test_pending_run_absent_without_runs(agent_client) -> None:
+def test_session_monitors_empty_without_armed_monitors(agent_client) -> None:
     session_id = _create_session(agent_client)
-    assert _session_row(agent_client, session_id)["pending_run"] is None
+    assert _session_row(agent_client, session_id)["monitors"] == []
 
 
-def test_pending_run_reported_for_in_flight_run(agent_client, db: Session) -> None:
+def test_session_monitors_lists_run_and_task_ordered_by_arming_time(
+    agent_client, db: Session
+) -> None:
     session_id = _create_session(agent_client)
+    session = db.get(AgentSession, uuid.UUID(session_id))
     run = _link_run(db, session_id, status=RunStatus.RUNNING)
+    run_monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name="cfg.yaml",
+        message="watching the run",
+    )
+    task_monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.TASK,
+        subject_id=uuid.uuid4(),
+        name="workspace clone",
+        message="watching the task",
+    )
 
-    pending = _session_row(agent_client, session_id)["pending_run"]
-    assert pending["run_id"] == str(run.id)
-    assert pending["status"] == "RUNNING"
+    monitors = _session_row(agent_client, session_id)["monitors"]
+
+    assert [m["id"] for m in monitors] == [str(run_monitor.id), str(task_monitor.id)]
+    assert monitors[0]["kind"] == "run"
+    assert monitors[0]["subject_id"] == str(run.id)
+    assert monitors[0]["run_status"] == "RUNNING"
+    assert monitors[1]["kind"] == "task"
+    assert monitors[1]["run_status"] is None
 
 
-def test_pending_run_clears_once_terminal(agent_client, db: Session) -> None:
+def test_session_monitors_drops_a_fired_monitor(agent_client, db: Session) -> None:
     session_id = _create_session(agent_client)
-    _link_run(db, session_id, status=RunStatus.COMPLETED)
+    session = db.get(AgentSession, uuid.UUID(session_id))
+    run = _link_run(db, session_id, status=RunStatus.COMPLETED)
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name="cfg.yaml",
+        message="watching the run",
+    )
+    monitor.state = MonitorState.FIRED
+    db.commit()
 
-    assert _session_row(agent_client, session_id)["pending_run"] is None
+    assert _session_row(agent_client, session_id)["monitors"] == []
 
 
 def test_event_role_message_serializes(agent_client, db: Session) -> None:
@@ -1237,6 +1278,30 @@ def test_agent_run_happy_path(
     ]
 
 
+def test_agent_run_response_carries_an_armed_monitor(
+    agent_client: TestClient, db: Session, monkeypatch
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, session, project = _mint_turn_with_project(db, user)
+    _mark_workflow_cloned(project)
+    _add_backend(db)
+    _mock_client(monkeypatch)
+
+    r = _submit_run(agent_client, token, configfile="config/test.yaml")
+
+    assert r.status_code == 201, r.text
+    body = r.json()
+    monitor_id = uuid.UUID(body["monitor_id"])
+    with new_session() as fresh:
+        monitor = fresh.get(AgentMonitor, monitor_id)
+        assert monitor is not None
+        assert monitor.session_id == session.id
+        assert monitor.subject_id == uuid.UUID(body["run_id"])
+        assert monitor.kind == MonitorKind.RUN
+        assert monitor.name == "config/test.yaml"
+        assert monitor.state == MonitorState.ARMED
+
+
 def test_agent_run_local_backend_dispatches_the_flow(
     agent_client: TestClient, db: Session
 ) -> None:
@@ -1807,7 +1872,7 @@ def test_agent_workspace_without_workflow_falls_back_to_the_default_workflow(
 
     async def fake_queue_task(flow, *, owner, db, **kwargs):
         calls.append(kwargs)
-        return TaskQueuedResponse(task_id="fake-task-id", status_url="/fake")
+        return TaskQueuedResponse(task_id=str(uuid.uuid4()), status_url="/fake")
 
     monkeypatch.setattr(agent_workspace_module, "queue_task", fake_queue_task)
 
@@ -1841,7 +1906,7 @@ def test_agent_workspace_second_post_with_a_different_url_is_a_pin_conflict(
     token, _, _ = _mint_turn_with_project(db, user, workflow_url=None)
 
     async def fake_queue_task(flow, *, owner, db, **kwargs):
-        return TaskQueuedResponse(task_id="fake-task-id", status_url="/fake")
+        return TaskQueuedResponse(task_id=str(uuid.uuid4()), status_url="/fake")
 
     monkeypatch.setattr(agent_workspace_module, "queue_task", fake_queue_task)
 
@@ -1875,7 +1940,7 @@ def test_agent_workspace_requeue_uses_the_pinned_ref_not_the_request_ref(
 
     async def fake_queue_task(flow, *, owner, db, **kwargs):
         calls.append(kwargs)
-        return TaskQueuedResponse(task_id="fake-task-id", status_url="/fake")
+        return TaskQueuedResponse(task_id=str(uuid.uuid4()), status_url="/fake")
 
     monkeypatch.setattr(agent_workspace_module, "queue_task", fake_queue_task)
 
@@ -1968,6 +2033,37 @@ def test_agent_workspace_get_matches_the_project_route(
     )
 
 
+def test_agent_workspace_response_carries_an_armed_task_monitor(
+    agent_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, session, _project = _mint_turn_with_project(db, user, workflow_url=None)
+    fake_task_id = str(uuid.uuid4())
+
+    async def fake_queue_task(flow, *, owner, db, **kwargs):
+        return TaskQueuedResponse(task_id=fake_task_id, status_url="/fake")
+
+    monkeypatch.setattr(agent_workspace_module, "queue_task", fake_queue_task)
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/workspace",
+        json={},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 200, r.text
+    monitor_id = uuid.UUID(r.json()["monitor_id"])
+    with new_session() as fresh:
+        monitor = fresh.get(AgentMonitor, monitor_id)
+        assert monitor is not None
+        assert monitor.session_id == session.id
+        assert monitor.subject_id == uuid.UUID(fake_task_id)
+        assert monitor.kind == MonitorKind.TASK
+        assert monitor.name == "workspace clone"
+        assert monitor.state == MonitorState.ARMED
+        assert monitor.deadline is not None
+
+
 def test_agent_promote_run_from_another_project_is_422(
     agent_client: TestClient, db: Session, nc_file: Path
 ) -> None:
@@ -1996,3 +2092,136 @@ def test_agent_promote_run_from_another_project_is_422(
     )
 
     assert r.status_code == 422
+
+
+# --- POST /agent/monitors --------------------------------------------------
+
+
+def test_post_monitor_arms_a_project_run_the_session_did_not_start(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, session, project = _mint_turn_with_project(db, user)
+    backend = _add_backend(db)
+    run = Run(
+        id=uuid.uuid4(),
+        backend_id=backend.id,
+        project_id=project.id,
+        workflow="x",
+        configfile="ui.yaml",
+        status=RunStatus.RUNNING,
+    )
+    db.add(run)
+    db.commit()
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/monitors",
+        json={"subject_id": str(run.id)},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["kind"] == "run"
+    assert body["subject_id"] == str(run.id)
+    assert body["state"] == "armed"
+    assert body["run_status"] == "RUNNING"
+    with new_session() as fresh:
+        monitor = fresh.get(AgentMonitor, uuid.UUID(body["id"]))
+        assert monitor is not None
+        assert monitor.session_id == session.id
+        assert monitor.kind == MonitorKind.RUN
+        assert monitor.deadline is None
+
+
+def test_post_monitor_arms_the_callers_task_with_thirty_minute_deadline(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, session, _project = _mint_turn_with_project(db, user)
+    task_id = uuid.uuid4()
+    db.add(TaskOwner(task_id=str(task_id), user_id=user.id))
+    db.commit()
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/monitors",
+        json={"subject_id": str(task_id)},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["kind"] == "task"
+    assert body["subject_id"] == str(task_id)
+    assert body["run_status"] is None
+    with new_session() as fresh:
+        monitor = fresh.get(AgentMonitor, uuid.UUID(body["id"]))
+        assert monitor is not None
+        assert monitor.session_id == session.id
+        assert monitor.kind == MonitorKind.TASK
+        assert monitor.deadline is not None
+        delta = monitor.deadline - monitors_module.utcnow()
+        assert delta <= monitors_module.TASK_DEFAULT_TIMEOUT
+        assert delta > monitors_module.TASK_DEFAULT_TIMEOUT - timedelta(minutes=1)
+
+
+def test_post_monitor_unknown_subject_is_404(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _session, _project = _mint_turn_with_project(db, user)
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/monitors",
+        json={"subject_id": str(uuid.uuid4())},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 404, r.text
+
+
+def test_post_monitor_timeout_above_cap_is_422(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _session, _project = _mint_turn_with_project(db, user)
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/monitors",
+        json={"subject_id": str(uuid.uuid4()), "timeout": 7201},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 422, r.text
+
+
+def test_post_monitor_passed_timeout_sets_the_deadline(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _session, project = _mint_turn_with_project(db, user)
+    backend = _add_backend(db)
+    run = Run(
+        id=uuid.uuid4(),
+        backend_id=backend.id,
+        project_id=project.id,
+        workflow="x",
+        status=RunStatus.RUNNING,
+    )
+    db.add(run)
+    db.commit()
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/monitors",
+        json={"subject_id": str(run.id), "timeout": 60},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 200, r.text
+    with new_session() as fresh:
+        monitor = fresh.get(AgentMonitor, uuid.UUID(r.json()["id"]))
+        assert monitor is not None
+        assert monitor.deadline is not None
+        delta = monitor.deadline - monitors_module.utcnow()
+        assert delta <= timedelta(seconds=60)
+        assert delta > timedelta(seconds=55)

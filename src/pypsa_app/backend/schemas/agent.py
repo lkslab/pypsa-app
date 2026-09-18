@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from pypsa_app.backend.models import DEFAULT_SESSION_NAME, RunStatus
 from pypsa_app.backend.referee.bundle import ModelName
@@ -85,11 +85,25 @@ MessageRole = Literal["user", "assistant", "event"]
 MessageStatus = Literal["complete", "streaming", "error", "cancelled", "interrupted"]
 
 
-class PendingRun(BaseModel):
-    """The session's one non-terminal, not-yet-resumed run. Drives the waiting UI."""
+class MonitorResponse(BaseModel):
+    """One armed or settled watch over a run or Prefect task."""
 
-    run_id: UUID
-    status: str
+    id: UUID
+    kind: Literal["run", "task"]
+    subject_id: UUID
+    name: str
+    state: Literal["armed", "fired", "expired", "cleared"]
+    started_at: datetime
+    # RunStatus value for a run-kind monitor, null for a task-kind one.
+    run_status: str | None = None
+
+
+class AgentMonitorArm(BaseModel):
+    """Arm a watch over a run or task the caller did not itself start."""
+
+    subject_id: UUID
+    # Seconds. Left unset, a task gets its default deadline and a run none.
+    timeout: int | None = Field(default=None, ge=1, le=7200)
 
 
 class AgentSessionResponse(BaseModel):
@@ -102,10 +116,21 @@ class AgentSessionResponse(BaseModel):
     active_skill: str | None = None
     created_at: datetime
     updated_at: datetime
-    # Set by the route, not the ORM. Null unless a linked run is still in flight.
-    pending_run: PendingRun | None = None
+    # Set by the route, not the ORM. Every currently armed monitor on this session.
+    monitors: list[MonitorResponse] = []
 
     model_config = ConfigDict(from_attributes=True)
+
+    @field_validator("monitors", mode="before")
+    @classmethod
+    def _ignore_orm_relationship(cls, _value: object) -> list[MonitorResponse]:
+        """``AgentSession.monitors`` is the ORM's own (unfiltered, unjoined)
+        relationship of the same name; ``model_validate(session)`` would
+        otherwise seed this field from it. The route always overwrites the
+        field afterward with ``active_monitors``' armed-only, status-joined
+        rows, so validation never needs the ORM's own list at all.
+        """
+        return []
 
 
 class AgentSessionCreate(BaseModel):
@@ -206,6 +231,7 @@ class AgentRunCreatedResponse(BaseModel):
     # RunStatus serializes to its value since it is a StrEnum.
     status: str
     name: str
+    monitor_id: UUID
 
 
 class AgentRunStatusResponse(BaseModel):
@@ -243,6 +269,7 @@ class AgentWorkspaceCreate(BaseModel):
 class AgentWorkspaceCreatedResponse(BaseModel):
     status: Literal["pending"] = "pending"
     task_id: str
+    monitor_id: UUID
 
 
 class AgentFigureCreatedResponse(BaseModel):
@@ -275,6 +302,8 @@ class AgentBaselineResponse(BaseModel):
     solved_path: str
     ready: bool
     created: bool
+    # Null only when the found or dispatched run is already terminal.
+    monitor_id: UUID | None
 
 
 class AgentBaselineVariants(BaseModel):
@@ -309,3 +338,4 @@ class AgentBundleSubmitResponse(BaseModel):
     configfile: str
     targets: list[str]
     manifest_path: str
+    monitor_id: UUID

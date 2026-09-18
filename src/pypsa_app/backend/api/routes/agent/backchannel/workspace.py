@@ -1,6 +1,7 @@
 """Agent workspace creation and status."""
 
 import contextlib
+import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -12,12 +13,14 @@ from pypsa_app.backend.api.routes.agent.backchannel.auth import (
     get_turn_context,
     require_editor,
 )
+from pypsa_app.backend.models import MonitorKind
 from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.schemas.agent import (
     AgentWorkspaceCreate,
     AgentWorkspaceCreatedResponse,
 )
 from pypsa_app.backend.schemas.project import WorkspaceStatusResponse
+from pypsa_app.backend.services.agent.monitors import arm_monitor
 from pypsa_app.backend.services.workspace import (
     begin_workspace_attempt,
     ensure_ground_truth,
@@ -56,7 +59,15 @@ async def create_agent_workspace(
         # queue, nothing else will ever run the flow's own failure path.
         record_workspace_failure(project.id, str(exc))
         raise
-    return AgentWorkspaceCreatedResponse(task_id=queued.task_id)
+    monitor = arm_monitor(
+        db,
+        session=context.turn.session,
+        kind=MonitorKind.TASK,
+        subject_id=uuid.UUID(queued.task_id),
+        name="workspace clone",
+        message="Started workspace clone.",
+    )
+    return AgentWorkspaceCreatedResponse(task_id=queued.task_id, monitor_id=monitor.id)
 
 
 @router.get("/workspace")

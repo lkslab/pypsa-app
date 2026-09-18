@@ -26,7 +26,6 @@ from pypsa_app.backend.models import (
     AgentMessage,
     AgentSession,
     ProjectRole,
-    Run,
     User,
 )
 from pypsa_app.backend.referee.verdict import Stage
@@ -38,7 +37,6 @@ from pypsa_app.backend.schemas.agent import (
     AgentSessionResponse,
     AgentSessionUpdate,
     FigureRenderFailure,
-    PendingRun,
     SkillActivate,
     TurnStartedResponse,
 )
@@ -55,6 +53,7 @@ from pypsa_app.backend.services.agent.figures import (
     figure_path,
     record_render_failure,
 )
+from pypsa_app.backend.services.agent.monitors import active_monitors
 from pypsa_app.backend.services.agent.session import (
     activate_skill as activate_skill_service,
 )
@@ -64,7 +63,6 @@ from pypsa_app.backend.services.agent.session import (
 )
 from pypsa_app.backend.services.agent.turns import TurnRegistry
 from pypsa_app.backend.services.project_workdir import create_session_dir, project_dir
-from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
 
 router = APIRouter()
 
@@ -87,29 +85,6 @@ def _validated_model(db: Session, model: str | None, user_id: uuid.UUID) -> str 
     return model
 
 
-def _pending_runs(
-    db: Session, session_ids: list[uuid.UUID]
-) -> dict[uuid.UUID, PendingRun]:
-    """One query mapping each session to its in-flight run, at most one apiece."""
-    if not session_ids:
-        return {}
-    rows = db.execute(
-        select(Run.agent_session_id, Run.id, Run.status)
-        .where(
-            Run.agent_session_id.in_(session_ids),
-            Run.status.notin_(TERMINAL_STATUSES),
-        )
-        # Newest first, so the first row per session is the one kept below. One
-        # in-flight run per session by the one-active-run rule, so this only
-        # decides the tie if that ever fails to hold.
-        .order_by(Run.created_at.desc())
-    ).all()
-    pending: dict[uuid.UUID, PendingRun] = {}
-    for sid, run_id, status in rows:
-        pending.setdefault(sid, PendingRun(run_id=run_id, status=status.value))
-    return pending
-
-
 @router.get("/sessions/")
 def list_sessions(
     db: Annotated[Session, Depends(get_db)],
@@ -123,11 +98,11 @@ def list_sessions(
         {"project": FieldSpec(AgentSession.project_id, project_coercer)},
     )
     sessions = list(db.scalars(query.order_by(AgentSession.updated_at.desc())))
-    pending = _pending_runs(db, [s.id for s in sessions])
+    monitors_by_session = active_monitors(db, [s.id for s in sessions])
     responses = []
     for session in sessions:
         response = AgentSessionResponse.model_validate(session)
-        response.pending_run = pending.get(session.id)
+        response.monitors = monitors_by_session.get(session.id, [])
         responses.append(response)
     return responses
 

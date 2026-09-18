@@ -12,6 +12,7 @@ from pypsa_app.backend.api.routes.agent.backchannel.auth import (
     get_turn_context,
     require_editor,
 )
+from pypsa_app.backend.models import MonitorKind
 from pypsa_app.backend.referee.bundle import ModelName
 from pypsa_app.backend.schemas.agent import (
     AgentBaselineRequest,
@@ -24,7 +25,9 @@ from pypsa_app.backend.services.agent.baseline import (
     find_baseline,
 )
 from pypsa_app.backend.services.agent.baseline_profile import list_variants
+from pypsa_app.backend.services.agent.monitors import arm_monitor
 from pypsa_app.backend.services.run_dispatch import get_user_backends
+from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
 from pypsa_app.backend.settings import settings
 
 logger = logging.getLogger(__name__)
@@ -67,6 +70,8 @@ def get_agent_baseline(
         solved_path=state.solved_path,
         ready=state.ready,
         created=False,
+        # A plain lookup never arms a watch, unlike the create route below.
+        monitor_id=None,
     )
 
 
@@ -111,6 +116,19 @@ async def create_agent_baseline(
     )
     state = baseline_state(project, run, model=body.model)
 
+    monitor_id = None
+    if run.status not in TERMINAL_STATUSES:
+        verb = "Started" if created else "Reusing"
+        monitor = arm_monitor(
+            db,
+            session=session,
+            kind=MonitorKind.RUN,
+            subject_id=run.id,
+            name=state.variant,
+            message=f"{verb} baseline run {run.id} ({state.variant}).",
+        )
+        monitor_id = monitor.id
+
     logger.info(
         "Agent baseline %s",
         "created" if created else "reused",
@@ -124,4 +142,5 @@ async def create_agent_baseline(
         solved_path=state.solved_path,
         ready=state.ready,
         created=created,
+        monitor_id=monitor_id,
     )
