@@ -1,5 +1,11 @@
-import { KeyRound } from "lucide-react"
+import { KeyRound, MoreHorizontal } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { Empty, EmptyDescription, EmptyHeader } from "@/components/ui/empty"
 import { Spinner } from "@/components/ui/spinner"
 import { AppTable } from "@/components/data-table/app-table"
@@ -58,12 +64,21 @@ const BACKEND_COLUMNS: DataTableColumnDef<BackendResponse>[] = [
       const backend = row.original
       return (
         <div className="flex justify-end">
-          <IconButton
-            label="Edit access"
-            onClick={() => showDialog({ kind: "backendAllowlist", id: backend.id, label: backend.name })}
-          >
-            <KeyRound className="size-4" />
-          </IconButton>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={<IconButton label="Backend actions" size="icon" className="size-7" />}
+            >
+              <MoreHorizontal className="size-4" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem
+                onClick={() => showDialog({ kind: "backendAllowlist", id: backend.id, label: backend.name })}
+              >
+                <KeyRound className="size-4" />
+                Edit access
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       )
     },
