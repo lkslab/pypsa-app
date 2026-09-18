@@ -267,7 +267,6 @@ def _make_lifespan(
                 run_reconcile_loop(
                     interval=settings.run_sync_interval,
                     health=reconcile_health,
-                    registry=app.state.backend_registry,
                     turns=app.state.turns,
                 )
             )

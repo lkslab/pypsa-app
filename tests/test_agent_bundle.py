@@ -26,6 +26,7 @@ from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentSession,
+    MonitorKind,
     Project,
     ProjectMember,
     ProjectRole,
@@ -37,6 +38,7 @@ from pypsa_app.backend.models import (
     UserStatus,
 )
 from pypsa_app.backend.referee.report import report_scaffold
+from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent.bundle import (
     BundleError,
     build_run_spec,
@@ -756,10 +758,22 @@ def test_settle_bundle_run_pass_updates_manifest_and_resume_prompt(
     assert "assert-pass" in codes
     assert "settled_at" in manifest
 
+    monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name=run.configfile or run.workflow,
+        message="watching the bundle run",
+    )
+
     calls: list[dict] = []
     monkeypatch.setattr(app.state.turns, "start", lambda **kw: calls.append(kw))
 
-    asyncio.run(start_resume_turn(run.id, app.state.backend_registry, app.state.turns))
+    asyncio.run(monitors_module.evaluate_monitors())
+    deliveries = monitors_module.claim_deliveries()
+    assert len(deliveries) == 1
+    asyncio.run(start_resume_turn(deliveries[0], app.state.turns))
 
     db.refresh(session)
     prompt_text = session.messages[0].parts["parts"][0]["text"]

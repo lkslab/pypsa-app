@@ -17,8 +17,9 @@ place).
 Runs in both app modes, on the one loop the lifespan starts either way
 (``main.py``) — in local mode it is the *only* status writer besides the flow
 itself; in server mode the flow already reports itself, so this is purely the
-crash net. The loop also runs the agent-resume sweep: a settled agent-linked
-run needs the same "notice it and act once" treatment, so both live here.
+crash net. The loop also evaluates and delivers agent monitors: a settled
+watch over a run or task needs the same "notice it and act once" treatment,
+so both live here.
 """
 
 from __future__ import annotations
@@ -40,7 +41,6 @@ if TYPE_CHECKING:
     from prefect.client.schemas.objects import FlowRun
 
     from pypsa_app.backend.services.agent.turns import TurnRegistry
-    from pypsa_app.backend.services.backend_registry import BackendRegistry
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Run, RunStatus, SnakedispatchBackend, utcnow
@@ -487,10 +487,9 @@ async def run_reconcile_loop(
     interval: float,
     health: ReconcileHealth,
     *,
-    registry: BackendRegistry,
     turns: TurnRegistry,
 ) -> None:
-    """Periodically reconcile non-terminal runs and resume settled agent runs.
+    """Periodically reconcile non-terminal runs and deliver settled monitors.
 
     ``health`` tracks consecutive failures so a broken loop stays loud in the
     log rather than fading into one line every tick. WARNING below
@@ -513,22 +512,24 @@ async def run_reconcile_loop(
         while True:
             await asyncio.sleep(interval)
             try:
-                # Lazy import breaks the reconcile<->agent_resume cycle. Inside
-                # the try so an import failure cannot kill all reconciliation.
+                # Lazy import breaks the reconcile<->agent cycle. Inside the
+                # try so an import failure cannot kill all reconciliation.
                 # Cached after success.
+                from pypsa_app.backend.services.agent.monitors import (  # noqa: PLC0415
+                    claim_deliveries,
+                    evaluate_monitors,
+                )
                 from pypsa_app.backend.services.agent.resume import (  # noqa: PLC0415
-                    find_pending_resumes,
                     start_resume_turn,
                 )
 
                 callbacks = await reconcile_runs()
                 for cb in callbacks:
                     _track(asyncio.create_task(send_async(cb)))
-                resume_ids = await asyncio.to_thread(find_pending_resumes)
-                for run_id in resume_ids:
-                    _track(
-                        asyncio.create_task(start_resume_turn(run_id, registry, turns))
-                    )
+                await evaluate_monitors()
+                deliveries = await asyncio.to_thread(claim_deliveries)
+                for delivery in deliveries:
+                    _track(asyncio.create_task(start_resume_turn(delivery, turns)))
             except Exception:
                 health.consecutive_failures += 1
                 health.total_failures += 1

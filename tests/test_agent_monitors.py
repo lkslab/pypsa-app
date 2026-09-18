@@ -1,0 +1,717 @@
+"""The monitor state machine and delivery turn.
+
+``evaluate_monitors``/``claim_deliveries`` (``services/agent/monitors.py``)
+own arming, firing, expiring and claiming; ``start_resume_turn``
+(``services/agent/resume.py``) only carries a claimed ``Delivery`` into its
+session as one event message and starts the turn. ``TurnRegistry.start`` is
+faked so no real turn runs.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import timedelta
+from typing import TYPE_CHECKING
+
+import pytest
+from prefect import flow
+from prefect.client.orchestration import get_client
+from prefect.client.schemas.objects import StateType
+from prefect.states import State
+
+if TYPE_CHECKING:
+    from fastapi import FastAPI
+    from sqlalchemy.orm import Session
+
+from pypsa_app.backend.models import (
+    AgentMessage,
+    AgentMonitor,
+    AgentSession,
+    MonitorKind,
+    MonitorState,
+    Project,
+    Run,
+    RunStatus,
+    User,
+)
+from pypsa_app.backend.services import run_storage
+from pypsa_app.backend.services.agent import monitors as monitors_module
+from pypsa_app.backend.services.agent import resume as resume_module
+from pypsa_app.backend.services.agent.monitors import Delivery
+from tests.helpers.flows import new_flow_run
+from tests.helpers.networks import add_network as _add_network_row
+from tests.helpers.users import add_project, add_user
+
+
+@pytest.fixture
+def app(app_factory) -> FastAPI:
+    return app_factory()
+
+
+def add_session(db: Session, user: User, project: Project) -> AgentSession:
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    return session
+
+
+def add_run(
+    db: Session,
+    *,
+    project: Project,
+    run_id: uuid.UUID | None = None,
+    status: RunStatus = RunStatus.COMPLETED,
+    exit_code: int | None = 0,
+    kind: str = "study",
+    configfile: str | None = None,
+) -> Run:
+    run = Run(
+        id=run_id or uuid.uuid4(),
+        project_id=project.id,
+        workflow="pypsa-eur",
+        status=status,
+        exit_code=exit_code,
+        kind=kind,
+        configfile=configfile,
+    )
+    db.add(run)
+    db.commit()
+    return run
+
+
+def add_message(
+    db: Session, session: AgentSession, *, role: str = "assistant", status: str
+) -> AgentMessage:
+    message = AgentMessage(session_id=session.id, role=role, parts={}, status=status)
+    db.add(message)
+    db.commit()
+    return message
+
+
+def add_network(db: Session, *, project: Project, run: Run, name: str):
+    return _add_network_row(db, project, name=name, source_run_id=run.id)
+
+
+def _capture_start_turn(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> list[dict]:
+    calls: list[dict] = []
+    monkeypatch.setattr(app.state.turns, "start", lambda **kw: calls.append(kw))
+    return calls
+
+
+# --- arm_monitor -------------------------------------------------------------
+
+
+def test_arm_monitor_is_idempotent_per_session_and_subject(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    subject_id = uuid.uuid4()
+
+    first = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=subject_id,
+        name="baseline",
+        message="watching the run",
+    )
+    second = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=subject_id,
+        name="baseline",
+        message="watching the run again",
+    )
+
+    assert first.id == second.id
+    with monitors_module.new_session() as fresh:
+        assert fresh.query(AgentMonitor).count() == 1
+
+
+def test_arm_monitor_timeout_above_cap_is_capped(app: FastAPI, db: Session) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=uuid.uuid4(),
+        name="baseline",
+        message="watching",
+        timeout=timedelta(hours=5),
+    )
+
+    assert monitor.deadline is not None
+    delta = monitor.deadline - monitors_module.utcnow()
+    assert delta <= monitors_module.MONITOR_MAX_TIMEOUT
+    assert delta > monitors_module.MONITOR_MAX_TIMEOUT - timedelta(minutes=1)
+
+
+def test_arm_monitor_task_default_timeout_is_thirty_minutes(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.TASK,
+        subject_id=uuid.uuid4(),
+        name="workspace clone",
+        message="watching",
+    )
+
+    assert monitor.deadline is not None
+    delta = monitor.deadline - monitors_module.utcnow()
+    assert delta <= monitors_module.TASK_DEFAULT_TIMEOUT
+    assert delta > monitors_module.TASK_DEFAULT_TIMEOUT - timedelta(minutes=1)
+
+
+def test_arm_monitor_run_without_timeout_has_no_deadline(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=uuid.uuid4(),
+        name="baseline",
+        message="watching",
+    )
+
+    assert monitor.deadline is None
+
+
+# --- evaluate_monitors: run kind ---------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "status", [RunStatus.COMPLETED, RunStatus.FAILED, RunStatus.CRASHED]
+)
+async def test_evaluate_monitors_run_fires_on_terminal_status(
+    app: FastAPI, db: Session, status: RunStatus
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=status, exit_code=3)
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name=run.workflow,
+        message="watching",
+    )
+
+    await monitors_module.evaluate_monitors()
+
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.FIRED
+    assert monitor.outcome["status"] == status.value
+    assert monitor.outcome["exit_code"] == 3
+    assert monitor.settled_at is not None
+
+
+async def test_evaluate_monitors_run_clears_on_cancelled(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.CANCELLED)
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name=run.workflow,
+        message="watching",
+    )
+
+    await monitors_module.evaluate_monitors()
+
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.CLEARED
+    assert monitor.outcome == {"status": "CANCELLED"}
+
+
+async def test_evaluate_monitors_run_clears_on_deleted_run(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=uuid.uuid4(),
+        name="gone",
+        message="watching",
+    )
+
+    await monitors_module.evaluate_monitors()
+
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.CLEARED
+    assert monitor.outcome == {"status": "deleted"}
+
+
+async def test_evaluate_monitors_run_without_deadline_never_expires(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.RUNNING)
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name=run.workflow,
+        message="watching",
+    )
+
+    await monitors_module.evaluate_monitors()
+
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.ARMED
+
+
+# --- evaluate_monitors: task kind ---------------------------------------------
+
+
+@flow(name="test-monitor-task-success", persist_result=True)
+def _success_flow() -> dict:
+    return {
+        "status": "success",
+        "task_id": "x",
+        "generated_at": None,
+        "data": {"count": 3},
+        "request": None,
+        "error": None,
+    }
+
+
+@flow(name="test-monitor-task-error-result", persist_result=True)
+def _error_result_flow() -> dict:
+    return {
+        "status": "error",
+        "task_id": "x",
+        "generated_at": None,
+        "data": None,
+        "request": None,
+        "error": "internal task failure",
+    }
+
+
+@flow(name="test-monitor-task-raises", persist_result=True)
+def _raising_flow() -> None:
+    msg = "task blew up"
+    raise ValueError(msg)
+
+
+@flow(name="test-monitor-task-noop")
+def _noop_task_flow() -> None:
+    """Never actually run; only its flow-run id and forced state matter."""
+
+
+async def _set_state(flow_run_id: uuid.UUID, state_type: StateType) -> None:
+    async with get_client() as client:
+        await client.set_flow_run_state(flow_run_id, State(type=state_type), force=True)
+
+
+@pytest.mark.prefect
+async def test_evaluate_monitors_task_fires_success(app: FastAPI, db: Session) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    state = _success_flow(return_state=True)
+    subject_id = state.state_details.flow_run_id
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.TASK,
+        subject_id=subject_id,
+        name="workspace clone",
+        message="watching",
+    )
+
+    await monitors_module.evaluate_monitors()
+
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.FIRED
+    assert monitor.outcome["state"] == "SUCCESS"
+    assert monitor.outcome["result"]["data"] == {"count": 3}
+
+
+@pytest.mark.prefect
+async def test_evaluate_monitors_task_fires_as_failure_on_error_result(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    state = _error_result_flow(return_state=True)
+    subject_id = state.state_details.flow_run_id
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.TASK,
+        subject_id=subject_id,
+        name="workspace clone",
+        message="watching",
+    )
+
+    await monitors_module.evaluate_monitors()
+
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.FIRED
+    assert monitor.outcome["state"] == "SUCCESS"
+    assert monitor.outcome["result"]["status"] == "error"
+    assert monitor.outcome["result"]["error"] == "internal task failure"
+
+
+@pytest.mark.prefect
+async def test_evaluate_monitors_task_fires_on_failure(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    state = _raising_flow(return_state=True)
+    subject_id = state.state_details.flow_run_id
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.TASK,
+        subject_id=subject_id,
+        name="workspace clone",
+        message="watching",
+    )
+
+    await monitors_module.evaluate_monitors()
+
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.FIRED
+    assert monitor.outcome["state"] == "FAILURE"
+    assert "task blew up" in monitor.outcome["error"]
+
+
+@pytest.mark.prefect
+async def test_evaluate_monitors_task_clears_on_cancelled(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    subject_id = new_flow_run(_noop_task_flow).id
+    await _set_state(subject_id, StateType.CANCELLED)
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.TASK,
+        subject_id=subject_id,
+        name="workspace clone",
+        message="watching",
+    )
+
+    await monitors_module.evaluate_monitors()
+
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.CLEARED
+    assert monitor.outcome == {"state": "REVOKED"}
+
+
+@pytest.mark.prefect
+async def test_evaluate_monitors_task_stays_armed_on_running(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    subject_id = new_flow_run(_noop_task_flow).id
+    await _set_state(subject_id, StateType.RUNNING)
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.TASK,
+        subject_id=subject_id,
+        name="workspace clone",
+        message="watching",
+    )
+
+    await monitors_module.evaluate_monitors()
+
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.ARMED
+
+
+@pytest.mark.prefect
+async def test_evaluate_monitors_task_past_deadline_expires(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    subject_id = new_flow_run(_noop_task_flow).id
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.TASK,
+        subject_id=subject_id,
+        name="workspace clone",
+        message="watching",
+    )
+    monitor.deadline = monitors_module.utcnow() - timedelta(seconds=1)
+    db.commit()
+
+    await monitors_module.evaluate_monitors()
+
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.EXPIRED
+    assert monitor.outcome["expired"] is True
+    assert "state" in monitor.outcome
+    assert monitor.settled_at is not None
+
+
+# --- claim_deliveries ----------------------------------------------------
+
+
+async def test_claim_deliveries_skips_streaming_session_then_claims_once_settled(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    message = add_message(db, session, status="streaming")
+    run = add_run(db, project=project, status=RunStatus.COMPLETED)
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name=run.workflow,
+        message="watching",
+    )
+    await monitors_module.evaluate_monitors()
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.FIRED
+
+    assert monitors_module.claim_deliveries() == []
+
+    message.status = "complete"
+    db.commit()
+
+    deliveries = monitors_module.claim_deliveries()
+    assert deliveries == [Delivery(session_id=session.id, monitor_ids=[monitor.id])]
+    assert monitors_module.claim_deliveries() == []
+    db.refresh(monitor)
+    assert monitor.delivered_at is not None
+
+
+async def test_claim_deliveries_does_not_claim_cleared_monitors(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.CANCELLED)
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name=run.workflow,
+        message="watching",
+    )
+    await monitors_module.evaluate_monitors()
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.CLEARED
+
+    assert monitors_module.claim_deliveries() == []
+
+
+# --- start_resume_turn ----------------------------------------------------
+
+
+async def test_start_resume_turn_two_fired_monitors_one_event_one_turn(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _capture_start_turn(app, monkeypatch)
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run_a = add_run(
+        db, project=project, status=RunStatus.COMPLETED, configfile="a.yaml"
+    )
+    run_b = add_run(db, project=project, status=RunStatus.FAILED, configfile="b.yaml")
+    monitor_a = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run_a.id,
+        name="a.yaml",
+        message="watching a",
+    )
+    monitor_b = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run_b.id,
+        name="b.yaml",
+        message="watching b",
+    )
+
+    await monitors_module.evaluate_monitors()
+    deliveries = monitors_module.claim_deliveries()
+    assert len(deliveries) == 1
+    delivery = deliveries[0]
+    assert set(delivery.monitor_ids) == {monitor_a.id, monitor_b.id}
+
+    await resume_module.start_resume_turn(delivery, app.state.turns)
+
+    with_msgs = db.get(AgentSession, session.id)
+    db.refresh(with_msgs)
+    roles = [m.role for m in with_msgs.messages]
+    assert roles == ["event", "assistant"]
+    event_msg, assistant_msg = with_msgs.messages
+    parts = event_msg.parts["parts"]
+    text_parts = [p for p in parts if p["type"] == "text"]
+    run_ref_parts = [p for p in parts if p["type"] == "run-ref"]
+    assert len(text_parts) == 1
+    event_text = text_parts[0]["text"]
+    assert event_text.count("\n\n") >= 1
+    assert str(run_a.id) in event_text or "COMPLETED" in event_text
+    assert len(run_ref_parts) == 2
+    assert {p["run_id"] for p in run_ref_parts} == {str(run_a.id), str(run_b.id)}
+    assert assistant_msg.status == "streaming"
+    assert len(calls) == 1
+    assert calls[0]["session_id"] == session.id
+    assert calls[0]["message_id"] == assistant_msg.id
+
+
+async def test_start_resume_turn_session_gone_returns_without_writing(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _capture_start_turn(app, monkeypatch)
+    delivery = Delivery(session_id=uuid.uuid4(), monitor_ids=[uuid.uuid4()])
+
+    await resume_module.start_resume_turn(delivery, app.state.turns)
+
+    assert calls == []
+    assert db.query(AgentMessage).count() == 0
+
+
+# --- fired run text ------------------------------------------------------
+
+
+def test_run_outcome_text_includes_networks_bundle_and_log_tail(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(
+        db,
+        project=project,
+        status=RunStatus.FAILED,
+        exit_code=1,
+        kind="bundle",
+        configfile="bundle.yaml",
+    )
+    net = add_network(db, project=project, run=run, name="base")
+    run_storage.append_console(run.id, "line one\nboom: it failed\n")
+
+    def _fake_settle(_db: Session, _run: Run) -> str:
+        return "Bundle verdict: pass\nManifest: runs/1/manifest.json (session artifact)"
+
+    monkeypatch.setattr(monitors_module, "settle_bundle_run", _fake_settle)
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name="bundle.yaml",
+        message="watching",
+    )
+
+    monitor.state = MonitorState.FIRED
+    monitor.outcome = {"status": "FAILED", "exit_code": 1, "status_reason": None}
+    db.commit()
+
+    text = monitors_module.outcome_text(db, monitor)
+
+    assert net.name in text
+    assert str(net.id) in text
+    assert "Bundle verdict: pass" in text
+    assert "boom: it failed" in text
+
+
+def test_run_outcome_text_log_tail_degrades_without_a_log_file(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.CRASHED, exit_code=None)
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name=run.workflow,
+        message="watching",
+    )
+    monitor.state = MonitorState.FIRED
+    monitor.outcome = {"status": "CRASHED", "exit_code": None, "status_reason": None}
+    db.commit()
+
+    text = monitors_module.outcome_text(db, monitor)
+
+    assert "logs unavailable" in text
+
+
+# --- heal_orphaned_streaming -----------------------------------------------
+
+
+async def test_heal_orphaned_streaming_unblocks_a_deferred_delivery(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    orphan = add_message(db, session, status="streaming")
+    run = add_run(db, project=project, status=RunStatus.COMPLETED)
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name=run.workflow,
+        message="watching",
+    )
+    await monitors_module.evaluate_monitors()
+
+    assert monitors_module.claim_deliveries() == []
+
+    healed = resume_module.heal_orphaned_streaming()
+
+    assert healed == 1
+    db.refresh(orphan)
+    assert orphan.status == "interrupted"
+    deliveries = monitors_module.claim_deliveries()
+    assert deliveries == [Delivery(session_id=session.id, monitor_ids=[monitor.id])]

@@ -1,0 +1,468 @@
+"""The monitor state machine: arm, evaluate, expire, claim.
+
+An ``AgentMonitor`` watches one Prefect flow-run id on behalf of a chat
+session, either a run's own id (kind ``run``) or a background task's (kind
+``task``). Nothing polls on its own: the reconcile tick (``run_sync_interval``)
+is the only evaluator, calling ``evaluate_monitors`` once per pass. Run-kind
+monitors are decided from the ``runs`` table alone; task-kind monitors go
+through ``tasks/dispatch.status_from_flow_run``, the same Prefect-state
+mapping the task-status poll route uses, so no second mapping exists.
+
+``claim_deliveries`` then hands each session's settled (fired or expired)
+monitors to ``services/agent/resume.py`` as one ``Delivery``, which is what
+actually carries the outcome into the session as a turn.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from datetime import datetime, timedelta
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple
+
+from prefect import get_client
+from prefect.client.schemas.filters import FlowRunFilter, FlowRunFilterId
+from sqlalchemy import select
+
+if TYPE_CHECKING:
+    import uuid
+    from collections.abc import Sequence
+
+    from prefect.client.schemas.objects import FlowRun
+    from sqlalchemy.orm import Session
+
+from pypsa_app.backend.database import new_session
+from pypsa_app.backend.models import (
+    AgentMonitor,
+    AgentSession,
+    MonitorKind,
+    MonitorState,
+    Run,
+    RunStatus,
+    utcnow,
+)
+from pypsa_app.backend.services import run_storage
+from pypsa_app.backend.services.agent.bundle import settle_bundle_run
+from pypsa_app.backend.tasks.dispatch import status_from_flow_run
+
+logger = logging.getLogger(__name__)
+
+TASK_DEFAULT_TIMEOUT = timedelta(minutes=30)
+MONITOR_MAX_TIMEOUT = timedelta(hours=2)
+RUN_FIRE_STATUSES = frozenset(
+    {RunStatus.COMPLETED, RunStatus.FAILED, RunStatus.CRASHED}
+)
+
+# read_flow_runs is capped by the server's own default page limit; chunking
+# mirrors run_reconcile's own batching, for the same reason.
+_FLOW_RUN_QUERY_BATCH = 200
+
+_LOG_TAIL_LINES = 100
+_LOG_TAIL_MAX_BYTES = 4000
+_LOG_READ_WINDOW = _LOG_TAIL_MAX_BYTES * 8
+_LOGS_UNAVAILABLE = "logs unavailable"
+_FAILURE_STATUSES = frozenset({RunStatus.FAILED, RunStatus.CRASHED})
+_RESULT_JSON_CAP = 2000
+
+# A task-kind monitor's decision, computed on the event loop (it needs a
+# Prefect read) and applied to the row afterwards in a thread (it needs the
+# DB). "armed" means no transition this pass; the caller decides whether the
+# deadline has since passed.
+_TaskDecision = tuple[Literal["fire", "clear", "armed"], dict[str, Any]]
+
+
+class Delivery(NamedTuple):
+    """One session's claimed settled monitors, ready to carry into a turn."""
+
+    session_id: uuid.UUID
+    monitor_ids: list[uuid.UUID]
+
+
+def _resolve_deadline(kind: MonitorKind, timeout: timedelta | None) -> datetime | None:
+    if timeout is not None:
+        return utcnow() + min(timeout, MONITOR_MAX_TIMEOUT)
+    if kind == MonitorKind.TASK:
+        return utcnow() + TASK_DEFAULT_TIMEOUT
+    return None
+
+
+def arm_monitor(
+    db: Session,
+    *,
+    session: AgentSession,
+    kind: MonitorKind,
+    subject_id: uuid.UUID,
+    name: str,
+    message: str,
+    timeout: timedelta | None = None,
+) -> AgentMonitor:
+    """Arm a watch over ``subject_id`` for ``session``, idempotent while armed.
+
+    Returns the existing row when one is already armed for this
+    (session, subject_id) pair rather than arming a redundant second watch,
+    so a tool the model calls twice on the same run or task never doubles up
+    its delivery. ``timeout`` is capped at ``MONITOR_MAX_TIMEOUT``; left
+    unset, a task gets ``TASK_DEFAULT_TIMEOUT`` and a run gets no deadline at
+    all, since a run's own terminal states are the only signal it needs.
+    """
+    existing = db.scalar(
+        select(AgentMonitor).where(
+            AgentMonitor.session_id == session.id,
+            AgentMonitor.subject_id == subject_id,
+            AgentMonitor.state == MonitorState.ARMED,
+        )
+    )
+    if existing is not None:
+        return existing
+    monitor = AgentMonitor(
+        session_id=session.id,
+        subject_id=subject_id,
+        kind=kind,
+        name=name,
+        message=message,
+        deadline=_resolve_deadline(kind, timeout),
+    )
+    db.add(monitor)
+    db.commit()
+    db.refresh(monitor)
+    return monitor
+
+
+def _fire(monitor: AgentMonitor, outcome: dict[str, Any], now: datetime) -> None:
+    monitor.state = MonitorState.FIRED
+    monitor.outcome = outcome
+    monitor.settled_at = now
+
+
+def _clear(monitor: AgentMonitor, outcome: dict[str, Any], now: datetime) -> None:
+    monitor.state = MonitorState.CLEARED
+    monitor.outcome = outcome
+    monitor.settled_at = now
+
+
+def _maybe_expire(
+    monitor: AgentMonitor, current: dict[str, Any], now: datetime
+) -> None:
+    """Expire ``monitor`` only once its deadline has passed; otherwise a no-op.
+
+    ``current`` is whatever this pass observed (a run's status, or a task's
+    Prefect-mapped state), folded into the expiry outcome so the model-facing
+    text can still say what the subject was doing when the watch gave up.
+    """
+    if monitor.deadline is not None and monitor.deadline <= now:
+        monitor.state = MonitorState.EXPIRED
+        monitor.outcome = {"expired": True, **current}
+        monitor.settled_at = now
+
+
+def _select_armed_monitors() -> list[tuple[uuid.UUID, MonitorKind, uuid.UUID]]:
+    """Blocking DB read, run off the event loop by the caller."""
+    with new_session() as db:
+        rows = db.execute(
+            select(AgentMonitor.id, AgentMonitor.kind, AgentMonitor.subject_id).where(
+                AgentMonitor.state == MonitorState.ARMED
+            )
+        ).all()
+        return [(row.id, row.kind, row.subject_id) for row in rows]
+
+
+async def _read_flow_runs(ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, FlowRun]:
+    """Every id's flow run, batched under the server's page cap.
+
+    Mirrors ``run_reconcile._read_flow_runs``: no DB session is open while
+    this awaits.
+    """
+    by_id: dict[uuid.UUID, FlowRun] = {}
+    async with get_client() as client:
+        for start in range(0, len(ids), _FLOW_RUN_QUERY_BATCH):
+            batch = list(ids[start : start + _FLOW_RUN_QUERY_BATCH])
+            flow_runs = await client.read_flow_runs(
+                flow_run_filter=FlowRunFilter(id=FlowRunFilterId(any_=batch)),
+                limit=len(batch),
+            )
+            by_id.update({flow_run.id: flow_run for flow_run in flow_runs})
+    return by_id
+
+
+async def _decide_task_monitor(
+    subject_id: uuid.UUID, flow_run: FlowRun | None
+) -> _TaskDecision:
+    """What a task-kind monitor's subject reports this pass, via the one
+    Prefect-state mapping (``status_from_flow_run``) the task-status route
+    itself uses. A flow run Prefect no longer knows about reads as still
+    pending, same as a poll on a not-yet-visible or long-vacuumed task id.
+    """
+    if flow_run is None:
+        return "armed", {"state": "PENDING"}
+    status = await status_from_flow_run(str(subject_id), flow_run)
+    if status.state == "SUCCESS":
+        return "fire", {"state": "SUCCESS", "result": status.result}
+    if status.state == "FAILURE":
+        return "fire", {"state": "FAILURE", "error": status.error}
+    if status.state == "REVOKED":
+        return "clear", {"state": "REVOKED"}
+    return "armed", {"state": status.state}
+
+
+def _apply_run_decision(db: Session, monitor: AgentMonitor, now: datetime) -> None:
+    run = db.get(Run, monitor.subject_id)
+    if run is None:
+        _clear(monitor, {"status": "deleted"}, now)
+        return
+    if run.status is RunStatus.CANCELLED:
+        _clear(monitor, {"status": "CANCELLED"}, now)
+        return
+    if run.status in RUN_FIRE_STATUSES:
+        _fire(
+            monitor,
+            {
+                "status": run.status.value,
+                "exit_code": run.exit_code,
+                "status_reason": run.status_reason,
+            },
+            now,
+        )
+        return
+    _maybe_expire(monitor, {"status": run.status.value}, now)
+
+
+def _apply_task_decision(
+    monitor: AgentMonitor, decision: _TaskDecision, now: datetime
+) -> None:
+    action, payload = decision
+    if action == "fire":
+        _fire(monitor, payload, now)
+    elif action == "clear":
+        _clear(monitor, payload, now)
+    else:
+        _maybe_expire(monitor, payload, now)
+
+
+def _apply_monitor_updates(
+    ids: list[uuid.UUID], task_decisions: dict[uuid.UUID, _TaskDecision]
+) -> None:
+    """Write every row's transition, run off the event loop by the caller.
+
+    Re-selects the rows fresh and re-checks each is still armed, since a row
+    another writer settled between the select and this write must be left
+    alone. One monitor's evaluation raising is isolated from the rest of the
+    batch, logged at WARNING with the monitor id.
+    """
+    now = utcnow()
+    with new_session() as db:
+        monitors = db.scalars(
+            select(AgentMonitor).where(
+                AgentMonitor.id.in_(ids), AgentMonitor.state == MonitorState.ARMED
+            )
+        ).all()
+        for monitor in monitors:
+            try:
+                if monitor.kind == MonitorKind.RUN:
+                    _apply_run_decision(db, monitor, now)
+                    continue
+                decision = task_decisions.get(monitor.id)
+                if decision is not None:
+                    _apply_task_decision(monitor, decision, now)
+            except Exception:
+                logger.warning(
+                    "Monitor evaluation failed",
+                    extra={"monitor_id": str(monitor.id)},
+                    exc_info=True,
+                )
+        db.commit()
+
+
+async def evaluate_monitors() -> None:
+    """One evaluation pass over every armed monitor.
+
+    Three steps, none holding a DB session across the Prefect read: select
+    the armed rows (thread), read the task-kind subjects' flow runs and
+    decide their fate (this coroutine, no session open), write every
+    transition back (thread, re-checking each row is still armed first).
+    """
+    armed = await asyncio.to_thread(_select_armed_monitors)
+    if not armed:
+        return
+
+    task_subject_ids = [
+        subject_id for _id, kind, subject_id in armed if kind == MonitorKind.TASK
+    ]
+    flow_runs_by_id = (
+        await _read_flow_runs(task_subject_ids) if task_subject_ids else {}
+    )
+
+    task_decisions: dict[uuid.UUID, _TaskDecision] = {}
+    for monitor_id, kind, subject_id in armed:
+        if kind != MonitorKind.TASK:
+            continue
+        try:
+            task_decisions[monitor_id] = await _decide_task_monitor(
+                subject_id, flow_runs_by_id.get(subject_id)
+            )
+        except Exception:
+            logger.warning(
+                "Task monitor evaluation failed",
+                extra={"monitor_id": str(monitor_id)},
+                exc_info=True,
+            )
+
+    await asyncio.to_thread(
+        _apply_monitor_updates, [entry[0] for entry in armed], task_decisions
+    )
+
+
+def claim_deliveries() -> list[Delivery]:
+    """Claim every session's settled, undelivered monitors as one delivery.
+
+    Selects fired or expired rows with ``delivered_at`` still null, skips a
+    session that has any streaming message (a turn is already live in it, so
+    a resume turn would collide), and stamps ``delivered_at`` on the rest
+    before returning. Cleared rows are never claimed here: they ride the next
+    turn's opening context instead, whenever the model starts one on its own.
+    """
+    with new_session() as db:
+        settled = db.scalars(
+            select(AgentMonitor)
+            .where(
+                AgentMonitor.state.in_((MonitorState.FIRED, MonitorState.EXPIRED)),
+                AgentMonitor.delivered_at.is_(None),
+            )
+            .order_by(AgentMonitor.created_at)
+        ).all()
+        if not settled:
+            return []
+
+        by_session: dict[uuid.UUID, list[AgentMonitor]] = {}
+        for monitor in settled:
+            by_session.setdefault(monitor.session_id, []).append(monitor)
+
+        now = utcnow()
+        deliveries: list[Delivery] = []
+        for session_id, monitors in by_session.items():
+            session = db.get(AgentSession, session_id)
+            if session is None or any(
+                m.status == "streaming" for m in session.messages
+            ):
+                continue
+            for monitor in monitors:
+                monitor.delivered_at = now
+            deliveries.append(
+                Delivery(session_id=session_id, monitor_ids=[m.id for m in monitors])
+            )
+        db.commit()
+        return deliveries
+
+
+def _truncate_tail(text: str) -> str:
+    """The last lines of ``text``, bounded to a byte budget past that."""
+    tail = "\n".join(text.splitlines()[-_LOG_TAIL_LINES:])
+    if len(tail) > _LOG_TAIL_MAX_BYTES:
+        tail = tail[-_LOG_TAIL_MAX_BYTES:]
+    return tail
+
+
+def _log_tail(run: Run) -> str:
+    """The last log lines of a failed run's app-side console log.
+
+    Degrades to a note when the file never got written (a run that crashed
+    before it ever launched) or a read fails outright.
+    """
+    try:
+        text = run_storage.read_console_tail(run.id, _LOG_READ_WINDOW)
+    except OSError:
+        logger.warning("Log tail read failed for run %s", run.id, exc_info=True)
+        return _LOGS_UNAVAILABLE
+    return _truncate_tail(text) or _LOGS_UNAVAILABLE
+
+
+def _run_fired_text(db: Session, run: Run) -> str:
+    """The status line, imported networks, an optional bundle verdict, and a
+    failure log tail for one fired run monitor."""
+    networks = run.networks
+    listed = ", ".join(f"{n.name} ({n.id})" for n in networks) if networks else "none"
+    status_line = f"Run {run.id} finished with status {run.status.value}"
+    if run.exit_code is not None:
+        status_line += f" (exit code {run.exit_code})"
+    lines = [f"{status_line}.", f"Imported networks: {listed}"]
+    if run.kind == "bundle":
+        lines += ["", settle_bundle_run(db, run)]
+    if run.status in _FAILURE_STATUSES:
+        lines += ["", "Recent logs:", _log_tail(run)]
+    return "\n".join(lines)
+
+
+def _run_outcome_text(db: Session, monitor: AgentMonitor) -> str:
+    outcome = monitor.outcome or {}
+    if monitor.state == MonitorState.EXPIRED:
+        status = outcome.get("status", "unknown")
+        return (
+            f"Monitor {monitor.id} on run {monitor.name} ({monitor.subject_id}) "
+            f"timed out; the run is still {status}. "
+            f"Call monitor({monitor.subject_id}) to keep waiting."
+        )
+    if monitor.state == MonitorState.CLEARED:
+        status = outcome.get("status", "unknown")
+        return (
+            f"Monitor {monitor.id} on run {monitor.name} ({monitor.subject_id}) "
+            f"cleared: {status}."
+        )
+    run = db.get(Run, monitor.subject_id)
+    if run is None:
+        return f"Run {monitor.name} ({monitor.subject_id}) is no longer available."
+    return _run_fired_text(db, run)
+
+
+def _task_success_text(monitor: AgentMonitor, result: Any) -> str:
+    header = f"Task {monitor.name} ({monitor.subject_id}) finished."
+    data = result.get("data") if isinstance(result, dict) else None
+    if isinstance(data, str):
+        return f"{header} at commit {data}"
+    rendered = json.dumps(data, default=str)[:_RESULT_JSON_CAP]
+    return f"{header}\n{rendered}"
+
+
+def _task_outcome_text(monitor: AgentMonitor) -> str:
+    outcome = monitor.outcome or {}
+    if monitor.state == MonitorState.EXPIRED:
+        state = outcome.get("state", "unknown")
+        return (
+            f"Monitor {monitor.id} on task {monitor.name} ({monitor.subject_id}) "
+            f"timed out; the task is still {state}. "
+            f"Call monitor({monitor.subject_id}) to keep waiting."
+        )
+    if monitor.state == MonitorState.CLEARED:
+        state = outcome.get("state", "unknown")
+        return (
+            f"Monitor {monitor.id} on task {monitor.name} ({monitor.subject_id}) "
+            f"cleared: {state}."
+        )
+    if outcome.get("state") == "FAILURE":
+        return (
+            f"Task {monitor.name} ({monitor.subject_id}) failed: {outcome.get('error')}"
+        )
+    result = outcome.get("result")
+    if isinstance(result, dict) and result.get("status") == "error":
+        return (
+            f"Task {monitor.name} ({monitor.subject_id}) failed: {result.get('error')}"
+        )
+    return _task_success_text(monitor, result)
+
+
+def outcome_text(db: Session, monitor: AgentMonitor) -> str:
+    """One model-facing paragraph reporting a settled monitor's outcome."""
+    if monitor.kind == MonitorKind.RUN:
+        return _run_outcome_text(db, monitor)
+    return _task_outcome_text(monitor)
+
+
+__all__ = [
+    "MONITOR_MAX_TIMEOUT",
+    "RUN_FIRE_STATUSES",
+    "TASK_DEFAULT_TIMEOUT",
+    "Delivery",
+    "arm_monitor",
+    "claim_deliveries",
+    "evaluate_monitors",
+    "outcome_text",
+]

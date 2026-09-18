@@ -39,6 +39,7 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentSession,
+    MonitorKind,
     Project,
     ProjectMember,
     ProjectRole,
@@ -47,7 +48,7 @@ from pypsa_app.backend.models import (
     SnakedispatchBackend,
     User,
 )
-from pypsa_app.backend.services.agent import resume as resume_module
+from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
 from pypsa_app.backend.services.project_workdir import create_session_dir
 from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
@@ -249,8 +250,9 @@ async def test_interview_loop_walks_policy_to_post_oracle(
     pixi: None,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # _prepare_resume never calls turns.start itself, but a resume that did
-    # would otherwise try to reach a real model. Stubbed defensively.
+    # evaluate_monitors/outcome_text never call turns.start themselves, but a
+    # delivery that did would otherwise try to reach a real model. Stubbed
+    # defensively.
     monkeypatch.setattr(app.state.turns, "start", lambda **_kw: None)
 
     user = db.scalar(select(User).where(User.username == "system"))
@@ -344,12 +346,20 @@ async def test_interview_loop_walks_policy_to_post_oracle(
         settled = _wait_for_terminal(run_id)
         assert settled.status is RunStatus.COMPLETED
 
-        # 6. _prepare_resume settles the bundle and reports the verdict.
-        resume_payload = resume_module._prepare_resume(
-            run_id, app.state.backend_registry
+        # 6. arming and evaluating a monitor for the run settles the bundle
+        # and reports the verdict through its outcome text.
+        monitor = monitors_module.arm_monitor(
+            db,
+            session=session,
+            kind=MonitorKind.RUN,
+            subject_id=run_id,
+            name=str(run_id),
+            message="watching the bundle run",
         )
-        assert resume_payload is not None
-        assert "Bundle verdict: pass" in resume_payload["prompt"]
+        await monitors_module.evaluate_monitors()
+        db.refresh(monitor)
+        text = monitors_module.outcome_text(db, monitor)
+        assert "Bundle verdict: pass" in text
 
         # negative branch: Results has no content yet, so post-oracle fails
         # on the missing result figure. The tracker's absent "runs" key is
