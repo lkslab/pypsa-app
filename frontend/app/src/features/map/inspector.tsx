@@ -1,0 +1,314 @@
+/**
+ * The map lens' inspector panel: a right-side detail view for the current
+ * selection, one bus, one branch or a multi-location set. Plain data props
+ * plus onSelect (drill into a set), onClose (clear the selection) and
+ * onShowInTables (jump to the tables lens), no internal state.
+ */
+import { X } from "lucide-react"
+import { IconButton } from "@/components/icon-button"
+import { Button } from "@/components/ui/button"
+import { CarrierSwatch } from "@/components/ComponentValue"
+import type { MapGeoResponse, MapMetricsResponse } from "@/lib/api/client"
+import { formatNumber } from "@/lib/format"
+import { aggregate, branchValues, breakdown, formatValue, type BranchMetric, type BusMetric } from "./model"
+
+const BRANCH_CAP = 6
+
+export type InspectorTarget =
+  | { kind: "bus"; index: number }
+  | { kind: "branch"; index: number }
+  | { kind: "set"; locations: string[] }
+
+/** First `n` items, plus how many were left off. */
+function capped<T>(items: T[], n: number): { shown: T[]; overflow: number } {
+  return { shown: items.slice(0, n), overflow: Math.max(0, items.length - n) }
+}
+
+function PanelHeader({ title, onClose }: { title: string; onClose: () => void }) {
+  return (
+    <div className="mb-2 flex items-center justify-between gap-2">
+      <div className="truncate text-sm font-medium">{title}</div>
+      <IconButton label="Close" size="icon-sm" variant="ghost" onClick={onClose}>
+        <X className="size-3.5" />
+      </IconButton>
+    </div>
+  )
+}
+
+function Row({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-muted-foreground">{label}</span>
+      <span className="truncate">{children}</span>
+    </div>
+  )
+}
+
+function CarrierRow({
+  carrier,
+  value,
+  unit,
+  colorFor,
+  nameFor,
+}: {
+  carrier: string
+  value: number
+  unit: string
+  colorFor: (c: string) => string
+  nameFor: (c: string) => string
+}) {
+  return (
+    <div className="flex items-center justify-between gap-2 text-xs">
+      <span className="flex min-w-0 items-center gap-1.5 truncate">
+        <CarrierSwatch color={colorFor(carrier)} />
+        <span className="truncate">{nameFor(carrier)}</span>
+      </span>
+      <span className="shrink-0 text-muted-foreground">{formatValue(value, unit)}</span>
+    </div>
+  )
+}
+
+function BusPanel({
+  index,
+  geo,
+  metrics,
+  metric,
+  unit,
+  colorFor,
+  nameFor,
+  onClose,
+  onShowInTables,
+}: {
+  index: number
+  geo: MapGeoResponse
+  metrics: MapMetricsResponse | undefined
+  metric: BusMetric
+  unit: string
+  colorFor: (c: string) => string
+  nameFor: (c: string) => string
+  onClose: () => void
+  onShowInTables: (component: string, row: string) => void
+}) {
+  const location = geo.locations.name[index]
+  const bus = geo.locations.bus[index]
+  const country = geo.locations.country[index]
+  const vNom = geo.locations.v_nom[index]
+  const rows = metrics ? breakdown(metrics, metric, bus) : []
+  const total = rows.reduce((sum, r) => sum + r.value, 0)
+  const touching = geo.edges.name.filter(
+    (_, i) => geo.edges.loc0[i] === location || geo.edges.loc1[i] === location,
+  )
+  const { shown: branchesShown, overflow } = capped(touching, BRANCH_CAP)
+
+  return (
+    <>
+      <PanelHeader title={location} onClose={onClose} />
+      <div className="mb-2 text-xs text-muted-foreground">
+        {`${bus} · ${geo.carrier ?? "–"} · ${vNom != null ? `${vNom} kV` : "–"} · ${country ?? "–"}`}
+      </div>
+      <div className="mb-3 text-sm font-medium">{formatValue(total, unit)}</div>
+
+      {rows.length > 0 && (
+        <div className="mb-3 flex flex-col gap-1">
+          <div className="text-xs font-medium text-muted-foreground">By carrier</div>
+          {rows.map((r) => (
+            <CarrierRow key={r.carrier} carrier={r.carrier} value={r.value} unit={unit} colorFor={colorFor} nameFor={nameFor} />
+          ))}
+        </div>
+      )}
+
+      {touching.length > 0 && (
+        <div className="mb-3 flex flex-col gap-1">
+          <div className="text-xs font-medium text-muted-foreground">Branches</div>
+          <div className="flex flex-col gap-0.5 text-xs">
+            {branchesShown.map((name) => (
+              <div key={name} className="truncate">
+                {name}
+              </div>
+            ))}
+            {overflow > 0 && <div className="text-muted-foreground">+{overflow} more</div>}
+          </div>
+        </div>
+      )}
+
+      <Button variant="outline" size="sm" onClick={() => onShowInTables("Bus", bus)}>
+        Show in tables
+      </Button>
+    </>
+  )
+}
+
+function BranchPanel({
+  index,
+  geo,
+  metrics,
+  unit,
+  colorFor,
+  nameFor,
+  onClose,
+  onShowInTables,
+}: {
+  index: number
+  geo: MapGeoResponse
+  metrics: MapMetricsResponse | undefined
+  unit: string
+  colorFor: (c: string) => string
+  nameFor: (c: string) => string
+  onClose: () => void
+  onShowInTables: (component: string, row: string) => void
+}) {
+  const { component, name, carrier, loc0, loc1, length } = geo.edges
+  const edgeName = name[index]
+  const edgeComponent = component[index]
+  const edgeCarrier = carrier[index]
+  // Nominal, optimal and expanded capacity share one payload unit (always
+  // "MW"), so every row formats with the panel's `unit` prop.
+  const nominal = branchValues(geo, metrics, "nominal_capacity")[index]
+  const optimal = branchValues(geo, metrics, "optimal_capacity")[index]
+  const expanded = branchValues(geo, metrics, "expanded_capacity")[index]
+
+  return (
+    <>
+      <PanelHeader title={edgeName} onClose={onClose} />
+      <div className="mb-3 flex flex-col gap-1 text-xs">
+        <Row label="Component">{edgeComponent}</Row>
+        <Row label="Carrier">
+          {edgeCarrier ? (
+            <span className="flex items-center justify-end gap-1.5">
+              <CarrierSwatch color={colorFor(edgeCarrier)} />
+              {nameFor(edgeCarrier)}
+            </span>
+          ) : (
+            "–"
+          )}
+        </Row>
+        <Row label="Route">{`${loc0[index]} → ${loc1[index]}`}</Row>
+        <Row label="Length">{length[index] != null ? `${formatNumber(length[index])} km` : "–"}</Row>
+        <Row label="Nominal">{nominal != null ? formatValue(nominal, unit) : "–"}</Row>
+        {optimal != null && <Row label="Optimal">{formatValue(optimal, unit)}</Row>}
+        {expanded != null && <Row label="Expanded">{formatValue(expanded, unit)}</Row>}
+      </div>
+
+      <Button variant="outline" size="sm" onClick={() => onShowInTables(edgeComponent, edgeName)}>
+        Show in tables
+      </Button>
+    </>
+  )
+}
+
+function SetPanel({
+  locations,
+  geo,
+  metrics,
+  metric,
+  unit,
+  colorFor,
+  nameFor,
+  onSelect,
+  onClose,
+}: {
+  locations: string[]
+  geo: MapGeoResponse
+  metrics: MapMetricsResponse | undefined
+  metric: BusMetric
+  unit: string
+  colorFor: (c: string) => string
+  nameFor: (c: string) => string
+  onSelect: (location: string) => void
+  onClose: () => void
+}) {
+  const busByLocation = new Map(geo.locations.name.map((locationName, i) => [locationName, geo.locations.bus[i]]))
+  const buses = locations.flatMap((loc) => {
+    const bus = busByLocation.get(loc)
+    return bus ? [bus] : []
+  })
+  const rows = metrics ? aggregate(metrics, metric, buses).rows : []
+
+  return (
+    <>
+      <PanelHeader title={`${locations.length} buses selected`} onClose={onClose} />
+
+      {rows.length > 0 && (
+        <div className="mb-3 flex flex-col gap-1">
+          {rows.map((r) => (
+            <CarrierRow key={r.carrier} carrier={r.carrier} value={r.value} unit={unit} colorFor={colorFor} nameFor={nameFor} />
+          ))}
+        </div>
+      )}
+
+      <div className="flex flex-col gap-0.5">
+        {locations.map((loc) => (
+          <button
+            key={loc}
+            type="button"
+            onClick={() => onSelect(loc)}
+            className="truncate rounded-md px-1 py-0.5 text-left text-xs hover:bg-muted"
+          >
+            {loc}
+          </button>
+        ))}
+      </div>
+    </>
+  )
+}
+
+export function MapInspector(props: {
+  target: InspectorTarget
+  geo: MapGeoResponse
+  metrics: MapMetricsResponse | undefined
+  busMetric: BusMetric
+  branchMetric: BranchMetric
+  unit: string
+  colorFor: (c: string) => string
+  nameFor: (c: string) => string
+  onSelect: (location: string) => void
+  onClose: () => void
+  onShowInTables: (component: string, row: string) => void
+}) {
+  // branchMetric only informs the unit the caller resolves for a branch target;
+  // the panel itself always shows all three branch metrics side by side.
+  const { target, geo, metrics, busMetric, unit, colorFor, nameFor, onSelect, onClose, onShowInTables } = props
+
+  return (
+    <div className="flex w-72 shrink-0 flex-col overflow-y-auto border-l bg-background p-3">
+      {target.kind === "bus" && (
+        <BusPanel
+          index={target.index}
+          geo={geo}
+          metrics={metrics}
+          metric={busMetric}
+          unit={unit}
+          colorFor={colorFor}
+          nameFor={nameFor}
+          onClose={onClose}
+          onShowInTables={onShowInTables}
+        />
+      )}
+      {target.kind === "branch" && (
+        <BranchPanel
+          index={target.index}
+          geo={geo}
+          metrics={metrics}
+          unit={unit}
+          colorFor={colorFor}
+          nameFor={nameFor}
+          onClose={onClose}
+          onShowInTables={onShowInTables}
+        />
+      )}
+      {target.kind === "set" && (
+        <SetPanel
+          locations={target.locations}
+          geo={geo}
+          metrics={metrics}
+          metric={busMetric}
+          unit={unit}
+          colorFor={colorFor}
+          nameFor={nameFor}
+          onSelect={onSelect}
+          onClose={onClose}
+        />
+      )}
+    </div>
+  )
+}

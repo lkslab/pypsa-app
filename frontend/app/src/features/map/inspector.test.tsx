@@ -1,0 +1,215 @@
+/**
+ * The map lens' inspector panel: one bus, one branch, or a multi-location set.
+ * Plain render tests for the three targets, plus one harness-backed test for
+ * the "Show in tables" tab-store patch (the shape MapView wires it to) and one
+ * for the panel's absence from its parent's conditional composition.
+ */
+import { render, screen } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { describe, expect, it } from "vitest"
+import { TabProvider } from "@/stores/tab-providers"
+import { useSetTabState } from "@/stores/tab-context"
+import { useTabStore, type TabEntry } from "@/stores/tabs"
+import type { MapGeoResponse, MapMetricsResponse } from "@/lib/api/client"
+import { MapInspector, type InspectorTarget } from "./inspector"
+
+const geo: MapGeoResponse = {
+  carrier: "AC",
+  carriers: [],
+  conversions: {},
+  dropped: 0,
+  units: {},
+  locations: {
+    name: ["Bus A", "Bus B", "Bus C"],
+    bus: ["A", "B", "C"],
+    x: [0, 1, 2],
+    y: [0, 0, 0],
+    country: ["DE", "FR", null],
+    v_nom: [380, 220, null],
+  },
+  edges: {
+    name: ["L1", "L2", "L3", "L4", "L5", "L6", "L7"],
+    component: Array(7).fill("Line"),
+    carrier: Array(7).fill("AC"),
+    loc0: Array(7).fill("Bus A"),
+    loc1: Array(7).fill("Bus B"),
+    x0: Array(7).fill(0),
+    y0: Array(7).fill(0),
+    x1: Array(7).fill(1),
+    y1: Array(7).fill(0),
+    capacity: Array(7).fill(1),
+    length: Array(7).fill(100),
+  },
+}
+
+const metrics: MapMetricsResponse = {
+  carrier: "AC",
+  has_results: true,
+  transmission_carriers: [],
+  units: {
+    installed_capacity: "MW",
+    optimal_capacity: "MW",
+    expanded_capacity: "MW",
+    capex: "currency",
+    nominal_capacity: "MW",
+  },
+  buses: {
+    bus: ["A", "A", "B"],
+    carrier: ["wind", "gas", "wind"],
+    installed_capacity: [100, 50, 80],
+    optimal_capacity: [120, 40, 90],
+    expanded_capacity: [20, -10, 10],
+    capex: [1000, 500, 800],
+  },
+  branches: {
+    component: Array(7).fill("Line"),
+    name: ["L1", "L2", "L3", "L4", "L5", "L6", "L7"],
+    carrier: Array(7).fill("AC"),
+    nominal_capacity: Array(7).fill(100),
+    optimal_capacity: Array(7).fill(150),
+    expanded_capacity: Array(7).fill(50),
+  },
+}
+
+const colorFor = (c: string) => `color-${c}`
+const nameFor = (c: string) => c.toUpperCase()
+
+const baseProps = {
+  geo,
+  metrics,
+  busMetric: "optimal_capacity" as const,
+  branchMetric: "optimal_capacity" as const,
+  unit: "MW",
+  colorFor,
+  nameFor,
+  onSelect: () => {},
+  onClose: () => {},
+  onShowInTables: () => {},
+}
+
+describe("MapInspector bus target", () => {
+  it("renders the meta line, total, breakdown rows and the touching-branches list", () => {
+    render(<MapInspector {...baseProps} target={{ kind: "bus", index: 0 }} />)
+
+    expect(screen.getByText("Bus A")).toBeInTheDocument()
+    expect(screen.getByText("A · AC · 380 kV · DE")).toBeInTheDocument()
+    // optimal_capacity for bus A: 120 (wind) + 40 (gas) = 160
+    expect(screen.getByText("160 MW")).toBeInTheDocument()
+    expect(screen.getByText("WIND")).toBeInTheDocument()
+    expect(screen.getByText("120 MW")).toBeInTheDocument()
+    expect(screen.getByText("GAS")).toBeInTheDocument()
+    expect(screen.getByText("40 MW")).toBeInTheDocument()
+    // 7 edges touch Bus A, capped at 6 with an overflow count.
+    expect(screen.getByText("L1")).toBeInTheDocument()
+    expect(screen.getByText("L6")).toBeInTheDocument()
+    expect(screen.queryByText("L7")).not.toBeInTheDocument()
+    expect(screen.getByText("+1 more")).toBeInTheDocument()
+  })
+
+  it("calls onClose when the close button is clicked", async () => {
+    let closed = false
+    render(<MapInspector {...baseProps} target={{ kind: "bus", index: 0 }} onClose={() => (closed = true)} />)
+    await userEvent.click(screen.getByRole("button", { name: "Close" }))
+    expect(closed).toBe(true)
+  })
+})
+
+describe("MapInspector branch target", () => {
+  it("renders the route and metric rows, and its action carries the edge's component", async () => {
+    let called: [string, string] | null = null
+    render(
+      <MapInspector
+        {...baseProps}
+        target={{ kind: "branch", index: 0 }}
+        onShowInTables={(component, row) => (called = [component, row])}
+      />,
+    )
+
+    expect(screen.getByText("L1")).toBeInTheDocument()
+    expect(screen.getByText("Line")).toBeInTheDocument()
+    expect(screen.getByText("AC")).toBeInTheDocument()
+    expect(screen.getByText("Bus A → Bus B")).toBeInTheDocument()
+    expect(screen.getByText("100 km")).toBeInTheDocument()
+    expect(screen.getByText("100 MW")).toBeInTheDocument()
+    expect(screen.getByText("150 MW")).toBeInTheDocument()
+    expect(screen.getByText("50 MW")).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole("button", { name: "Show in tables" }))
+    expect(called).toEqual(["Line", "L1"])
+  })
+})
+
+describe("MapInspector set target", () => {
+  it("renders the count, aggregate rows and the location list, and a location click calls onSelect", async () => {
+    let selected: string | null = null
+    render(
+      <MapInspector
+        {...baseProps}
+        target={{ kind: "set", locations: ["Bus A", "Bus B"] }}
+        onSelect={(loc) => (selected = loc)}
+      />,
+    )
+
+    expect(screen.getByText("2 buses selected")).toBeInTheDocument()
+    // aggregate across A and B: wind 120+90=210, gas 40
+    expect(screen.getByText("WIND")).toBeInTheDocument()
+    expect(screen.getByText("210 MW")).toBeInTheDocument()
+    expect(screen.getByText("GAS")).toBeInTheDocument()
+    expect(screen.getByText("40 MW")).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole("button", { name: "Bus A" }))
+    expect(selected).toBe("Bus A")
+  })
+})
+
+describe("MapInspector absence", () => {
+  function Composed({ target }: { target: InspectorTarget | null }) {
+    return (
+      <div>
+        <div>map</div>
+        {target && <MapInspector {...baseProps} target={target} />}
+      </div>
+    )
+  }
+
+  it("is absent from the parent's conditional when nothing is selected", () => {
+    const { rerender } = render(<Composed target={null} />)
+    expect(screen.queryByRole("button", { name: "Close" })).not.toBeInTheDocument()
+
+    rerender(<Composed target={{ kind: "bus", index: 0 }} />)
+    expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument()
+  })
+})
+
+describe("MapInspector show-in-tables tab store patch", () => {
+  const KEY = "network:n1"
+
+  function ShowInTablesHarness({ target }: { target: InspectorTarget }) {
+    const setState = useSetTabState()
+    const onShowInTables = (component: string, row: string) =>
+      setState({ view: "tables", component, row, [`tables:${component}`]: { search: row, offset: 0 } })
+    return <MapInspector {...baseProps} target={target} onShowInTables={onShowInTables} />
+  }
+
+  it("switches the lens to tables, selects the row and seeds the table's search", async () => {
+    const entry: TabEntry = { key: KEY, desc: { kind: "network", networkId: "n1" }, state: {} }
+    useTabStore.setState({
+      projects: { p1: { groups: [{ id: "g1", entries: [entry], activeKey: KEY }], focusedGroupId: "g1" } },
+      activeProjectId: "p1",
+    })
+
+    render(
+      <TabProvider groupId="g1" entry={entry} isFocused>
+        <ShowInTablesHarness target={{ kind: "bus", index: 0 }} />
+      </TabProvider>,
+    )
+
+    await userEvent.click(screen.getByRole("button", { name: "Show in tables" }))
+
+    const state = useTabStore.getState().projects.p1?.groups[0].entries[0].state
+    expect(state?.view).toBe("tables")
+    expect(state?.component).toBe("Bus")
+    expect(state?.row).toBe("A")
+    expect(state?.["tables:Bus"]).toEqual({ search: "A", offset: 0 })
+  })
+})

@@ -19,6 +19,7 @@ import { useSetTabState, useTabField, useTabState } from "@/stores/tab-context"
 import { bounds, lassoHits, type LngLat } from "./geometry"
 import { branchKeys, buildLayers, type BranchKey } from "./layers"
 import { MapHoverCard, type HoverTarget } from "./hover"
+import { MapInspector, type InspectorTarget } from "./inspector"
 import { MapLegend } from "./legend"
 import {
   BRANCH_METRICS,
@@ -423,6 +424,42 @@ export default function MapView({ networkId }: { networkId: string }) {
     [maxTotal, maxBranchValue, scale],
   )
 
+  // A single location resolves to its bus, several to a set, an edge (only
+  // once no location is selected - see the selectionCount comment above) to
+  // its branch. Null when nothing is selected, which unmounts the panel.
+  const inspectorTarget: InspectorTarget | null = useMemo(() => {
+    if (!geo) return null
+    if (selection.size === 1) {
+      const [location] = selection
+      const index = geo.locations.name.indexOf(location)
+      return index >= 0 ? { kind: "bus", index } : null
+    }
+    if (selection.size > 1) return { kind: "set", locations: [...selection] }
+    if (selectedBranch) {
+      const index = geo.edges.name.findIndex(
+        (name, i) => geo.edges.component[i] === selectedBranch.component && name === selectedBranch.name,
+      )
+      return index >= 0 ? { kind: "branch", index } : null
+    }
+    return null
+  }, [geo, selection, selectedBranch])
+
+  const inspectorUnit =
+    inspectorTarget?.kind === "branch"
+      ? (metrics?.units[resolved.branch.metric] ?? "MW")
+      : (metrics?.units[resolved.bus.metric] ?? "MW")
+
+  const onInspectorSelect = useCallback(
+    (location: string) => setMapState({ selection: [...click(clear(), location, false)] }),
+    [setMapState],
+  )
+
+  const onShowInTables = useCallback(
+    (component: string, row: string) =>
+      setTabState({ view: "tables", component, row, [`tables:${component}`]: { search: row, offset: 0 } }),
+    [setTabState],
+  )
+
   return (
     <div className="flex h-full w-full flex-col overflow-hidden">
       <MapToolbar
@@ -439,113 +476,131 @@ export default function MapView({ networkId }: { networkId: string }) {
         selectionCount={selectionCount}
         onClearSelection={clearSelection}
       />
-      <div className="relative min-h-0 flex-1 overflow-hidden">
-        <div
-          ref={surfaceRef}
-          tabIndex={-1}
-          className="absolute inset-0 outline-none"
-          onPointerDown={focusSurface}
-          onKeyDown={onSurfaceKeyDown}
-        >
-          {/* maplibre's stylesheet forces position relative on its container,
-              which beats the absolute class, so size it explicitly. */}
-          <div ref={containerRef} className="h-full w-full" />
+      <div className="flex min-h-0 flex-1">
+        <div className="relative min-h-0 flex-1 overflow-hidden">
+          <div
+            ref={surfaceRef}
+            tabIndex={-1}
+            className="absolute inset-0 outline-none"
+            onPointerDown={focusSurface}
+            onKeyDown={onSurfaceKeyDown}
+          >
+            {/* maplibre's stylesheet forces position relative on its container,
+                which beats the absolute class, so size it explicitly. */}
+            <div ref={containerRef} className="h-full w-full" />
 
-          {mode === "lasso" && (
-            <svg
-              className="absolute inset-0 h-full w-full cursor-crosshair touch-none"
-              onPointerDown={onLassoDown}
-              onPointerMove={onLassoMove}
-              onPointerUp={onLassoUp}
-              onPointerCancel={onLassoCancel}
-            >
-              {lassoPoints.length > 1 && (
-                <polyline
-                  points={lassoPoints.map(([x, y]) => `${x},${y}`).join(" ")}
-                  className="fill-primary/15 stroke-primary"
-                  strokeWidth={1.5}
-                />
-              )}
-            </svg>
-          )}
-        </div>
-
-        {noCoords && (
-          <div className="absolute inset-0 z-[5] flex items-center justify-center bg-background text-sm text-muted-foreground">
-            No buses with usable coordinates
-          </div>
-        )}
-
-        {isLoading && (
-          <div className="absolute inset-0 flex items-center justify-center bg-background/40">
-            <Spinner delay={0} />
-          </div>
-        )}
-
-        <div className="@container pointer-events-none absolute inset-0 z-10">
-          {(error || metricsError || (geo && geo.dropped > 0)) && (
-            <div className="pointer-events-auto absolute top-2 right-2 max-w-xs">
-              <Alert
-                variant={error || metricsError ? "destructive" : "default"}
-                className="bg-popover shadow-sm ring-1 ring-foreground/10"
+            {mode === "lasso" && (
+              <svg
+                className="absolute inset-0 h-full w-full cursor-crosshair touch-none"
+                onPointerDown={onLassoDown}
+                onPointerMove={onLassoMove}
+                onPointerUp={onLassoUp}
+                onPointerCancel={onLassoCancel}
               >
-                <AlertDescription>
-                  {error
-                    ? errorMessage(error)
-                    : metricsError
-                      ? errorMessage(metricsError)
-                      : `${geo!.dropped} buses without coordinates are not on the map`}
-                </AlertDescription>
-              </Alert>
+                {lassoPoints.length > 1 && (
+                  <polyline
+                    points={lassoPoints.map(([x, y]) => `${x},${y}`).join(" ")}
+                    className="fill-primary/15 stroke-primary"
+                    strokeWidth={1.5}
+                  />
+                )}
+              </svg>
+            )}
+          </div>
+
+          {noCoords && (
+            <div className="absolute inset-0 z-[5] flex items-center justify-center bg-background text-sm text-muted-foreground">
+              No buses with usable coordinates
             </div>
           )}
 
-          {geo && (
-            <div className="pointer-events-auto">
-              <MapPalette
-                mode={mode}
-                onMode={(m) => setMapState({ mode: m })}
-                onFit={fit}
-                search={{ query, onQuery: setQuery, hits, onPick: onSearchPick }}
-                layers={{
-                  keys: branchKeys(geo),
-                  hidden,
-                  onToggle: toggleHiddenLayer,
-                  basemap,
-                  onBasemap: setBasemap,
-                }}
+          {isLoading && (
+            <div className="absolute inset-0 flex items-center justify-center bg-background/40">
+              <Spinner delay={0} />
+            </div>
+          )}
+
+          <div className="@container pointer-events-none absolute inset-0 z-10">
+            {(error || metricsError || (geo && geo.dropped > 0)) && (
+              <div className="pointer-events-auto absolute top-2 right-2 max-w-xs">
+                <Alert
+                  variant={error || metricsError ? "destructive" : "default"}
+                  className="bg-popover shadow-sm ring-1 ring-foreground/10"
+                >
+                  <AlertDescription>
+                    {error
+                      ? errorMessage(error)
+                      : metricsError
+                        ? errorMessage(metricsError)
+                        : `${geo!.dropped} buses without coordinates are not on the map`}
+                  </AlertDescription>
+                </Alert>
+              </div>
+            )}
+
+            {geo && (
+              <div className="pointer-events-auto">
+                <MapPalette
+                  mode={mode}
+                  onMode={(m) => setMapState({ mode: m })}
+                  onFit={fit}
+                  search={{ query, onQuery: setQuery, hits, onPick: onSearchPick }}
+                  layers={{
+                    keys: branchKeys(geo),
+                    hidden,
+                    onToggle: toggleHiddenLayer,
+                    basemap,
+                    onBasemap: setBasemap,
+                  }}
+                />
+              </div>
+            )}
+
+            {geo && (
+              <div className="pointer-events-auto">
+                <MapLegend
+                  title={legendTitle}
+                  unit={legendUnit}
+                  lineUnit={legendLineUnit}
+                  entries={legendEntries}
+                  onToggle={toggleHiddenCarrier}
+                  references={legendRefs}
+                />
+              </div>
+            )}
+
+            {hover && geo && (
+              <MapHoverCard
+                target={hover.target}
+                geo={geo}
+                metrics={metrics}
+                metric={resolved.bus.metric}
+                branchMetric={resolved.branch.metric}
+                unit={hoverUnit}
+                colorFor={colorFor}
+                nameFor={nameFor}
+                className="pointer-events-none"
+                style={{ left: hover.x + 12, top: hover.y + 12 }}
               />
-            </div>
-          )}
-
-          {geo && (
-            <div className="pointer-events-auto">
-              <MapLegend
-                title={legendTitle}
-                unit={legendUnit}
-                lineUnit={legendLineUnit}
-                entries={legendEntries}
-                onToggle={toggleHiddenCarrier}
-                references={legendRefs}
-              />
-            </div>
-          )}
-
-          {hover && geo && (
-            <MapHoverCard
-              target={hover.target}
-              geo={geo}
-              metrics={metrics}
-              metric={resolved.bus.metric}
-              branchMetric={resolved.branch.metric}
-              unit={hoverUnit}
-              colorFor={colorFor}
-              nameFor={nameFor}
-              className="pointer-events-none"
-              style={{ left: hover.x + 12, top: hover.y + 12 }}
-            />
-          )}
+            )}
+          </div>
         </div>
+
+        {geo && inspectorTarget && (
+          <MapInspector
+            target={inspectorTarget}
+            geo={geo}
+            metrics={metrics}
+            busMetric={resolved.bus.metric}
+            branchMetric={resolved.branch.metric}
+            unit={inspectorUnit}
+            colorFor={colorFor}
+            nameFor={nameFor}
+            onSelect={onInspectorSelect}
+            onClose={clearSelection}
+            onShowInTables={onShowInTables}
+          />
+        )}
       </div>
     </div>
   )
