@@ -37,6 +37,7 @@ import {
 import { useActiveRunCount } from "@/lib/api/queries"
 import { isMac, KEYS } from "@/lib/keys"
 import { readJson, writeJson } from "@/lib/storage"
+import { shortVersion } from "./version"
 import { logout, useAuth } from "@/stores/auth"
 import { usePaletteStore } from "@/stores/palette"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
@@ -116,9 +117,6 @@ const isCachedVersion = (v: unknown): v is CachedVersion =>
 
 const readCachedVersion = (): CachedVersion | null => readJson(VERSION_CACHE_KEY, isCachedVersion)
 
-// Drop the local segment (+g<sha>.d<date>) and the .postN tag, the badge keeps just the release and dev count.
-export const shortVersion = (version: string): string => version.split("+")[0].replace(/\.post\d+/, "")
-
 /**
  * Version chip beside the brand. Shows the app version, hovering reveals the
  * pypsa version too. Paints the cached payload first so it never flashes empty.
@@ -141,7 +139,7 @@ function VersionBadge() {
         render={
           <Badge
             variant="default"
-            className="ml-auto group-data-[collapsible=icon]:hidden"
+            className="ml-auto text-2xs px-1.5 group-data-[collapsible=icon]:hidden"
           >
             v{short}
           </Badge>

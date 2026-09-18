@@ -14,7 +14,8 @@ import { SidebarProvider } from "@/components/ui/sidebar"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { useShellStore } from "@/stores/shell"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
-import { Sidebar, shortVersion } from "./Sidebar"
+import { Sidebar } from "./Sidebar"
+import { shortVersion } from "./version"
 
 let authState = {
   mode: "single-user" as string,
