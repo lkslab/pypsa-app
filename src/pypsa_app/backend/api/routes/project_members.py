@@ -26,6 +26,7 @@ from pypsa_app.backend.services.project_members import (
     lookup_users,
     remove_member,
 )
+from pypsa_app.backend.settings import settings
 
 router = APIRouter()
 
@@ -97,11 +98,10 @@ def lookup_project_members(
 ) -> MemberLookupResponse:
     """Search active users by username or email, to add as a member.
 
-    Autocomplete substring matching is a sharing feature Task 3 gates behind
-    a setting (`settings.sharing_member_lookup_enabled`); until that lands,
-    it is always on.
+    Substring matching is gated behind `settings.sharing_member_lookup_enabled`;
+    off, only an exact username or email match returns.
     """
-    users = lookup_users(db, q, autocomplete=True)
+    users = lookup_users(db, q, autocomplete=settings.sharing_member_lookup_enabled)
     return MemberLookupResponse(
         data=[UserPublicResponse.model_validate(u) for u in users]
     )

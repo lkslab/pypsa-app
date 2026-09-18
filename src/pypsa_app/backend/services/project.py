@@ -41,6 +41,7 @@ from pypsa_app.backend.services.project_workdir import (
     delete_project_dir,
     ensure_app_dir,
 )
+from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -144,10 +145,11 @@ def list_projects_page(
     An admin isn't exempted from this filter, admin access to other projects
     is still resolved through ``require_project``.
     """
+    visible_enabled = settings.sharing_instance_visible_enabled
     query = (
         select(Project)
         .options(selectinload(Project.members))
-        .where(visible_projects_clause(user))
+        .where(visible_projects_clause(user, instance_visible_enabled=visible_enabled))
     )
 
     query = apply_filter_to_query(
@@ -167,7 +169,14 @@ def list_projects_page(
     projects = db.scalars(projects_query).all()
 
     return ProjectListResponse(
-        data=[project_response(p, effective_role(user, p)) for p in projects],
+        data=[
+            project_response(
+                p,
+                effective_role(user, p, instance_visible_enabled=visible_enabled),
+                instance_visible_enabled=visible_enabled,
+            )
+            for p in projects
+        ],
         meta=ProjectListMeta.model_validate(list_meta(total, filters, len(projects))),
     )
 
@@ -274,10 +283,14 @@ def update_project(
     return project
 
 
-def project_response(project: Project, access: Access) -> ProjectResponse:
+def project_response(
+    project: Project, access: Access, *, instance_visible_enabled: bool
+) -> ProjectResponse:
     """A project's response, stamped with the access it was resolved under.
 
     The role is always resolved by the caller. The check below is defensive.
+    Reports ``instance_visible=False`` while the setting is disabled, even
+    when the row itself still carries the flag from before it was turned off.
     """
     role = access.role
     if role is None:  # pragma: no cover - defensive
@@ -291,7 +304,7 @@ def project_response(project: Project, access: Access) -> ProjectResponse:
         workflow_url=project.workflow_url,
         workflow_sha=project.workflow_sha,
         workflow_ref=project.workflow_ref,
-        instance_visible=project.instance_visible,
+        instance_visible=instance_visible_enabled and project.instance_visible,
         is_personal=project.is_personal,
         effective_role=role,
         via_admin=access.via_admin,

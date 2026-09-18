@@ -103,6 +103,10 @@ export const VERSION: components["schemas"]["VersionResponse"] = {
     oidc_enabled: false,
     oidc_provider_name: null,
   },
+  sharing: {
+    instance_visible: true,
+    member_lookup: true,
+  },
   map_style_url: "",
   map_style_url_dark: "",
 }

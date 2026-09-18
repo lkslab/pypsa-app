@@ -28,6 +28,7 @@ from pypsa_app.backend.policy import Access, effective_role, satisfies
 from pypsa_app.backend.services.agent.turns import TurnRegistry
 from pypsa_app.backend.services.backend_registry import BackendRegistry
 from pypsa_app.backend.services.project import ensure_personal_project
+from pypsa_app.backend.settings import settings
 
 
 def get_db() -> Generator[Session]:
@@ -148,7 +149,11 @@ def resolve_access(
     if project is None:
         raise HTTPException(404, not_found)
 
-    access = effective_role(user, project)
+    access = effective_role(
+        user,
+        project,
+        instance_visible_enabled=settings.sharing_instance_visible_enabled,
+    )
     if access.role is None:
         raise HTTPException(404, not_found)
     if not satisfies(access, minimum):
@@ -275,7 +280,12 @@ def load_networks(
         raise HTTPException(404, "One or more networks not found")
 
     for network in networks:
-        if not satisfies(effective_role(user, network.project), ProjectRole.VIEWER):
+        access = effective_role(
+            user,
+            network.project,
+            instance_visible_enabled=settings.sharing_instance_visible_enabled,
+        )
+        if not satisfies(access, ProjectRole.VIEWER):
             raise HTTPException(404, "One or more networks not found")
 
     return networks

@@ -765,6 +765,27 @@ class Settings(BaseSettings):
         json_schema_extra={"server_only": True, "category": "Application"},
     )
 
+    # Sharing
+    sharing_instance_visible_enabled: bool = Field(
+        default=True,
+        description=(
+            "Allow a project owner to mark their project instance-wide visible, "
+            "granting every active user an implicit viewer role on it. Off "
+            "refuses the flag everywhere: no implicit viewer, no listing, and "
+            "responses report it false even where the row still carries it."
+        ),
+        json_schema_extra={"server_only": True, "category": "Sharing"},
+    )
+    sharing_member_lookup_enabled: bool = Field(
+        default=True,
+        description=(
+            "Allow substring matching when a project owner searches for a user "
+            "to add as a member. Off restricts a search to an exact username or "
+            "email match."
+        ),
+        json_schema_extra={"server_only": True, "category": "Sharing"},
+    )
+
     @model_validator(mode="after")
     def validate_mode_matrix(self) -> Self:
         # Must run before resolve_database_url, whose assignment would mark

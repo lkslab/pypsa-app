@@ -4871,6 +4871,25 @@
     "title": "SetupRequest",
     "type": "object"
    },
+   "SharingCapabilities": {
+    "description": "Which sharing settings are on, so the client knows which UI to offer.\n\nLocal mode reports both false: there is only one user, so neither\ninstance-wide visibility nor a member search means anything there.",
+    "properties": {
+     "instance_visible": {
+      "title": "Instance Visible",
+      "type": "boolean"
+     },
+     "member_lookup": {
+      "title": "Member Lookup",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "instance_visible",
+     "member_lookup"
+    ],
+    "title": "SharingCapabilities",
+    "type": "object"
+   },
    "StatisticSpec": {
     "description": "One statistic in a batch, tagged with the key its result comes back under.",
     "properties": {
@@ -5499,6 +5518,9 @@
       "title": "Runs Enabled",
       "type": "boolean"
      },
+     "sharing": {
+      "$ref": "#/components/schemas/SharingCapabilities"
+     },
      "version": {
       "title": "Version",
       "type": "string"
@@ -5513,6 +5535,7 @@
      "agent",
      "agent_models",
      "auth",
+     "sharing",
      "map_style_url",
      "map_style_url_dark"
     ],
@@ -10218,7 +10241,7 @@
   },
   "/api/v1/projects/{project_id}/members/lookup": {
    "get": {
-    "description": "Search active users by username or email, to add as a member.\n\nAutocomplete substring matching is a sharing feature Task 3 gates behind\na setting (`settings.sharing_member_lookup_enabled`); until that lands,\nit is always on.",
+    "description": "Search active users by username or email, to add as a member.\n\nSubstring matching is gated behind `settings.sharing_member_lookup_enabled`;\noff, only an exact username or email match returns.",
     "operationId": "lookup_project_members_api_v1_projects__project_id__members_lookup_get",
     "parameters": [
      {

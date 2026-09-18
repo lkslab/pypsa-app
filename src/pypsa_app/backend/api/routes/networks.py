@@ -48,6 +48,7 @@ from pypsa_app.backend.services.network_queries import (
 )
 from pypsa_app.backend.services.network_registration import register_network_path
 from pypsa_app.backend.services.record import component_page
+from pypsa_app.backend.settings import settings
 
 # Anything outside printable ASCII (so headers, which starlette encodes as
 # latin-1, never choke on it), plus quotes and slashes that would break out
@@ -87,7 +88,12 @@ def register_network(
         db, user, body.project_id, ProjectRole.EDITOR, request=request
     )
     network = register_network_path(db, Path(body.path), user, project)
-    return network_response(network, effective_role(user, project))
+    access = effective_role(
+        user,
+        project,
+        instance_visible_enabled=settings.sharing_instance_visible_enabled,
+    )
+    return network_response(network, access)
 
 
 @router.get("/{network_id}")

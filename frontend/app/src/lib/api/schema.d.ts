@@ -1573,9 +1573,8 @@ export interface paths {
          * Lookup Project Members
          * @description Search active users by username or email, to add as a member.
          *
-         *     Autocomplete substring matching is a sharing feature Task 3 gates behind
-         *     a setting (`settings.sharing_member_lookup_enabled`); until that lands,
-         *     it is always on.
+         *     Substring matching is gated behind `settings.sharing_member_lookup_enabled`;
+         *     off, only an exact username or email match returns.
          */
         get: operations["lookup_project_members_api_v1_projects__project_id__members_lookup_get"];
         put?: never;
@@ -3985,6 +3984,19 @@ export interface components {
             username: string;
         };
         /**
+         * SharingCapabilities
+         * @description Which sharing settings are on, so the client knows which UI to offer.
+         *
+         *     Local mode reports both false: there is only one user, so neither
+         *     instance-wide visibility nor a member search means anything there.
+         */
+        SharingCapabilities: {
+            /** Instance Visible */
+            instance_visible: boolean;
+            /** Member Lookup */
+            member_lookup: boolean;
+        };
+        /**
          * StatisticSpec
          * @description One statistic in a batch, tagged with the key its result comes back under.
          */
@@ -4282,6 +4294,7 @@ export interface components {
             pypsa_version: string;
             /** Runs Enabled */
             runs_enabled: boolean;
+            sharing: components["schemas"]["SharingCapabilities"];
             /** Version */
             version: string;
         };

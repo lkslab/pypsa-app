@@ -20,6 +20,7 @@ from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import ProjectRole, UserStatus
 from pypsa_app.backend.services.project_members import lookup_users
+from pypsa_app.backend.settings import settings
 from tests.helpers.users import (
     add_member,
     add_project,
@@ -304,6 +305,30 @@ def test_lookup_service_autocomplete_false_substring_is_empty(db: Session) -> No
         results = lookup_users(session, "onlysubstr", autocomplete=False)
 
     assert results == []
+
+
+def test_lookup_route_substring_is_empty_when_disabled_exact_email_still_returns(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = add_user(db)
+    project = add_project(db, owner)
+    target = add_user(db, email="findme@example.com")
+    authenticate_as(app, owner)
+    monkeypatch.setattr(settings, "sharing_member_lookup_enabled", False)
+    client = TestClient(app)
+
+    substring = client.get(
+        f"/projects/{project.id}/members/lookup", params={"q": "findme"}
+    )
+    assert substring.status_code == 200
+    assert substring.json()["data"] == []
+
+    exact = client.get(
+        f"/projects/{project.id}/members/lookup",
+        params={"q": "findme@example.com"},
+    )
+    assert exact.status_code == 200
+    assert [u["username"] for u in exact.json()["data"]] == [target.username]
 
 
 def test_each_write_logs_exactly_one_event_with_expected_fields(

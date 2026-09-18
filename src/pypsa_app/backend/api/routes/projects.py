@@ -124,7 +124,11 @@ def create_project_endpoint(
     project = create_project(
         db, owner=user, name=body.name, description=body.description
     )
-    return project_response(project, Access(role=ProjectRole.OWNER, via_admin=False))
+    return project_response(
+        project,
+        Access(role=ProjectRole.OWNER, via_admin=False),
+        instance_visible_enabled=settings.sharing_instance_visible_enabled,
+    )
 
 
 @router.get("/{project_id}")
@@ -132,7 +136,11 @@ def get_project(
     auth: Annotated[Authorized[Project], Depends(require_project())],
 ) -> ProjectResponse:
     """Get a project by ID."""
-    return project_response(auth.model, auth.access)
+    return project_response(
+        auth.model,
+        auth.access,
+        instance_visible_enabled=settings.sharing_instance_visible_enabled,
+    )
 
 
 @router.get("/{project_id}/contents")
@@ -156,11 +164,17 @@ def update_project_endpoint(
     A personal project's name cannot be changed, only its description and
     instance_visible.
     """
-    # Task 3 wires this to a settings flag; every instance allows it until then.
+    visible_enabled = settings.sharing_instance_visible_enabled
     project = update_project(
-        db, auth.model, body, actor=auth.user, instance_visible_enabled=True
+        db,
+        auth.model,
+        body,
+        actor=auth.user,
+        instance_visible_enabled=visible_enabled,
     )
-    return project_response(project, auth.access)
+    return project_response(
+        project, auth.access, instance_visible_enabled=visible_enabled
+    )
 
 
 @router.delete("/{project_id}")
@@ -224,7 +238,11 @@ async def register_project(
         )
         return JSONResponse(status_code=202, content=queued.model_dump())
     project = await run_in_threadpool(register_project_dir, db, Path(body.path), user)
-    return project_response(project, Access(role=ProjectRole.OWNER, via_admin=False))
+    return project_response(
+        project,
+        Access(role=ProjectRole.OWNER, via_admin=False),
+        instance_visible_enabled=settings.sharing_instance_visible_enabled,
+    )
 
 
 @local_router.get(
