@@ -405,6 +405,7 @@ export default function MapView({ networkId }: { networkId: string }) {
   )
 
   const legendUnit = metrics?.units[resolved.bus.metric] ?? "MW"
+  const legendLineUnit = metrics?.units[resolved.branch.metric] ?? legendUnit
   const busMetricLabel = BUS_METRICS.find((m) => m.id === buses)?.label ?? buses
   const legendTitle = resolved.bus.fallback ? `${busMetricLabel} (showing installed capacity)` : busMetricLabel
   const legendEntries = useMemo(
@@ -522,6 +523,7 @@ export default function MapView({ networkId }: { networkId: string }) {
               <MapLegend
                 title={legendTitle}
                 unit={legendUnit}
+                lineUnit={legendLineUnit}
                 entries={legendEntries}
                 onToggle={toggleHiddenCarrier}
                 references={legendRefs}

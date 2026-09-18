@@ -22,11 +22,12 @@ export interface LegendReferences {
 export function MapLegend(props: {
   title: string
   unit: string
+  lineUnit?: string
   entries: LegendEntry[]
   onToggle: (carrier: string) => void
   references: LegendReferences
 }) {
-  const { title, unit, entries, onToggle, references } = props
+  const { title, unit, lineUnit, entries, onToggle, references } = props
   if (entries.length === 0) return null
 
   const size = Math.max(4, ...references.circles.map((c) => c.radiusPx * 2), references.line?.widthPx ?? 0)
@@ -82,7 +83,7 @@ export function MapLegend(props: {
                   className="stroke-foreground/50"
                 />
               </svg>
-              {formatValue(references.line.value, unit)}
+              {formatValue(references.line.value, lineUnit ?? unit)}
             </div>
           )}
         </div>

@@ -61,6 +61,30 @@ describe("MapLegend", () => {
     expect(screen.getByText("500 MW")).toBeInTheDocument()
   })
 
+  it("formats the reference line with lineUnit when it differs from the circle unit", () => {
+    render(
+      <MapLegend
+        title="t"
+        unit="MW"
+        lineUnit="currency"
+        entries={entries}
+        onToggle={vi.fn()}
+        references={references}
+      />,
+    )
+    // Circles keep the bus unit (MW formatting).
+    expect(screen.getByText("900 MW")).toBeInTheDocument()
+    expect(screen.getByText("200 MW")).toBeInTheDocument()
+    // The line uses lineUnit (currency formatting drops the "MW" suffix).
+    expect(screen.queryByText("500 MW")).not.toBeInTheDocument()
+    expect(screen.getByText("500")).toBeInTheDocument()
+  })
+
+  it("falls back to unit for the line when lineUnit is not given", () => {
+    render(<MapLegend title="t" unit="MW" entries={entries} onToggle={vi.fn()} references={references} />)
+    expect(screen.getByText("500 MW")).toBeInTheDocument()
+  })
+
   it("renders no line when references.line is null", () => {
     const { container } = render(
       <MapLegend title="t" unit="MW" entries={entries} onToggle={vi.fn()} references={{ circles: [], line: null }} />,
