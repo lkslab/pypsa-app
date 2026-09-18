@@ -15,15 +15,15 @@ import { errorMessage } from "@/lib/api/client"
 import { useMapGeo, useMapMetrics, useVersion } from "@/lib/api/queries"
 import { useCarrierColors } from "@/lib/registry/carriers"
 import { useIsDark } from "@/stores/theme"
-import { useTabField, useTabState } from "@/stores/tab-context"
+import { useSetTabState, useTabField, useTabState } from "@/stores/tab-context"
 import { bounds, lassoHits, type LngLat } from "./geometry"
 import { branchKeys, buildLayers, type BranchKey } from "./layers"
-import { CarrierChip, SelectionChip } from "./chips"
 import { MapHoverCard, type HoverTarget } from "./hover"
 import { BRANCH_METRICS, BUS_METRICS, branchValues, busGlyphs, resolveMetrics, type BranchMetric, type BusMetric } from "./model"
 import { maxVisibleTotal } from "./glyphs"
 import { MapPalette, type Basemap } from "./palette"
 import { branchKeyOf, clear, click, lasso, parseBranch, type MapMode, type Selection } from "./selection"
+import { MapToolbar } from "./toolbar"
 import { basemapStyle } from "./use-basemap"
 
 type ClickHandler = NonNullable<MapboxOverlayProps["onClick"]>
@@ -66,27 +66,34 @@ export default function MapView({ networkId }: { networkId: string }) {
   })
   const [busesField] = useTabField("buses", "optimal_capacity")
   const [branchesField] = useTabField("branches", "optimal_capacity")
-  const [scaleField] = useTabField("scale", "")
+  const [scaleField, setScaleField] = useTabField("scale", "")
+  const setTabState = useSetTabState()
   const { data: version } = useVersion()
   const { data: geo, isLoading, error } = useMapGeo(networkId, carrier)
   const { data: metrics, error: metricsError } = useMapMetrics(networkId, carrier)
   const { colorFor, nameFor } = useCarrierColors(networkId)
   const isDark = useIsDark()
 
-  // Wired in later by Task 5's toolbar. An unrecognised or unset value falls
-  // back to the preset default so glyphs still render meanwhile.
+  // An unrecognised or unset value falls back to the preset default so glyphs
+  // still render meanwhile.
   const buses: BusMetric = BUS_METRICS.some((m) => m.id === busesField) ? (busesField as BusMetric) : "optimal_capacity"
   const branches: BranchMetric = BRANCH_METRICS.some((m) => m.id === branchesField)
     ? (branchesField as BranchMetric)
     : "optimal_capacity"
   const scale = Number(scaleField) || 1
   const resolved = useMemo(() => resolveMetrics(metrics, buses, branches), [metrics, buses, branches])
+  const onMetrics = useCallback(
+    (patch: { preset?: string; buses?: BusMetric; branches?: BranchMetric }) => setTabState(patch),
+    [setTabState],
+  )
 
   const selection: Selection = useMemo(() => new Set(mapState.selection), [mapState.selection])
   const hidden = useMemo(() => new Set(mapState.hidden), [mapState.hidden])
   const hiddenCarriers = useMemo(() => new Set(mapState.hiddenCarriers), [mapState.hiddenCarriers])
   const selectedBranch = useMemo(() => parseBranch(mapState.branch), [mapState.branch])
   const mode = mapState.mode
+  const selectionCount = selectedBranch ? 1 : selection.size
+  const clearSelection = useCallback(() => setMapState({ selection: [], branch: "" }), [setMapState])
 
   const glyphs = useMemo(
     () => (geo ? busGlyphs(geo, metrics, resolved.bus.metric, hiddenCarriers) : []),
@@ -372,7 +379,20 @@ export default function MapView({ networkId }: { networkId: string }) {
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden">
-      {/* Task 5 fills this space with the preset/metric/scale toolbar. */}
+      <MapToolbar
+        carriers={geo?.carriers ?? []}
+        carrier={carrier}
+        onCarrier={setCarrier}
+        buses={buses}
+        branches={branches}
+        onMetrics={onMetrics}
+        resolved={resolved}
+        hasResults={metrics?.has_results ?? false}
+        scale={scale}
+        onScale={(s) => setScaleField(String(s))}
+        selectionCount={selectionCount}
+        onClearSelection={clearSelection}
+      />
       <div className="relative min-h-0 flex-1 overflow-hidden">
         <div
           ref={surfaceRef}
@@ -417,13 +437,6 @@ export default function MapView({ networkId }: { networkId: string }) {
         )}
 
         <div className="@container pointer-events-none absolute inset-0 z-10">
-          {geo && (
-            <div className="pointer-events-auto absolute top-2 left-2 flex items-center gap-2">
-              <CarrierChip carriers={geo.carriers} value={geo.carrier ?? ""} onChange={setCarrier} />
-              <SelectionChip count={selection.size} onClear={() => setMapState({ selection: [] })} />
-            </div>
-          )}
-
           {(error || metricsError || (geo && geo.dropped > 0)) && (
             <div className="pointer-events-auto absolute top-2 right-2 max-w-xs">
               <Alert
