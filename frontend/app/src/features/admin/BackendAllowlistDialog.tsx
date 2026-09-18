@@ -111,11 +111,11 @@ export function BackendAllowlistDialog({
             </ul>
           </div>
         )}
-        <DialogFooter className="sm:justify-between">
+        <DialogFooter className="md:justify-between">
           <Button type="button" variant="outline" onClick={() => setChecked(new Set())} disabled={loading}>
             Clear
           </Button>
-          <div className="flex flex-col-reverse gap-2 sm:flex-row">
+          <div className="flex flex-col-reverse gap-2 md:flex-row">
             <DialogClose render={<Button variant="outline" className="min-w-24" />}>Cancel</DialogClose>
             <Button
               type="button"
