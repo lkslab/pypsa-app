@@ -73,6 +73,14 @@ describe("parseRange / formatRange round trip", () => {
     expect(parseRange("abc/def", snapshotHorizon, false, "snapshot")).toEqual({ start: 0, end: 50 })
   })
 
+  it("rejects a field with an empty side instead of treating it as a real range", () => {
+    // on a non-timestamp axis Number("") is 0, so a naive split would read these as {10,0} and {0,1}
+    expect(parseRange("10/", snapshotHorizon, false, "snapshot")).toEqual({ start: 0, end: 50 })
+    expect(parseRange("/10", snapshotHorizon, false, "snapshot")).toEqual({ start: 0, end: 50 })
+    expect(parseRange("/", snapshotHorizon, false, "snapshot")).toEqual({ start: 0, end: 50 })
+    expect(parseRange(" /10", snapshotHorizon, false, "snapshot")).toEqual({ start: 0, end: 50 })
+  })
+
   it("round trips on ISO timestamps", () => {
     const r = { start: 24, end: 96 }
     const field = formatRange(r, datetimeHorizon, true)
@@ -106,6 +114,38 @@ describe("parseRange / formatRange round trip", () => {
       start: 216,
       end: 240,
     })
+  })
+})
+
+describe("offset-less timestamps (naive UTC)", () => {
+  // the server's snapshot axis is a naive TIMESTAMP - map_frames emits offset-less ISO
+  // strings like "2024-01-01T00:00:00" with no Z, which must parse as UTC, never local time
+  const naiveHorizon: MapHorizon = {
+    start: "2024-01-01T00:00:00",
+    end: "2024-07-01T00:00:00",
+    count: 4368,
+  }
+
+  it("spans the offset-less horizon in whole UTC hours", () => {
+    expect(horizonSpan(naiveHorizon, true)).toBe(4368)
+  })
+
+  it("round trips a range through parseRange/formatRange on an offset-less horizon", () => {
+    const r = { start: 24, end: 48 }
+    const field = formatRange(r, naiveHorizon, true)
+    expect(parseRange(field, naiveHorizon, true, "h")).toEqual(r)
+  })
+
+  it("selects step indices from offset-less step labels", () => {
+    const steps = {
+      start: ["2024-01-01T00:00:00", "2024-01-02T00:00:00", "2024-01-03T00:00:00"],
+      weight: [24, 24, 24],
+    }
+    expect(stepIndices(steps, { start: 24, end: 72 }, naiveHorizon, true)).toEqual([1, 2])
+  })
+
+  it("labels an offset-less position in UTC, not the local timezone", () => {
+    expect(labelAt(24, naiveHorizon, true)).toBe("2 Jan 2024, 00:00")
   })
 })
 
@@ -212,6 +252,16 @@ describe("aggregateFrames", () => {
     expect(buses.bus).toEqual(["b1", "b2"])
     expect(branches.value).toEqual([null])
     expect(branches.name).toEqual(["l1"])
+  })
+
+  it("gives a null flow, not a fabricated zero, when the selected weights sum to zero", () => {
+    const zeroWeightFrames: MapFramesResponse = {
+      ...frames,
+      steps: { start: ["s0"], weight: [0] },
+      branches: { ...frames.branches, flow: [[10]] },
+    }
+    const { branches } = aggregateFrames(zeroWeightFrames, [0])
+    expect(branches.value).toEqual([null])
   })
 })
 

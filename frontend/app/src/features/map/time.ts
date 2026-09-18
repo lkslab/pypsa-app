@@ -32,15 +32,21 @@ function clamp(value: number, lo: number, hi: number): number {
   return Math.min(Math.max(value, lo), hi)
 }
 
+/** An ISO string's epoch millis, treating an offset-less value as UTC - the server's naive-timestamp axis, never local time. */
+function epochOf(value: string): number {
+  const hasOffset = /Z$|[+-]\d{2}:\d{2}$/.test(value)
+  return Date.parse(hasOffset ? value : `${value}Z`)
+}
+
 /** A raw axis value (ISO or position string) converted to a position. */
 function positionOf(value: string, h: MapHorizon, datetime: boolean): number {
-  if (datetime) return (Date.parse(value) - Date.parse(h.start)) / (60 * 60 * 1000)
+  if (datetime) return (epochOf(value) - epochOf(h.start)) / (60 * 60 * 1000)
   return Number(value) - Number(h.start)
 }
 
 /** A position converted back to a raw axis value (ISO or position string). */
 function isoAt(position: number, h: MapHorizon, datetime: boolean): string {
-  if (datetime) return new Date(Date.parse(h.start) + position * 60 * 60 * 1000).toISOString()
+  if (datetime) return new Date(epochOf(h.start) + position * 60 * 60 * 1000).toISOString()
   return String(position + Number(h.start))
 }
 
@@ -69,7 +75,7 @@ export function parseRange(field: string, h: MapHorizon, datetime: boolean, step
   if (!field) return whole
 
   const parts = field.split("/")
-  if (parts.length !== 2) return whole
+  if (parts.length !== 2 || !parts[0].trim() || !parts[1].trim()) return whole
 
   const startPos = positionOf(parts[0], h, datetime)
   const endPos = positionOf(parts[1], h, datetime)
@@ -159,8 +165,8 @@ function weightedMean(column: (number | null)[][], weight: number[], indices: nu
       any = true
     }
   }
-  if (!any) return null
-  return den !== 0 ? num / den : 0
+  if (!any || den === 0) return null
+  return num / den
 }
 
 /**
