@@ -1,10 +1,11 @@
 """A subagent's own child session is read-only and hidden from the default
-listing, and stopping or deleting the parent reaches into the whole tree.
+listing, stopping or deleting the parent reaches into the whole tree, and the
+dispatch back channel spawns one for real.
 
-Route-level behavior (refusals, listing) goes through the app test client;
-the cascade itself (``descendant_sessions``, ``cancel_session_turns``,
-``delete_agent_session``) is exercised directly against ORM-built child
-trees, since nothing in this phase yet dispatches a subagent for real.
+Route-level behavior (refusals, listing, dispatch) goes through the app test
+client; the cascade itself (``descendant_sessions``, ``cancel_session_turns``,
+``delete_agent_session``) and the depth walk are exercised directly against
+ORM-built child trees.
 """
 
 import uuid
@@ -15,19 +16,38 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from agent.subagents import DEPTH_CAP
 from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.routes.admin import router as admin_router
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import AgentMessage, AgentSession, Project, User
+from pypsa_app.backend.models import (
+    AgentMessage,
+    AgentMonitor,
+    AgentSession,
+    MonitorKind,
+    MonitorState,
+    Project,
+    ProjectRole,
+    User,
+)
+from pypsa_app.backend.services.agent.monitors import TASK_DEFAULT_TIMEOUT
 from pypsa_app.backend.services.agent.session import (
     cancel_session_turns,
     delete_agent_session,
     descendant_sessions,
 )
+from pypsa_app.backend.services.agent.subagents import (
+    AlreadyDispatchedError,
+    SubagentDepthError,
+    dispatch_subagent,
+    subagent_block,
+    subagent_depth,
+)
 from pypsa_app.backend.services.agent.turns import TurnRegistry
 from pypsa_app.backend.settings import API_V1_PREFIX
-from tests.helpers.users import add_project, add_user, admin_user
+from pypsa_app.backend.utils.agent_token import mint_turn_token
+from tests.helpers.users import add_member, add_project, add_user, admin_user
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 
@@ -379,3 +399,304 @@ def test_admin_delete_route_cascades(app: FastAPI, db: Session) -> None:
         assert fresh.get(AgentSession, parent_id) is None
         assert fresh.get(AgentSession, child_id) is None
         assert fresh.get(AgentSession, grandchild_id) is None
+
+
+# --- subagent_depth ----------------------------------------------------------
+
+
+def test_subagent_depth_is_zero_for_a_consultant_session(db: Session) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = _add_session(db, user, project)
+    db.commit()
+
+    assert subagent_depth(db, session) == 0
+
+
+def test_subagent_depth_is_one_for_a_direct_child(db: Session) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    _, _, child, _, _, _ = _build_tree(db, user, project)
+
+    assert subagent_depth(db, child) == 1
+
+
+def test_subagent_depth_is_two_for_a_grandchild(db: Session) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    _, _, _, _, grandchild, _ = _build_tree(db, user, project)
+
+    assert subagent_depth(db, grandchild) == 2
+
+
+# --- subagent_block ------------------------------------------------------------
+
+
+def test_subagent_block_is_none_for_a_consultant_session(db: Session) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = _add_session(db, user, project)
+    db.commit()
+
+    assert subagent_block(db, session) is None
+
+
+def test_subagent_block_round_trips_the_dispatch_input(db: Session) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    parent = _add_session(db, user, project)
+    parent_msg = _add_message(db, parent, status="streaming")
+    child = _add_session(
+        db,
+        user,
+        project,
+        subagent_name="fixture",
+        parent_message_id=parent_msg.id,
+        dispatch_call_id="call-xyz",
+    )
+    event = AgentMessage(
+        session_id=child.id,
+        role="event",
+        status="complete",
+        parts={
+            "version": 1,
+            "parts": [
+                {"type": "subagent-input", "input": {"question": "why", "detail": ""}}
+            ],
+        },
+    )
+    db.add(event)
+    db.commit()
+
+    block = subagent_block(db, child)
+
+    assert block == {
+        "name": "fixture",
+        "input": {"question": "why", "detail": ""},
+        "call_id": "call-xyz",
+        "depth": 1,
+    }
+
+
+# --- dispatch_subagent / the back-channel route --------------------------------
+
+
+def _mint_turn_for_session(db: Session, user: User, session: AgentSession) -> str:
+    """A turn token for an already-built ``session``, without going through
+    ``open_turn`` (which refuses to post to a subagent's own child session)."""
+    turn = AgentMessage(session_id=session.id, role="user", parts={})
+    db.add(turn)
+    db.commit()
+    return mint_turn_token(user.id, turn.id)
+
+
+def test_dispatch_creates_child_session_and_rows(
+    agent_client: TestClient, app: FastAPI, db: Session, monkeypatch
+) -> None:
+    # The real turn never runs here (no agent service is reachable in this
+    # test), only the dispatch-time rows this assertion cares about.
+    monkeypatch.setattr(app.state.turns, "start", lambda **kw: None)
+    user = admin_user(db)
+    project = add_project(db, user)
+    parent = _add_session(db, user, project)
+    token = _mint_turn_for_session(db, user, parent)
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/subagents",
+        json={"name": "fixture_scout", "input": {"question": "why"}, "call_id": "c-1"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert body["name"] == "fixture_scout"
+    assert body["status"] == "dispatched"
+
+    child = db.get(AgentSession, uuid.UUID(body["session_id"]))
+    assert child is not None
+    assert child.subagent_name == "fixture_scout"
+    assert child.dispatch_call_id == "c-1"
+    assert child.model == parent.model
+
+    messages = (
+        db.query(AgentMessage)
+        .filter(AgentMessage.session_id == child.id)
+        .order_by(AgentMessage.created_at)
+        .all()
+    )
+    assert [m.role for m in messages] == ["event", "assistant"]
+    assert messages[0].status == "complete"
+    assert messages[0].parts["parts"][0] == {
+        "type": "subagent-input",
+        "input": {"question": "why"},
+    }
+    assert messages[1].status == "streaming"
+
+    monitor = db.get(AgentMonitor, uuid.UUID(body["monitor_id"]))
+    assert monitor is not None
+    assert monitor.session_id == parent.id
+    assert monitor.subject_id == messages[1].id
+    assert monitor.kind == MonitorKind.SUBAGENT
+    assert monitor.state == MonitorState.ARMED
+    assert monitor.deadline is not None
+    # created_at and the deadline are stamped from two separate ``utcnow()``
+    # calls a beat apart, so compare with a tolerance rather than for equality.
+    drift = abs(
+        (monitor.deadline - monitor.created_at) - TASK_DEFAULT_TIMEOUT
+    ).total_seconds()
+    assert drift < 5
+
+
+def test_dispatch_starts_the_child_turn_with_the_expected_kwargs(
+    agent_client: TestClient, app: FastAPI, db: Session, monkeypatch
+) -> None:
+    calls: list[dict] = []
+    monkeypatch.setattr(app.state.turns, "start", lambda **kw: calls.append(kw))
+    user = admin_user(db)
+    project = add_project(db, user)
+    parent = _add_session(db, user, project)
+    parent.model = "gpt-test"
+    db.commit()
+    token = _mint_turn_for_session(db, user, parent)
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/subagents",
+        json={"name": "fixture_scout", "input": {"question": "why"}, "call_id": "c-1"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 201, r.text
+    assert len(calls) == 1
+    kwargs = calls[0]
+    assert kwargs["session_id"] == uuid.UUID(r.json()["session_id"])
+    assert kwargs["history"] == []
+    assert kwargs["prompt"] == ""
+    assert kwargs["model"] == "gpt-test"
+    assert kwargs["instructions"] is None
+    assert kwargs["active_skill"] is None
+    assert kwargs["monitors"] is None
+    assert kwargs["subagent"] == {
+        "name": "fixture_scout",
+        "input": {"question": "why"},
+        "call_id": "c-1",
+        "depth": 1,
+    }
+
+
+def test_dispatch_duplicate_call_id_is_409(
+    agent_client: TestClient, app: FastAPI, db: Session, monkeypatch
+) -> None:
+    monkeypatch.setattr(app.state.turns, "start", lambda **kw: None)
+    user = admin_user(db)
+    project = add_project(db, user)
+    parent = _add_session(db, user, project)
+    token = _mint_turn_for_session(db, user, parent)
+    payload = {
+        "name": "fixture_scout",
+        "input": {"question": "why"},
+        "call_id": "dup-1",
+    }
+
+    first = agent_client.post(
+        f"{AGENT_PREFIX}/subagents",
+        json=payload,
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert first.status_code == 201, first.text
+
+    second = agent_client.post(
+        f"{AGENT_PREFIX}/subagents",
+        json=payload,
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert second.status_code == 409
+    assert second.json()["detail"] == "already dispatched"
+
+
+def test_dispatch_past_the_depth_cap_is_422(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = admin_user(db)
+    project = add_project(db, user)
+    # depth-2 chain: consultant -> child (depth 1) -> grandchild (depth 2).
+    _, _, _, _, grandchild, _ = _build_tree(db, user, project)
+    token = _mint_turn_for_session(db, user, grandchild)
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/subagents",
+        json={"name": "fixture_scout", "input": {}, "call_id": None},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 422
+    assert r.json()["detail"] == f"subagent depth cap of {DEPTH_CAP} exceeded"
+
+
+def test_dispatch_bad_token_is_401(agent_client: TestClient) -> None:
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/subagents",
+        json={"name": "fixture_scout", "input": {}},
+        headers={"Authorization": "Bearer garbage"},
+    )
+
+    assert r.status_code == 401
+
+
+def test_dispatch_viewer_token_is_403(agent_client: TestClient, db: Session) -> None:
+    owner = admin_user(db)
+    project = add_project(db, owner)
+    viewer = add_user(db)
+    add_member(db, project, viewer, ProjectRole.VIEWER)
+    session = _add_session(db, viewer, project)
+    token = _mint_turn_for_session(db, viewer, session)
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/subagents",
+        json={"name": "fixture_scout", "input": {}},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 403
+
+
+def test_dispatch_service_raises_domain_errors_directly(db: Session) -> None:
+    """The service layer's own contract, independent of the HTTP mapping."""
+    user = admin_user(db)
+    project = add_project(db, user)
+    parent = _add_session(db, user, project)
+    turn = _add_message(db, parent, status="streaming")
+
+    dispatch_subagent(
+        db,
+        turn=turn,
+        user=user,
+        project=project,
+        name="fixture_scout",
+        input_data={},
+        call_id="only-once",
+    )
+
+    with pytest.raises(AlreadyDispatchedError):
+        dispatch_subagent(
+            db,
+            turn=turn,
+            user=user,
+            project=project,
+            name="fixture_scout",
+            input_data={},
+            call_id="only-once",
+        )
+
+    _, _, _, _, grandchild, _ = _build_tree(db, user, project)
+    deep_turn = _add_message(db, grandchild, status="streaming")
+    with pytest.raises(SubagentDepthError):
+        dispatch_subagent(
+            db,
+            turn=deep_turn,
+            user=user,
+            project=project,
+            name="fixture_scout",
+            input_data={},
+            call_id=None,
+        )
