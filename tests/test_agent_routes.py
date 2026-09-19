@@ -1992,6 +1992,7 @@ def test_agent_workspace_without_workflow_falls_back_to_the_default_workflow(
     assert r.json()["status"] == "pending"
     assert calls == [
         {
+            "label": "Workspace clone",
             "project_id": str(project.id),
             "workflow_url": settings.default_workflow_repo,
             "ref": settings.default_workflow_ref,
@@ -2069,11 +2070,13 @@ def test_agent_workspace_requeue_uses_the_pinned_ref_not_the_request_ref(
     assert second.status_code == 200, second.text
     assert calls == [
         {
+            "label": "Workspace clone",
             "project_id": str(project.id),
             "workflow_url": "https://example.com/study.git",
             "ref": "release-v1",
         },
         {
+            "label": "Workspace clone",
             "project_id": str(project.id),
             "workflow_url": "https://example.com/study.git",
             "ref": "release-v1",
@@ -2247,7 +2250,7 @@ def test_post_monitor_arms_the_callers_task_with_thirty_minute_deadline(
     user = add_user(db, UserRole.ADMIN)
     token, session, _project = _mint_turn_with_project(db, user)
     task_id = uuid.uuid4()
-    db.add(TaskOwner(task_id=str(task_id), user_id=user.id))
+    db.add(TaskOwner(task_id=str(task_id), user_id=user.id, label="a task"))
     db.commit()
 
     r = agent_client.post(
@@ -2324,7 +2327,7 @@ def test_post_monitor_task_owned_by_another_user_is_404(
     token, _session, _project = _mint_turn_with_project(db, user)
     other_user = add_user(db, UserRole.ADMIN)
     task_id = uuid.uuid4()
-    db.add(TaskOwner(task_id=str(task_id), user_id=other_user.id))
+    db.add(TaskOwner(task_id=str(task_id), user_id=other_user.id, label="a task"))
     db.commit()
 
     r = agent_client.post(

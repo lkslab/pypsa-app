@@ -40,6 +40,7 @@ const geo: MapGeoResponse = {
     y1: Array(7).fill(0),
     capacity: Array(7).fill(1),
     length: Array(7).fill(100),
+    geometry: Array(7).fill(null),
   },
 }
 

@@ -51,6 +51,7 @@ async def create_agent_workspace(
             create_workspace_flow,
             owner=context.user,
             db=db,
+            label="Workspace clone",
             project_id=str(project.id),
             workflow_url=workflow_url,
             ref=ref,

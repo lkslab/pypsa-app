@@ -10,7 +10,7 @@ import { api, unwrap } from "@/lib/api/client"
 import { runTask } from "@/lib/api/tasks"
 import type { EChartsOption } from "@/components/chart"
 import type { ChartBlock, KpiBlock, VizType } from "./blocks"
-import { blockTitle, specKey, VIZ_ENGINE } from "./blocks"
+import { specKey, VIZ_ENGINE } from "./blocks"
 import { fetchStat, type TightFrame } from "./stat-batcher"
 
 export interface StatSeries {
@@ -160,7 +160,6 @@ export function usePlotQuery(networkIds: string[], block: ChartBlock, enabled = 
     queryKey: ["plot", networkIds, block.viz, specKey(block)],
     queryFn: async () => {
       const result = await runTask<{ data?: PlotlyFigure }>(
-        `Plot: ${blockTitle(block)}`,
         async () =>
           unwrap(
             await api.POST("/api/v1/plots/generate", {

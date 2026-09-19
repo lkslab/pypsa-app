@@ -49,7 +49,7 @@ export function MonitorCard({
           type="button"
           aria-expanded={!collapsed}
           onClick={toggle}
-          className="flex w-full items-center gap-2.5 px-2.5 py-[5px] text-2xs font-medium"
+          className="flex w-full items-center gap-2.5 px-2.5 py-1 text-2xs font-medium"
         >
           <Loader2 className="size-3 shrink-0 animate-spin text-info" />
           <span className="flex-1 text-left">Waiting on {monitorSummary(monitors)}</span>

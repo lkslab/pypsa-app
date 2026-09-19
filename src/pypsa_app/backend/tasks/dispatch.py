@@ -6,12 +6,14 @@ task_id is the Prefect flow-run UUID as a string.
 """
 
 import logging
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
 import httpx
 from prefect.client.orchestration import get_client
+from prefect.client.schemas.filters import FlowRunFilter, FlowRunFilterId
 from prefect.client.schemas.objects import FlowRun, State, StateType
 from prefect.deployments.flow_runs import arun_deployment
 from prefect.exceptions import ObjectNotFound
@@ -22,7 +24,11 @@ from starlette.concurrency import run_in_threadpool
 
 from pypsa_app.backend.errors import TaskBackendUnavailableError
 from pypsa_app.backend.models import TaskOwner, User
-from pypsa_app.backend.schemas.task import TaskQueuedResponse, TaskStatusResponse
+from pypsa_app.backend.schemas.task import (
+    TaskQueuedResponse,
+    TaskState,
+    TaskStatusResponse,
+)
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.tasks.serving import DEPLOYMENT_NAME
 
@@ -32,14 +38,18 @@ logger = logging.getLogger(__name__)
 # nothing left to protect.
 OWNERSHIP_RETENTION = timedelta(seconds=86400)
 
+# read_flow_runs is capped by the server's own default page limit. Mirrors
+# services.agent.monitors's own batching for the same reason.
+_FLOW_RUN_QUERY_BATCH = 200
 
-def _record_owner(db: Session, task_id: str, user_id: UUID) -> None:
+
+def _record_owner(db: Session, task_id: str, user_id: UUID, label: str) -> None:
     """Persist who may read this task's result, and drop rows past the TTL.
 
     Committed before the caller gets the id back, since the client may poll the
     moment it does.
     """
-    db.add(TaskOwner(task_id=task_id, user_id=user_id))
+    db.add(TaskOwner(task_id=task_id, user_id=user_id, label=label[:255]))
     # Naive UTC: the column is TIMESTAMP WITHOUT TIME ZONE, as every other
     # created_at here is, so an aware bound would be compared in server time.
     cutoff = datetime.now(UTC).replace(tzinfo=None) - OWNERSHIP_RETENTION
@@ -48,9 +58,13 @@ def _record_owner(db: Session, task_id: str, user_id: UUID) -> None:
 
 
 async def queue_task(
-    flow: Flow[Any, Any], *, owner: User, db: Session, **kwargs: object
+    flow: Flow[Any, Any], *, owner: User, db: Session, label: str, **kwargs: object
 ) -> TaskQueuedResponse:
-    """Submit ``flow`` for ``owner`` and return the standard queued response."""
+    """Submit ``flow`` for ``owner`` and return the standard queued response.
+
+    ``label`` names the task for the owner (e.g. in a task listing) and is
+    never passed to the flow itself.
+    """
     try:
         flow_run = await arun_deployment(
             f"{flow.name}/{DEPLOYMENT_NAME}", parameters=dict(kwargs), timeout=0
@@ -63,7 +77,7 @@ async def queue_task(
         msg = "Task backend is starting up, retry shortly"
         raise TaskBackendUnavailableError(msg) from e
     task_id = str(flow_run.id)
-    await run_in_threadpool(_record_owner, db, task_id, owner.id)
+    await run_in_threadpool(_record_owner, db, task_id, owner.id, label)
     logger.debug("Queued flow run", extra={"flow_name": flow.name, "task_id": task_id})
 
     return TaskQueuedResponse(
@@ -122,6 +136,47 @@ async def status_from_flow_run(task_id: str, flow_run: FlowRun) -> TaskStatusRes
                 state="PENDING",
                 message="Task is waiting to be executed",
             )
+
+
+def task_state_from_flow_run(flow_run: FlowRun) -> TaskState:
+    """Sync mapping of ``flow_run.state.type`` onto the public task-state
+    vocabulary, reading no result.
+
+    Mirrors ``status_from_flow_run``'s vocabulary, but a listing cannot afford
+    that function's own Prefect result read per row, so this is the one
+    mapping the task listing uses instead.
+    """
+    state = flow_run.state
+    if state is None:
+        return "PENDING"
+    match state.type:
+        case StateType.COMPLETED:
+            return "SUCCESS"
+        case StateType.FAILED | StateType.CRASHED:
+            return "FAILURE"
+        case StateType.CANCELLING | StateType.CANCELLED:
+            return "REVOKED"
+        case StateType.RUNNING:
+            return "PROGRESS"
+        case _:  # SCHEDULED, PENDING, PAUSED
+            return "PENDING"
+
+
+async def read_flow_runs_by_ids(ids: Sequence[UUID]) -> dict[UUID, FlowRun]:
+    """Every id's flow run, batched under the server's page cap.
+
+    Mirrors ``services.agent.monitors._read_flow_runs``.
+    """
+    by_id: dict[UUID, FlowRun] = {}
+    async with get_client() as client:
+        for start in range(0, len(ids), _FLOW_RUN_QUERY_BATCH):
+            batch = list(ids[start : start + _FLOW_RUN_QUERY_BATCH])
+            flow_runs = await client.read_flow_runs(
+                flow_run_filter=FlowRunFilter(id=FlowRunFilterId(any_=batch)),
+                limit=len(batch),
+            )
+            by_id.update({flow_run.id: flow_run for flow_run in flow_runs})
+    return by_id
 
 
 async def _completed_response(task_id: str, state: State[Any]) -> TaskStatusResponse:

@@ -100,7 +100,7 @@ jobs:
         fetch-depth: 0   # Needed for setuptools_scm
 
     - name: Install uv
-      uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1
+      uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4  # v10.1.0
       with:
         enable-cache: true
         python-version: "3.13"
@@ -151,7 +151,7 @@ jobs:
         token: ${{ secrets.KNOWLEDGE_REPO_TOKEN }}
 
     - name: Install uv
-      uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1
+      uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4  # v10.1.0
       with:
         enable-cache: true
         python-version: "3.13"
@@ -206,22 +206,21 @@ jobs:
 
   kvm:
     name: Sandbox (KVM)
-    # Hosted ubuntu-latest, not blacksmith: nested virtualization (and thus
-    # /dev/kvm) is only exposed on Azure-backed GitHub-hosted runners.
-    runs-on: ubuntu-latest
+    # Blacksmith x64 runners expose /dev/kvm (Firecracker microVMs with nested
+    # virt), so the sandbox suite runs on the same compute as every other job.
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 30
     steps:
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
-    # Shared with the integration-kvm job below. See the action for the
-    # soft-pass (no /dev/kvm at all) and hard-failure (device exists but
-    # unwritable) behavior.
+    # Shared with the integration-kvm job below. It fails the job if /dev/kvm
+    # is absent or stays unwritable, so a required check can't pass having
+    # skipped the sandbox suite.
     - uses: ./.github/actions/enable-kvm
-      id: kvm
 
     - name: Install uv
-      uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1
+      uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4  # v10.1.0
       with:
         enable-cache: true
         python-version: "3.13"
@@ -229,24 +228,25 @@ jobs:
     - name: Install dependencies
       run: uv sync --extra dev --extra server --extra sandbox
 
-    # Only the steps that need the device are gated; the SDK-mocked runtime
-    # tests below still run on a runner without it. Both images, the agent's
-    # tool-call sandbox and the dry-run/run-VM runner.
+    # Both images, the agent's tool-call sandbox and the dry-run/run-VM runner.
     - name: Build the sandbox images
-      if: steps.kvm.outputs.available == 'true'
       run: |
         bash scripts/build_sandbox_images.sh sandbox
         bash scripts/build_sandbox_images.sh runner
 
     # REQUIRE_KVM_TESTS=1 turns a would-be skip (missing device or image) into
     # a failure, and pytest exits 5 when a marker collects nothing, so this
-    # job cannot pass by silently running zero sandbox tests once a device is
-    # present. The only sanctioned zero-test pass is the no-device soft pass
-    # above.
+    # job cannot pass by silently running zero sandbox tests.
+    # PYPSA_APP_TEST_NO_NESTED_EGRESS=1 relaxes only the positive "public
+    # reachable" controls in the two egress tests: Blacksmith's user-mode
+    # gvproxy gateway can't carry a nested guest's public TLS flow, a runner
+    # limitation we can't touch from the job (lkslab/pypsa-app#250). The
+    # security assertions (private/link-local refused, tool job has no network)
+    # still run fail-closed.
     - name: Run kvm-marked tests
-      if: steps.kvm.outputs.available == 'true'
       env:
         REQUIRE_KVM_TESTS: "1"
+        PYPSA_APP_TEST_NO_NESTED_EGRESS: "1"
         SANDBOX_TEST_IMAGE: ${{ github.workspace }}/data/sandbox-images/sandbox.tar
         RUNNER_TEST_IMAGE: ${{ github.workspace }}/data/sandbox-images/runner.tar
       run: uv run --no-sync pytest -m kvm -v
@@ -278,7 +278,7 @@ jobs:
         token: ${{ secrets.KNOWLEDGE_REPO_TOKEN }}
 
     - name: Install uv
-      uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1
+      uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4  # v10.1.0
       with:
         enable-cache: true
         python-version: "3.13"
@@ -328,11 +328,10 @@ jobs:
 
   integration-kvm:
     name: Integration (KVM)
-    # Same runner class as the `kvm` job above, only hosted ubuntu-latest
-    # exposes /dev/kvm. This is the sandboxed shape of the integration suite.
-    # The `integration` job above is the unsafe-process shape, where the
-    # sandbox-only tests skip.
-    runs-on: ubuntu-latest
+    # Same Blacksmith KVM-capable runner as the `kvm` job above. This is the
+    # sandboxed shape of the integration suite; the `integration` job above is
+    # the unsafe-process shape, where the sandbox-only tests skip.
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     # `make test-stack-up` also builds both sandbox image tarballs here, on
     # top of the cold-image-build and pixi-lock-install cost the plain
     # `integration` job already budgets for.
@@ -347,15 +346,13 @@ jobs:
       with:
         token: ${{ secrets.KNOWLEDGE_REPO_TOKEN }}
 
-    # Shared with the `kvm` job above. See the action for the soft-pass
-    # (no /dev/kvm at all) and hard-failure (device exists but unwritable)
-    # behavior. The soft pass here means this job goes green having run the
-    # unsandboxed steps only, same caveat as `Sandbox (KVM)`.
+    # Shared with the `kvm` job above. It fails the job if /dev/kvm is absent
+    # or stays unwritable, so this required check can't pass having skipped the
+    # sandboxed suite.
     - uses: ./.github/actions/enable-kvm
-      id: kvm
 
     - name: Install uv
-      uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1
+      uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4  # v10.1.0
       with:
         enable-cache: true
         python-version: "3.13"
@@ -384,14 +381,12 @@ jobs:
         key: pixi-cache-${{ hashFiles('tests/integration/fixtures/workflow/pixi.lock') }}
         restore-keys: pixi-cache-
 
-    # Unlike the plain `integration` job on a roomy blacksmith runner, this one
-    # runs on a hosted ubuntu-latest (~14 GB free) yet boots the whole compose
-    # stack AND materializes both sandbox tarballs into microsandbox's store,
-    # which overruns the disk (agent boot dies on "No space left on device").
-    # Reclaim the large preinstalled toolchains this job never touches first,
-    # leaving hostedtoolcache/node and the uv install the steps above populate.
+    # This job boots the whole compose stack AND materializes both sandbox
+    # tarballs into microsandbox's store, so reclaim any large preinstalled
+    # toolchains it never touches as a precaution against the agent boot dying
+    # on "No space left on device". The rm targets tolerate missing paths, so
+    # this is a no-op for anything the runner image doesn't ship.
     - name: Free disk space
-      if: steps.kvm.outputs.available == 'true'
       run: |
         sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
           /opt/hostedtoolcache/CodeQL /usr/local/share/boost \
@@ -404,7 +399,6 @@ jobs:
     # stacks the sandbox overlay, so this job needs no extra plumbing beyond
     # what a KVM-capable dev host already gets.
     - name: Start the test stack
-      if: steps.kvm.outputs.available == 'true'
       run: make test-stack-up
 
     # PYPSA_APP_TEST_REQUIRE_SANDBOX=1 turns the sandbox-only tests' skip into
@@ -413,7 +407,6 @@ jobs:
     # restart test, whose container name matches compose's fixed naming here
     # (never on a headless run, which randomizes it).
     - name: Run integration suite
-      if: steps.kvm.outputs.available == 'true'
       env:
         PYPSA_APP_TEST_REQUIRE_SANDBOX: "1"
         PYPSA_APP_TEST_LAUNCHER_CONTAINER: pypsa-app-snakedispatch
@@ -453,7 +446,7 @@ jobs:
     # Not for a test runner. `make test-stack-up` computes the image version with
     # setuptools_scm through `uv run`.
     - name: Install uv
-      uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1
+      uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4  # v10.1.0
       with:
         enable-cache: true
         python-version: "3.13"

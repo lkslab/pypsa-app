@@ -561,9 +561,22 @@ export default function MapView({ networkId }: { networkId: string }) {
       })),
     [busTable, hiddenCarriers, nameFor, colorFor],
   )
+  // The legend cell clamps the glyph scale to [0.5, 1], since a larger card
+  // outgrows its fixed reference cell and below half scale the two reference
+  // labels collide. The drawn sizes stay true to the map: capping the max
+  // totals by (legendScale/scale)^2 picks reference values whose map-scale
+  // radii fit the cell, since both encodings are sqrt-scaled.
+  const legendScale = Math.min(Math.max(scale, 0.5), 1)
+  const legendCap = (legendScale / scale) ** 2
   const legendRefs = useMemo(
-    () => legendReferences(maxTotal, maxBranchValue, MAX_RADIUS_PX * scale, MAX_WIDTH_PX * scale),
-    [maxTotal, maxBranchValue, scale],
+    () =>
+      legendReferences(
+        maxTotal * legendCap,
+        maxBranchValue * legendCap,
+        MAX_RADIUS_PX * legendScale,
+        MAX_WIDTH_PX * legendScale,
+      ),
+    [maxTotal, maxBranchValue, legendCap, legendScale],
   )
 
   // A single location resolves to its bus, several to a set, an edge (only
@@ -615,53 +628,55 @@ export default function MapView({ networkId }: { networkId: string }) {
         selectionCount={selectionCount}
         onClearSelection={clearSelection}
       />
-      <div className="flex min-h-0 flex-1">
-        <div className="relative min-h-0 flex-1 overflow-hidden">
-          <div
-            ref={surfaceRef}
-            tabIndex={-1}
-            className="absolute inset-0 outline-none"
-            onPointerDown={focusSurface}
-            onKeyDown={onSurfaceKeyDown}
-          >
-            {/* maplibre's stylesheet forces position relative on its container,
-                which beats the absolute class, so size it explicitly. */}
-            <div ref={containerRef} className="h-full w-full" />
+      <div className="relative min-h-0 flex-1 overflow-hidden">
+        <div
+          ref={surfaceRef}
+          tabIndex={-1}
+          className="absolute inset-0 outline-none"
+          onPointerDown={focusSurface}
+          onKeyDown={onSurfaceKeyDown}
+        >
+          {/* maplibre's stylesheet forces position relative on its container,
+              which beats the absolute class, so size it explicitly. */}
+          <div ref={containerRef} className="h-full w-full" />
 
-            {mode === "lasso" && (
-              <svg
-                className="absolute inset-0 h-full w-full cursor-crosshair touch-none"
-                onPointerDown={onLassoDown}
-                onPointerMove={onLassoMove}
-                onPointerUp={onLassoUp}
-                onPointerCancel={onLassoCancel}
-              >
-                {lassoPoints.length > 1 && (
-                  <polyline
-                    points={lassoPoints.map(([x, y]) => `${x},${y}`).join(" ")}
-                    className="fill-primary/15 stroke-primary"
-                    strokeWidth={1.5}
-                  />
-                )}
-              </svg>
-            )}
+          {mode === "lasso" && (
+            <svg
+              className="absolute inset-0 h-full w-full cursor-crosshair touch-none"
+              onPointerDown={onLassoDown}
+              onPointerMove={onLassoMove}
+              onPointerUp={onLassoUp}
+              onPointerCancel={onLassoCancel}
+            >
+              {lassoPoints.length > 1 && (
+                <polyline
+                  points={lassoPoints.map(([x, y]) => `${x},${y}`).join(" ")}
+                  className="fill-primary/15 stroke-primary"
+                  strokeWidth={1.5}
+                />
+              )}
+            </svg>
+          )}
+        </div>
+
+        {noCoords && (
+          <div className="absolute inset-0 z-[5] flex items-center justify-center bg-background text-sm text-muted-foreground">
+            No buses with usable coordinates
           </div>
+        )}
 
-          {noCoords && (
-            <div className="absolute inset-0 z-[5] flex items-center justify-center bg-background text-sm text-muted-foreground">
-              No buses with usable coordinates
-            </div>
-          )}
+        {isLoading && (
+          <div className="absolute inset-0 flex items-center justify-center bg-background/40">
+            <Spinner delay={0} />
+          </div>
+        )}
 
-          {isLoading && (
-            <div className="absolute inset-0 flex items-center justify-center bg-background/40">
-              <Spinner delay={0} />
-            </div>
-          )}
-
-          <div className="@container pointer-events-none absolute inset-0 z-10">
+        <div className="@container pointer-events-none absolute inset-0 z-10">
+          {/* The column's inset caps the inspector card's height, so a long
+              selection scrolls inside the card instead of growing past the map. */}
+          <div className="absolute inset-y-2 right-2 flex flex-col items-end gap-2">
             {(error || metricsError || framesError || (geo && geo.dropped > 0)) && (
-              <div className="pointer-events-auto absolute top-2 right-2 max-w-xs">
+              <div className="pointer-events-auto max-w-xs shrink-0">
                 <Alert
                   variant={error || metricsError || framesError ? "destructive" : "default"}
                   className="bg-popover shadow-sm ring-1 ring-foreground/10"
@@ -679,73 +694,74 @@ export default function MapView({ networkId }: { networkId: string }) {
               </div>
             )}
 
-            {geo && (
-              <div className="pointer-events-auto">
-                <MapPalette
-                  mode={mode}
-                  onMode={(m) => setMapState({ mode: m })}
-                  onFit={fit}
-                  search={{ query, onQuery: setQuery, hits, onPick: onSearchPick }}
-                  layers={{
-                    keys: branchKeys(geo),
-                    hidden,
-                    onToggle: toggleHiddenLayer,
-                    basemap,
-                    onBasemap: setBasemap,
-                  }}
-                />
-              </div>
-            )}
-
-            {geo && (
-              <div className="pointer-events-auto">
-                <MapLegend
-                  title={legendTitle}
-                  unit={busUnit}
-                  lineUnit={branchUnit}
-                  entries={legendEntries}
-                  onToggle={toggleHiddenCarrier}
-                  references={legendRefs}
-                  split={split}
-                />
-              </div>
-            )}
-
-            {hover && geo && (
-              <MapHoverCard
-                ref={hoverCardRef}
-                target={hover.target}
+            {geo && inspectorTarget && (
+              <MapInspector
+                target={inspectorTarget}
                 geo={geo}
+                metrics={metrics}
                 busTable={busTable}
                 branchVals={branchVals}
                 flows={flows}
-                unit={hoverUnit}
+                split={split}
+                unit={inspectorUnit}
                 colorFor={colorFor}
                 nameFor={nameFor}
-                className="pointer-events-none"
-                style={{ left: cardOffset.left, top: cardOffset.top }}
+                onSelect={onInspectorSelect}
+                onClose={clearSelection}
+                onShowInTables={onShowInTables}
               />
             )}
           </div>
-        </div>
 
-        {geo && inspectorTarget && (
-          <MapInspector
-            target={inspectorTarget}
-            geo={geo}
-            metrics={metrics}
-            busTable={busTable}
-            branchVals={branchVals}
-            flows={flows}
-            split={split}
-            unit={inspectorUnit}
-            colorFor={colorFor}
-            nameFor={nameFor}
-            onSelect={onInspectorSelect}
-            onClose={clearSelection}
-            onShowInTables={onShowInTables}
-          />
-        )}
+          {geo && (
+            <div className="pointer-events-auto">
+              <MapPalette
+                mode={mode}
+                onMode={(m) => setMapState({ mode: m })}
+                onFit={fit}
+                search={{ query, onQuery: setQuery, hits, onPick: onSearchPick }}
+                layers={{
+                  keys: branchKeys(geo),
+                  hidden,
+                  onToggle: toggleHiddenLayer,
+                  basemap,
+                  onBasemap: setBasemap,
+                }}
+              />
+            </div>
+          )}
+
+          {geo && (
+            <div className="pointer-events-auto">
+              <MapLegend
+                title={legendTitle}
+                unit={busUnit}
+                lineUnit={branchUnit}
+                entries={legendEntries}
+                onToggle={toggleHiddenCarrier}
+                references={legendRefs}
+                split={split}
+                maxRadiusPx={MAX_RADIUS_PX * legendScale}
+              />
+            </div>
+          )}
+
+          {hover && geo && (
+            <MapHoverCard
+              ref={hoverCardRef}
+              target={hover.target}
+              geo={geo}
+              busTable={busTable}
+              branchVals={branchVals}
+              flows={flows}
+              unit={hoverUnit}
+              colorFor={colorFor}
+              nameFor={nameFor}
+              className="pointer-events-none"
+              style={{ left: cardOffset.left, top: cardOffset.top }}
+            />
+          )}
+        </div>
       </div>
 
       {timeVarying && (

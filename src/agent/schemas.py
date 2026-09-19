@@ -1,8 +1,8 @@
 """Wire schemas between pypsa-app and the agent service."""
 
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class ModelConfig(BaseModel):
@@ -65,11 +65,25 @@ class MonitorContext(BaseModel):
     notes: list[str] = Field(default_factory=list)
 
 
+class SubagentBlock(BaseModel):
+    """A dispatched subagent call, replayed as a turn of its own.
+
+    `depth` counts nesting (a subagent's own dispatch of a peer increments
+    it), checked against `agent.subagents.DEPTH_CAP` before any run starts.
+    """
+
+    name: str
+    input: dict[str, Any]
+    call_id: str | None = None
+    depth: int = 1
+
+
 class TurnRequest(BaseModel):
     session_id: str
     message_id: str
     user_id: str
-    prompt: str = Field(min_length=1)
+    prompt: str | None = None
+    subagent: SubagentBlock | None = None
     history: list[HistoryEntry] = Field(default_factory=list)
     instructions: str | None = None
     active_skill: str | None = None
@@ -79,3 +93,19 @@ class TurnRequest(BaseModel):
     exec: ExecConfig | None = None
     project: ProjectDirInfo | None = None
     knowledge: KnowledgeConfig | None = None
+
+    @model_validator(mode="after")
+    def _prompt_xor_subagent(self) -> Self:
+        """`prompt` is required exactly when `subagent` is absent.
+
+        A subagent-block payload derives its own prompt from the input
+        (`render_prompt`), so carrying both would leave one silently ignored.
+        """
+        if self.subagent is None:
+            if not self.prompt:
+                msg = "prompt is required when subagent is not set"
+                raise ValueError(msg)
+        elif self.prompt is not None:
+            msg = "prompt must not be set together with subagent"
+            raise ValueError(msg)
+        return self

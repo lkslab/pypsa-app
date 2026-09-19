@@ -51,6 +51,7 @@ from snakedispatch.backend import (
 from snakedispatch.config import LauncherConfig
 from snakedispatch.models import JobCreate
 from tests.helpers.git import git
+from tests.helpers.sandbox_env import NO_NESTED_EGRESS
 from tests.snakedispatch.fakes import write_fake_pixi
 
 if TYPE_CHECKING:
@@ -595,7 +596,8 @@ async def test_guest_cannot_reach_private_or_link_local_networks(
         assert final.exit_code == 0
 
         console = (_control_dir(workdir) / control.CONSOLE_LOG).read_text()
-        assert "public reachable" in console
+        if not NO_NESTED_EGRESS:
+            assert "public reachable" in console
         for label, _ in PRIVATE_PROBES:
             assert f"{label} refused" in console
     finally:

@@ -37,14 +37,21 @@ from pypsa_app.backend.schemas.network import (
     MapFramesResponse,
     MapGeoResponse,
     MapMetricsResponse,
+    MapSourcesResponse,
     NetworkListResponse,
     NetworkRegisterRequest,
     NetworkResponse,
     NetworkUpdate,
+    SourceValuesResponse,
 )
-from pypsa_app.backend.services.map_frames import Step, network_map_frames
+from pypsa_app.backend.services.map_frames import network_map_frames
 from pypsa_app.backend.services.map_geo import network_map
 from pypsa_app.backend.services.map_metrics import network_map_metrics
+from pypsa_app.backend.services.map_sources import (
+    network_map_sources,
+    network_source_values,
+)
+from pypsa_app.backend.services.map_time import Step
 from pypsa_app.backend.services.network_load import load_network
 from pypsa_app.backend.services.network_queries import (
     delete_network_and_record,
@@ -215,6 +222,47 @@ def get_network_map_frames(
         Path(auth.model.record_path), carrier, step=step, start=start, end=end
     )
     return MapFramesResponse(**payload)
+
+
+@router.get("/{network_id}/map/sources")
+def get_network_map_sources(
+    auth: Annotated[Authorized[Network], Depends(require_network())],
+) -> MapSourcesResponse:
+    """The map source catalog, read straight from the record.
+
+    No network is built for this either, and nothing here is cached server-side.
+    """
+    if auth.model.record_missing:
+        raise HTTPException(404, "Network record not found")
+    payload = network_map_sources(Path(auth.model.record_path))
+    return MapSourcesResponse(**payload)
+
+
+@router.get("/{network_id}/map/values")
+def get_network_map_values(
+    auth: Annotated[Authorized[Network], Depends(require_network())],
+    component: Annotated[str, Query()],
+    source: Annotated[str, Query()],
+    step: Annotated[Step | None, Query()] = None,
+    start: Annotated[datetime | None, Query()] = None,
+    end: Annotated[datetime | None, Query()] = None,
+) -> SourceValuesResponse:
+    """One source's per-member (and, if time-varying, per-step) data.
+
+    Read straight from the record, no network built and nothing cached
+    server-side. `start`/`end` window the snapshots, inclusive/exclusive.
+    """
+    if auth.model.record_missing:
+        raise HTTPException(404, "Network record not found")
+    payload = network_source_values(
+        Path(auth.model.record_path),
+        component,
+        source,
+        step=step,
+        start=start,
+        end=end,
+    )
+    return SourceValuesResponse(**payload)
 
 
 def _export_filename(name: str | None) -> str:
