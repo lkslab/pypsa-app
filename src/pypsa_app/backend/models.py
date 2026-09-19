@@ -22,7 +22,13 @@ from sqlalchemy import (
     UniqueConstraint,
     Uuid,
 )
-from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
+from sqlalchemy.orm import (
+    Mapped,
+    column_property,
+    foreign,  # noqa: F401  # referenced by name inside a string primaryjoin below
+    mapped_column,
+    relationship,
+)
 from sqlalchemy.sql import false, func
 
 from pypsa_app.backend.database import Base
@@ -406,6 +412,18 @@ class AgentSession(Base):
     instructions: Mapped[str | None] = mapped_column(Text, default=None)
     # Null means light mode, else the name of the skill governing this session.
     active_skill: Mapped[str | None] = mapped_column(String(255), default=None)
+    # Set only on a subagent's own child session: the dispatched subagent's
+    # registered name, model-facing.
+    subagent_name: Mapped[str | None] = mapped_column(String(255), default=None)
+    # The parent session's message whose dispatch call spawned this child
+    # session. No FK: a real one would be circular between agent_sessions and
+    # agent_messages in the squashed migration (precedent: AgentMonitor.subject_id);
+    # the delete cascade is service-owned.
+    parent_message_id: Mapped[uuid.UUID | None] = mapped_column(
+        index=True, default=None
+    )
+    # The dispatch call's tool-call id, echoed back to the parent turn on resume.
+    dispatch_call_id: Mapped[str | None] = mapped_column(String(255), default=None)
 
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False
@@ -432,6 +450,18 @@ class AgentSession(Base):
         cascade="all, delete-orphan",
         order_by="AgentMonitor.created_at",
     )
+    # No FK backing `parent_message_id` (see above), so the join is spelled
+    # out and the relationship stays read-only.
+    parent_message: Mapped["AgentMessage | None"] = relationship(
+        primaryjoin="foreign(AgentSession.parent_message_id) == AgentMessage.id",
+        viewonly=True,
+    )
+
+    @property
+    def parent_session_id(self) -> uuid.UUID | None:
+        """The parent session's id, via the dispatching message, or null for
+        a non-subagent session."""
+        return self.parent_message.session_id if self.parent_message else None
 
 
 class AgentMessage(Base):
@@ -475,6 +505,7 @@ class MonitorKind(enum.StrEnum):
 
     RUN = "run"
     TASK = "task"
+    SUBAGENT = "subagent"
 
 
 class MonitorState(enum.StrEnum):

@@ -66,8 +66,41 @@ class FigurePart(BaseModel):
     media_type: str
 
 
+class SubagentInputPart(BaseModel):
+    """The input a dispatch call handed to a subagent, replayed in the parent turn."""
+
+    type: Literal["subagent-input"]
+    input: dict[str, Any]
+
+
+class SubagentOutputPart(BaseModel):
+    """A subagent's own turn result, the phase 1 ``SubagentEnvelope`` shape
+    (``output``, ``error``, ``requests``, ``input_tokens``, ``output_tokens``)."""
+
+    type: Literal["output"]
+    envelope: dict[str, Any]
+
+
+class SubagentRefPart(BaseModel):
+    """A dispatched subagent call as the parent session sees it: a link to
+    the child session plus the envelope it resumed with."""
+
+    type: Literal["subagent-ref"]
+    session_id: UUID
+    name: str
+    envelope: dict[str, Any]
+
+
 MessagePart = Annotated[
-    TextPart | ToolCallPart | ReportRefPart | RunRefPart | ChangeCardPart | FigurePart,
+    TextPart
+    | ToolCallPart
+    | ReportRefPart
+    | RunRefPart
+    | ChangeCardPart
+    | FigurePart
+    | SubagentInputPart
+    | SubagentOutputPart
+    | SubagentRefPart,
     Field(discriminator="type"),
 ]
 
@@ -86,10 +119,10 @@ MessageStatus = Literal["complete", "streaming", "error", "cancelled", "interrup
 
 
 class MonitorResponse(BaseModel):
-    """One armed or settled watch over a run or Prefect task."""
+    """One armed or settled watch over a run, Prefect task, or subagent."""
 
     id: UUID
-    kind: Literal["run", "task"]
+    kind: Literal["run", "task", "subagent"]
     subject_id: UUID
     name: str
     state: Literal["armed", "fired", "expired", "cleared"]
@@ -97,6 +130,8 @@ class MonitorResponse(BaseModel):
     # Set for a run-kind monitor, null for a task-kind one or a run-kind one
     # whose subject no longer exists (the outer join in active_monitors).
     run_status: RunStatus | None = None
+    # Set for a subagent-kind monitor, the dispatched child session's id.
+    child_session_id: UUID | None = None
 
 
 class AgentMonitorArm(BaseModel):
@@ -107,6 +142,22 @@ class AgentMonitorArm(BaseModel):
     timeout: int | None = Field(default=None, ge=1, le=7200)
 
 
+class SubagentDispatchRequest(BaseModel):
+    """A parent turn's dispatch call, relayed to the back channel to spawn
+    the child session."""
+
+    name: str = Field(min_length=1, max_length=255)
+    input: dict[str, Any]
+    call_id: str | None = Field(default=None, max_length=255)
+
+
+class SubagentDispatchResponse(BaseModel):
+    monitor_id: UUID
+    session_id: UUID
+    name: str
+    status: Literal["dispatched"]
+
+
 class AgentSessionResponse(BaseModel):
     id: UUID
     name: str
@@ -115,6 +166,10 @@ class AgentSessionResponse(BaseModel):
     project_id: UUID
     instructions: str | None = None
     active_skill: str | None = None
+    # Set only on a subagent's own child session.
+    subagent_name: str | None = None
+    parent_message_id: UUID | None = None
+    parent_session_id: UUID | None = None
     created_at: datetime
     updated_at: datetime
     # Set by the route, not the ORM, every currently armed monitor on this

@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0012
+Revision ID: 0013
 Revises:
-Create Date: 2026-09-19 10:44:24.657739
+Create Date: 2026-09-19 23:05:48.274519
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0012"
+revision: str = "0013"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -127,6 +127,9 @@ def upgrade() -> None:
         sa.Column("model", sa.String(length=255), nullable=True),
         sa.Column("instructions", sa.Text(), nullable=True),
         sa.Column("active_skill", sa.String(length=255), nullable=True),
+        sa.Column("subagent_name", sa.String(length=255), nullable=True),
+        sa.Column("parent_message_id", sa.Uuid(), nullable=True),
+        sa.Column("dispatch_call_id", sa.String(length=255), nullable=True),
         sa.Column(
             "created_at",
             sa.TIMESTAMP(),
@@ -142,6 +145,12 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(
+        op.f("ix_agent_sessions_parent_message_id"),
+        "agent_sessions",
+        ["parent_message_id"],
+        unique=False,
     )
     op.create_index(
         op.f("ix_agent_sessions_project_id"),

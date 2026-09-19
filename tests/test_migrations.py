@@ -69,7 +69,7 @@ def test_run_migrations_refuses_an_unknown_stamped_revision(
 
     message = str(excinfo.value)
     assert "deadbeef" in message
-    assert "0012" in message  # the head this build knows
+    assert "0013" in message  # the head this build knows
 
 
 def test_run_migrations_resets_on_unknown_revision_when_enabled(
