@@ -55,7 +55,7 @@ def _catalog_network() -> pypsa.Network:
     (mirroring `ac_dc_meshed`'s `Bus.country`): frame-only, absent from the
     manifest. `Generator.efficiency` is connection-scoped (`bus="connection"`
     in the registry, since it is a per-port attribute) and time-varying.
-    `Generator.p_nom` is an ordinary static attribute; `Generator.p_max_pu`
+    `Generator.p_nom` is an ordinary static attribute, `Generator.p_max_pu`
     is time-varying but component-scoped.
     """
     n = pypsa.Network()
@@ -448,10 +448,10 @@ def _connection_network() -> pypsa.Network:
     """A three-port and a two-port Link, sharing the `efficiency` attribute.
 
     `conv3`'s `efficiency`/`efficiency2` fold into one manifest attribute
-    keyed per output bus (datarecord's own `bus="connection"` scoping); the
-    canonical (first output, lowest connection `order_key`) port must read
-    back the same value `n.links.efficiency` reports - the `bus1`-relative
-    one, never `efficiency2`'s `bus2` value.
+    keyed per output bus (datarecord's own `bus="connection"` scoping), and
+    the canonical (first output, lowest connection `order_key`) port must
+    read back the same value `n.links.efficiency` reports - the
+    `bus1`-relative one, never `efficiency2`'s `bus2` value.
     """
     n = pypsa.Network()
     n.set_snapshots(pd.date_range("2024-01-01", periods=2, freq="h"))
@@ -864,7 +864,7 @@ def test_an_injection_shaped_source_name_never_reaches_sql(
     record_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """`RecordSQL.query` is the record door's one SQL-execution method (see
-    `record.py`); spying on it directly proves the payload is rejected by
+    `record.py`). Spying on it directly proves the payload is rejected by
     `resolve_source`'s own name checks before any statement is built, rather
     than merely failing to have an observable side effect (a fresh
     `record_sql` always reopens the same immutable parquet, so a "row count
@@ -889,8 +889,8 @@ def test_an_injection_shaped_source_name_never_reaches_sql(
 
     # `resolve_source` rejects the payload from `attribute_specs`/
     # `static_columns`/`outputs` membership alone - none of which route
-    # through `RecordSQL.query` - so the spy sees no traffic at all here;
-    # the real assertion is that the payload never appears in any of it.
+    # through `RecordSQL.query` - so the spy sees no traffic at all here.
+    # The real assertion is that the payload never appears in any of it.
     assert not any(payload in sql for sql in executed)
 
 

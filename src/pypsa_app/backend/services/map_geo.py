@@ -226,14 +226,12 @@ def _valid_xy(x: Any, y: Any) -> bool:
 def _parse_line_geometry(name: str, value: Any) -> list[list[float]] | None:
     """`name`'s Line `geometry` static value as `[x, y]` vertex pairs, or `None`.
 
-    A WKT LineString parses outright; a WKT MultiLineString is kept only when
-    `shapely.ops.linemerge` reduces it to one LineString. Anything else -
-    missing, unparseable, empty, another geometry type, or an unmergeable
-    MultiLineString - reads as `None` rather than raising, so one bad geometry
-    value never fails the whole map payload. A pypsa netCDF round-trip turns
-    an absent geometry into `""` rather than null, so that reads as `None`
-    before ever reaching the parser - not a warning-worthy failure, just the
-    common case for a partially-drawn network.
+    Missing, unparseable, empty, another geometry type, or an unmergeable
+    MultiLineString all read as `None` rather than raising, so one bad
+    geometry value never fails the whole map payload. A pypsa netCDF
+    round-trip turns an absent geometry into `""` rather than null, so that
+    reads as `None` before ever reaching the parser - not a warning-worthy
+    failure, just the common case for a partially-drawn network.
 
     3D WKT (`LINESTRING Z ...`) keeps only its first two ordinates, so the
     contract stays `[x, y]` pairs regardless of the source's dimensionality.

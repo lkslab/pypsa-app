@@ -346,7 +346,7 @@ def _dtype_name(dtype: object) -> str:
 class SourceSpec(TypedDict):
     """One manifest-declared input attribute, in record.py's own vocabulary.
 
-    `datarecord.AttributeSpec` never leaves this module; a caller building a
+    `datarecord.AttributeSpec` never leaves this module, a caller building a
     source catalog gets this instead.
 
     `dtype` is the DuckDB type the record door actually serves for the
@@ -356,8 +356,8 @@ class SourceSpec(TypedDict):
     attribute (a long input row rather than a wide static column).
     `connection` is whether it is scoped to a component's connection (a port)
     rather than the component itself, e.g. a `Link`'s per-port `efficiency`.
-    Non-finite defaults (`inf` capacity
-    bounds) pass through as-is; cleaning one for a response is the caller's job.
+    Non-finite defaults (`inf` capacity bounds) pass through as-is, cleaning
+    one for a response is the caller's job.
     """
 
     dtype: str

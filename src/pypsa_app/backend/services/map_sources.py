@@ -42,8 +42,7 @@ if TYPE_CHECKING:
     from pypsa_app.backend.services.record import RecordSQL, SourceSpec
 
 # The map's node type and its three branch types, the only ones the map lens
-# renders. Order matches `columns`' population order; the dict itself is
-# insertion-ordered but callers should not rely on that over `sorted` names.
+# renders.
 MAP_COMPONENTS = ("Bus", "Line", "Link", "Transformer")
 
 # DuckDB numeric type families. Whitelisted rather than blacklisted (a custom
@@ -135,7 +134,7 @@ class ResolvedSource:
 def source_aggregation(unit: str | None) -> Literal["sum", "mean"]:
     """How a time-varying numeric source collapses over a window.
 
-    Extensive units (power and energy) sum; everything else (prices, ratios,
+    Extensive units (power and energy) sum, everything else (prices, ratios,
     angles) means.
     """
     return "sum" if unit in _SUM_UNITS else "mean"
@@ -582,7 +581,7 @@ def network_source_values(
 
     `component` must be in `MAP_COMPONENTS` and held by the record
     (`ComponentNotFoundError` otherwise, checked before `source` ever reaches
-    `resolve_source`); `source` resolves through `resolve_source`
+    `resolve_source`), and `source` resolves through `resolve_source`
     (`UnknownSourceError` otherwise). The member set is every member of the
     static frame, sorted by name, with no active filter.
 
@@ -662,7 +661,7 @@ def _members(sql: RecordSQL, component: str) -> list[str]:
 def _canonical_port_bus(sql: RecordSQL, component: str) -> dict[str, str]:
     """`name -> bus` of each member's canonical port, for a connection-scoped read.
 
-    The attached bus for a one-port type; the first output port (lowest
+    The attached bus for a one-port type, the first output port (lowest
     connection `order_key` among `role="output"` rows) for a branch type -
     mirroring pypsa's own port-1 reading of `Link.efficiency`.
     """
@@ -712,8 +711,8 @@ def _broadcast_values(
 
     A broadcast row is a scalar override applying to every snapshot rather
     than a genuine per-snapshot series. Restricted to `rows`' own members
-    (and their canonical port bus, when connection-scoped); duplicate rows
-    for one member are summed, mirroring `map_metrics._opt_column`.
+    (and their canonical port bus, when connection-scoped), and duplicate
+    rows for one member are summed, mirroring `map_metrics._opt_column`.
     """
     cte, params = _member_rows_cte(rows, connection=resolved.connection)
     bus_join = " AND o.bus = m.bus" if resolved.connection else ""
@@ -771,7 +770,7 @@ def _static_values(
 ) -> list[float | str | None]:
     """Every member's value of a non-varying `source`, aligned with `members`.
 
-    A static column reads straight from the wide frame; a manifest attribute
+    A static column reads straight from the wide frame. A manifest attribute
     the frame never materialised (every member holds its default) reads the
     manifest default for every member. A non-varying output reads its
     `snapshot IS NULL` broadcast row, falling back to the registry default.
