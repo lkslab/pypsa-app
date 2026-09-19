@@ -121,6 +121,7 @@ class MapEdges(BaseModel):
     y1: list[float]
     capacity: list[float | None]
     length: list[float | None]
+    geometry: list[list[list[float]] | None]
 
 
 class MapUnitGroup(BaseModel):

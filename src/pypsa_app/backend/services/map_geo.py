@@ -12,10 +12,14 @@ See `network_map` for the full resolution rule.
 
 from __future__ import annotations
 
+import logging
 import math
 from typing import TYPE_CHECKING, Any, TypedDict
 
 import pandas as pd
+import shapely.wkt
+from shapely.geometry import LineString, MultiLineString
+from shapely.ops import linemerge
 
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.services.record import connection_table, static_table
@@ -24,6 +28,8 @@ from pypsa_app.backend.utils.serializers import clean_float
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 BRANCH_COMPONENTS = ("Line", "Link", "Transformer")
 ONE_PORT_COMPONENTS = ("Generator", "StorageUnit", "Store", "Load")
@@ -91,6 +97,7 @@ class MapEdges(TypedDict):
     y1: list[float]
     capacity: list[float | None]
     length: list[float | None]
+    geometry: list[list[list[float]] | None]
 
 
 class MapUnitGroup(TypedDict):
@@ -190,6 +197,7 @@ def _empty_map() -> MapGeo:
             y1=[],
             capacity=[],
             length=[],
+            geometry=[],
         ),
         units={},
         conversions={},
@@ -213,6 +221,28 @@ def _valid_xy(x: Any, y: Any) -> bool:
     if math.isnan(xf) or math.isnan(yf) or math.isinf(xf) or math.isinf(yf):
         return False
     return _LON_RANGE[0] <= xf <= _LON_RANGE[1] and _LAT_RANGE[0] <= yf <= _LAT_RANGE[1]
+
+
+def _parse_line_geometry(value: Any) -> list[list[float]] | None:
+    """A Line's `geometry` static value as `[x, y]` vertex pairs, or `None`.
+
+    A WKT LineString parses outright; a WKT MultiLineString is kept only when
+    `shapely.ops.linemerge` reduces it to one LineString. Anything else -
+    missing, unparseable, empty, another geometry type, or an unmergeable
+    MultiLineString - reads as `None` rather than raising, so one bad geometry
+    value never fails the whole map payload.
+    """
+    if value is None or (isinstance(value, float) and pd.isna(value)):
+        return None
+    try:
+        geom = shapely.wkt.loads(value)
+        if isinstance(geom, MultiLineString):
+            geom = linemerge(geom)
+        if isinstance(geom, LineString) and not geom.is_empty:
+            return [list(coord) for coord in geom.coords]
+    except Exception:
+        logger.warning("Could not parse branch geometry value", exc_info=True)
+    return None
 
 
 def _resolve_buses(buses: pd.DataFrame) -> pd.DataFrame:
@@ -299,6 +329,7 @@ _BRANCH_END_COLUMNS = [
     "carrier",
     "capacity",
     "length",
+    "geometry",
 ]
 
 
@@ -326,6 +357,8 @@ def _branch_ends(record_path: Path) -> pd.DataFrame:
             pairs["length"] = None
         if "carrier" not in pairs.columns:
             pairs["carrier"] = None
+        if "geometry" not in pairs.columns:
+            pairs["geometry"] = None
         frames.append(pairs[_BRANCH_END_COLUMNS])
     if not frames:
         return pd.DataFrame(columns=[*_BRANCH_END_COLUMNS, "carrier0", "carrier1"])
@@ -368,6 +401,7 @@ def _build_edges(
         y1=[],
         capacity=[],
         length=[],
+        geometry=[],
     )
     for rec in matched.to_dict("records"):
         loc0 = loc_of_bus.get(rec["bus0"])
@@ -389,6 +423,12 @@ def _build_edges(
         edges["y1"].append(y1)
         edges["capacity"].append(clean_float(rec.get("capacity")))
         edges["length"].append(clean_float(rec.get("length")))
+        geometry = (
+            _parse_line_geometry(rec.get("geometry"))
+            if rec["component"] == "Line"
+            else None
+        )
+        edges["geometry"].append(geometry)
     return edges
 
 
