@@ -2,8 +2,8 @@ import { ChevronDown, ChevronRight, ListChecks, Loader2, Play } from "lucide-rea
 import { useState } from "react"
 import { Link } from "react-router"
 import { RunStatusBadge } from "@/components/run-status"
-import type { MonitorResponse, RunStatus } from "@/lib/api/client"
-import { useActiveRunSummaries, useRun } from "@/lib/api/queries"
+import type { MonitorResponse } from "@/lib/api/client"
+import { useResolvedRun } from "@/lib/api/queries"
 import { formatClock } from "@/lib/format"
 import { projectPath } from "@/lib/open"
 import { readString, writeString } from "@/lib/storage"
@@ -74,17 +74,12 @@ export function MonitorCard({
 
 /**
  * A watched run: name, the runs view's status badge, elapsed, and — once its
- * project is known — a link to the run tab. Status comes from the polled active
- * list, then the monitor's own snapshot; the project resolves as RunChip does,
- * a one-shot fetch only when the active list lacks the run.
+ * project is known — a link to the run tab. Status and project resolve through
+ * the same path RunChip uses, with the monitor's own snapshot as the fallback
+ * until the queries answer.
  */
 function MonitorRunRow({ monitor }: { monitor: MonitorResponse }) {
-  const fromActive = useActiveRunSummaries()?.find((r) => r.id === monitor.subject_id)
-  // Only fetch when the active list does not already carry it, so terminal runs
-  // resolve their project once without joining the polling loop.
-  const fallback = useRun(fromActive ? undefined : monitor.subject_id)
-  const status = (fromActive?.status ?? monitor.run_status) as RunStatus | null
-  const projectId = fromActive?.project_id ?? fallback.data?.project_id
+  const { status, projectId } = useResolvedRun(monitor.subject_id, monitor.run_status)
 
   const content = (
     <>

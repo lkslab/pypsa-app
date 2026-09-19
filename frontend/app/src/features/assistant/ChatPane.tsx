@@ -122,7 +122,7 @@ export function ChatPane({
 
   // Live pickup: once a monitored run settles (terminal in the active list, or
   // gone after being seen there), refresh messages so the resume effect above
-  // arms the new streaming turn, and sessions so the waiting line clears.
+  // arms the new streaming turn, and sessions so the monitor card clears.
   // Several monitors settling in the same pass still fire one shared refresh.
   useEffect(() => {
     if (activeRuns == null) return
@@ -165,7 +165,7 @@ export function ChatPane({
   }, [awaitingResume, liveMessageId, refetch])
 
   // A run dispatched mid-turn should surface as a pending session at once, so the
-  // waiting line and badges appear without waiting on the sessions poll.
+  // monitor card appears without waiting on the sessions poll.
   useEffect(() => {
     runRefCountRef.current = 0
     changeCardCountRef.current = 0
