@@ -109,6 +109,7 @@ class TurnRegistry:
         active_skill: str | None = None,
         monitors: dict[str, Any] | None = None,
         app_url: str | None = None,
+        subagent: dict[str, Any] | None = None,
     ) -> None:
         """Spawn the background task streaming one turn from the agent service."""
         # Resume turns start from the reconcile loop with no request in scope,
@@ -134,6 +135,7 @@ class TurnRegistry:
                 active_skill=active_skill,
                 monitors=monitors,
                 app_url=app_url,
+                subagent=subagent,
                 buffer=buffer,
                 registry=self,
             )
@@ -185,6 +187,7 @@ def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context i
     active_skill: str | None = None,
     monitors: dict[str, Any] | None = None,
     app_url: str | None = None,
+    subagent: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     # Both URL settings are server-only, so local mode dials the address the
     # browser reached the app on.
@@ -207,7 +210,7 @@ def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context i
         "workflow_url": workflow_url,
         "workdir": str(workdir),
     }
-    return {
+    payload = {
         "session_id": str(session_id),
         "message_id": str(message_id),
         "user_id": str(user_id),
@@ -225,6 +228,10 @@ def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context i
         "project": project_info,
         "knowledge": {"root": str(settings.knowledge_path)},
     }
+    if subagent is not None:
+        payload["subagent"] = subagent
+        payload["prompt"] = prompt or None
+    return payload
 
 
 # Event name -> (part type, fields copied from the event data). These three
@@ -279,6 +286,8 @@ class _PartsAccumulator:
             self.model_messages = event.data.get("messages")
         elif event.event == "error":
             self.status = "error"
+        elif event.event == "output":
+            self.parts.append({"type": "output", "envelope": event.data})
 
     def _take_ref_part(self, event: TurnEvent) -> None:
         """Append a `_REF_PARTS` chip, replacing a `figure` part sharing its
@@ -310,6 +319,7 @@ async def _run_turn(  # noqa: PLR0913 keyword-only turn context threaded to the 
     active_skill: str | None,
     monitors: dict[str, Any] | None,
     app_url: str | None,
+    subagent: dict[str, Any] | None,
     buffer: TurnBuffer,
     registry: TurnRegistry,
 ) -> None:
@@ -335,6 +345,7 @@ async def _run_turn(  # noqa: PLR0913 keyword-only turn context threaded to the 
                     active_skill=active_skill,
                     monitors=monitors,
                     app_url=app_url,
+                    subagent=subagent,
                 )
 
         payload = await asyncio.to_thread(_resolve_payload)

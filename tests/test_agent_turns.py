@@ -30,6 +30,7 @@ from pypsa_app.backend.services.agent.client import TurnEvent
 from pypsa_app.backend.services.agent.turns import TurnBuffer, TurnRegistry
 from pypsa_app.backend.services.project_workdir import project_dir
 from pypsa_app.backend.settings import API_V1_PREFIX
+from pypsa_app.backend.utils.agent_token import verify_turn_token
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 
@@ -371,6 +372,48 @@ def test_build_payload_monitors_forwarded(monkeypatch: pytest.MonkeyPatch) -> No
     assert payload["monitors"] == monitors
 
 
+def test_build_payload_no_subagent_key_by_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Consultant payloads stay byte-identical: no `subagent` key, string prompt."""
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    payload = turns._build_payload(*_build_payload_args(), prompt="hi")
+    assert "subagent" not in payload
+    assert payload["prompt"] == "hi"
+
+
+def test_build_payload_subagent_sets_block_and_prompt_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    subagent = {
+        "name": "fixture_scout",
+        "input": {"question": "q"},
+        "call_id": "call-1",
+        "depth": 1,
+    }
+    payload = turns._build_payload(*_build_payload_args(), prompt="", subagent=subagent)
+    assert payload["subagent"] == subagent
+    assert payload["prompt"] is None
+
+
+def test_build_payload_subagent_prompt_forwarded_when_present(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A resumed child turn carries both a subagent block and a new prompt."""
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    subagent = {
+        "name": "fixture_scout",
+        "input": {"question": "q"},
+        "call_id": "call-1",
+        "depth": 1,
+    }
+    payload = turns._build_payload(
+        *_build_payload_args(), prompt="continue", subagent=subagent
+    )
+    assert payload["prompt"] == "continue"
+
+
 def test_build_payload_carries_message_id(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     message_id = uuid.uuid4()
@@ -465,6 +508,16 @@ def test_accumulator_replaces_figure_part_with_same_figure_id() -> None:
             "media_type": "application/json",
         }
     ]
+
+
+def test_accumulator_folds_output_event_into_output_part() -> None:
+    """A subagent's `output` event carries its envelope verbatim into a part,
+    letting the parent turn render or re-hydrate the child's structured
+    output without the accumulator knowing its shape."""
+    acc = turns._PartsAccumulator()
+    envelope = {"summary": "s1", "confidence": "high"}
+    acc.take(TurnEvent("output", envelope))
+    assert acc.parts == [{"type": "output", "envelope": envelope}]
 
 
 async def test_buffer_replays_then_tails() -> None:
@@ -629,6 +682,51 @@ async def test_start_turn_passes_monitors_into_payload(
     await asyncio.wait_for(registry._tasks[msg.id], 5)
 
     assert captured["monitors"] == monitors
+
+
+async def test_start_turn_with_subagent_sends_block_and_child_token(
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
+) -> None:
+    """A subagent start's payload carries the block, `prompt: None`, and a turn
+    token minted for the child's own message id (the unchanged `mint_turn_token`
+    call needs no new code to identify a child turn)."""
+    test_user, session, msg = seed_streaming_message(db)
+
+    captured: dict = {}
+
+    async def fake_stream(payload):
+        captured.update(payload)
+        yield TurnEvent("done", {})
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+
+    subagent = {
+        "name": "fixture_scout",
+        "input": {"question": "q"},
+        "call_id": "call-1",
+        "depth": 1,
+    }
+    registry.start(
+        session_id=session.id,
+        message_id=msg.id,
+        user_id=test_user.id,
+        history=[],
+        prompt="",
+        project_id=session.project_id,
+        workdir=Path("/data/x"),
+        subagent=subagent,
+    )
+    await asyncio.wait_for(registry._tasks[msg.id], 5)
+
+    assert captured["subagent"] == subagent
+    assert captured["prompt"] is None
+    token_data = verify_turn_token(captured["app"]["turn_token"])
+    assert token_data is not None
+    assert token_data.user_id == test_user.id
+    assert token_data.turn_id == msg.id
 
 
 def test_agent_session_response_serializes_active_skill(db: Session) -> None:
