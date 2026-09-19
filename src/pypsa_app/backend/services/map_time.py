@@ -1,8 +1,8 @@
 """Shared window/step machinery for the map lens' time-varying queries.
 
-Bucketing, windowing and step-selection helpers used by `map_frames` today and
-by `map_sources` later, kept in one module so both share one definition of a
-step, a window and a horizon.
+Bucketing, windowing and step-selection helpers used by both `map_frames` and
+`map_sources`, kept in one module so they share one definition of a step, a
+window and a horizon.
 
 A step is one of `"snapshot"`, `"h"`, `"D"`, `"W"`. A record whose snapshot
 axis is not a timestamp supports only `"snapshot"`.

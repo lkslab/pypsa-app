@@ -37,13 +37,11 @@ from pypsa_app.backend.services.map_metrics import (
     member_port_counts,
 )
 from pypsa_app.backend.services.map_time import (
-    STEP_HOURS,
     MapFrameSteps,
     MapHorizon,
     Step,
     Window,
     bucketed_axis,
-    pick_step,
     steps_metadata,
 )
 from pypsa_app.backend.services.record import record_sql
@@ -56,7 +54,6 @@ if TYPE_CHECKING:
     from pypsa_app.backend.services.record import RecordSQL
 
 __all__ = [
-    "STEP_HOURS",
     "MapFrameBranches",
     "MapFrameBuses",
     "MapFrameSteps",
@@ -65,7 +62,6 @@ __all__ = [
     "Step",
     "UnknownBusCarrierError",
     "network_map_frames",
-    "pick_step",
 ]
 
 # A record holding either output means it was solved: `p` for one-port
