@@ -624,12 +624,13 @@ async def test_start_resume_turn_session_gone_returns_without_writing(
     assert db.query(AgentMessage).count() == 0
 
 
-async def test_start_resume_turn_failed_turn_start_leaves_monitor_reclaimable(
+async def test_start_resume_turn_failed_turn_start_deletes_pair_stays_reclaimable(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A `turns.start` failure must not strand the delivery stamped
-    delivered forever: the next reconcile tick has to be able to claim it
-    again, or the fired outcome is silently lost."""
+    delivered forever, nor leave its event/assistant pair behind: a retry
+    that fails the same way again must not pile up a second pair on top of
+    the first, and one that succeeds must produce exactly one pair."""
 
     def boom_start(**_kwargs: object) -> None:
         msg = "boom"
@@ -653,16 +654,104 @@ async def test_start_resume_turn_failed_turn_start_leaves_monitor_reclaimable(
     deliveries = monitors_module.claim_deliveries()
     assert len(deliveries) == 1
     delivery = deliveries[0]
+    with_msgs = db.get(AgentSession, session.id)
 
+    # First tick: turns.start fails. The pair it committed must not survive.
     await resume_module.start_resume_turn(delivery, app.state.turns)
 
     refreshed = db.get(AgentMonitor, monitor.id)
     db.refresh(refreshed)
     assert refreshed.delivered_at is None
+    db.refresh(with_msgs)
+    assert [m.role for m in with_msgs.messages] == []
 
+    # Second tick: reclaims and fails the same way again. Still no pair.
     again = monitors_module.claim_deliveries()
     assert len(again) == 1
     assert again[0].monitor_ids == [monitor.id]
+    await resume_module.start_resume_turn(again[0], app.state.turns)
+
+    db.refresh(refreshed)
+    assert refreshed.delivered_at is None
+    db.refresh(with_msgs)
+    assert [m.role for m in with_msgs.messages] == []
+
+    # Third tick: turns.start now succeeds, producing exactly one pair, not
+    # a second one stacked on a leftover from the earlier failures.
+    calls = _capture_start_turn(app, monkeypatch)
+    final = monitors_module.claim_deliveries()
+    assert len(final) == 1
+    await resume_module.start_resume_turn(final[0], app.state.turns)
+
+    assert len(calls) == 1
+    db.refresh(with_msgs)
+    assert [m.role for m in with_msgs.messages] == ["event", "assistant"]
+
+
+async def test_start_resume_turn_context_failure_leaves_unrelated_monitor_unclaimed(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``monitor_context`` claims settled monitors inline as it builds
+    notes, committing only once it finishes the whole batch. A raise partway
+    through must not let this delivery's own cleanup commit on top of that
+    pending, unrelated claim, or that monitor is marked delivered with its
+    outcome never actually carried anywhere."""
+    calls = _capture_start_turn(app, monkeypatch)
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+
+    target_run = add_run(db, project=project, status=RunStatus.COMPLETED)
+    target = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=target_run.id,
+        name="a.yaml",
+        message="watching a",
+    )
+    await monitors_module.evaluate_monitors()
+    deliveries = monitors_module.claim_deliveries()
+    assert len(deliveries) == 1
+    delivery = deliveries[0]
+    assert delivery.monitor_ids == [target.id]
+
+    # Settles after the claim above, so it is still undelivered (and thus a
+    # monitor_context note candidate) when this delivery's turn is prepared.
+    other_run = add_run(db, project=project, status=RunStatus.FAILED)
+    other = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=other_run.id,
+        name="b.yaml",
+        message="watching b",
+    )
+    await monitors_module.evaluate_monitors()
+
+    real_outcome_text = monitors_module.outcome_text
+
+    def selective_boom(db_: Session, monitor: AgentMonitor) -> str:
+        if monitor.id == other.id:
+            msg = "boom"
+            raise RuntimeError(msg)
+        return real_outcome_text(db_, monitor)
+
+    monkeypatch.setattr(monitors_module, "outcome_text", selective_boom)
+
+    await resume_module.start_resume_turn(delivery, app.state.turns)
+
+    assert calls == []
+    with_msgs = db.get(AgentSession, session.id)
+    db.refresh(with_msgs)
+    assert [m.role for m in with_msgs.messages] == []
+
+    refreshed_target = db.get(AgentMonitor, target.id)
+    db.refresh(refreshed_target)
+    assert refreshed_target.delivered_at is None
+    refreshed_other = db.get(AgentMonitor, other.id)
+    db.refresh(refreshed_other)
+    assert refreshed_other.delivered_at is None
 
 
 async def test_start_resume_turn_bails_and_unclaims_when_a_streaming_row_exists(

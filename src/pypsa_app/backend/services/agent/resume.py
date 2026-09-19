@@ -11,9 +11,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 
 if TYPE_CHECKING:
     import uuid
@@ -62,6 +62,17 @@ def heal_orphaned_streaming() -> int:
         return cast("CursorResult[Any]", result).rowcount
 
 
+class _Prepared(NamedTuple):
+    """A successfully built delivery: the kwargs for ``TurnRegistry.start``
+    plus the event message's own id (not one of ``kwargs``, which is spread
+    verbatim into ``start``), needed only to delete the pair if ``start``
+    itself then fails.
+    """
+
+    kwargs: dict[str, Any]
+    event_message_id: uuid.UUID
+
+
 def _reset_delivered(db: Session, monitor_ids: list[uuid.UUID]) -> None:
     """Reset ``delivered_at`` back to NULL for exactly ``monitor_ids``, the
     failure-path mirror of ``_claim_delivered``.
@@ -77,39 +88,39 @@ def _reset_delivered(db: Session, monitor_ids: list[uuid.UUID]) -> None:
     )
 
 
-def _unclaim(monitor_ids: list[uuid.UUID], message_id: uuid.UUID | None = None) -> None:
-    """Un-claim ``monitor_ids`` from a fresh session, run in a thread.
+def _unclaim(
+    monitor_ids: list[uuid.UUID], message_ids: list[uuid.UUID] | None = None
+) -> None:
+    """Un-claim ``monitor_ids`` from a fresh session, run in a thread, one
+    transaction so a tick between calls never observes a half state.
 
-    The call ``start_resume_turn`` makes from the async side after either of
-    its two steps fails, so a delivery that never reached a turn is
-    re-claimable on the next tick instead of stuck delivered forever.
-    ``message_id`` is set only for a ``turns.start`` failure: ``_prepare_delivery``
-    already committed that row as "streaming" before ``turns.start`` ever ran,
-    and nothing else will ever move it off that status, so it must be
-    interrupted here or it reads as a turn still live in the session and
-    blocks every future claim (a ``_prepare_delivery`` failure needs no such
-    cleanup, it heals its own committed row itself before re-raising).
+    ``start_resume_turn`` makes this call after ``turns.start`` itself fails,
+    the one failure mode ``_prepare_delivery`` cannot absorb on its own since
+    it already returned by then. ``message_ids`` (the event and assistant
+    rows ``_prepare_delivery`` committed) are deleted in the same transaction
+    as the ``delivered_at`` reset: leaving that pair behind, or merely
+    interrupting the assistant row, would have a retry re-claim and then
+    append a second, duplicate pair on top of it.
     """
     with new_session() as db:
         _reset_delivered(db, monitor_ids)
-        if message_id is not None:
-            db.execute(
-                update(AgentMessage)
-                .where(AgentMessage.id == message_id)
-                .values(status="interrupted")
-            )
+        if message_ids:
+            db.execute(delete(AgentMessage).where(AgentMessage.id.in_(message_ids)))
         db.commit()
 
 
-def _prepare_delivery(delivery: Delivery) -> dict[str, Any] | None:
+def _prepare_delivery(delivery: Delivery) -> _Prepared | None:
     """Build the event message and turn-start kwargs for one delivery, run in
     a thread.
 
-    Returns the kwargs for ``TurnRegistry.start``, or None when the session
-    was deleted in the window between claiming and this call, or when a
-    streaming row already occupies it (a user message opened its own turn in
-    that same window); the latter case un-claims first so the outcome is
-    redelivered on the next tick instead of lost.
+    Returns None when the session was deleted in the window between claiming
+    and this call, when a streaming row already occupies it (a user message
+    opened its own turn in that same window), or when building the turn's
+    context fails after the event/assistant pair already committed; the
+    latter two un-claim first (deleting the pair too, in the last case) so
+    the outcome is redelivered clean on the next tick instead of lost or
+    duplicated. A failure before that commit propagates instead, for
+    ``start_resume_turn``'s own catch to un-claim with no pair to clean up.
     """
     with new_session() as db:
         session = db.get(AgentSession, delivery.session_id)
@@ -147,17 +158,46 @@ def _prepare_delivery(delivery: Delivery) -> dict[str, Any] | None:
         session.updated_at = utcnow()
         db.commit()
         db.refresh(session)
+        event_message_id = user_message.id
+        assistant_message_id = assistant_message.id
 
         try:
             history = build_history(session)
             # After the event message is written, so the still-claimed
             # monitors (already stamped delivered by claim_deliveries) never
             # resurface as notes here, only what settled since carries one.
+            # Its own claims on those other monitors commit inline, so a
+            # failure here leaves them pending, not part of this delivery's
+            # cleanup below.
             monitors = monitor_context(db, session)
             project = session.project
-            return {
+        except Exception:
+            logger.warning(
+                "Delivery context build failed for session %s, deleting its"
+                " event pair and un-claiming",
+                delivery.session_id,
+                exc_info=True,
+            )
+            # Discard first: monitor_context claims settled monitors as it
+            # goes and only commits once it finishes building every note, so
+            # a raise partway through leaves those UPDATEs pending in this
+            # same session, on monitors that are no part of this delivery.
+            # Committing them alongside our own cleanup below would claim
+            # them without ever delivering their outcome.
+            db.rollback()
+            db.execute(
+                delete(AgentMessage).where(
+                    AgentMessage.id.in_([event_message_id, assistant_message_id])
+                )
+            )
+            _reset_delivered(db, delivery.monitor_ids)
+            db.commit()
+            return None
+
+        return _Prepared(
+            kwargs={
                 "session_id": session.id,
-                "message_id": assistant_message.id,
+                "message_id": assistant_message_id,
                 "user_id": session.user_id,
                 "history": history,
                 "prompt": text,
@@ -168,27 +208,22 @@ def _prepare_delivery(delivery: Delivery) -> dict[str, Any] | None:
                 "instructions": session.instructions,
                 "active_skill": session.active_skill,
                 "monitors": monitors,
-            }
-        except Exception:
-            # The two messages above already committed. Left as "streaming"
-            # they would read as a turn still live in the session forever, so
-            # interrupt this row ourselves before the caller resets
-            # delivered_at for a retry.
-            assistant_message.status = "interrupted"
-            db.commit()
-            raise
+            },
+            event_message_id=event_message_id,
+        )
 
 
 async def start_resume_turn(delivery: Delivery, turns: TurnRegistry) -> None:
     """Carry ``delivery`` into its session on the loop, contained so it
     cannot kill reconcile.
 
-    Either step below failing un-claims the delivery's monitors: without
-    that, a fired outcome that never reached a turn would sit stamped
-    delivered forever, and the assistant would never resume.
+    A ``_prepare_delivery`` failure before it ever commits needs only its
+    monitors un-claimed here; one after its commit, or a ``turns.start``
+    failure past that point, needs its event/assistant pair deleted too, so
+    a retry never finds a stale pair to duplicate on top of.
     """
     try:
-        kwargs = await asyncio.to_thread(_prepare_delivery, delivery)
+        prepared = await asyncio.to_thread(_prepare_delivery, delivery)
     except Exception:
         logger.warning(
             "Delivery preparation failed for session %s",
@@ -197,14 +232,18 @@ async def start_resume_turn(delivery: Delivery, turns: TurnRegistry) -> None:
         )
         await asyncio.to_thread(_unclaim, delivery.monitor_ids)
         return
-    if kwargs is None:
+    if prepared is None:
         return
     try:
-        turns.start(**kwargs)
+        turns.start(**prepared.kwargs)
     except Exception:
         logger.warning(
             "Delivery turn start failed for session %s",
             delivery.session_id,
             exc_info=True,
         )
-        await asyncio.to_thread(_unclaim, delivery.monitor_ids, kwargs["message_id"])
+        await asyncio.to_thread(
+            _unclaim,
+            delivery.monitor_ids,
+            [prepared.event_message_id, prepared.kwargs["message_id"]],
+        )
