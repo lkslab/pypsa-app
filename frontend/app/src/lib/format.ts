@@ -131,6 +131,23 @@ export function formatDuration(startIso: string, endIso?: string | null): string
   return formatSeconds((end.getTime() - start.getTime()) / 1000)
 }
 
+/**
+ * Elapsed time as a colon clock: `m:ss` under an hour (`0:47`, `4:12`), `h:mm:ss`
+ * from one hour (`1:03:09`). Seconds floored, end defaulting to now, an
+ * unparseable date returning the dash placeholder exactly as formatDuration does.
+ */
+export function formatClock(startIso: string, endIso?: string | null): string {
+  const start = parseISO(startIso)
+  const end = endIso ? parseISO(endIso) : new Date()
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return "–"
+  const total = Math.max(0, Math.floor((end.getTime() - start.getTime()) / 1000))
+  const hours = Math.floor(total / 3600)
+  const minutes = Math.floor((total % 3600) / 60)
+  const seconds = total % 60
+  const pad = (n: number) => String(n).padStart(2, "0")
+  return hours > 0 ? `${hours}:${pad(minutes)}:${pad(seconds)}` : `${minutes}:${pad(seconds)}`
+}
+
 /** Megabytes formatted through formatBytes, for job/rule memory figures. */
 export function formatMb(mb: number | null | undefined): string {
   if (mb === null || mb === undefined) return "–"

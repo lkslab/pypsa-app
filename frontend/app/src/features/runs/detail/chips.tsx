@@ -1,6 +1,6 @@
 import { Clock } from "lucide-react"
 import { formatDuration } from "@/lib/format"
-import { useTick } from "./use-tick"
+import { useTick } from "@/lib/use-tick"
 
 /** Elapsed run time, ticking each second while live and frozen once terminal. */
 export function DurationChip({

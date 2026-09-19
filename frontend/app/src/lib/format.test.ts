@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   formatBytes,
+  formatClock,
   formatDuration,
   formatMb,
   formatNumber,
@@ -163,6 +164,45 @@ describe("formatDuration", () => {
 
   it("clamps a negative span to zero", () => {
     expect(formatDuration(at(START, 10), START)).toBe("0s")
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+})
+
+describe("formatClock", () => {
+  const START = "2026-01-01T00:00:00Z"
+  const at = (iso: string, s: number) => new Date(new Date(iso).getTime() + s * 1000).toISOString()
+
+  it("renders sub-minute spans as 0:ss", () => {
+    expect(formatClock(START, at(START, 7))).toBe("0:07")
+    expect(formatClock(START, at(START, 47))).toBe("0:47")
+  })
+
+  it("renders minutes with zero-padded seconds", () => {
+    expect(formatClock(START, at(START, 4 * 60 + 12))).toBe("4:12")
+    expect(formatClock(START, at(START, 12 * 60 + 5))).toBe("12:05")
+  })
+
+  it("renders one hour and up as h:mm:ss", () => {
+    expect(formatClock(START, at(START, 3600 + 3 * 60 + 9))).toBe("1:03:09")
+    expect(formatClock(START, at(START, 3600))).toBe("1:00:00")
+  })
+
+  it("floors fractional seconds", () => {
+    expect(formatClock(START, at(START, 47.9))).toBe("0:47")
+  })
+
+  it("measures against now when the end is omitted", () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(at(START, 90)))
+    expect(formatClock(START)).toBe("1:30")
+    vi.useRealTimers()
+  })
+
+  it("returns the dash placeholder for an unparseable start", () => {
+    expect(formatClock("not-a-date")).toBe("–")
   })
 
   afterEach(() => {
