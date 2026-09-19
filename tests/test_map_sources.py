@@ -17,11 +17,13 @@ import pandas as pd
 import pypsa
 import pytest
 
+from pypsa_app.backend.services.map_sources import network_map_sources
 from pypsa_app.backend.services.record import (
     ComponentNotFoundError,
     record_sql,
     write_network_record,
 )
+from tests.helpers.networks import solved
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -137,3 +139,167 @@ def test_an_undeclared_type_gives_an_empty_attribute_spec_mapping(
 def test_an_undeclared_type_raises_from_static_columns(record_path: Path) -> None:
     with record_sql(record_path) as sql, pytest.raises(ComponentNotFoundError):
         sql.static_columns("StorageUnit")
+
+
+# --- catalog section: network_map_sources -----------------------------------
+
+
+def test_country_is_listed_as_categorical_static_without_a_unit(
+    record_path: Path,
+) -> None:
+    sources = network_map_sources(record_path)
+    country = next(e for e in sources["columns"]["Bus"] if e["name"] == "country")
+
+    assert country["location"] == "static"
+    assert country["dtype"] == "categorical"
+    assert country["unit"] is None
+
+
+def test_a_static_column_with_no_negative_default_or_value_is_unsigned(
+    record_path: Path,
+) -> None:
+    sources = network_map_sources(record_path)
+    v_nom = next(e for e in sources["columns"]["Bus"] if e["name"] == "v_nom")
+
+    assert v_nom["dtype"] == "numeric"
+    assert v_nom["signed"] is False
+
+
+def test_the_bus_topology_attribute_never_appears_as_a_column(
+    record_path: Path,
+) -> None:
+    sources = network_map_sources(record_path)
+    names = {entry["name"] for entry in sources["columns"]["Line"]}
+
+    assert "bus" not in names
+
+
+def test_an_unsolved_record_reports_no_output_columns(record_path: Path) -> None:
+    sources = network_map_sources(record_path)
+
+    assert sources["has_results"] is False
+    for entries in sources["columns"].values():
+        assert all(entry["location"] != "output" for entry in entries)
+
+
+def test_an_unsolved_record_keeps_the_statistics_needs_results_flags(
+    record_path: Path,
+) -> None:
+    sources = network_map_sources(record_path)
+    bus_stats = {e["name"]: e for e in sources["statistics"]["bus"]}
+    branch_stats = {e["name"]: e for e in sources["statistics"]["branch"]}
+
+    assert bus_stats["installed_capacity"]["needs_results"] is False
+    assert bus_stats["optimal_capacity"]["needs_results"] is True
+    assert bus_stats["expanded_capacity"]["needs_results"] is True
+    assert bus_stats["capex"]["needs_results"] is True
+    assert bus_stats["energy_balance"]["needs_results"] is True
+    assert branch_stats["nominal_capacity"]["needs_results"] is False
+    assert branch_stats["optimal_capacity"]["needs_results"] is True
+    assert branch_stats["expanded_capacity"]["needs_results"] is True
+    assert branch_stats["flow"]["needs_results"] is True
+
+
+def test_statistics_are_listed_in_a_fixed_order(record_path: Path) -> None:
+    sources = network_map_sources(record_path)
+
+    assert [e["name"] for e in sources["statistics"]["bus"]] == [
+        "installed_capacity",
+        "optimal_capacity",
+        "expanded_capacity",
+        "capex",
+        "energy_balance",
+    ]
+    assert [e["name"] for e in sources["statistics"]["branch"]] == [
+        "nominal_capacity",
+        "optimal_capacity",
+        "expanded_capacity",
+        "flow",
+    ]
+
+
+def test_columns_are_sorted_by_name(record_path: Path) -> None:
+    sources = network_map_sources(record_path)
+    names = [e["name"] for e in sources["columns"]["Bus"]]
+
+    assert names == sorted(names)
+
+
+def _dispatch_network() -> pypsa.Network:
+    """Two AC buses, a line and a controllable link between them.
+
+    `b0` carries a load its own generator cannot cover on its own, so the
+    optimizer routes power such that `Bus.p` at `b0` comes out negative -
+    exercising the long-source MIN scan `signed` reads from. `lk0`'s
+    `p_min_pu` is pinned to -1 (a static override, not a snapshot series), a
+    genuinely negative row in the record's `input_p_min_pu` long view.
+    """
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2024-01-01", periods=2, freq="h"))
+    n.add("Carrier", ["AC", "gas", "wind"])
+    n.add("Bus", ["b0", "b1"], carrier="AC")
+    n.add("Line", "l0", bus0="b0", bus1="b1", x=0.1, r=0.01, s_nom=100.0)
+    n.add(
+        "Link",
+        "lk0",
+        bus0="b1",
+        bus1="b0",
+        p_nom=50.0,
+        p_min_pu=-1.0,
+        carrier="wind",
+    )
+    n.add("Generator", "g0", bus="b0", p_nom=2.0, marginal_cost=10.0, carrier="gas")
+    n.add("Generator", "g1", bus="b1", p_nom=50.0, marginal_cost=1.0, carrier="gas")
+    n.add("Load", "load0", bus="b0", p_set=10.0)
+    return n
+
+
+@pytest.fixture
+def dispatch_record_path(tmp_path: Path) -> Path:
+    path = tmp_path / "dispatch-record"
+    write_network_record(solved(_dispatch_network()), path)
+    return path
+
+
+def test_marginal_price_is_a_mean_time_varying_output_source(
+    dispatch_record_path: Path,
+) -> None:
+    sources = network_map_sources(dispatch_record_path)
+    entry = next(e for e in sources["columns"]["Bus"] if e["name"] == "marginal_price")
+
+    assert entry["location"] == "output"
+    assert entry["unit"] == "currency/MWh"
+    assert entry["aggregation"] == "mean"
+    assert entry["time_varying"] is True
+    assert entry["needs_results"] is True
+
+
+def test_negative_dispatch_marks_the_bus_power_output_signed(
+    dispatch_record_path: Path,
+) -> None:
+    sources = network_map_sources(dispatch_record_path)
+    entry = next(e for e in sources["columns"]["Bus"] if e["name"] == "p")
+
+    assert entry["signed"] is True
+
+
+def test_a_link_pinned_to_a_negative_p_min_pu_is_signed(
+    dispatch_record_path: Path,
+) -> None:
+    sources = network_map_sources(dispatch_record_path)
+    entry = next(e for e in sources["columns"]["Link"] if e["name"] == "p_min_pu")
+
+    assert entry["signed"] is True
+
+
+def test_non_numeric_output_attributes_never_appear_even_when_the_record_holds_them(
+    dispatch_record_path: Path,
+) -> None:
+    sources = network_map_sources(dispatch_record_path)
+    with record_sql(dispatch_record_path) as sql:
+        # Confirms the fixture actually exercises the exclusion: these are
+        # genuinely in the record's outputs, just not numeric.
+        assert {"control", "generator", "sub_network"} <= sql.outputs
+
+    names = {entry["name"] for entry in sources["columns"]["Bus"]}
+    assert not ({"control", "generator", "sub_network"} & names)
