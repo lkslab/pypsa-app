@@ -94,6 +94,11 @@ describe("metricsBusTable", () => {
     const missingColumn: MapMetricsResponse = { ...metrics, buses: { ...metrics.buses, capex: null } }
     expect(() => metricsBusTable(missingColumn, "capex")).toThrow()
   })
+
+  it("throws for a name absent from the payload and for an id column, never returning an id column as values", () => {
+    expect(() => metricsBusTable(metrics, "no_such_metric")).toThrow()
+    expect(() => metricsBusTable(metrics, "carrier")).toThrow()
+  })
 })
 
 describe("metricsBranchTable", () => {
@@ -109,6 +114,11 @@ describe("metricsBranchTable", () => {
   it("throws for a missing column instead of silently returning all-null", () => {
     const missingColumn: MapMetricsResponse = { ...metrics, branches: { ...metrics.branches, expanded_capacity: null } }
     expect(() => metricsBranchTable(missingColumn, "expanded_capacity")).toThrow()
+  })
+
+  it("throws for a name absent from the payload and for an id column, never returning an id column as values", () => {
+    expect(() => metricsBranchTable(metrics, "no_such_metric")).toThrow()
+    expect(() => metricsBranchTable(metrics, "component")).toThrow()
   })
 })
 

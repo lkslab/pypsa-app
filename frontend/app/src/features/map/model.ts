@@ -96,16 +96,6 @@ export interface BusGlyphOptions {
 }
 
 /**
- * One glyph per geo location, in payload order. Joins `table.bus` to
- * `geo.locations.bus`, dropping a table row whose bus has no location. A
- * null cell counts as 0, and hidden carriers are dropped from every half.
- * Positive values always become `wedges`. A negative value is never dropped:
- * when `split` is true it becomes a `negWedge` with its absolute value,
- * contributing to `negTotal`; when `split` is false it instead joins
- * `wedges` with its absolute value. `grouped: false` additionally collapses
- * every row into one wedge (one negWedge under split) per half, carrier `""`.
- */
-/**
  * The grouped and collapsed branches of `busGlyphs` share this prologue: skip
  * a table row whose bus has no glyph, whose carrier is hidden, or whose
  * value is null-or-zero. Yields only rows worth drawing, so the two branches
@@ -127,6 +117,16 @@ function* validRows(
   }
 }
 
+/**
+ * One glyph per geo location, in payload order. Joins `table.bus` to
+ * `geo.locations.bus`, dropping a table row whose bus has no location. A
+ * null cell counts as 0, and hidden carriers are dropped from every half.
+ * Positive values always become `wedges`. A negative value is never dropped:
+ * when `split` is true it becomes a `negWedge` with its absolute value,
+ * contributing to `negTotal`; when `split` is false it instead joins
+ * `wedges` with its absolute value. `grouped: false` additionally collapses
+ * every row into one wedge (one negWedge under split) per half, carrier `""`.
+ */
 export function busGlyphs(
   geo: MapGeoResponse,
   table: BusTable | undefined,
