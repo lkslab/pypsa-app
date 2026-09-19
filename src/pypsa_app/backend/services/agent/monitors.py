@@ -233,6 +233,48 @@ def active_monitors(
     return by_session
 
 
+def armed_subject_ids(
+    db: Session, *, user: User, subject_ids: Sequence[uuid.UUID]
+) -> set[uuid.UUID]:
+    """The subset of ``subject_ids`` an ARMED monitor on one of ``user``'s own
+    sessions watches, for marking rows a listing shows as monitored.
+
+    One indexed join from ``AgentMonitor`` to ``AgentSession`` scoped to the
+    user, no query at all when ``subject_ids`` is empty.
+    """
+    if not subject_ids:
+        return set()
+    rows = db.scalars(
+        select(AgentMonitor.subject_id)
+        .join(AgentSession, AgentSession.id == AgentMonitor.session_id)
+        .where(
+            AgentSession.user_id == user.id,
+            AgentMonitor.state == MonitorState.ARMED,
+            AgentMonitor.subject_id.in_(subject_ids),
+        )
+    ).all()
+    return set(rows)
+
+
+def clear_subject_monitors(db: Session, subject_id: uuid.UUID) -> int:
+    """Settle every ARMED monitor on ``subject_id``, across all sessions, to
+    CLEARED with a REVOKED outcome, for the task-cancel path.
+
+    Does not commit, the caller (``cancel_task``) commits once alongside its
+    own cancellation write.
+    """
+    monitors = db.scalars(
+        select(AgentMonitor).where(
+            AgentMonitor.subject_id == subject_id,
+            AgentMonitor.state == MonitorState.ARMED,
+        )
+    ).all()
+    now = utcnow()
+    for monitor in monitors:
+        _clear(monitor, {"state": "REVOKED"}, now)
+    return len(monitors)
+
+
 def _json_safe(outcome: dict[str, Any]) -> dict[str, Any]:
     """Coerce ``outcome`` to plain JSON before it reaches the JSON column.
 
@@ -666,7 +708,9 @@ __all__ = [
     "active_monitors",
     "arm_by_subject",
     "arm_monitor",
+    "armed_subject_ids",
     "claim_deliveries",
+    "clear_subject_monitors",
     "evaluate_monitors",
     "monitor_context",
     "outcome_text",
