@@ -129,7 +129,7 @@ function hslToRgb(h: number, s: number, l: number): [number, number, number] {
 }
 
 /** The largest absolute value in a signed-or-null column, 0 when every entry is null. */
-function maxAbs(values: (number | null)[]): number {
+export function maxAbs(values: (number | null)[]): number {
   return values.reduce((max: number, v) => (v !== null && Math.abs(v) > max ? Math.abs(v) : max), 0)
 }
 
@@ -221,9 +221,9 @@ export function buildLayers(inputs: LayerInputs): Layer[] {
   const flowRows: FlowRow[] = []
   if (flowValues) {
     const maxFlowValue = maxAbs(flowValues)
-    for (let i = 0; i < geo.edges.name.length; i++) {
-      const key: BranchKey = `${geo.edges.component[i]}:${geo.edges.carrier[i] ?? ""}`
-      if (hidden.has(key)) continue
+    // Iterates the already hidden-filtered edgeRows rather than recomputing
+    // BranchKey + hidden.has for every edge a second time.
+    for (const { i } of edgeRows) {
       const value = flowValues[i]
       if (value === null || value === 0) continue
       const midY = (geo.edges.y0[i] + geo.edges.y1[i]) / 2

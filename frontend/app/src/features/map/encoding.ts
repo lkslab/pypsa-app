@@ -78,7 +78,14 @@ function findEntry(sources: MapSourcesResponse, channel: Channel, ref: SourceRef
     return sources.statistics[statisticGroup(channel)]?.find((e) => e.name === ref.name)
   }
   if (!componentAllowed(channel, ref.component)) return undefined
-  return sources.columns[ref.component]?.find((e) => e.name === ref.name)
+  // dtype === "numeric" only - the picker never offers a categorical column,
+  // so a deep-linked one must not resolve either (there's nothing to draw).
+  return sources.columns[ref.component]?.find((e) => e.name === ref.name && e.dtype === "numeric")
+}
+
+/** Whether an entry needs a solve it doesn't have. Shared by `resolveChannel` and `toPickerItem` so the rule lives in one place. */
+function isLocked(entry: SourceEntry, hasResults: boolean): boolean {
+  return entry.needs_results && !hasResults
 }
 
 /**
@@ -95,7 +102,7 @@ export function resolveChannel(
   if (!sources) return { state: "unknown" }
   const entry = findEntry(sources, channel, ref)
   if (!entry) return { state: "unknown" }
-  if (entry.needs_results && !sources.has_results) return { state: "locked", ref, entry }
+  if (isLocked(entry, sources.has_results)) return { state: "locked", ref, entry }
   return { state: "active", ref, entry }
 }
 
@@ -105,7 +112,7 @@ function toPickerItem(entry: SourceEntry, ref: SourceRef, hasResults: boolean): 
     label: humanize(entry.name),
     unit: entry.unit,
     timeVarying: entry.time_varying,
-    locked: entry.needs_results && !hasResults,
+    locked: isLocked(entry, hasResults),
   }
 }
 

@@ -1,7 +1,7 @@
 /**
- * Trailing hint on a locked picker/select entry: a lock glyph plus why it is
- * disabled. Shared by the source picker and the encoding editor so the
- * markup and wording live in one place.
+ * Trailing hint on a locked picker entry: a lock glyph plus why it is
+ * disabled. Only the source picker imports it today; the chip's own lock
+ * glyph is small enough to render inline instead.
  */
 import { Lock } from "lucide-react"
 

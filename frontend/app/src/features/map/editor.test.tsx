@@ -63,16 +63,30 @@ async function openMore() {
 }
 
 describe("EncodingChips", () => {
-  it("shows a channel's resolved label on its chip", () => {
+  it("shows a channel's resolved label on its chip, joined with an en dash", () => {
     const res = resolveChannel(SOURCES, "size", { kind: "statistic", name: "optimal_capacity" })
     render(<EncodingChips sources={SOURCES} resolutions={{ ...OFF, size: res }} onChannel={vi.fn()} />)
-    expect(screen.getByRole("button", { name: /Size.*Optimal Capacity/ })).toBeInTheDocument()
+    const chip = screen.getByRole("button", { name: /Size.*Optimal Capacity/ })
+    // "–" is an en dash, not a hyphen - the chip's own literal separator.
+    expect(chip.textContent).toBe("Size – Optimal Capacity")
   })
 
   it("shows a muted, unlabeled chip when the channel is off", () => {
     render(<EncodingChips sources={SOURCES} resolutions={OFF} onChannel={vi.fn()} />)
     const chip = screen.getByRole("button", { name: "Size" })
     expect(chip).toBeInTheDocument()
+    expect(chip).toHaveClass("text-muted-foreground")
+  })
+
+  it("shows a lock glyph on a locked chip", () => {
+    const lockedSources: MapSourcesResponse = {
+      ...SOURCES,
+      has_results: false,
+      statistics: { ...SOURCES.statistics, bus: [entry({ name: "optimal_capacity", needs_results: true })] },
+    }
+    const res = resolveChannel(lockedSources, "size", { kind: "statistic", name: "optimal_capacity" })
+    render(<EncodingChips sources={lockedSources} resolutions={{ ...OFF, size: res }} onChannel={vi.fn()} />)
+    expect(screen.getByLabelText("needs a solve")).toBeInTheDocument()
   })
 
   it("picking a source from a chip's picker calls onChannel with the parsed ref and closes the chip popover", async () => {
@@ -177,6 +191,12 @@ describe("MoreEditor", () => {
     await openMore()
     await userEvent.click(screen.getByRole("switch", { name: /Per-carrier pies/ }))
     expect(onPie.mock.calls[0]?.[0]).toBe(true)
+  })
+
+  it("shows the x0.25 floor scale without rounding up to x0.3", async () => {
+    render(<MoreEditor {...moreProps({ scale: 0.25 })} />)
+    await openMore()
+    expect(screen.getByText("x0.25")).toBeInTheDocument()
   })
 
   it("committing the scale slider calls onScale", async () => {

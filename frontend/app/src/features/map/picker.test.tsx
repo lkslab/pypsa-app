@@ -40,6 +40,13 @@ describe("SourcePicker", () => {
     expect(screen.getByText("MW")).toBeInTheDocument()
   })
 
+  it("renders no unit span for a null-unit item", () => {
+    renderPicker()
+    // "Flow" (unit: null) renders no separate unit span, only its own label
+    // text plus the time-varying marker (an icon, contributing no text).
+    expect(screen.getByRole("option", { name: /^Flow/ }).textContent).toBe("Flow")
+  })
+
   it("shows the time-varying marker only for time-varying items", () => {
     renderPicker()
     expect(screen.getByLabelText("time-varying")).toBeInTheDocument()

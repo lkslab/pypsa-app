@@ -316,6 +316,15 @@ describe("buildLayers", () => {
     expect(getWidth(row)).toBeCloseTo(MAX_WIDTH_PX) // MAX_WIDTH_PX * sqrt(8/8)
   })
 
+  it("drops the flow arrow of a hidden branch key too, same filter as the edges layer", () => {
+    const hidden = new Set(["Line:"])
+    const flowValues = [5, -5, 3, 2] // L_AB (hidden), T_BC, K_CD_h2, K_DA_dc, all nonzero
+    const [, flowsLayer] = buildLayers({ ...baseInputs, hidden, flowValues }) as [Layer, Layer]
+    const rows = flowsLayer.props.data as { i: number }[]
+    expect(rows.some((r) => geo.edges.name[r.i] === "L_AB")).toBe(false)
+    expect(rows).toHaveLength(3)
+  })
+
   it("scales the flow arrows against flowValues' own max, independent of the branchValues width scale", () => {
     // branchValues' max magnitude is 3 (unrelated small width scale), flowValues' max magnitude is 20
     const [, flowsLayer] = buildLayers({

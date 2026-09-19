@@ -5,7 +5,7 @@
  * deck.gl.
  */
 
-import type { MapGeoResponse, MapMetricsResponse } from "@/lib/api/client"
+import type { MapBranchMetrics, MapBusMetrics, MapGeoResponse, MapMetricsResponse } from "@/lib/api/client"
 import { formatNumber } from "@/lib/format"
 import type { Wedge } from "./glyphs"
 
@@ -23,6 +23,19 @@ export interface BranchTable {
   value: (number | null)[]
 }
 
+type BusMetricColumns = Omit<MapBusMetrics, "bus" | "carrier">
+type BranchMetricColumns = Omit<MapBranchMetrics, "component" | "name" | "carrier">
+
+/** Whether `key` is a genuine, own metric column on `buses` - excludes the id columns (`bus`/`carrier`) and anything not actually present, so a typo or an id column can never be mistaken for a value column. */
+function isBusMetricKey(buses: MapBusMetrics, key: string): key is keyof BusMetricColumns {
+  return key !== "bus" && key !== "carrier" && Object.hasOwn(buses, key)
+}
+
+/** Same as `isBusMetricKey` for the branch id columns (`component`/`name`/`carrier`). */
+function isBranchMetricKey(branches: MapBranchMetrics, key: string): key is keyof BranchMetricColumns {
+  return key !== "component" && key !== "name" && key !== "carrier" && Object.hasOwn(branches, key)
+}
+
 /**
  * A bus table for one statistic column, `metric` being the catalog's
  * statistic name. The backend only sends `null` for a whole results-only
@@ -31,18 +44,20 @@ export interface BranchTable {
  * violation, not a normal state to paper over with silent zeros.
  */
 export function metricsBusTable(metrics: MapMetricsResponse, metric: string): BusTable {
-  const columns = metrics.buses as unknown as Record<string, (number | null)[] | null>
-  const column = columns[metric]
+  const { buses } = metrics
+  if (!isBusMetricKey(buses, metric)) throw new Error(`map metrics: bus column "${metric}" is missing`)
+  const column = buses[metric]
   if (!column) throw new Error(`map metrics: bus column "${metric}" is missing`)
-  return { bus: metrics.buses.bus, carrier: metrics.buses.carrier, value: column }
+  return { bus: buses.bus, carrier: buses.carrier, value: column }
 }
 
 /** A branch table for one statistic column. See `metricsBusTable` for why a missing column throws instead of falling back. */
 export function metricsBranchTable(metrics: MapMetricsResponse, metric: string): BranchTable {
-  const columns = metrics.branches as unknown as Record<string, (number | null)[] | null>
-  const column = columns[metric]
+  const { branches } = metrics
+  if (!isBranchMetricKey(branches, metric)) throw new Error(`map metrics: branch column "${metric}" is missing`)
+  const column = branches[metric]
   if (!column) throw new Error(`map metrics: branch column "${metric}" is missing`)
-  return { component: metrics.branches.component, name: metrics.branches.name, value: column }
+  return { component: branches.component, name: branches.name, value: column }
 }
 
 /** A bus table built directly from a values payload's row, every row stamped with the resolved map carrier. */
@@ -90,6 +105,28 @@ export interface BusGlyphOptions {
  * `wedges` with its absolute value. `grouped: false` additionally collapses
  * every row into one wedge (one negWedge under split) per half, carrier `""`.
  */
+/**
+ * The grouped and collapsed branches of `busGlyphs` share this prologue: skip
+ * a table row whose bus has no glyph, whose carrier is hidden, or whose
+ * value is null-or-zero. Yields only rows worth drawing, so the two branches
+ * diverge only in where a value lands (per-carrier wedges vs. summed totals).
+ */
+function* validRows(
+  table: BusTable,
+  glyphsByBus: ReadonlyMap<string, BusGlyph[]>,
+  hiddenCarriers: ReadonlySet<string>,
+): Generator<{ matches: BusGlyph[]; carrier: string; raw: number }> {
+  const { bus, carrier, value } = table
+  for (let j = 0; j < bus.length; j++) {
+    const matches = glyphsByBus.get(bus[j])
+    if (!matches) continue
+    if (hiddenCarriers.has(carrier[j])) continue
+    const raw = value[j] ?? 0
+    if (raw === 0) continue
+    yield { matches, carrier: carrier[j], raw }
+  }
+}
+
 export function busGlyphs(
   geo: MapGeoResponse,
   table: BusTable | undefined,
@@ -118,24 +155,17 @@ export function busGlyphs(
     else glyphsByBus.set(glyph.bus, [glyph])
   }
 
-  const { bus, carrier, value } = table
-
   if (grouped) {
-    for (let j = 0; j < bus.length; j++) {
-      const matches = glyphsByBus.get(bus[j])
-      if (!matches) continue
-      if (hiddenCarriers.has(carrier[j])) continue
-      const raw = value[j] ?? 0
-      if (raw === 0) continue
+    for (const { matches, carrier, raw } of validRows(table, glyphsByBus, hiddenCarriers)) {
       for (const glyph of matches) {
         if (raw > 0) {
-          glyph.wedges.push({ carrier: carrier[j], value: raw })
+          glyph.wedges.push({ carrier, value: raw })
           glyph.total += raw
         } else if (split) {
-          glyph.negWedges.push({ carrier: carrier[j], value: -raw })
+          glyph.negWedges.push({ carrier, value: -raw })
           glyph.negTotal += -raw
         } else {
-          glyph.wedges.push({ carrier: carrier[j], value: -raw })
+          glyph.wedges.push({ carrier, value: -raw })
           glyph.total += -raw
         }
       }
@@ -145,12 +175,7 @@ export function busGlyphs(
 
   const posSums = new Map<BusGlyph, number>()
   const negSums = new Map<BusGlyph, number>()
-  for (let j = 0; j < bus.length; j++) {
-    const matches = glyphsByBus.get(bus[j])
-    if (!matches) continue
-    if (hiddenCarriers.has(carrier[j])) continue
-    const raw = value[j] ?? 0
-    if (raw === 0) continue
+  for (const { matches, raw } of validRows(table, glyphsByBus, hiddenCarriers)) {
     for (const glyph of matches) {
       if (raw > 0) {
         posSums.set(glyph, (posSums.get(glyph) ?? 0) + raw)

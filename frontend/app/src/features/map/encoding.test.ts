@@ -106,6 +106,12 @@ describe("resolveChannel", () => {
     if (res.state === "active") expect(res.entry.name).toBe("v_nom")
   })
 
+  it("rejects a categorical column as unknown, since the picker never offers one", () => {
+    expect(resolveChannel(sources, "width", { kind: "column", component: "Line", name: "carrier" })).toEqual({
+      state: "unknown",
+    })
+  })
+
   it("resolves a statistic missing from the catalog as unknown", () => {
     expect(resolveChannel(sources, "size", { kind: "statistic", name: "no_such_stat" })).toEqual({
       state: "unknown",

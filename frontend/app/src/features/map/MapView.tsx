@@ -38,7 +38,7 @@ import {
   type SourceRef,
 } from "./encoding"
 import { bounds, lassoHits, type LngLat } from "./geometry"
-import { branchKeys, buildLayers, type BranchKey } from "./layers"
+import { branchKeys, buildLayers, maxAbs, type BranchKey } from "./layers"
 import { MapHoverCard, type HoverTarget } from "./hover"
 import { MapInspector, type InspectorTarget } from "./inspector"
 import { MapLegend } from "./legend"
@@ -217,9 +217,10 @@ export default function MapView({ networkId }: { networkId: string }) {
   const widthColumn = columnRefOf(resolutions.width)
   const flowColumn = columnRefOf(resolutions.flow)
 
-  // The frames endpoint serves time-varying statistics. The values endpoint
-  // serves column sources only (phase 1 contract), so an active column never
-  // drives the frames request.
+  // The frames endpoint serves the only two time-varying statistics this
+  // phase exposes, energy_balance (bus) and flow (branch). The values
+  // endpoint serves column sources only (phase 1 contract), so an active
+  // column never drives the frames request.
   const statisticTimeVarying = (res: ChannelResolution): boolean =>
     res.state === "active" && res.ref.kind === "statistic" && res.entry.time_varying
   const framesEnabled =
@@ -352,14 +353,18 @@ export default function MapView({ networkId }: { networkId: string }) {
 
   // Locked, unknown and off channels produce undefined tables (plain
   // topology). An active statistic draws from the metrics payload when
-  // static, the aggregated frames payload when time-varying. An active
-  // column draws from its own values payload, aggregated the same way.
+  // static, the aggregated frames payload when time-varying - but the
+  // frames payload only ever carries energy_balance/flow (see the comment
+  // above), so a time-varying statistic under any other name resolves to no
+  // table rather than silently drawing the wrong data. An active column
+  // draws from its own values payload, aggregated the same way.
   const busTable = useMemo(() => {
     const res = resolutions.size
     if (res.state !== "active") return undefined
     if (res.ref.kind === "statistic") {
+      if (res.entry.time_varying) return res.ref.name === "energy_balance" ? aggregated?.buses : undefined
       if (!metrics) return undefined
-      return res.entry.time_varying ? aggregated?.buses : metricsBusTable(metrics, res.ref.name)
+      return metricsBusTable(metrics, res.ref.name)
     }
     if (!sizeValuesData || !geo) return undefined
     return valuesBusTable(sizeValuesData.name, aggregateValues(sizeValuesData, sizeValueIndices), geo.carrier ?? "")
@@ -369,8 +374,9 @@ export default function MapView({ networkId }: { networkId: string }) {
     const res = resolutions.width
     if (res.state !== "active") return undefined
     if (res.ref.kind === "statistic") {
+      if (res.entry.time_varying) return res.ref.name === "flow" ? aggregated?.branches : undefined
       if (!metrics) return undefined
-      return res.entry.time_varying ? aggregated?.branches : metricsBranchTable(metrics, res.ref.name)
+      return metricsBranchTable(metrics, res.ref.name)
     }
     if (!widthValuesData) return undefined
     return valuesBranchTable(widthValuesData.component, widthValuesData.name, aggregateValues(widthValuesData, widthValueIndices))
@@ -380,8 +386,9 @@ export default function MapView({ networkId }: { networkId: string }) {
     const res = resolutions.flow
     if (res.state !== "active") return undefined
     if (res.ref.kind === "statistic") {
+      if (res.entry.time_varying) return res.ref.name === "flow" ? aggregated?.branches : undefined
       if (!metrics) return undefined
-      return res.entry.time_varying ? aggregated?.branches : metricsBranchTable(metrics, res.ref.name)
+      return metricsBranchTable(metrics, res.ref.name)
     }
     if (!flowValuesData) return undefined
     return valuesBranchTable(flowValuesData.component, flowValuesData.name, aggregateValues(flowValuesData, flowValueIndices))
@@ -399,6 +406,14 @@ export default function MapView({ networkId }: { networkId: string }) {
     if (resolutions.flow.state !== "active" || !geo) return null
     return branchValues(geo, flowTable)
   }, [resolutions.flow, geo, flowTable])
+  // Hover-only view of branchVals: null when the width channel is off,
+  // mirroring flowVals above, so hover never renders a bogus width dash for
+  // an unbound channel. Layers/legend below still draw every edge at its
+  // baseline width off the always-populated branchVals.
+  const hoverBranchVals = useMemo(
+    () => (resolutions.width.state === "active" ? branchVals : null),
+    [resolutions.width, branchVals],
+  )
 
   const noCoords = !!geo && geo.carriers.length > 0 && geo.locations.name.length === 0
 
@@ -517,11 +532,10 @@ export default function MapView({ networkId }: { networkId: string }) {
     [glyphs, viewBounds],
   )
   // Edge width is a magnitude source - a signed value's width uses |value|
-  // unconditionally, scaled against the largest magnitude in view.
-  const maxBranchValue = useMemo(
-    () => branchVals.reduce((max: number, v) => (v !== null && Math.abs(v) > max ? Math.abs(v) : max), 0),
-    [branchVals],
-  )
+  // unconditionally, scaled against the largest magnitude in view. Shares
+  // layers.ts's own maxAbs so the map and the legend's magnitude scale never
+  // drift apart.
+  const maxBranchValue = useMemo(() => maxAbs(branchVals), [branchVals])
 
   const layers = useMemo(
     () =>
@@ -927,7 +941,7 @@ export default function MapView({ networkId }: { networkId: string }) {
               target={hover.target}
               geo={geo}
               busTable={busTable}
-              branchVals={branchVals}
+              branchVals={hoverBranchVals}
               flowVals={flowVals}
               busUnit={busUnit}
               branchUnit={branchUnit}

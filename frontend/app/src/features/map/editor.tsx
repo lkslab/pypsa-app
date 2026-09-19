@@ -84,7 +84,7 @@ function ChannelPickerTrigger({
       >
         {CHANNEL_LABEL[channel]}
         {label !== null && <span>{" – "}{label}</span>}
-        {locked && <Lock className="size-3" />}
+        {locked && <Lock className="size-3" aria-label="needs a solve" />}
       </PopoverTrigger>
       <PopoverContent align="start" className="w-64 p-1">
         <SourcePicker

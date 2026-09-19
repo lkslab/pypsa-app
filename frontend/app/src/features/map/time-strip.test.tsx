@@ -38,7 +38,7 @@ describe("TimeStrip", () => {
     render(
       <TimeStrip horizon={horizon} datetime step="D" range={wholeRange} onRange={vi.fn()} locked loading={false} />,
     )
-    expect(screen.getByText("Time needs a solve. The Balance preset draws dispatch results.")).toBeInTheDocument()
+    expect(screen.getByText("Time needs a solve. The chosen source draws dispatch results.")).toBeInTheDocument()
     expect(screen.queryByRole("slider")).not.toBeInTheDocument()
   })
 
@@ -46,7 +46,7 @@ describe("TimeStrip", () => {
     render(
       <TimeStrip horizon={null} datetime step="D" range={wholeRange} onRange={vi.fn()} locked loading={false} />,
     )
-    expect(screen.getByText("Time needs a solve. The Balance preset draws dispatch results.")).toBeInTheDocument()
+    expect(screen.getByText("Time needs a solve. The chosen source draws dispatch results.")).toBeInTheDocument()
     expect(screen.queryByRole("slider")).not.toBeInTheDocument()
   })
 

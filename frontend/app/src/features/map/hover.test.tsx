@@ -105,6 +105,26 @@ describe("MapHoverCard", () => {
     expect(screen.getByText("–")).toBeInTheDocument()
   })
 
+  it("omits the width line entirely when branchVals is null (width channel off), unlike a present-but-null value", () => {
+    render(
+      <MapHoverCard
+        target={{ kind: "edge", index: 0 }}
+        geo={geo}
+        busTable={busTable}
+        branchVals={null}
+        flowVals={null}
+        busUnit="MW"
+        branchUnit="MW"
+        flowUnit="MW"
+        colorFor={colorFor}
+        nameFor={nameFor}
+      />,
+    )
+    expect(screen.getByText("Bus A → Bus B")).toBeInTheDocument()
+    expect(screen.queryByText("–")).not.toBeInTheDocument()
+    expect(screen.queryByText(/MW$/)).not.toBeInTheDocument()
+  })
+
   it("shows the width value without a flow line when flowVals is null", () => {
     render(
       <MapHoverCard
