@@ -542,6 +542,34 @@ async def test_get_run_status_monitored_and_running_halts(deps: TurnDeps) -> Non
 
 
 @respx.mock
+async def test_get_run_status_noncanonical_id_still_matches_the_monitor(
+    deps: TurnDeps,
+) -> None:
+    """The match keys off the body's own run_id, not the id the model passed
+    in, so a differently-cased id still halts on the armed monitor."""
+    run_id = "11111111-2222-3333-4444-555555555555"
+    noncanonical = run_id.upper()
+    deps.monitors = MonitorContext(
+        armed=[
+            ArmedMonitor(
+                id="mon-1",
+                kind="run",
+                subject_id=run_id,
+                name="config.yaml",
+                started_at="2026-01-01T00:00:00",
+            )
+        ]
+    )
+    respx.get(f"{RUNS_BACKCHANNEL}/{noncanonical}").mock(
+        return_value=httpx.Response(200, json={"run_id": run_id, "status": "RUNNING"})
+    )
+
+    await tools.get_run_status_impl(deps, noncanonical)
+
+    assert deps.halt == "monitor mon-1 armed on run config.yaml"
+
+
+@respx.mock
 async def test_get_run_status_unmonitored_and_running_hints_without_halting(
     deps: TurnDeps,
 ) -> None:

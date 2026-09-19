@@ -97,6 +97,7 @@ from pypsa_app.backend.tasks import (
     queue_task,
     register_cloned_workflow_flow,
 )
+from pypsa_app.backend.utils.errors import sanitize_task_error
 from pypsa_app.backend.utils.validation import InvalidPathError
 
 router = APIRouter()
@@ -277,7 +278,7 @@ async def create_project_workspace(
     except Exception as exc:
         # The pin already committed above, so if it never even made it onto a
         # queue, nothing else will ever run the flow's own failure path.
-        record_workspace_failure(project.id, str(exc))
+        record_workspace_failure(project.id, sanitize_task_error(exc))
         raise
 
 

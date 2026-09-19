@@ -29,6 +29,7 @@ from pypsa_app.backend.services.workspace import (
     workspace_status,
 )
 from pypsa_app.backend.tasks import create_workspace_flow, queue_task
+from pypsa_app.backend.utils.errors import sanitize_task_error
 
 router = APIRouter()
 
@@ -57,7 +58,7 @@ async def create_agent_workspace(
     except Exception as exc:
         # The pin already committed above, so if it never even made it onto a
         # queue, nothing else will ever run the flow's own failure path.
-        record_workspace_failure(project.id, str(exc))
+        record_workspace_failure(project.id, sanitize_task_error(exc))
         raise
     monitor = arm_monitor(
         db,

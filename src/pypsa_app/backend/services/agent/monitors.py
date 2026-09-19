@@ -368,6 +368,11 @@ def _apply_monitor_updates(
                 decision = task_decisions.get(monitor.id)
                 if decision is not None:
                     _apply_task_decision(monitor, decision, now)
+                else:
+                    # The decide step raised for this monitor and logged its
+                    # own warning; still check the deadline so a raising
+                    # subject cannot dodge expiry forever.
+                    _maybe_expire(monitor, {"state": "unknown"}, now)
             except Exception:
                 logger.warning(
                     "Monitor evaluation failed",

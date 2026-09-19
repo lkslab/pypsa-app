@@ -196,6 +196,9 @@ async def turn_events(
                             extra={"limit": TOOL_CALL_BUDGET},
                         )
                 usage = run.usage
+                # Persisted even on the error-status row a budget exceedance
+                # produces: build_history only replays a complete assistant
+                # row's blob, so the mid-tool-call one here is never replayed.
                 yield ("history", {"messages": json.loads(run.new_messages_json())})
                 yield (
                     "usage",

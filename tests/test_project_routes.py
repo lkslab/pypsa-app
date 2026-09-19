@@ -850,11 +850,12 @@ def test_create_workspace_queue_task_failure_records_the_error_and_reports_faile
 
     db.refresh(project)
     assert project.workflow_url == "https://example.invalid/study.git"
-    assert project.workspace_error == "submission failed"
+    # sanitize_task_error: a bare RuntimeError carries no client-facing text.
+    assert project.workspace_error == "An unexpected error occurred"
 
     status = client.get(f"/projects/{project.id}/workspace")
     assert status.json()["status"] == "failed"
-    assert status.json()["error"] == "submission failed"
+    assert status.json()["error"] == "An unexpected error occurred"
 
 
 def test_create_workspace_requeue_uses_the_pinned_ref_not_the_request_ref(

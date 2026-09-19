@@ -602,8 +602,8 @@ async def test_start_resume_turn_two_fired_monitors_one_event_one_turn(
     run_ref_parts = [p for p in parts if p["type"] == "run-ref"]
     assert len(text_parts) == 1
     event_text = text_parts[0]["text"]
-    assert event_text.count("\n\n") >= 1
-    assert str(run_a.id) in event_text or "COMPLETED" in event_text
+    assert str(run_a.id) in event_text
+    assert str(run_b.id) in event_text
     assert len(run_ref_parts) == 2
     assert {p["run_id"] for p in run_ref_parts} == {str(run_a.id), str(run_b.id)}
     assert assistant_msg.status == "streaming"
@@ -622,6 +622,92 @@ async def test_start_resume_turn_session_gone_returns_without_writing(
 
     assert calls == []
     assert db.query(AgentMessage).count() == 0
+
+
+async def test_start_resume_turn_failed_turn_start_leaves_monitor_reclaimable(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A `turns.start` failure must not strand the delivery stamped
+    delivered forever: the next reconcile tick has to be able to claim it
+    again, or the fired outcome is silently lost."""
+
+    def boom_start(**_kwargs: object) -> None:
+        msg = "boom"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(app.state.turns, "start", boom_start)
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.COMPLETED)
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name="a.yaml",
+        message="watching",
+    )
+
+    await monitors_module.evaluate_monitors()
+    deliveries = monitors_module.claim_deliveries()
+    assert len(deliveries) == 1
+    delivery = deliveries[0]
+
+    await resume_module.start_resume_turn(delivery, app.state.turns)
+
+    refreshed = db.get(AgentMonitor, monitor.id)
+    db.refresh(refreshed)
+    assert refreshed.delivered_at is None
+
+    again = monitors_module.claim_deliveries()
+    assert len(again) == 1
+    assert again[0].monitor_ids == [monitor.id]
+
+
+async def test_start_resume_turn_bails_and_unclaims_when_a_streaming_row_exists(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A user message that opened its own turn in the window between the
+    claim and here must not collide with the resume turn: no event message
+    is written, no turn is started, and the delivery un-claims so the
+    outcome is redelivered on the next tick."""
+    calls = _capture_start_turn(app, monkeypatch)
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    run = add_run(db, project=project, status=RunStatus.COMPLETED)
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name="a.yaml",
+        message="watching",
+    )
+
+    await monitors_module.evaluate_monitors()
+    deliveries = monitors_module.claim_deliveries()
+    assert len(deliveries) == 1
+    delivery = deliveries[0]
+
+    db.add(
+        AgentMessage(
+            session_id=session.id, role="assistant", parts={}, status="streaming"
+        )
+    )
+    db.commit()
+
+    await resume_module.start_resume_turn(delivery, app.state.turns)
+
+    assert calls == []
+    with_msgs = db.get(AgentSession, session.id)
+    db.refresh(with_msgs)
+    assert [m.role for m in with_msgs.messages] == ["assistant"]
+
+    refreshed = db.get(AgentMonitor, monitor.id)
+    db.refresh(refreshed)
+    assert refreshed.delivered_at is None
 
 
 # --- monitor_context / open_turn ------------------------------------------
