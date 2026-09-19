@@ -201,6 +201,15 @@ describe("formatClock", () => {
     vi.useRealTimers()
   })
 
+  it("reads a naive-UTC start as UTC, not local time", () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date("2026-01-01T00:05:00Z"))
+    // Server timestamps carry no offset; parsed as UTC this is a flat 5:00
+    // regardless of the viewer's timezone.
+    expect(formatClock("2026-01-01T00:00:00")).toBe("5:00")
+    vi.useRealTimers()
+  })
+
   it("returns the dash placeholder for an unparseable start", () => {
     expect(formatClock("not-a-date")).toBe("–")
   })
