@@ -49,7 +49,7 @@ def _record_owner(db: Session, task_id: str, user_id: UUID, label: str) -> None:
     Committed before the caller gets the id back, since the client may poll the
     moment it does.
     """
-    db.add(TaskOwner(task_id=task_id, user_id=user_id, label=label))
+    db.add(TaskOwner(task_id=task_id, user_id=user_id, label=label[:255]))
     # Naive UTC: the column is TIMESTAMP WITHOUT TIME ZONE, as every other
     # created_at here is, so an aware bound would be compared in server time.
     cutoff = datetime.now(UTC).replace(tzinfo=None) - OWNERSHIP_RETENTION
@@ -165,8 +165,7 @@ def task_state_from_flow_run(flow_run: FlowRun) -> TaskState:
 async def read_flow_runs_by_ids(ids: Sequence[UUID]) -> dict[UUID, FlowRun]:
     """Every id's flow run, batched under the server's page cap.
 
-    Mirrors ``services.agent.monitors._read_flow_runs``. No DB session stays
-    open while this awaits.
+    Mirrors ``services.agent.monitors._read_flow_runs``.
     """
     by_id: dict[UUID, FlowRun] = {}
     async with get_client() as client:

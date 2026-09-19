@@ -31,16 +31,26 @@ function CountBadge({ count, floating }: { count: number; floating: boolean }) {
 export function TasksPopover({ expanded }: { expanded: boolean }) {
   const open = useShellStore((s) => s.tasksOpen)
   const setOpen = useShellStore((s) => s.setTasksOpen)
-  const activeTasks = (useTasks().data?.data ?? []).filter((t) => isRunningTaskState(t.state)).length
+  const { data, isSuccess } = useTasks()
+  const activeTasks = (data?.data ?? []).filter((t) => isRunningTaskState(t.state)).length
 
   // A task starting is exactly when you want to see Tasks. Only the first one:
   // reopening a popover the user closed because another task in the batch
-  // happened to start is not a reveal they asked for.
+  // happened to start is not a reveal they asked for. A hard reload's first
+  // response can already show a running task; that is not a start, so the
+  // very first resolved response only primes hadTasks without revealing.
   const hadTasks = useRef(false)
+  const seenFirstResponse = useRef(false)
   useEffect(() => {
+    if (!isSuccess) return
+    if (!seenFirstResponse.current) {
+      seenFirstResponse.current = true
+      hadTasks.current = activeTasks > 0
+      return
+    }
     if (activeTasks > 0 && !hadTasks.current) revealTasks()
     hadTasks.current = activeTasks > 0
-  }, [activeTasks])
+  }, [activeTasks, isSuccess])
 
   const trigger = (
     <PopoverTrigger

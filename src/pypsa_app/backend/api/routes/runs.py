@@ -124,8 +124,7 @@ async def create_run(
             "backend": backend.name,
         },
     )
-    monitored = run.id in armed_subject_ids(db, user=user, subject_ids=[run.id])
-    return run_response(run, access, monitored=monitored)
+    return run_response(run, access)
 
 
 @router.get("/")

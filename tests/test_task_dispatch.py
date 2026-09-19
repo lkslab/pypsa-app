@@ -170,6 +170,29 @@ async def test_queue_task_records_ownership_and_prunes_expired_rows(
         assert queued_owner.label == "Statistics: capex"
 
 
+async def test_queue_task_truncates_an_overlong_label(app: FastAPI) -> None:
+    """The label column is String(255); a longer label must not blow up the
+    insert (StringDataRightTruncation on Postgres/server mode)."""
+    overlong = "x" * 300
+
+    with new_session() as db:
+        owner = db.scalar(select(User).where(User.username == "system"))
+
+        queued = await dispatch.queue_task(
+            get_statistics_flow,
+            owner=owner,
+            db=db,
+            label=overlong,
+            record_paths=["/nowhere"],
+            statistic="capex",
+            parameters={},
+        )
+
+        queued_owner = db.get(TaskOwner, queued.task_id)
+        assert queued_owner.label == overlong[:255]
+        assert len(queued_owner.label) == 255
+
+
 async def test_queue_task_is_503_while_the_prefect_api_is_unreachable(
     app: FastAPI, monkeypatch: pytest.MonkeyPatch
 ) -> None:

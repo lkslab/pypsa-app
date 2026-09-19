@@ -12862,7 +12862,7 @@
   },
   "/api/v1/tasks/{task_id}/cancel": {
    "post": {
-    "description": "Cancel a background task the caller queued.\n\nBest-effort and idempotent: a terminal or already-vanished task still\nanswers 200, its Prefect flow run is set Cancelling and any monitor the\nassistant armed on it is cleared so no resume turn fires for it.",
+    "description": "Cancel a background task the caller queued.\n\nBest-effort and idempotent. A terminal or already-vanished task still\nanswers 200, its Prefect flow run is set Cancelling, and any monitor the\nassistant armed on it is cleared so no resume turn fires for it.",
     "operationId": "cancel_task_api_v1_tasks__task_id__cancel_post",
     "parameters": [
      {
