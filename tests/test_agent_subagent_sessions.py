@@ -3,7 +3,7 @@ listing, stopping or deleting the parent reaches into the whole tree, and the
 dispatch back channel spawns one for real.
 
 Route-level behavior (refusals, listing, dispatch) goes through the app test
-client; the cascade itself (``descendant_sessions``, ``cancel_session_turns``,
+client. The cascade itself (``descendant_sessions``, ``cancel_session_turns``,
 ``delete_agent_session``) and the depth walk are exercised directly against
 ORM-built child trees.
 """
@@ -182,7 +182,7 @@ def test_posting_to_a_child_session_is_409(agent_client, db: Session) -> None:
 def test_patch_and_activate_skill_on_a_child_session_still_work(
     agent_client, db: Session
 ) -> None:
-    """Inert-but-allowed: neither writes anything the model relies on."""
+    """Inert but allowed, neither writes anything the model relies on."""
     user = admin_user(db)
     project = add_project(db, user)
     parent = _add_session(db, user, project)
@@ -380,7 +380,7 @@ def test_delete_session_route_cascades(agent_client, db: Session) -> None:
     user = admin_user(db)
     project = add_project(db, user)
     parent, _, child, _, grandchild, _ = _build_tree(db, user, project)
-    # Captured before the route deletes the rows through its own DB session:
+    # Captured before the route deletes the rows through its own DB session.
     # `db`'s prior commit left these instances expired, and refreshing an
     # attribute on one whose row a different session already deleted raises
     # ObjectDeletedError instead of just reading the id we already have.
@@ -628,7 +628,7 @@ def test_dispatch_past_the_depth_cap_is_422(
 ) -> None:
     user = admin_user(db)
     project = add_project(db, user)
-    # depth-2 chain: consultant -> child (depth 1) -> grandchild (depth 2).
+    # depth-2 chain, consultant -> child (depth 1) -> grandchild (depth 2).
     _, _, _, _, grandchild, _ = _build_tree(db, user, project)
     token = _mint_turn_for_session(db, user, grandchild)
 
@@ -722,7 +722,7 @@ async def _await_child_turn(
     `TurnRegistry` drops a message id from its own task map (see
     `_run_turn`'s `finally`) a beat before `_persist` actually writes the
     row, so a `.task(message_id) is None` check alone can race a `status`
-    still "streaming"; poll past that window too, on the same loop the
+    still "streaming". Poll past that window too, on the same loop the
     background task runs on so it keeps making progress between polls.
     """
     task = app.state.turns.task(message_id)
@@ -742,7 +742,7 @@ async def _await_child_turn(
 async def test_dispatch_to_fired_resume_delivers_one_event_and_one_turn(
     registered_fixture, app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The whole loop a fired subagent monitor closes: dispatch spawns a
+    """The whole loop a fired subagent monitor closes, dispatch spawns a
     child session with its own real turn (only ``stream_turn`` is faked), one
     reconcile pass fires the watch once that turn completes, and the claimed
     delivery carries the brief back into the parent as one event message plus
@@ -811,7 +811,7 @@ async def test_dispatch_to_fired_resume_delivers_one_event_and_one_turn(
             assert output_parts == [{"type": "output", "envelope": envelope}]
 
     # Capture the resume turn's start call instead of letting a second real
-    # turn run; the reconcile pass below is what fires the two monitors.
+    # turn run. The reconcile pass below is what fires the two monitors.
     resume_calls: list[dict] = []
     monkeypatch.setattr(app.state.turns, "start", lambda **kw: resume_calls.append(kw))
 

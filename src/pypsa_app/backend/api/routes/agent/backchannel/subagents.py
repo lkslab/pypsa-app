@@ -37,9 +37,7 @@ async def create_subagent_dispatch(
     own turn in the background.
 
     Dispatch spends budget and grants may write, matching the runs back
-    channel's own EDITOR requirement. The name is not validated against the
-    agent-side registry here: an unknown name settles through the child
-    turn's own refusal, keeping the backend agnostic of that registry.
+    channel's own EDITOR requirement.
     """
     user = context.user
     turn = context.turn

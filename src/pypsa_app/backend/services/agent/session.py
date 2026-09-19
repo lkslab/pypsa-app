@@ -41,9 +41,9 @@ _SESSION_FIELD_MAP: FieldMap = {}
 
 TITLE_MAX_LENGTH = 80
 
-# Well past any real subagent nesting (a separate, model-facing depth cap
-# lives on the dispatch side). This only guards the tree walk itself against
-# a stray cycle in the data.
+# Guards the tree walk against a stray cycle in the data, well past any
+# real subagent nesting (a separate, model-facing cap lives on the dispatch
+# side).
 _MAX_DESCENDANT_DEPTH = 20
 
 
@@ -171,8 +171,8 @@ def descendant_sessions(
     message in ``session``, pre-order (a session always precedes its own
     descendants).
 
-    Recurses one generation at a time; ``_MAX_DESCENDANT_DEPTH`` bounds it
-    against a stray cycle in the data, well past any real subagent nesting.
+    Recurses one generation at a time, bounded by ``_MAX_DESCENDANT_DEPTH``
+    against a stray cycle in the data.
     """
     if _depth >= _MAX_DESCENDANT_DEPTH:
         return []
@@ -218,10 +218,10 @@ def delete_agent_session(
 
     When ``turns`` is given, cancels the session's own still-streaming turn
     and every descendant's first, so nothing keeps running once its session
-    row is gone — the parent's own live turn is the one that dispatched the
+    row is gone. The parent's own live turn is the one that dispatched the
     children and could dispatch more, so it needs the same treatment. Deletes
     the tree depth-first, leaves before their own parents, then the session
-    itself; ORM cascades take care of each session's own messages and
+    itself. ORM cascades take care of each session's own messages and
     monitors.
     """
     descendants = descendant_sessions(db, session)

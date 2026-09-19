@@ -1076,7 +1076,7 @@ async def test_subagent_block_without_prompt_opens_with_rendered_input() -> None
 async def test_subagent_block_with_prompt_resumes_over_recorded_history() -> None:
     """A resumed child turn (`prompt` set alongside `subagent`) opens with
     the monitor outcome text as its new user message, laid over the recorded
-    history from the interrupted run — never a re-rendered `render_prompt`."""
+    history from the interrupted run, never a re-rendered `render_prompt`."""
     config = fixture_config(name="scout-resume", output_model=None)
     register(config)
     try:
@@ -1390,7 +1390,7 @@ def test_turn_request_requires_prompt_when_subagent_is_also_absent() -> None:
 
 
 def test_turn_request_allows_prompt_together_with_subagent() -> None:
-    """A resumed child turn: `prompt` is the new user message laid over
+    """In a resumed child turn, `prompt` is the new user message laid over
     `subagent`'s recorded history, not mutually exclusive with it."""
     request = TurnRequest(
         session_id="s1",

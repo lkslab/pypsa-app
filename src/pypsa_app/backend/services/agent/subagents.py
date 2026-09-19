@@ -1,13 +1,13 @@
 """Dispatch a subagent as a child session, one turn deep.
 
-The fourth sanctioned backend->agent import (documented in ``CLAUDE.md``):
+The fourth sanctioned backend->agent import (documented in ``CLAUDE.md``),
 ``DEPTH_CAP`` is phase 1's own nesting bound, read here rather than
 duplicated so the backend and the agent service always agree on it.
 ``dispatch_subagent`` is the sync half of the back-channel dispatch route
 (``routes/agent/backchannel/subagents.py``), which starts the child turn
 itself since only the route has the running event loop ``TurnRegistry.start``
-needs. ``subagent_block`` recovers the same input for a resumed child turn
-(consumed by the resume path, a later phase).
+needs. ``subagent_block`` recovers the same input for a resumed child turn,
+consumed by the resume path.
 """
 
 from __future__ import annotations
@@ -29,8 +29,8 @@ if TYPE_CHECKING:
 
     from pypsa_app.backend.models import Project, User
 
-# Well past DEPTH_CAP; only guards subagent_depth's walk against a stray
-# cycle in the data, mirroring services/agent/session.py's own bound.
+# Guards subagent_depth's walk against a stray cycle in the data, well past
+# DEPTH_CAP (mirrors session.py's own bound).
 _MAX_DEPTH_WALK = 20
 
 
@@ -63,8 +63,8 @@ def subagent_depth(db: Session, session: AgentSession) -> int:
     session with no parent.
 
     Walks ``parent_message_id -> AgentMessage.session -> ...`` one generation
-    at a time; ``_MAX_DEPTH_WALK`` bounds it against a stray cycle in the
-    data rather than any real nesting, which ``DEPTH_CAP`` already caps.
+    at a time, bounded by ``_MAX_DEPTH_WALK`` against a stray cycle in the
+    data since ``DEPTH_CAP`` already caps any real nesting.
     """
     depth = 0
     current = session
@@ -101,13 +101,13 @@ def dispatch_subagent(
     """Spawn ``name``'s child session off ``turn``, arm the watch on the
     dispatching session, and hand back what starts the child's own turn.
 
-    Checked in order: the depth cap (a subagent dispatching a subagent past
-    ``DEPTH_CAP`` deep), then a duplicate ``call_id`` from the same turn
-    (the model retrying a dispatch call it already made). The child session
-    inherits the parent's model, since a subagent's own model is not
-    independently configurable. Nothing here validates ``name`` against the
-    agent-side registry: an unknown name settles through the child turn's own
-    refusal, keeping the backend agnostic of the subagent registry.
+    Checks the depth cap first (refuses past ``DEPTH_CAP`` deep), then a
+    duplicate ``call_id`` from the same turn (the model retrying a dispatch
+    call it already made). The child session inherits the parent's model,
+    since a subagent's own model is not independently configurable. Nothing
+    here validates ``name`` against the agent-side registry, an unknown name
+    settles through the child turn's own refusal, keeping the backend
+    agnostic of the subagent registry.
     """
     depth = subagent_depth(db, turn.session) + 1
     if depth > DEPTH_CAP:

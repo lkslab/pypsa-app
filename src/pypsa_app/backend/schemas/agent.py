@@ -82,7 +82,7 @@ class SubagentOutputPart(BaseModel):
 
 
 class SubagentRefPart(BaseModel):
-    """A dispatched subagent call as the parent session sees it: a link to
+    """A dispatched subagent call as the parent session sees it, a link to
     the child session plus the envelope it resumed with."""
 
     type: Literal["subagent-ref"]

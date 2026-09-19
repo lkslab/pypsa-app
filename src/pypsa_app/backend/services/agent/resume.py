@@ -147,9 +147,8 @@ def _prepare_delivery(delivery: Delivery) -> _Prepared | None:
             if monitor.kind == MonitorKind.RUN
         ]
         # Only a FIRED subagent outcome carries child_session_id/envelope
-        # (an EXPIRED one's outcome is just {"expired": True, "status": ...},
-        # the subject was never read), so a cleared or expired subagent
-        # monitor contributes no ref chip, only its text paragraph above.
+        # (EXPIRED's is just {"expired": True, ...}), so a cleared or
+        # expired monitor gets no ref chip, just its text paragraph above.
         parts += [
             {
                 "type": "subagent-ref",
@@ -226,10 +225,9 @@ def _prepare_delivery(delivery: Delivery) -> _Prepared | None:
             "active_skill": session.active_skill,
             "monitors": monitors,
         }
-        # A resumed subagent (a depth-1+ child) needs its own dispatch block
-        # replayed so the child turn still knows which subagent it is; a
-        # consultant session has none, and the key is left out entirely
-        # rather than sent as None.
+        # A resumed subagent (depth-1+) needs its dispatch block replayed so
+        # the child turn still knows which subagent it is. A consultant
+        # session has none, so the key is left out rather than sent as None.
         if block is not None:
             kwargs["subagent"] = block
 

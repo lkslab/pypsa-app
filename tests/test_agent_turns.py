@@ -375,7 +375,7 @@ def test_build_payload_monitors_forwarded(monkeypatch: pytest.MonkeyPatch) -> No
 def test_build_payload_no_subagent_key_by_default(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Consultant payloads stay byte-identical: no `subagent` key, string prompt."""
+    """Consultant payloads stay byte-identical, no `subagent` key, string prompt."""
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     payload = turns._build_payload(*_build_payload_args(), prompt="hi")
     assert "subagent" not in payload

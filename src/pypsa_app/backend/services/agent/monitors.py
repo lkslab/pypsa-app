@@ -165,7 +165,7 @@ def arm_by_subject(
     ``TaskOwner`` row for the turn's user is a task, otherwise an
     ``AgentMessage`` whose own session is a subagent's child session (its
     ``subagent_name`` set) owned by the turn's user in the turn's project is
-    a subagent. Neither is a 404.
+    a subagent. None of the three is a 404.
     """
     run = db.scalar(
         select(Run).where(Run.id == subject_id, Run.project_id == project.id)
@@ -438,7 +438,7 @@ def _subagent_envelope(message: AgentMessage) -> dict[str, Any]:
 
 def _apply_subagent_decision(db: Session, monitor: AgentMonitor, now: datetime) -> None:
     """A subagent-kind monitor's subject is the child turn's own assistant
-    message, read straight from the DB, never Prefect: the child session's
+    message, read straight from the DB, never Prefect. The child session's
     own turn already carries everything the parent needs to know.
     """
     message = db.get(AgentMessage, monitor.subject_id)
@@ -557,10 +557,9 @@ async def evaluate_monitors() -> None:
     if not armed:
         return
 
-    # Only a task's subject is a flow-run id; a run-kind monitor decides from
-    # its own table and a subagent-kind one from its child message, so
-    # filtering on TASK here already excludes both without needing to name
-    # SUBAGENT specifically.
+    # Only a task's subject is a flow-run id, run and subagent monitors
+    # decide from their own table or message, so filtering on TASK alone
+    # already excludes both.
     task_subject_ids = [
         subject_id for _id, kind, subject_id in armed if kind == MonitorKind.TASK
     ]

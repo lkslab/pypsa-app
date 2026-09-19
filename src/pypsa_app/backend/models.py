@@ -412,13 +412,13 @@ class AgentSession(Base):
     instructions: Mapped[str | None] = mapped_column(Text, default=None)
     # Null means light mode, else the name of the skill governing this session.
     active_skill: Mapped[str | None] = mapped_column(String(255), default=None)
-    # Set only on a subagent's own child session: the dispatched subagent's
-    # registered name, model-facing.
+    # The dispatched subagent's registered name, model-facing, set only on a
+    # subagent's own child session.
     subagent_name: Mapped[str | None] = mapped_column(String(255), default=None)
     # The parent session's message whose dispatch call spawned this child
-    # session. No FK: a real one would be circular between agent_sessions and
-    # agent_messages in the squashed migration (precedent: AgentMonitor.subject_id);
-    # the delete cascade is service-owned.
+    # session. No FK (would be circular between agent_sessions and
+    # agent_messages in the squashed migration, same as AgentMonitor.subject_id),
+    # so the delete cascade is service-owned.
     parent_message_id: Mapped[uuid.UUID | None] = mapped_column(
         index=True, default=None
     )

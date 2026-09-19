@@ -99,8 +99,8 @@ def test_consultant_carries_the_monitor_rule() -> None:
 
 def test_consultant_carries_the_dispatch_rule() -> None:
     """A dispatch returns a pending result delivered later in a resume
-    message; an error brief is relayed plainly, then retried narrower or set
-    aside; a dispatched specialist is never polled."""
+    message. An error brief is relayed plainly, then retried narrower or set
+    aside. A dispatched specialist is never polled."""
     normalized = " ".join(CONSULTANT.split())
     assert "hands work to a specialist and returns a pending result" in normalized
     assert "specialist's brief arrives later in a resume message" in normalized
