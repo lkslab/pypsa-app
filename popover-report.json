@@ -1,0 +1,30 @@
+[
+ {
+  "viewport": 1280,
+  "scheme": "light",
+  "opened": true,
+  "errors": [],
+  "file": "tasks-popover-1280-light.png"
+ },
+ {
+  "viewport": 1280,
+  "scheme": "dark",
+  "opened": true,
+  "errors": [],
+  "file": "tasks-popover-1280-dark.png"
+ },
+ {
+  "viewport": 375,
+  "scheme": "light",
+  "opened": true,
+  "errors": [],
+  "file": "tasks-popover-375-light.png"
+ },
+ {
+  "viewport": 375,
+  "scheme": "dark",
+  "opened": true,
+  "errors": [],
+  "file": "tasks-popover-375-dark.png"
+ }
+]
