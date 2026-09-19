@@ -324,7 +324,7 @@ export function MapInspector(props: {
     props
 
   return (
-    <div className="flex w-72 shrink-0 flex-col overflow-y-auto border-l bg-background p-3">
+    <div className="pointer-events-auto animate-in fade-in slide-in-from-right-4 flex min-h-0 w-72 flex-col overflow-y-auto rounded-lg border border-border bg-popover p-3 text-popover-foreground shadow-sm ring-1 ring-foreground/10 duration-200">
       {target.kind === "bus" && (
         <BusPanel
           index={target.index}
