@@ -100,7 +100,7 @@ jobs:
         fetch-depth: 0   # Needed for setuptools_scm
 
     - name: Install uv
-      uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1
+      uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4  # v10.1.0
       with:
         enable-cache: true
         python-version: "3.13"
@@ -151,7 +151,7 @@ jobs:
         token: ${{ secrets.KNOWLEDGE_REPO_TOKEN }}
 
     - name: Install uv
-      uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1
+      uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4  # v10.1.0
       with:
         enable-cache: true
         python-version: "3.13"
@@ -220,7 +220,7 @@ jobs:
     - uses: ./.github/actions/enable-kvm
 
     - name: Install uv
-      uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1
+      uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4  # v10.1.0
       with:
         enable-cache: true
         python-version: "3.13"
@@ -278,7 +278,7 @@ jobs:
         token: ${{ secrets.KNOWLEDGE_REPO_TOKEN }}
 
     - name: Install uv
-      uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1
+      uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4  # v10.1.0
       with:
         enable-cache: true
         python-version: "3.13"
@@ -352,7 +352,7 @@ jobs:
     - uses: ./.github/actions/enable-kvm
 
     - name: Install uv
-      uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1
+      uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4  # v10.1.0
       with:
         enable-cache: true
         python-version: "3.13"
@@ -446,7 +446,7 @@ jobs:
     # Not for a test runner. `make test-stack-up` computes the image version with
     # setuptools_scm through `uv run`.
     - name: Install uv
-      uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1
+      uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4  # v10.1.0
       with:
         enable-cache: true
         python-version: "3.13"
