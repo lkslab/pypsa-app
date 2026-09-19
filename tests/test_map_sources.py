@@ -26,6 +26,7 @@ from pypsa_app.backend.services.map_sources import (
 )
 from pypsa_app.backend.services.record import (
     ComponentNotFoundError,
+    RecordSQL,
     record_sql,
     write_network_record,
 )
@@ -722,6 +723,47 @@ def test_a_member_missing_its_output_row_reads_the_registry_default_not_zero(
     assert all(row[kept_index] is not None for row in result["values"])
 
 
+@pytest.fixture
+def all_nan_dual_record_path(tmp_path: Path) -> Path:
+    """`lk_plain`'s `mu_upper` present at every snapshot, but NULL-valued.
+
+    Unlike `output_sparse_record_path`, no surgery is needed: pypsa itself
+    writes an all-NaN `_t` column for a dual it never assigned, and the
+    record stores that as a NULL `value` in an otherwise ordinary,
+    per-snapshot row - the row is present, just NULL, which is a different
+    shape than a genuinely absent row and must coalesce the same way.
+    """
+    n = _output_sparse_network()
+    _status, condition = n.optimize(solver_name="highs", assign_all_duals=True)
+    assert condition == "optimal", condition
+    n.links_t.mu_upper["lk_plain"] = float("nan")
+    if "obj" in n.sub_networks.columns:
+        n.sub_networks = n.sub_networks.drop(columns=["obj"])
+    path = tmp_path / "all-nan-dual-record"
+    write_network_record(n, path)
+    return path
+
+
+def test_a_member_with_an_all_nan_dual_reads_the_registry_default_not_zero(
+    all_nan_dual_record_path: Path,
+) -> None:
+    """A NULL-valued per-snapshot row must fall through the coalesce like a
+    genuinely absent one, not read as 0. `SUM` skips a NULL `value` while
+    `COUNT(*)` still counts the row as covered - without excluding NULLs from
+    the covered set, that zeroes the (step_weight - covered_count) fallback
+    term for a step that is actually fully uncovered, reading 0.0 instead of
+    `Link.mu_upper`'s NaN (-> `None`) registry default.
+    """
+    result = network_source_values(
+        all_nan_dual_record_path, "Link", "mu_upper", step=None, start=None, end=None
+    )
+    index = result["name"].index("lk_plain")
+
+    assert all(row[index] is None for row in result["values"])
+    kept_index = result["name"].index("lk_ext")
+    assert all(row[kept_index] is not None for row in result["values"])
+
+
 # --- a non-timestamp snapshot axis ---------------------------------------
 
 
@@ -808,15 +850,38 @@ def test_a_statistics_name_is_not_a_resolvable_source(record_path: Path) -> None
         )
 
 
-def test_an_injection_shaped_source_name_never_reaches_sql(record_path: Path) -> None:
+def test_an_injection_shaped_source_name_never_reaches_sql(
+    record_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`RecordSQL.query` is the record door's one SQL-execution method (see
+    `record.py`); spying on it directly proves the payload is rejected by
+    `resolve_source`'s own name checks before any statement is built, rather
+    than merely failing to have an observable side effect (a fresh
+    `record_sql` always reopens the same immutable parquet, so a "row count
+    unchanged" assertion would pass even if the payload *had* reached SQL).
+    """
+    executed: list[str] = []
+    original_query = RecordSQL.query
+
+    def _spy(
+        self: RecordSQL, sql: str, params: dict[str, object] | None = None
+    ) -> pd.DataFrame:
+        executed.append(sql)
+        return original_query(self, sql, params)
+
+    monkeypatch.setattr(RecordSQL, "query", _spy)
+    payload = "p; DROP TABLE x"
+
     with pytest.raises(UnknownSourceError):
         network_source_values(
-            record_path, "Bus", "p; DROP TABLE x", step=None, start=None, end=None
+            record_path, "Bus", payload, step=None, start=None, end=None
         )
 
-    with record_sql(record_path) as sql:
-        untouched = sql.query(f"SELECT COUNT(*) AS n FROM {sql.static('Bus')}")
-        assert untouched["n"].iloc[0] == 2
+    # `resolve_source` rejects the payload from `attribute_specs`/
+    # `static_columns`/`outputs` membership alone - none of which route
+    # through `RecordSQL.query` - so the spy sees no traffic at all here;
+    # the real assertion is that the payload never appears in any of it.
+    assert not any(payload in sql for sql in executed)
 
 
 def test_an_output_source_on_an_unsolved_record_is_unknown(record_path: Path) -> None:

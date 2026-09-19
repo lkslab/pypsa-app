@@ -598,6 +598,7 @@ def network_source_values(
 
         resolved = resolve_source(sql, component, source)
         members = _members(sql, component)
+        member_rows = _member_rows(sql, component, resolved, members)
 
         is_datetime = sql.snapshot_is_timestamp
         axis = map_time.axis(sql)
@@ -607,7 +608,9 @@ def network_source_values(
         )
 
         if not resolved.time_varying:
-            values = _static_values(sql, component, source, resolved, members)
+            values = _static_values(
+                sql, component, source, resolved, members, member_rows
+            )
             return SourceValues(
                 component=component,
                 source=source,
@@ -627,7 +630,7 @@ def network_source_values(
             is_datetime=is_datetime, step=effective_step, start=start, end=end
         )
         steps_meta, step_values = _time_varying_values(
-            sql, component, source, resolved, members, window
+            sql, source, resolved, members, member_rows, window
         )
         return SourceValues(
             component=component,
@@ -673,39 +676,46 @@ def _canonical_port_bus(sql: RecordSQL, component: str) -> dict[str, str]:
     return dict(zip(first["name"], first["bus"], strict=True))
 
 
-def _member_rows_cte(
-    sql: RecordSQL, component: str, resolved: ResolvedSource
-) -> tuple[str, dict[str, object]]:
-    """A `members` CTE and its bind params, restricting a long view to `component`.
+def _member_rows(
+    sql: RecordSQL, component: str, resolved: ResolvedSource, members: list[str]
+) -> list[dict[str, object]]:
+    """The member row set backing every long-view CTE, scanned once per request.
 
-    Passed as a bound `LIST<STRUCT>` and unnested, rather than pulling the
-    whole long view into pandas first. Keyed by each member's canonical port
-    bus when `resolved.connection` is set, by name alone otherwise.
+    Keyed by each member's canonical port bus when `resolved.connection` is
+    set (one `connections_of` scan), by `members` alone otherwise - `members`
+    is `network_source_values`'s own already-fetched static-frame read, never
+    a second scan of it.
     """
     if resolved.connection:
         canonical = _canonical_port_bus(sql, component)
-        rows: list[dict[str, object]] = [
-            {"name": name, "bus": bus} for name, bus in canonical.items()
-        ]
-        select = "r.name AS name, r.bus AS bus"
-    else:
-        rows = [{"name": name} for name in _members(sql, component)]
-        select = "r.name AS name"
+        return [{"name": name, "bus": bus} for name, bus in canonical.items()]
+    return [{"name": name} for name in members]
+
+
+def _member_rows_cte(
+    rows: list[dict[str, object]], *, connection: bool
+) -> tuple[str, dict[str, object]]:
+    """A `members` CTE and its bind params, from an already-computed row set.
+
+    Passed as a bound `LIST<STRUCT>` and unnested, rather than pulling the
+    whole long view into pandas first.
+    """
+    select = "r.name AS name, r.bus AS bus" if connection else "r.name AS name"
     cte = f"WITH members AS (SELECT {select} FROM (SELECT UNNEST($rows) AS r))"  # noqa: S608
     return cte, {"rows": rows}
 
 
 def _broadcast_values(
-    sql: RecordSQL, view: str, component: str, resolved: ResolvedSource
+    sql: RecordSQL, view: str, rows: list[dict[str, object]], resolved: ResolvedSource
 ) -> pd.Series:
     """`name -> value` of every `snapshot IS NULL` ("broadcast") row of `view`.
 
     A broadcast row is a scalar override applying to every snapshot rather
-    than a genuine per-snapshot series. Restricted to `component`'s own
-    members (and their canonical port bus, when connection-scoped); duplicate
-    rows for one member are summed, mirroring `map_metrics._opt_column`.
+    than a genuine per-snapshot series. Restricted to `rows`' own members
+    (and their canonical port bus, when connection-scoped); duplicate rows
+    for one member are summed, mirroring `map_metrics._opt_column`.
     """
-    cte, params = _member_rows_cte(sql, component, resolved)
+    cte, params = _member_rows_cte(rows, connection=resolved.connection)
     bus_join = " AND o.bus = m.bus" if resolved.connection else ""
     query = (
         f"{cte} SELECT o.name AS name, SUM(o.value) AS value "  # noqa: S608
@@ -719,27 +729,29 @@ def _broadcast_values(
 def _covered_grouped(
     sql: RecordSQL,
     view: str,
-    component: str,
+    rows: list[dict[str, object]],
     resolved: ResolvedSource,
     window: Window,
 ) -> pd.DataFrame:
-    """`(step_start, name, sum_value, cnt)` of `view`'s per-snapshot rows.
+    """`(step_start, name, sum_value, cnt)` of `view`'s per-snapshot, non-null rows.
 
     Window-filtered and bucketed exactly like `map_frames`' own grouped-sum
     queries: grouped to `(name, step_start)` in DuckDB rather than pulled
-    whole into pandas, restricted to `component`'s own members (and their
-    canonical port bus, when connection-scoped).
+    whole into pandas, restricted to `rows`' own members (and their canonical
+    port bus, when connection-scoped). A NULL `value` (pypsa's own encoding
+    for an unassigned dual, e.g. a whole-column-NaN `mu_upper`) is excluded
+    from the covered set entirely, so such a row falls through the coalesce
+    to the member's broadcast/default like a genuinely absent one - counting
+    it would both skip it from `SUM` (NULL) and count it in `COUNT(*)`,
+    zeroing out the fallback term for a step that is actually uncovered.
     """
-    cte, params = _member_rows_cte(sql, component, resolved)
+    cte, params = _member_rows_cte(rows, connection=resolved.connection)
     bus_join = " AND o.bus = m.bus" if resolved.connection else ""
     step_expr = map_time.step_expr("o.snapshot", window)
     where, window_params = map_time.window_conditions("o.snapshot", window)
     params.update(window_params)
-    condition = (
-        f"{where} AND o.snapshot IS NOT NULL"
-        if where
-        else "WHERE o.snapshot IS NOT NULL"
-    )
+    null_guard = "o.snapshot IS NOT NULL AND o.value IS NOT NULL"
+    condition = f"{where} AND {null_guard}" if where else f"WHERE {null_guard}"
     query = (
         f"{cte} SELECT {step_expr} AS step_start, o.name AS name, "  # noqa: S608
         "SUM(o.value) AS sum_value, COUNT(*) AS cnt "
@@ -755,6 +767,7 @@ def _static_values(
     source: str,
     resolved: ResolvedSource,
     members: list[str],
+    member_rows: list[dict[str, object]],
 ) -> list[float | str | None]:
     """Every member's value of a non-varying `source`, aligned with `members`.
 
@@ -776,7 +789,7 @@ def _static_values(
             by_name = {}
     else:
         view = sql.output(source)
-        by_name = _broadcast_values(sql, view, component, resolved).to_dict()
+        by_name = _broadcast_values(sql, view, member_rows, resolved).to_dict()
 
     raw = [by_name.get(member, resolved.default) for member in members]
     if resolved.dtype == "numeric":
@@ -786,10 +799,10 @@ def _static_values(
 
 def _time_varying_values(
     sql: RecordSQL,
-    component: str,
     source: str,
     resolved: ResolvedSource,
     members: list[str],
+    member_rows: list[dict[str, object]],
     window: Window,
 ) -> tuple[MapFrameSteps, list[list[float | str | None]]]:
     """Per-member, per-step values of a time-varying `source`.
@@ -815,11 +828,11 @@ def _time_varying_values(
     if not members:
         return steps_meta, [[] for _ in steps]
 
-    broadcast = _broadcast_values(sql, view, component, resolved)
+    broadcast = _broadcast_values(sql, view, member_rows, resolved)
     fallback = broadcast.reindex(members)
     fallback = fallback.where(fallback.notna(), resolved.default)
 
-    grouped = _covered_grouped(sql, view, component, resolved, window)
+    grouped = _covered_grouped(sql, view, member_rows, resolved, window)
     if grouped.empty:
         sums = pd.DataFrame(0.0, index=members, columns=steps)
         counts = pd.DataFrame(0.0, index=members, columns=steps)
