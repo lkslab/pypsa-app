@@ -63,7 +63,7 @@ function CircleReferences({
               <circle cx={cx} cy={baseline - c.radiusPx} r={c.radiusPx} className="fill-none stroke-foreground/50" />
             )}
             <line x1={cx} y1={top} x2={labelX - 3} y2={top} className="stroke-foreground/30" />
-            <text x={labelX} y={top} dominantBaseline="central" className="fill-current text-[11px]">
+            <text x={labelX} y={top} dominantBaseline="central" className="fill-current text-2xs">
               {formatValue(c.value, unit)}
             </text>
           </g>
@@ -91,7 +91,7 @@ export function MapLegend(props: {
     <div className="absolute bottom-4 left-4 flex max-h-[50%] w-48 flex-col gap-1.5 rounded-lg border border-border bg-popover p-2.5 text-popover-foreground shadow-sm ring-1 ring-foreground/10">
       <div className="shrink-0">
         <div className="text-xs font-medium">{title}</div>
-        <div className="text-[11px] text-muted-foreground">{unit}</div>
+        <div className="text-2xs text-muted-foreground">{unit}</div>
       </div>
 
       <div className="flex min-h-0 flex-col overflow-y-auto">
@@ -117,7 +117,7 @@ export function MapLegend(props: {
             <CircleReferences circles={references.circles} split={split} unit={unit} maxRadiusPx={maxRadiusPx} />
           )}
           {references.line && (
-            <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+            <div className="flex items-center gap-2 text-2xs text-muted-foreground">
               <svg data-slot="line-reference" width={28} height={12} className="shrink-0">
                 <line
                   x1={0}
