@@ -66,13 +66,17 @@ def list_all_sessions(
 
 
 @router.delete("/sessions/{session_id}", status_code=204)
-def delete_session_admin(
+async def delete_session_admin(
     session_id: UUID,
     db: Annotated[Session, Depends(get_db)],
     admin: Annotated[User, Depends(require_permission(Permission.PROJECTS_MANAGE_ALL))],
     turns: Annotated[TurnRegistry, Depends(get_turn_registry)],
 ) -> None:
-    """Delete any assistant session (admin only)."""
+    """Delete any assistant session (admin only).
+
+    Async so task.cancel() runs on the event loop that owns the task, same
+    reason as the agent-facing cancel/delete routes.
+    """
     agent_session = _load_session(db, session_id)
 
     access = effective_role(

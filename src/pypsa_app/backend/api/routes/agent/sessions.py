@@ -188,12 +188,14 @@ def activate_skill(
 
 
 @router.delete("/sessions/{session_id}", status_code=204)
-def delete_session(
+async def delete_session(
     session_id: uuid.UUID,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
     turns: Annotated[TurnRegistry, Depends(get_turn_registry)],
 ) -> None:
+    """Async so task.cancel() runs on the event loop that owns the task,
+    same reason as the cancel route above."""
     delete_agent_session(_own_session(db, user, session_id), db, turns)
 
 

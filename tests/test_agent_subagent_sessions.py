@@ -310,7 +310,7 @@ def test_cancel_session_turns_ignores_non_streaming_messages(db: Session) -> Non
 def test_delete_agent_session_removes_the_whole_tree(db: Session) -> None:
     user = add_user(db)
     project = add_project(db, user)
-    parent, _, child, child_msg, grandchild, grandchild_msg = _build_tree(
+    parent, parent_msg, child, child_msg, grandchild, grandchild_msg = _build_tree(
         db, user, project
     )
 
@@ -324,10 +324,11 @@ def test_delete_agent_session_removes_the_whole_tree(db: Session) -> None:
         assert fresh.get(AgentSession, child.id) is None
         assert fresh.get(AgentSession, grandchild.id) is None
 
-    # Only descendants' streaming turns are cancelled here; the parent's own
-    # turn (if any) is the caller's business, same as before this cascade.
+    # The session's own streaming turn is cancelled alongside every
+    # descendant's, so nothing it could still dispatch keeps running once its
+    # row is gone.
     cancelled_ids = {call.args[0] for call in turns.cancel.call_args_list}
-    assert cancelled_ids == {child_msg.id, grandchild_msg.id}
+    assert cancelled_ids == {parent_msg.id, child_msg.id, grandchild_msg.id}
 
 
 def test_delete_agent_session_without_a_registry_still_deletes(db: Session) -> None:

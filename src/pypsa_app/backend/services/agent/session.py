@@ -216,15 +216,17 @@ def delete_agent_session(
     """Delete a session and its whole subagent tree. The project directory is
     untouched.
 
-    When ``turns`` is given, cancels every descendant's still-streaming turn
-    first, so no child keeps running once its session row is gone. Deletes
+    When ``turns`` is given, cancels the session's own still-streaming turn
+    and every descendant's first, so nothing keeps running once its session
+    row is gone — the parent's own live turn is the one that dispatched the
+    children and could dispatch more, so it needs the same treatment. Deletes
     the tree depth-first, leaves before their own parents, then the session
     itself; ORM cascades take care of each session's own messages and
     monitors.
     """
     descendants = descendant_sessions(db, session)
     if turns is not None:
-        _cancel_streaming_turns(turns, descendants)
+        _cancel_streaming_turns(turns, [session, *descendants])
     for child in reversed(descendants):
         db.delete(child)
     db.delete(session)
