@@ -11,13 +11,20 @@ written as a record with `write_network_record`, in the style of
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+import shutil
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 import duckdb
 import pandas as pd
 import pypsa
 import pytest
+from fastapi.testclient import TestClient
 
+from pypsa_app.backend.api.routes.networks import router as networks_router
+from pypsa_app.backend.database import new_session
+from pypsa_app.backend.models import Network
 from pypsa_app.backend.services.map_sources import (
     UnknownSourceError,
     _static_entry,
@@ -30,10 +37,13 @@ from pypsa_app.backend.services.record import (
     record_sql,
     write_network_record,
 )
-from tests.helpers.networks import solved
+from tests.helpers.networks import solved, write_record_network
 
 if TYPE_CHECKING:
-    from pathlib import Path
+    import uuid
+
+    import httpx
+    from fastapi import FastAPI
 
 # --- record-door section: manifest specs and static column schema ---------
 
@@ -887,3 +897,144 @@ def test_an_injection_shaped_source_name_never_reaches_sql(
 def test_an_output_source_on_an_unsolved_record_is_unknown(record_path: Path) -> None:
     with pytest.raises(UnknownSourceError):
         network_source_values(record_path, "Bus", "p", step=None, start=None, end=None)
+
+
+# --- HTTP wiring: GET .../map/sources and GET .../map/values --------------
+#
+# Thin-adapter checks only: the route mounts, parses its query params, applies
+# the shared `record_missing` 404 guard, and serializes exactly what the
+# service already returns. The service's own behavior (catalog contents,
+# value semantics) is covered above and in `services/map_sources.py`'s other
+# test sections - not re-verified here.
+
+
+@pytest.fixture
+def app(app_factory) -> FastAPI:
+    return app_factory((networks_router, "/networks"))
+
+
+@dataclass(frozen=True)
+class SourcesClient:
+    client: TestClient
+    network_id: uuid.UUID
+
+    def sources(self) -> httpx.Response:
+        return self.client.get(f"/networks/{self.network_id}/map/sources")
+
+    def values(self, **params: Any) -> httpx.Response:
+        path = f"/networks/{self.network_id}/map/values"
+        return self.client.get(path, params=params)
+
+
+def _record_path_of(network_id: uuid.UUID) -> Path:
+    with new_session() as db:
+        row = db.get(Network, network_id)
+        return Path(row.record_path)
+
+
+@pytest.fixture
+def http_client(app: FastAPI, tmp_path: Path) -> SourcesClient:
+    """One solved dispatch record, registered for HTTP calls.
+
+    `_record_path_of` reads the same on-disk record `network_map_sources`/
+    `network_source_values` can be called against directly, so a happy-path
+    test can assert the HTTP body equals the service's own return value
+    rather than re-deriving expectations by hand.
+    """
+    network_id = write_record_network(solved(_dispatch_network()), tmp_path)
+    return SourcesClient(TestClient(app), network_id)
+
+
+def test_the_sources_endpoint_returns_the_service_catalog(
+    http_client: SourcesClient,
+) -> None:
+    expected = network_map_sources(_record_path_of(http_client.network_id))
+
+    res = http_client.sources()
+
+    assert res.status_code == 200, res.text
+    assert res.json() == expected
+
+
+def test_the_values_endpoint_returns_the_service_payload(
+    http_client: SourcesClient,
+) -> None:
+    expected = network_source_values(
+        _record_path_of(http_client.network_id),
+        "Bus",
+        "marginal_price",
+        step=None,
+        start=None,
+        end=None,
+    )
+
+    res = http_client.values(component="Bus", source="marginal_price")
+
+    assert res.status_code == 200, res.text
+    assert res.json() == expected
+
+
+def test_the_values_endpoint_passes_through_step_and_window(
+    http_client: SourcesClient,
+) -> None:
+    start = pd.Timestamp("2024-01-01T00:00:00")
+    end = pd.Timestamp("2024-01-01T01:00:00")
+    expected = network_source_values(
+        _record_path_of(http_client.network_id),
+        "Link",
+        "p0",
+        step="h",
+        start=start,
+        end=end,
+    )
+
+    res = http_client.values(
+        component="Link",
+        source="p0",
+        step="h",
+        start=start.isoformat(),
+        end=end.isoformat(),
+    )
+
+    assert res.status_code == 200, res.text
+    assert res.json() == expected
+    # The window actually took effect (one snapshot of two), not merely
+    # accepted and ignored.
+    assert expected["steps"] is not None
+    assert expected["steps"]["start"] == [start.isoformat()]
+
+
+def test_a_missing_record_is_a_404_on_sources(http_client: SourcesClient) -> None:
+    with new_session() as db:
+        row = db.get(Network, http_client.network_id)
+        shutil.rmtree(row.record_path)
+
+    res = http_client.sources()
+
+    assert res.status_code == 404, res.text
+    assert res.json()["detail"] == "Network record not found"
+
+
+def test_a_missing_record_is_a_404_on_values(http_client: SourcesClient) -> None:
+    with new_session() as db:
+        row = db.get(Network, http_client.network_id)
+        shutil.rmtree(row.record_path)
+
+    res = http_client.values(component="Bus", source="p")
+
+    assert res.status_code == 404, res.text
+    assert res.json()["detail"] == "Network record not found"
+
+
+def test_an_unknown_component_is_a_404_through_http(
+    http_client: SourcesClient,
+) -> None:
+    res = http_client.values(component="Generator", source="p_nom")
+
+    assert res.status_code == 404, res.text
+
+
+def test_an_unknown_source_is_a_404_through_http(http_client: SourcesClient) -> None:
+    res = http_client.values(component="Bus", source="nonesuch")
+
+    assert res.status_code == 404, res.text
