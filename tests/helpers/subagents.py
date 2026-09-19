@@ -1,6 +1,6 @@
 """Fixture subagent config, the one place a test-only subagent registers.
 
-No production subagent registers on `main`; `fixture_config` is the config
+No production subagent registers on `main`. `fixture_config` is the config
 every subagent test exercises the registry, grants and prompt rendering
 against, wired to the module-level registry through `registered_fixture`.
 """

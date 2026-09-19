@@ -1,7 +1,8 @@
-"""Subagent config vocabulary: grants, deps, envelope, registry, prompt render.
+"""Tests for the subagent config vocabulary, grants, deps, envelope,
+registry, and prompt rendering.
 
 Direct module-level unit tests, the same seam `tests/test_agent_registry.py`
-uses for its registry: no I/O, no app machinery, just the pure dataclasses
+uses for its registry. No I/O, no app machinery, just the pure dataclasses
 and the in-memory config registry.
 """
 
@@ -84,7 +85,7 @@ def test_render_prompt_omits_unset_fields() -> None:
 
 
 def test_fixture_config_defaults_to_text_output_is_overridden_by_helper() -> None:
-    # The fixture helper sets an explicit output_model; a bare config without
+    # The fixture helper sets an explicit output_model, a bare config without
     # one defaults to plain text (None).
     config = fixture_config(output_model=None)
     assert config.output_model is None

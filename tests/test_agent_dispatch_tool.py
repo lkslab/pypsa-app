@@ -1,9 +1,9 @@
-"""The generated dispatcher tool: one per registered subagent config, mounted
+"""The generated dispatcher tool, one per registered subagent config, mounted
 on the consultant agent's `dispatch_toolset`.
 
-Uses the loop-test seam (`tests/test_agent_service_loop.py`'s template): a
-scripted `FunctionModel` drives `turn_events`, and respx mocks the dispatch
-back channel.
+Uses the loop-test seam from `tests/test_agent_service_loop.py`. A scripted
+`FunctionModel` drives `turn_events`, and respx mocks the dispatch back
+channel.
 """
 
 import json
@@ -168,7 +168,7 @@ async def test_dispatch_conflict_returns_error_without_halting(
         if part["part_kind"] == "tool-return"
     )
     assert tool_return["content"] == {"error": "already dispatched"}
-    # No halt: the model's next request still carries tools.
+    # No halt, the model's next request still carries tools.
     assert len(received_info) == 2
     assert any(t.name == "fixture_scout" for t in received_info[1].function_tools)
 

@@ -1,10 +1,10 @@
 """Grant-derived toolsets and the cached Agent builder for subagents.
 
-A subagent's tools come from nowhere but its `grants`: each grant maps to a
+A subagent's tools come from nowhere but its `grants`. Each grant maps to a
 fixed slice of the consultant's own tool wrappers (scoped to the grant's
 prefixes for the two workdir grants), copied here with the same model-facing
 name and docstring so the model recognises them across a dispatch. No
-exec-config prepare filters run here, unlike the consultant's tools: the
+exec-config prepare filters run here, unlike the consultant's tools. The
 impls' own `_require_project_dir` still refuses safely when exec or project
 is missing, so a subagent granted a workdir tool without exec configured
 just gets a clean refusal instead of an unsandboxed call.
@@ -287,9 +287,9 @@ def _grant_toolset(grant: Grant) -> AbstractToolset[Deps]:  # noqa: PLR0911 one 
     """The unfiltered toolset one grant exposes.
 
     `DispatchGrant` returns the shared, live `subagent_dispatch_toolset`
-    (`agent.subagents`) rather than a snapshot built from `registered()`: it
-    stays in sync with `register`/`unregister` after this Agent is built, and
-    already applies each peer's own `gate` per request, the same way the
+    rather than a snapshot built from `registered()`, so it stays in sync
+    with `register`/`unregister` after this Agent is built and already
+    applies each peer's own `gate` per request, the same way the
     consultant's own dispatch_toolset does.
     """
     if isinstance(grant, KnowledgeGrant):
@@ -352,9 +352,9 @@ def _monitor_instructions(ctx: RunContext[Deps]) -> str:
 def build_agent(config: SubagentConfig[Any]) -> Agent[Deps, Any]:
     """Build (and cache) the pydantic-ai `Agent` running one subagent config.
 
-    Cached by the config object itself: two configs equal in every field share
-    an Agent, and a config that differs in any field (as a rebuilt one in
-    tests does) gets its own, so `unregister` needs no cache-invalidation hook.
+    Cached by the config object itself, so two configs equal in every field
+    share an Agent, and a rebuilt config (as tests do) gets its own, with no
+    cache-invalidation hook needed for `unregister`.
     """
     static_instructions = (
         config.instructions if isinstance(config.instructions, str) else None

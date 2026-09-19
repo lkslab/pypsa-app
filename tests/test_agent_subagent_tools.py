@@ -1,9 +1,9 @@
 """Grant-derived toolsets and the cached Agent builder.
 
-Runs the built Agent directly against a hand-built `SubagentDeps`, the
-scripted-model seam the task calls for: `TestModel` to inspect which tools
-the model was offered, `FunctionModel` to drive an actual tool call through
-the built agent (the scope refusal and the instructions-caching tests).
+Runs the built Agent directly against a hand-built `SubagentDeps`. `TestModel`
+inspects which tools the model was offered, `FunctionModel` drives an actual
+tool call through the built agent for the scope-refusal and
+instructions-caching tests.
 """
 
 from collections.abc import AsyncIterator
@@ -217,7 +217,7 @@ async def test_dispatch_grant_reflects_registry_changes_after_build(
     turn: TurnDeps,
 ) -> None:
     """A peer registered after the agent was built must show up, and one
-    unregistered afterward must disappear: the registry is resolved live, not
+    unregistered afterward must disappear. The registry is resolved live, not
     snapshotted at `build_agent` time."""
     config = fixture_config(name="scout-dispatch-live", grants=(DispatchGrant(),))
     agent = build_agent(config)

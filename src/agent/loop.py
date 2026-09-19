@@ -175,11 +175,9 @@ async def _run_subagent(
 ) -> AsyncIterator[TurnEvent]:
     """Run a validated subagent call, ending with the envelope and `done`.
 
-    Mirrors the consultant branch of `turn_events`: same `TurnDeps` shape,
-    same history/usage placement ahead of any error, so phase 2's handling of
-    those events never has to know which branch produced them. The one extra
-    step is the envelope itself, always emitted right after `usage` and
-    before any paired `error` event.
+    Emits history and usage before any error, mirroring the consultant
+    branch of `turn_events`. The one extra step is the envelope itself,
+    always emitted right after `usage` and before any paired `error` event.
     """
     async with httpx.AsyncClient(timeout=30.0) as http:
         turn = TurnDeps(
@@ -271,10 +269,10 @@ async def _subagent_turn_events(
 ) -> AsyncIterator[TurnEvent]:
     """The subagent branch of `turn_events`.
 
-    Refuses before any run for an unknown name, a depth over the cap, or
-    input that fails the config's own model: no `TurnDeps`, no HTTP client,
-    no history or usage events, just the envelope, the paired `error`, and
-    `done`. Anything past that hands off to `_run_subagent`.
+    Refuses before any run for an unknown name, an over-cap depth, or input
+    that fails validation, emitting just the envelope, `error`, and `done`
+    with no `TurnDeps` or HTTP client. Anything past that hands off to
+    `_run_subagent`.
     """
     config = get_config(block.name)
     if config is None:

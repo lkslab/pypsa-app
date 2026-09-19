@@ -609,8 +609,8 @@ async def read_file_impl(
 ) -> str:
     """Read a project-dir file, capped at the configured output size.
 
-    `scope` restricts the path to a set of prefixes (a subagent grant);
-    empty means unrestricted.
+    `scope` restricts the path to a set of prefixes (a subagent grant).
+    Empty means unrestricted.
     """
     exec_config, root = await _require_project_dir(deps)
     target = _safe_path(root, path)
@@ -633,8 +633,8 @@ async def write_file_impl(
 ) -> dict[str, Any]:
     """Write a project-dir file, creating parent directories inside it.
 
-    `scope` restricts the path to a set of prefixes (a subagent grant);
-    empty means unrestricted.
+    `scope` restricts the path to a set of prefixes (a subagent grant).
+    Empty means unrestricted.
     """
     _, root = await _require_project_dir(deps)
     target = _safe_path(root, path)
@@ -655,8 +655,8 @@ async def edit_file_impl(
 ) -> dict[str, Any]:
     """Replace the single occurrence of old_string in a project-dir file.
 
-    `scope` restricts the path to a set of prefixes (a subagent grant);
-    empty means unrestricted.
+    `scope` restricts the path to a set of prefixes (a subagent grant).
+    Empty means unrestricted.
     """
     _, root = await _require_project_dir(deps)
     target = _safe_path(root, path)

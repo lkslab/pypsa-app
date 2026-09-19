@@ -1,14 +1,13 @@
-"""Subagent config vocabulary: grants, deps, envelope, and the config registry.
+"""Subagent config vocabulary, grants, deps, envelope, and the config registry.
 
-Pure vocabulary, no I/O and no knowledge of study stages or skills: a
-subagent's toolset is derived entirely from its `grants` (later tasks), and
-whether it is offered to a turn at all is decided by the caller-supplied
-`gate` callable. Nothing here imports `agent.tools`, so `tools.py` can import
-`dispatch_toolset` from here without a cycle; later tasks build the scoped
-file implementations and the grant-derived toolsets on top of this module.
+Pure vocabulary, no I/O and no knowledge of study stages or skills. A
+subagent's toolset is derived entirely from its `grants`, and whether it is
+offered to a turn at all is decided by the caller-supplied `gate` callable.
+Nothing here imports `agent.tools`, so `tools.py` can import
+`dispatch_toolset` from here without a cycle.
 
-`DEPTH_CAP` bounds how many subagent calls may nest (a subagent dispatching
-another subagent, and so on); `DEFAULT_REQUEST_LIMIT` is the one shared
+`DEPTH_CAP` bounds how many subagent calls may nest, a subagent dispatching
+another subagent, and so on. `DEFAULT_REQUEST_LIMIT` is the shared
 `UsageLimits(request_limit=...)` value every subagent run gets, with no
 per-dispatch override.
 """
@@ -106,9 +105,9 @@ def _always_visible(deps: TurnDeps) -> bool:
 
 @dataclass(frozen=True)
 class SubagentConfig[InputT: BaseModel]:
-    """A registered subagent: its dispatcher tool name, prompt and grants.
+    """A registered subagent, its dispatcher tool name, prompt and grants.
 
-    Generic over its input model only; the output model stays a plain
+    Generic over its input model only. The output model stays a plain
     `type[BaseModel] | None` field so configs of different output types
     share one registry type. `None` means the subagent replies with plain
     text instead of a structured output.
@@ -206,7 +205,7 @@ def dispatcher_tool(
     """Build `config`'s dispatcher tool, its schema generated from `input_model`.
 
     `to_turn_deps` maps whatever deps type the calling agent carries onto the
-    `TurnDeps` the back channel needs: the consultant passes its deps through
+    `TurnDeps` the back channel needs. The consultant passes its deps through
     unchanged (`lambda deps: deps`), a subagent's own run instead reaches
     through `SubagentDeps.turn`.
 
@@ -267,12 +266,9 @@ dispatch_toolset: AbstractToolset[TurnDeps] = _dispatch_functions.filtered(
 )
 
 
-# The subagent-side twin of `_dispatch_functions`/`dispatch_toolset` above: the
-# same live-toolset-plus-per-request-gate shape, but keyed off `deps.turn`
-# since a subagent's own run carries `SubagentDeps`, not `TurnDeps`, directly.
-# Shared by every `DispatchGrant`, so a peer registered or unregistered after
-# a subagent's `Agent` was built is still picked up live, the same way the
-# consultant's own dispatch_toolset never snapshots the registry.
+# The subagent-side twin of `_dispatch_functions`/`dispatch_toolset`, keyed
+# off `deps.turn` since a subagent's own run carries `SubagentDeps`. Live, so
+# a peer registered or unregistered after an Agent is built is still picked up.
 _subagent_dispatch_functions: FunctionToolset[Any] = FunctionToolset()
 
 
