@@ -7,6 +7,7 @@ slow import flow does not sit between the assertion and what it is about.
 
 from __future__ import annotations
 
+import logging
 import shutil
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -232,3 +233,104 @@ def test_a_network_whose_buses_all_lack_coordinates_is_empty_but_not_dropped_sil
     assert body["locations"]["name"] == []
     assert body["edges"]["name"] == []
     assert body["dropped"] == 2
+
+
+def _two_bus_line_network() -> pypsa.Network:
+    n = pypsa.Network()
+    n.add("Bus", "b0", carrier="AC", x=0.0, y=0.0)
+    n.add("Bus", "b1", carrier="AC", x=1.0, y=1.0)
+    n.add("Line", "l0", bus0="b0", bus1="b1", s_nom=100.0)
+    return n
+
+
+def test_a_line_with_wkt_linestring_geometry_round_trips_as_vertex_pairs(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    n = _two_bus_line_network()
+    n.lines.loc["l0", "geometry"] = "LINESTRING (0 0, 0.5 0.5, 1 1)"
+
+    client = _write(app, n, tmp_path)
+    body = client.fetch()
+
+    idx = body["edges"]["name"].index("l0")
+    assert body["edges"]["geometry"][idx] == [[0.0, 0.0], [0.5, 0.5], [1.0, 1.0]]
+
+
+def test_invalid_wkt_geometry_gives_null(app: FastAPI, tmp_path: Path) -> None:
+    n = _two_bus_line_network()
+    n.lines.loc["l0", "geometry"] = "not a geometry"
+
+    client = _write(app, n, tmp_path)
+    body = client.fetch()
+
+    idx = body["edges"]["name"].index("l0")
+    assert body["edges"]["geometry"][idx] is None
+
+
+def test_a_record_without_the_geometry_column_gives_all_null(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    n = _two_bus_line_network()
+
+    client = _write(app, n, tmp_path)
+    body = client.fetch()
+
+    assert body["edges"]["geometry"] == [None]
+
+
+def test_an_empty_string_geometry_gives_null_without_logging_a_failure(
+    app: FastAPI, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A netCDF round-trip turns a missing geometry into `""`, not null.
+
+    That is the common shape for a partially-drawn network, not a parse
+    failure, so it must resolve to `None` without ever reaching the
+    except/warning path.
+    """
+    n = _two_bus_line_network()
+    n.lines.loc["l0", "geometry"] = ""
+
+    client = _write(app, n, tmp_path)
+    with caplog.at_level("WARNING"):
+        body = client.fetch()
+
+    idx = body["edges"]["name"].index("l0")
+    assert body["edges"]["geometry"][idx] is None
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+
+
+def test_3d_wkt_geometry_drops_the_z_ordinate(app: FastAPI, tmp_path: Path) -> None:
+    n = _two_bus_line_network()
+    n.lines.loc["l0", "geometry"] = "LINESTRING Z (0 0 5, 1 1 6)"
+
+    client = _write(app, n, tmp_path)
+    body = client.fetch()
+
+    idx = body["edges"]["name"].index("l0")
+    assert body["edges"]["geometry"][idx] == [[0.0, 0.0], [1.0, 1.0]]
+
+
+def test_a_mergeable_multilinestring_gives_coordinates(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    n = _two_bus_line_network()
+    n.lines.loc["l0", "geometry"] = "MULTILINESTRING ((0 0, 0.5 0.5), (0.5 0.5, 1 1))"
+
+    client = _write(app, n, tmp_path)
+    body = client.fetch()
+
+    idx = body["edges"]["name"].index("l0")
+    assert body["edges"]["geometry"][idx] == [[0.0, 0.0], [0.5, 0.5], [1.0, 1.0]]
+
+
+def test_an_unmergeable_multilinestring_gives_null(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    n = _two_bus_line_network()
+    n.lines.loc["l0", "geometry"] = "MULTILINESTRING ((0 0, 0.5 0.5), (5 5, 6 6))"
+
+    client = _write(app, n, tmp_path)
+    body = client.fetch()
+
+    idx = body["edges"]["name"].index("l0")
+    assert body["edges"]["geometry"][idx] is None

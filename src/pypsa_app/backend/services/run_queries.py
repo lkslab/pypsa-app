@@ -45,6 +45,7 @@ from pypsa_app.backend.schemas.run import (
     RunResponse,
     RunSummary,
 )
+from pypsa_app.backend.services.agent.monitors import armed_subject_ids
 from pypsa_app.backend.settings import settings
 
 
@@ -87,13 +88,15 @@ def _run_summary_fields(run: Run, role: ProjectRole) -> dict[str, Any]:
     }
 
 
-def run_summary(run: Run, access: Access) -> RunSummary:
+def run_summary(run: Run, access: Access, *, monitored: bool = False) -> RunSummary:
     """A run's list-row response. Never touches ``run.networks``/``run.jobs``,
     so listing a run with many job rows costs no more than one without."""
-    return RunSummary(**_run_summary_fields(run, _resolved_role(access)))
+    return RunSummary(
+        **_run_summary_fields(run, _resolved_role(access)), monitored=monitored
+    )
 
 
-def run_response(run: Run, access: Access) -> RunResponse:
+def run_response(run: Run, access: Access, *, monitored: bool = False) -> RunResponse:
     """A run's full detail response, stamped with the access it was resolved
     under. Unlike ``run_summary``, reads ``run.networks`` and ``run.failed_job``,
     each an extra query, affordable for a single row but never called from the
@@ -102,6 +105,7 @@ def run_response(run: Run, access: Access) -> RunResponse:
     failed_job = run.failed_job
     return RunResponse(
         **_run_summary_fields(run, role),
+        monitored=monitored,
         snakemake_args=run.snakemake_args,
         extra_files=run.extra_files,
         callback_url=run.callback_url,
@@ -208,6 +212,7 @@ def _list_runs(
         allowed_sort_fields={"created_at", "status", "workflow"},
     )
     runs = db.scalars(runs_query).all()
+    armed = armed_subject_ids(db, user=user, subject_ids=[r.id for r in runs])
 
     return RunListResponse(
         data=[
@@ -216,6 +221,7 @@ def _list_runs(
                 effective_role(
                     user, r.project, instance_visible_enabled=visible_enabled
                 ),
+                monitored=r.id in armed,
             )
             for r in runs
         ],

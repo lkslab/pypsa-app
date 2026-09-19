@@ -235,7 +235,7 @@ export function useRegisterProject() {
         return "id" in project ? project.id : undefined
       }
       revealTasks()
-      const result = await runTask<RegisterCloneResult>(`Clone into ${body.path}`, async () =>
+      const result = await runTask<RegisterCloneResult>(async () =>
         // The 202 branch.
         unwrap(await api.POST("/api/v1/projects/register", { body })) as TaskQueuedResponse,
       )

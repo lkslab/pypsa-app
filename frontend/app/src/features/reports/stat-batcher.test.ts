@@ -24,7 +24,7 @@ const frame = (value: number): TightFrame => ({
 
 /** Stand in for runTask: capture the queued request, answer with `data`. */
 const answers = (data: Record<string, { ok?: TightFrame; error?: string }>) =>
-  runTask.mockImplementation(async (_label: string, queue: () => Promise<unknown>) => {
+  runTask.mockImplementation(async (queue: () => Promise<unknown>) => {
     await queue()
     return { data }
   })

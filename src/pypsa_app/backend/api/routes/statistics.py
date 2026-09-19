@@ -36,6 +36,7 @@ async def get_statistics(
         get_statistics_flow,
         owner=user,
         db=db,
+        label=f"Statistics: {body.statistic}",
         record_paths=record_paths,
         statistic=body.statistic,
         parameters=body.parameters,
@@ -60,6 +61,7 @@ async def get_statistics_batch(
         get_statistics_batch_flow,
         owner=user,
         db=db,
+        label=f"Statistics ({len(body.specs)})",
         record_paths=record_paths,
         specs=[spec.model_dump() for spec in body.specs],
     )

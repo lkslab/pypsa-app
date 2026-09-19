@@ -18,7 +18,7 @@ vi.mock("sonner", () => ({
 // Pass the queue call straight through: the POST stays observable without the
 // dialog waiting on a poll loop that has no backend to poll.
 vi.mock("@/lib/api/tasks", () => ({
-  runTask: vi.fn(async (_label: string, queue: () => Promise<unknown>) => queue()),
+  runTask: vi.fn(async (queue: () => Promise<unknown>) => queue()),
 }))
 
 let http: FetchStub

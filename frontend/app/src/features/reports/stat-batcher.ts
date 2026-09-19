@@ -66,9 +66,8 @@ type BatchResult = {
 }
 
 async function send(networkIds: string[], batch: Pending[]) {
-  const label = batch.length === 1 ? `Statistics: ${batch[0].statistic}` : `Statistics (${batch.length})`
   try {
-    const result = await runTask<BatchResult>(label, async () =>
+    const result = await runTask<BatchResult>(async () =>
       unwrap(
         await api.POST("/api/v1/statistics/batch", {
           body: {

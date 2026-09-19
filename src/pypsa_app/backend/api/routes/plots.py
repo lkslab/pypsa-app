@@ -29,6 +29,7 @@ async def generate_plot(
         get_plot_flow,
         owner=user,
         db=db,
+        label=f"Plot: {body.statistic}",
         record_paths=record_paths,
         statistic=body.statistic,
         plot_type=body.plot_type,

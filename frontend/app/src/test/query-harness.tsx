@@ -78,6 +78,7 @@ export const EMPTY_MAP_GEO: MapGeoResponse = {
     y1: [],
     capacity: [],
     length: [],
+    geometry: [],
   },
 }
 
@@ -185,6 +186,7 @@ export const RUN: components["schemas"]["RunResponse"] = {
   project_id: "p1",
   effective_role: "editor",
   has_config_snapshot: false,
+  monitored: false,
   networks: [],
 }
 
