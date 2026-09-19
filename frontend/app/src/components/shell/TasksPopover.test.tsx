@@ -1,8 +1,6 @@
 /**
- * The popover's badge and auto-reveal are driven by the running-task count
- * from the server-backed task list; runs stay on RunsBadge. Data lives in the
- * query cache rather than a client store, so nothing here survives only
- * because a zustand store kept it warm.
+ * The badge and auto-reveal come from the server-backed task list, not
+ * RunsBadge or a client store, so data survives a remount.
  */
 import { render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"

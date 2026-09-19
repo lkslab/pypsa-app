@@ -1,7 +1,6 @@
 /**
- * Background tasks, server-backed: the caller's own queued task list merged
- * with the shell's non-terminal runs, newest first. Cancel opens the shared
- * confirm dialogs; nothing here is client-only state.
+ * The caller's own queued tasks merged with the shell's non-terminal runs,
+ * newest first. Cancel opens the shared confirm dialogs.
  */
 import { Ban, CheckCircle2, Eye, Loader2, XCircle } from "lucide-react"
 import { Link } from "react-router"

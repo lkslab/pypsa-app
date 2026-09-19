@@ -38,7 +38,7 @@ logger = logging.getLogger(__name__)
 # nothing left to protect.
 OWNERSHIP_RETENTION = timedelta(seconds=86400)
 
-# read_flow_runs is capped by the server's own default page limit; mirrors
+# read_flow_runs is capped by the server's own default page limit. Mirrors
 # services.agent.monitors's own batching for the same reason.
 _FLOW_RUN_QUERY_BATCH = 200
 
@@ -165,7 +165,7 @@ def task_state_from_flow_run(flow_run: FlowRun) -> TaskState:
 async def read_flow_runs_by_ids(ids: Sequence[UUID]) -> dict[UUID, FlowRun]:
     """Every id's flow run, batched under the server's page cap.
 
-    Mirrors ``services.agent.monitors._read_flow_runs``; no DB session is
+    Mirrors ``services.agent.monitors._read_flow_runs``. No DB session stays
     open while this awaits.
     """
     by_id: dict[UUID, FlowRun] = {}

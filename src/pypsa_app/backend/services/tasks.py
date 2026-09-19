@@ -2,8 +2,8 @@
 
 One DB read for the owner rows, one batched Prefect read for their flow
 runs (``read_flow_runs_by_ids``), and one query for which of the surviving
-rows an armed monitor already watches. No second Prefect-state vocabulary:
-every row's state comes from ``tasks.dispatch.task_state_from_flow_run``.
+rows an armed monitor already watches. Every row's state comes from
+``tasks.dispatch.task_state_from_flow_run``, the one vocabulary used here.
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 
     from pypsa_app.backend.models import User
 
-# A page beyond this is not worth reading: the caller's own tasks, capped.
+# The caller's own tasks, capped here.
 _LIST_CAP = 200
 
 # Prefect may not have materialized a just-submitted flow run yet, so a
@@ -99,8 +99,8 @@ async def list_tasks(db: Session, user: User) -> TaskListResponse:
 async def cancel_task(db: Session, task_id: str) -> None:
     """Cancel a task's flow run and drop any armed monitor on it.
 
-    Best-effort and idempotent: a terminal or vanished task still returns
-    normally, ``cancel_prefect_run`` already suppresses a vanished run.
+    Best-effort and idempotent. A terminal or vanished task still returns
+    normally, since ``cancel_prefect_run`` already suppresses a vanished run.
     """
     await cancel_prefect_run(uuid.UUID(task_id))
     clear_subject_monitors(db, uuid.UUID(task_id))

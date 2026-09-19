@@ -1,7 +1,7 @@
 /**
  * The tasks tool merges the server task list with the shell's non-terminal
- * runs into one feed. These tests exercise both row kinds and the cancel
- * affordances, without asserting on the confirm dialogs themselves.
+ * runs into one feed. Covers both row kinds and cancel, not the confirm
+ * dialogs.
  */
 import type { QueryClient } from "@tanstack/react-query"
 import { render, screen } from "@testing-library/react"

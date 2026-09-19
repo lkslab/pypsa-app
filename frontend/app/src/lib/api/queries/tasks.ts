@@ -1,6 +1,6 @@
 /**
- * Background tasks: the caller's own queued work, polled while any row is
- * still running. Mirrors runs.ts's conditional-poll pattern.
+ * The caller's own queued background tasks, polled while any row is still
+ * running. Mirrors runs.ts's conditional-poll pattern.
  */
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { api, unwrap, type TaskListResponse } from "../client"

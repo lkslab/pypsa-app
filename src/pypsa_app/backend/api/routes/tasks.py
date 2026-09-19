@@ -59,8 +59,8 @@ async def cancel_task(
 ) -> MessageResponse:
     """Cancel a background task the caller queued.
 
-    Best-effort and idempotent: a terminal or already-vanished task still
-    answers 200, its Prefect flow run is set Cancelling and any monitor the
+    Best-effort and idempotent. A terminal or already-vanished task still
+    answers 200, its Prefect flow run is set Cancelling, and any monitor the
     assistant armed on it is cleared so no resume turn fires for it.
     """
     require_task_access(str(task_id), user, db)
