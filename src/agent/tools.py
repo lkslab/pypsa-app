@@ -195,14 +195,17 @@ def session_instructions(ctx: RunContext[TurnDeps]) -> str:
     return ctx.deps.instructions or ""
 
 
-@agent.instructions
-def monitor_instructions(ctx: RunContext[TurnDeps]) -> str:
+def monitor_notice(deps: TurnDeps) -> str:
     """Tell the model what it is already watching and what settled since its
     last turn, so it never re-arms a monitor already waking this session and
     never misses a watch that cleared without its own delivery turn. Once a
     tool has halted the turn, appends the halt notice that strips every tool
-    from the model's next (and last) request this turn."""
-    deps = ctx.deps
+    from the model's next (and last) request this turn.
+
+    Takes `TurnDeps` directly (not a `RunContext`) so a subagent's own
+    instructions function (`subagent_tools._monitor_instructions`) can call it
+    straight off `ctx.deps.turn` without fabricating a `RunContext`.
+    """
     monitors = deps.monitors
     lines: list[str] = []
     if monitors is not None and (monitors.armed or monitors.notes):
@@ -224,6 +227,12 @@ def monitor_instructions(ctx: RunContext[TurnDeps]) -> str:
             "Tell the user what is running and end your reply."
         )
     return "\n".join(lines)
+
+
+@agent.instructions
+def monitor_instructions(ctx: RunContext[TurnDeps]) -> str:
+    """The consultant-side wiring for `monitor_notice`, see it for the wording."""
+    return monitor_notice(ctx.deps)
 
 
 def _project_dir_path(project: ProjectDirInfo) -> Path:
@@ -261,11 +270,17 @@ def _safe_path(root: Path, user_path: str) -> Path:
 
 
 def _check_scope(
-    path: str, scope: tuple[str, ...], *, kind: Literal["read", "write"]
+    target: Path, root: Path, scope: tuple[str, ...], *, kind: Literal["read", "write"]
 ) -> None:
-    """Reject a path outside a subagent's scope. Empty scope is unrestricted."""
+    """Reject `target` outside a subagent's scope. Empty scope is unrestricted.
+
+    `target` is already resolved (by `_safe_path`); this is the one place
+    that relativizes it against `root` for the scope check, instead of each
+    call site repeating the expression.
+    """
     if not scope:
         return
+    path = target.relative_to(root.resolve()).as_posix()
     prefixes = tuple(p.rstrip("/") for p in scope)
     if any(path == prefix or path.startswith(f"{prefix}/") for prefix in prefixes):
         return
@@ -614,7 +629,7 @@ async def read_file_impl(
     """
     exec_config, root = await _require_project_dir(deps)
     target = _safe_path(root, path)
-    _check_scope(target.relative_to(root.resolve()).as_posix(), scope, kind="read")
+    _check_scope(target, root, scope, kind="read")
     cap = exec_config.output_cap
     try:
         # read one byte past the cap so a huge artifact never goes fully resident
@@ -638,7 +653,7 @@ async def write_file_impl(
     """
     _, root = await _require_project_dir(deps)
     target = _safe_path(root, path)
-    _check_scope(target.relative_to(root.resolve()).as_posix(), scope, kind="write")
+    _check_scope(target, root, scope, kind="write")
     target.parent.mkdir(parents=True, exist_ok=True)
     data = content.encode()
     target.write_bytes(data)
@@ -660,7 +675,7 @@ async def edit_file_impl(
     """
     _, root = await _require_project_dir(deps)
     target = _safe_path(root, path)
-    _check_scope(target.relative_to(root.resolve()).as_posix(), scope, kind="write")
+    _check_scope(target, root, scope, kind="write")
     try:
         content = target.read_text()
     except OSError as e:

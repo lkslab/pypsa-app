@@ -1052,6 +1052,44 @@ async def test_file_tools_scope_does_not_mask_escape_checks(
     assert "scope" not in str(exc_info.value)
 
 
+async def test_read_file_scope_allows_trailing_slash_grant(deps: TurnDeps) -> None:
+    """The trailing-slash form a subagent grant actually uses (e.g. the
+    fixture config's `("results/",)`) grants the same access as the bare
+    `"results"` prefix."""
+    await tools.write_file_impl(deps, "results/output.txt", "ok")
+
+    content = await tools.read_file_impl(
+        deps, "results/output.txt", scope=("results/",)
+    )
+
+    assert content == "ok"
+
+
+async def test_read_file_scope_refuses_sibling_near_miss(deps: TurnDeps) -> None:
+    """A path sharing the prefix as a string but not as a path segment
+    (`results-old/` against a `results` grant) stays refused."""
+    await tools.write_file_impl(deps, "results-old/output.txt", "ok")
+
+    with pytest.raises(ModelRetry, match="outside this subagent's read scope"):
+        await tools.read_file_impl(deps, "results-old/output.txt", scope=("results",))
+
+
+async def test_read_file_scope_refuses_a_symlink_escaping_the_prefix(
+    deps: TurnDeps,
+) -> None:
+    """A symlink planted inside the granted prefix but resolving outside it
+    is refused: `_safe_path` resolves the path before the scope check ever
+    sees the pre-symlink one."""
+    path = _project_path(deps)
+    (path / "config").mkdir()
+    (path / "config" / "base.yaml").write_text("co2: 0.1")
+    (path / "results").mkdir()
+    (path / "results" / "link").symlink_to(Path("../config/base.yaml"))
+
+    with pytest.raises(ModelRetry, match="outside this subagent's read scope"):
+        await tools.read_file_impl(deps, "results/link", scope=("results",))
+
+
 @pytest.mark.parametrize(
     "command",
     [

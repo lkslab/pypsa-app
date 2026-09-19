@@ -18,7 +18,7 @@ tests do) gets its own.
 import functools
 import inspect
 from collections.abc import Awaitable, Callable
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from pydantic_ai import Agent, RunContext
 from pydantic_ai.tools import ToolDefinition
@@ -54,15 +54,12 @@ from agent.subagents import (
 from agent.tools import (
     attach_figure_impl,
     edit_file_impl,
-    monitor_instructions,
+    monitor_notice,
     read_file_impl,
     run_python_impl,
     run_shell_impl,
     write_file_impl,
 )
-
-if TYPE_CHECKING:
-    from agent.deps import TurnDeps
 
 Deps = SubagentDeps[Any]
 
@@ -335,14 +332,11 @@ def _wrap_dynamic_instructions(
 def _monitor_instructions(ctx: RunContext[Deps]) -> str:
     """The subagent-side twin of `tools.monitor_instructions`, over `deps.turn`.
 
-    Reuses the consultant's own implementation via a synthetic `RunContext`
-    carrying the same model and usage but the underlying `TurnDeps`, so the
-    armed-monitor and halt-notice wording never drifts between the two.
+    Calls the shared `monitor_notice(deps: TurnDeps)` directly instead of
+    fabricating a `RunContext` just to unwrap one, so the armed-monitor and
+    halt-notice wording never drifts between the two.
     """
-    turn_ctx: RunContext[TurnDeps] = RunContext(
-        deps=ctx.deps.turn, model=ctx.model, usage=ctx.usage
-    )
-    return monitor_instructions(turn_ctx) or ""
+    return monitor_notice(ctx.deps.turn)
 
 
 # --- agent builder -------------------------------------------------------------

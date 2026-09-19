@@ -29,7 +29,7 @@ from pydantic_ai.messages import (
     TextPartDelta,
     UserPromptPart,
 )
-from pydantic_ai.usage import UsageLimits
+from pydantic_ai.usage import RunUsage, UsageLimits
 
 from agent import telemetry
 from agent.deps import TurnDeps
@@ -106,6 +106,41 @@ def _summarize(content: object) -> str:
     return text[:200]
 
 
+def _turn_deps(
+    request: TurnRequest, http: httpx.AsyncClient, executor: Executor | None
+) -> TurnDeps:
+    """The `TurnDeps` the consultant and subagent branches both build.
+
+    Shared so a new `TurnDeps` field only needs adding here, instead of in
+    both `turn_events` and `_run_subagent`.
+    """
+    return TurnDeps(
+        app_base_url=request.app.base_url.rstrip("/"),
+        turn_token=request.app.turn_token,
+        http=http,
+        exec_config=request.exec,
+        project=request.project,
+        instructions=request.instructions,
+        active_skill=request.active_skill,
+        knowledge=request.knowledge,
+        monitors=request.monitors,
+        executor=executor or LocalExecutor(),
+    )
+
+
+def _usage_event(usage: RunUsage) -> TurnEvent:
+    """The `usage` event both branches yield once their run ends."""
+    return (
+        "usage",
+        {
+            "input_tokens": usage.input_tokens,
+            "output_tokens": usage.output_tokens,
+            "cache_read_tokens": usage.cache_read_tokens,
+            "cache_write_tokens": usage.cache_write_tokens,
+        },
+    )
+
+
 async def _stream_nodes(run: AgentRun[Any, Any]) -> AsyncIterator[TurnEvent]:
     """Iterate one bound agent run's nodes, yielding its text and tool events.
 
@@ -180,18 +215,7 @@ async def _run_subagent(
     always emitted right after `usage` and before any paired `error` event.
     """
     async with httpx.AsyncClient(timeout=30.0) as http:
-        turn = TurnDeps(
-            app_base_url=request.app.base_url.rstrip("/"),
-            turn_token=request.app.turn_token,
-            http=http,
-            exec_config=request.exec,
-            project=request.project,
-            instructions=request.instructions,
-            active_skill=request.active_skill,
-            knowledge=request.knowledge,
-            monitors=request.monitors,
-            executor=executor or LocalExecutor(),
-        )
+        turn = _turn_deps(request, http, executor)
         try:
             model = build_model(request.model)
             turn.model = model
@@ -218,15 +242,7 @@ async def _run_subagent(
                     )
             usage = run.usage
             yield ("history", {"messages": json.loads(run.new_messages_json())})
-            yield (
-                "usage",
-                {
-                    "input_tokens": usage.input_tokens,
-                    "output_tokens": usage.output_tokens,
-                    "cache_read_tokens": usage.cache_read_tokens,
-                    "cache_write_tokens": usage.cache_write_tokens,
-                },
-            )
+            yield _usage_event(usage)
             counts = {
                 "requests": usage.requests,
                 "input_tokens": usage.input_tokens,
@@ -236,12 +252,12 @@ async def _run_subagent(
             if budget_exceeded:
                 message = f"request budget of {config.request_limit} exhausted"
                 envelope = SubagentEnvelope(error=message, **counts)
-                yield ("output", envelope.model_dump())
+                yield ("output", envelope.model_dump(mode="json"))
                 yield ("error", {"kind": "budget", "message": message})
             elif result is None:
                 message = "the subagent run ended without an output"
                 envelope = SubagentEnvelope(error=message, **counts)
-                yield ("output", envelope.model_dump())
+                yield ("output", envelope.model_dump(mode="json"))
                 yield ("error", {"kind": "subagent", "message": message})
             else:
                 output = result.output
@@ -249,15 +265,28 @@ async def _run_subagent(
                     output=output if isinstance(output, str) else output.model_dump(),
                     **counts,
                 )
-                yield ("output", envelope.model_dump())
+                yield ("output", envelope.model_dump(mode="json"))
         except Exception as e:
             logger.exception("Subagent run failed", extra={"subagent": config.name})
             span.record_exception(e)
             span.set_status(StatusCode.ERROR)
             message = str(e)[:500]
-            yield ("output", SubagentEnvelope(error=message).model_dump())
+            yield ("output", SubagentEnvelope(error=message).model_dump(mode="json"))
             yield ("error", {"kind": "subagent", "message": message})
         yield ("done", {})
+
+
+def _validation_message(e: ValidationError) -> str:
+    """A compact, complete field-by-field refusal for a subagent input.
+
+    `str(e)` carries pydantic's own `input_value=...` dump, `[type=missing,
+    ...]` markers and an `errors.pydantic.dev` URL per error, none of it
+    meant for a model to read; this renders just the field path and message.
+    """
+    return "; ".join(
+        f"{'.'.join(str(loc) for loc in err['loc'])}: {err['msg']}"
+        for err in e.errors()
+    )
 
 
 async def _subagent_turn_events(
@@ -283,14 +312,14 @@ async def _subagent_turn_events(
         try:
             state = config.input_model.model_validate(block.input)
         except ValidationError as e:
-            message = str(e)[:500]
+            message = _validation_message(e)
         else:
             async for event in _run_subagent(
                 request, block, config, state, span, executor=executor
             ):
                 yield event
             return
-    yield ("output", SubagentEnvelope(error=message).model_dump())
+    yield ("output", SubagentEnvelope(error=message).model_dump(mode="json"))
     yield ("error", {"kind": "subagent", "message": message})
     yield ("done", {})
 
@@ -323,18 +352,7 @@ async def turn_events(
         return
     with telemetry.turn_span(request.session_id, request.message_id) as span:
         async with httpx.AsyncClient(timeout=30.0) as http:
-            deps = TurnDeps(
-                app_base_url=request.app.base_url.rstrip("/"),
-                turn_token=request.app.turn_token,
-                http=http,
-                exec_config=request.exec,
-                project=request.project,
-                instructions=request.instructions,
-                active_skill=request.active_skill,
-                knowledge=request.knowledge,
-                monitors=request.monitors,
-                executor=executor or LocalExecutor(),
-            )
+            deps = _turn_deps(request, http, executor)
             try:
                 model = build_model(request.model)
                 deps.model = model
@@ -361,15 +379,7 @@ async def turn_events(
                 # produces: build_history only replays a complete assistant
                 # row's blob, so the mid-tool-call one here is never replayed.
                 yield ("history", {"messages": json.loads(run.new_messages_json())})
-                yield (
-                    "usage",
-                    {
-                        "input_tokens": usage.input_tokens,
-                        "output_tokens": usage.output_tokens,
-                        "cache_read_tokens": usage.cache_read_tokens,
-                        "cache_write_tokens": usage.cache_write_tokens,
-                    },
-                )
+                yield _usage_event(usage)
                 if budget_exceeded:
                     yield (
                         "error",

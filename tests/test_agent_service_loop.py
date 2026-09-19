@@ -1,12 +1,13 @@
 """The loop translates a PydanticAI run into the SSE event protocol."""
 
 import json
+from datetime import date
 from pathlib import Path
 
 import httpx
 import pytest
 import respx
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.models.test import TestModel
 
@@ -1063,6 +1064,37 @@ async def test_subagent_streams_tool_events_and_ends_with_an_envelope(
     assert output["requests"] > 0
 
 
+class _DatedBrief(BaseModel):
+    summary: str
+    as_of: date
+
+
+async def test_subagent_envelope_serializes_a_non_str_output_field_as_json() -> None:
+    """A subagent output model can carry a field that is not JSON-native
+    (here a `date`); the envelope must serialize it (`model_dump(mode="json")`)
+    since `turn_sse` frames the `output` event with plain `json.dumps`, which
+    would raise `TypeError` on a lingering Python `date` object."""
+    config = fixture_config(name="scout-dated-output", output_model=_DatedBrief)
+    register(config)
+    try:
+        with build_agent(config).override(
+            model=TestModel(
+                call_tools=[],
+                custom_output_args={"summary": "ok", "as_of": "2026-01-01"},
+            )
+        ):
+            events = [
+                e
+                async for e in turn_events(_subagent_request(name="scout-dated-output"))
+            ]
+
+        output = next(d for n, d in events if n == "output")
+        assert output["output"] == {"summary": "ok", "as_of": "2026-01-01"}
+        json.dumps(output)  # must not raise TypeError on a lingering date object
+    finally:
+        unregister(config.name)
+
+
 async def test_subagent_request_budget_exhausted_yields_budget_envelope(
     registered_fixture,
 ) -> None:
@@ -1243,6 +1275,9 @@ async def test_subagent_depth_over_cap_yields_refusal_envelope(
 async def test_subagent_invalid_input_yields_refusal_envelope(
     registered_fixture,
 ) -> None:
+    """The refusal renders a compact `field: message` per error, not
+    pydantic's own `str(ValidationError)` dump (`input_value=...`,
+    `[type=missing, ...]`, an `errors.pydantic.dev` URL)."""
     request = _subagent_request(subagent_input={"detail": "missing the question"})
 
     events = [e async for e in turn_events(request)]
@@ -1251,7 +1286,9 @@ async def test_subagent_invalid_input_yields_refusal_envelope(
     assert names == ["output", "error", "done"]
     error = next(d for n, d in events if n == "error")
     assert error["kind"] == "subagent"
-    assert "question" in error["message"]
+    assert error["message"] == "question: Field required"
+    assert "input_value" not in error["message"]
+    assert "errors.pydantic.dev" not in error["message"]
 
 
 def test_turn_request_requires_prompt_or_subagent() -> None:

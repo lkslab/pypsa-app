@@ -12,6 +12,8 @@ from agent.subagents import (
     DEFAULT_REQUEST_LIMIT,
     DEPTH_CAP,
     SubagentConfig,
+    WorkdirReadGrant,
+    WorkdirWriteGrant,
     get_config,
     register,
     registered,
@@ -66,6 +68,36 @@ def test_registered_lists_every_registered_config(
     assert registered_fixture in registered()
 
 
+def test_register_is_all_or_nothing_when_a_dispatcher_tool_build_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Both `Tool` objects must build before anything is mutated, so a
+    failure on either one leaves the registry and both toolsets untouched
+    instead of half-registered."""
+    import agent.subagents as subagents_module
+
+    config = fixture_config(name="scout-atomic")
+    original = subagents_module.dispatcher_tool
+    calls = 0
+
+    def flaky(cfg: SubagentConfig[FixtureInput], to_turn_deps: object) -> object:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            msg = "boom"
+            raise RuntimeError(msg)
+        return original(cfg, to_turn_deps)
+
+    monkeypatch.setattr(subagents_module, "dispatcher_tool", flaky)
+
+    with pytest.raises(RuntimeError, match="boom"):
+        register(config)
+
+    assert get_config("scout-atomic") is None
+    assert "scout-atomic" not in subagents_module._dispatch_functions.tools
+    assert "scout-atomic" not in subagents_module._subagent_dispatch_functions.tools
+
+
 # --- render_prompt ----------------------------------------------------------
 
 
@@ -103,3 +135,30 @@ def test_config_default_gate_is_always_visible() -> None:
 
 def test_depth_cap_is_two() -> None:
     assert DEPTH_CAP == 2
+
+
+# --- workdir grant prefix validation ------------------------------------------
+
+
+@pytest.mark.parametrize("bad_prefix", ["", "/"])
+def test_workdir_read_grant_rejects_degenerate_prefix(bad_prefix: str) -> None:
+    """A prefix that rstrips to empty would deny every path while the
+    refusal's `granted: /` reads as full access; reject it at construction."""
+    with pytest.raises(ValueError, match="empty"):
+        WorkdirReadGrant(prefixes=(bad_prefix,))
+
+
+@pytest.mark.parametrize("bad_prefix", ["", "/"])
+def test_workdir_write_grant_rejects_degenerate_prefix(bad_prefix: str) -> None:
+    with pytest.raises(ValueError, match="empty"):
+        WorkdirWriteGrant(prefixes=(bad_prefix,))
+
+
+def test_workdir_read_grant_empty_tuple_is_still_unrestricted() -> None:
+    """The empty-tuple sentinel for "all of it" is not itself a degenerate
+    prefix, only a non-empty prefix that rstrips to empty is rejected."""
+    assert WorkdirReadGrant().prefixes == ()
+
+
+def test_workdir_write_grant_accepts_a_real_prefix() -> None:
+    assert WorkdirWriteGrant(prefixes=("results/",)).prefixes == ("results/",)

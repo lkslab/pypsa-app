@@ -36,11 +36,31 @@ class KnowledgeGrant:
     filter: str = "all"
 
 
+def _validate_prefixes(prefixes: tuple[str, ...]) -> None:
+    """Reject a prefix that is empty once trailing slashes are stripped.
+
+    `("",)` or `("/",)` would rstrip to `""`, matching no relative path in
+    `tools._check_scope` and so denying every call while `unrestricted` stays
+    reserved for the empty tuple. Failing at grant construction catches the
+    mis-spelling before it reaches a per-call refusal.
+    """
+    for prefix in prefixes:
+        if not prefix.rstrip("/"):
+            msg = (
+                f"grant prefix {prefix!r} is empty once trailing slashes are "
+                "stripped; use an empty tuple for unrestricted access"
+            )
+            raise ValueError(msg)
+
+
 @dataclass(frozen=True)
 class WorkdirReadGrant:
     """Read access to the project workdir. Empty `prefixes` means all of it."""
 
     prefixes: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        _validate_prefixes(self.prefixes)
 
 
 @dataclass(frozen=True)
@@ -48,6 +68,9 @@ class WorkdirWriteGrant:
     """Write access to the project workdir. Empty `prefixes` means all of it."""
 
     prefixes: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        _validate_prefixes(self.prefixes)
 
 
 @dataclass(frozen=True)
@@ -151,15 +174,20 @@ def register(config: SubagentConfig[Any]) -> None:
     own deps are already `TurnDeps`) and onto `subagent_dispatch_toolset` (the
     accessor a subagent's own run uses, `lambda deps: deps.turn`), so both
     stay in sync with the registry as it changes.
+
+    Both `Tool` objects are built before anything is mutated, so a failure
+    building either one (e.g. `input_model.model_json_schema()` on an exotic
+    model) leaves the registry and both toolsets untouched instead of
+    half-registered.
     """
     if config.name in _registry:
         msg = f"a subagent named '{config.name}' is already registered"
         raise ValueError(msg)
+    consultant_tool = dispatcher_tool(config, lambda deps: deps)
+    subagent_tool = dispatcher_tool(config, lambda deps: deps.turn)
     _registry[config.name] = config
-    _dispatch_functions.add_tool(dispatcher_tool(config, lambda deps: deps))
-    _subagent_dispatch_functions.add_tool(
-        dispatcher_tool(config, lambda deps: deps.turn)
-    )
+    _dispatch_functions.add_tool(consultant_tool)
+    _subagent_dispatch_functions.add_tool(subagent_tool)
 
 
 def unregister(name: str) -> None:
@@ -269,11 +297,11 @@ dispatch_toolset: AbstractToolset[TurnDeps] = _dispatch_functions.filtered(
 # The subagent-side twin of `_dispatch_functions`/`dispatch_toolset`, keyed
 # off `deps.turn` since a subagent's own run carries `SubagentDeps`. Live, so
 # a peer registered or unregistered after an Agent is built is still picked up.
-_subagent_dispatch_functions: FunctionToolset[Any] = FunctionToolset()
+_subagent_dispatch_functions: FunctionToolset[SubagentDeps[Any]] = FunctionToolset()
 
 
 async def _subagent_dispatch_gate(
-    ctx: RunContext[Any], tool_def: ToolDefinition
+    ctx: RunContext[SubagentDeps[Any]], tool_def: ToolDefinition
 ) -> bool:
     """Hide a dispatcher tool once its config's gate rejects the calling turn.
 
@@ -284,6 +312,6 @@ async def _subagent_dispatch_gate(
     return config is not None and config.gate(ctx.deps.turn)
 
 
-subagent_dispatch_toolset: AbstractToolset[Any] = _subagent_dispatch_functions.filtered(
-    _subagent_dispatch_gate
+subagent_dispatch_toolset: AbstractToolset[SubagentDeps[Any]] = (
+    _subagent_dispatch_functions.filtered(_subagent_dispatch_gate)
 )
