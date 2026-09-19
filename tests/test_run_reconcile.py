@@ -29,7 +29,10 @@ import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import (
+    AgentMonitor,
     AgentSession,
+    MonitorKind,
+    MonitorState,
     Project,
     Run,
     RunStatus,
@@ -40,6 +43,7 @@ from pypsa_app.backend.models import (
     utcnow,
 )
 from pypsa_app.backend.services import run_reconcile
+from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent.turns import TurnRegistry
 from pypsa_app.backend.services.backend_registry import (
     LOCAL_BACKEND_NAME,
@@ -955,14 +959,15 @@ async def test_reconcile_does_not_overwrite_a_row_settled_between_select_and_wri
         assert fresh.get(Run, run.id).status == RunStatus.COMPLETED
 
 
-# --- run_reconcile_loop: reconcile + agent-resume sweep ---------------------
+# --- run_reconcile_loop: reconcile + monitor delivery -----------------------
 
 
-async def test_run_reconcile_loop_resumes_a_settled_agent_run(
+async def test_run_reconcile_loop_settles_and_delivers_a_run_monitor(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Once reconcile_runs settles a linked run, the same loop iteration claims
-    and resumes it."""
+    """Once reconcile_runs settles a linked run, the same loop iteration
+    evaluates its monitor, fires it, claims the delivery, and starts the
+    resume turn."""
     user = add_user(db)
     project = Project(name="p")
     db.add(project)
@@ -979,10 +984,17 @@ async def test_run_reconcile_loop_resumes_a_settled_agent_run(
         project_id=project.id,
         workflow="pypsa-eur",
         status=RunStatus.RUNNING,
-        agent_session_id=session.id,
     )
     db.add(run)
     db.commit()
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name=run.workflow,
+        message="watching",
+    )
 
     turn_calls: list[dict[str, object]] = []
     turns = TurnRegistry()
@@ -1001,22 +1013,24 @@ async def test_run_reconcile_loop_resumes_a_settled_agent_run(
     monkeypatch.setattr(run_reconcile.asyncio, "sleep", fake_sleep)
 
     with pytest.raises(asyncio.CancelledError):
-        # The loop's own `finally` awaits whatever resume task it scheduled
-        # just before this cancellation, so it has already finished by the
-        # time this call returns; no separate gather is needed here.
+        # The loop's own `finally` awaits whatever delivery task it
+        # scheduled just before this cancellation, so it has already
+        # finished by the time this call returns, no separate gather is
+        # needed here.
         await run_reconcile.run_reconcile_loop(
             interval=0,
             health=run_reconcile.ReconcileHealth(),
-            registry=BackendRegistry(),
             turns=turns,
         )
 
     assert len(turn_calls) == 1
     assert turn_calls[0]["session_id"] == session.id
     with new_session() as fresh:
+        fresh_monitor = fresh.get(AgentMonitor, monitor.id)
+        assert fresh_monitor.state == MonitorState.FIRED
+        assert fresh_monitor.delivered_at is not None
         row = fresh.get(Run, run.id)
         assert row.status == RunStatus.COMPLETED
-        assert row.agent_resumed is True
 
 
 # --- run_reconcile_loop: failure escalation ---------------------------------
@@ -1060,7 +1074,7 @@ async def test_run_reconcile_loop_logs_warning_below_escalation_threshold(
         pytest.raises(asyncio.CancelledError),
     ):
         await run_reconcile.run_reconcile_loop(
-            interval=0, health=health, registry=BackendRegistry(), turns=TurnRegistry()
+            interval=0, health=health, turns=TurnRegistry()
         )
 
     assert health.consecutive_failures == below_threshold
@@ -1085,7 +1099,7 @@ async def test_run_reconcile_loop_escalates_at_threshold(
         pytest.raises(asyncio.CancelledError),
     ):
         await run_reconcile.run_reconcile_loop(
-            interval=0, health=health, registry=BackendRegistry(), turns=TurnRegistry()
+            interval=0, health=health, turns=TurnRegistry()
         )
 
     assert health.consecutive_failures == threshold
@@ -1123,7 +1137,7 @@ async def test_run_reconcile_loop_recovers_after_failures_resets_counter(
         pytest.raises(asyncio.CancelledError),
     ):
         await run_reconcile.run_reconcile_loop(
-            interval=0, health=health, registry=BackendRegistry(), turns=TurnRegistry()
+            interval=0, health=health, turns=TurnRegistry()
         )
 
     assert health.consecutive_failures == 0

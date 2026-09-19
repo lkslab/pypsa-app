@@ -13,7 +13,6 @@ from prefect.context import FlowRunContext, get_run_context
 
 from pypsa_app.backend.cache import cache
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import Project
 from pypsa_app.backend.observability.correlation import bound
 from pypsa_app.backend.observability.logging import configure_logging
 from pypsa_app.backend.schemas.task import TaskResult, TaskResultResponse
@@ -33,7 +32,7 @@ from pypsa_app.backend.services.statistics import (
 from pypsa_app.backend.services.uploads import make_temp_path, stream_to_file_with_limit
 from pypsa_app.backend.services.workspace import (
     clone_workspace,
-    unpin_workspace_workflow,
+    record_workspace_failure,
 )
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.errors import sanitize_task_error
@@ -72,7 +71,7 @@ def _execute(name: str, func: Callable[..., Any], **kwargs: Any) -> TaskResult:
                     generated_at=datetime.now(UTC).replace(tzinfo=None).isoformat(),
                     data=data,
                     request=kwargs,
-                ).model_dump(),
+                ).model_dump(mode="json"),
             )
         except Exception as e:
             logger.exception(
@@ -89,7 +88,7 @@ def _execute(name: str, func: Callable[..., Any], **kwargs: Any) -> TaskResult:
                 "TaskResult",
                 TaskResultResponse(
                     status="error", task_id=task_id, error=sanitize_task_error(e)
-                ).model_dump(),
+                ).model_dump(mode="json"),
             )
 
 
@@ -207,25 +206,23 @@ def _import_from_url(*, url: str, user_id: str, project_id: str) -> dict[str, An
     )
 
 
-def _clone_workspace_unwinding_pin(
+def _clone_workspace_recording_failure(
     *, project_id: _uuid.UUID, workflow_url: str, ref: str | None
 ) -> str:
-    """Clone the workflow, clearing the request-time pin if the clone fails.
+    """Clone the workflow, recording the error on the project if it fails.
 
-    `pin_workspace_workflow` commits `workflow_url`/`workflow_ref` before this
-    flow is even queued, so nothing else ever clears it once `clone_workspace`
-    raises. Cleanup-then-reraise: the caller (`_execute`) formats the error
-    response, this only unwinds the pin first.
+    The pin (`pin_workspace_workflow`, committed before this flow is even
+    queued) stays put either way, a retry must pass the same url or none.
+    Cleanup-then-reraise, the caller (`_execute`) formats the error response,
+    this only records the failure text first, sanitized the same way (git's
+    own stderr for a `GitError`, generic for an OS or DB error).
     """
     try:
         return clone_workspace(
             project_id=project_id, workflow_url=workflow_url, ref=ref
         )
-    except Exception:
-        with new_session() as db:
-            project = db.get(Project, project_id)
-            if project is not None:
-                unpin_workspace_workflow(db, project)
+    except Exception as exc:
+        record_workspace_failure(project_id, sanitize_task_error(exc))
         raise
 
 
@@ -236,7 +233,7 @@ def create_workspace_flow(
     """Clone and pin a project's workflow in the background."""
     return _execute(
         "Workspace creation",
-        _clone_workspace_unwinding_pin,
+        _clone_workspace_recording_failure,
         project_id=_uuid.UUID(project_id),
         workflow_url=workflow_url,
         ref=ref,

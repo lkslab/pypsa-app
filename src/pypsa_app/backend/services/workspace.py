@@ -100,13 +100,55 @@ def clone_workspace(project_id: uuid.UUID, workflow_url: str, ref: str | None) -
         project.workflow_url = workflow_url
         project.workflow_ref = project.workflow_ref or ref
         project.workflow_sha = sha
+        project.workspace_error = None
         db.commit()
         return sha
 
 
-def workspace_status(project: Project) -> Literal["absent", "ready"]:
-    """Report "ready" once the workflow clone exists on disk, else "absent"."""
-    return "ready" if project_workdir.has_workflow_clone(project) else "absent"
+WorkspaceStatus = Literal["absent", "ready", "failed"]
+
+
+def workspace_status(project: Project) -> WorkspaceStatus:
+    """Report "ready" once the clone exists on disk, "failed" when the last
+    attempt left an error and no clone landed, else "absent".
+    """
+    if project_workdir.has_workflow_clone(project):
+        return "ready"
+    if project.workspace_error is not None:
+        return "failed"
+    return "absent"
+
+
+def record_workspace_failure(project_id: uuid.UUID, error: str) -> None:
+    """Persist a clone attempt's failure text, in its own session.
+
+    Called from the flow's own failure path and from a route whose
+    ``queue_task`` call fails after the pin already committed, so a project
+    left pinned but never cloned reports why instead of sitting at "absent"
+    forever. The pin stays put, a retry must pass the same url or none. A
+    landed clone always wins, a late failure record racing behind one that
+    already published its sha is dropped rather than stamping a stale error
+    onto an otherwise-ready workspace.
+    """
+    with new_session() as db:
+        project = db.get(Project, project_id)
+        if project is None:
+            return
+        if project.workflow_sha is not None:
+            return
+        project.workspace_error = error
+        db.commit()
+
+
+def begin_workspace_attempt(db: Session, project: Project) -> None:
+    """Clear a stale failure before a (re)queued clone attempt runs.
+
+    Called from both create routes right after ``pin_workspace_workflow``, so
+    a retried clone starts from a clean slate instead of a previous failure's
+    text lingering once a new attempt is in flight.
+    """
+    project.workspace_error = None
+    db.commit()
 
 
 def ensure_ground_truth(db: Session, project: Project) -> str | None:
@@ -188,26 +230,3 @@ def pin_workspace_workflow(
         project.workflow_ref = ref
         db.commit()
     return workflow_url, project.workflow_ref
-
-
-def unpin_workspace_workflow(db: Session, project: Project) -> None:
-    """Clear a request-time pin that no clone ever fulfilled.
-
-    Called from a clone's failure path (the flow, and a route whose
-    `queue_task` call itself fails after the pin already committed), so a
-    failed or never-queued clone returns the project to the unpinned,
-    retryable state instead of wedging it behind a pin that will never
-    resolve. Guards against undoing a clone that actually landed (e.g. racing
-    this call): a pin is only cleared when nothing was ever published
-    (`workflow_sha` still unset) and no checkout exists on disk. A no-op on an
-    already-unpinned project.
-    """
-    if project.workflow_sha is not None:
-        return
-    if project_workdir.has_workflow_clone(project):
-        return
-    if project.workflow_url is None:
-        return
-    project.workflow_url = None
-    project.workflow_ref = None
-    db.commit()

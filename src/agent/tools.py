@@ -18,12 +18,13 @@ from typing import Any
 import httpx
 from pydantic_ai import Agent, ModelRetry, RunContext
 from pydantic_ai.tools import ToolDefinition
+from pydantic_ai.toolsets import FunctionToolset
 
 from agent.artifact_tools import artifact_toolset
 from agent.baseline_tools import baseline_toolset
 from agent.bundle_tools import bundle_toolset
 from agent.check_tools import check_toolset
-from agent.deps import TurnDeps, back_channel_error, json_dict, json_list
+from agent.deps import TurnDeps, back_channel_error, halt_turn, json_dict, json_list
 from agent.deps import headers as _headers
 from agent.executor import ExecResult, ExecutorError, JobClass
 from agent.figure_guide import FIGURE_GUIDE
@@ -36,6 +37,19 @@ from agent.skills import skill_descriptions, study_active
 logger = logging.getLogger(__name__)
 
 INSTRUCTIONS = CONSULTANT + "\nSkills the user can activate:\n" + skill_descriptions()
+
+# Per-turn ceiling on tool calls (loop.py wires this into UsageLimits), a
+# backstop against a model stuck re-calling tools instead of ending its turn.
+TOOL_CALL_BUDGET = 25
+
+# The 409 detail the backend raises (project_workdir.py, workflow_configs.py)
+# when a route needs the workflow checkout and it is not there yet.
+_WORKSPACE_NOT_READY_DETAIL = "workspace not ready"
+
+# The fixed name arm_monitor gives the workspace clone's own task monitor
+# (backchannel/workspace.py), so a not-ready site can pick it out of
+# deps.monitors.armed instead of treating any armed task monitor as it.
+_WORKSPACE_CLONE_TASK_NAME = "workspace clone"
 
 _EXEC_WORKFLOW_GUIDANCE = """\
 Check `git status` and `git diff` first, the tree may carry edits from
@@ -54,21 +68,42 @@ guide below, a `.png`, `.svg` or `.html` file is shown as a static file.
 """
 
 
+core_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
+
+
+async def _tools_available(
+    ctx: RunContext[TurnDeps],
+    tool_def: ToolDefinition,  # noqa: ARG001 filter signature
+) -> bool:
+    """Hide every tool once a halt fires, for the rest of the turn.
+
+    A tool that finds a pending or not-ready result on a monitored subject
+    calls `halt_turn`, so the model gets exactly one more request (tools
+    stripped) to write its message and the run ends there instead of
+    polling.
+    """
+    return ctx.deps.halt is None
+
+
 agent: Agent[TurnDeps, str] = Agent(
     deps_type=TurnDeps,
     instructions=INSTRUCTIONS,
     toolsets=[
-        knowledge_toolset,
-        policy_toolset,
-        artifact_toolset,
-        baseline_toolset,
-        bundle_toolset,
-        check_toolset,
+        ts.filtered(_tools_available)
+        for ts in (
+            core_toolset,
+            knowledge_toolset,
+            policy_toolset,
+            artifact_toolset,
+            baseline_toolset,
+            bundle_toolset,
+            check_toolset,
+        )
     ],
 )
 
 
-@agent.tool
+@core_toolset.tool
 async def list_networks(ctx: RunContext[TurnDeps]) -> list[dict[str, Any]]:
     """List the user's energy system networks with their ids and names."""
     response = await ctx.deps.http.get(
@@ -158,12 +193,43 @@ def session_instructions(ctx: RunContext[TurnDeps]) -> str:
     return ctx.deps.instructions or ""
 
 
+@agent.instructions
+def monitor_instructions(ctx: RunContext[TurnDeps]) -> str:
+    """Tell the model what it is already watching and what settled since its
+    last turn, so it never re-arms a monitor already waking this session and
+    never misses a watch that cleared without its own delivery turn. Once a
+    tool has halted the turn, appends the halt notice that strips every tool
+    from the model's next (and last) request this turn."""
+    deps = ctx.deps
+    monitors = deps.monitors
+    lines: list[str] = []
+    if monitors is not None and (monitors.armed or monitors.notes):
+        if monitors.armed:
+            lines.append(
+                "Armed monitors, already waking this session, never re-arm one:"
+            )
+            lines += [
+                f"- {m.kind} {m.name}, id {m.subject_id}, monitor {m.id}, "
+                f"armed {m.started_at}, deadline {m.deadline or 'none'}"
+                for m in monitors.armed
+            ]
+        if monitors.notes:
+            lines.append("Since your last turn:")
+            lines += [f"- {note}" for note in monitors.notes]
+    if deps.halt is not None:
+        lines.append(
+            f"Tools are off for the rest of this turn: {deps.halt}. "
+            "Tell the user what is running and end your reply."
+        )
+    return "\n".join(lines)
+
+
 def _project_dir_path(project: ProjectDirInfo) -> Path:
     """The project directory the session's exec tools operate in."""
     return Path(project.workdir)
 
 
-def _require_project_dir(deps: TurnDeps) -> tuple[ExecConfig, Path]:
+async def _require_project_dir(deps: TurnDeps) -> tuple[ExecConfig, Path]:
     """The active project directory, or a retryable error the model can act on."""
     if deps.exec_config is None:  # pragma: no cover, tools hidden without exec config
         msg = "Code execution is disabled."
@@ -175,11 +241,8 @@ def _require_project_dir(deps: TurnDeps) -> tuple[ExecConfig, Path]:
     # Also keeps the write tools from planting a directory tree outside any
     # git checkout before create_workspace has materialized the workdir.
     if not root.is_dir():
-        msg = (
-            "The project workspace does not exist yet. "
-            "Call create_workspace to materialize it first."
-        )
-        raise ModelRetry(msg)
+        result = await workspace_not_ready(deps)
+        raise ModelRetry(result["error"])
     return deps.exec_config, root
 
 
@@ -231,6 +294,49 @@ async def _run_exec(
 _back_channel_error = back_channel_error
 
 
+async def workspace_not_ready(deps: TurnDeps) -> dict[str, Any]:
+    """The shared not-ready result, read live off GET /agent/workspace.
+
+    `failed` names the last clone attempt's error and points back at
+    create_workspace. `absent` with an armed clone-task monitor in
+    `deps.monitors` halts the turn, the session resumes once that monitor
+    fires. `absent` with no such monitor just points at create_workspace,
+    nothing to wait on yet.
+    """
+    try:
+        response = await deps.http.get(
+            f"{deps.app_base_url}/api/v1/agent/workspace", headers=_headers(deps)
+        )
+    except httpx.HTTPError as e:
+        return {"error": f"Could not read the workspace status: {e}"}
+    if not response.is_success:
+        detail = _back_channel_error(response)
+        return {"error": f"Could not read the workspace status: {detail}"}
+    body = json_dict(response)
+    status = body["status"]
+    if status == "failed":
+        return {
+            "error": f"workspace clone failed: {body['error']}. "
+            "Call create_workspace to retry."
+        }
+    if status == "ready":  # pragma: no cover, callers only reach this when not ready
+        return {"error": _WORKSPACE_NOT_READY_DETAIL}
+    armed = deps.monitors.armed if deps.monitors is not None else []
+    task_monitor = next(
+        (m for m in armed if m.kind == "task" and m.name == _WORKSPACE_CLONE_TASK_NAME),
+        None,
+    )
+    if task_monitor is not None:
+        halt_turn(deps, f"monitor {task_monitor.id} armed on task {task_monitor.name}")
+        return {
+            "error": (
+                f"workspace not ready: monitor {task_monitor.id} on the clone "
+                "task is armed, the session resumes when it lands"
+            )
+        }
+    return {"error": "workspace not ready, call create_workspace first"}
+
+
 async def create_workspace_impl(
     deps: TurnDeps, workflow: str | None = None, ref: str | None = None
 ) -> dict[str, Any]:
@@ -244,7 +350,12 @@ async def create_workspace_impl(
     except httpx.HTTPError as e:
         return {"error": f"Could not create the workspace: {e}"}
     if response.is_success:
-        return json_dict(response)
+        body = json_dict(response)
+        halt_turn(
+            deps,
+            f"monitor {body['monitor_id']} armed on task {_WORKSPACE_CLONE_TASK_NAME}",
+        )
+        return body
     # Only the workspace-exists 409 means a prior call materialized it. Other 409s
     # (e.g. a pin conflict) must surface as errors, so match its exact phrase.
     detail = _back_channel_error(response)
@@ -267,7 +378,13 @@ async def list_workflow_configs_impl(deps: TurnDeps) -> dict[str, Any]:
         return {"error": f"Could not list workflow configs: {e}"}
     if response.is_success:
         return json_dict(response)
-    return {"error": _back_channel_error(response)}
+    detail = _back_channel_error(response)
+    if (
+        response.status_code == HTTPStatus.CONFLICT
+        and detail == _WORKSPACE_NOT_READY_DETAIL
+    ):
+        return await workspace_not_ready(deps)
+    return {"error": detail}
 
 
 async def activate_skill_impl(deps: TurnDeps, skill: str) -> dict[str, Any]:
@@ -311,8 +428,16 @@ async def _dispatch_run(
     except httpx.HTTPError as e:
         return {"error": f"Could not dispatch the run: {e}"}
     if response.is_success:
-        return json_dict(response)
-    return {"error": _back_channel_error(response)}
+        body = json_dict(response)
+        halt_turn(deps, f"monitor {body['monitor_id']} armed on run {body['name']}")
+        return body
+    detail = _back_channel_error(response)
+    if (
+        response.status_code == HTTPStatus.CONFLICT
+        and detail == _WORKSPACE_NOT_READY_DETAIL
+    ):
+        return await workspace_not_ready(deps)
+    return {"error": detail}
 
 
 async def snakemake_impl(
@@ -325,7 +450,7 @@ async def snakemake_impl(
 ) -> dict[str, Any]:
     """Dry-run snakemake locally, or dispatch a real run through the app."""
     if not execute:
-        exec_config, root = _require_project_dir(deps)
+        exec_config, root = await _require_project_dir(deps)
         # -n is owned by the tool and prepended, so a bare no-dry-run call is
         # impossible. Run through pixi so the dry-run resolves the project's
         # own pixi.lock environment.
@@ -348,8 +473,19 @@ async def snakemake_impl(
     )
 
 
+# A run past one of these never moves again, so a monitor watching it has
+# either already fired or never will.
+_TERMINAL_RUN_STATUSES = frozenset({"COMPLETED", "FAILED", "CANCELLED", "CRASHED"})
+
+
 async def get_run_status_impl(deps: TurnDeps, run_id: str) -> dict[str, Any]:
-    """Fetch a dispatched run's status through the app."""
+    """Fetch a dispatched run's status through the app.
+
+    A non-terminal status on a run `deps.monitors` already watches halts the
+    turn instead of returning, so the model never polls a monitored run
+    itself. A non-terminal status on an unmonitored run adds a hint to call
+    `monitor` instead of halting, since nothing is watching it yet.
+    """
     try:
         response = await deps.http.get(
             f"{deps.app_base_url}/api/v1/agent/runs/{run_id}",
@@ -357,9 +493,21 @@ async def get_run_status_impl(deps: TurnDeps, run_id: str) -> dict[str, Any]:
         )
     except httpx.HTTPError as e:
         return {"error": f"Could not fetch run status: {e}"}
-    if response.is_success:
-        return json_dict(response)
-    return {"error": _back_channel_error(response)}
+    if not response.is_success:
+        return {"error": _back_channel_error(response)}
+    body = json_dict(response)
+    if body.get("status") not in _TERMINAL_RUN_STATUSES:
+        server_run_id = body.get("run_id", run_id)
+        armed = deps.monitors.armed if deps.monitors is not None else []
+        monitor = next(
+            (m for m in armed if m.kind == "run" and m.subject_id == server_run_id),
+            None,
+        )
+        if monitor is not None:
+            halt_turn(deps, f"monitor {monitor.id} armed on run {monitor.name}")
+        else:
+            body["hint"] = f"call monitor({server_run_id}) to be woken when it settles"
+    return body
 
 
 async def run_config_impl(deps: TurnDeps, configfile: str) -> dict[str, Any]:
@@ -367,9 +515,30 @@ async def run_config_impl(deps: TurnDeps, configfile: str) -> dict[str, Any]:
     return await _dispatch_run(deps, configfile=configfile)
 
 
+async def monitor_impl(
+    deps: TurnDeps,
+    subject_id: str,
+    timeout: int | None = None,  # noqa: ASYNC109 seconds, wire field, not asyncio
+) -> dict[str, Any]:
+    """Arm an explicit watch over a run or task through the app."""
+    try:
+        response = await deps.http.post(
+            f"{deps.app_base_url}/api/v1/agent/monitors",
+            headers=_headers(deps),
+            json={"subject_id": subject_id, "timeout": timeout},
+        )
+    except httpx.HTTPError as e:
+        return {"error": f"Could not arm the monitor: {e}"}
+    if response.is_success:
+        body = json_dict(response)
+        halt_turn(deps, f"monitor {body['id']} armed on {body['kind']} {body['name']}")
+        return body
+    return {"error": _back_channel_error(response)}
+
+
 async def run_python_impl(deps: TurnDeps, script: str) -> dict[str, Any]:
     """Run a Python script from a temp file inside the project dir."""
-    exec_config, root = _require_project_dir(deps)
+    exec_config, root = await _require_project_dir(deps)
     tmp = tempfile.NamedTemporaryFile(  # noqa: SIM115 deleted in the finally below
         dir=root, suffix=".py", delete=False, mode="w", encoding="utf-8"
     )
@@ -410,7 +579,7 @@ def _is_foreground_snakemake(command: str) -> bool:
 
 async def run_shell_impl(deps: TurnDeps, command: str) -> dict[str, Any]:
     """Run a shell command with the project dir as working directory."""
-    exec_config, root = _require_project_dir(deps)
+    exec_config, root = await _require_project_dir(deps)
     if _is_foreground_snakemake(command):
         return {
             "error": "Refusing to run a full snakemake workflow in the shell. Use the "
@@ -421,7 +590,7 @@ async def run_shell_impl(deps: TurnDeps, command: str) -> dict[str, Any]:
 
 async def read_file_impl(deps: TurnDeps, path: str) -> str:
     """Read a project-dir file, capped at the configured output size."""
-    exec_config, root = _require_project_dir(deps)
+    exec_config, root = await _require_project_dir(deps)
     target = _safe_path(root, path)
     cap = exec_config.output_cap
     try:
@@ -438,7 +607,7 @@ async def read_file_impl(deps: TurnDeps, path: str) -> str:
 
 async def write_file_impl(deps: TurnDeps, path: str, content: str) -> dict[str, Any]:
     """Write a project-dir file, creating parent directories inside it."""
-    _, root = _require_project_dir(deps)
+    _, root = await _require_project_dir(deps)
     target = _safe_path(root, path)
     target.parent.mkdir(parents=True, exist_ok=True)
     data = content.encode()
@@ -450,7 +619,7 @@ async def edit_file_impl(
     deps: TurnDeps, path: str, old_string: str, new_string: str
 ) -> dict[str, Any]:
     """Replace the single occurrence of old_string in a project-dir file."""
-    _, root = _require_project_dir(deps)
+    _, root = await _require_project_dir(deps)
     target = _safe_path(root, path)
     try:
         content = target.read_text()
@@ -493,7 +662,7 @@ async def attach_figure_impl(
     figure_id: str | None = None,
 ) -> dict[str, Any]:
     """Post a project-dir figure file to the back-channel, returning its reference."""
-    _, root = _require_project_dir(deps)
+    _, root = await _require_project_dir(deps)
     target = _safe_path(root, path)
     try:
         data = target.read_bytes()
@@ -520,7 +689,7 @@ async def attach_figure_impl(
     return json_dict(response)
 
 
-@agent.tool
+@core_toolset.tool
 async def save_report(
     ctx: RunContext[TurnDeps], name: str, markdown: str
 ) -> dict[str, Any]:
@@ -534,7 +703,7 @@ async def save_report(
     return json_dict(response)
 
 
-@agent.tool
+@core_toolset.tool
 async def activate_skill(ctx: RunContext[TurnDeps], skill: str) -> dict[str, Any]:
     """Turn on a guided skill (e.g. "study") for the rest of the session.
 
@@ -545,7 +714,7 @@ async def activate_skill(ctx: RunContext[TurnDeps], skill: str) -> dict[str, Any
     return await activate_skill_impl(ctx.deps, skill)
 
 
-@agent.tool(prepare=_project_present)
+@core_toolset.tool(prepare=_project_present)
 async def create_workspace(
     ctx: RunContext[TurnDeps], workflow: str | None = None, ref: str | None = None
 ) -> dict[str, Any]:
@@ -560,7 +729,7 @@ async def create_workspace(
     return await create_workspace_impl(ctx.deps, workflow, ref)
 
 
-@agent.tool(prepare=_project_present)
+@core_toolset.tool(prepare=_project_present)
 async def list_workflow_configs(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
     """List the config files that exist in the project's cloned workflow.
 
@@ -572,7 +741,7 @@ async def list_workflow_configs(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
     return await list_workflow_configs_impl(ctx.deps)
 
 
-@agent.tool(prepare=_project_present)
+@core_toolset.tool(prepare=_project_present)
 async def run_config(ctx: RunContext[TurnDeps], configfile: str) -> dict[str, Any]:
     """Dispatch a one-off run of a chosen workflow config through the app.
 
@@ -583,7 +752,25 @@ async def run_config(ctx: RunContext[TurnDeps], configfile: str) -> dict[str, An
     return await run_config_impl(ctx.deps, configfile)
 
 
-@agent.tool(prepare=_exec_enabled)
+@core_toolset.tool(prepare=_project_present)
+async def monitor(
+    ctx: RunContext[TurnDeps],
+    subject_id: str,
+    timeout: int | None = None,  # noqa: ASYNC109 seconds, wire field, not asyncio
+) -> dict[str, Any]:
+    """Arm a watch over a run or task this session did not itself start.
+
+    Use it for a run or task id learned some other way, e.g. one the user
+    names. A run or task this session dispatched itself already carries its
+    own monitor, and the context above already lists every monitor currently
+    armed, never call this for one of those. timeout is in seconds, and left
+    out a task gets its default deadline and a run none. Ends the turn, the
+    session resumes automatically once the watch fires.
+    """
+    return await monitor_impl(ctx.deps, subject_id, timeout)
+
+
+@core_toolset.tool(prepare=_exec_enabled)
 async def promote_network(
     ctx: RunContext[TurnDeps], path: str, run_id: str | None = None
 ) -> dict[str, Any]:
@@ -595,19 +782,19 @@ async def promote_network(
     return await promote_network_impl(ctx.deps, path, run_id)
 
 
-@agent.tool(prepare=_exec_enabled)
+@core_toolset.tool(prepare=_exec_enabled)
 async def run_python(ctx: RunContext[TurnDeps], script: str) -> dict[str, Any]:
     """Run a Python script in the project dir. Returns stdout, stderr and exit code."""
     return await run_python_impl(ctx.deps, script)
 
 
-@agent.tool(prepare=_exec_enabled)
+@core_toolset.tool(prepare=_exec_enabled)
 async def run_shell(ctx: RunContext[TurnDeps], command: str) -> dict[str, Any]:
     """Run a shell command in the project dir. Returns stdout, stderr and exit code."""
     return await run_shell_impl(ctx.deps, command)
 
 
-@agent.tool(prepare=_exec_enabled)
+@core_toolset.tool(prepare=_exec_enabled)
 async def snakemake(
     ctx: RunContext[TurnDeps],
     targets: list[str] | None = None,
@@ -626,19 +813,19 @@ async def snakemake(
     )
 
 
-@agent.tool(prepare=_exec_enabled)
+@core_toolset.tool(prepare=_exec_enabled)
 async def get_run_status(ctx: RunContext[TurnDeps], run_id: str) -> dict[str, Any]:
     """Fetch the status of a dispatched run by its id."""
     return await get_run_status_impl(ctx.deps, run_id)
 
 
-@agent.tool(prepare=_exec_enabled)
+@core_toolset.tool(prepare=_exec_enabled)
 async def read_file(ctx: RunContext[TurnDeps], path: str) -> str:
     """Read a file from the project dir. The path is relative to its root."""
     return await read_file_impl(ctx.deps, path)
 
 
-@agent.tool(prepare=_exec_enabled)
+@core_toolset.tool(prepare=_exec_enabled)
 async def write_file(
     ctx: RunContext[TurnDeps], path: str, content: str
 ) -> dict[str, Any]:
@@ -646,7 +833,7 @@ async def write_file(
     return await write_file_impl(ctx.deps, path, content)
 
 
-@agent.tool(prepare=_exec_enabled)
+@core_toolset.tool(prepare=_exec_enabled)
 async def edit_file(
     ctx: RunContext[TurnDeps], path: str, old_string: str, new_string: str
 ) -> dict[str, Any]:
@@ -654,7 +841,7 @@ async def edit_file(
     return await edit_file_impl(ctx.deps, path, old_string, new_string)
 
 
-@agent.tool(prepare=_exec_enabled, retries=2)
+@core_toolset.tool(prepare=_exec_enabled, retries=2)
 async def attach_figure(
     ctx: RunContext[TurnDeps],
     path: str,

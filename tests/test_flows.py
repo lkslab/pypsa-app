@@ -17,6 +17,7 @@ import pytest
 import respx
 
 import pypsa_app.backend.settings as settings_module
+from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.tasks import flows
 
 pytestmark = pytest.mark.prefect
@@ -177,6 +178,58 @@ def test_the_workspace_flow_hands_the_service_a_uuid(
     }
     assert result["status"] == "success"
     assert result["data"] == "abc1234"
+
+
+def test_the_workspace_flow_records_the_failure_and_still_returns_an_error_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def boom(**_kwargs: Any) -> str:
+        msg = "repository not found"
+        raise GitError(msg)
+
+    recorded: list[tuple[uuid.UUID, str]] = []
+
+    def fake_record_failure(project_id: uuid.UUID, error: str) -> None:
+        recorded.append((project_id, error))
+
+    monkeypatch.setattr(flows, "clone_workspace", boom)
+    monkeypatch.setattr(flows, "record_workspace_failure", fake_record_failure)
+    project_id = uuid.uuid4()
+
+    result = flows.create_workspace_flow(
+        project_id=str(project_id), workflow_url="https://example.com/wf.git", ref=None
+    )
+
+    assert result["status"] == "error"
+    assert result["error"] == "repository not found"
+    assert recorded == [(project_id, "repository not found")]
+
+
+def test_the_workspace_flow_sanitizes_an_os_error_before_recording(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Unlike a `GitError`, an `OSError`'s path-bearing text never reaches
+    the recorded, client-facing failure."""
+
+    def boom(**_kwargs: Any) -> str:
+        raise OSError("/etc/shadow")
+
+    recorded: list[tuple[uuid.UUID, str]] = []
+
+    def fake_record_failure(project_id: uuid.UUID, error: str) -> None:
+        recorded.append((project_id, error))
+
+    monkeypatch.setattr(flows, "clone_workspace", boom)
+    monkeypatch.setattr(flows, "record_workspace_failure", fake_record_failure)
+    project_id = uuid.uuid4()
+
+    result = flows.create_workspace_flow(
+        project_id=str(project_id), workflow_url="https://example.com/wf.git", ref=None
+    )
+
+    assert result["status"] == "error"
+    assert result["error"] == "A file system error occurred"
+    assert recorded == [(project_id, "A file system error occurred")]
 
 
 def test_the_file_import_flow_commits_and_removes_the_temp_file(

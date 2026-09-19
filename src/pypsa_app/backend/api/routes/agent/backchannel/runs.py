@@ -13,12 +13,13 @@ from pypsa_app.backend.api.routes.agent.backchannel.auth import (
     get_turn_context,
     require_editor,
 )
-from pypsa_app.backend.models import Run
+from pypsa_app.backend.models import MonitorKind, Run
 from pypsa_app.backend.schemas.agent import (
     AgentRunCreate,
     AgentRunCreatedResponse,
     AgentRunStatusResponse,
 )
+from pypsa_app.backend.services.agent.monitors import arm_monitor
 from pypsa_app.backend.services.run_dispatch import (
     RunCreateParams,
     dispatch_run,
@@ -62,6 +63,14 @@ async def create_agent_run(
     run = await dispatch_run(
         db, user=user, project=project, backend=backend, params=params
     )
+    monitor = arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name=body.configfile,
+        message=f"Started run {run.id} ({body.configfile}).",
+    )
     logger.info(
         "Agent run created",
         extra={"run_id": str(run.id), "created_by": user.username},
@@ -70,6 +79,7 @@ async def create_agent_run(
         run_id=run.id,
         status=run.status,
         name=body.configfile,
+        monitor_id=monitor.id,
     )
 
 

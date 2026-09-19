@@ -12,7 +12,7 @@
  */
 import { useCallback, useEffect, useState } from "react"
 import { useNavigate } from "react-router"
-import { Ellipsis, Pencil, Settings, Trash2 } from "lucide-react"
+import { Ellipsis, Loader2, Pencil, Settings, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -34,7 +34,6 @@ import { NewChatComposer } from "./NewChatComposer"
 import { RenameInput } from "./RenameInput"
 import { useNewChatIntent } from "./new-chat"
 import { RunStatusDot } from "@/components/run-status"
-import type { RunStatus } from "@/lib/api/client"
 import {
   projectFilterQ,
   useAgentSessions,
@@ -82,6 +81,13 @@ export default function ProjectAssistantPanel({
   const active = opened || (startingNew ? undefined : sessions?.[0])
   const renameSession = useUpdateAgentSession(active?.id ?? "")
   const deleteSession = useDeleteAgentSession()
+  // The header badges the open session's armed monitors, a run monitor by its
+  // status when known, or a plain spinner covering it or an armed task since
+  // the joined run row can be gone.
+  const activeMonitors = active?.monitors ?? []
+  const activeRunMonitor = activeMonitors.find((m) => m.kind === "run")
+  const activeRunStatus = activeRunMonitor?.run_status
+  const hasTaskMonitor = activeMonitors.some((m) => m.kind === "task")
 
   const startNewChat = useCallback(() => {
     setStartingNew(true)
@@ -174,7 +180,17 @@ export default function ProjectAssistantPanel({
               {active?.name ?? "No session"}
             </span>
           )}
-          {active?.pending_run && <RunStatusDot status={active.pending_run.status as RunStatus} />}
+          {activeRunStatus ? (
+            <RunStatusDot status={activeRunStatus} />
+          ) : (
+            (activeRunMonitor || hasTaskMonitor) && (
+              <Loader2
+                role="img"
+                aria-label="Waiting"
+                className="size-3.5 shrink-0 animate-spin text-muted-foreground"
+              />
+            )
+          )}
         </div>
         {active && (
           <DropdownMenu>

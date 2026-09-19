@@ -48,6 +48,23 @@ class KnowledgeConfig(BaseModel):
     root: str
 
 
+class ArmedMonitor(BaseModel):
+    id: str
+    kind: Literal["run", "task"]
+    subject_id: str
+    name: str
+    started_at: str
+    deadline: str | None = None
+
+
+class MonitorContext(BaseModel):
+    armed: list[ArmedMonitor] = Field(default_factory=list)
+    # One line per monitor settled since the last turn that no event message
+    # carried (a cancelled or cleared watch, or one the reconcile tick fired
+    # or expired but never got to deliver as its own turn).
+    notes: list[str] = Field(default_factory=list)
+
+
 class TurnRequest(BaseModel):
     session_id: str
     message_id: str
@@ -56,6 +73,7 @@ class TurnRequest(BaseModel):
     history: list[HistoryEntry] = Field(default_factory=list)
     instructions: str | None = None
     active_skill: str | None = None
+    monitors: MonitorContext | None = None
     model: ModelConfig
     app: AppConfig
     exec: ExecConfig | None = None

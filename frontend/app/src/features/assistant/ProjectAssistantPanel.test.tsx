@@ -270,16 +270,73 @@ describe("ProjectAssistantPanel", () => {
     await waitFor(() => expect(useWorkspaceLayout.getState().activeSessions[ALPHA]).toBe("s1"))
   })
 
-  it("badges a waiting session in the header", async () => {
+  it("badges a session with a run monitor by its status", async () => {
     const waiting = {
       ...session("s1", "Grid capacity", ALPHA),
-      pending_run: { run_id: "run-1", status: "RUNNING" },
+      monitors: [
+        {
+          id: "mon-1",
+          kind: "run",
+          subject_id: "run-1",
+          name: "cfg.yaml",
+          state: "armed",
+          started_at: "2025-01-01T00:00:00Z",
+          run_status: "RUNNING",
+        },
+      ],
     }
     routes({ sessions: [waiting] })
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
 
     await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
     expect(within(header()).getByRole("img", { name: "Running" })).toBeInTheDocument()
+  })
+
+  it("falls back to the waiting spinner for a run monitor with no run_status", async () => {
+    // The run row a monitor joins against can be gone (outer join), leaving
+    // run_status null even for a kind: "run" monitor. Must not crash trying
+    // to look the dot's glyph up by a null status.
+    const waiting = {
+      ...session("s1", "Grid capacity", ALPHA),
+      monitors: [
+        {
+          id: "mon-1",
+          kind: "run",
+          subject_id: "run-1",
+          name: "cfg.yaml",
+          state: "armed",
+          started_at: "2025-01-01T00:00:00Z",
+          run_status: null,
+        },
+      ],
+    }
+    routes({ sessions: [waiting] })
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+
+    await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
+    expect(within(header()).getByRole("img", { name: "Waiting" })).toBeInTheDocument()
+  })
+
+  it("shows the waiting spinner for a session with only a task monitor armed", async () => {
+    const waiting = {
+      ...session("s1", "Grid capacity", ALPHA),
+      monitors: [
+        {
+          id: "mon-2",
+          kind: "task",
+          subject_id: "task-1",
+          name: "Import network",
+          state: "armed",
+          started_at: "2025-01-01T00:00:00Z",
+          run_status: null,
+        },
+      ],
+    }
+    routes({ sessions: [waiting] })
+    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+
+    await waitFor(() => expect(openSessionName()).toBe("Grid capacity"))
+    expect(within(header()).getByRole("img", { name: "Waiting" })).toBeInTheDocument()
   })
 
   it("offers the overflow menu's Rename and Delete only while a session is open", async () => {

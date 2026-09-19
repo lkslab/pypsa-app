@@ -86,3 +86,12 @@ async def test_every_tool_mention_is_a_registered_tool_name() -> None:
     assert mentioned, "expected at least one backticked tool mention"
     registered = await _registered_tool_names()
     assert mentioned <= registered, mentioned - registered
+
+
+def test_consultant_carries_the_monitor_rule() -> None:
+    """A pending/running/not-ready result means never poll, wait, or re-call
+    a status tool, and never re-arm a monitor the context already lists."""
+    normalized = " ".join(CONSULTANT.split())
+    assert "monitor is already armed" in normalized
+    assert "Never poll, wait or re-call a status tool" in normalized
+    assert "never re-arm a monitor" in normalized

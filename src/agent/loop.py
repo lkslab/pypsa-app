@@ -13,7 +13,8 @@ from typing import Any
 
 import httpx
 from opentelemetry.trace import StatusCode
-from pydantic_ai import Agent
+from pydantic_ai import Agent, AgentRun
+from pydantic_ai.exceptions import UsageLimitExceeded
 from pydantic_ai.messages import (
     FunctionToolCallEvent,
     FunctionToolResultEvent,
@@ -27,13 +28,14 @@ from pydantic_ai.messages import (
     TextPartDelta,
     UserPromptPart,
 )
+from pydantic_ai.usage import UsageLimits
 
 from agent import telemetry
 from agent.deps import TurnDeps
 from agent.executor import Executor, LocalExecutor
 from agent.llm import build_model
 from agent.schemas import HistoryEntry, RecordedEntry, TextEntry, TurnRequest
-from agent.tools import agent
+from agent.tools import TOOL_CALL_BUDGET, agent
 
 logger = logging.getLogger(__name__)
 
@@ -88,6 +90,64 @@ def _summarize(content: object) -> str:
     return text[:200]
 
 
+async def _stream_nodes(run: AgentRun[TurnDeps, str]) -> AsyncIterator[TurnEvent]:
+    """Iterate one bound agent run's nodes, yielding its text and tool events.
+
+    Split out of `turn_events` so a `UsageLimitExceeded` raised mid-iteration
+    can be caught around just this call, leaving `run` itself still bound
+    (its `async with` block never unwound) for the history and usage read
+    that follows either way.
+    """
+    async for node in run:
+        if Agent.is_model_request_node(node):
+            async with node.stream(run.ctx) as stream:
+                async for event in stream:
+                    if (
+                        isinstance(event, PartStartEvent)
+                        and isinstance(event.part, TextPart)
+                        and event.part.content
+                    ):
+                        yield ("text-delta", {"delta": event.part.content})
+                    elif isinstance(event, PartDeltaEvent) and isinstance(
+                        event.delta, TextPartDelta
+                    ):
+                        yield ("text-delta", {"delta": event.delta.content_delta})
+        elif Agent.is_call_tools_node(node):
+            async with node.stream(run.ctx) as stream:
+                async for event in stream:
+                    if isinstance(event, FunctionToolCallEvent):
+                        yield (
+                            "tool-call",
+                            {
+                                "id": event.part.tool_call_id,
+                                "name": event.part.tool_name,
+                                "args": event.part.args_as_dict(),
+                            },
+                        )
+                    elif isinstance(event, FunctionToolResultEvent):
+                        result = event.part
+                        yield (
+                            "tool-result",
+                            {
+                                "id": result.tool_call_id,
+                                "name": result.tool_name,
+                                "summary": _summarize(result.content),
+                            },
+                        )
+                        ref = (
+                            _REF_EVENTS.get(result.tool_name)
+                            if result.tool_name is not None
+                            else None
+                        )
+                        if (
+                            ref is not None
+                            and isinstance(result.content, dict)
+                            and ref[1] in result.content
+                            and (ref[2] is None or result.content.get(ref[2]))
+                        ):
+                            yield (ref[0], result.content)
+
+
 async def turn_events(
     request: TurnRequest, *, executor: Executor | None = None
 ) -> AsyncIterator[TurnEvent]:
@@ -111,73 +171,34 @@ async def turn_events(
                 instructions=request.instructions,
                 active_skill=request.active_skill,
                 knowledge=request.knowledge,
+                monitors=request.monitors,
                 executor=executor or LocalExecutor(),
             )
             try:
                 model = build_model(request.model)
                 deps.model = model
                 history = _to_history(request.history)
+                budget_exceeded = False
                 async with agent.iter(
-                    request.prompt, deps=deps, model=model, message_history=history
+                    request.prompt,
+                    deps=deps,
+                    model=model,
+                    message_history=history,
+                    usage_limits=UsageLimits(tool_calls_limit=TOOL_CALL_BUDGET),
                 ) as run:
-                    async for node in run:
-                        if Agent.is_model_request_node(node):
-                            async with node.stream(run.ctx) as stream:
-                                async for event in stream:
-                                    if (
-                                        isinstance(event, PartStartEvent)
-                                        and isinstance(event.part, TextPart)
-                                        and event.part.content
-                                    ):
-                                        yield (
-                                            "text-delta",
-                                            {"delta": event.part.content},
-                                        )
-                                    elif isinstance(
-                                        event, PartDeltaEvent
-                                    ) and isinstance(event.delta, TextPartDelta):
-                                        yield (
-                                            "text-delta",
-                                            {"delta": event.delta.content_delta},
-                                        )
-                        elif Agent.is_call_tools_node(node):
-                            async with node.stream(run.ctx) as stream:
-                                async for event in stream:
-                                    if isinstance(event, FunctionToolCallEvent):
-                                        yield (
-                                            "tool-call",
-                                            {
-                                                "id": event.part.tool_call_id,
-                                                "name": event.part.tool_name,
-                                                "args": event.part.args_as_dict(),
-                                            },
-                                        )
-                                    elif isinstance(event, FunctionToolResultEvent):
-                                        result = event.part
-                                        yield (
-                                            "tool-result",
-                                            {
-                                                "id": result.tool_call_id,
-                                                "name": result.tool_name,
-                                                "summary": _summarize(result.content),
-                                            },
-                                        )
-                                        ref = (
-                                            _REF_EVENTS.get(result.tool_name)
-                                            if result.tool_name is not None
-                                            else None
-                                        )
-                                        if (
-                                            ref is not None
-                                            and isinstance(result.content, dict)
-                                            and ref[1] in result.content
-                                            and (
-                                                ref[2] is None
-                                                or result.content.get(ref[2])
-                                            )
-                                        ):
-                                            yield (ref[0], result.content)
+                    try:
+                        async for event in _stream_nodes(run):
+                            yield event
+                    except UsageLimitExceeded:
+                        budget_exceeded = True
+                        logger.warning(
+                            "Turn hit the tool-call budget",
+                            extra={"limit": TOOL_CALL_BUDGET},
+                        )
                 usage = run.usage
+                # Persisted even on the error-status row a budget exceedance
+                # produces: build_history only replays a complete assistant
+                # row's blob, so the mid-tool-call one here is never replayed.
                 yield ("history", {"messages": json.loads(run.new_messages_json())})
                 yield (
                     "usage",
@@ -188,6 +209,17 @@ async def turn_events(
                         "cache_write_tokens": usage.cache_write_tokens,
                     },
                 )
+                if budget_exceeded:
+                    yield (
+                        "error",
+                        {
+                            "kind": "budget",
+                            "message": (
+                                f"Tool-call budget of {TOOL_CALL_BUDGET} exhausted "
+                                "for this turn"
+                            ),
+                        },
+                    )
             except Exception as e:
                 logger.exception("Turn failed")
                 span.record_exception(e)

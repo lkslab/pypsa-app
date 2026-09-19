@@ -1,6 +1,7 @@
 """Exec tools run and edit inside the session's project directory."""
 
 import json
+import re
 from pathlib import Path
 
 import httpx
@@ -11,7 +12,7 @@ from pydantic_ai.models.test import TestModel
 
 from agent import tools
 from agent.executor import ExecResult, LocalExecutor, SandboxBusyError
-from agent.schemas import ExecConfig, ProjectDirInfo
+from agent.schemas import ArmedMonitor, ExecConfig, MonitorContext, ProjectDirInfo
 from agent.tools import TurnDeps
 from tests.helpers.agent import run_context, tool_names
 
@@ -20,6 +21,7 @@ RUNS_BACKCHANNEL = "http://app:8000/api/v1/agent/runs"
 WORKSPACE_BACKCHANNEL = "http://app:8000/api/v1/agent/workspace"
 WORKFLOW_CONFIGS_BACKCHANNEL = "http://app:8000/api/v1/agent/workflow-configs"
 FIGURES_BACKCHANNEL = "http://app:8000/api/v1/agent/figures"
+MONITORS_BACKCHANNEL = "http://app:8000/api/v1/agent/monitors"
 
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 
@@ -62,27 +64,144 @@ def _project_path(deps: TurnDeps) -> Path:
     return Path(deps.project.workdir)
 
 
-async def test_exec_tools_refuse_before_the_workspace_exists(
-    exec_config: ExecConfig, tmp_path: Path
-) -> None:
-    """A launcher-fresh project has no workdir on disk yet, and the exec tools
-    must say so instead of leaking the subprocess errno."""
+def _missing_project_deps(exec_config: ExecConfig, tmp_path: Path) -> TurnDeps:
     missing = ProjectDirInfo(
         project_id=PROJECT_ID,
         workflow_url="http://repo",
         workdir=str(tmp_path / "projects" / "missing"),
     )
-    async with httpx.AsyncClient() as http:
-        deps = TurnDeps(
-            app_base_url="http://app:8000",
-            turn_token="tok",
-            http=http,
-            exec_config=exec_config,
-            project=missing,
-            executor=LocalExecutor(),
-        )
-        with pytest.raises(ModelRetry, match="workspace does not exist yet"):
+    return TurnDeps(
+        app_base_url="http://app:8000",
+        turn_token="tok",
+        http=httpx.AsyncClient(),
+        exec_config=exec_config,
+        project=missing,
+        executor=LocalExecutor(),
+    )
+
+
+@respx.mock
+async def test_exec_tools_refuse_before_the_workspace_exists(
+    exec_config: ExecConfig, tmp_path: Path
+) -> None:
+    """A launcher-fresh project has no workdir on disk yet, and the exec
+    tools must say so instead of leaking the subprocess errno. `absent` with
+    no armed clone monitor is the ordinary case, nothing has ever tried to
+    clone it, so this just points at create_workspace."""
+    respx.get(WORKSPACE_BACKCHANNEL).mock(
+        return_value=httpx.Response(200, json={"status": "absent"})
+    )
+    deps = _missing_project_deps(exec_config, tmp_path)
+    async with deps.http:
+        with pytest.raises(
+            ModelRetry, match="workspace not ready, call create_workspace first"
+        ):
             await tools.run_shell_impl(deps, "ls")
+    assert deps.halt is None
+
+
+@respx.mock
+async def test_exec_tools_refuse_when_the_clone_failed(
+    exec_config: ExecConfig, tmp_path: Path
+) -> None:
+    respx.get(WORKSPACE_BACKCHANNEL).mock(
+        return_value=httpx.Response(
+            200, json={"status": "failed", "error": "git clone timed out"}
+        )
+    )
+    deps = _missing_project_deps(exec_config, tmp_path)
+    async with deps.http:
+        with pytest.raises(
+            ModelRetry,
+            match=re.escape(
+                "workspace clone failed: git clone timed out. "
+                "Call create_workspace to retry."
+            ),
+        ):
+            await tools.run_shell_impl(deps, "ls")
+    assert deps.halt is None
+
+
+@respx.mock
+async def test_exec_tools_refuse_and_halt_when_the_clone_is_armed(
+    exec_config: ExecConfig, tmp_path: Path
+) -> None:
+    """`absent` with an armed clone-task monitor names it and halts, the
+    session resumes on its own once the clone lands, so the exec tool must
+    not offer the model anything else to try this turn."""
+    respx.get(WORKSPACE_BACKCHANNEL).mock(
+        return_value=httpx.Response(200, json={"status": "absent"})
+    )
+    deps = _missing_project_deps(exec_config, tmp_path)
+    deps.monitors = MonitorContext(
+        armed=[
+            ArmedMonitor(
+                id="mon-1",
+                kind="task",
+                subject_id="task-1",
+                name="workspace clone",
+                started_at="2026-01-01T00:00:00",
+            )
+        ]
+    )
+    async with deps.http:
+        with pytest.raises(
+            ModelRetry,
+            match=(
+                "workspace not ready: monitor mon-1 on the clone task is armed, "
+                "the session resumes when it lands"
+            ),
+        ):
+            await tools.run_shell_impl(deps, "ls")
+    assert deps.halt == "monitor mon-1 armed on task workspace clone"
+
+
+@respx.mock
+async def test_exec_tools_refuse_without_halting_on_an_unrelated_task_monitor(
+    exec_config: ExecConfig, tmp_path: Path
+) -> None:
+    """An armed task monitor that is not the clone (e.g. a bundle-run task
+    the model itself armed) must not be mistaken for the clone monitor, the
+    workspace is still just absent and unwatched from this tool's view."""
+    respx.get(WORKSPACE_BACKCHANNEL).mock(
+        return_value=httpx.Response(200, json={"status": "absent"})
+    )
+    deps = _missing_project_deps(exec_config, tmp_path)
+    deps.monitors = MonitorContext(
+        armed=[
+            ArmedMonitor(
+                id="mon-2",
+                kind="task",
+                subject_id="task-2",
+                name="some other task",
+                started_at="2026-01-01T00:00:00",
+            )
+        ]
+    )
+    async with deps.http:
+        with pytest.raises(
+            ModelRetry, match="workspace not ready, call create_workspace first"
+        ):
+            await tools.run_shell_impl(deps, "ls")
+    assert deps.halt is None
+
+
+@respx.mock
+async def test_workspace_not_ready_surfaces_non_2xx_as_error_dict(
+    exec_config: ExecConfig, tmp_path: Path
+) -> None:
+    """A GET /agent/workspace failure must come back refusal-shaped, not
+    raise, since callers (including _require_project_dir) treat this as a
+    regular tool result."""
+    respx.get(WORKSPACE_BACKCHANNEL).mock(
+        return_value=httpx.Response(500, json={"detail": "internal error"})
+    )
+    deps = _missing_project_deps(exec_config, tmp_path)
+    async with deps.http:
+        result = await tools.workspace_not_ready(deps)
+
+    assert result == {"error": "Could not read the workspace status: internal error"}
+    assert deps.halt is None
 
 
 async def test_run_python_executes_in_the_project(deps: TurnDeps) -> None:
@@ -281,7 +400,13 @@ async def test_snakemake_execute_dispatches_and_returns_reference(
     run_id = "11111111-2222-3333-4444-555555555555"
     route = respx.post(RUNS_BACKCHANNEL).mock(
         return_value=httpx.Response(
-            201, json={"run_id": run_id, "status": "queued", "name": "run-x"}
+            201,
+            json={
+                "run_id": run_id,
+                "status": "queued",
+                "name": "run-x",
+                "monitor_id": "mon-1",
+            },
         )
     )
 
@@ -301,7 +426,13 @@ async def test_snakemake_execute_dispatches_and_returns_reference(
         "snakemake_args": ["-p"],
         "backend_id": None,
     }
-    assert result == {"run_id": run_id, "status": "queued", "name": "run-x"}
+    assert result == {
+        "run_id": run_id,
+        "status": "queued",
+        "name": "run-x",
+        "monitor_id": "mon-1",
+    }
+    assert deps.halt == "monitor mon-1 armed on run run-x"
 
 
 @respx.mock
@@ -386,6 +517,102 @@ async def test_get_run_status_passes_through_fields(deps: TurnDeps) -> None:
 
 
 @respx.mock
+async def test_get_run_status_monitored_and_running_halts(deps: TurnDeps) -> None:
+    """A monitored running run halts instead of reporting, the model would
+    otherwise be tempted to poll it back itself next turn."""
+    run_id = "11111111-2222-3333-4444-555555555555"
+    deps.monitors = MonitorContext(
+        armed=[
+            ArmedMonitor(
+                id="mon-1",
+                kind="run",
+                subject_id=run_id,
+                name="config.yaml",
+                started_at="2026-01-01T00:00:00",
+            )
+        ]
+    )
+    respx.get(f"{RUNS_BACKCHANNEL}/{run_id}").mock(
+        return_value=httpx.Response(200, json={"run_id": run_id, "status": "RUNNING"})
+    )
+
+    await tools.get_run_status_impl(deps, run_id)
+
+    assert deps.halt == "monitor mon-1 armed on run config.yaml"
+
+
+@respx.mock
+async def test_get_run_status_noncanonical_id_still_matches_the_monitor(
+    deps: TurnDeps,
+) -> None:
+    """The match keys off the body's own run_id, not the id the model passed
+    in, so a differently-cased id still halts on the armed monitor."""
+    run_id = "11111111-2222-3333-4444-555555555555"
+    noncanonical = run_id.upper()
+    deps.monitors = MonitorContext(
+        armed=[
+            ArmedMonitor(
+                id="mon-1",
+                kind="run",
+                subject_id=run_id,
+                name="config.yaml",
+                started_at="2026-01-01T00:00:00",
+            )
+        ]
+    )
+    respx.get(f"{RUNS_BACKCHANNEL}/{noncanonical}").mock(
+        return_value=httpx.Response(200, json={"run_id": run_id, "status": "RUNNING"})
+    )
+
+    await tools.get_run_status_impl(deps, noncanonical)
+
+    assert deps.halt == "monitor mon-1 armed on run config.yaml"
+
+
+@respx.mock
+async def test_get_run_status_unmonitored_and_running_hints_without_halting(
+    deps: TurnDeps,
+) -> None:
+    """An unmonitored running run stays reportable, but points at monitor()
+    instead of a bare status the model might be tempted to poll."""
+    run_id = "11111111-2222-3333-4444-555555555555"
+    respx.get(f"{RUNS_BACKCHANNEL}/{run_id}").mock(
+        return_value=httpx.Response(200, json={"run_id": run_id, "status": "RUNNING"})
+    )
+
+    result = await tools.get_run_status_impl(deps, run_id)
+
+    assert deps.halt is None
+    assert result["hint"] == f"call monitor({run_id}) to be woken when it settles"
+
+
+@respx.mock
+async def test_get_run_status_terminal_neither_halts_nor_hints(
+    deps: TurnDeps,
+) -> None:
+    run_id = "11111111-2222-3333-4444-555555555555"
+    deps.monitors = MonitorContext(
+        armed=[
+            ArmedMonitor(
+                id="mon-1",
+                kind="run",
+                subject_id=run_id,
+                name="config.yaml",
+                started_at="2026-01-01T00:00:00",
+            )
+        ]
+    )
+    respx.get(f"{RUNS_BACKCHANNEL}/{run_id}").mock(
+        return_value=httpx.Response(200, json={"run_id": run_id, "status": "COMPLETED"})
+    )
+
+    result = await tools.get_run_status_impl(deps, run_id)
+
+    assert deps.halt is None
+    assert "hint" not in result
+
+
+@respx.mock
 async def test_get_run_status_surfaces_404_as_readable_error(deps: TurnDeps) -> None:
     run_id = "11111111-2222-3333-4444-555555555555"
     respx.get(f"{RUNS_BACKCHANNEL}/{run_id}").mock(
@@ -398,10 +625,80 @@ async def test_get_run_status_surfaces_404_as_readable_error(deps: TurnDeps) -> 
     assert "not found" in result["error"].lower()
 
 
+# --- monitor -----------------------------------------------------------------
+
+
+@respx.mock
+async def test_monitor_posts_subject_and_timeout_and_halts(deps: TurnDeps) -> None:
+    route = respx.post(MONITORS_BACKCHANNEL).mock(
+        return_value=httpx.Response(
+            201,
+            json={
+                "id": "mon-1",
+                "kind": "run",
+                "subject_id": "run-1",
+                "name": "config.yaml",
+                "state": "armed",
+                "started_at": "2026-01-01T00:00:00",
+                "run_status": "RUNNING",
+            },
+        )
+    )
+
+    result = await tools.monitor_impl(deps, "run-1", timeout=600)
+
+    assert route.called
+    assert json.loads(route.calls[0].request.content) == {
+        "subject_id": "run-1",
+        "timeout": 600,
+    }
+    assert result["id"] == "mon-1"
+    assert deps.halt == "monitor mon-1 armed on run config.yaml"
+
+
+@respx.mock
+async def test_monitor_omits_timeout_by_default(deps: TurnDeps) -> None:
+    route = respx.post(MONITORS_BACKCHANNEL).mock(
+        return_value=httpx.Response(
+            201,
+            json={
+                "id": "mon-2",
+                "kind": "task",
+                "subject_id": "task-1",
+                "name": "some task",
+                "state": "armed",
+                "started_at": "2026-01-01T00:00:00",
+                "run_status": None,
+            },
+        )
+    )
+
+    await tools.monitor_impl(deps, "task-1")
+
+    assert json.loads(route.calls[0].request.content) == {
+        "subject_id": "task-1",
+        "timeout": None,
+    }
+
+
+@respx.mock
+async def test_monitor_surfaces_error(deps: TurnDeps) -> None:
+    respx.post(MONITORS_BACKCHANNEL).mock(
+        return_value=httpx.Response(404, json={"detail": "Run not found."})
+    )
+
+    result = await tools.monitor_impl(deps, "unknown-1")
+
+    assert "error" in result
+    assert deps.halt is None
+
+
 @respx.mock
 async def test_create_workspace_dispatches_and_returns_pending(deps: TurnDeps) -> None:
     route = respx.post(WORKSPACE_BACKCHANNEL).mock(
-        return_value=httpx.Response(200, json={"status": "pending", "task_id": "t1"})
+        return_value=httpx.Response(
+            200, json={"status": "pending", "task_id": "t1", "monitor_id": "mon-1"}
+        )
     )
 
     result = await tools.create_workspace_impl(deps, workflow="http://repo", ref="main")
@@ -409,7 +706,18 @@ async def test_create_workspace_dispatches_and_returns_pending(deps: TurnDeps) -
     assert route.called
     body = json.loads(route.calls[0].request.content)
     assert body == {"workflow": "http://repo", "ref": "main"}
-    assert result == {"status": "pending", "task_id": "t1"}
+    assert result == {"status": "pending", "task_id": "t1", "monitor_id": "mon-1"}
+    assert deps.halt == "monitor mon-1 armed on task workspace clone"
+
+
+async def test_create_workspace_pending_hides_every_tool(deps: TurnDeps) -> None:
+    """A pending clone halts the turn, so the next model request carries no
+    tools at all, not just create_workspace itself."""
+    deps.halt = "monitor mon-1 armed on task workspace clone"
+
+    names = await tool_names(deps)
+
+    assert names == set()
 
 
 @respx.mock
@@ -424,6 +732,8 @@ async def test_create_workspace_repeat_reports_ready(deps: TurnDeps) -> None:
 
     assert result["status"] == "ready"
     assert "error" not in result
+    assert deps.halt is None
+    assert "create_workspace" in await tool_names(deps)
 
 
 @respx.mock
@@ -470,18 +780,80 @@ async def test_list_workflow_configs_returns_configs(deps: TurnDeps) -> None:
 
 
 @respx.mock
-async def test_list_workflow_configs_surfaces_no_clone_error_path_free(
+async def test_list_workflow_configs_409_names_the_armed_clone_monitor(
     deps: TurnDeps,
 ) -> None:
-    detail = "workspace not ready"
+    """A 409 whose clone monitor is armed names it and halts, path-free."""
+    deps.monitors = MonitorContext(
+        armed=[
+            ArmedMonitor(
+                id="mon-1",
+                kind="task",
+                subject_id="task-1",
+                name="workspace clone",
+                started_at="2026-01-01T00:00:00",
+            )
+        ]
+    )
     respx.get(WORKFLOW_CONFIGS_BACKCHANNEL).mock(
-        return_value=httpx.Response(409, json={"detail": detail})
+        return_value=httpx.Response(409, json={"detail": "workspace not ready"})
+    )
+    respx.get(WORKSPACE_BACKCHANNEL).mock(
+        return_value=httpx.Response(200, json={"status": "absent"})
     )
 
     result = await tools.list_workflow_configs_impl(deps)
 
-    assert result == {"error": detail}
+    assert result == {
+        "error": (
+            "workspace not ready: monitor mon-1 on the clone task is armed, "
+            "the session resumes when it lands"
+        )
+    }
     assert str(_project_path(deps)) not in result["error"]
+    assert deps.halt == "monitor mon-1 armed on task workspace clone"
+
+
+@respx.mock
+async def test_list_workflow_configs_reports_the_failed_clones_error(
+    deps: TurnDeps,
+) -> None:
+    respx.get(WORKFLOW_CONFIGS_BACKCHANNEL).mock(
+        return_value=httpx.Response(409, json={"detail": "workspace not ready"})
+    )
+    respx.get(WORKSPACE_BACKCHANNEL).mock(
+        return_value=httpx.Response(
+            200, json={"status": "failed", "error": "git clone timed out"}
+        )
+    )
+
+    result = await tools.list_workflow_configs_impl(deps)
+
+    assert result == {
+        "error": (
+            "workspace clone failed: git clone timed out. "
+            "Call create_workspace to retry."
+        )
+    }
+    assert deps.halt is None
+
+
+@respx.mock
+async def test_list_workflow_configs_suggests_create_workspace_when_absent(
+    deps: TurnDeps,
+) -> None:
+    """`absent` with no monitor armed has nothing to wait on yet."""
+    respx.get(WORKFLOW_CONFIGS_BACKCHANNEL).mock(
+        return_value=httpx.Response(409, json={"detail": "workspace not ready"})
+    )
+    respx.get(WORKSPACE_BACKCHANNEL).mock(
+        return_value=httpx.Response(200, json={"status": "absent"})
+    )
+
+    result = await tools.list_workflow_configs_impl(deps)
+
+    assert result == {"error": "workspace not ready, call create_workspace first"}
+    assert deps.halt is None
 
 
 async def test_list_workflow_configs_visible_without_exec_config(

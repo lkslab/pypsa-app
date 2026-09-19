@@ -179,6 +179,18 @@
       "title": "Created",
       "type": "boolean"
      },
+     "monitor_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Monitor Id"
+     },
      "name": {
       "title": "Name",
       "type": "string"
@@ -211,7 +223,8 @@
      "variant",
      "solved_path",
      "ready",
-     "created"
+     "created",
+     "monitor_id"
     ],
     "title": "AgentBaselineResponse",
     "type": "object"
@@ -260,6 +273,11 @@
       "title": "Model",
       "type": "string"
      },
+     "monitor_id": {
+      "format": "uuid",
+      "title": "Monitor Id",
+      "type": "string"
+     },
      "name": {
       "title": "Name",
       "type": "string"
@@ -292,7 +310,8 @@
      "variant",
      "configfile",
      "targets",
-     "manifest_path"
+     "manifest_path",
+     "monitor_id"
     ],
     "title": "AgentBundleSubmitResponse",
     "type": "object"
@@ -560,6 +579,34 @@
     "title": "AgentMessageResponse",
     "type": "object"
    },
+   "AgentMonitorArm": {
+    "description": "Arm a watch over a run or task the caller did not itself start.",
+    "properties": {
+     "subject_id": {
+      "format": "uuid",
+      "title": "Subject Id",
+      "type": "string"
+     },
+     "timeout": {
+      "anyOf": [
+       {
+        "maximum": 7200.0,
+        "minimum": 1.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Timeout"
+     }
+    },
+    "required": [
+     "subject_id"
+    ],
+    "title": "AgentMonitorArm",
+    "type": "object"
+   },
    "AgentNetworkPromotedResponse": {
     "properties": {
      "name": {
@@ -676,6 +723,11 @@
    },
    "AgentRunCreatedResponse": {
     "properties": {
+     "monitor_id": {
+      "format": "uuid",
+      "title": "Monitor Id",
+      "type": "string"
+     },
      "name": {
       "title": "Name",
       "type": "string"
@@ -693,7 +745,8 @@
     "required": [
      "run_id",
      "status",
-     "name"
+     "name",
+     "monitor_id"
     ],
     "title": "AgentRunCreatedResponse",
     "type": "object"
@@ -953,19 +1006,16 @@
       ],
       "title": "Model"
      },
+     "monitors": {
+      "items": {
+       "$ref": "#/components/schemas/MonitorResponse"
+      },
+      "title": "Monitors",
+      "type": "array"
+     },
      "name": {
       "title": "Name",
       "type": "string"
-     },
-     "pending_run": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/PendingRun"
-       },
-       {
-        "type": "null"
-       }
-      ]
      },
      "project_id": {
       "format": "uuid",
@@ -1093,6 +1143,11 @@
    },
    "AgentWorkspaceCreatedResponse": {
     "properties": {
+     "monitor_id": {
+      "format": "uuid",
+      "title": "Monitor Id",
+      "type": "string"
+     },
      "status": {
       "const": "pending",
       "default": "pending",
@@ -1105,7 +1160,8 @@
      }
     },
     "required": [
-     "task_id"
+     "task_id",
+     "monitor_id"
     ],
     "title": "AgentWorkspaceCreatedResponse",
     "type": "object"
@@ -3102,6 +3158,68 @@
     "title": "MessageResponse",
     "type": "object"
    },
+   "MonitorResponse": {
+    "description": "One armed or settled watch over a run or Prefect task.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "run",
+       "task"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "run_status": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RunStatus"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "started_at": {
+      "format": "date-time",
+      "title": "Started At",
+      "type": "string"
+     },
+     "state": {
+      "enum": [
+       "armed",
+       "fired",
+       "expired",
+       "cleared"
+      ],
+      "title": "State",
+      "type": "string"
+     },
+     "subject_id": {
+      "format": "uuid",
+      "title": "Subject Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject_id",
+     "name",
+     "state",
+     "started_at"
+    ],
+    "title": "MonitorResponse",
+    "type": "object"
+   },
    "NetworkCacheStatsResponse": {
     "properties": {
      "cached_networks": {
@@ -3446,26 +3564,6 @@
      "password"
     ],
     "title": "PasswordResetRequest",
-    "type": "object"
-   },
-   "PendingRun": {
-    "description": "The session's one non-terminal, not-yet-resumed run. Drives the waiting UI.",
-    "properties": {
-     "run_id": {
-      "format": "uuid",
-      "title": "Run Id",
-      "type": "string"
-     },
-     "status": {
-      "title": "Status",
-      "type": "string"
-     }
-    },
-    "required": [
-     "run_id",
-     "status"
-    ],
-    "title": "PendingRun",
     "type": "object"
    },
    "PermissionsResponse": {
@@ -6262,12 +6360,24 @@
     "type": "object"
    },
    "WorkspaceStatusResponse": {
-    "description": "Whether a project's workflow clone exists, and its pinned workflow.",
+    "description": "Whether a project's workflow clone exists, and its pinned workflow.\n\n`failed` reports the last clone attempt's error text, and a retry (same\nurl, or none) clears it back to `absent` until the clone lands.",
     "properties": {
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     },
      "status": {
       "enum": [
        "absent",
-       "ready"
+       "ready",
+       "failed"
       ],
       "title": "Status",
       "type": "string"
@@ -8179,6 +8289,59 @@
      }
     },
     "summary": "Create Agent Figure",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/monitors": {
+   "post": {
+    "description": "Arm a watch over a project run the session did not start, or a task\nthe caller queued in an earlier turn. Either way, viewer access is\nenough, arming only ever watches and never dispatches anything new.",
+    "operationId": "create_agent_monitor_api_v1_agent_monitors_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AgentMonitorArm"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MonitorResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Create Agent Monitor",
     "tags": [
      "agent"
     ]

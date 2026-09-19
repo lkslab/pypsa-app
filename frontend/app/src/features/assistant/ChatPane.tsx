@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { Loader2 } from "lucide-react"
 import type { KeyboardEvent } from "react"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Conversation, ConversationContent } from "@/components/ai-elements/conversation"
 import { PromptInput } from "@/components/ai-elements/prompt-input"
 import { RunChip } from "@/features/runs"
@@ -11,7 +11,7 @@ import { SlashMenu } from "./SlashMenu"
 import { matchSlashCommands } from "./slash-commands"
 import { partsText, type TurnView } from "./turn"
 import { type AgentTurnStatus, useAgentTurn } from "@/lib/api/agent-stream"
-import type { AgentMessageResponse } from "@/lib/api/client"
+import type { AgentMessageResponse, MonitorResponse } from "@/lib/api/client"
 import {
   isTerminalRun,
   keys,
@@ -67,7 +67,11 @@ export function ChatPane({
   const [liveMessageId, setLiveMessageId] = useState<string | null>(null)
   const turn = useAgentTurn(sessionId, liveMessageId)
   const activeRuns = useActiveRunSummaries()
-  const pendingRun = sessions?.find((s) => s.id === sessionId)?.pending_run ?? null
+  const monitors = useMemo(
+    () => sessions?.find((s) => s.id === sessionId)?.monitors ?? [],
+    [sessions, sessionId],
+  )
+  const runMonitors = useMemo(() => monitors.filter((m) => m.kind === "run"), [monitors])
   // Fired-once guard so a settled run invalidates exactly once, and a run seen
   // live so its later absence reads as "finished" rather than "not yet listed".
   const handledRunRef = useRef<Set<string>>(new Set())
@@ -117,26 +121,32 @@ export function ChatPane({
     refetch().then(() => setLiveMessageId((cur) => (cur === liveMessageId ? null : cur)))
   }, [turn.status, turn.error, refetch, liveMessageId, qc, projectId])
 
-  // Live pickup: once the pending run settles (terminal in the active list, or
+  // Live pickup: once a monitored run settles (terminal in the active list, or
   // gone after being seen there), refresh messages so the resume effect above
   // arms the new streaming turn, and sessions so the waiting line clears.
+  // Several monitors settling in the same pass still fire one shared refresh.
   useEffect(() => {
-    if (!pendingRun || activeRuns == null) return
-    const id = pendingRun.run_id
-    if (handledRunRef.current.has(id)) return
-    const row = activeRuns.find((r) => r.id === id)
-    if (row && !isTerminalRun(row.status)) {
-      seenActiveRef.current.add(id)
-      return
+    if (activeRuns == null) return
+    let anySettled = false
+    for (const monitor of runMonitors) {
+      const id = monitor.subject_id
+      if (handledRunRef.current.has(id)) continue
+      const row = activeRuns.find((r) => r.id === id)
+      if (row && !isTerminalRun(row.status)) {
+        seenActiveRef.current.add(id)
+        continue
+      }
+      const terminal = row != null && isTerminalRun(row.status)
+      const gone = row == null && seenActiveRef.current.has(id)
+      if (!terminal && !gone) continue
+      handledRunRef.current.add(id)
+      anySettled = true
     }
-    const terminal = row != null && isTerminalRun(row.status)
-    const gone = row == null && seenActiveRef.current.has(id)
-    if (!terminal && !gone) return
-    handledRunRef.current.add(id)
+    if (!anySettled) return
     qc.invalidateQueries({ queryKey: ["agent-messages", sessionId] })
     qc.invalidateQueries({ queryKey: keys.agentSessions() })
     setAwaitingResume(true)
-  }, [pendingRun, activeRuns, qc, sessionId])
+  }, [runMonitors, activeRuns, qc, sessionId])
 
   // The settle above races the server's not-yet-committed resume turn, so poll
   // the messages until it arrives (the resume effect then arms it) or give up.
@@ -182,10 +192,6 @@ export function ChatPane({
 
   const persisted = (messages ?? []).filter((m) => m.id !== liveMessageId)
   const streaming = liveMessageId !== null && turn.status === "streaming"
-  // Name comes from the polled shell list, so a run past its 50-row window shows
-  // the generic label. ponytail: fine until sessions routinely outrun the window.
-  const waitingRun = activeRuns?.find((r) => r.id === pendingRun?.run_id)
-  const waitingName = waitingRun?.configfile ?? waitingRun?.workflow ?? "run"
 
   /** Sends one message and arms the stream of the turn it starts. */
   const startTurn = (content: string, onSent?: () => void) => {
@@ -345,11 +351,13 @@ export function ChatPane({
         </ConversationContent>
       </Conversation>
       <div className="px-6 pb-4">
-        {pendingRun && !streaming && (
-          <div className="mx-auto flex w-full max-w-3xl items-center gap-2 pb-2 text-xs text-muted-foreground">
+        {monitors.length > 0 && !streaming && (
+          <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center gap-2 pb-2 text-xs text-muted-foreground">
             <Loader2 className="size-3.5 shrink-0 animate-spin" />
-            <span>Waiting for run to finish — will resume automatically</span>
-            <RunChip runId={pendingRun.run_id} name={waitingName} />
+            <span>Waiting on {monitorSummary(monitors)}, will resume automatically</span>
+            {runMonitors.map((m) => (
+              <RunChip key={m.id} runId={m.subject_id} name={m.name} />
+            ))}
           </div>
         )}
         {composer}
@@ -386,4 +394,14 @@ function liveStatus(status: AgentTurnStatus): TurnView["status"] {
   if (status === "cancelled") return "cancelled"
   if (status === "done") return "complete"
   return "streaming"
+}
+
+/** Renders counts like `1 run and 1 task`, `2 runs`, or `1 task`, one clause per monitor kind, in order. */
+function monitorSummary(monitors: MonitorResponse[]): string {
+  const runs = monitors.filter((m) => m.kind === "run").length
+  const tasks = monitors.filter((m) => m.kind === "task").length
+  const parts: string[] = []
+  if (runs > 0) parts.push(`${runs} run${runs === 1 ? "" : "s"}`)
+  if (tasks > 0) parts.push(`${tasks} task${tasks === 1 ? "" : "s"}`)
+  return parts.join(" and ")
 }

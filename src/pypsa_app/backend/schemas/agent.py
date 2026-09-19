@@ -85,11 +85,26 @@ MessageRole = Literal["user", "assistant", "event"]
 MessageStatus = Literal["complete", "streaming", "error", "cancelled", "interrupted"]
 
 
-class PendingRun(BaseModel):
-    """The session's one non-terminal, not-yet-resumed run. Drives the waiting UI."""
+class MonitorResponse(BaseModel):
+    """One armed or settled watch over a run or Prefect task."""
 
-    run_id: UUID
-    status: str
+    id: UUID
+    kind: Literal["run", "task"]
+    subject_id: UUID
+    name: str
+    state: Literal["armed", "fired", "expired", "cleared"]
+    started_at: datetime
+    # Set for a run-kind monitor, null for a task-kind one or a run-kind one
+    # whose subject no longer exists (the outer join in active_monitors).
+    run_status: RunStatus | None = None
+
+
+class AgentMonitorArm(BaseModel):
+    """Arm a watch over a run or task the caller did not itself start."""
+
+    subject_id: UUID
+    # Seconds. Left unset, a task gets its default deadline and a run none.
+    timeout: int | None = Field(default=None, ge=1, le=7200)
 
 
 class AgentSessionResponse(BaseModel):
@@ -102,8 +117,10 @@ class AgentSessionResponse(BaseModel):
     active_skill: str | None = None
     created_at: datetime
     updated_at: datetime
-    # Set by the route, not the ORM. Null unless a linked run is still in flight.
-    pending_run: PendingRun | None = None
+    # Set by the route, not the ORM, every currently armed monitor on this
+    # session. Kept separate from the ORM's own ``monitor_rows`` relationship
+    # (see its docstring) to avoid a lazy-load collision under ``from_attributes``.
+    monitors: list[MonitorResponse] = Field(default_factory=list)
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -206,6 +223,7 @@ class AgentRunCreatedResponse(BaseModel):
     # RunStatus serializes to its value since it is a StrEnum.
     status: str
     name: str
+    monitor_id: UUID
 
 
 class AgentRunStatusResponse(BaseModel):
@@ -243,6 +261,7 @@ class AgentWorkspaceCreate(BaseModel):
 class AgentWorkspaceCreatedResponse(BaseModel):
     status: Literal["pending"] = "pending"
     task_id: str
+    monitor_id: UUID
 
 
 class AgentFigureCreatedResponse(BaseModel):
@@ -275,6 +294,8 @@ class AgentBaselineResponse(BaseModel):
     solved_path: str
     ready: bool
     created: bool
+    # Null only when the found or dispatched run is already terminal.
+    monitor_id: UUID | None
 
 
 class AgentBaselineVariants(BaseModel):
@@ -309,3 +330,4 @@ class AgentBundleSubmitResponse(BaseModel):
     configfile: str
     targets: list[str]
     manifest_path: str
+    monitor_id: UUID

@@ -20,9 +20,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.agent import router as agent_router
+from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     AgentMessage,
+    AgentMonitor,
     AgentSession,
+    MonitorKind,
     Project,
     ProjectMember,
     ProjectRole,
@@ -515,3 +518,64 @@ def test_post_baseline_on_an_hpc_backend_is_422(
     )
 
     assert r.status_code == 422, r.text
+
+
+# --- monitor arming on reuse --------------------------------------------------
+
+
+def _mint_turn_for_project(db: Session, user: User, project: Project) -> str:
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.flush()
+    turn = AgentMessage(session_id=session.id, role="user", parts={})
+    db.add(turn)
+    db.commit()
+    return mint_turn_token(user.id, turn.id)
+
+
+def test_post_baseline_reuse_of_a_terminal_run_returns_a_null_monitor(
+    client: TestClient, project_env: tuple[Session, Project]
+) -> None:
+    db, project = project_env
+    user = db.scalar(select(User).where(User.username == "system"))
+    _baseline_run(db, project, DEFAULT_VARIANT, RunStatus.COMPLETED)
+    _add_backend(db)
+    token = _mint_turn_for_project(db, user, project)
+
+    r = client.post(
+        f"{AGENT_PREFIX}/baseline",
+        json={},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["created"] is False
+    assert body["monitor_id"] is None
+
+
+def test_post_baseline_reuse_of_a_running_run_returns_an_armed_monitor(
+    client: TestClient, project_env: tuple[Session, Project]
+) -> None:
+    db, project = project_env
+    user = db.scalar(select(User).where(User.username == "system"))
+    run = _baseline_run(db, project, DEFAULT_VARIANT, RunStatus.RUNNING)
+    _add_backend(db)
+    token = _mint_turn_for_project(db, user, project)
+
+    r = client.post(
+        f"{AGENT_PREFIX}/baseline",
+        json={},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["created"] is False
+    monitor_id = uuid.UUID(body["monitor_id"])
+    with new_session() as fresh:
+        monitor = fresh.get(AgentMonitor, monitor_id)
+        assert monitor is not None
+        assert monitor.subject_id == run.id
+        assert monitor.kind == MonitorKind.RUN
+        assert monitor.name == DEFAULT_VARIANT

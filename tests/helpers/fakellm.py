@@ -1,10 +1,10 @@
 """Scripted OpenAI-compatible fake model server, standard library only.
 
 Drives the assistant black-box over HTTP in the integration suite. It never
-inspects the `tools` a request carries, just the three tool functions the
-agent registers (`run_shell`, `run_python`, `snakemake`), picked from a
-directive in the last user message. A tool result always ends a turn in
-plain text, so exactly one tool call happens per turn.
+inspects the `tools` a request carries, just the four tool functions the
+agent registers (`run_shell`, `run_python`, `snakemake`, `create_workspace`),
+picked from a directive in the last user message. A tool result always ends
+a turn in plain text, so exactly one tool call happens per turn.
 
 Runnable standalone (`python tests/helpers/fakellm.py [--port N]`), and as
 the `fakellm` service in `compose/compose.fakellm.yaml` (built off
@@ -45,7 +45,8 @@ def parse_directive(text: str) -> ToolCall | None:
 
     `!shell <command>` -> `run_shell`. `!python` (script on the following
     lines) -> `run_python`. `!dryrun <configfile> [<extra arg> ...]` ->
-    `snakemake` with `execute: false`. Anything else is not a directive.
+    `snakemake` with `execute: false`. `!workspace <url>` -> `create_workspace`.
+    Anything else is not a directive.
     """
     first_line, _, rest = text.partition("\n")
     first_line = first_line.strip()
@@ -67,6 +68,10 @@ def parse_directive(text: str) -> ToolCall | None:
                 "extra_args": extra_args,
             },
         )
+
+    if first_line.startswith("!workspace "):
+        workflow = first_line.removeprefix("!workspace ")
+        return ToolCall(name="create_workspace", arguments={"workflow": workflow})
 
     return None
 

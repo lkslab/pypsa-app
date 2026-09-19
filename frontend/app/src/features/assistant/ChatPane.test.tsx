@@ -985,31 +985,67 @@ describe("ChatPane model selector", () => {
 
 const RUNS_KEY = ["runs", { limit: 50, sort_by: "created_at", sort_dir: "desc" }]
 
-describe("ChatPane waiting on a run", () => {
-  const withPending = {
-    sessions: [session({ pending_run: { run_id: "run-1", status: "RUNNING" } })],
+type Monitor = components["schemas"]["MonitorResponse"]
+
+const runMonitor = (over: Partial<Monitor> = {}): Monitor => ({
+  id: "mon-1",
+  kind: "run",
+  subject_id: "run-1",
+  name: "cfg.yaml",
+  state: "armed",
+  started_at: "2026-08-17T09:00:00Z",
+  run_status: "RUNNING",
+  ...over,
+})
+
+const taskMonitor = (over: Partial<Monitor> = {}): Monitor => ({
+  id: "mon-2",
+  kind: "task",
+  subject_id: "task-1",
+  name: "Import network",
+  state: "armed",
+  started_at: "2026-08-17T09:00:00Z",
+  run_status: null,
+  ...over,
+})
+
+describe("ChatPane waiting on monitors", () => {
+  const withRunMonitor = {
+    sessions: [session({ monitors: [runMonitor()] })],
     runs: [{ ...RUN, id: "run-1", status: "RUNNING" as const, configfile: "cfg.yaml" }],
   }
 
-  it("shows the waiting line and a chip for the pending run", async () => {
-    setup(withPending)
+  it("shows the waiting line and a chip for the run monitor", async () => {
+    setup(withRunMonitor)
 
-    expect(await screen.findByText(/waiting for run to finish/i)).toBeInTheDocument()
+    expect(await screen.findByText(/waiting on 1 run, will resume automatically/i)).toBeInTheDocument()
     await waitFor(() =>
       expect(screen.getByRole("link")).toHaveAttribute("href", "/projects/p1/runs/run-1"),
     )
   })
 
-  it("shows no waiting line without a pending run", async () => {
-    setup({ sessions: [session()] })
+  it("shows no waiting line without monitors", async () => {
+    setup({ sessions: [session({ monitors: [] })] })
 
     await screen.findByPlaceholderText(/ask/i)
-    expect(screen.queryByText(/waiting for run to finish/i)).toBeNull()
+    expect(screen.queryByText(/waiting on/i)).toBeNull()
   })
 
-  it("invalidates messages and sessions once the pending run settles", async () => {
-    const { client } = setup(withPending)
-    await screen.findByText(/waiting for run to finish/i)
+  it("counts a run and a task monitor together with a single chip", async () => {
+    setup({
+      sessions: [session({ monitors: [runMonitor(), taskMonitor()] })],
+      runs: [{ ...RUN, id: "run-1", status: "RUNNING" as const, configfile: "cfg.yaml" }],
+    })
+
+    expect(
+      await screen.findByText(/waiting on 1 run and 1 task, will resume automatically/i),
+    ).toBeInTheDocument()
+    expect(screen.getAllByRole("link")).toHaveLength(1)
+  })
+
+  it("invalidates messages and sessions exactly once when the run monitor's run settles", async () => {
+    const { client } = setup(withRunMonitor)
+    await screen.findByText(/waiting on 1 run/i)
 
     const invalidated = recordInvalidations(client)
     // The run reaches a terminal status in the polled list.
@@ -1025,8 +1061,43 @@ describe("ChatPane waiting on a run", () => {
     })
 
     await waitFor(() => {
-      expect(invalidated).toContainEqual(["agent-messages", "s1"])
-      expect(invalidated).toContainEqual(["agent-sessions"])
+      expect(invalidated.filter((k) => k[0] === "agent-messages" && k[1] === "s1")).toHaveLength(1)
+      expect(invalidated.filter((k) => k[0] === "agent-sessions")).toHaveLength(1)
+    })
+  })
+
+  it("invalidates messages and sessions exactly once when two run monitors settle together", async () => {
+    const { client } = setup({
+      sessions: [session({ monitors: [runMonitor(), runMonitor({ id: "mon-3", subject_id: "run-2" })] })],
+      runs: [
+        { ...RUN, id: "run-1", status: "RUNNING" as const, configfile: "cfg.yaml" },
+        { ...RUN, id: "run-2", status: "RUNNING" as const, configfile: "cfg2.yaml" },
+      ],
+    })
+    await screen.findByText(/waiting on 2 runs/i)
+
+    const invalidated = recordInvalidations(client)
+    // Both runs reach a terminal status in the same polled list update.
+    http.route("/api/v1/runs/", {
+      data: [
+        { ...RUN, id: "run-1", status: "COMPLETED", configfile: "cfg.yaml" },
+        { ...RUN, id: "run-2", status: "COMPLETED", configfile: "cfg2.yaml" },
+      ],
+      meta: LIST_META,
+    })
+    act(() => {
+      client.setQueryData(RUNS_KEY, {
+        data: [
+          { id: "run-1", status: "COMPLETED", configfile: "cfg.yaml" },
+          { id: "run-2", status: "COMPLETED", configfile: "cfg2.yaml" },
+        ],
+        meta: {},
+      })
+    })
+
+    await waitFor(() => {
+      expect(invalidated.filter((k) => k[0] === "agent-messages" && k[1] === "s1")).toHaveLength(1)
+      expect(invalidated.filter((k) => k[0] === "agent-sessions")).toHaveLength(1)
     })
   })
 })
