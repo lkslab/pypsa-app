@@ -34,6 +34,8 @@ from pydantic_ai.agent import InstrumentationSettings
 TURN_SPAN_NAME = "turn"
 ATTR_SESSION_ID = "pypsa_app.session_id"
 ATTR_MESSAGE_ID = "pypsa_app.message_id"
+ATTR_SUBAGENT_NAME = "pypsa_app.subagent_name"
+ATTR_CALL_ID = "pypsa_app.dispatch_call_id"
 TRACER_NAME = "pypsa_app.agent"
 
 _DEFAULT_SERVICE_NAME = "pypsa-app"
@@ -98,21 +100,34 @@ def configure(exporter: SpanExporter | None = None) -> TracerProvider | None:
     return provider
 
 
-def turn_span(session_id: str, message_id: str) -> AbstractContextManager[Span]:
+def turn_span(
+    session_id: str,
+    message_id: str,
+    *,
+    subagent_name: str | None = None,
+    call_id: str | None = None,
+) -> AbstractContextManager[Span]:
     """The per-turn parent span, or a no-op when tracing is off.
 
     Unconfigured, this is `nullcontext(INVALID_SPAN)`, whose `record_exception`
     and `set_status` are no-ops, so the turn loop needs no configured/off
     branch. Configured, it starts and makes current the `turn` span carrying
-    the session and message ids.
+    the session and message ids. `subagent_name` and `call_id` are set only
+    when a subagent turn passes them, denormalizing the dispatch onto the
+    span rather than requiring a join against the dispatching turn's own.
     """
     if _state.provider is None:
         return contextlib.nullcontext(trace.INVALID_SPAN)
     tracer = _state.provider.get_tracer(TRACER_NAME)
-    return tracer.start_as_current_span(
-        TURN_SPAN_NAME,
-        attributes={ATTR_SESSION_ID: session_id, ATTR_MESSAGE_ID: message_id},
-    )
+    attributes: dict[str, str] = {
+        ATTR_SESSION_ID: session_id,
+        ATTR_MESSAGE_ID: message_id,
+    }
+    if subagent_name is not None:
+        attributes[ATTR_SUBAGENT_NAME] = subagent_name
+    if call_id is not None:
+        attributes[ATTR_CALL_ID] = call_id
+    return tracer.start_as_current_span(TURN_SPAN_NAME, attributes=attributes)
 
 
 def reset() -> None:
