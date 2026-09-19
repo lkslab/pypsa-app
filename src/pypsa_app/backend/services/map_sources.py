@@ -8,9 +8,9 @@ can bind to: a fixed capacity/flow statistic (still served by `map_metrics`/
 `map_frames`), a static or manifest-declared input attribute, or a numeric
 output attribute the record actually holds.
 
-`resolve_source` and `source_aggregation` are module-internal, consumed by the
-values service (a later task) to fetch one source's actual data for a
-component type.
+`resolve_source` and `source_aggregation` back `network_source_values`, which
+fetches one source's actual per-member (and, for a time-varying source,
+per-step) data for a component type - the map lens' size/color layer.
 """
 
 from __future__ import annotations
@@ -22,11 +22,21 @@ import pandas as pd
 import pypsa
 
 from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.services import map_time
 from pypsa_app.backend.services.map_metrics import RESULT_OUTPUTS, UNITS
-from pypsa_app.backend.services.record import record_sql
+from pypsa_app.backend.services.map_time import (
+    MapFrameSteps,
+    MapHorizon,
+    Step,
+    Window,
+    bucketed_axis,
+    steps_metadata,
+)
+from pypsa_app.backend.services.record import ComponentNotFoundError, record_sql
 from pypsa_app.backend.utils.serializers import clean_float
 
 if TYPE_CHECKING:
+    from datetime import datetime
     from pathlib import Path
 
     from pypsa_app.backend.services.record import RecordSQL, SourceSpec
@@ -532,3 +542,324 @@ def network_map_sources(record_path: Path) -> MapSources:
             statistics={"bus": _BUS_STATISTICS, "branch": _BRANCH_STATISTICS},
             columns=columns,
         )
+
+
+# --- values service ----------------------------------------------------
+
+
+class SourceValues(TypedDict):
+    """One source's actual data, every member of `component`, sorted by name.
+
+    `values` holds one inner list per step, aligned with `name` - exactly one
+    inner list and `steps=None` for a non-varying source, whose single list
+    is instead the per-member value itself.
+    """
+
+    component: str
+    source: str
+    unit: str | None
+    dtype: Literal["numeric", "categorical"]
+    time_varying: bool
+    aggregation: Literal["sum", "mean"] | None
+    datetime: bool
+    step: Step
+    horizon: MapHorizon | None
+    steps: MapFrameSteps | None
+    name: list[str]
+    values: list[list[float | str | None]]
+
+
+def network_source_values(
+    record_path: Path,
+    component: str,
+    source: str,
+    *,
+    step: Step | None,
+    start: datetime | None,
+    end: datetime | None,
+) -> SourceValues:
+    """One source's per-member (and, if time-varying, per-step) data.
+
+    `component` must be in `MAP_COMPONENTS` and held by the record
+    (`ComponentNotFoundError` otherwise, checked before `source` ever reaches
+    `resolve_source`); `source` resolves through `resolve_source`
+    (`UnknownSourceError` otherwise). The member set is every member of the
+    static frame, sorted by name, with no active filter.
+
+    Window and step behave exactly like `network_map_frames`: `step` defaults
+    to `pick_step` of the whole horizon, is coerced to `"snapshot"` off a
+    non-timestamp axis, and `start`/`end` window the snapshots
+    inclusive/exclusive.
+    """
+    with record_sql(record_path) as sql:
+        if component not in MAP_COMPONENTS or component not in sql.components:
+            msg = f"Component '{component}' not found"
+            raise ComponentNotFoundError(msg)
+
+        resolved = resolve_source(sql, component, source)
+        members = _members(sql, component)
+
+        is_datetime = sql.snapshot_is_timestamp
+        axis = map_time.axis(sql)
+        horizon, span_hours = map_time.horizon(axis, is_datetime=is_datetime)
+        effective_step = map_time.effective_step(
+            step, is_datetime=is_datetime, span_hours=span_hours
+        )
+
+        if not resolved.time_varying:
+            values = _static_values(sql, component, source, resolved, members)
+            return SourceValues(
+                component=component,
+                source=source,
+                unit=resolved.unit,
+                dtype=resolved.dtype,
+                time_varying=False,
+                aggregation=None,
+                datetime=is_datetime,
+                step=effective_step,
+                horizon=horizon,
+                steps=None,
+                name=members,
+                values=[values],
+            )
+
+        window = Window(
+            is_datetime=is_datetime, step=effective_step, start=start, end=end
+        )
+        steps_meta, step_values = _time_varying_values(
+            sql, component, source, resolved, members, window
+        )
+        return SourceValues(
+            component=component,
+            source=source,
+            unit=resolved.unit,
+            dtype=resolved.dtype,
+            time_varying=True,
+            aggregation=source_aggregation(resolved.unit),
+            datetime=is_datetime,
+            step=effective_step,
+            horizon=horizon,
+            steps=steps_meta,
+            name=members,
+            values=step_values,
+        )
+
+
+def _members(sql: RecordSQL, component: str) -> list[str]:
+    """Every member of `component`'s static frame, sorted - no active filter.
+
+    The geo payload draws inactive members too, so the values service must
+    hand back one value per member regardless of `active`.
+    """
+    view = sql.static(component)
+    frame = sql.query(f"SELECT name FROM {view} ORDER BY name")  # noqa: S608
+    return list(frame["name"])
+
+
+def _canonical_port_bus(sql: RecordSQL, component: str) -> dict[str, str]:
+    """`name -> bus` of each member's canonical port, for a connection-scoped read.
+
+    The attached bus for a one-port type; the first output port (lowest
+    connection `order_key` among `role="output"` rows) for a branch type -
+    mirroring pypsa's own port-1 reading of `Link.efficiency`.
+    """
+    conn_view = sql.connections_of(component)
+    conns = sql.query(f"SELECT name, bus, role, order_key FROM {conn_view}")  # noqa: S608
+    attached = conns[conns["role"] == "attached"]
+    if not attached.empty:
+        return dict(zip(attached["name"], attached["bus"], strict=True))
+    outputs = conns[conns["role"] == "output"].sort_values("order_key")
+    first = outputs.drop_duplicates(subset="name", keep="first")
+    return dict(zip(first["name"], first["bus"], strict=True))
+
+
+def _member_rows_cte(
+    sql: RecordSQL, component: str, resolved: ResolvedSource
+) -> tuple[str, dict[str, object]]:
+    """A `members` CTE and its bind params, restricting a long view to `component`.
+
+    Passed as a bound `LIST<STRUCT>` and unnested, rather than pulling the
+    whole long view into pandas first. Keyed by each member's canonical port
+    bus when `resolved.connection` is set, by name alone otherwise.
+    """
+    if resolved.connection:
+        canonical = _canonical_port_bus(sql, component)
+        rows: list[dict[str, object]] = [
+            {"name": name, "bus": bus} for name, bus in canonical.items()
+        ]
+        select = "r.name AS name, r.bus AS bus"
+    else:
+        rows = [{"name": name} for name in _members(sql, component)]
+        select = "r.name AS name"
+    cte = f"WITH members AS (SELECT {select} FROM (SELECT UNNEST($rows) AS r))"  # noqa: S608
+    return cte, {"rows": rows}
+
+
+def _broadcast_values(
+    sql: RecordSQL, view: str, component: str, resolved: ResolvedSource
+) -> pd.Series:
+    """`name -> value` of every `snapshot IS NULL` ("broadcast") row of `view`.
+
+    A broadcast row is a scalar override applying to every snapshot rather
+    than a genuine per-snapshot series. Restricted to `component`'s own
+    members (and their canonical port bus, when connection-scoped); duplicate
+    rows for one member are summed, mirroring `map_metrics._opt_column`.
+    """
+    cte, params = _member_rows_cte(sql, component, resolved)
+    bus_join = " AND o.bus = m.bus" if resolved.connection else ""
+    query = (
+        f"{cte} SELECT o.name AS name, SUM(o.value) AS value "  # noqa: S608
+        f"FROM {view} o JOIN members m ON o.name = m.name{bus_join} "
+        "WHERE o.snapshot IS NULL GROUP BY o.name"
+    )
+    frame = sql.query(query, params)
+    return pd.Series(frame["value"].to_numpy(), index=frame["name"])
+
+
+def _covered_grouped(
+    sql: RecordSQL,
+    view: str,
+    component: str,
+    resolved: ResolvedSource,
+    window: Window,
+) -> pd.DataFrame:
+    """`(step_start, name, sum_value, cnt)` of `view`'s per-snapshot rows.
+
+    Window-filtered and bucketed exactly like `map_frames`' own grouped-sum
+    queries: grouped to `(name, step_start)` in DuckDB rather than pulled
+    whole into pandas, restricted to `component`'s own members (and their
+    canonical port bus, when connection-scoped).
+    """
+    cte, params = _member_rows_cte(sql, component, resolved)
+    bus_join = " AND o.bus = m.bus" if resolved.connection else ""
+    step_expr = map_time.step_expr("o.snapshot", window)
+    where, window_params = map_time.window_conditions("o.snapshot", window)
+    params.update(window_params)
+    condition = (
+        f"{where} AND o.snapshot IS NOT NULL"
+        if where
+        else "WHERE o.snapshot IS NOT NULL"
+    )
+    query = (
+        f"{cte} SELECT {step_expr} AS step_start, o.name AS name, "  # noqa: S608
+        "SUM(o.value) AS sum_value, COUNT(*) AS cnt "
+        f"FROM {view} o JOIN members m ON o.name = m.name{bus_join} "
+        f"{condition} GROUP BY step_start, o.name"
+    )
+    return sql.query(query, params)
+
+
+def _static_values(
+    sql: RecordSQL,
+    component: str,
+    source: str,
+    resolved: ResolvedSource,
+    members: list[str],
+) -> list[float | str | None]:
+    """Every member's value of a non-varying `source`, aligned with `members`.
+
+    A static column reads straight from the wide frame; a manifest attribute
+    the frame never materialised (every member holds its default) reads the
+    manifest default for every member. A non-varying output reads its
+    `snapshot IS NULL` broadcast row, falling back to the registry default.
+    """
+    if resolved.location == "static":
+        static_columns = sql.static_columns(component)
+        if source in static_columns:
+            view = sql.static(component)
+            quoted = _quote_identifier(source)
+            frame = sql.query(
+                f"SELECT name, {quoted} AS value FROM {view} ORDER BY name"  # noqa: S608
+            )
+            by_name = dict(zip(frame["name"], frame["value"], strict=True))
+        else:
+            by_name = {}
+    else:
+        view = sql.output(source)
+        by_name = _broadcast_values(sql, view, component, resolved).to_dict()
+
+    raw = [by_name.get(member, resolved.default) for member in members]
+    if resolved.dtype == "numeric":
+        return [clean_float(v) for v in raw]
+    return [None if pd.isna(v) else str(v) for v in raw]
+
+
+def _time_varying_values(
+    sql: RecordSQL,
+    component: str,
+    source: str,
+    resolved: ResolvedSource,
+    members: list[str],
+    window: Window,
+) -> tuple[MapFrameSteps, list[list[float | str | None]]]:
+    """Per-member, per-step values of a time-varying `source`.
+
+    `coalesce(per-snapshot row, broadcast row, default)` over each step's
+    snapshots, without ever materialising the member x snapshot grid:
+    per-snapshot rows are grouped to `(name, step_start) -> (sum, count)` in
+    DuckDB, each member's fallback (its broadcast value, else the source's
+    own default) covers the rest of the step's weight -
+    `covered_sum + (step_weight - covered_count) * fallback`, divided by
+    `step_weight` too when the source means rather than sums.
+    """
+    view = (
+        sql.output(source) if resolved.location == "output" else sql.attribute(source)
+    )
+    bucketed = bucketed_axis(sql, window)
+    steps_meta, step_start_to_label = steps_metadata(
+        bucketed, is_datetime=window.is_datetime
+    )
+    steps = steps_meta["start"]
+    if not steps:
+        return steps_meta, []
+    if not members:
+        return steps_meta, [[] for _ in steps]
+
+    broadcast = _broadcast_values(sql, view, component, resolved)
+    fallback = broadcast.reindex(members)
+    fallback = fallback.where(fallback.notna(), resolved.default)
+
+    grouped = _covered_grouped(sql, view, component, resolved, window)
+    if grouped.empty:
+        sums = pd.DataFrame(0.0, index=members, columns=steps)
+        counts = pd.DataFrame(0.0, index=members, columns=steps)
+    else:
+        labelled = grouped.assign(
+            step_label=grouped["step_start"].map(step_start_to_label)
+        ).dropna(subset=["step_label"])
+        if labelled.empty:
+            sums = pd.DataFrame(0.0, index=members, columns=steps)
+            counts = pd.DataFrame(0.0, index=members, columns=steps)
+        else:
+            sums = (
+                labelled.pivot_table(
+                    index="name",
+                    columns="step_label",
+                    values="sum_value",
+                    aggfunc="sum",
+                )
+                .reindex(index=members, columns=steps, fill_value=0.0)
+                .fillna(0.0)
+            )
+            counts = (
+                labelled.pivot_table(
+                    index="name", columns="step_label", values="cnt", aggfunc="sum"
+                )
+                .reindex(index=members, columns=steps, fill_value=0.0)
+                .fillna(0.0)
+            )
+
+    weight = pd.Series(steps_meta["weight"], index=steps)
+    uncovered = counts.rsub(weight)
+    # A fully-covered cell must contribute exactly 0 regardless of `fallback`
+    # (`0 * nan` is `nan`, not 0) - the fallback is irrelevant once every
+    # snapshot in the step already has its own row.
+    extra = uncovered.mul(fallback, axis=0).where(uncovered != 0, 0.0)
+    total = sums.add(extra)
+    if source_aggregation(resolved.unit) == "mean":
+        total = total.div(weight)
+
+    values: list[list[float | str | None]] = [
+        [clean_float(v) for v in row] for row in total.to_numpy().T
+    ]
+    return steps_meta, values
