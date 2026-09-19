@@ -33,13 +33,13 @@ logger = logging.getLogger(__name__)
 OWNERSHIP_RETENTION = timedelta(seconds=86400)
 
 
-def _record_owner(db: Session, task_id: str, user_id: UUID) -> None:
+def _record_owner(db: Session, task_id: str, user_id: UUID, label: str) -> None:
     """Persist who may read this task's result, and drop rows past the TTL.
 
     Committed before the caller gets the id back, since the client may poll the
     moment it does.
     """
-    db.add(TaskOwner(task_id=task_id, user_id=user_id))
+    db.add(TaskOwner(task_id=task_id, user_id=user_id, label=label))
     # Naive UTC: the column is TIMESTAMP WITHOUT TIME ZONE, as every other
     # created_at here is, so an aware bound would be compared in server time.
     cutoff = datetime.now(UTC).replace(tzinfo=None) - OWNERSHIP_RETENTION
@@ -48,9 +48,13 @@ def _record_owner(db: Session, task_id: str, user_id: UUID) -> None:
 
 
 async def queue_task(
-    flow: Flow[Any, Any], *, owner: User, db: Session, **kwargs: object
+    flow: Flow[Any, Any], *, owner: User, db: Session, label: str, **kwargs: object
 ) -> TaskQueuedResponse:
-    """Submit ``flow`` for ``owner`` and return the standard queued response."""
+    """Submit ``flow`` for ``owner`` and return the standard queued response.
+
+    ``label`` names the task for the owner (e.g. in a task listing) and is
+    never passed to the flow itself.
+    """
     try:
         flow_run = await arun_deployment(
             f"{flow.name}/{DEPLOYMENT_NAME}", parameters=dict(kwargs), timeout=0
@@ -63,7 +67,7 @@ async def queue_task(
         msg = "Task backend is starting up, retry shortly"
         raise TaskBackendUnavailableError(msg) from e
     task_id = str(flow_run.id)
-    await run_in_threadpool(_record_owner, db, task_id, owner.id)
+    await run_in_threadpool(_record_owner, db, task_id, owner.id, label)
     logger.debug("Queued flow run", extra={"flow_name": flow.name, "task_id": task_id})
 
     return TaskQueuedResponse(

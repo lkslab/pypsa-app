@@ -23,7 +23,7 @@ def app(app_factory) -> FastAPI:
 
 def owned_task(db: Session, user_id: uuid.UUID) -> str:
     task_id = str(uuid.uuid4())
-    db.add(TaskOwner(task_id=task_id, user_id=user_id))
+    db.add(TaskOwner(task_id=task_id, user_id=user_id, label="a task"))
     db.commit()
     return task_id
 

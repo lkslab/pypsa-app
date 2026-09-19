@@ -146,7 +146,7 @@ async def test_queue_task_records_ownership_and_prunes_expired_rows(
 ) -> None:
     with new_session() as db:
         owner = db.scalar(select(User).where(User.username == "system"))
-        stale = TaskOwner(task_id=str(uuid.uuid4()), user_id=owner.id)
+        stale = TaskOwner(task_id=str(uuid.uuid4()), user_id=owner.id, label="stale")
         stale.created_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(days=2)
         db.add(stale)
         db.commit()
@@ -156,6 +156,7 @@ async def test_queue_task_records_ownership_and_prunes_expired_rows(
             get_statistics_flow,
             owner=owner,
             db=db,
+            label="Statistics: capex",
             record_paths=["/nowhere"],
             statistic="capex",
             parameters={},
@@ -165,6 +166,8 @@ async def test_queue_task_records_ownership_and_prunes_expired_rows(
         assert {o.task_id for o in owners} == {queued.task_id}
         assert stale_id not in {o.task_id for o in owners}
         assert queued.status_url.endswith(f"/tasks/status/{queued.task_id}")
+        queued_owner = db.get(TaskOwner, queued.task_id)
+        assert queued_owner.label == "Statistics: capex"
 
 
 async def test_queue_task_is_503_while_the_prefect_api_is_unreachable(
@@ -188,6 +191,7 @@ async def test_queue_task_is_503_while_the_prefect_api_is_unreachable(
                 get_statistics_flow,
                 owner=owner,
                 db=db,
+                label="Statistics: capex",
                 file_paths=["/nowhere.nc"],
                 statistic="capex",
                 parameters={},
