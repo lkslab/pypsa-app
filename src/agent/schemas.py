@@ -95,17 +95,15 @@ class TurnRequest(BaseModel):
     knowledge: KnowledgeConfig | None = None
 
     @model_validator(mode="after")
-    def _prompt_xor_subagent(self) -> Self:
-        """`prompt` is required exactly when `subagent` is absent.
+    def _prompt_required(self) -> Self:
+        """At least one of `prompt` and `subagent` must be set.
 
-        A subagent-block payload derives its own prompt from the input
-        (`render_prompt`), so carrying both would leave one silently ignored.
+        A subagent-block payload with no `prompt` derives its own opening
+        message from the input (`render_prompt`); one that carries both is a
+        resumed child turn, where `prompt` is the new user message laid over
+        `subagent`'s recorded history.
         """
-        if self.subagent is None:
-            if not self.prompt:
-                msg = "prompt is required when subagent is not set"
-                raise ValueError(msg)
-        elif self.prompt is not None:
-            msg = "prompt must not be set together with subagent"
+        if self.subagent is None and not self.prompt:
+            msg = "prompt is required when subagent is not set"
             raise ValueError(msg)
         return self

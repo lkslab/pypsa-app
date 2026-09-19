@@ -225,7 +225,7 @@ async def _run_subagent(
             )
             budget_exceeded = False
             async with build_agent(config).iter(
-                render_prompt(state),
+                request.prompt if request.prompt else render_prompt(state),
                 deps=deps,
                 model=model,
                 message_history=history,
