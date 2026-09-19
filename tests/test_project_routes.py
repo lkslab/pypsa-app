@@ -633,6 +633,7 @@ def test_create_workspace_with_empty_body_falls_back_to_the_default_workflow(
     assert res.status_code == 202, res.text
     assert calls == [
         {
+            "label": "Workspace clone",
             "project_id": str(project.id),
             "workflow_url": settings.default_workflow_repo,
             "ref": settings.default_workflow_ref,
@@ -670,6 +671,7 @@ def test_create_workspace_with_explicit_workflow_and_no_ref_queues_ref_none(
     assert res.status_code == 202, res.text
     assert calls == [
         {
+            "label": "Workspace clone",
             "project_id": str(project.id),
             "workflow_url": "https://example.com/study.git",
             "ref": None,
@@ -938,11 +940,13 @@ def test_create_workspace_requeue_uses_the_pinned_ref_not_the_request_ref(
     assert second.status_code == 202, second.text
     assert calls == [
         {
+            "label": "Workspace clone",
             "project_id": str(project.id),
             "workflow_url": "https://example.com/study.git",
             "ref": "release-v1",
         },
         {
+            "label": "Workspace clone",
             "project_id": str(project.id),
             "workflow_url": "https://example.com/study.git",
             "ref": "release-v1",

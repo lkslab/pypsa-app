@@ -116,6 +116,9 @@ class RunSummary(BaseModel):
     status_reason: str | None = None
     # Whether a config snapshot was captured. The content is served separately.
     has_config_snapshot: bool = False
+    # Whether the requesting user has an ARMED monitor on this run, stamped
+    # by the route/service that resolved it, never read off the ORM row.
+    monitored: bool = False
 
 
 class RunJobFailure(BaseModel):

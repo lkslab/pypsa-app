@@ -1415,6 +1415,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/networks/{network_id}/map/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Network Map Sources
+         * @description The map source catalog, read straight from the record.
+         *
+         *     No network is built for this either, and nothing here is cached server-side.
+         */
+        get: operations["get_network_map_sources_api_v1_networks__network_id__map_sources_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/networks/{network_id}/map/values": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Network Map Values
+         * @description One source's per-member (and, if time-varying, per-step) data.
+         *
+         *     Read straight from the record, no network built and nothing cached
+         *     server-side. `start`/`end` window the snapshots, inclusive/exclusive.
+         */
+        get: operations["get_network_map_values_api_v1_networks__network_id__map_values_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/plots/generate": {
         parameters: {
             query?: never;
@@ -2145,6 +2190,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tasks/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Tasks
+         * @description List the caller's own background tasks with a live Prefect state.
+         *
+         *     Inherently scoped to the caller, no separate access check needed.
+         */
+        get: operations["list_tasks_api_v1_tasks__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tasks/status/{task_id}": {
         parameters: {
             query?: never;
@@ -2168,6 +2235,30 @@ export interface paths {
         get: operations["get_task_status_api_v1_tasks_status__task_id__get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tasks/{task_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Task
+         * @description Cancel a background task the caller queued.
+         *
+         *     Best-effort and idempotent. A terminal or already-vanished task still
+         *     answers 200, its Prefect flow run is set Cancelling, and any monitor the
+         *     assistant armed on it is cleared so no resume turn fires for it.
+         */
+        post: operations["cancel_task_api_v1_tasks__task_id__cancel_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3216,6 +3307,8 @@ export interface components {
             carrier: (string | null)[];
             /** Component */
             component: string[];
+            /** Geometry */
+            geometry: (number[][] | null)[];
             /** Length */
             length: (number | null)[];
             /** Loc0 */
@@ -3353,6 +3446,24 @@ export interface components {
             /** Units */
             units: {
                 [key: string]: string;
+            };
+        };
+        /**
+         * MapSourcesResponse
+         * @description The whole map source catalog for one network: statistics plus columns.
+         *
+         *     See `services.map_sources.network_map_sources`.
+         */
+        MapSourcesResponse: {
+            /** Columns */
+            columns: {
+                [key: string]: components["schemas"]["SourceEntry"][];
+            };
+            /** Has Results */
+            has_results: boolean;
+            /** Statistics */
+            statistics: {
+                [key: string]: components["schemas"]["SourceEntry"][];
             };
         };
         /** MapUnitGroup */
@@ -4193,6 +4304,11 @@ export interface components {
              */
             kind: "study" | "baseline" | "bundle";
             /**
+             * Monitored
+             * @default false
+             */
+            monitored: boolean;
+            /**
              * Networks
              * @default []
              */
@@ -4269,6 +4385,11 @@ export interface components {
              */
             kind: "study" | "baseline" | "bundle";
             /**
+             * Monitored
+             * @default false
+             */
+            monitored: boolean;
+            /**
              * Project Id
              * Format: uuid
              */
@@ -4330,6 +4451,74 @@ export interface components {
             skill: string;
         };
         /**
+         * SourceEntry
+         * @description One selectable map source, catalog metadata only - no values.
+         *
+         *     See `services.map_sources.SourceEntry`.
+         */
+        SourceEntry: {
+            /** Aggregation */
+            aggregation: ("sum" | "mean") | null;
+            /** Default */
+            default: number | string | boolean | null;
+            /**
+             * Dtype
+             * @enum {string}
+             */
+            dtype: "numeric" | "categorical";
+            /**
+             * Location
+             * @enum {string}
+             */
+            location: "statistic" | "static" | "input" | "output";
+            /** Name */
+            name: string;
+            /** Needs Results */
+            needs_results: boolean;
+            /** Signed */
+            signed: boolean;
+            /** Time Varying */
+            time_varying: boolean;
+            /** Unit */
+            unit: string | null;
+        };
+        /**
+         * SourceValuesResponse
+         * @description One source's actual per-member (and, if time-varying, per-step) data.
+         *
+         *     See `services.map_sources.network_source_values`.
+         */
+        SourceValuesResponse: {
+            /** Aggregation */
+            aggregation: ("sum" | "mean") | null;
+            /** Component */
+            component: string;
+            /** Datetime */
+            datetime: boolean;
+            /**
+             * Dtype
+             * @enum {string}
+             */
+            dtype: "numeric" | "categorical";
+            horizon: components["schemas"]["MapHorizon"] | null;
+            /** Name */
+            name: string[];
+            /** Source */
+            source: string;
+            /**
+             * Step
+             * @enum {string}
+             */
+            step: "snapshot" | "h" | "D" | "W";
+            steps: components["schemas"]["MapFrameSteps"] | null;
+            /** Time Varying */
+            time_varying: boolean;
+            /** Unit */
+            unit: string | null;
+            /** Values */
+            values: (number | string | null)[][];
+        };
+        /**
          * StatisticSpec
          * @description One statistic in a batch, tagged with the key its result comes back under.
          */
@@ -4376,6 +4565,39 @@ export interface components {
              * @enum {string}
              */
             statistic: "capacity_factor" | "capex" | "curtailment" | "energy_balance" | "expanded_capacity" | "expanded_capex" | "fom" | "installed_capacity" | "installed_capex" | "market_value" | "opex" | "optimal_capacity" | "overnight_cost" | "prices" | "revenue" | "supply" | "system_cost" | "transmission" | "withdrawal";
+        };
+        /**
+         * TaskListItem
+         * @description One owned task row in the listing, with its live Prefect-mapped state.
+         */
+        TaskListItem: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Error */
+            error?: string | null;
+            /** Label */
+            label: string;
+            /** Monitored */
+            monitored: boolean;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "PENDING" | "PROGRESS" | "SUCCESS" | "FAILURE" | "REVOKED";
+            /** Task Id */
+            task_id: string;
+        };
+        /**
+         * TaskListResponse
+         * @description The caller's owned background tasks.
+         */
+        TaskListResponse: {
+            /** Data */
+            data: components["schemas"]["TaskListItem"][];
+            meta: components["schemas"]["ListMeta"];
         };
         /**
          * TaskQueuedResponse
@@ -7086,6 +7308,76 @@ export interface operations {
             };
         };
     };
+    get_network_map_sources_api_v1_networks__network_id__map_sources_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Network UUID */
+                network_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapSourcesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_network_map_values_api_v1_networks__network_id__map_values_get: {
+        parameters: {
+            query: {
+                component: string;
+                source: string;
+                step?: ("snapshot" | "h" | "D" | "W") | null;
+                start?: string | null;
+                end?: string | null;
+            };
+            header?: never;
+            path: {
+                /** @description Network UUID */
+                network_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceValuesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     generate_plot_api_v1_plots_generate_post: {
         parameters: {
             query?: never;
@@ -8522,6 +8814,26 @@ export interface operations {
             };
         };
     };
+    list_tasks_api_v1_tasks__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskListResponse"];
+                };
+            };
+        };
+    };
     get_task_status_api_v1_tasks_status__task_id__get: {
         parameters: {
             query?: never;
@@ -8540,6 +8852,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TaskStatusResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_task_api_v1_tasks__task_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageResponse"];
                 };
             };
             /** @description Validation Error */

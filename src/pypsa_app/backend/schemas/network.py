@@ -121,6 +121,7 @@ class MapEdges(BaseModel):
     y1: list[float]
     capacity: list[float | None]
     length: list[float | None]
+    geometry: list[list[list[float]] | None]
 
 
 class MapUnitGroup(BaseModel):
@@ -222,3 +223,51 @@ class MapFramesResponse(BaseModel):
     steps: MapFrameSteps
     buses: MapFrameBuses
     branches: MapFrameBranches
+
+
+class SourceEntry(BaseModel):
+    """One selectable map source, catalog metadata only - no values.
+
+    See `services.map_sources.SourceEntry`.
+    """
+
+    name: str
+    location: Literal["statistic", "static", "input", "output"]
+    unit: str | None
+    default: float | str | bool | None
+    dtype: Literal["numeric", "categorical"]
+    signed: bool
+    time_varying: bool
+    aggregation: Literal["sum", "mean"] | None
+    needs_results: bool
+
+
+class MapSourcesResponse(BaseModel):
+    """The whole map source catalog for one network: statistics plus columns.
+
+    See `services.map_sources.network_map_sources`.
+    """
+
+    has_results: bool
+    statistics: dict[str, list[SourceEntry]]
+    columns: dict[str, list[SourceEntry]]
+
+
+class SourceValuesResponse(BaseModel):
+    """One source's actual per-member (and, if time-varying, per-step) data.
+
+    See `services.map_sources.network_source_values`.
+    """
+
+    component: str
+    source: str
+    unit: str | None
+    dtype: Literal["numeric", "categorical"]
+    time_varying: bool
+    aggregation: Literal["sum", "mean"] | None
+    datetime: bool
+    step: Literal["snapshot", "h", "D", "W"]
+    horizon: MapHorizon | None
+    steps: MapFrameSteps | None
+    name: list[str]
+    values: list[list[float | str | None]]

@@ -142,8 +142,8 @@ The integration suite runs in two shapes. On the blacksmith-hosted `Integration`
 containers and the tests taking the `sandboxed_stack` fixture (in `test_agent_tools.py` and
 `test_sandbox_runs.py` — each also has "any stack" tests that run in both shapes) skip;
 `test_launcher_restart.py` skips there too, but because it's opt-in via
-`PYPSA_APP_TEST_LAUNCHER_CONTAINER`, not because of the shape. On the hosted-`ubuntu-latest`
-`Integration (KVM)` job the stack comes up sandboxed and the `sandboxed_stack` tests run for real.
+`PYPSA_APP_TEST_LAUNCHER_CONTAINER`, not because of the shape. On the `Integration (KVM)` job the
+stack comes up sandboxed and the `sandboxed_stack` tests run for real.
 Two env vars key the shape-dependent behavior: `PYPSA_APP_TEST_REQUIRE_SANDBOX=1` fails the
 `sandboxed_stack` tests instead of skipping them when the fixture finds the stack isn't sandboxed
 (set on the KVM job so a regression there fails loudly instead of quietly skipping back to green),
@@ -166,17 +166,14 @@ extend those instead of redefining per-file `_git`-style helpers.
 
 Sandbox tests carry `pytest.mark.kvm` and are gated the same way in `tests/conftest.py`: skipped
 locally without a usable `/dev/kvm` and a sandbox image, but `REQUIRE_KVM_TESTS=1` turns that skip
-into a failure. `.github/workflows/checks.yaml`'s `Sandbox (KVM)` job runs on hosted `ubuntu-latest`
-(the runner class with `/dev/kvm` nested-virt support) with that env var set, so a collection bug
-that silently drops every `kvm` test fails the job instead of passing green — pytest exits 5 when a
-marker selects nothing. One sanctioned exception: hosted runners intermittently come up with no
-`/dev/kvm` at all, and the job then soft-passes with a warning, skipping the image build and the
-`kvm` tests (the SDK-mocked runtime tests still run). That is a stopgap to replace with a runner
-class that guarantees nested virt. The udev-rule step is shared with `Integration (KVM)` through
-the `.github/actions/enable-kvm` composite action (output `available`), so that job carries the
-same soft-pass caveat: a runner with no `/dev/kvm` at all lets it go green having only run its
-unsandboxed steps, while a device that exists but stays unwritable still fails it. Both jobs are
-meant to be required checks; branch protection is configured out of band, not in this repo.
+into a failure. `.github/workflows/checks.yaml`'s `Sandbox (KVM)` job runs on the same Blacksmith
+runner class as every other job (`blacksmith-2vcpu-ubuntu-2404`, whose Firecracker microVMs expose
+`/dev/kvm`) with that env var set, so a collection bug that silently drops every `kvm` test fails
+the job instead of passing green — pytest exits 5 when a marker selects nothing. The udev-rule step
+is shared with `Integration (KVM)` through the `.github/actions/enable-kvm` composite action, which
+fails the job outright when `/dev/kvm` is absent or stays unwritable, so neither required check can
+go green having skipped the sandbox suite. Both jobs are meant to be required checks; branch
+protection is configured out of band, not in this repo.
 
 Both stack suites bootstrap the *first admin* through `POST /api/v1/auth/setup`, which succeeds
 exactly once per database. So `BOOTSTRAP_USER` in `tests/integration/conftest.py` and `E2E_USER` in

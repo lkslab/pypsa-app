@@ -26,14 +26,13 @@ let authState = {
   isDark: false,
 }
 
-let taskCount = 0
-
 vi.mock("@/stores/auth", () => ({
   useAuth: () => authState,
   logout: () => {},
 }))
 
 let activeRunCount = { active: 0, failed: false }
+let taskItems: { state: string }[] = []
 
 vi.mock("@/lib/api/queries", () => ({
   useActiveRunCount: () => activeRunCount,
@@ -43,21 +42,22 @@ vi.mock("@/lib/api/queries", () => ({
   useCreateProject: () => ({ mutateAsync: async () => ({}), isPending: false }),
   useUpdateAgentSession: () => ({ mutate: () => {} }),
   useDeleteAgentSession: () => ({ mutate: () => {} }),
+  useTasks: () => ({
+    data: { data: taskItems, meta: { count: taskItems.length, limit: 50, offset: 0, total: taskItems.length } },
+  }),
+  isRunningTaskState: (s: string) => s === "PENDING" || s === "PROGRESS",
   PROJECT_NAME_LOOKUP: {},
 }))
-
-vi.mock("@/stores/tasks", () => ({ useActiveTaskCount: () => taskCount }))
 
 // The Tasks popover lazy-loads its heavy body. A stub keeps opening it cheap.
 vi.mock("@/features/tasks/TasksTool", () => ({
   default: () => <div>tasks tool</div>,
-  ClearFinishedTasks: () => null,
 }))
 
 beforeEach(() => {
   authState = { mode: "single-user", user: null, version: null, runsEnabled: true, canAdminister: true, isDark: false }
   activeRunCount = { active: 0, failed: false }
-  taskCount = 0
+  taskItems = []
   localStorage.removeItem("pypsa-version-cache")
   useShellStore.setState({ tasksOpen: false })
   useWorkspaceLayout.setState({ sidebar: true, currentProjectId: "", recentProjects: [], foldedCategories: [] })
@@ -127,7 +127,7 @@ describe("Sidebar toggle", () => {
 
 describe("Sidebar tasks row", () => {
   it("shows the label and count badge when expanded", () => {
-    taskCount = 3
+    taskItems = [{ state: "PROGRESS" }, { state: "PROGRESS" }, { state: "PROGRESS" }]
     useWorkspaceLayout.setState({ sidebar: true })
     renderSidebar()
     const tasks = screen.getByRole("button", { name: "Tasks" })
