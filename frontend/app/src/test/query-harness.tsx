@@ -78,6 +78,7 @@ export const EMPTY_MAP_GEO: MapGeoResponse = {
     y1: [],
     capacity: [],
     length: [],
+    geometry: [],
   },
 }
 

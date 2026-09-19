@@ -1415,6 +1415,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/networks/{network_id}/map/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Network Map Sources
+         * @description The map source catalog, read straight from the record.
+         *
+         *     No network is built for this either, and nothing here is cached server-side.
+         */
+        get: operations["get_network_map_sources_api_v1_networks__network_id__map_sources_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/networks/{network_id}/map/values": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Network Map Values
+         * @description One source's per-member (and, if time-varying, per-step) data.
+         *
+         *     Read straight from the record, no network built and nothing cached
+         *     server-side. `start`/`end` window the snapshots, inclusive/exclusive.
+         */
+        get: operations["get_network_map_values_api_v1_networks__network_id__map_values_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/plots/generate": {
         parameters: {
             query?: never;
@@ -2209,8 +2254,8 @@ export interface paths {
          * Cancel Task
          * @description Cancel a background task the caller queued.
          *
-         *     Best-effort and idempotent: a terminal or already-vanished task still
-         *     answers 200, its Prefect flow run is set Cancelling and any monitor the
+         *     Best-effort and idempotent. A terminal or already-vanished task still
+         *     answers 200, its Prefect flow run is set Cancelling, and any monitor the
          *     assistant armed on it is cleared so no resume turn fires for it.
          */
         post: operations["cancel_task_api_v1_tasks__task_id__cancel_post"];
@@ -3262,6 +3307,8 @@ export interface components {
             carrier: (string | null)[];
             /** Component */
             component: string[];
+            /** Geometry */
+            geometry: (number[][] | null)[];
             /** Length */
             length: (number | null)[];
             /** Loc0 */
@@ -3399,6 +3446,24 @@ export interface components {
             /** Units */
             units: {
                 [key: string]: string;
+            };
+        };
+        /**
+         * MapSourcesResponse
+         * @description The whole map source catalog for one network: statistics plus columns.
+         *
+         *     See `services.map_sources.network_map_sources`.
+         */
+        MapSourcesResponse: {
+            /** Columns */
+            columns: {
+                [key: string]: components["schemas"]["SourceEntry"][];
+            };
+            /** Has Results */
+            has_results: boolean;
+            /** Statistics */
+            statistics: {
+                [key: string]: components["schemas"]["SourceEntry"][];
             };
         };
         /** MapUnitGroup */
@@ -4384,6 +4449,74 @@ export interface components {
         SkillActivate: {
             /** Skill */
             skill: string;
+        };
+        /**
+         * SourceEntry
+         * @description One selectable map source, catalog metadata only - no values.
+         *
+         *     See `services.map_sources.SourceEntry`.
+         */
+        SourceEntry: {
+            /** Aggregation */
+            aggregation: ("sum" | "mean") | null;
+            /** Default */
+            default: number | string | boolean | null;
+            /**
+             * Dtype
+             * @enum {string}
+             */
+            dtype: "numeric" | "categorical";
+            /**
+             * Location
+             * @enum {string}
+             */
+            location: "statistic" | "static" | "input" | "output";
+            /** Name */
+            name: string;
+            /** Needs Results */
+            needs_results: boolean;
+            /** Signed */
+            signed: boolean;
+            /** Time Varying */
+            time_varying: boolean;
+            /** Unit */
+            unit: string | null;
+        };
+        /**
+         * SourceValuesResponse
+         * @description One source's actual per-member (and, if time-varying, per-step) data.
+         *
+         *     See `services.map_sources.network_source_values`.
+         */
+        SourceValuesResponse: {
+            /** Aggregation */
+            aggregation: ("sum" | "mean") | null;
+            /** Component */
+            component: string;
+            /** Datetime */
+            datetime: boolean;
+            /**
+             * Dtype
+             * @enum {string}
+             */
+            dtype: "numeric" | "categorical";
+            horizon: components["schemas"]["MapHorizon"] | null;
+            /** Name */
+            name: string[];
+            /** Source */
+            source: string;
+            /**
+             * Step
+             * @enum {string}
+             */
+            step: "snapshot" | "h" | "D" | "W";
+            steps: components["schemas"]["MapFrameSteps"] | null;
+            /** Time Varying */
+            time_varying: boolean;
+            /** Unit */
+            unit: string | null;
+            /** Values */
+            values: (number | string | null)[][];
         };
         /**
          * StatisticSpec
@@ -7162,6 +7295,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MapMetricsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_network_map_sources_api_v1_networks__network_id__map_sources_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Network UUID */
+                network_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapSourcesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_network_map_values_api_v1_networks__network_id__map_values_get: {
+        parameters: {
+            query: {
+                component: string;
+                source: string;
+                step?: ("snapshot" | "h" | "D" | "W") | null;
+                start?: string | null;
+                end?: string | null;
+            };
+            header?: never;
+            path: {
+                /** @description Network UUID */
+                network_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceValuesResponse"];
                 };
             };
             /** @description Validation Error */

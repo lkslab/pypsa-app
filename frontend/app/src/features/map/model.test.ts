@@ -45,6 +45,7 @@ const geo: MapGeoResponse = {
     y1: [0],
     capacity: [5],
     length: [10],
+    geometry: [null],
   },
 }
 
@@ -216,6 +217,7 @@ describe("branchValues", () => {
         y1: [0, 0],
         capacity: [5, null],
         length: [10, 10],
+        geometry: [null, null],
       },
     }
     expect(branchValues(geoWithExtraEdge, table)).toEqual([7, null])
