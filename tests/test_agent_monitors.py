@@ -108,6 +108,49 @@ def add_child_session(
     return session
 
 
+def add_dispatched_child_session(
+    db: Session,
+    user: User,
+    project: Project,
+    *,
+    subagent_name: str = "researcher",
+    call_id: str = "call-1",
+    input_data: dict[str, Any] | None = None,
+) -> AgentSession:
+    """A child session dispatched off a fresh parent, with the opening
+    ``subagent-input`` event ``subagent_block`` recovers from, so its own
+    resume kwargs carry a ``subagent`` block (depth 1)."""
+    parent = add_session(db, user, project)
+    parent_msg = AgentMessage(
+        session_id=parent.id, role="assistant", parts={}, status="streaming"
+    )
+    db.add(parent_msg)
+    db.flush()
+    child = AgentSession(
+        user_id=user.id,
+        project_id=project.id,
+        subagent_name=subagent_name,
+        parent_message_id=parent_msg.id,
+        dispatch_call_id=call_id,
+    )
+    db.add(child)
+    db.flush()
+    opening = AgentMessage(
+        session_id=child.id,
+        role="event",
+        status="complete",
+        parts={
+            "version": 1,
+            "parts": [
+                {"type": "subagent-input", "input": input_data or {"question": "why"}}
+            ],
+        },
+    )
+    db.add(opening)
+    db.commit()
+    return child
+
+
 def add_network(db: Session, *, project: Project, run: Run, name: str):
     return _add_network_row(db, project, name=name, source_run_id=run.id)
 
@@ -1300,6 +1343,155 @@ async def test_start_resume_turn_bails_and_unclaims_when_a_streaming_row_exists(
     refreshed = db.get(AgentMonitor, monitor.id)
     db.refresh(refreshed)
     assert refreshed.delivered_at is None
+
+
+# --- start_resume_turn: subagent kind --------------------------------------
+
+
+async def test_start_resume_turn_subagent_fired_inserts_ref_and_starts_turn(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _capture_start_turn(app, monkeypatch)
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    child = add_child_session(db, user, project, subagent_name="researcher")
+    envelope = {
+        "output": "the brief",
+        "error": None,
+        "requests": 2,
+        "input_tokens": 10,
+        "output_tokens": 20,
+    }
+    message = add_message(db, child, status="complete", envelope=envelope)
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.SUBAGENT,
+        subject_id=message.id,
+        name="researcher",
+        message="watching",
+    )
+
+    await monitors_module.evaluate_monitors()
+    deliveries = monitors_module.claim_deliveries()
+    assert len(deliveries) == 1
+    delivery = deliveries[0]
+    assert delivery.monitor_ids == [monitor.id]
+
+    await resume_module.start_resume_turn(delivery, app.state.turns)
+
+    with_msgs = db.get(AgentSession, session.id)
+    db.refresh(with_msgs)
+    event_msg, _assistant_msg = with_msgs.messages
+    parts = event_msg.parts["parts"]
+    text_parts = [p for p in parts if p["type"] == "text"]
+    ref_parts = [p for p in parts if p["type"] == "subagent-ref"]
+    assert len(text_parts) == 1
+    assert "researcher" in text_parts[0]["text"]
+    assert ref_parts == [
+        {
+            "type": "subagent-ref",
+            "session_id": str(child.id),
+            "name": "researcher",
+            "envelope": envelope,
+        }
+    ]
+    assert len(calls) == 1
+    assert calls[0]["session_id"] == session.id
+    # `session` is itself a consultant, no dispatch ever spawned it.
+    assert "subagent" not in calls[0]
+
+
+async def test_start_resume_turn_two_subagents_coalesce_into_one_event_and_turn(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _capture_start_turn(app, monkeypatch)
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    child_a = add_child_session(db, user, project, subagent_name="scout-a")
+    child_b = add_child_session(db, user, project, subagent_name="scout-b")
+    message_a = add_message(db, child_a, status="complete", envelope={"output": "a"})
+    message_b = add_message(db, child_b, status="complete", envelope={"output": "b"})
+    monitor_a = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.SUBAGENT,
+        subject_id=message_a.id,
+        name="scout-a",
+        message="watching a",
+    )
+    monitor_b = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.SUBAGENT,
+        subject_id=message_b.id,
+        name="scout-b",
+        message="watching b",
+    )
+
+    await monitors_module.evaluate_monitors()
+    deliveries = monitors_module.claim_deliveries()
+    assert len(deliveries) == 1
+    delivery = deliveries[0]
+    assert set(delivery.monitor_ids) == {monitor_a.id, monitor_b.id}
+
+    await resume_module.start_resume_turn(delivery, app.state.turns)
+
+    with_msgs = db.get(AgentSession, session.id)
+    db.refresh(with_msgs)
+    assert [m.role for m in with_msgs.messages] == ["event", "assistant"]
+    event_msg = with_msgs.messages[0]
+    ref_parts = [p for p in event_msg.parts["parts"] if p["type"] == "subagent-ref"]
+    assert {p["session_id"] for p in ref_parts} == {str(child_a.id), str(child_b.id)}
+    assert len(ref_parts) == 2
+    assert len(calls) == 1
+
+
+async def test_start_resume_turn_on_a_depth_one_child_carries_its_subagent_block(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A fired monitor delivered to a resumed subagent's own (depth-1)
+    session recovers its dispatch block, so the resumed child turn still
+    knows which subagent it is, and its prompt is the outcome text."""
+    calls = _capture_start_turn(app, monkeypatch)
+    user = add_user(db)
+    project = add_project(db, user)
+    resumed_child = add_dispatched_child_session(
+        db, user, project, subagent_name="researcher", call_id="call-1"
+    )
+    grandchild = add_child_session(db, user, project, subagent_name="nested")
+    message = add_message(
+        db, grandchild, status="complete", envelope={"output": "nested brief"}
+    )
+    monitors_module.arm_monitor(
+        db,
+        session=resumed_child,
+        kind=MonitorKind.SUBAGENT,
+        subject_id=message.id,
+        name="nested",
+        message="watching nested",
+    )
+
+    await monitors_module.evaluate_monitors()
+    deliveries = monitors_module.claim_deliveries()
+    assert len(deliveries) == 1
+    delivery = deliveries[0]
+    assert delivery.session_id == resumed_child.id
+
+    await resume_module.start_resume_turn(delivery, app.state.turns)
+
+    assert len(calls) == 1
+    kwargs = calls[0]
+    assert kwargs["session_id"] == resumed_child.id
+    assert kwargs["subagent"] == {
+        "name": "researcher",
+        "input": {"question": "why"},
+        "call_id": "call-1",
+        "depth": 1,
+    }
+    assert "nested" in kwargs["prompt"]
 
 
 # --- monitor_context / open_turn ------------------------------------------

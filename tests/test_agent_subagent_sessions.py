@@ -8,9 +8,11 @@ client; the cascade itself (``descendant_sessions``, ``cancel_session_turns``,
 ORM-built child trees.
 """
 
+import asyncio
 import uuid
 from unittest.mock import Mock
 
+import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -31,6 +33,10 @@ from pypsa_app.backend.models import (
     ProjectRole,
     User,
 )
+from pypsa_app.backend.services.agent import monitors as monitors_module
+from pypsa_app.backend.services.agent import resume as resume_module
+from pypsa_app.backend.services.agent import turns as turns_module
+from pypsa_app.backend.services.agent.client import TurnEvent
 from pypsa_app.backend.services.agent.monitors import TASK_DEFAULT_TIMEOUT
 from pypsa_app.backend.services.agent.session import (
     cancel_session_turns,
@@ -47,7 +53,10 @@ from pypsa_app.backend.services.agent.subagents import (
 from pypsa_app.backend.services.agent.turns import TurnRegistry
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.utils.agent_token import mint_turn_token
+from tests.helpers.subagents import registered_fixture
 from tests.helpers.users import add_member, add_project, add_user, admin_user
+
+__all__ = ["registered_fixture"]
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 
@@ -700,3 +709,146 @@ def test_dispatch_service_raises_domain_errors_directly(db: Session) -> None:
             input_data={},
             call_id=None,
         )
+
+
+# --- end-to-end walk: dispatch -> fake-streamed child -> reconcile -> resume --
+
+
+async def _await_child_turn(
+    app: FastAPI, db: Session, message_id: uuid.UUID
+) -> AgentMessage:
+    """Wait for the child turn started by dispatch to finish persisting.
+
+    `TurnRegistry` drops a message id from its own task map (see
+    `_run_turn`'s `finally`) a beat before `_persist` actually writes the
+    row, so a `.task(message_id) is None` check alone can race a `status`
+    still "streaming"; poll past that window too, on the same loop the
+    background task runs on so it keeps making progress between polls.
+    """
+    task = app.state.turns.task(message_id)
+    if task is not None:
+        await asyncio.wait_for(task, 5)
+    deadline = asyncio.get_event_loop().time() + 5
+    while True:
+        message = db.get(AgentMessage, message_id)
+        db.refresh(message)
+        if message.status != "streaming":
+            return message
+        if asyncio.get_event_loop().time() > deadline:
+            raise AssertionError(f"child turn {message_id} never left streaming")
+        await asyncio.sleep(0.01)
+
+
+async def test_dispatch_to_fired_resume_delivers_one_event_and_one_turn(
+    registered_fixture, app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The whole loop a fired subagent monitor closes: dispatch spawns a
+    child session with its own real turn (only ``stream_turn`` is faked), one
+    reconcile pass fires the watch once that turn completes, and the claimed
+    delivery carries the brief back into the parent as one event message plus
+    one resume turn. A second child fired in the same pass coalesces into
+    that same event message and turn instead of a second pair.
+    """
+    envelope = {
+        "output": {"summary": "the fixture brief text", "confidence": "high"},
+        "error": None,
+        "requests": 1,
+        "input_tokens": 10,
+        "output_tokens": 20,
+    }
+
+    async def fake_stream(payload: dict) -> object:
+        yield TurnEvent("output", envelope)
+        yield TurnEvent("done", {})
+
+    monkeypatch.setattr(turns_module, "stream_turn", fake_stream)
+
+    user = admin_user(db)
+    project = add_project(db, user)
+    parent = _add_session(db, user, project)
+    token = _mint_turn_for_session(db, user, parent)
+
+    transport = httpx.ASGITransport(app=app)
+    monitor_ids: list[uuid.UUID] = []
+    child_session_ids: list[uuid.UUID] = []
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://testserver"
+    ) as client:
+        for call_id in ("c-1", "c-2"):
+            r = await client.post(
+                f"{AGENT_PREFIX}/subagents",
+                json={
+                    "name": "fixture_scout",
+                    "input": {"question": "why"},
+                    "call_id": call_id,
+                },
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            assert r.status_code == 201, r.text
+            body = r.json()
+            monitor_ids.append(uuid.UUID(body["monitor_id"]))
+            child_session_ids.append(uuid.UUID(body["session_id"]))
+
+            # The child session carries the three new columns and an opening
+            # subagent-input event row.
+            child = db.get(AgentSession, child_session_ids[-1])
+            assert child is not None
+            assert child.subagent_name == "fixture_scout"
+            assert child.dispatch_call_id == call_id
+            assert child.parent_message_id is not None
+
+            monitor = db.get(AgentMonitor, monitor_ids[-1])
+            assert monitor is not None
+            child_message_id = monitor.subject_id
+
+            # Let the real (only stream_turn-faked) child turn run to
+            # completion before dispatching the next one.
+            child_message = await _await_child_turn(app, db, child_message_id)
+            assert child_message.status == "complete"
+            output_parts = [
+                p for p in child_message.parts["parts"] if p["type"] == "output"
+            ]
+            assert output_parts == [{"type": "output", "envelope": envelope}]
+
+    # Capture the resume turn's start call instead of letting a second real
+    # turn run; the reconcile pass below is what fires the two monitors.
+    resume_calls: list[dict] = []
+    monkeypatch.setattr(
+        app.state.turns, "start", lambda **kw: resume_calls.append(kw)
+    )
+
+    await monitors_module.evaluate_monitors()
+    for monitor_id in monitor_ids:
+        refreshed = db.get(AgentMonitor, monitor_id)
+        db.refresh(refreshed)
+        assert refreshed.state == MonitorState.FIRED
+
+    deliveries = monitors_module.claim_deliveries()
+    assert len(deliveries) == 1
+    delivery = deliveries[0]
+    assert delivery.session_id == parent.id
+    assert set(delivery.monitor_ids) == set(monitor_ids)
+
+    await resume_module.start_resume_turn(delivery, app.state.turns)
+
+    assert len(resume_calls) == 1
+    kwargs = resume_calls[0]
+    assert kwargs["session_id"] == parent.id
+    assert "the fixture brief text" in kwargs["prompt"]
+    assert "subagent" not in kwargs
+
+    parent_refreshed = db.get(AgentSession, parent.id)
+    db.refresh(parent_refreshed)
+    event_messages = [m for m in parent_refreshed.messages if m.role == "event"]
+    assert len(event_messages) == 1
+    ref_parts = [
+        p for p in event_messages[0].parts["parts"] if p["type"] == "subagent-ref"
+    ]
+    assert {p["session_id"] for p in ref_parts} == {str(s) for s in child_session_ids}
+    assert len(ref_parts) == 2
+    assistant_messages = [
+        m
+        for m in parent_refreshed.messages
+        if m.role == "assistant" and m.status == "streaming"
+    ]
+    assert len(assistant_messages) == 1
