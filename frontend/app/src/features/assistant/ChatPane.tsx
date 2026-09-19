@@ -1,17 +1,16 @@
 import { useQueryClient } from "@tanstack/react-query"
-import { Loader2 } from "lucide-react"
 import type { KeyboardEvent } from "react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Conversation, ConversationContent } from "@/components/ai-elements/conversation"
 import { PromptInput } from "@/components/ai-elements/prompt-input"
-import { RunChip } from "@/features/runs"
 import { ChatMessage } from "./ChatMessage"
 import { ModelPicker } from "./ModelPicker"
+import { MonitorCard } from "./MonitorCard"
 import { SlashMenu } from "./SlashMenu"
 import { matchSlashCommands } from "./slash-commands"
 import { partsText, type TurnView } from "./turn"
 import { type AgentTurnStatus, useAgentTurn } from "@/lib/api/agent-stream"
-import type { AgentMessageResponse, MonitorResponse } from "@/lib/api/client"
+import type { AgentMessageResponse } from "@/lib/api/client"
 import {
   isTerminalRun,
   keys,
@@ -123,7 +122,7 @@ export function ChatPane({
 
   // Live pickup: once a monitored run settles (terminal in the active list, or
   // gone after being seen there), refresh messages so the resume effect above
-  // arms the new streaming turn, and sessions so the waiting line clears.
+  // arms the new streaming turn, and sessions so the monitor card clears.
   // Several monitors settling in the same pass still fire one shared refresh.
   useEffect(() => {
     if (activeRuns == null) return
@@ -166,7 +165,7 @@ export function ChatPane({
   }, [awaitingResume, liveMessageId, refetch])
 
   // A run dispatched mid-turn should surface as a pending session at once, so the
-  // waiting line and badges appear without waiting on the sessions poll.
+  // monitor card appears without waiting on the sessions poll.
   useEffect(() => {
     runRefCountRef.current = 0
     changeCardCountRef.current = 0
@@ -351,15 +350,7 @@ export function ChatPane({
         </ConversationContent>
       </Conversation>
       <div className="px-6 pb-4">
-        {monitors.length > 0 && !streaming && (
-          <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center gap-2 pb-2 text-xs text-muted-foreground">
-            <Loader2 className="size-3.5 shrink-0 animate-spin" />
-            <span>Waiting on {monitorSummary(monitors)}, will resume automatically</span>
-            {runMonitors.map((m) => (
-              <RunChip key={m.id} runId={m.subject_id} name={m.name} />
-            ))}
-          </div>
-        )}
+        {!streaming && <MonitorCard monitors={monitors} sessionId={sessionId} />}
         {composer}
       </div>
     </div>
@@ -394,14 +385,4 @@ function liveStatus(status: AgentTurnStatus): TurnView["status"] {
   if (status === "cancelled") return "cancelled"
   if (status === "done") return "complete"
   return "streaming"
-}
-
-/** Renders counts like `1 run and 1 task`, `2 runs`, or `1 task`, one clause per monitor kind, in order. */
-function monitorSummary(monitors: MonitorResponse[]): string {
-  const runs = monitors.filter((m) => m.kind === "run").length
-  const tasks = monitors.filter((m) => m.kind === "task").length
-  const parts: string[] = []
-  if (runs > 0) parts.push(`${runs} run${runs === 1 ? "" : "s"}`)
-  if (tasks > 0) parts.push(`${tasks} task${tasks === 1 ? "" : "s"}`)
-  return parts.join(" and ")
 }

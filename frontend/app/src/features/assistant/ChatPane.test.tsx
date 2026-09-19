@@ -80,6 +80,9 @@ afterEach(() => {
   useTabStore.setState({ projects: {}, activeProjectId: null })
   restoreClipboard?.()
   restoreClipboard = undefined
+  // The monitor card persists its collapse toggle per session, so a test that
+  // collapses it must not leave the key set for the next one.
+  localStorage.clear()
 })
 
 const MESSAGES_PATH = "/api/v1/agent/sessions/s1/messages"
@@ -1015,37 +1018,81 @@ describe("ChatPane waiting on monitors", () => {
     runs: [{ ...RUN, id: "run-1", status: "RUNNING" as const, configfile: "cfg.yaml" }],
   }
 
-  it("shows the waiting line and a chip for the run monitor", async () => {
-    setup(withRunMonitor)
+  const withRunAndTask = {
+    sessions: [session({ monitors: [runMonitor(), taskMonitor()] })],
+    runs: [{ ...RUN, id: "run-1", status: "RUNNING" as const, configfile: "cfg.yaml" }],
+  }
 
-    expect(await screen.findByText(/waiting on 1 run, will resume automatically/i)).toBeInTheDocument()
-    await waitFor(() =>
-      expect(screen.getByRole("link")).toHaveAttribute("href", "/projects/p1/runs/run-1"),
-    )
-  })
-
-  it("shows no waiting line without monitors", async () => {
+  it("renders no card without monitors", async () => {
     setup({ sessions: [session({ monitors: [] })] })
 
     await screen.findByPlaceholderText(/ask/i)
     expect(screen.queryByText(/waiting on/i)).toBeNull()
+    expect(screen.queryByText("cfg.yaml")).toBeNull()
   })
 
-  it("counts a run and a task monitor together with a single chip", async () => {
+  it("renders a single monitor as one header-less row", async () => {
+    setup(withRunMonitor)
+
+    await screen.findByText("cfg.yaml")
+    expect(screen.queryByRole("button", { name: /waiting on/i })).toBeNull()
+    expect(screen.queryByText(/waiting on/i)).toBeNull()
+  })
+
+  it("counts monitors by kind in the header above one row each", async () => {
     setup({
-      sessions: [session({ monitors: [runMonitor(), taskMonitor()] })],
+      sessions: [
+        session({
+          monitors: [runMonitor(), runMonitor({ id: "mon-3", subject_id: "run-2", name: "cfg2.yaml" }), taskMonitor()],
+        }),
+      ],
       runs: [{ ...RUN, id: "run-1", status: "RUNNING" as const, configfile: "cfg.yaml" }],
     })
 
-    expect(
-      await screen.findByText(/waiting on 1 run and 1 task, will resume automatically/i),
-    ).toBeInTheDocument()
+    expect(await screen.findByText("Waiting on 2 runs and 1 task")).toBeInTheDocument()
+    expect(screen.getByText("cfg.yaml")).toBeInTheDocument()
+    expect(screen.getByText("cfg2.yaml")).toBeInTheDocument()
+    expect(screen.getByText("Import network")).toBeInTheDocument()
+  })
+
+  it("links a run row to its run tab and shows the runs view's badge", async () => {
+    setup(withRunMonitor)
+
+    const link = await screen.findByRole("link")
+    expect(link).toHaveAttribute("href", "/projects/p1/runs/run-1")
+    expect(screen.getByText("Running")).toBeInTheDocument()
+  })
+
+  it("renders a task row inert, with no link and no badge", async () => {
+    setup(withRunAndTask)
+
+    const task = await screen.findByText("Import network")
+    expect(task.closest("a")).toBeNull()
+    // Only the run row is a link; the task carries no status badge.
     expect(screen.getAllByRole("link")).toHaveLength(1)
+  })
+
+  it("remembers the collapsed toggle across a remount, opening expanded on a fresh key", async () => {
+    const first = setup(withRunAndTask)
+    const header = await screen.findByRole("button", { name: /waiting on/i })
+    // No stored value on the first arm, so the card opens expanded.
+    expect(header).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByText("Import network")).toBeInTheDocument()
+
+    await userEvent.click(header)
+    expect(header).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByText("Import network")).toBeNull()
+
+    first.view.unmount()
+    setup(withRunAndTask)
+    const restored = await screen.findByRole("button", { name: /waiting on/i })
+    expect(restored).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByText("Import network")).toBeNull()
   })
 
   it("invalidates messages and sessions exactly once when the run monitor's run settles", async () => {
     const { client } = setup(withRunMonitor)
-    await screen.findByText(/waiting on 1 run/i)
+    await screen.findByRole("link")
 
     const invalidated = recordInvalidations(client)
     // The run reaches a terminal status in the polled list.

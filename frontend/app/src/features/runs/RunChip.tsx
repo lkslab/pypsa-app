@@ -1,6 +1,5 @@
 import { Link } from "react-router"
-import { useActiveRunSummaries, useRun } from "@/lib/api/queries"
-import type { RunStatus } from "@/lib/api/client"
+import { useResolvedRun } from "@/lib/api/queries"
 import { RunStatusDot } from "@/components/run-status"
 import { RUN_STATUS_LABEL } from "@/lib/run-status"
 import { projectPath } from "@/lib/open"
@@ -15,12 +14,7 @@ const CHIP_CLASS =
  * the run's project is known, since there is nowhere to link to before then.
  */
 export function RunChip({ runId, name }: { runId: string; name: string }) {
-  const fromActive = useActiveRunSummaries()?.find((r) => r.id === runId)
-  // Only fetch when the active list does not already carry it, so terminal runs
-  // resolve once without joining the polling loop.
-  const fallback = useRun(fromActive ? undefined : runId)
-  const status = (fromActive?.status ?? fallback.data?.status) as RunStatus | undefined
-  const projectId = fromActive?.project_id ?? fallback.data?.project_id
+  const { status, projectId } = useResolvedRun(runId)
 
   const content = (
     <>
