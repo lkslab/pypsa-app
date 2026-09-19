@@ -5730,6 +5730,80 @@
     "title": "StatisticsParams",
     "type": "object"
    },
+   "TaskListItem": {
+    "description": "One owned task row in the listing, with its live Prefect-mapped state.",
+    "properties": {
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     },
+     "label": {
+      "title": "Label",
+      "type": "string"
+     },
+     "monitored": {
+      "title": "Monitored",
+      "type": "boolean"
+     },
+     "state": {
+      "enum": [
+       "PENDING",
+       "PROGRESS",
+       "SUCCESS",
+       "FAILURE",
+       "REVOKED"
+      ],
+      "title": "State",
+      "type": "string"
+     },
+     "task_id": {
+      "title": "Task Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "task_id",
+     "label",
+     "state",
+     "created_at",
+     "monitored"
+    ],
+    "title": "TaskListItem",
+    "type": "object"
+   },
+   "TaskListResponse": {
+    "description": "The caller's owned background tasks.",
+    "properties": {
+     "data": {
+      "items": {
+       "$ref": "#/components/schemas/TaskListItem"
+      },
+      "title": "Data",
+      "type": "array"
+     },
+     "meta": {
+      "$ref": "#/components/schemas/ListMeta"
+     }
+    },
+    "required": [
+     "data",
+     "meta"
+    ],
+    "title": "TaskListResponse",
+    "type": "object"
+   },
    "TaskQueuedResponse": {
     "description": "Response when a task is queued",
     "properties": {
@@ -12707,6 +12781,28 @@
     "summary": "Get Statistics Batch",
     "tags": [
      "statistics"
+    ]
+   }
+  },
+  "/api/v1/tasks/": {
+   "get": {
+    "description": "List the caller's own background tasks with a live Prefect state.\n\nInherently scoped to the caller, no separate access check needed.",
+    "operationId": "list_tasks_api_v1_tasks__get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TaskListResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "List Tasks",
+    "tags": [
+     "tasks"
     ]
    }
   },

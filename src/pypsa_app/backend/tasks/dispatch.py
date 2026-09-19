@@ -6,12 +6,14 @@ task_id is the Prefect flow-run UUID as a string.
 """
 
 import logging
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
 import httpx
 from prefect.client.orchestration import get_client
+from prefect.client.schemas.filters import FlowRunFilter, FlowRunFilterId
 from prefect.client.schemas.objects import FlowRun, State, StateType
 from prefect.deployments.flow_runs import arun_deployment
 from prefect.exceptions import ObjectNotFound
@@ -22,7 +24,11 @@ from starlette.concurrency import run_in_threadpool
 
 from pypsa_app.backend.errors import TaskBackendUnavailableError
 from pypsa_app.backend.models import TaskOwner, User
-from pypsa_app.backend.schemas.task import TaskQueuedResponse, TaskStatusResponse
+from pypsa_app.backend.schemas.task import (
+    TaskQueuedResponse,
+    TaskState,
+    TaskStatusResponse,
+)
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.tasks.serving import DEPLOYMENT_NAME
 
@@ -31,6 +37,10 @@ logger = logging.getLogger(__name__)
 # How long a task's result stays readable to its owner. Past it the row has
 # nothing left to protect.
 OWNERSHIP_RETENTION = timedelta(seconds=86400)
+
+# read_flow_runs is capped by the server's own default page limit; mirrors
+# services.agent.monitors's own batching for the same reason.
+_FLOW_RUN_QUERY_BATCH = 200
 
 
 def _record_owner(db: Session, task_id: str, user_id: UUID, label: str) -> None:
@@ -126,6 +136,48 @@ async def status_from_flow_run(task_id: str, flow_run: FlowRun) -> TaskStatusRes
                 state="PENDING",
                 message="Task is waiting to be executed",
             )
+
+
+def task_state_from_flow_run(flow_run: FlowRun) -> TaskState:
+    """Sync mapping of ``flow_run.state.type`` onto the public task-state
+    vocabulary, reading no result.
+
+    Mirrors ``status_from_flow_run``'s vocabulary, but a listing cannot afford
+    that function's own Prefect result read per row, so this is the one
+    mapping the task listing uses instead.
+    """
+    state = flow_run.state
+    if state is None:
+        return "PENDING"
+    match state.type:
+        case StateType.COMPLETED:
+            return "SUCCESS"
+        case StateType.FAILED | StateType.CRASHED:
+            return "FAILURE"
+        case StateType.CANCELLING | StateType.CANCELLED:
+            return "REVOKED"
+        case StateType.RUNNING:
+            return "PROGRESS"
+        case _:  # SCHEDULED, PENDING, PAUSED
+            return "PENDING"
+
+
+async def read_flow_runs_by_ids(ids: Sequence[UUID]) -> dict[UUID, FlowRun]:
+    """Every id's flow run, batched under the server's page cap.
+
+    Mirrors ``services.agent.monitors._read_flow_runs``; no DB session is
+    open while this awaits.
+    """
+    by_id: dict[UUID, FlowRun] = {}
+    async with get_client() as client:
+        for start in range(0, len(ids), _FLOW_RUN_QUERY_BATCH):
+            batch = list(ids[start : start + _FLOW_RUN_QUERY_BATCH])
+            flow_runs = await client.read_flow_runs(
+                flow_run_filter=FlowRunFilter(id=FlowRunFilterId(any_=batch)),
+                limit=len(batch),
+            )
+            by_id.update({flow_run.id: flow_run for flow_run in flow_runs})
+    return by_id
 
 
 async def _completed_response(task_id: str, state: State[Any]) -> TaskStatusResponse:

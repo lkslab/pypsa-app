@@ -1,4 +1,4 @@
-"""Generic status endpoint for all background tasks"""
+"""Status and listing endpoints for background tasks"""
 
 from typing import Annotated
 from uuid import UUID
@@ -9,10 +9,23 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.api.deps import get_active_user, get_db
 from pypsa_app.backend.api.utils.task import require_task_access
 from pypsa_app.backend.models import User
-from pypsa_app.backend.schemas.task import TaskStatusResponse
+from pypsa_app.backend.schemas.task import TaskListResponse, TaskStatusResponse
+from pypsa_app.backend.services.tasks import list_tasks as list_tasks_service
 from pypsa_app.backend.tasks import get_task_status_response
 
 router = APIRouter()
+
+
+@router.get("/")
+async def list_tasks(
+    user: Annotated[User, Depends(get_active_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> TaskListResponse:
+    """List the caller's own background tasks with a live Prefect state.
+
+    Inherently scoped to the caller, no separate access check needed.
+    """
+    return await list_tasks_service(db, user)
 
 
 @router.get("/status/{task_id}")
