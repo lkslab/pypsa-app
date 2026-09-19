@@ -7,6 +7,7 @@ slow import flow does not sit between the assertion and what it is about.
 
 from __future__ import annotations
 
+import logging
 import shutil
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -275,6 +276,38 @@ def test_a_record_without_the_geometry_column_gives_all_null(
     body = client.fetch()
 
     assert body["edges"]["geometry"] == [None]
+
+
+def test_an_empty_string_geometry_gives_null_without_logging_a_failure(
+    app: FastAPI, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A netCDF round-trip turns a missing geometry into `""`, not null.
+
+    That is the common shape for a partially-drawn network, not a parse
+    failure, so it must resolve to `None` without ever reaching the
+    except/warning path.
+    """
+    n = _two_bus_line_network()
+    n.lines.loc["l0", "geometry"] = ""
+
+    client = _write(app, n, tmp_path)
+    with caplog.at_level("WARNING"):
+        body = client.fetch()
+
+    idx = body["edges"]["name"].index("l0")
+    assert body["edges"]["geometry"][idx] is None
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+
+
+def test_3d_wkt_geometry_drops_the_z_ordinate(app: FastAPI, tmp_path: Path) -> None:
+    n = _two_bus_line_network()
+    n.lines.loc["l0", "geometry"] = "LINESTRING Z (0 0 5, 1 1 6)"
+
+    client = _write(app, n, tmp_path)
+    body = client.fetch()
+
+    idx = body["edges"]["name"].index("l0")
+    assert body["edges"]["geometry"][idx] == [[0.0, 0.0], [1.0, 1.0]]
 
 
 def test_a_mergeable_multilinestring_gives_coordinates(

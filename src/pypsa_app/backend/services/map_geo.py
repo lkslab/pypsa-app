@@ -223,25 +223,35 @@ def _valid_xy(x: Any, y: Any) -> bool:
     return _LON_RANGE[0] <= xf <= _LON_RANGE[1] and _LAT_RANGE[0] <= yf <= _LAT_RANGE[1]
 
 
-def _parse_line_geometry(value: Any) -> list[list[float]] | None:
-    """A Line's `geometry` static value as `[x, y]` vertex pairs, or `None`.
+def _parse_line_geometry(name: str, value: Any) -> list[list[float]] | None:
+    """`name`'s Line `geometry` static value as `[x, y]` vertex pairs, or `None`.
 
     A WKT LineString parses outright; a WKT MultiLineString is kept only when
     `shapely.ops.linemerge` reduces it to one LineString. Anything else -
     missing, unparseable, empty, another geometry type, or an unmergeable
     MultiLineString - reads as `None` rather than raising, so one bad geometry
-    value never fails the whole map payload.
+    value never fails the whole map payload. A pypsa netCDF round-trip turns
+    an absent geometry into `""` rather than null, so that reads as `None`
+    before ever reaching the parser - not a warning-worthy failure, just the
+    common case for a partially-drawn network.
+
+    3D WKT (`LINESTRING Z ...`) keeps only its first two ordinates, so the
+    contract stays `[x, y]` pairs regardless of the source's dimensionality.
     """
-    if value is None or (isinstance(value, float) and pd.isna(value)):
+    if value is None or (isinstance(value, float) and pd.isna(value)) or value == "":
         return None
     try:
         geom = shapely.wkt.loads(value)
         if isinstance(geom, MultiLineString):
             geom = linemerge(geom)
         if isinstance(geom, LineString) and not geom.is_empty:
-            return [list(coord) for coord in geom.coords]
+            return [[x, y] for x, y, *_ in geom.coords]
     except Exception:
-        logger.warning("Could not parse branch geometry value", exc_info=True)
+        logger.warning(
+            "Could not parse branch geometry value",
+            exc_info=True,
+            extra={"branch": name},
+        )
     return None
 
 
@@ -424,7 +434,7 @@ def _build_edges(
         edges["capacity"].append(clean_float(rec.get("capacity")))
         edges["length"].append(clean_float(rec.get("length")))
         geometry = (
-            _parse_line_geometry(rec.get("geometry"))
+            _parse_line_geometry(rec["name"], rec.get("geometry"))
             if rec["component"] == "Line"
             else None
         )
