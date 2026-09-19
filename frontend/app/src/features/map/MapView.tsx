@@ -12,28 +12,45 @@ import { MapboxOverlay, type MapboxOverlayProps } from "@deck.gl/mapbox"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Spinner } from "@/components/ui/spinner"
 import { errorMessage, type MapHorizon } from "@/lib/api/client"
-import { type FramesWindow, useMapFrames, useMapGeo, useMapMetrics, useVersion } from "@/lib/api/queries"
+import {
+  type FramesWindow,
+  useMapFrames,
+  useMapGeo,
+  useMapMetrics,
+  useMapSources,
+  useMapValues,
+  useVersion,
+} from "@/lib/api/queries"
 import { useCarrierColors } from "@/lib/registry/carriers"
 import { useIsDark } from "@/stores/theme"
 import { useSetTabState, useTabField, useTabState } from "@/stores/tab-context"
+import {
+  channelLabel,
+  channelUnit,
+  formatSourceRef,
+  parseSourceRef,
+  pieApplicable,
+  resolveChannel,
+  splitApplicable,
+  anyTimeVarying,
+  type Channel,
+  type ChannelResolution,
+  type SourceRef,
+} from "./encoding"
 import { bounds, lassoHits, type LngLat } from "./geometry"
 import { branchKeys, buildLayers, type BranchKey } from "./layers"
 import { MapHoverCard, type HoverTarget } from "./hover"
 import { MapInspector, type InspectorTarget } from "./inspector"
 import { MapLegend } from "./legend"
 import {
-  BRANCH_METRICS,
-  BUS_METRICS,
   branchValues,
   busGlyphs,
   glyphCarriers,
   glyphSize,
-  isTimeVarying,
   metricsBranchTable,
   metricsBusTable,
-  resolveMetrics,
-  type BranchMetric,
-  type BusMetric,
+  valuesBranchTable,
+  valuesBusTable,
 } from "./model"
 import { legendReferences, maxVisibleTotal, MAX_RADIUS_PX, MAX_WIDTH_PX } from "./glyphs"
 import { MapPalette, type Basemap } from "./palette"
@@ -41,6 +58,7 @@ import { branchKeyOf, clear, click, lasso, parseBranch, type MapMode, type Selec
 import { TimeStrip } from "./time-strip"
 import {
   aggregateFrames,
+  aggregateValues,
   formatRange,
   horizonSpan,
   parseRange,
@@ -87,17 +105,32 @@ function isEdgeLayer(id: string | undefined): boolean {
   return id === "edges" || id === "flows"
 }
 
+/** The `{ component, name }` a channel's resolution points at when it's an active column source - null for a statistic, or any non-active resolution. */
+function columnRefOf(res: ChannelResolution): { component: string; name: string } | null {
+  if (res.state !== "active" || res.ref.kind !== "column") return null
+  return { component: res.ref.component, name: res.ref.name }
+}
+
 interface TimeQuery {
   step: Step | undefined
   window: FramesWindow | null
   range: Range
 }
 
+/** The horizon axis the time strip and every time-varying query key off, plus
+ * the step it was last fetched at (for the strip's initial display before a
+ * user pick lands in `t`). */
+interface HorizonSource {
+  horizon: MapHorizon
+  datetime: boolean
+  step: Step
+}
+
 /**
- * The next frames request's step and window, and the range currently in
- * view - all derived purely from `t` and the horizon. The width that drives
- * `pickStep` is taken from a first parse at the finest possible step ("h" for
- * a datetime axis, "snapshot" otherwise), never from a range already widened
+ * The next request's step and window, and the range currently in view - all
+ * derived purely from `t` and the horizon. The width that drives `pickStep`
+ * is taken from a first parse at the finest possible step ("h" for a
+ * datetime axis, "snapshot" otherwise), never from a range already widened
  * by a previously chosen step, so a deep link's step is picked once instead
  * of cascading through intermediate widenings across renders. A whole-horizon
  * range collapses to step undefined / window null, the same key as the very
@@ -132,77 +165,162 @@ export default function MapView({ networkId }: { networkId: string }) {
     branch: "",
     hiddenCarriers: [] as string[],
   })
-  const [busesField] = useTabField("buses", "optimal_capacity")
-  const [branchesField] = useTabField("branches", "optimal_capacity")
+  const [sizeField] = useTabField("size", "")
+  const [buscolorField] = useTabField("buscolor", "")
+  const [widthField] = useTabField("width", "")
+  const [branchcolorField] = useTabField("branchcolor", "")
+  const [flowField] = useTabField("flow", "")
+  const [pieField] = useTabField("pie", "")
+  const [splitField] = useTabField("split", "")
   const [scaleField, setScaleField] = useTabField("scale", "")
   const setTabState = useSetTabState()
   const { data: version } = useVersion()
   const { data: geo, isLoading, error } = useMapGeo(networkId, carrier)
   const { data: metrics, error: metricsError } = useMapMetrics(networkId, carrier)
+  const { data: sources, error: sourcesError } = useMapSources(networkId)
   const { colorFor, nameFor } = useCarrierColors(networkId)
   const isDark = useIsDark()
 
-  // An unrecognised or unset value falls back to the preset default so glyphs
-  // still render meanwhile.
-  const buses: BusMetric = BUS_METRICS.some((m) => m.id === busesField) ? (busesField as BusMetric) : "optimal_capacity"
-  const branches: BranchMetric = BRANCH_METRICS.some((m) => m.id === branchesField)
-    ? (branchesField as BranchMetric)
-    : "optimal_capacity"
   const scale = Number(scaleField) || 1
-  const resolved = useMemo(() => resolveMetrics(metrics, buses, branches), [metrics, buses, branches])
-  const onMetrics = useCallback(
-    (patch: { preset?: string; buses?: BusMetric; branches?: BranchMetric }) => setTabState(patch),
-    [setTabState],
+  // Pie defaults on (serialized only as "0"), split defaults off (serialized only as "1").
+  const pie = pieField !== "0"
+  const split = splitField === "1"
+
+  const resolutions = useMemo<Record<Channel, ChannelResolution>>(
+    () => ({
+      size: resolveChannel(sources, "size", parseSourceRef(sizeField)),
+      buscolor: resolveChannel(sources, "buscolor", parseSourceRef(buscolorField)),
+      width: resolveChannel(sources, "width", parseSourceRef(widthField)),
+      branchcolor: resolveChannel(sources, "branchcolor", parseSourceRef(branchcolorField)),
+      flow: resolveChannel(sources, "flow", parseSourceRef(flowField)),
+    }),
+    [sources, sizeField, buscolorField, widthField, branchcolorField, flowField],
   )
 
-  // Based on the chosen metrics, not the resolved ones - a network with no
-  // results still shows the docked time strip (locked) once Balance is
-  // picked, rather than silently reverting to the static preset's layout.
-  const timeVarying = isTimeVarying(buses) || isTimeVarying(branches)
-  const split = resolved.bus.metric === "energy_balance"
-  const flows = resolved.branch.metric === "flow"
+  const onChannel = useCallback(
+    (channel: Channel, ref: SourceRef | null) => setTabState({ [channel]: ref ? formatSourceRef(ref) : "" }),
+    [setTabState],
+  )
+  const onPie = useCallback((v: boolean) => setTabState({ pie: v ? "" : "0" }), [setTabState])
+  const onSplit = useCallback((v: boolean) => setTabState({ split: v ? "1" : "" }), [setTabState])
+
   const hasResults = metrics?.has_results ?? false
 
+  // Size/width/flow are the three channels this phase fetches and renders;
+  // buscolor/branchcolor are resolved (for the toolbar's picker and the time
+  // strip's dock condition below) but never fetched or drawn until phase 3.
+  const grouped = pieApplicable(resolutions.size) && pie
+  const mono = resolutions.size.state === "active" && !grouped
+  const splitActive = split && splitApplicable(resolutions.size)
+
+  const sizeColumn = columnRefOf(resolutions.size)
+  const widthColumn = columnRefOf(resolutions.width)
+  const flowColumn = columnRefOf(resolutions.flow)
+
+  // The frames endpoint serves time-varying statistics; the values endpoint
+  // serves column sources only (phase 1 contract), so an active column never
+  // drives the frames request.
+  const statisticTimeVarying = (res: ChannelResolution): boolean =>
+    res.state === "active" && res.ref.kind === "statistic" && res.entry.time_varying
+  const framesEnabled =
+    (statisticTimeVarying(resolutions.size) || statisticTimeVarying(resolutions.width) || statisticTimeVarying(resolutions.flow)) &&
+    hasResults
+
   const [t, setT] = useTabField("t", "")
-  // The first frames request always asks for the whole horizon (no step, no
-  // window) since the horizon itself is unknown until a payload arrives.
-  // Once it does, the effect below syncs in the step and window that
-  // `deriveTimeQuery` computes from `t` and the now-known horizon.
-  const [framesStep, setFramesStep] = useState<Step | undefined>(undefined)
-  const [framesWindow, setFramesWindow] = useState<FramesWindow | null>(null)
-  const framesEnabled = timeVarying && hasResults
+  // The first request for a driving query always asks for the whole horizon
+  // (no step, no window) since the horizon itself is unknown until a payload
+  // arrives. Once one does, the effect below syncs in the step and window
+  // that `deriveTimeQuery` computes from `t` and the now-known horizon - fed
+  // to the frames query and every time-varying values query alike.
+  const [timeStep, setTimeStep] = useState<Step | undefined>(undefined)
+  const [timeWindow, setTimeWindow] = useState<FramesWindow | null>(null)
   const {
     data: frames,
     error: framesError,
     isFetching: framesFetching,
-  } = useMapFrames(networkId, carrier, framesStep, framesWindow, framesEnabled)
+  } = useMapFrames(networkId, carrier, timeStep, timeWindow, framesEnabled)
+
+  // Three fixed hooks - size, width, flow - each enabled only when its
+  // channel resolves to an active column. Hooks stay unconditional; gating
+  // happens through the `enabled` argument.
+  const {
+    data: sizeValuesData,
+    error: sizeValuesError,
+    isFetching: sizeValuesFetching,
+  } = useMapValues(networkId, sizeColumn?.component, sizeColumn?.name, timeStep, timeWindow, !!sizeColumn)
+  const {
+    data: widthValuesData,
+    error: widthValuesError,
+    isFetching: widthValuesFetching,
+  } = useMapValues(networkId, widthColumn?.component, widthColumn?.name, timeStep, timeWindow, !!widthColumn)
+  const {
+    data: flowValuesData,
+    error: flowValuesError,
+    isFetching: flowValuesFetching,
+  } = useMapValues(networkId, flowColumn?.component, flowColumn?.name, timeStep, timeWindow, !!flowColumn)
+
+  // The horizon driving the time strip and every step-index computation:
+  // the frames payload when that query is enabled and loaded, else the
+  // first loaded time-varying values payload (fixed size/width/flow order).
+  // `horizon`/`datetime`/`steps` are the same record axis in all of them.
+  const horizonSource: HorizonSource | null = useMemo(() => {
+    if (framesEnabled && frames?.horizon) return { horizon: frames.horizon, datetime: frames.datetime, step: frames.step }
+    if (sizeValuesData?.horizon) return { horizon: sizeValuesData.horizon, datetime: sizeValuesData.datetime, step: sizeValuesData.step }
+    if (widthValuesData?.horizon)
+      return { horizon: widthValuesData.horizon, datetime: widthValuesData.datetime, step: widthValuesData.step }
+    if (flowValuesData?.horizon) return { horizon: flowValuesData.horizon, datetime: flowValuesData.datetime, step: flowValuesData.step }
+    return null
+  }, [framesEnabled, frames, sizeValuesData, widthValuesData, flowValuesData])
 
   const timeQuery = useMemo(
-    () => (frames?.horizon ? deriveTimeQuery(t, frames.horizon, frames.datetime) : null),
-    [frames, t],
+    () => (horizonSource ? deriveTimeQuery(t, horizonSource.horizon, horizonSource.datetime) : null),
+    [horizonSource, t],
   )
   const range = timeQuery?.range ?? null
 
   // Syncs the derived step and window into the request state so the next
-  // render's fetch picks them up - keepPreviousData keeps the current frames
+  // render's fetch picks them up - keepPreviousData keeps the current data
   // drawn meanwhile, so this never blanks the map.
   useEffect(() => {
-    setFramesStep(timeQuery?.step)
-    setFramesWindow(timeQuery?.window ?? null)
+    setTimeStep(timeQuery?.step)
+    setTimeWindow(timeQuery?.window ?? null)
   }, [timeQuery])
 
   const onTimeRange = useCallback(
     (r: Range) => {
-      if (!frames?.horizon) return
-      setT(formatRange(r, frames.horizon, frames.datetime))
+      if (!horizonSource) return
+      setT(formatRange(r, horizonSource.horizon, horizonSource.datetime))
     },
-    [frames, setT],
+    [horizonSource, setT],
   )
 
-  const frameIndices = useMemo(() => {
-    if (!frames?.horizon || !range) return []
-    return stepIndices(frames.steps, range, frames.horizon, frames.datetime)
-  }, [frames, range])
+  // Step-index selection runs per payload against its own steps, even though
+  // every payload shares the same `range` in view.
+  const frameIndices = useMemo(
+    () => (frames?.horizon && range ? stepIndices(frames.steps, range, frames.horizon, frames.datetime) : []),
+    [frames, range],
+  )
+  const sizeValueIndices = useMemo(
+    () =>
+      sizeValuesData?.horizon && sizeValuesData.steps && range
+        ? stepIndices(sizeValuesData.steps, range, sizeValuesData.horizon, sizeValuesData.datetime)
+        : [],
+    [sizeValuesData, range],
+  )
+  const widthValueIndices = useMemo(
+    () =>
+      widthValuesData?.horizon && widthValuesData.steps && range
+        ? stepIndices(widthValuesData.steps, range, widthValuesData.horizon, widthValuesData.datetime)
+        : [],
+    [widthValuesData, range],
+  )
+  const flowValueIndices = useMemo(
+    () =>
+      flowValuesData?.horizon && flowValuesData.steps && range
+        ? stepIndices(flowValuesData.steps, range, flowValuesData.horizon, flowValuesData.datetime)
+        : [],
+    [flowValuesData, range],
+  )
 
   const aggregated = useMemo(() => (frames ? aggregateFrames(frames, frameIndices) : undefined), [frames, frameIndices])
 
@@ -217,19 +335,55 @@ export default function MapView({ networkId }: { networkId: string }) {
   const selectionCount = selection.size > 0 ? selection.size : selectedBranch ? 1 : 0
   const clearSelection = useCallback(() => setMapState({ selection: [], branch: "" }), [setMapState])
 
+  // Locked, unknown and off channels produce undefined tables (plain
+  // topology). An active statistic draws from the metrics payload when
+  // static, the aggregated frames payload when time-varying; an active
+  // column draws from its own values payload, aggregated the same way.
   const busTable = useMemo(() => {
-    if (isTimeVarying(resolved.bus.metric)) return aggregated?.buses
-    return metrics ? metricsBusTable(metrics, resolved.bus.metric) : undefined
-  }, [resolved.bus.metric, aggregated, metrics])
+    const res = resolutions.size
+    if (res.state !== "active") return undefined
+    if (res.ref.kind === "statistic") {
+      if (!metrics) return undefined
+      return res.entry.time_varying ? aggregated?.buses : metricsBusTable(metrics, res.ref.name)
+    }
+    if (!sizeValuesData || !geo) return undefined
+    return valuesBusTable(sizeValuesData.name, aggregateValues(sizeValuesData, sizeValueIndices), geo.carrier ?? "")
+  }, [resolutions.size, metrics, aggregated, sizeValuesData, sizeValueIndices, geo])
+
   const branchTable = useMemo(() => {
-    if (isTimeVarying(resolved.branch.metric)) return aggregated?.branches
-    return metrics ? metricsBranchTable(metrics, resolved.branch.metric) : undefined
-  }, [resolved.branch.metric, aggregated, metrics])
+    const res = resolutions.width
+    if (res.state !== "active") return undefined
+    if (res.ref.kind === "statistic") {
+      if (!metrics) return undefined
+      return res.entry.time_varying ? aggregated?.branches : metricsBranchTable(metrics, res.ref.name)
+    }
+    if (!widthValuesData) return undefined
+    return valuesBranchTable(res.ref.component, widthValuesData.name, aggregateValues(widthValuesData, widthValueIndices))
+  }, [resolutions.width, metrics, aggregated, widthValuesData, widthValueIndices])
+
+  const flowTable = useMemo(() => {
+    const res = resolutions.flow
+    if (res.state !== "active") return undefined
+    if (res.ref.kind === "statistic") {
+      if (!metrics) return undefined
+      return res.entry.time_varying ? aggregated?.branches : metricsBranchTable(metrics, res.ref.name)
+    }
+    if (!flowValuesData) return undefined
+    return valuesBranchTable(res.ref.component, flowValuesData.name, aggregateValues(flowValuesData, flowValueIndices))
+  }, [resolutions.flow, metrics, aggregated, flowValuesData, flowValueIndices])
+
   const glyphs = useMemo(
-    () => (geo ? busGlyphs(geo, busTable, hiddenCarriers, split) : []),
-    [geo, busTable, hiddenCarriers, split],
+    () => (geo ? busGlyphs(geo, busTable, hiddenCarriers, { split: splitActive, grouped }) : []),
+    [geo, busTable, hiddenCarriers, splitActive, grouped],
   )
   const branchVals = useMemo(() => (geo ? branchValues(geo, branchTable) : []), [geo, branchTable])
+  // null when the flow channel is off - hover/inspector/layers all read the
+  // null-ness to decide whether to draw or mention a flow at all, distinct
+  // from a present-but-null per-edge value.
+  const flowVals = useMemo(() => {
+    if (resolutions.flow.state !== "active" || !geo) return null
+    return branchValues(geo, flowTable)
+  }, [resolutions.flow, geo, flowTable])
 
   const noCoords = !!geo && geo.carriers.length > 0 && geo.locations.name.length === 0
 
@@ -347,10 +501,12 @@ export default function MapView({ networkId }: { networkId: string }) {
     () => maxVisibleTotal(glyphs.map((g) => ({ x: g.x, y: g.y, total: glyphSize(g) })), viewBounds),
     [glyphs, viewBounds],
   )
-  const maxBranchValue = useMemo(() => {
-    const values = flows ? branchVals.map((v) => (v === null ? null : Math.abs(v))) : branchVals
-    return values.reduce((max: number, v) => (v !== null && v > max ? v : max), 0)
-  }, [branchVals, flows])
+  // Edge width is a magnitude source - a signed value's width uses |value|
+  // unconditionally, scaled against the largest magnitude in view.
+  const maxBranchValue = useMemo(
+    () => branchVals.reduce((max: number, v) => (v !== null && Math.abs(v) > max ? Math.abs(v) : max), 0),
+    [branchVals],
+  )
 
   const layers = useMemo(
     () =>
@@ -368,11 +524,12 @@ export default function MapView({ networkId }: { networkId: string }) {
             dim: mode === "lasso",
             colorFor,
             isDark,
-            split,
-            flows,
+            split: splitActive,
+            flowValues: flowVals,
+            mono,
           })
         : [],
-    [geo, glyphs, branchVals, maxTotal, scale, zoom, selection, selectedBranch, hidden, mode, colorFor, isDark, split, flows],
+    [geo, glyphs, branchVals, maxTotal, scale, zoom, selection, selectedBranch, hidden, mode, colorFor, isDark, splitActive, flowVals, mono],
   )
 
   const onMapHover = useCallback<HoverHandler>((info) => {
@@ -527,13 +684,10 @@ export default function MapView({ networkId }: { networkId: string }) {
     [hidden, setMapState],
   )
 
-  // energy_balance and flow have no entry in the static metrics units map -
-  // their unit comes off the frames payload instead, "MWh" and "MW" as the
-  // documented fallbacks for a frames response not loaded yet.
-  const busUnit = split ? (frames?.units.energy_balance ?? "MWh") : (metrics?.units[resolved.bus.metric] ?? "MW")
-  const branchUnit = flows ? "MW" : (metrics?.units[resolved.branch.metric] ?? busUnit)
-
-  const hoverUnit = hover?.target.kind === "edge" ? branchUnit : busUnit
+  // The catalog is the unit source - a locked or unresolved channel has no unit.
+  const busUnit = channelUnit(resolutions.size)
+  const branchUnit = channelUnit(resolutions.width)
+  const flowUnit = channelUnit(resolutions.flow)
 
   const toggleHiddenCarrier = useCallback(
     (carrierId: string) => {
@@ -545,21 +699,21 @@ export default function MapView({ networkId }: { networkId: string }) {
     [hiddenCarriers, setMapState],
   )
 
-  const busMetricLabel = BUS_METRICS.find((m) => m.id === buses)?.label ?? buses
-  const legendTitle = split
-    ? "Energy balance"
-    : resolved.bus.fallback
-      ? `${busMetricLabel} (showing installed capacity)`
-      : busMetricLabel
+  const legendTitle = channelLabel(resolutions.size) ?? ""
+  // Carrier entries only make sense once the glyph is actually grouped by
+  // carrier (an active statistic with pies on) - a mono or off size draws no
+  // per-carrier breakdown to key a swatch list to.
   const legendEntries = useMemo(
     () =>
-      glyphCarriers(busTable).map((c) => ({
-        carrier: c,
-        name: nameFor(c),
-        color: colorFor(c),
-        hidden: hiddenCarriers.has(c),
-      })),
-    [busTable, hiddenCarriers, nameFor, colorFor],
+      grouped
+        ? glyphCarriers(busTable).map((c) => ({
+            carrier: c,
+            name: nameFor(c),
+            color: colorFor(c),
+            hidden: hiddenCarriers.has(c),
+          }))
+        : [],
+    [grouped, busTable, hiddenCarriers, nameFor, colorFor],
   )
   // The legend cell clamps the glyph scale to [0.5, 1], since a larger card
   // outgrows its fixed reference cell and below half scale the two reference
@@ -568,16 +722,19 @@ export default function MapView({ networkId }: { networkId: string }) {
   // radii fit the cell, since both encodings are sqrt-scaled.
   const legendScale = Math.min(Math.max(scale, 0.5), 1)
   const legendCap = (legendScale / scale) ** 2
-  const legendRefs = useMemo(
-    () =>
-      legendReferences(
-        maxTotal * legendCap,
-        maxBranchValue * legendCap,
-        MAX_RADIUS_PX * legendScale,
-        MAX_WIDTH_PX * legendScale,
-      ),
-    [maxTotal, maxBranchValue, legendCap, legendScale],
-  )
+  const legendRefs = useMemo(() => {
+    const refs = legendReferences(
+      maxTotal * legendCap,
+      maxBranchValue * legendCap,
+      MAX_RADIUS_PX * legendScale,
+      MAX_WIDTH_PX * legendScale,
+    )
+    return {
+      circles: resolutions.size.state === "active" ? refs.circles : [],
+      line: resolutions.width.state === "active" ? refs.line : null,
+    }
+  }, [maxTotal, maxBranchValue, legendCap, legendScale, resolutions.size, resolutions.width])
+  const hasLegendContent = legendEntries.length > 0 || legendRefs.circles.length > 0 || legendRefs.line !== null
 
   // A single location resolves to its bus, several to a set, an edge (only
   // once no location is selected - see the selectionCount comment above) to
@@ -599,8 +756,6 @@ export default function MapView({ networkId }: { networkId: string }) {
     return null
   }, [geo, selection, selectedBranch])
 
-  const inspectorUnit = inspectorTarget?.kind === "branch" ? branchUnit : busUnit
-
   const onInspectorSelect = useCallback(
     (location: string) => setMapState({ selection: [...click(clear(), location, false)] }),
     [setMapState],
@@ -612,17 +767,28 @@ export default function MapView({ networkId }: { networkId: string }) {
     [setTabState],
   )
 
+  // Time strip mounts whenever any channel's resolution is time-varying
+  // (chosen-not-resolved still counts, docking the strip locked); it locks
+  // specifically when the driving choice needs a solve it doesn't have yet.
+  const allResolutions = [resolutions.size, resolutions.buscolor, resolutions.width, resolutions.branchcolor, resolutions.flow]
+  const timeVarying = anyTimeVarying(allResolutions)
+  const locked = allResolutions.some((res) => res.state === "locked" && res.entry.time_varying)
+
+  const firstError = error ?? metricsError ?? sourcesError ?? framesError ?? sizeValuesError ?? widthValuesError ?? flowValuesError
+
   return (
     <div className="flex h-full w-full flex-col overflow-hidden">
       <MapToolbar
         carriers={geo?.carriers ?? []}
         carrier={carrier}
         onCarrier={setCarrier}
-        buses={buses}
-        branches={branches}
-        onMetrics={onMetrics}
-        resolved={resolved}
-        hasResults={hasResults}
+        sources={sources}
+        resolutions={resolutions}
+        onChannel={onChannel}
+        pie={pie}
+        onPie={onPie}
+        split={split}
+        onSplit={onSplit}
         scale={scale}
         onScale={(s) => setScaleField(String(s))}
         selectionCount={selectionCount}
@@ -675,20 +841,14 @@ export default function MapView({ networkId }: { networkId: string }) {
           {/* The column's inset caps the inspector card's height, so a long
               selection scrolls inside the card instead of growing past the map. */}
           <div className="absolute inset-y-2 right-2 flex flex-col items-end gap-2">
-            {(error || metricsError || framesError || (geo && geo.dropped > 0)) && (
+            {(firstError || (geo && geo.dropped > 0)) && (
               <div className="pointer-events-auto max-w-xs shrink-0">
                 <Alert
-                  variant={error || metricsError || framesError ? "destructive" : "default"}
+                  variant={firstError ? "destructive" : "default"}
                   className="bg-popover shadow-sm ring-1 ring-foreground/10"
                 >
                   <AlertDescription>
-                    {error
-                      ? errorMessage(error)
-                      : metricsError
-                        ? errorMessage(metricsError)
-                        : framesError
-                          ? errorMessage(framesError)
-                          : `${geo!.dropped} buses without coordinates are not on the map`}
+                    {firstError ? errorMessage(firstError) : `${geo!.dropped} buses without coordinates are not on the map`}
                   </AlertDescription>
                 </Alert>
               </div>
@@ -700,10 +860,11 @@ export default function MapView({ networkId }: { networkId: string }) {
                 geo={geo}
                 metrics={metrics}
                 busTable={busTable}
-                branchVals={branchVals}
-                flows={flows}
-                split={split}
-                unit={inspectorUnit}
+                flowVals={flowVals}
+                split={splitActive}
+                busUnit={busUnit}
+                branchUnit={branchUnit}
+                flowUnit={flowUnit}
                 colorFor={colorFor}
                 nameFor={nameFor}
                 onSelect={onInspectorSelect}
@@ -731,7 +892,7 @@ export default function MapView({ networkId }: { networkId: string }) {
             </div>
           )}
 
-          {geo && (
+          {geo && hasLegendContent && (
             <div className="pointer-events-auto">
               <MapLegend
                 title={legendTitle}
@@ -740,7 +901,7 @@ export default function MapView({ networkId }: { networkId: string }) {
                 entries={legendEntries}
                 onToggle={toggleHiddenCarrier}
                 references={legendRefs}
-                split={split}
+                split={splitActive}
                 maxRadiusPx={MAX_RADIUS_PX * legendScale}
               />
             </div>
@@ -753,8 +914,10 @@ export default function MapView({ networkId }: { networkId: string }) {
               geo={geo}
               busTable={busTable}
               branchVals={branchVals}
-              flows={flows}
-              unit={hoverUnit}
+              flowVals={flowVals}
+              busUnit={busUnit}
+              branchUnit={branchUnit}
+              flowUnit={flowUnit}
               colorFor={colorFor}
               nameFor={nameFor}
               className="pointer-events-none"
@@ -766,13 +929,13 @@ export default function MapView({ networkId }: { networkId: string }) {
 
       {timeVarying && (
         <TimeStrip
-          horizon={frames?.horizon ?? null}
-          datetime={frames?.datetime ?? true}
-          step={framesStep ?? frames?.step ?? "snapshot"}
+          horizon={horizonSource?.horizon ?? null}
+          datetime={horizonSource?.datetime ?? true}
+          step={timeStep ?? horizonSource?.step ?? "snapshot"}
           range={range}
           onRange={onTimeRange}
-          locked={!hasResults}
-          loading={framesFetching}
+          locked={locked}
+          loading={framesFetching || sizeValuesFetching || widthValuesFetching || flowValuesFetching}
         />
       )}
     </div>

@@ -12,7 +12,7 @@ import { useSetTabState } from "@/stores/tab-context"
 import { useTabStore, type TabEntry } from "@/stores/tabs"
 import type { MapGeoResponse, MapMetricsResponse } from "@/lib/api/client"
 import { MapInspector, type InspectorTarget } from "./inspector"
-import { branchValues, metricsBranchTable, metricsBusTable } from "./model"
+import { metricsBusTable } from "./model"
 
 const geo: MapGeoResponse = {
   carrier: "AC",
@@ -80,10 +80,11 @@ const baseProps = {
   geo,
   metrics,
   busTable: metricsBusTable(metrics, "optimal_capacity"),
-  branchVals: branchValues(geo, metricsBranchTable(metrics, "optimal_capacity")),
-  flows: false,
+  flowVals: null,
   split: false,
-  unit: "MW",
+  busUnit: "MW",
+  branchUnit: "MW",
+  flowUnit: "MW",
   colorFor,
   nameFor,
   onSelect: () => {},
@@ -108,6 +109,13 @@ describe("MapInspector bus target", () => {
     expect(screen.getByText("L6")).toBeInTheDocument()
     expect(screen.queryByText("L7")).not.toBeInTheDocument()
     expect(screen.getByText("+1 more")).toBeInTheDocument()
+  })
+
+  it("formats the bus card with busUnit, distinct from branchUnit", () => {
+    render(<MapInspector {...baseProps} branchUnit="currency" target={{ kind: "bus", index: 0 }} />)
+    // busUnit stays "MW" formatting even though branchUnit differs.
+    expect(screen.getByText("160 MW")).toBeInTheDocument()
+    expect(screen.queryByText("160")).not.toBeInTheDocument()
   })
 
   it("calls onClose when the close button is clicked", async () => {
@@ -190,8 +198,7 @@ describe("MapInspector branch panel Flow row", () => {
     render(
       <MapInspector
         {...baseProps}
-        branchVals={[15, 0, 0, 0, 0, 0, 0]}
-        flows={true}
+        flowVals={[15, 0, 0, 0, 0, 0, 0]}
         target={{ kind: "branch", index: 0 }}
       />,
     )
@@ -205,8 +212,7 @@ describe("MapInspector branch panel Flow row", () => {
     render(
       <MapInspector
         {...baseProps}
-        branchVals={[-15, 0, 0, 0, 0, 0, 0]}
-        flows={true}
+        flowVals={[-15, 0, 0, 0, 0, 0, 0]}
         target={{ kind: "branch", index: 0 }}
       />,
     )
@@ -214,7 +220,7 @@ describe("MapInspector branch panel Flow row", () => {
     expect(screen.getByText("15 MW")).toBeInTheDocument()
   })
 
-  it("omits the Flow row when flows is false", () => {
+  it("omits the Flow row when flowVals is null", () => {
     render(<MapInspector {...baseProps} target={{ kind: "branch", index: 0 }} />)
     expect(screen.queryByText("Flow")).not.toBeInTheDocument()
   })

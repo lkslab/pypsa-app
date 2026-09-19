@@ -61,21 +61,26 @@ function EdgeCard({
   index,
   geo,
   value,
-  flows,
-  unit,
+  branchUnit,
+  flowVals,
+  flowUnit,
 }: {
   index: number
   geo: MapGeoResponse
   value: number | null
-  flows: boolean
-  unit: string
+  branchUnit: string
+  /** null when the flow channel is off, hiding the flow line entirely; a present-but-null per-edge value still shows a dash. */
+  flowVals: (number | null)[] | null
+  flowUnit: string
 }) {
   const name = geo.edges.name[index]
   const loc0 = geo.edges.loc0[index]
   const loc1 = geo.edges.loc1[index]
-  // A capacity value (flows false) always reads loc0 -> loc1. A flow's sign
-  // decides the direction: negative means power actually moves loc1 -> loc0.
-  const reversed = flows && value !== null && value < 0
+  const flowVal = flowVals ? (flowVals[index] ?? null) : null
+  // The width value always reads loc0 -> loc1. When a flow is active, its
+  // sign decides the direction instead: negative means power actually moves
+  // loc1 -> loc0.
+  const reversed = flowVal !== null && flowVal < 0
   const [from, to] = reversed ? [loc1, loc0] : [loc0, loc1]
   return (
     <>
@@ -83,7 +88,12 @@ function EdgeCard({
       <div className="text-xs text-muted-foreground">
         {from} → {to}
       </div>
-      <div className="text-xs">{value === null ? "–" : formatValue(Math.abs(value), unit)}</div>
+      <div className="text-xs">{value === null ? "–" : formatValue(Math.abs(value), branchUnit)}</div>
+      {flowVals !== null && (
+        <div className="text-xs text-muted-foreground">
+          {flowVal === null ? "–" : formatValue(Math.abs(flowVal), flowUnit)}
+        </div>
+      )}
     </>
   )
 }
@@ -94,8 +104,10 @@ export function MapHoverCard({
   geo,
   busTable,
   branchVals,
-  flows,
-  unit,
+  flowVals,
+  busUnit,
+  branchUnit,
+  flowUnit,
   colorFor,
   nameFor,
   className,
@@ -105,11 +117,13 @@ export function MapHoverCard({
   target: HoverTarget
   geo: MapGeoResponse
   busTable: BusTable | undefined
-  /** The caller's already-resolved branch values, aligned with `geo.edges` (MapView's memoized `branchVals`), so the card never recomputes the join per pointer move. */
+  /** The caller's already-resolved width values, aligned with `geo.edges` (MapView's memoized `branchVals`), so the card never recomputes the join per pointer move. */
   branchVals: (number | null)[]
-  /** `branchVals` are signed flows: the edge card's direction flips with the sign and shows the absolute value. */
-  flows: boolean
-  unit: string
+  /** The caller's already-resolved flow values, aligned with `geo.edges`, or null when the flow channel is off. */
+  flowVals: (number | null)[] | null
+  busUnit: string
+  branchUnit: string
+  flowUnit: string
   colorFor: (c: string) => string
   nameFor: (c: string) => string
 } & PositionProps) {
@@ -123,9 +137,16 @@ export function MapHoverCard({
       style={style}
     >
       {target.kind === "bus" ? (
-        <BusCard index={target.index} geo={geo} busTable={busTable} unit={unit} colorFor={colorFor} nameFor={nameFor} />
+        <BusCard index={target.index} geo={geo} busTable={busTable} unit={busUnit} colorFor={colorFor} nameFor={nameFor} />
       ) : (
-        <EdgeCard index={target.index} geo={geo} value={branchVals[target.index] ?? null} flows={flows} unit={unit} />
+        <EdgeCard
+          index={target.index}
+          geo={geo}
+          value={branchVals[target.index] ?? null}
+          branchUnit={branchUnit}
+          flowVals={flowVals}
+          flowUnit={flowUnit}
+        />
       )}
     </div>
   )
