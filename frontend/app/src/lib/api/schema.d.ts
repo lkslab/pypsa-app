@@ -320,6 +320,9 @@ export interface paths {
         /**
          * Delete Session Admin
          * @description Delete any assistant session (admin only).
+         *
+         *     Async so task.cancel() runs on the event loop that owns the task, same
+         *     reason as the agent-facing cancel/delete routes.
          */
         delete: operations["delete_session_admin_api_v1_admin_sessions__session_id__delete"];
         options?: never;
@@ -832,7 +835,11 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete Session */
+        /**
+         * Delete Session
+         * @description Async so task.cancel() runs on the event loop that owns the task,
+         *     same reason as the cancel route above.
+         */
         delete: operations["delete_session_api_v1_agent_sessions__session_id__delete"];
         options?: never;
         head?: never;
@@ -1022,6 +1029,32 @@ export interface paths {
          *     owns the session but gets 403 here.
          */
         post: operations["post_message_api_v1_agent_sessions__session_id__messages_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/subagents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Subagent Dispatch
+         * @description Spawn ``body.name``'s child session off the calling turn and start its
+         *     own turn in the background.
+         *
+         *     Dispatch spends budget and grants may write, matching the runs back
+         *     channel's own EDITOR requirement. The name is not validated against the
+         *     agent-side registry here: an unknown name settles through the child
+         *     turn's own refusal, keeping the backend agnostic of that registry.
+         */
+        post: operations["create_subagent_dispatch_api_v1_agent_subagents_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2498,7 +2531,7 @@ export interface components {
          */
         AgentMessageParts: {
             /** Parts */
-            parts?: (components["schemas"]["TextPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["FigurePart"])[];
+            parts?: (components["schemas"]["TextPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["FigurePart"] | components["schemas"]["SubagentInputPart"] | components["schemas"]["SubagentOutputPart"] | components["schemas"]["SubagentRefPart"])[];
             /**
              * Version
              * @default 1
@@ -2707,11 +2740,17 @@ export interface components {
             monitors?: components["schemas"]["MonitorResponse"][];
             /** Name */
             name: string;
+            /** Parent Message Id */
+            parent_message_id?: string | null;
+            /** Parent Session Id */
+            parent_session_id?: string | null;
             /**
              * Project Id
              * Format: uuid
              */
             project_id: string;
+            /** Subagent Name */
+            subagent_name?: string | null;
             /**
              * Updated At
              * Format: date-time
@@ -3492,9 +3531,11 @@ export interface components {
         };
         /**
          * MonitorResponse
-         * @description One armed or settled watch over a run or Prefect task.
+         * @description One armed or settled watch over a run, Prefect task, or subagent.
          */
         MonitorResponse: {
+            /** Child Session Id */
+            child_session_id?: string | null;
             /**
              * Id
              * Format: uuid
@@ -3504,7 +3545,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "run" | "task";
+            kind: "run" | "task" | "subagent";
             /** Name */
             name: string;
             run_status?: components["schemas"]["RunStatus"] | null;
@@ -4565,6 +4606,95 @@ export interface components {
              * @enum {string}
              */
             statistic: "capacity_factor" | "capex" | "curtailment" | "energy_balance" | "expanded_capacity" | "expanded_capex" | "fom" | "installed_capacity" | "installed_capex" | "market_value" | "opex" | "optimal_capacity" | "overnight_cost" | "prices" | "revenue" | "supply" | "system_cost" | "transmission" | "withdrawal";
+        };
+        /**
+         * SubagentDispatchRequest
+         * @description A parent turn's dispatch call, relayed to the back channel to spawn
+         *     the child session.
+         */
+        SubagentDispatchRequest: {
+            /** Call Id */
+            call_id?: string | null;
+            /** Input */
+            input: {
+                [key: string]: unknown;
+            };
+            /** Name */
+            name: string;
+        };
+        /** SubagentDispatchResponse */
+        SubagentDispatchResponse: {
+            /**
+             * Monitor Id
+             * Format: uuid
+             */
+            monitor_id: string;
+            /** Name */
+            name: string;
+            /**
+             * Session Id
+             * Format: uuid
+             */
+            session_id: string;
+            /**
+             * Status
+             * @constant
+             */
+            status: "dispatched";
+        };
+        /**
+         * SubagentInputPart
+         * @description The input a dispatch call handed to a subagent, replayed in the parent turn.
+         */
+        SubagentInputPart: {
+            /** Input */
+            input: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "subagent-input";
+        };
+        /**
+         * SubagentOutputPart
+         * @description A subagent's own turn result, the phase 1 ``SubagentEnvelope`` shape
+         *     (``output``, ``error``, ``requests``, ``input_tokens``, ``output_tokens``).
+         */
+        SubagentOutputPart: {
+            /** Envelope */
+            envelope: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "output";
+        };
+        /**
+         * SubagentRefPart
+         * @description A dispatched subagent call as the parent session sees it: a link to
+         *     the child session plus the envelope it resumed with.
+         */
+        SubagentRefPart: {
+            /** Envelope */
+            envelope: {
+                [key: string]: unknown;
+            };
+            /** Name */
+            name: string;
+            /**
+             * Session Id
+             * Format: uuid
+             */
+            session_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "subagent-ref";
         };
         /**
          * TaskListItem
@@ -6209,6 +6339,8 @@ export interface operations {
             query?: {
                 /** @description JSON filter AST */
                 filter_q?: string | null;
+                /** @description List this message's child sessions instead */
+                parent_message?: string | null;
             };
             header?: never;
             path?: never;
@@ -6618,6 +6750,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TurnStartedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_subagent_dispatch_api_v1_agent_subagents_post: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubagentDispatchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubagentDispatchResponse"];
                 };
             };
             /** @description Validation Error */

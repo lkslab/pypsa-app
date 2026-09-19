@@ -813,9 +813,7 @@ async def test_dispatch_to_fired_resume_delivers_one_event_and_one_turn(
     # Capture the resume turn's start call instead of letting a second real
     # turn run; the reconcile pass below is what fires the two monitors.
     resume_calls: list[dict] = []
-    monkeypatch.setattr(
-        app.state.turns, "start", lambda **kw: resume_calls.append(kw)
-    )
+    monkeypatch.setattr(app.state.turns, "start", lambda **kw: resume_calls.append(kw))
 
     await monitors_module.evaluate_monitors()
     for monitor_id in monitor_ids:
