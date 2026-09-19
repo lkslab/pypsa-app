@@ -22,12 +22,11 @@ supports only `"snapshot"`.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import UTC
-from typing import TYPE_CHECKING, Literal, TypedDict
+from typing import TYPE_CHECKING, TypedDict
 
 import pandas as pd
 
+from pypsa_app.backend.services import map_time
 from pypsa_app.backend.services.map_geo import (
     UnknownBusCarrierError,
     resolve_bus_carrier,
@@ -36,6 +35,16 @@ from pypsa_app.backend.services.map_metrics import (
     ONE_PORT_COMPONENTS,
     branch_ports,
     member_port_counts,
+)
+from pypsa_app.backend.services.map_time import (
+    STEP_HOURS,
+    MapFrameSteps,
+    MapHorizon,
+    Step,
+    Window,
+    bucketed_axis,
+    pick_step,
+    steps_metadata,
 )
 from pypsa_app.backend.services.record import record_sql
 from pypsa_app.backend.utils.serializers import clean_float
@@ -59,16 +68,6 @@ __all__ = [
     "pick_step",
 ]
 
-Step = Literal["snapshot", "h", "D", "W"]
-
-STEP_HOURS: dict[Step, float] = {"snapshot": 1.0, "h": 1.0, "D": 24.0, "W": 168.0}
-
-# DuckDB `date_trunc` unit per timestamp step. `snapshot` truncates to nothing.
-_TRUNC_UNIT: dict[Step, str] = {"h": "hour", "D": "day", "W": "week"}
-
-_HOUR_THRESHOLD = 72.0
-_DAY_THRESHOLD = 24.0 * 90.0
-
 # A record holding either output means it was solved: `p` for one-port
 # members, `p0` for branch ports.
 _RESULT_OUTPUTS = frozenset({"p", "p0"})
@@ -76,35 +75,6 @@ _RESULT_OUTPUTS = frozenset({"p", "p0"})
 # `map_metrics.ONE_PORT_COMPONENTS` omits Load, which has no nominal-capacity
 # attribute, but energy balance needs it, with its own `sign` of -1.
 _ONE_PORT_COMPONENTS = (*ONE_PORT_COMPONENTS, "Load")
-
-# `end - start`, for a single-snapshot horizon, has no real spacing to read.
-_FALLBACK_SPACING_HOURS = 1.0
-
-
-def pick_step(span_hours: float, *, is_datetime: bool) -> Step:
-    """The default step for a horizon spanning `span_hours`.
-
-    Always `"snapshot"` off a non-timestamp axis. Otherwise hourly up to 72h,
-    daily up to 90 days, weekly beyond.
-    """
-    if not is_datetime:
-        return "snapshot"
-    if span_hours <= _HOUR_THRESHOLD:
-        return "h"
-    if span_hours <= _DAY_THRESHOLD:
-        return "D"
-    return "W"
-
-
-class MapHorizon(TypedDict):
-    start: str
-    end: str
-    count: int
-
-
-class MapFrameSteps(TypedDict):
-    start: list[str]
-    weight: list[float]
 
 
 class MapFrameBuses(TypedDict):
@@ -159,9 +129,9 @@ def network_map_frames(
     with record_sql(record_path) as sql:
         has_results = bool(sql.outputs & _RESULT_OUTPUTS)
         is_datetime = sql.snapshot_is_timestamp
-        axis = _axis(sql)
-        horizon, span_hours = _horizon(axis, is_datetime=is_datetime)
-        effective_step = _effective_step(
+        axis = map_time.axis(sql)
+        horizon, span_hours = map_time.horizon(axis, is_datetime=is_datetime)
+        effective_step = map_time.effective_step(
             step, is_datetime=is_datetime, span_hours=span_hours
         )
 
@@ -203,11 +173,13 @@ def network_map_frames(
                 transmission_carriers=transmission_carriers,
             )
 
-        window = _Window(
+        window = Window(
             is_datetime=is_datetime, step=effective_step, start=start, end=end
         )
-        bucketed = _bucketed_axis(sql, window)
-        steps_meta, step_start_to_label = _steps(bucketed, is_datetime=is_datetime)
+        bucketed = bucketed_axis(sql, window)
+        steps_meta, step_start_to_label = steps_metadata(
+            bucketed, is_datetime=is_datetime
+        )
 
         contributions = _contributions(
             sql, carrier_of_bus, resolved, transmission_carriers, ports
@@ -257,43 +229,6 @@ def _empty_frames(
     )
 
 
-def _axis(sql: RecordSQL) -> pd.DataFrame:
-    """The whole snapshot axis, one `snapshot` column, ordered ascending."""
-    view = sql.snapshot_axis
-    return sql.query(f"SELECT snapshot FROM {view} ORDER BY snapshot")  # noqa: S608
-
-
-def _horizon(
-    axis: pd.DataFrame, *, is_datetime: bool
-) -> tuple[MapHorizon | None, float]:
-    """The whole axis' horizon and its span in hours (0 for a non-timestamp axis)."""
-    if axis.empty:
-        return None, 0.0
-    count = len(axis)
-    if not is_datetime:
-        return MapHorizon(start="0", end=str(count), count=count), 0.0
-    snapshots = pd.to_datetime(axis["snapshot"])
-    axis_start = snapshots.iloc[0]
-    if count > 1:
-        spacing = snapshots.diff().dropna().median()
-    else:
-        spacing = pd.Timedelta(hours=_FALLBACK_SPACING_HOURS)
-    axis_end = snapshots.iloc[-1] + spacing
-    span_hours = (axis_end - axis_start).total_seconds() / 3600.0
-    horizon = MapHorizon(
-        start=axis_start.isoformat(), end=axis_end.isoformat(), count=count
-    )
-    return horizon, span_hours
-
-
-def _effective_step(step: Step | None, *, is_datetime: bool, span_hours: float) -> Step:
-    if not is_datetime:
-        return "snapshot"
-    if step is not None:
-        return step
-    return pick_step(span_hours, is_datetime=True)
-
-
 def _energy_unit(buses: pd.DataFrame, resolved: str) -> str:
     """The single distinct non-empty `unit` of the `X` buses, else `"MWh"`."""
     on_x = buses.loc[buses["carrier"] == resolved, "unit"]
@@ -301,77 +236,12 @@ def _energy_unit(buses: pd.DataFrame, resolved: str) -> str:
     return units[0] if len(units) == 1 else "MWh"
 
 
-def _to_naive_utc(value: datetime) -> datetime:
-    """`value` converted to UTC with tzinfo dropped, unchanged if already naive.
-
-    The snapshot axis is a naive TIMESTAMP. DuckDB compares a TIMESTAMPTZ
-    against it through its own session time zone, not necessarily UTC, so an
-    aware bound must be normalised before binding.
-    """
-    if value.tzinfo is None:
-        return value
-    return value.astimezone(UTC).replace(tzinfo=None)
-
-
-@dataclass(frozen=True, slots=True)
-class _Window:
-    """The step and optional snapshot window shared by every bucketing query."""
-
-    is_datetime: bool
-    step: Step
-    start: datetime | None
-    end: datetime | None
-
-
-def _step_expr(column: str, window: _Window) -> str:
-    """DuckDB expression truncating `column` to the window's step bucket start."""
-    if window.is_datetime and window.step in _TRUNC_UNIT:
-        return f"date_trunc('{_TRUNC_UNIT[window.step]}', {column})"
-    return column
-
-
-def _window_conditions(column: str, window: _Window) -> tuple[str, dict[str, object]]:
-    """A `WHERE` clause and its bind params windowing `column`.
-
-    Empty off a non-timestamp axis, where the window is never applied. Aware
-    bounds are normalised to naive UTC before binding.
-    """
-    if not window.is_datetime:
-        return "", {}
-    conditions = []
-    params: dict[str, object] = {}
-    if window.start is not None:
-        conditions.append(f"{column} >= $start")
-        params["start"] = _to_naive_utc(window.start)
-    if window.end is not None:
-        conditions.append(f"{column} < $end")
-        params["end"] = _to_naive_utc(window.end)
-    where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
-    return where, params
-
-
-def _bucketed_axis(sql: RecordSQL, window: _Window) -> pd.DataFrame:
-    """`(snapshot, position, step_start)`, window-filtered on a timestamp axis.
-
-    `position` is the 0-based rank in the whole (unfiltered) axis, meaningful
-    only off a non-timestamp axis, where the window is never applied.
-    """
-    view = sql.snapshot_axis
-    where, params = _window_conditions("snapshot", window)
-    step_expr = _step_expr("snapshot", window)
-    query = (
-        "SELECT snapshot, row_number() OVER (ORDER BY snapshot) - 1 AS position, "  # noqa: S608
-        f"{step_expr} AS step_start FROM {view} {where} ORDER BY snapshot"
-    )
-    return sql.query(query, params)
-
-
 def _grouped_output_sum(
     sql: RecordSQL,
     output_view: str,
     members: pd.DataFrame,
     group_columns: list[str],
-    window: _Window,
+    window: Window,
 ) -> pd.DataFrame:
     """`(step_start, *group_columns, value)`, `SUM(o.value * m.sign)` in DuckDB.
 
@@ -389,8 +259,8 @@ def _grouped_output_sum(
     member_columns = list(dict.fromkeys(("name", "sign", *group_columns)))
     struct_select = ", ".join(f"r.{column} AS {column}" for column in member_columns)
     group_select = ", ".join(f"m.{column}" for column in group_columns)
-    step_expr = _step_expr("o.snapshot", window)
-    where, params = _window_conditions("o.snapshot", window)
+    step_expr = map_time.step_expr("o.snapshot", window)
+    where, params = map_time.window_conditions("o.snapshot", window)
     params["rows"] = members[member_columns].to_dict("records")
     query = (
         f"WITH members AS (SELECT {struct_select} "  # noqa: S608
@@ -401,40 +271,6 @@ def _grouped_output_sum(
         f"{where} GROUP BY step_start, {group_select}"
     )
     return sql.query(query, params)
-
-
-def _steps(
-    bucketed: pd.DataFrame, *, is_datetime: bool
-) -> tuple[MapFrameSteps, dict[object, str]]:
-    """Step metadata plus a `step_start -> step label` mapping, steps ascending.
-
-    The mapping key is the same `step_start` value a `_grouped_output_sum`
-    query groups by (the truncated bucket, or the raw snapshot itself for
-    `step="snapshot"`), so its result can be labelled without touching
-    `snapshot` again.
-    """
-    if bucketed.empty:
-        return MapFrameSteps(start=[], weight=[]), {}
-
-    if is_datetime:
-        label_of = {
-            value: pd.Timestamp(value).isoformat()
-            for value in bucketed["step_start"].unique()
-        }
-        working = bucketed.assign(_label=bucketed["step_start"].map(label_of))
-    else:
-        working = bucketed.assign(_label=bucketed["position"].astype(str))
-
-    order = (
-        working[["step_start", "_label"]].drop_duplicates().sort_values("step_start")
-    )
-    weight_by_label = working.groupby("_label").size()
-    labels = list(order["_label"])
-    steps_meta = MapFrameSteps(
-        start=labels, weight=[float(weight_by_label[label]) for label in labels]
-    )
-    step_start_to_label = dict(zip(order["step_start"], order["_label"], strict=True))
-    return steps_meta, step_start_to_label
 
 
 def _one_port_rows(
@@ -542,7 +378,7 @@ def _bus_energy(
     contributions: pd.DataFrame,
     steps_meta: MapFrameSteps,
     step_start_to_label: dict[object, str],
-    window: _Window,
+    window: Window,
 ) -> MapFrameBuses:
     """Per-`(bus, carrier)` energy, one column per returned step.
 
@@ -586,7 +422,7 @@ def _branch_flow(
     member_ports: pd.DataFrame,
     steps_meta: MapFrameSteps,
     step_start_to_label: dict[object, str],
-    window: _Window,
+    window: Window,
 ) -> MapFrameBranches:
     """Per-branch flow (`p0`, averaged over each step), the whole transmission set.
 

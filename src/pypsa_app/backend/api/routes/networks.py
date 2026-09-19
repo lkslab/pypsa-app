@@ -42,9 +42,10 @@ from pypsa_app.backend.schemas.network import (
     NetworkResponse,
     NetworkUpdate,
 )
-from pypsa_app.backend.services.map_frames import Step, network_map_frames
+from pypsa_app.backend.services.map_frames import network_map_frames
 from pypsa_app.backend.services.map_geo import network_map
 from pypsa_app.backend.services.map_metrics import network_map_metrics
+from pypsa_app.backend.services.map_time import Step
 from pypsa_app.backend.services.network_load import load_network
 from pypsa_app.backend.services.network_queries import (
     delete_network_and_record,
