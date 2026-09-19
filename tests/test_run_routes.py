@@ -25,6 +25,7 @@ from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.database import get_engine, new_session
 from pypsa_app.backend.models import (
     AgentSession,
+    MonitorKind,
     Network,
     Project,
     ProjectRole,
@@ -37,6 +38,7 @@ from pypsa_app.backend.models import (
     UserStatus,
 )
 from pypsa_app.backend.services import run_dispatch, run_logs, run_storage
+from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
 from pypsa_app.backend.services.project_workdir import project_dir
 from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
@@ -344,6 +346,65 @@ def test_run_responses_carry_agent_session_id(app: FastAPI, db: Session) -> None
     listed = {r["id"]: r["agent_session_id"] for r in data}
     assert listed[str(agent_run.id)] == str(session.id)
     assert listed[str(manual_run.id)] is None
+
+
+def _arm_monitor(db: Session, user: User, project: Project, run: Run) -> None:
+    session = AgentSession(user_id=user.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name="run",
+        message="watching the run",
+    )
+
+
+def test_list_shows_monitored_true_for_the_caller_with_an_armed_monitor(
+    app: FastAPI, db: Session
+) -> None:
+    owner = admin_user(db)
+    project = add_project(db, owner)
+    run = add_run(db, project)
+    _arm_monitor(db, owner, project, run)
+
+    res = TestClient(app).get("/runs/")
+
+    listed = {r["id"]: r["monitored"] for r in res.json()["data"]}
+    assert listed[str(run.id)] is True
+
+
+def test_list_shows_monitored_false_for_a_different_member(
+    app: FastAPI, db: Session
+) -> None:
+    owner = admin_user(db)
+    project = add_project(db, owner)
+    run = add_run(db, project)
+    _arm_monitor(db, owner, project, run)
+    other = add_user(db)
+    add_member(db, project, other)
+    authenticate_as(app, other)
+
+    res = TestClient(app).get("/runs/")
+
+    listed = {r["id"]: r["monitored"] for r in res.json()["data"]}
+    assert listed[str(run.id)] is False
+
+
+def test_get_run_monitored_matches_the_list_value(app: FastAPI, db: Session) -> None:
+    owner = admin_user(db)
+    project = add_project(db, owner)
+    run = add_run(db, project)
+    _arm_monitor(db, owner, project, run)
+
+    client = TestClient(app)
+    detail = client.get(f"/runs/{run.id}").json()
+    listed = {r["id"]: r["monitored"] for r in client.get("/runs/").json()["data"]}
+
+    assert detail["monitored"] is True
+    assert listed[str(run.id)] is True
 
 
 def _add_hpc_backend(db: Session) -> SnakedispatchBackend:

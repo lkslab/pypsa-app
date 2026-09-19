@@ -721,6 +721,7 @@ class TaskOwner(Base):
         ForeignKey("users.id", ondelete="CASCADE"),
         index=True,
     )
+    label: Mapped[str] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP, server_default=func.now(), nullable=False, index=True
     )

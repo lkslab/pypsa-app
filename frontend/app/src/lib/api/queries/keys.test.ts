@@ -74,6 +74,8 @@ describe("keys", () => {
     expect(keys.runConfigDeviations("r1")).toEqual(["run", "r1", "config-deviations"])
     expect(keys.backends()).toEqual(["backends"])
 
+    expect(keys.tasks()).toEqual(["tasks"])
+
     expect(keys.adminNetworks()).toEqual(["admin", "networks"])
     expect(keys.adminNetworksList({ limit: 10 })).toEqual(["admin", "networks", { limit: 10 }])
     expect(keys.adminRuns()).toEqual(["admin", "runs"])

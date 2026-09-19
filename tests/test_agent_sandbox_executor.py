@@ -26,6 +26,7 @@ import pytest
 from agent.admission import SandboxAdmission
 from agent.executor import SandboxBusyError
 from snakedispatch.control import APP_DIR
+from tests.helpers.sandbox_env import NO_NESTED_EGRESS
 
 pytestmark = [
     pytest.mark.kvm,
@@ -210,7 +211,8 @@ async def test_tool_job_has_no_network_but_dryrun_job_does(
         output_cap=4096,
         job="dryrun",
     )
-    assert dryrun_result.exit_code == 0
+    if not NO_NESTED_EGRESS:
+        assert dryrun_result.exit_code == 0
 
 
 async def test_app_dir_is_hidden_and_guest_writes_never_reach_the_host(

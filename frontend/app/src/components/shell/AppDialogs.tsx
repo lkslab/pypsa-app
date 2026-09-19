@@ -25,6 +25,9 @@ const CancelRunConfirm = lazy(() =>
 const DeleteRunConfirm = lazy(() =>
   import("@/features/runs/confirms").then((m) => ({ default: m.DeleteRunConfirm })),
 )
+const CancelTaskConfirm = lazy(() =>
+  import("@/features/tasks/confirms").then((m) => ({ default: m.CancelTaskConfirm })),
+)
 const DeleteReportConfirm = lazy(() =>
   import("@/features/reports/confirms").then((m) => ({ default: m.DeleteReportConfirm })),
 )
@@ -80,6 +83,7 @@ export function AppDialogs() {
       )}
       {open?.kind === "deleteRun" && <DeleteRunConfirm request={open} onOpenChange={onOpenChange} />}
       {open?.kind === "cancelRun" && <CancelRunConfirm request={open} onOpenChange={onOpenChange} />}
+      {open?.kind === "cancelTask" && <CancelTaskConfirm request={open} onOpenChange={onOpenChange} />}
       {open?.kind === "deleteReport" && (
         <DeleteReportConfirm request={open} onOpenChange={onOpenChange} />
       )}

@@ -5248,6 +5248,11 @@
       "title": "Kind",
       "type": "string"
      },
+     "monitored": {
+      "default": false,
+      "title": "Monitored",
+      "type": "boolean"
+     },
      "networks": {
       "default": [],
       "items": {
@@ -5465,6 +5470,11 @@
       ],
       "title": "Kind",
       "type": "string"
+     },
+     "monitored": {
+      "default": false,
+      "title": "Monitored",
+      "type": "boolean"
      },
      "project_id": {
       "format": "uuid",
@@ -5728,6 +5738,80 @@
      "statistic"
     ],
     "title": "StatisticsParams",
+    "type": "object"
+   },
+   "TaskListItem": {
+    "description": "One owned task row in the listing, with its live Prefect-mapped state.",
+    "properties": {
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     },
+     "label": {
+      "title": "Label",
+      "type": "string"
+     },
+     "monitored": {
+      "title": "Monitored",
+      "type": "boolean"
+     },
+     "state": {
+      "enum": [
+       "PENDING",
+       "PROGRESS",
+       "SUCCESS",
+       "FAILURE",
+       "REVOKED"
+      ],
+      "title": "State",
+      "type": "string"
+     },
+     "task_id": {
+      "title": "Task Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "task_id",
+     "label",
+     "state",
+     "created_at",
+     "monitored"
+    ],
+    "title": "TaskListItem",
+    "type": "object"
+   },
+   "TaskListResponse": {
+    "description": "The caller's owned background tasks.",
+    "properties": {
+     "data": {
+      "items": {
+       "$ref": "#/components/schemas/TaskListItem"
+      },
+      "title": "Data",
+      "type": "array"
+     },
+     "meta": {
+      "$ref": "#/components/schemas/ListMeta"
+     }
+    },
+    "required": [
+     "data",
+     "meta"
+    ],
+    "title": "TaskListResponse",
     "type": "object"
    },
    "TaskQueuedResponse": {
@@ -12710,6 +12794,28 @@
     ]
    }
   },
+  "/api/v1/tasks/": {
+   "get": {
+    "description": "List the caller's own background tasks with a live Prefect state.\n\nInherently scoped to the caller, no separate access check needed.",
+    "operationId": "list_tasks_api_v1_tasks__get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TaskListResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "List Tasks",
+    "tags": [
+     "tasks"
+    ]
+   }
+  },
   "/api/v1/tasks/status/{task_id}": {
    "get": {
     "description": "Get status of a background task the caller queued.\n\nSomeone else's task, or one whose ownership record has expired, is a 404.\n\nStates:\n- PENDING: Task is waiting to be processed\n- PROGRESS: Task is running (includes progress metadata)\n- SUCCESS: Task completed successfully\n- FAILURE: Task failed with error\n- REVOKED: Task was cancelled",
@@ -12749,6 +12855,50 @@
      }
     },
     "summary": "Get Task Status",
+    "tags": [
+     "tasks"
+    ]
+   }
+  },
+  "/api/v1/tasks/{task_id}/cancel": {
+   "post": {
+    "description": "Cancel a background task the caller queued.\n\nBest-effort and idempotent. A terminal or already-vanished task still\nanswers 200, its Prefect flow run is set Cancelling, and any monitor the\nassistant armed on it is cleared so no resume turn fires for it.",
+    "operationId": "cancel_task_api_v1_tasks__task_id__cancel_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "task_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Task Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MessageResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Cancel Task",
     "tags": [
      "tasks"
     ]

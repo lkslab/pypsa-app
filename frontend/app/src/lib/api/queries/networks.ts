@@ -115,7 +115,7 @@ export function useImportNetwork() {
         const form = new FormData()
         form.append("file", source.file)
         if (source.projectId) form.append("project_id", source.projectId)
-        return runTask<ImportResult>(`Upload ${source.file.name}`, async () =>
+        return runTask<ImportResult>(async () =>
           unwrap(
             // The generated type describes the multipart field, not the FormData
             // carrying it; openapi-fetch passes a FormData body through untouched.
@@ -123,7 +123,7 @@ export function useImportNetwork() {
           ),
         )
       }
-      return runTask<ImportResult>("Import from URL", async () =>
+      return runTask<ImportResult>(async () =>
         unwrap(
           await api.POST("/api/v1/networks/from-url", {
             body: { url: source.url, project_id: source.projectId },

@@ -2145,6 +2145,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tasks/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Tasks
+         * @description List the caller's own background tasks with a live Prefect state.
+         *
+         *     Inherently scoped to the caller, no separate access check needed.
+         */
+        get: operations["list_tasks_api_v1_tasks__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tasks/status/{task_id}": {
         parameters: {
             query?: never;
@@ -2168,6 +2190,30 @@ export interface paths {
         get: operations["get_task_status_api_v1_tasks_status__task_id__get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tasks/{task_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Task
+         * @description Cancel a background task the caller queued.
+         *
+         *     Best-effort and idempotent: a terminal or already-vanished task still
+         *     answers 200, its Prefect flow run is set Cancelling and any monitor the
+         *     assistant armed on it is cleared so no resume turn fires for it.
+         */
+        post: operations["cancel_task_api_v1_tasks__task_id__cancel_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4193,6 +4239,11 @@ export interface components {
              */
             kind: "study" | "baseline" | "bundle";
             /**
+             * Monitored
+             * @default false
+             */
+            monitored: boolean;
+            /**
              * Networks
              * @default []
              */
@@ -4268,6 +4319,11 @@ export interface components {
              * @enum {string}
              */
             kind: "study" | "baseline" | "bundle";
+            /**
+             * Monitored
+             * @default false
+             */
+            monitored: boolean;
             /**
              * Project Id
              * Format: uuid
@@ -4376,6 +4432,39 @@ export interface components {
              * @enum {string}
              */
             statistic: "capacity_factor" | "capex" | "curtailment" | "energy_balance" | "expanded_capacity" | "expanded_capex" | "fom" | "installed_capacity" | "installed_capex" | "market_value" | "opex" | "optimal_capacity" | "overnight_cost" | "prices" | "revenue" | "supply" | "system_cost" | "transmission" | "withdrawal";
+        };
+        /**
+         * TaskListItem
+         * @description One owned task row in the listing, with its live Prefect-mapped state.
+         */
+        TaskListItem: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Error */
+            error?: string | null;
+            /** Label */
+            label: string;
+            /** Monitored */
+            monitored: boolean;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "PENDING" | "PROGRESS" | "SUCCESS" | "FAILURE" | "REVOKED";
+            /** Task Id */
+            task_id: string;
+        };
+        /**
+         * TaskListResponse
+         * @description The caller's owned background tasks.
+         */
+        TaskListResponse: {
+            /** Data */
+            data: components["schemas"]["TaskListItem"][];
+            meta: components["schemas"]["ListMeta"];
         };
         /**
          * TaskQueuedResponse
@@ -8522,6 +8611,26 @@ export interface operations {
             };
         };
     };
+    list_tasks_api_v1_tasks__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskListResponse"];
+                };
+            };
+        };
+    };
     get_task_status_api_v1_tasks_status__task_id__get: {
         parameters: {
             query?: never;
@@ -8540,6 +8649,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TaskStatusResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_task_api_v1_tasks__task_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageResponse"];
                 };
             };
             /** @description Validation Error */

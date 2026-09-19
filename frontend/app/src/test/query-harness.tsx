@@ -185,6 +185,7 @@ export const RUN: components["schemas"]["RunResponse"] = {
   project_id: "p1",
   effective_role: "editor",
   has_config_snapshot: false,
+  monitored: false,
   networks: [],
 }
 
