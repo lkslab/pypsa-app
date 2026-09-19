@@ -18,6 +18,7 @@ export type DialogRequest =
   | { kind: "deleteNetwork"; id: string; label: string; admin?: boolean }
   | { kind: "deleteRun"; id: string; label: string; admin?: boolean }
   | { kind: "cancelRun"; id: string; label: string }
+  | { kind: "cancelTask"; id: string; label: string }
   | { kind: "deleteReport"; id: string; label: string }
   /** Closing tabs whose edits exist nowhere but memory. See stores/close-guard.ts. */
   | { kind: "discardTab"; groupId: string; key: string; mode: "close" | "closeOthers" }

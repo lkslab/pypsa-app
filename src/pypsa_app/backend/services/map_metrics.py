@@ -42,6 +42,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "ONE_PORT_COMPONENTS",
+    "RESULT_OUTPUTS",
     "MapBranchMetrics",
     "MapBusMetrics",
     "MapMetrics",
@@ -77,7 +78,7 @@ UNITS: dict[str, str] = {
 }
 
 # A record holding any of these output frames has been solved.
-_RESULT_OUTPUTS = frozenset({"p_nom_opt", "s_nom_opt", "e_nom_opt", "p", "p0"})
+RESULT_OUTPUTS = frozenset({"p_nom_opt", "s_nom_opt", "e_nom_opt", "p", "p0"})
 
 # Mirrors `n.nyears` under the record's own no-weightings assumption. With
 # unit snapshot weightings (the record stores none), `nyears` is exactly the
@@ -134,7 +135,7 @@ def network_map_metrics(record_path: Path, bus_carrier: str | None) -> MapMetric
     otherwise.
     """
     with record_sql(record_path) as sql:
-        has_results = bool(sql.outputs & _RESULT_OUTPUTS)
+        has_results = bool(sql.outputs & RESULT_OUTPUTS)
         if "Bus" not in sql.components:
             return _empty_metrics()
 

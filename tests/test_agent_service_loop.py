@@ -1,10 +1,13 @@
 """The loop translates a PydanticAI run into the SSE event protocol."""
 
 import json
+from datetime import date
 from pathlib import Path
 
 import httpx
+import pytest
 import respx
+from pydantic import BaseModel, ValidationError
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.models.test import TestModel
 
@@ -14,14 +17,30 @@ from agent.schemas import (
     AppConfig,
     ArmedMonitor,
     ExecConfig,
+    KnowledgeConfig,
     ModelConfig,
     MonitorContext,
     ProjectDirInfo,
     RecordedEntry,
+    SubagentBlock,
     TextEntry,
     TurnRequest,
 )
+from agent.subagent_tools import build_agent
+from agent.subagents import (
+    ArtifactsGrant,
+    FiguresGrant,
+    ShellGrant,
+    WorkdirWriteGrant,
+    register,
+    unregister,
+)
 from agent.tools import agent
+from tests.helpers.subagents import fixture_config, registered_fixture
+
+__all__ = ["registered_fixture"]
+
+FIXTURE_KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 
 
 class _RecordingExecutor:
@@ -90,6 +109,39 @@ def _exec_request(
             workflow_url="http://repo",
             workdir="/nonexistent/projects/dead0000-0000-0000-0000-000000000000",
         ),
+    )
+
+
+def _subagent_request(
+    name: str = "fixture_scout",
+    subagent_input: dict | None = None,
+    call_id: str | None = "call_1",
+    depth: int = 1,
+    history: list | None = None,
+    project: ProjectDirInfo | None = None,
+    exec_config: ExecConfig | None = None,
+    knowledge: KnowledgeConfig | None = None,
+) -> TurnRequest:
+    return TurnRequest(
+        session_id="s1",
+        message_id="m1",
+        user_id="u1",
+        subagent=SubagentBlock(
+            name=name,
+            input=subagent_input or {"question": "What is peak load?"},
+            call_id=call_id,
+            depth=depth,
+        ),
+        history=history or [],
+        model=ModelConfig(
+            model="claude-sonnet-4-5",
+            api_key="k",
+            base_url="https://api.anthropic.com/v1/",
+        ),
+        app=AppConfig(base_url="http://app:8000", turn_token="tok"),
+        exec=exec_config,
+        project=project,
+        knowledge=knowledge,
     )
 
 
@@ -962,3 +1014,310 @@ async def test_tool_call_budget_exhausted_yields_budget_error() -> None:
     assert history["messages"]
     assert names.index("history") < names.index("error")
     assert names.index("usage") < names.index("error")
+
+
+# --- subagent turns -----------------------------------------------------------
+
+
+async def test_subagent_block_runs_the_fixture_and_ends_with_an_envelope(
+    registered_fixture,
+) -> None:
+    with build_agent(registered_fixture).override(
+        model=TestModel(
+            call_tools=[], custom_output_args={"summary": "ok", "confidence": "high"}
+        )
+    ):
+        events = [e async for e in turn_events(_subagent_request())]
+
+    names = [n for n, _ in events]
+    assert names[-1] == "done"
+    assert names.count("done") == 1
+    assert "error" not in names
+    output = next(d for n, d in events if n == "output")
+    assert output["output"] == {"summary": "ok", "confidence": "high"}
+    assert output["error"] is None
+    assert output["requests"] > 0
+    assert output["input_tokens"] > 0
+
+
+async def test_subagent_streams_tool_events_and_ends_with_an_envelope(
+    registered_fixture,
+) -> None:
+    request = _subagent_request(
+        knowledge=KnowledgeConfig(root=str(FIXTURE_KNOWLEDGE_ROOT))
+    )
+    with build_agent(registered_fixture).override(
+        model=TestModel(
+            call_tools=["list_topics"],
+            custom_output_args={"summary": "ok", "confidence": "high"},
+        )
+    ):
+        events = [e async for e in turn_events(request)]
+
+    names = [n for n, _ in events]
+    assert "tool-call" in names
+    assert "tool-result" in names
+    assert names[-1] == "done"
+    assert names.count("done") == 1
+    output = next(d for n, d in events if n == "output")
+    assert output["output"] == {"summary": "ok", "confidence": "high"}
+    assert output["requests"] > 0
+
+
+class _DatedBrief(BaseModel):
+    summary: str
+    as_of: date
+
+
+async def test_subagent_envelope_serializes_a_non_str_output_field_as_json() -> None:
+    """A subagent output model can carry a field that is not JSON-native
+    (here a `date`); the envelope must serialize it (`model_dump(mode="json")`)
+    since `turn_sse` frames the `output` event with plain `json.dumps`, which
+    would raise `TypeError` on a lingering Python `date` object."""
+    config = fixture_config(name="scout-dated-output", output_model=_DatedBrief)
+    register(config)
+    try:
+        with build_agent(config).override(
+            model=TestModel(
+                call_tools=[],
+                custom_output_args={"summary": "ok", "as_of": "2026-01-01"},
+            )
+        ):
+            events = [
+                e
+                async for e in turn_events(_subagent_request(name="scout-dated-output"))
+            ]
+
+        output = next(d for n, d in events if n == "output")
+        assert output["output"] == {"summary": "ok", "as_of": "2026-01-01"}
+        json.dumps(output)  # must not raise TypeError on a lingering date object
+    finally:
+        unregister(config.name)
+
+
+async def test_subagent_request_budget_exhausted_yields_budget_envelope(
+    registered_fixture,
+) -> None:
+    """A model that never stops calling a granted tool exhausts the
+    subagent's own request budget instead of running forever."""
+    request = _subagent_request(
+        knowledge=KnowledgeConfig(root=str(FIXTURE_KNOWLEDGE_ROOT))
+    )
+
+    async def stream_model(messages, info: AgentInfo):
+        yield {0: DeltaToolCall(name="list_topics", json_args="{}")}
+
+    with build_agent(registered_fixture).override(
+        model=FunctionModel(stream_function=stream_model)
+    ):
+        events = [e async for e in turn_events(request)]
+
+    names = [n for n, _ in events]
+    output = next(d for n, d in events if n == "output")
+    assert output["error"] == "request budget of 25 exhausted"
+    assert output["requests"] > 0
+    error = next(d for n, d in events if n == "error")
+    assert error == {"kind": "budget", "message": "request budget of 25 exhausted"}
+    assert names[-1] == "done"
+    assert names.count("done") == 1
+    assert "history" in names
+    assert "usage" in names
+    assert names.index("output") < names.index("error")
+
+
+async def test_subagent_agent_info_carries_only_granted_tools() -> None:
+    """Only the tools the config's grants derive reach the model, plus none
+    of the consultant's own toolset."""
+    config = fixture_config(
+        name="scout-agentinfo",
+        output_model=None,
+        grants=(ShellGrant(), ArtifactsGrant(), FiguresGrant()),
+    )
+    register(config)
+    try:
+        received_info: list[AgentInfo] = []
+
+        async def stream_model(messages, info: AgentInfo):
+            received_info.append(info)
+            yield "no tools needed"
+
+        request = _subagent_request(name="scout-agentinfo")
+        with build_agent(config).override(
+            model=FunctionModel(stream_function=stream_model)
+        ):
+            [e async for e in turn_events(request)]
+
+        assert received_info
+        names = {t.name for t in received_info[0].function_tools}
+        assert names == {
+            "run_shell",
+            "run_python",
+            "read_artifact",
+            "write_artifact",
+            "edit_artifact",
+            "attach_figure",
+        }
+    finally:
+        unregister(config.name)
+
+
+async def test_subagent_write_outside_scope_is_refused_through_the_loop(
+    tmp_path: Path,
+) -> None:
+    config = fixture_config(
+        name="scout-scope",
+        output_model=None,
+        grants=(WorkdirWriteGrant(prefixes=("notes",)),),
+    )
+    register(config)
+    try:
+        project = ProjectDirInfo(
+            project_id="dead0000-0000-0000-0000-000000000000",
+            workflow_url="http://repo",
+            workdir=str(tmp_path),
+        )
+        exec_config = ExecConfig(
+            python="python3",
+            timeout=30,
+            output_cap=4096,
+            default_repo_url="http://repo",
+            dryrun_timeout=300,
+        )
+
+        async def stream_model(messages, info: AgentInfo):
+            if len(messages) == 1:
+                args = json.dumps({"path": "config/base.yaml", "content": "x"})
+                yield {0: DeltaToolCall(name="write_file", json_args=args)}
+            else:
+                yield "done"
+
+        request = _subagent_request(
+            name="scout-scope", project=project, exec_config=exec_config
+        )
+        with build_agent(config).override(
+            model=FunctionModel(stream_function=stream_model)
+        ):
+            events = [e async for e in turn_events(request)]
+
+        result = next(d for n, d in events if n == "tool-result")
+        assert "outside this subagent's write scope" in result["summary"]
+        names = [n for n, _ in events]
+        assert names[-1] == "done"
+    finally:
+        unregister(config.name)
+
+
+async def test_subagent_callable_instructions_reach_the_model_request() -> None:
+    def dynamic_instructions(ctx: object) -> str:
+        return "Dynamic scope note."
+
+    config = fixture_config(
+        name="scout-dynamic-instr",
+        instructions=dynamic_instructions,
+        grants=(),
+        output_model=None,
+    )
+    register(config)
+    try:
+        received: list[list] = []
+
+        async def stream_model(messages, info: AgentInfo):
+            received.append(list(messages))
+            yield "ok"
+
+        request = _subagent_request(name="scout-dynamic-instr")
+        with build_agent(config).override(
+            model=FunctionModel(stream_function=stream_model)
+        ):
+            [e async for e in turn_events(request)]
+
+        assert received
+        instructions = received[0][-1].instructions or ""
+        assert "Dynamic scope note." in instructions
+    finally:
+        unregister(config.name)
+
+
+async def test_subagent_unknown_name_yields_refusal_envelope() -> None:
+    request = _subagent_request(name="does-not-exist")
+
+    events = [e async for e in turn_events(request)]
+
+    names = [n for n, _ in events]
+    assert names == ["output", "error", "done"]
+    output = next(d for n, d in events if n == "output")
+    assert output["error"] == "unknown subagent 'does-not-exist'"
+    assert output["output"] is None
+    assert output["requests"] == 0
+    error = next(d for n, d in events if n == "error")
+    assert error == {
+        "kind": "subagent",
+        "message": "unknown subagent 'does-not-exist'",
+    }
+
+
+async def test_subagent_depth_over_cap_yields_refusal_envelope(
+    registered_fixture,
+) -> None:
+    request = _subagent_request(depth=3)
+
+    events = [e async for e in turn_events(request)]
+
+    names = [n for n, _ in events]
+    assert names == ["output", "error", "done"]
+    error = next(d for n, d in events if n == "error")
+    assert error == {
+        "kind": "subagent",
+        "message": "subagent depth cap of 2 exceeded",
+    }
+
+
+async def test_subagent_invalid_input_yields_refusal_envelope(
+    registered_fixture,
+) -> None:
+    """The refusal renders a compact `field: message` per error, not
+    pydantic's own `str(ValidationError)` dump (`input_value=...`,
+    `[type=missing, ...]`, an `errors.pydantic.dev` URL)."""
+    request = _subagent_request(subagent_input={"detail": "missing the question"})
+
+    events = [e async for e in turn_events(request)]
+
+    names = [n for n, _ in events]
+    assert names == ["output", "error", "done"]
+    error = next(d for n, d in events if n == "error")
+    assert error["kind"] == "subagent"
+    assert error["message"] == "question: Field required"
+    assert "input_value" not in error["message"]
+    assert "errors.pydantic.dev" not in error["message"]
+
+
+def test_turn_request_requires_prompt_or_subagent() -> None:
+    with pytest.raises(ValidationError):
+        TurnRequest(
+            session_id="s1",
+            message_id="m1",
+            user_id="u1",
+            model=ModelConfig(
+                model="claude-sonnet-4-5",
+                api_key="k",
+                base_url="https://api.anthropic.com/v1/",
+            ),
+            app=AppConfig(base_url="http://app:8000", turn_token="tok"),
+        )
+
+
+def test_turn_request_rejects_prompt_together_with_subagent() -> None:
+    with pytest.raises(ValidationError):
+        TurnRequest(
+            session_id="s1",
+            message_id="m1",
+            user_id="u1",
+            prompt="hi",
+            subagent=SubagentBlock(name="fixture_scout", input={"question": "q"}),
+            model=ModelConfig(
+                model="claude-sonnet-4-5",
+                api_key="k",
+                base_url="https://api.anthropic.com/v1/",
+            ),
+            app=AppConfig(base_url="http://app:8000", turn_token="tok"),
+        )
