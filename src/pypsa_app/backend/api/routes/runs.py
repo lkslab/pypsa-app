@@ -37,6 +37,7 @@ from pypsa_app.backend.schemas.run import (
     RunResponse,
 )
 from pypsa_app.backend.services import run_control
+from pypsa_app.backend.services.agent.monitors import armed_subject_ids
 from pypsa_app.backend.services.backend_registry import BackendRegistry
 from pypsa_app.backend.services.callback import send_pending
 from pypsa_app.backend.services.config_deviations import compute_deviations
@@ -123,7 +124,8 @@ async def create_run(
             "backend": backend.name,
         },
     )
-    return run_response(run, access)
+    monitored = run.id in armed_subject_ids(db, user=user, subject_ids=[run.id])
+    return run_response(run, access, monitored=monitored)
 
 
 @router.get("/")
@@ -139,6 +141,8 @@ def list_runs(
 @router.get("/{run_id}")
 def get_run(
     auth: Annotated[Authorized[Run], Depends(require_run())],
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_active_user)],
 ) -> RunResponse:
     """Get run detail, read straight off the row.
 
@@ -146,7 +150,10 @@ def get_run(
     (``tasks/run_flow.py``, with the reconcile poller as crash net), so this
     never refreshes anything live.
     """
-    return run_response(auth.model, auth.access)
+    monitored = auth.model.id in armed_subject_ids(
+        db, user=user, subject_ids=[auth.model.id]
+    )
+    return run_response(auth.model, auth.access, monitored=monitored)
 
 
 @router.get("/{run_id}/jobs")

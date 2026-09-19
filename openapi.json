@@ -5248,6 +5248,11 @@
       "title": "Kind",
       "type": "string"
      },
+     "monitored": {
+      "default": false,
+      "title": "Monitored",
+      "type": "boolean"
+     },
      "networks": {
       "default": [],
       "items": {
@@ -5465,6 +5470,11 @@
       ],
       "title": "Kind",
       "type": "string"
+     },
+     "monitored": {
+      "default": false,
+      "title": "Monitored",
+      "type": "boolean"
      },
      "project_id": {
       "format": "uuid",
