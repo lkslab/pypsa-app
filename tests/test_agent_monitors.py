@@ -314,6 +314,22 @@ def _success_flow() -> dict:
     }
 
 
+@flow(name="test-monitor-task-success-uuid-request", persist_result=True)
+def _success_flow_with_uuid_request() -> dict:
+    """A flow result carrying a raw ``UUID``, the shape `_execute`'s
+    un-dumped ``model_dump()`` used to leak into a persisted `TaskResult`
+    before it always dumped with ``mode="json"``. Prefect's own result
+    serializer accepts it fine; the app's JSON outcome column does not."""
+    return {
+        "status": "success",
+        "task_id": "x",
+        "generated_at": None,
+        "data": None,
+        "request": {"project_id": uuid.uuid4()},
+        "error": None,
+    }
+
+
 @flow(name="test-monitor-task-error-result", persist_result=True)
 def _error_result_flow() -> dict:
     return {
@@ -364,6 +380,38 @@ async def test_evaluate_monitors_task_fires_success(app: FastAPI, db: Session) -
     assert monitor.state == MonitorState.FIRED
     assert monitor.outcome["state"] == "SUCCESS"
     assert monitor.outcome["result"]["data"] == {"count": 3}
+
+
+@pytest.mark.prefect
+async def test_evaluate_monitors_task_fires_with_uuid_in_result_survives(
+    app: FastAPI, db: Session
+) -> None:
+    """A raw ``UUID`` inside the flow result must not crash the whole
+    ``evaluate_monitors`` batch at commit time (the live bug this guards
+    against: one poisoned outcome failed the entire reconcile tick, forever,
+    once any task monitor's subject succeeded). The monitor still fires, its
+    outcome persists, and the id round-trips as a plain string."""
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    state = _success_flow_with_uuid_request(return_state=True)
+    subject_id = state.state_details.flow_run_id
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.TASK,
+        subject_id=subject_id,
+        name="workspace clone",
+        message="watching",
+    )
+
+    await monitors_module.evaluate_monitors()
+
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.FIRED
+    project_id = monitor.outcome["result"]["request"]["project_id"]
+    assert isinstance(project_id, str)
+    assert uuid.UUID(project_id) is not None
 
 
 @pytest.mark.prefect

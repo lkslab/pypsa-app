@@ -233,15 +233,28 @@ def active_monitors(
     return by_session
 
 
+def _json_safe(outcome: dict[str, Any]) -> dict[str, Any]:
+    """Coerce ``outcome`` to plain JSON before it reaches the JSON column.
+
+    A task-kind outcome carries a flow's persisted ``TaskResult`` almost
+    verbatim (``_decide_task_monitor``), so a value that slipped past that
+    boundary as something other than plain JSON (a stray ``UUID``, say)
+    would otherwise only surface as a crash at commit time here, taking the
+    whole ``evaluate_monitors`` batch down with it. ``default=str`` is the
+    same fallback ``_task_success_text`` already applies to a task's result.
+    """
+    return cast("dict[str, Any]", json.loads(json.dumps(outcome, default=str)))
+
+
 def _fire(monitor: AgentMonitor, outcome: dict[str, Any], now: datetime) -> None:
     monitor.state = MonitorState.FIRED
-    monitor.outcome = outcome
+    monitor.outcome = _json_safe(outcome)
     monitor.settled_at = now
 
 
 def _clear(monitor: AgentMonitor, outcome: dict[str, Any], now: datetime) -> None:
     monitor.state = MonitorState.CLEARED
-    monitor.outcome = outcome
+    monitor.outcome = _json_safe(outcome)
     monitor.settled_at = now
 
 
@@ -256,7 +269,7 @@ def _maybe_expire(
     """
     if monitor.deadline is not None and monitor.deadline <= now:
         monitor.state = MonitorState.EXPIRED
-        monitor.outcome = {"expired": True, **current}
+        monitor.outcome = _json_safe({"expired": True, **current})
         monitor.settled_at = now
 
 

@@ -71,7 +71,7 @@ def _execute(name: str, func: Callable[..., Any], **kwargs: Any) -> TaskResult:
                     generated_at=datetime.now(UTC).replace(tzinfo=None).isoformat(),
                     data=data,
                     request=kwargs,
-                ).model_dump(),
+                ).model_dump(mode="json"),
             )
         except Exception as e:
             logger.exception(
@@ -88,7 +88,7 @@ def _execute(name: str, func: Callable[..., Any], **kwargs: Any) -> TaskResult:
                 "TaskResult",
                 TaskResultResponse(
                     status="error", task_id=task_id, error=sanitize_task_error(e)
-                ).model_dump(),
+                ).model_dump(mode="json"),
             )
 
 
