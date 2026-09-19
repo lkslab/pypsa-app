@@ -14,9 +14,33 @@ import type { RunSummary, TaskListItem } from "@/lib/api/client"
 import { showDialog } from "@/stores/dialogs"
 import { useAuth } from "@/stores/auth"
 
-/** Watched-by-the-assistant mark, shared by task and run rows. */
-function MonitoredMark() {
-  return <Eye className="size-3 text-muted-foreground" aria-label="Watched by the assistant" />
+/** Timestamp and the watched mark, kept on one line and never squeezed, so a
+ * task row and a run row line their trailing meta up the same way. */
+function RowMeta({ at, monitored }: { at: string; monitored: boolean }) {
+  return (
+    <div className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+      <span className="whitespace-nowrap">
+        <DateTime value={at} />
+      </span>
+      {monitored && (
+        <Eye className="size-3 shrink-0" aria-label="Watched by the assistant" />
+      )}
+    </div>
+  )
+}
+
+/** Cancel affordance shown while a row is still live. */
+function CancelButton({ label, onCancel }: { label: string; onCancel: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      className="shrink-0 text-muted-foreground hover:text-foreground"
+      onClick={onCancel}
+    >
+      <Ban className="size-4" />
+    </button>
+  )
 }
 
 function TaskRow({ task }: { task: TaskListItem }) {
@@ -32,26 +56,17 @@ function TaskRow({ task }: { task: TaskListItem }) {
         <XCircle className="size-4 shrink-0 text-destructive" />
       )}
       <div className="min-w-0 flex-1">
-        <div className="flex items-baseline gap-2">
-          <span className="truncate font-medium">{task.label}</span>
-          <span className="text-xs text-muted-foreground">
-            <DateTime value={task.created_at} />
-          </span>
-          {task.monitored && <MonitoredMark />}
-        </div>
+        <div className="truncate font-medium">{task.label}</div>
         {task.state === "FAILURE" && task.error && (
           <div className="truncate text-xs text-destructive">{task.error}</div>
         )}
       </div>
+      <RowMeta at={task.created_at} monitored={task.monitored} />
       {running && (
-        <button
-          type="button"
-          aria-label="Cancel task"
-          className="text-muted-foreground hover:text-foreground"
-          onClick={() => showDialog({ kind: "cancelTask", id: task.task_id, label: task.label })}
-        >
-          <Ban className="size-4" />
-        </button>
+        <CancelButton
+          label="Cancel task"
+          onCancel={() => showDialog({ kind: "cancelTask", id: task.task_id, label: task.label })}
+        />
       )}
     </div>
   )
@@ -67,26 +82,17 @@ function RunRow({ run }: { run: RunSummary }) {
         to={projectPath(run.project_id, { kind: "run", runId: run.id })}
         className="flex min-w-0 flex-1 items-center gap-3"
       >
-        <RunStatusBadge status={run.status} />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-baseline gap-2">
-            <span className="truncate font-medium">{label}</span>
-            <span className="text-xs text-muted-foreground">
-              <DateTime value={run.created_at} />
-            </span>
-            {run.monitored && <MonitoredMark />}
-          </div>
-        </div>
+        <span className="shrink-0">
+          <RunStatusBadge status={run.status} />
+        </span>
+        <span className="min-w-0 flex-1 truncate font-medium">{label}</span>
+        <RowMeta at={run.created_at} monitored={run.monitored} />
       </Link>
       {live && (
-        <button
-          type="button"
-          aria-label="Cancel run"
-          className="text-muted-foreground hover:text-foreground"
-          onClick={() => showDialog({ kind: "cancelRun", id: run.id, label })}
-        >
-          <Ban className="size-4" />
-        </button>
+        <CancelButton
+          label="Cancel run"
+          onCancel={() => showDialog({ kind: "cancelRun", id: run.id, label })}
+        />
       )}
     </div>
   )
