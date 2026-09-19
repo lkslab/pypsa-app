@@ -59,7 +59,7 @@ SERIES_TYPES: frozenset[str] = frozenset(
 
 _MAX_OPTION_BYTES = 256 * 1024
 _MAX_TOTAL_CELLS = 200_000
-_MAX_SERIES = 50
+MAX_SERIES = 50
 # The chart slot height a figure may ask the card for, in px.
 MIN_HEIGHT = 240
 MAX_HEIGHT = 960
@@ -411,11 +411,11 @@ def _check_series(
         )
         return
 
-    if len(series_list) > _MAX_SERIES:
+    if len(series_list) > MAX_SERIES:
         findings.append(
             Finding(
                 f"{root_path}.series",
-                f"{len(series_list)} series exceeds the limit of {_MAX_SERIES}",
+                f"{len(series_list)} series exceeds the limit of {MAX_SERIES}",
                 "reduce the number of series or split into multiple figures",
             )
         )

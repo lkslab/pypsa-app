@@ -102,6 +102,10 @@ def _status(run_id: str, scenarios: list[tuple[str, bool]]) -> dict:
         ],
         "verdict": None,
         "failed_scenarios": [],
+        # The route's failure fields, null on a run that ended cleanly.
+        "status_reason": None,
+        "error": None,
+        "failed_job": None,
     }
 
 
@@ -499,6 +503,14 @@ def test_the_analyst_is_registered_for_the_context_tab() -> None:
     assert "datasetId" in RESULTS_INSTRUCTIONS
 
 
+def test_the_energy_flows_recipe_names_its_statistics_and_the_upstream_walk() -> None:
+    recipe = RESULTS_INSTRUCTIONS.replace("\n   ", " ")
+    assert 'energy_balance(groupby=["bus_carrier", "carrier"])' in recipe
+    assert 'n.statistics.curtailment(groupby="carrier")' in RESULTS_INSTRUCTIONS
+    assert "walks upstream through the links" in RESULTS_INSTRUCTIONS
+    assert '"<store> charging"' in RESULTS_INSTRUCTIONS
+
+
 def _mock_draw() -> respx.Route:
     def respond(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
@@ -601,8 +613,21 @@ async def test_draw_figure_posts_the_numbers_and_announces_the_chip(
 
 
 def test_the_analyst_instructions_name_the_draw_kinds() -> None:
-    for kind in ("grouped_bars", "capacity_map", "sankey", "energy_balance"):
+    for kind in (
+        "grouped_bars",
+        "capacity_map",
+        "sankey",
+        "energy_balance",
+        "emission_pathways",
+        "duration_curves",
+        "time_series",
+        "cost_breakdown",
+        "cost_treemap",
+    ):
         assert kind in RESULTS_INSTRUCTIONS
+    assert "n.buses_t.marginal_price" in RESULTS_INSTRUCTIONS
+    assert 'n.statistics.capex(groupby="carrier")' in RESULTS_INSTRUCTIONS
+    assert "bn EUR/a" in RESULTS_INSTRUCTIONS
     assert "regions_file" in RESULTS_INSTRUCTIONS
     assert "never by nice name" in RESULTS_INSTRUCTIONS
     assert "extraction quantity" in RESULTS_INSTRUCTIONS

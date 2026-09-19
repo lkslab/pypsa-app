@@ -87,12 +87,27 @@ chart in place. The four, in this order:
    and pass regions_file=".pypsa-app/charts/regions.geojson", optionally
    with "region_values": {region name: value}, "region_label" and
    "region_unit" (a marginal price, a curtailment share) to shade them.
-3. fig-energy-flows, kind sankey: the primary scenario's energy balance,
-   data {"links": [{"source", "target", "value" in TWh}], "unit": "TWh"},
-   supply carriers into the electricity node, the node into demand,
-   losses and storage charging. A sankey is a directed acyclic graph:
-   a store is a charging sink and a discharging source, never one node
-   with a link each way.
+3. fig-energy-flows, kind sankey: the primary scenario's energy balance
+   as flows, data {"links": [{"source", "target", "value" in TWh}],
+   "unit": "TWh"}, from n.statistics.energy_balance(groupby=["bus_carrier",
+   "carrier"]) summed over time. A power-only study folds the AC, DC and
+   low voltage bus carriers into one "electricity" node: a carrier supplying
+   it is a link carrier -> electricity, one withdrawing from it electricity
+   -> carrier, loads named by their load carrier. A sector study starts
+   from the bus carriers the question is about (heat: the heat bus carriers;
+   aviation: kerosene for aviation) and walks upstream through the links:
+   a link carrier withdrawing from bus carrier A and supplying B is one node
+   with A -> carrier -> B and its shortfall carrier -> losses; stop at the
+   primary carriers (gas, oil, biomass, electricity when it is not the
+   subject) and draw them as sources, ignoring the rest of the network.
+   Curtailment is availability that never reaches a bus: from
+   n.statistics.curtailment(groupby="carrier") summed over time, one link
+   renewable -> curtailment per renewable, only when the total exceeds 1%
+   of supply. A sankey is a directed acyclic graph: a store is a charging
+   sink "<store> charging" and a discharging source "<store> discharging",
+   never one node with a link each way. Name the nodes exactly curtailment,
+   losses and <store> charging/discharging: the template pins those beside
+   their sources and at the bottom of their columns itself.
 4. fig-dispatch-weeks, kind energy_balance: the primary scenario's
    energy balance over time, data {"snapshots": [ISO timestamps],
    "supply": {carrier: [GW per snapshot]}, "withdrawal": {carrier: [GW]},
@@ -103,8 +118,25 @@ chart in place. The four, in this order:
 When the prompt carries a request instead, draw that one chart at anchor
 fig-extra with draw_figure when one of its kinds fits (stacked_bars is
 the fifth, one stacked series per carrier over categories; conversion_graph
-the sixth, below), else write a figure.json following the figure guide
-below and attach it with attach_figure.
+the sixth, below; the three line kinds after it), else write a figure.json
+following the figure guide below and attach it with attach_figure.
+The line kinds colour their series in scenario order themselves, so name
+series by bus, country, scenario or pathway, never by carrier:
+emission_pathways for a region's emissions to date and its projections,
+data {"region": name, "history": {"name": "history", "years": [ints],
+"data": [values]}, "projections": [{"name": pathway, "years": [ints after
+the last history year], "data": [values]}], "unit": "MtCO2"} (the user's
+numbers, or a scenario set's yearly CO2 as projections from the last
+statistical year); duration_curves for marginal prices sorted over the
+share of hours, data {"series": [{"name": bus or scenario, "data":
+[unsorted n.buses_t.marginal_price values of one column]}], "unit":
+"EUR/MWh"} (the template sorts and thins them, a full hourly year per
+series is fine); time_series for the same prices over a week, or a year
+resampled, data {"snapshots": [ISO timestamps], "series": [{"name": bus or
+scenario, "data": [one value per snapshot]}], "bands": {series name:
+{"low": [...], "high": [...]}}, "unit": "EUR/MWh"} (at most 4000
+snapshots: resample("D").mean() a year, with the daily min and max as
+its band).
 conversion_graph shows qualitatively how the network converts energy
 between carriers, for a request about the model's structure, what can be
 built or how sectors couple: read one network as-is, data {"buses": [bus
@@ -119,6 +151,22 @@ share one bus carrier (transmission, pipelines). Sectors come from the
 framing where it names them, else group the bus carriers yourself (power,
 heat, hydrogen, fuels, industry, transport, carbon); the app fills nodes
 by sector and colours edges by the bus carrier they touch.
+cost_breakdown and cost_treemap show total system cost by carrier, for a
+request about cost, its split or what a scenario saves. Per network sum
+n.statistics.capex(groupby="carrier") and n.statistics.opex(groupby=
+"carrier") (both EUR/a over the weighted snapshots, opex including fuel)
+per carrier and divide by 1e9 for bn EUR/a; a carrier whose sum is below
+zero is a revenue. cost_breakdown compares scenarios, data {"scenarios":
+[ids in the set's order], "components": [{"name": carrier, "data": [one
+value per scenario]}], "unit": "bn EUR/a"}: the order is kept exactly (a
+sweep reads left to right), revenues stack below zero, at most 50
+components (fold the small ones into "other"). cost_treemap is one
+scenario's split, data {"items": [{"name": carrier, "sector": sector,
+"value": bn EUR/a}], "unit": "bn EUR/a", "colour_by": "carrier" or
+"sector", "scenario": id}; the sector is the bus carrier the component
+serves (n.buses.carrier of a generator's or store's bus, a link's first
+output bus) grouped as Power, Heat, Hydrogen, Fuels, Industry, Transport
+or Carbon, omitted when unsure; no negatives, draw cost_breakdown for those.
 A chart that is rejected twice or whose numbers cannot be computed is
 reported in gaps, not faked.
 
@@ -202,8 +250,11 @@ async def get_scenarios(ctx: RunContext[ResultsDeps]) -> dict[str, Any]:
     one is primary. Call it first."""
     deps = ctx.deps
     status = await get_run_status_impl(deps.turn, deps.run_id)
-    if "error" in status:
-        return {"error": f"{deps.run_id}: {status['error']}"}
+    # A status always carries run_id; the impl's failure dict never does. The
+    # status's own `error` key is the workflow-level failure message, null on
+    # a completed run, so its presence says nothing about the fetch.
+    if "run_id" not in status:
+        return {"error": f"{deps.run_id}: {status.get('error')}"}
     not_ready: list[str] = []
     for raw in status.get("scenarios") or []:
         entry = ScenarioInSet(
@@ -256,9 +307,10 @@ async def draw_figure(
 ) -> dict[str, Any]:
     """Have the app draw a standard chart from numbers and attach it under its anchor.
 
-    `kind` is grouped_bars, stacked_bars, energy_balance, sankey,
-    capacity_map or conversion_graph; `data` the kind's payload as the
-    instructions describe;
+    `kind` is grouped_bars, stacked_bars, cost_breakdown, cost_treemap,
+    energy_balance, sankey, capacity_map, conversion_graph,
+    emission_pathways, duration_curves or time_series; `data` the kind's
+    payload as the instructions describe;
     `name` the anchor. A refused call says what to fix. Pass the
     `figure_id` of a prior draw to replace it in place, and `regions_file`
     (a GeoJSON under .pypsa-app/charts/) for a capacity map's regions.

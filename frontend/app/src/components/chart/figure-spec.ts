@@ -43,6 +43,8 @@ interface DatasetEntry {
 interface StyledItem {
   name?: string
   itemStyle?: { color?: unknown; [key: string]: unknown }
+  /** A treemap sector's carriers. */
+  children?: unknown
   [key: string]: unknown
 }
 
@@ -53,11 +55,14 @@ interface SeriesEntry extends StyledItem {
   lineStyle?: { color?: unknown; [key: string]: unknown }
   areaStyle?: { color?: unknown; [key: string]: unknown }
   label?: { formatter?: unknown; [key: string]: unknown }
+  upperLabel?: { formatter?: unknown; [key: string]: unknown }
   data?: unknown
   links?: unknown
   map?: string
   datasetId?: unknown
   encode?: unknown
+  xAxisIndex?: unknown
+  yAxisIndex?: unknown
 }
 
 /** A graph edge; the conversion graph names the bus carrier each one touches. */
@@ -89,10 +94,16 @@ function hasOwnColor(series: SeriesEntry): boolean {
   )
 }
 
-/** Colours each named data item (pie slices, sankey nodes, per-carrier bars) that has none of its own. */
+/**
+ * Colours each named data item (pie slices, sankey nodes, per-carrier bars,
+ * treemap leaves) that has none of its own. A treemap sector's `children`
+ * are visited even when the sector header carries a colour of its own.
+ */
 function colourItems(items: unknown, colorFor: FigureStyle["colorFor"]) {
   for (const item of asList<StyledItem>(items)) {
-    if (!item || typeof item !== "object" || !item.name || item.itemStyle?.color !== undefined) continue
+    if (!item || typeof item !== "object") continue
+    if (item.children !== undefined) colourItems(item.children, colorFor)
+    if (!item.name || item.itemStyle?.color !== undefined) continue
     const color = colorFor(item.name)
     if (color) item.itemStyle = { ...item.itemStyle, color }
   }
@@ -167,6 +178,7 @@ const formatNumber = (value: unknown): string => {
 }
 
 interface TooltipParams {
+  seriesIndex?: number
   seriesName?: string
   seriesType?: string
   name?: string
@@ -180,12 +192,21 @@ interface TooltipParams {
   data?: unknown
 }
 
-/** The numbers of one point: the encoded value dimensions of a dataset row, or the value itself. */
-function pointValues(p: TooltipParams): unknown[] {
+/**
+ * The numbers of one point: the encoded value dimensions of a dataset row, or
+ * the value itself. Under an axis-triggered tooltip the header already carries
+ * the axis value, so a point on a numeric x axis (a year, a share of hours)
+ * shows its y alone.
+ */
+function pointValues(p: TooltipParams, axisTriggered = false): unknown[] {
   const value = p.value
   if (!Array.isArray(value)) return [value]
-  const dims = [...(p.encode?.value ?? []), ...(p.encode?.y ?? []), ...(p.encode?.x ?? [])]
-  const numbers = dims.map((d) => value[d]).filter((v) => typeof v === "number")
+  const numeric = (dims: number[]) => dims.map((d) => value[d]).filter((v) => typeof v === "number")
+  if (axisTriggered) {
+    const own = numeric([...(p.encode?.value ?? []), ...(p.encode?.y ?? [])])
+    if (own.length) return own.slice(0, 1)
+  }
+  const numbers = numeric([...(p.encode?.value ?? []), ...(p.encode?.y ?? []), ...(p.encode?.x ?? [])])
   if (numbers.length) return numbers.length > 2 ? numbers.slice(0, 1) : numbers
   return value.filter((v) => typeof v === "number")
 }
@@ -235,8 +256,8 @@ function tooltipFormatter(
   noteFor: (value: string) => string = () => "",
 ) {
   const muted = (text: string) => `<span style="opacity:.65;font-size:.9em">${escapeHtml(text)}</span>`
-  const fill = (p: TooltipParams) => {
-    const values = pointValues(p)
+  const fill = (p: TooltipParams, axisTriggered = false) => {
+    const values = pointValues(p, axisTriggered)
     const number = values.map(formatNumber).join(" / ")
     const series = escapeHtml(nameFor(p.seriesName ?? ""))
     const name = escapeHtml(nameFor(itemName(p)))
@@ -265,14 +286,17 @@ function tooltipFormatter(
     const category = first.axisType?.includes("category") ?? false
     const note = category ? noteFor(raw) : ""
     const header = category ? escapeHtml(nameFor(raw)) : escapeHtml(raw)
-    return [note ? `${header} ${muted(`for ${note}`)}` : header, ...params.map(fill)].filter(Boolean).join("<br/>")
+    return [note ? `${header} ${muted(`for ${note}`)}` : header, ...params.map((p) => fill(p, true))]
+      .filter(Boolean)
+      .join("<br/>")
   }
 }
 
 /**
  * Deep-copies the option, fills every `dataset[i]` that has an `id` and no
  * `source` from `datasets[id]`, colours every series (and named data item)
- * that carries no colour of its own, installs display-name formatters, and
+ * that carries no colour of its own, installs display-name formatters (the
+ * legend, category axes, and the labels of pies, sankeys and treemaps), and
  * renames the maps to content hashes for a shared ECharts registration.
  */
 export function bindFigure(spec: FigureSpec, style: FigureStyle): BoundFigure {
@@ -330,8 +354,12 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle): BoundFigure {
         if (color) link.lineStyle = { ...link.lineStyle, color }
       }
     }
-    if ((entry.type === "pie" || entry.type === "sankey") && entry.label?.formatter === undefined) {
+    const named = entry.type === "pie" || entry.type === "sankey" || entry.type === "treemap"
+    if (named && entry.label?.formatter === undefined) {
       entry.label = { ...entry.label, formatter: (p: { name?: string }) => nameFor(p.name ?? "") }
+    }
+    if (entry.type === "treemap" && entry.upperLabel?.formatter === undefined) {
+      entry.upperLabel = { ...entry.upperLabel, formatter: (p: { name?: string }) => nameFor(p.name ?? "") }
     }
   }
 
@@ -366,10 +394,25 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle): BoundFigure {
     }
   }
 
-  // The unit of a point is the name of the value axis its series reads.
-  const valueAxisNames = axes.filter((a) => a.type === "value" || a.type === "log").map((a) => a.name ?? "")
+  // The unit of a point is the name of the value axis its series reads: its
+  // y axis, or its x axis when the y is categorical (horizontal bars). A
+  // point that names no series falls back to the first named value axis, y
+  // axes first so a named numeric x axis (a share of hours) is never taken
+  // for the unit.
+  const xAxes = asList<AxisEntry>(option.xAxis)
+  const yAxes = asList<AxisEntry>(option.yAxis)
+  const isValue = (a: AxisEntry | undefined) => a !== undefined && (a.type === "value" || a.type === "log")
+  const valueAxisNames = [...yAxes, ...xAxes].filter(isValue).map((a) => a.name ?? "")
+  const axisIndex = (v: unknown) => (typeof v === "number" ? v : 0)
   const unitFor = (p: TooltipParams) => {
     if (p.seriesType === "pie" || p.seriesType === "sankey") return ""
+    const entry = p.seriesIndex === undefined ? undefined : series[p.seriesIndex]
+    if (entry) {
+      const y = yAxes[axisIndex(entry.yAxisIndex)]
+      const x = xAxes[axisIndex(entry.xAxisIndex)]
+      const own = isValue(y) ? y : isValue(x) ? x : undefined
+      if (own) return own.name ?? ""
+    }
     return valueAxisNames.find(Boolean) ?? ""
   }
   const tooltip = option.tooltip as { formatter?: unknown; [key: string]: unknown } | undefined

@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.agent import router as agent_router
-from pypsa_app.backend.services.agent import figure_gallery
+from pypsa_app.backend.services.agent import figure_gallery, figure_templates
 from pypsa_app.backend.services.agent.figure_spec import (
     FigureSpecError,
     validate_figure,
@@ -19,21 +19,26 @@ AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 EXPECTED_ROWS = [
     "fig-assumptions",
     "fig-result",
+    "fig-cost-breakdown",
+    "fig-cost-treemap",
     "fig-capacity-map",
     "fig-energy-flows",
     "fig-dispatch-weeks",
     "fig-conversion-graph",
+    "fig-emission-pathways",
+    "fig-duration-curves",
+    "fig-time-series",
     "fig-extra",
     "render failures",
 ]
 
 
-def test_gallery_has_one_row_per_chart_with_two_to_five_variants() -> None:
+def test_gallery_has_one_row_per_chart_with_two_to_six_variants() -> None:
     rows = figure_gallery.gallery()
 
     assert [row["name"] for row in rows] == EXPECTED_ROWS
     for row in rows:
-        assert 2 <= len(row["variants"]) <= 5, row["name"]
+        assert 2 <= len(row["variants"]) <= 6, row["name"]
         for variant in row["variants"]:
             assert variant["label"]
             assert variant["quirk"]
@@ -53,7 +58,7 @@ def test_every_variant_the_gallery_marks_validated_passes_the_validator() -> Non
                     validate_figure(payload, max_bytes=1 << 24)
 
 
-def test_refused_variants_are_the_cycle_and_the_hourly_year() -> None:
+def test_refused_variants_are_the_negative_cost_the_cycle_and_the_hourly_year() -> None:
     refused = [
         (row["name"], variant["label"], variant["error"])
         for row in figure_gallery.gallery()
@@ -62,11 +67,180 @@ def test_refused_variants_are_the_cycle_and_the_hourly_year() -> None:
     ]
 
     assert [(r[0], r[1]) for r in refused] == [
+        ("fig-cost-treemap", "A negative component"),
         ("fig-energy-flows", "A cycle"),
         ("fig-dispatch-weeks", "An hourly year"),
     ]
-    assert "electricity -> battery -> electricity" in refused[0][2]
-    assert "8760 snapshots" in refused[1][2]
+    assert "'co2 sequestered' below zero" in refused[0][2]
+    assert "cost_breakdown" in refused[0][2]
+    assert "electricity -> battery -> electricity" in refused[1][2]
+    assert "8760 snapshots" in refused[2][2]
+
+
+def _row(name: str) -> dict:
+    return next(row for row in figure_gallery.gallery() if row["name"] == name)
+
+
+def test_cost_breakdown_variants_keep_scenario_order_and_flip_for_long_names() -> None:
+    row = _row("fig-cost-breakdown")
+    assert [v["label"] for v in row["variants"]] == [
+        "Two scenarios, eight carriers",
+        "A CO2-price sweep",
+        "Eight scenarios, sector-coupled",
+        "Fourteen scenarios with long names",
+    ]
+    two, sweep, coupled, fourteen = (v["spec"]["option"] for v in row["variants"])
+
+    assert two["xAxis"]["data"] == ["base", "no_nuclear"]
+    assert all("itemStyle" not in s for s in two["series"])
+
+    assert sweep["xAxis"]["data"] == ["co2_0", "co2_50", "co2_100", "co2_200"]
+    exports = next(s for s in sweep["series"] if s["name"] == "exports")
+    assert all(v < 0 for v in exports["data"])
+    totals = [sum(s["data"][i] for s in sweep["series"]) for i in range(4)]
+    assert totals == sorted(totals, reverse=True)
+
+    assert len(coupled["series"]) == 46
+    assert len(coupled["legend"]["data"]) == 46
+    assert coupled["xAxis"]["type"] == "category"
+
+    assert fourteen["yAxis"]["type"] == "category"
+    assert fourteen["yAxis"]["inverse"] is True
+    assert len(fourteen["yAxis"]["data"]) == 14
+
+
+def test_cost_treemap_variants_nest_by_sector_and_flatten_one_sector() -> None:
+    row = _row("fig-cost-treemap")
+    assert [v["label"] for v in row["variants"]] == [
+        "Sector-coupled, by carrier",
+        "Sector-coupled, by sector",
+        "One sector",
+        "Sixty carriers",
+        "A negative component",
+    ]
+    by_carrier, by_sector, one, sixty = (
+        v["spec"]["option"]["series"][0] for v in row["variants"][:4]
+    )
+    sectors = ["Power", "Heat", "Hydrogen", "Fuels", "Industry", "Transport", "Carbon"]
+
+    assert [d["name"] for d in by_carrier["data"]] == sectors
+    assert all(
+        d["itemStyle"]["color"] == figure_templates._NEUTRAL for d in by_carrier["data"]
+    )
+    assert all("itemStyle" not in c for d in by_carrier["data"] for c in d["children"])
+
+    assert [d["name"] for d in by_sector["data"]] == sectors
+    for parent in by_sector["data"]:
+        assert parent["itemStyle"]["color"] != figure_templates._NEUTRAL
+        assert all(
+            c["itemStyle"]["color"] == parent["itemStyle"]["color"]
+            for c in parent["children"]
+        )
+    leaf_values = lambda s: [c["value"] for d in s["data"] for c in d["children"]]  # noqa: E731
+    assert leaf_values(by_sector) == leaf_values(by_carrier)
+
+    assert one["name"] == "base"
+    assert one["upperLabel"]["show"] is False
+    assert all("children" not in d for d in one["data"])
+    assert len(one["data"]) == 11
+
+    assert sum(len(d["children"]) for d in sixty["data"]) == 60
+
+
+def test_energy_flows_curtailment_leaves_the_renewables_and_the_subsets_draw() -> None:
+    row = next(r for r in figure_gallery.gallery() if r["name"] == "fig-energy-flows")
+
+    assert [v["label"] for v in row["variants"]] == [
+        "Nine nodes",
+        "Twenty-five nodes with long names",
+        "Heat supply only",
+        "Aviation fuel only",
+        "A cycle",
+        "One dominant link",
+    ]
+    large = row["variants"][1]["spec"]["option"]["series"][0]["links"]
+    sources = {link["source"] for link in large if link["target"] == "curtailment"}
+    assert sources
+    assert all(s.startswith(("onwind", "offwind", "solar")) for s in sources)
+    assert row["variants"][2]["spec"] is not None
+    assert row["variants"][3]["spec"] is not None
+
+
+def _gallery_row(name: str) -> dict:
+    return next(r for r in figure_gallery.gallery() if r["name"] == name)
+
+
+def test_emission_pathways_split_data_from_projections_named_at_their_ends() -> None:
+    row = _gallery_row("fig-emission-pathways")
+
+    assert [v["label"] for v in row["variants"]] == [
+        "Germany: a steady decline",
+        "Poland: a transition drop then a plateau",
+        "Türkiye: still rising",
+    ]
+    for variant in row["variants"]:
+        option = variant["spec"]["option"]
+        history, *projections = option["series"]
+        assert history["name"] == "History"
+        areas = history["markArea"]["data"]
+        assert [a[0]["name"] for a in areas] == ["Historical data", "Projections"]
+        assert areas[0][1]["xAxis"] == areas[1][0]["xAxis"] == "2024"
+        assert history["markPoint"]["data"][0]["coord"][0] == "2024"
+        assert len(projections) == 3
+        assert all(p["endLabel"]["formatter"] == "{a}" for p in projections)
+        assert all(p["lineStyle"]["type"] == "dashed" for p in projections)
+        years = [r[0] for r in variant["spec"]["datasets"]["pathways"]["rows"]]
+        assert (years[0], years[-1], len(years)) == ("1990", "2050", 61)
+        assert "legend" not in option
+    assert row["variants"][0]["spec"]["option"]["title"]["text"] == "Germany"
+
+
+def test_duration_curves_share_one_grid_and_mark_zero_when_negative() -> None:
+    row = _gallery_row("fig-duration-curves")
+
+    assert [v["label"] for v in row["variants"]] == [
+        "One bus",
+        "Four scenarios, one bus",
+        "Thirty country buses",
+        "Negative prices",
+    ]
+    one, four, thirty, negative = (v["spec"] for v in row["variants"])
+    assert "legend" not in one["option"]
+    assert len(four["option"]["series"]) == 4
+    assert len(thirty["option"]["series"]) == 30
+    assert len(thirty["datasets"]["curves"]["rows"]) == 400
+    assert len(thirty["datasets"]["curves"]["columns"]) == 31
+    assert thirty["option"]["series"][0]["lineStyle"]["width"] == 1.2
+    assert "markLine" not in four["option"]["series"][0]
+    assert negative["option"]["series"][0]["markLine"]["data"] == [{"yAxis": 0}]
+    assert negative["option"]["xAxis"]["axisLine"] == {"onZero": False}
+
+
+def test_time_series_cover_a_week_and_a_resampled_year_with_a_band() -> None:
+    row = _gallery_row("fig-time-series")
+
+    assert [v["label"] for v in row["variants"]] == [
+        "One bus, one hourly week",
+        "Three scenarios, one week",
+        "Five country buses, one week",
+        "A year of daily means with the daily range",
+        "A scarcity spike and negative hours",
+    ]
+    week = row["variants"][0]["spec"]
+    assert len(week["datasets"]["series"]["rows"]) == 168
+    assert week["datasets"]["series"]["rows"][0][0] == "2013-01-14T00:00"
+    assert [z["type"] for z in week["option"]["dataZoom"]] == ["inside"]
+    year = row["variants"][3]["spec"]
+    assert len(year["datasets"]["series"]["rows"]) == 365
+    assert [s["name"] for s in year["option"]["series"]] == [
+        "DE",
+        "\u200bDE low",
+        "\u200bDE range",
+    ]
+    assert "legend" not in year["option"]  # one series; the band stays unlisted
+    spike = row["variants"][4]["spec"]
+    assert spike["option"]["series"][0]["markLine"]["data"] == [{"yAxis": 0}]
+    assert max(r[1] for r in spike["datasets"]["series"]["rows"]) > 300
 
 
 def test_only_the_failure_row_carries_an_unvalidated_variant() -> None:

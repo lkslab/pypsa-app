@@ -1,12 +1,14 @@
 """The figure gallery: every chart the app can draw, under production inputs.
 
 One row per chart the assistant produces (the app-drawn `fig-assumptions`,
-the results analyst's four anchors and its `fig-extra` shapes) plus one row
-for the failure surfaces, each row holding a few variants of the same chart
-with the inputs a real study hands it: many categories, long technology
-names, missing values, extra horizons, a sankey cycle, a year of hourly
-snapshots. The Figures workspace tab renders them through the same client
-path a chat figure takes, so what the gallery shows is what a session shows.
+the results analyst's four anchors, the two cost charts and the three
+line-chart kinds it draws at `fig-extra` and the free-form `fig-extra`
+shapes) plus one row for the failure surfaces, each row holding a few
+variants of the same chart with the inputs a real study hands it: many
+categories, long technology names, missing values, extra horizons, a sankey
+cycle, a year of hourly snapshots. The Figures workspace tab renders them
+through the same client path a chat figure takes, so what the gallery shows
+is what a session shows.
 
 Pure and deterministic: the specs are built once per process and cached.
 The standard charts go through the figure templates the analyst's
@@ -19,7 +21,9 @@ would have read. Every variant except the flagged failure one passes
 from __future__ import annotations
 
 import functools
+import itertools
 import json
+import math
 import random
 from typing import Any
 
@@ -477,6 +481,259 @@ def _result_row(rng: random.Random) -> dict[str, Any]:
     )
 
 
+# ── fig-cost-breakdown, fig-cost-treemap: system cost by carrier ──────────
+
+# Cost components of a sector-coupled pypsa-eur study by the sector of the
+# bus they serve, in ids the client's registry names (the generic heat ids:
+# the registry collapses pypsa-eur's urban/rural prefixes as its nice names
+# do). `_sectors` keeps insertion order, so the keys list in sector order.
+_COST_SECTORS = _sectors(
+    Power=[
+        "onwind",
+        "offwind-ac",
+        "offwind-dc",
+        "solar",
+        "solar rooftop",
+        "ror",
+        "nuclear",
+        "CCGT",
+        "OCGT",
+        "battery",
+        "electricity distribution grid",
+    ],
+    Heat=[
+        "urban central air heat pump",
+        "air heat pump",
+        "ground heat pump",
+        "gas boiler",
+        "biomass boiler",
+        "resistive heater",
+        "water tanks",
+        "solar thermal",
+    ],
+    Hydrogen=[
+        "H2 Electrolysis",
+        "H2 Fuel Cell",
+        "H2 Store",
+        "H2 pipeline",
+        "SMR",
+        "SMR CC",
+        "Haber-Bosch",
+    ],
+    Fuels=[
+        "Fischer-Tropsch",
+        "Sabatier",
+        "methanolisation",
+        "biogas to gas",
+        "biomass to liquid",
+        "gas",
+        "oil",
+        "solid biomass",
+    ],
+    Industry=[
+        "gas for industry",
+        "coal for industry",
+        "solid biomass for industry",
+        "process emissions CC",
+        "naphtha for industry",
+    ],
+    Transport=["BEV charger", "V2G", "land transport oil", "kerosene for aviation"],
+    Carbon=["DAC", "co2 stored", "co2 sequestered"],
+)
+# Fourteen more of the same network, for the crowded treemap.
+_COST_SECTORS_MORE = _sectors(
+    Power=[
+        "offwind-float",
+        "solar-hsat",
+        "hydro",
+        "PHS",
+        "home battery",
+        "urban central gas CHP",
+    ],
+    Heat=["urban central gas boiler"],
+    Hydrogen=["H2 pipeline retrofitted", "ammonia cracker"],
+    Fuels=["electrobiofuels", "oil refining"],
+    Industry=["gas for industry CC"],
+    Transport=["shipping methanol", "land transport EV"],
+)
+
+
+def _cost_components(
+    rng: random.Random,
+    carriers: list[str],
+    scenarios: list[str],
+    *,
+    scale: list[float] | None = None,
+    revenue: str | None = None,
+) -> dict[str, Any]:
+    """A cost_breakdown payload: each carrier's cost per scenario.
+
+    `scale` multiplies every component of a scenario (a sweep whose total
+    falls), `revenue` names a carrier whose values are negated.
+    """
+    factors = scale or [1.0] * len(scenarios)
+    base = {carrier: rng.uniform(0.5, 30) for carrier in carriers}
+    components = []
+    for carrier in carriers:
+        values = [
+            round(base[carrier] * rng.uniform(0.8, 1.2) * factors[i], 2)
+            for i in range(len(scenarios))
+        ]
+        if carrier == revenue:
+            values = [-v for v in values]
+        components.append({"name": carrier, "data": values})
+    return {"scenarios": scenarios, "components": components, "unit": "bn EUR/a"}
+
+
+def _cost_items(rng: random.Random, sectors: dict[str, str]) -> list[dict[str, Any]]:
+    """Treemap items, log-normal so a few carriers dominate as they do."""
+    return [
+        {
+            "name": carrier,
+            "sector": sector,
+            "value": round(rng.lognormvariate(1.2, 0.9), 2),
+        }
+        for carrier, sector in sectors.items()
+    ]
+
+
+def _cost_breakdown_row() -> dict[str, Any]:
+    rng = random.Random(_SEED + 4)  # noqa: S311 deterministic fixture data, not security
+    eight = [
+        "onwind",
+        "offwind-ac",
+        "solar",
+        "nuclear",
+        "CCGT",
+        "OCGT",
+        "battery",
+        "H2",
+    ]
+    twenty = list(_COST_SECTORS)[:20]
+    sweep = ["co2_0", "co2_50", "co2_100", "co2_200"]
+    eight_scenarios = [
+        "base",
+        "high_gas",
+        "low_gas",
+        "no_nuclear",
+        "no_ccs",
+        "high_demand",
+        "co2_50",
+        "co2_90",
+    ]
+    long_names = [
+        "reference, current policy",
+        "high gas price, no nuclear",
+        "low gas price, no nuclear",
+        "high gas price, nuclear kept",
+        "low gas price, nuclear kept",
+        "no carbon capture and storage",
+        "carbon capture, no sequestration",
+        "high electricity demand",
+        "low electricity demand",
+        "delayed grid expansion",
+        "accelerated grid expansion",
+        "biomass capped at 2020 use",
+        "imports of green hydrogen",
+        "imports of synthetic fuels",
+    ]
+    return _row(
+        "fig-cost-breakdown",
+        "Total system cost per scenario, one stack per scenario and one "
+        "series per carrier, in the order given: a sweep reads left to right.",
+        [
+            _drawn(
+                "Two scenarios, eight carriers",
+                "The intended shape: scenario order kept, carriers read their "
+                "colours and display names from the registry.",
+                "cost_breakdown",
+                _cost_components(rng, eight, ["base", "no_nuclear"]),
+            ),
+            _drawn(
+                "A CO2-price sweep",
+                "Four scenarios in sweep order, never sorted by total; the "
+                "total falls along the sweep and the export revenue hangs "
+                "below zero.",
+                "cost_breakdown",
+                _cost_components(
+                    rng,
+                    [*twenty, "exports"],
+                    sweep,
+                    scale=[1.0, 0.93, 0.87, 0.8],
+                    revenue="exports",
+                ),
+            ),
+            _drawn(
+                "Eight scenarios, sector-coupled",
+                "Forty-six carriers, one series each: the legend scrolls, "
+                "the bars stay vertical up to twelve scenarios.",
+                "cost_breakdown",
+                _cost_components(rng, list(_COST_SECTORS), eight_scenarios),
+            ),
+            _drawn(
+                "Fourteen scenarios with long names",
+                "Past twelve scenarios, or with a long name, the stacks go "
+                "horizontal, the first scenario on top, and the card grows.",
+                "cost_breakdown",
+                _cost_components(rng, twenty, long_names),
+            ),
+        ],
+    )
+
+
+def _cost_treemap_row() -> dict[str, Any]:
+    rng = random.Random(_SEED + 5)  # noqa: S311 deterministic fixture data, not security
+    coupled = _cost_items(rng, _COST_SECTORS)
+    power = [item for item in coupled if item["sector"] == "Power"]
+    sixty = _cost_items(rng, {**_COST_SECTORS, **_COST_SECTORS_MORE})
+    credit = [
+        {**item, "value": -item["value"]} if item["name"] == "co2 sequestered" else item
+        for item in coupled
+    ]
+    unit = "bn EUR/a"
+    return _row(
+        "fig-cost-treemap",
+        "One scenario's system cost as a treemap: a rectangle per sector, "
+        "the carriers inside it sized by cost; click a sector to zoom in.",
+        [
+            _drawn(
+                "Sector-coupled, by carrier",
+                "Seven sectors with neutral headers; every carrier cell takes "
+                "its registry colour and display name.",
+                "cost_treemap",
+                {"items": coupled, "unit": unit, "colour_by": "carrier"},
+            ),
+            _drawn(
+                "Sector-coupled, by sector",
+                "The same numbers with header and cells in the sector's "
+                "palette colour; hairline borders separate the cells.",
+                "cost_treemap",
+                {"items": coupled, "unit": unit, "colour_by": "sector"},
+            ),
+            _drawn(
+                "One sector",
+                "Power only: a flat treemap of carrier cells, no header band.",
+                "cost_treemap",
+                {"items": power, "unit": unit, "scenario": "base"},
+            ),
+            _drawn(
+                "Sixty carriers",
+                "The crowded case: slivers below the visible minimum are "
+                "hidden and labels truncate; zoom into a sector to read them.",
+                "cost_treemap",
+                {"items": sixty, "unit": unit},
+            ),
+            _drawn(
+                "A negative component",
+                "A sequestration credit below zero: a treemap cannot show "
+                "it, so the analyst is pointed at cost_breakdown.",
+                "cost_treemap",
+                {"items": credit, "unit": unit},
+            ),
+        ],
+    )
+
+
 # ── fig-capacity-map: pies of capacity per bus on the study's map ─────────
 
 
@@ -586,19 +843,72 @@ def _energy_flows_row(rng: random.Random) -> dict[str, Any]:
         "battery electric vehicles",
         "electrolysis for hydrogen production",
         "transmission and distribution losses",
-        "curtailment",
     ]
+    # Balanced through the buses, so every column spans the same height.
     large_links: list[tuple[str, str, float]] = [
         (carrier, "AC bus" if i % 3 else "DC bus", round(rng.uniform(5, 200), 1))
         for i, carrier in enumerate(supply)
     ]
-    large_links.append(("DC bus", "AC bus", 210.0))
-    large_links.append(("AC bus", "low voltage", 620.0))
+    into_dc = round(sum(v for _s, t, v in large_links if t == "DC bus"), 1)
+    into_ac = round(sum(v for _s, _t, v in large_links), 1)
+    large_links.append(("DC bus", "AC bus", into_dc))
+    weights = [rng.uniform(10, 150) for _ in demand]
+    shares = [round(w * into_ac / sum(weights), 1) for w in weights]
+    shares[-1] = round(into_ac - sum(shares[:-1]), 1)
+    withdrawals = [
+        ("low voltage" if i % 2 else "AC bus", d, share)
+        for i, (d, share) in enumerate(zip(demand, shares, strict=True))
+    ]
+    into_lv = round(sum(v for s, _t, v in withdrawals if s == "low voltage"), 1)
+    large_links.append(("AC bus", "low voltage", into_lv))
+    large_links.extend(withdrawals)
+    h2 = next(v for _s, t, v in withdrawals if t.startswith("electrolysis"))
+    large_links.append(("electrolysis for hydrogen production", "H2 store", h2))
+    # Curtailment is availability that never reaches a bus: it leaves the
+    # renewables, and the template parks it in the column after them.
+    renewables = [c for c in supply if c.startswith(("onwind", "offwind", "solar"))]
     large_links.extend(
-        ("low voltage" if i % 2 else "AC bus", d, round(rng.uniform(10, 150), 1))
-        for i, d in enumerate(demand)
+        (carrier, "curtailment", value)
+        for carrier, value in zip(renewables, (18.0, 9.5, 12.0, 4.0, 7.5), strict=False)
     )
-    large_links.append(("electrolysis for hydrogen production", "H2 store", 60.0))
+    # One sector's supply chain, the rest of the network ignored: multi-input
+    # converters, carriers as middle columns, losses leaving the converters.
+    heat_links: list[tuple[str, str, float]] = [
+        ("electricity", "air heat pump", 120.0),
+        ("ambient heat", "air heat pump", 260.0),
+        ("electricity", "resistive heater", 30.0),
+        ("gas", "gas boiler", 220.0),
+        ("solid biomass", "biomass CHP", 90.0),
+        ("solar thermal", "residential decentral heat", 25.0),
+        ("air heat pump", "urban central heat", 200.0),
+        ("air heat pump", "residential decentral heat", 180.0),
+        ("resistive heater", "urban central heat", 30.0),
+        ("gas boiler", "residential decentral heat", 200.0),
+        ("gas boiler", "losses", 20.0),
+        ("biomass CHP", "urban central heat", 60.0),
+        ("biomass CHP", "losses", 30.0),
+        ("urban central heat", "residential space heat", 150.0),
+        ("urban central heat", "services heat", 100.0),
+        ("urban central heat", "losses", 40.0),
+        ("residential decentral heat", "residential space heat", 300.0),
+        ("residential decentral heat", "residential water heat", 105.0),
+    ]
+    aviation_links: list[tuple[str, str, float]] = [
+        ("electricity", "electrolysis", 150.0),
+        ("electrolysis", "hydrogen", 105.0),
+        ("electrolysis", "losses", 45.0),
+        ("hydrogen", "Fischer-Tropsch", 105.0),
+        ("Fischer-Tropsch", "kerosene", 75.0),
+        ("Fischer-Tropsch", "losses", 30.0),
+        ("oil", "oil refining", 220.0),
+        ("oil refining", "kerosene", 200.0),
+        ("oil refining", "losses", 20.0),
+        ("solid biomass", "biomass-to-liquids", 60.0),
+        ("biomass-to-liquids", "kerosene", 25.0),
+        ("biomass-to-liquids", "losses", 35.0),
+        ("kerosene", "domestic aviation", 60.0),
+        ("kerosene", "international aviation", 240.0),
+    ]
     cyclic_links = [
         link for link in small_links if "battery" not in link[0] + link[1]
     ] + [("electricity", "battery", 40.0), ("battery", "electricity", 34.0)]
@@ -627,9 +937,26 @@ def _energy_flows_row(rng: random.Random) -> dict[str, Any]:
             _drawn(
                 "Twenty-five nodes with long names",
                 "Sector demand names on the right are truncated to the margin "
-                "the template reserves for them; the card grows with the nodes.",
+                "the template reserves for them; the card grows with the nodes. "
+                "Curtailment leaves the renewables and sits beside the buses.",
                 "sankey",
                 {"links": _links(large_links)},
+            ),
+            _drawn(
+                "Heat supply only",
+                "One sector traced upstream, the rest of the network ignored: a "
+                "heat pump with two inflows, heat carriers as a middle column, "
+                "one losses node fed from two columns.",
+                "sankey",
+                {"links": _links(heat_links)},
+            ),
+            _drawn(
+                "Aviation fuel only",
+                "A six-column chain to one demand; the fossil route's ribbon "
+                "spans three columns. CO2 feedstock is not an energy flow and "
+                "is left out.",
+                "sankey",
+                {"links": _links(aviation_links)},
             ),
             _drawn(
                 "A cycle",
@@ -1175,6 +1502,417 @@ def _extra_row(rng: random.Random) -> dict[str, Any]:
     )
 
 
+# ── the line charts ───────────────────────────────────────────────────────
+#
+# Illustrative numbers, not sourced: the emission histories follow each
+# country's shape roughly, the prices are drawn from a few parameters. Each
+# row seeds its own generator so the rows before and after keep their
+# fixture numbers.
+
+_WEEK_START = "2013-01-14"  # a Monday
+
+
+def _yearly(
+    anchors: dict[int, float], rng: random.Random, *, noise: float = 0.02
+) -> tuple[list[int], list[float]]:
+    """Yearly values between anchor years: linear in between, a little noise."""
+    years = sorted(anchors)
+    out_years: list[int] = []
+    out: list[float] = []
+    for a, b in itertools.pairwise(years):
+        for year in range(a, b):
+            share = (year - a) / (b - a)
+            value = anchors[a] + (anchors[b] - anchors[a]) * share
+            jitter = 0.0 if year == a else rng.uniform(-noise, noise)
+            out_years.append(year)
+            out.append(round(value * (1 + jitter), 1))
+    out_years.append(years[-1])
+    out.append(anchors[years[-1]])
+    return out_years, out
+
+
+def _pathways(
+    region: str,
+    rng: random.Random,
+    history: dict[int, float],
+    projections: list[tuple[str, dict[int, float]]],
+) -> dict[str, Any]:
+    years, values = _yearly(history, rng)
+    return {
+        "region": region,
+        "history": {"name": "history", "years": years, "data": values},
+        "projections": [
+            {
+                "name": name,
+                "years": sorted(points),
+                "data": [points[y] for y in sorted(points)],
+            }
+            for name, points in projections
+        ],
+        "unit": "MtCO2",
+    }
+
+
+def _emission_pathways_row() -> dict[str, Any]:
+    rng = random.Random(_SEED + 1)  # noqa: S311 deterministic fixture data, not security
+    germany = _pathways(
+        "Germany",
+        rng,
+        {
+            1990: 1050,
+            1995: 940,
+            2000: 900,
+            2005: 870,
+            2010: 830,
+            2015: 800,
+            2019: 730,
+            2020: 650,
+            2021: 680,
+            2023: 620,
+            2024: 600,
+        },
+        [
+            ("Current measures", {2030: 480, 2040: 390, 2050: 300}),
+            ("Additional measures", {2030: 440, 2040: 220, 2050: 80}),
+            ("Net zero 2045", {2030: 420, 2040: 150, 2045: 0, 2050: 0}),
+        ],
+    )
+    poland = _pathways(
+        "Poland",
+        rng,
+        {
+            1990: 470,
+            1993: 400,
+            2000: 390,
+            2007: 410,
+            2015: 380,
+            2019: 380,
+            2020: 350,
+            2022: 365,
+            2024: 330,
+        },
+        [
+            ("Current policies", {2030: 310, 2040: 285, 2050: 260}),
+            ("Energy policy 2040", {2030: 290, 2040: 220, 2050: 170}),
+            ("Fit for 55 path", {2030: 260, 2040: 170, 2050: 100}),
+        ],
+    )
+    turkiye = _pathways(
+        "Türkiye",
+        rng,
+        {1990: 220, 2000: 300, 2010: 400, 2017: 530, 2020: 520, 2024: 590},
+        [
+            ("Reference", {2030: 680, 2040: 750, 2050: 800}),
+            ("NDC: peak by 2030", {2030: 700, 2040: 580, 2050: 450}),
+            ("Net zero 2053", {2030: 640, 2040: 380, 2050: 80}),
+        ],
+    )
+    return _row(
+        "fig-emission-pathways",
+        "A region's emissions to date and its projections: grey history to a "
+        "dot at the last data year, dashed projections named at their ends "
+        "over the shaded right half.",
+        [
+            _drawn(
+                "Germany: a steady decline",
+                "The intended shape: history falls from the 1990 level line to "
+                "the 2024 dot, three projections fan out from it, one hitting "
+                "the floor in 2045. 2024 sits at 57 % of a 1990-2050 axis.",
+                "emission_pathways",
+                germany,
+            ),
+            _drawn(
+                "Poland: a transition drop then a plateau",
+                "An early drop and thirty flat years: the 1990 level line "
+                "sits well above the plateau and the projections leave a "
+                "narrow fan.",
+                "emission_pathways",
+                poland,
+            ),
+            _drawn(
+                "Türkiye: still rising",
+                "History ends above its 1990 level and the projections "
+                "disagree on the direction; the axis takes its ceiling from "
+                "the highest projection.",
+                "emission_pathways",
+                turkiye,
+            ),
+        ],
+    )
+
+
+def _prices(
+    rng: random.Random,
+    hours: int,
+    *,
+    zero: float,
+    plateau: tuple[float, float],
+    spike: float,
+    spike_max: float,
+    negative: float = 0.0,
+) -> list[float]:
+    """A year of marginal prices with the given hour shares: negative,
+    zero (renewables setting the price), scarcity spikes, else the
+    fuel-set plateau."""
+    out: list[float] = []
+    for _ in range(hours):
+        draw = rng.random()
+        if draw < negative:
+            out.append(round(rng.uniform(-60, 0), 2))
+        elif draw < negative + zero:
+            out.append(0.0)
+        elif draw < negative + zero + spike:
+            out.append(round(rng.uniform(plateau[1], spike_max), 2))
+        else:
+            out.append(round(rng.uniform(*plateau), 2))
+    return out
+
+
+def _duration_curves_row() -> dict[str, Any]:
+    rng = random.Random(_SEED + 2)  # noqa: S311 deterministic fixture data, not security
+    year = 8760
+    one = {
+        "series": [
+            {
+                "name": "DE",
+                "data": _prices(
+                    rng, year, zero=0.3, plateau=(35, 80), spike=0.03, spike_max=400
+                ),
+            }
+        ]
+    }
+    scenarios = {
+        "series": [
+            {
+                "name": "base",
+                "data": _prices(
+                    rng, year, zero=0.25, plateau=(40, 85), spike=0.03, spike_max=350
+                ),
+            },
+            {
+                "name": "high_gas",
+                "data": _prices(
+                    rng, year, zero=0.2, plateau=(70, 140), spike=0.04, spike_max=500
+                ),
+            },
+            {
+                "name": "co2_90",
+                "data": _prices(
+                    rng, year, zero=0.45, plateau=(20, 60), spike=0.06, spike_max=800
+                ),
+            },
+            {
+                "name": "coal_baseload",
+                "data": _prices(
+                    rng, year, zero=0.02, plateau=(45, 55), spike=0.005, spike_max=120
+                ),
+            },
+        ]
+    }
+    countries: dict[str, Any] = {"series": []}
+    for country in _COUNTRIES:
+        low = rng.uniform(20, 60)
+        countries["series"].append(
+            {
+                "name": country,
+                "data": _prices(
+                    rng,
+                    year,
+                    zero=rng.uniform(0.05, 0.45),
+                    plateau=(low, low + rng.uniform(20, 60)),
+                    spike=rng.uniform(0.01, 0.05),
+                    spike_max=rng.uniform(200, 600),
+                ),
+            }
+        )
+    negative = {
+        "series": [
+            {
+                "name": "DE",
+                "data": _prices(
+                    rng,
+                    year,
+                    zero=0.2,
+                    plateau=(30, 80),
+                    spike=0.02,
+                    spike_max=300,
+                    negative=0.08,
+                ),
+            },
+            {
+                "name": "DK",
+                "data": _prices(
+                    rng,
+                    year,
+                    zero=0.25,
+                    plateau=(25, 70),
+                    spike=0.015,
+                    spike_max=250,
+                    negative=0.15,
+                ),
+            },
+        ]
+    }
+    return _row(
+        "fig-duration-curves",
+        "Marginal prices sorted high to low over the share of hours, one line "
+        "per bus or scenario: the template sorts and resamples each series to "
+        "a shared grid, so a year costs a few hundred rows.",
+        [
+            _drawn(
+                "One bus",
+                "The intended shape: a short scarcity spike, a long gas plateau "
+                "and a third of the year at zero. No legend for one series.",
+                "duration_curves",
+                one,
+            ),
+            _drawn(
+                "Four scenarios, one bus",
+                "Four shapes on one axis: a higher plateau, more zero hours "
+                "with taller spikes, and a nearly flat baseload year.",
+                "duration_curves",
+                scenarios,
+            ),
+            _drawn(
+                "Thirty country buses",
+                "Past eight series the palette cycles and the lines thin; the "
+                "legend scrolls and hover singles one out.",
+                "duration_curves",
+                countries,
+            ),
+            _drawn(
+                "Negative prices",
+                "Two buses dipping below zero: the axis straddles zero with a "
+                "dotted zero line and the x axis stays at the bottom.",
+                "duration_curves",
+                negative,
+            ),
+        ],
+    )
+
+
+def _hourly(start: str, hours: int) -> list[str]:
+    stamps = pd.date_range(start, periods=hours, freq="h")
+    return [t.strftime("%Y-%m-%dT%H:%M") for t in stamps]
+
+
+def _week_prices(
+    rng: random.Random,
+    *,
+    level: float = 55,
+    amplitude: float = 25,
+    weekend: float = 0.7,
+    noise: float = 5,
+) -> list[float]:
+    """An hourly week of prices: a morning and an evening peak, a solar dip
+    at midday, quieter weekend days, some noise."""
+    out: list[float] = []
+    for hour in range(7 * 24):
+        day, hod = divmod(hour, 24)
+        shape = (
+            math.exp(-(((hod - 8) / 2.5) ** 2))
+            + 1.2 * math.exp(-(((hod - 19) / 2.5) ** 2))
+            - 0.5 * math.exp(-(((hod - 13) / 3) ** 2))
+        )
+        scale = weekend if day >= 5 else 1.0  # noqa: PLR2004
+        out.append(round(level * scale + amplitude * shape + rng.gauss(0, noise), 2))
+    return out
+
+
+def _daily_year(rng: random.Random) -> dict[str, Any]:
+    """Daily means of a year with the daily minimum and maximum: winter high,
+    the summer midday depressed by solar, the range wider in winter."""
+    days = pd.date_range("2013-01-01", periods=365, freq="D")
+    mean: list[float] = []
+    low: list[float] = []
+    high: list[float] = []
+    for d in range(365):
+        season = math.cos(2 * math.pi * (d - 15) / 365)
+        m = 60 + 25 * season + rng.gauss(0, 4)
+        spread = 18 + 14 * season
+        mean.append(round(m, 2))
+        low.append(round(m - spread * rng.uniform(0.6, 1.2), 2))
+        high.append(round(m + spread * rng.uniform(0.6, 1.4), 2))
+    return {
+        "snapshots": [t.strftime("%Y-%m-%d") for t in days],
+        "series": [{"name": "DE", "data": mean}],
+        "bands": {"DE": {"low": low, "high": high}},
+    }
+
+
+def _time_series_row() -> dict[str, Any]:
+    rng = random.Random(_SEED + 3)  # noqa: S311 deterministic fixture data, not security
+    week = _hourly(_WEEK_START, 7 * 24)
+    one = {"snapshots": week, "series": [{"name": "DE", "data": _week_prices(rng)}]}
+    scenarios = {
+        "snapshots": week,
+        "series": [
+            {"name": "base", "data": _week_prices(rng)},
+            {"name": "high_gas", "data": _week_prices(rng, level=90, amplitude=35)},
+            {"name": "co2_90", "data": _week_prices(rng, level=35, amplitude=45)},
+        ],
+    }
+    countries = {
+        "snapshots": week,
+        "series": [
+            {"name": "DE", "data": _week_prices(rng)},
+            {"name": "FR", "data": _week_prices(rng, level=50, amplitude=20)},
+            {"name": "PL", "data": _week_prices(rng, level=75, amplitude=15)},
+            {"name": "ES", "data": _week_prices(rng, level=45, amplitude=30)},
+            {"name": "NO", "data": _week_prices(rng, level=30, amplitude=6, noise=2)},
+        ],
+    }
+    spike = _week_prices(rng)
+    for hour in range(3 * 24 + 17, 3 * 24 + 21):  # Thursday evening
+        spike[hour] = round(rng.uniform(300, 420), 2)
+    for hour in range(6 * 24 + 11, 6 * 24 + 15):  # Sunday midday
+        spike[hour] = round(rng.uniform(-35, -5), 2)
+    scarcity = {"snapshots": week, "series": [{"name": "DE", "data": spike}]}
+    return _row(
+        "fig-time-series",
+        "Marginal prices over time, one line per bus or scenario: an hourly "
+        "week as it comes, or a year resampled to daily means with the daily "
+        "range as a band.",
+        [
+            _drawn(
+                "One bus, one hourly week",
+                "The intended shape: morning and evening peaks, a midday dip, "
+                "a quieter weekend. Wheel to zoom, no slider for a week.",
+                "time_series",
+                one,
+            ),
+            _drawn(
+                "Three scenarios, one week",
+                "Scenarios take the palette in order; the cross pointer reads "
+                "all three at one hour.",
+                "time_series",
+                scenarios,
+            ),
+            _drawn(
+                "Five country buses, one week",
+                "Five buses of one network: a hydro country runs flat under "
+                "the others.",
+                "time_series",
+                countries,
+            ),
+            _drawn(
+                "A year of daily means with the daily range",
+                "The resampled full year: 365 daily means, the min-max band "
+                "in the series' colour, wide in winter and narrow in summer.",
+                "time_series",
+                _daily_year(rng),
+            ),
+            _drawn(
+                "A scarcity spike and negative hours",
+                "One evening at 400 EUR/MWh and a negative Sunday midday: the "
+                "axis stretches to the spike and the zero line appears.",
+                "time_series",
+                scarcity,
+            ),
+        ],
+    )
+
+
 # ── the failure surfaces ──────────────────────────────────────────────────
 
 
@@ -1245,10 +1983,15 @@ def gallery() -> list[dict[str, Any]]:
     return [
         _assumptions_row(),
         _result_row(rng),
+        _cost_breakdown_row(),
+        _cost_treemap_row(),
         _capacity_map_row(rng),
         _energy_flows_row(rng),
         _dispatch_row(rng),
         _conversion_graph_row(),
+        _emission_pathways_row(),
+        _duration_curves_row(),
+        _time_series_row(),
         _extra_row(rng),
         _failures_row(),
     ]

@@ -269,6 +269,43 @@ describe("bindFigure display names, item colours and maps", () => {
     expect(html).not.toContain("onwind")
   })
 
+  it("takes the unit from the series' own value axis and shows only the y of a numeric-x point", () => {
+    const input = spec({
+      option: {
+        xAxis: { type: "value", name: "Share of hours (%)" },
+        yAxis: [
+          { type: "value", name: "EUR/MWh" },
+          { type: "value", name: "GW" },
+        ],
+        tooltip: { trigger: "axis" },
+        series: [
+          { type: "line", name: "DE", datasetId: "d", encode: { x: "share", y: "DE" } },
+          { type: "line", name: "load", yAxisIndex: 1, datasetId: "d", encode: { x: "share", y: "load" } },
+        ],
+      },
+      datasets: { d: { columns: ["share", "DE", "load"], rows: [[0, 120.5, 60]] } },
+    })
+    const out = bindFigure(input, style).option as { tooltip: { formatter: (p: unknown) => string } }
+    const point = (seriesIndex: number, seriesName: string, dim: number) => ({
+      seriesIndex,
+      seriesName,
+      seriesType: "line",
+      value: [0, 120.5, 60],
+      encode: { x: [0], y: [dim] },
+      axisValueLabel: "0",
+      axisType: "xAxis.value",
+      marker: "",
+    })
+    const html = out.tooltip.formatter([point(0, "DE", 1), point(1, "load", 2)])
+    expect(html).toContain("<b>120.5</b> EUR/MWh")
+    expect(html).toContain("<b>60</b> GW")
+    expect(html).not.toContain("Share of hours")
+    expect(html).not.toContain("/ 0")
+    // An item-triggered point (a scatter) still shows both of its numbers.
+    const single = out.tooltip.formatter({ ...point(0, "DE", 1), seriesIndex: undefined })
+    expect(single).toContain("120.5 / 0")
+  })
+
   it("honours a template tooltip with display names substituted", () => {
     const input = spec({
       option: { tooltip: { trigger: "item", formatter: "{b}: {c} TWh ({d}%)" }, series: [] },
@@ -293,6 +330,48 @@ describe("bindFigure display names, item colours and maps", () => {
     expect(out.series[0].data.map((d) => d.itemStyle?.color)).toEqual(["#235ebc", "#f9d002"])
     expect(out.series[1].data[0].itemStyle?.color).toBe("#235ebc")
     expect(out.series[2].data[0].itemStyle?.color).toBe("#f9d002")
+  })
+
+  it("colours treemap leaves under a coloured sector header and names both label levels", () => {
+    const input = spec({
+      option: {
+        tooltip: { trigger: "item", formatter: "{b}: {c} bn EUR/a" },
+        series: [
+          {
+            type: "treemap",
+            colorBy: "data",
+            data: [
+              {
+                name: "Power",
+                itemStyle: { color: "#6b7280" },
+                children: [
+                  { name: "onwind", value: 3 },
+                  { name: "solar", value: 2, itemStyle: { color: "#000000" } },
+                ],
+              },
+              { name: "gas", value: 1 },
+            ],
+          },
+        ],
+      },
+      datasets: {},
+    })
+    type Node = { name: string; itemStyle?: { color?: string }; children?: Node[] }
+    const out = bindFigure(input, style).option as {
+      tooltip: { formatter: (p: unknown) => string }
+      series: Array<{
+        data: Node[]
+        label: { formatter: (p: { name?: string }) => string }
+        upperLabel: { formatter: (p: { name?: string }) => string }
+      }>
+    }
+    const [power, gas] = out.series[0].data
+    expect(power.itemStyle?.color).toBe("#6b7280")
+    expect(power.children?.map((c) => c.itemStyle?.color)).toEqual(["#235ebc", "#000000"])
+    expect(gas.itemStyle).toBeUndefined()
+    expect(out.series[0].label.formatter({ name: "onwind" })).toBe("Onshore Wind")
+    expect(out.series[0].upperLabel.formatter({ name: "Power" })).toBe("Power")
+    expect(out.tooltip.formatter({ name: "onwind", value: 3 })).toBe("Onshore Wind: 3 bn EUR/a")
   })
 
   it("materialises a dataset-driven pie into coloured items", () => {

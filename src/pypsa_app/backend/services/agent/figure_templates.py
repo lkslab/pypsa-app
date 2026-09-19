@@ -16,6 +16,7 @@ cannot be drawn raises `FigureTemplateError`, whose detail names the problem
 from __future__ import annotations
 
 import importlib.resources
+import itertools
 import json
 import math
 from dataclasses import dataclass, field
@@ -27,11 +28,14 @@ from pydantic import BaseModel, Field, ValidationError
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.services.agent.figure_spec import (
     MAX_HEIGHT,
+    MAX_SERIES,
     MIN_HEIGHT,
     validate_figure,
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     import pandas as pd
 
 FIGURE_JSON_MAX_BYTES = 8 * 1024 * 1024
@@ -39,18 +43,28 @@ FIGURE_JSON_MAX_BYTES = 8 * 1024 * 1024
 Kind = Literal[
     "grouped_bars",
     "stacked_bars",
+    "cost_breakdown",
+    "cost_treemap",
     "energy_balance",
     "sankey",
     "capacity_map",
     "conversion_graph",
+    "emission_pathways",
+    "duration_curves",
+    "time_series",
 ]
 KINDS: tuple[str, ...] = (
     "grouped_bars",
     "stacked_bars",
+    "cost_breakdown",
+    "cost_treemap",
     "energy_balance",
     "sankey",
     "capacity_map",
     "conversion_graph",
+    "emission_pathways",
+    "duration_curves",
+    "time_series",
 )
 
 # Scenario (and planning-horizon) series in scenario order: Okabe-Ito,
@@ -90,12 +104,42 @@ _GRID_NO_LEGEND: dict[str, Any] = {**_GRID, "top": 24}
 _AXIS_NAME_MARGIN = 44
 _AXIS_LABEL: dict[str, Any] = {"hideOverlap": True}
 _BAR_TOOLTIP: dict[str, Any] = {"trigger": "axis", "axisPointer": {"type": "shadow"}}
+_LINE_TOOLTIP: dict[str, Any] = {
+    "trigger": "axis",
+    "axisPointer": {"type": "cross", "animation": False},
+}
+# A mid grey that reads on the light and the dark theme: history lines,
+# zero lines, the mark labels of the line charts.
+_NEUTRAL = "#6b7280"
+# A duration curve is resampled to this many quantile points, so a year of
+# hourly prices costs the figure 400 rows, not 8760, and every series shares
+# one x grid whatever its snapshot resolution.
+_CURVE_POINTS = 400
+# Past this many snapshots a time series gets the zoom slider as well.
+_SLIDER_ABOVE = 1000
+# A line needs two points; so does a duration curve or an emission history.
+_MIN_POINTS = 2
+# An emission chart spanning at least this many years ticks every decade.
+_DECADE_TICKS_ABOVE = 40
+# The stretch of history that decides whether it rises or falls into today.
+_LABEL_TREND_YEARS = 10
 _BAR_MAX_WIDTH = 40
 _PANEL_TITLE_STYLE: dict[str, Any] = {"fontSize": 12, "fontWeight": "normal"}
 
 # Past this many categories, or with a label this long, bars go horizontal.
 _HORIZONTAL_ABOVE = 6
 _LONG_LABEL = 18
+# A cost breakdown keeps scenario order, so it stays vertical longer than a
+# sorted chart: past this many scenarios, or with a long name, it flips.
+_COST_HORIZONTAL_ABOVE = 12
+_COST_UNIT = "bn EUR/a"
+# Treemap: the breadcrumb strip, the sector header band, the smallest cell
+# drawn (px²; anything smaller is a sliver the hover cannot reach) and the
+# root crumb of a tree whose scenario is not named.
+_TREEMAP_BREADCRUMB = 22
+_TREEMAP_HEADER = 22
+_TREEMAP_VISIBLE_MIN = 120
+_TREEMAP_ROOT = "Total"
 _MAX_SNAPSHOTS = 4000
 _BASEMAP_RESOURCE = "basemaps/europe_countries.json"
 _COORD_DECIMALS = 3
@@ -174,6 +218,79 @@ class CapacityMapData(BaseModel):
     region_values: dict[str, float] | None = None
     region_label: str | None = None
     region_unit: str | None = None
+
+
+class Pathway(BaseModel):
+    """Yearly values of one emission pathway: the history, or one projection."""
+
+    name: str = Field(min_length=1)
+    years: list[int] = Field(min_length=1)
+    data: list[float]
+
+
+class EmissionPathwaysData(BaseModel):
+    """A region's emissions to date and its projections from the last data year on."""
+
+    region: str | None = None
+    history: Pathway
+    projections: list[Pathway] = Field(default_factory=list)
+    unit: str = "MtCO2"
+
+
+class DurationCurvesData(BaseModel):
+    """One series per bus or scenario of unsorted values (marginal prices, load).
+
+    The template sorts each series descending itself.
+    """
+
+    series: list[NamedSeries] = Field(min_length=1)
+    unit: str = "EUR/MWh"
+
+
+class Band(BaseModel):
+    """A range around a time series: the daily minimum and maximum around a mean."""
+
+    low: list[float | None]
+    high: list[float | None]
+
+
+class TimeSeriesData(BaseModel):
+    """One line per bus or scenario over snapshots, with optional ranges."""
+
+    snapshots: list[str] = Field(min_length=2)
+    series: list[NamedSeries] = Field(min_length=1)
+    bands: dict[str, Band] = Field(default_factory=dict)
+    unit: str = "EUR/MWh"
+
+
+class CostBreakdownData(BaseModel):
+    """Total system cost per scenario, decomposed into carrier components.
+
+    `components` stack in the given order, one value per scenario (negative
+    for a revenue); `scenarios` keep their order exactly, never sorted.
+    """
+
+    scenarios: list[str] = Field(min_length=1)
+    components: list[NamedSeries] = Field(min_length=1)
+    unit: str = Field(default=_COST_UNIT, min_length=1)
+
+
+class CostItem(BaseModel):
+    """One cost component: a carrier id, the sector it serves, its cost."""
+
+    name: str = Field(min_length=1)
+    sector: str | None = None
+    value: float
+
+
+class CostTreemapData(BaseModel):
+    """One scenario's cost as sectors of carriers."""
+
+    items: list[CostItem] = Field(min_length=1)
+    unit: str = Field(default=_COST_UNIT, min_length=1)
+    colour_by: Literal["carrier", "sector"] = "carrier"
+    # Names the breadcrumb's root crumb (the series name).
+    scenario: str | None = None
 
 
 # ── helpers ───────────────────────────────────────────────────────────────
@@ -258,6 +375,37 @@ def _bar_axes(
     value_axis["nameLocation"] = "middle"
     value_axis["nameGap"] = 38
     return category_axis, value_axis
+
+
+def _time_axis() -> dict[str, Any]:
+    """A time axis whose labels say only what the zoom level needs."""
+    return {
+        "type": "time",
+        "boundaryGap": False,
+        "axisLabel": {
+            **_AXIS_LABEL,
+            "showMinLabel": False,
+            "showMaxLabel": False,
+            "formatter": {
+                "year": "{yyyy}",
+                "month": "{MMM}",
+                "day": "{d} {MMM}",
+                "hour": "{HH}:{mm}",
+                "minute": "{HH}:{mm}",
+            },
+        },
+    }
+
+
+def _value_axis(unit: str) -> dict[str, Any]:
+    """A vertical value axis with the unit rotated along its middle."""
+    return {
+        "type": "value",
+        "name": unit,
+        "nameLocation": "middle",
+        "nameGap": 40,
+        "splitLine": {"lineStyle": {"opacity": 0.4}},
+    }
 
 
 def _bar_height(n_categories: int, bars_per_category: int, *, horizontal: bool) -> int:
@@ -364,6 +512,58 @@ def stacked_bars(data: StackedBarsData) -> dict[str, Any]:
     )
 
 
+# ── cost breakdown ────────────────────────────────────────────────────────
+
+
+def cost_breakdown(data: CostBreakdownData) -> dict[str, Any]:
+    """One stack per scenario, one series per carrier, scenario order kept.
+
+    Unlike `stacked_bars` nothing is sorted: the scenarios are the study's
+    cases in the order given (a sweep reads left to right), the carriers
+    stack in payload order. Series are named by carrier id and carry no
+    colour, so the client colours them from its registry. A revenue is a
+    negative value; ECharts stacks it below zero on its own. The tooltip
+    triggers per item: an axis hover over forty carriers would list them all.
+    """
+    _check_lengths(data.components, len(data.scenarios), "scenarios")
+    if len(data.components) > MAX_SERIES:
+        msg = (
+            f"{len(data.components)} components exceed the {MAX_SERIES} series "
+            "a figure can carry; fold the small carriers into 'other'"
+        )
+        raise FigureTemplateError(msg)
+    horizontal = len(data.scenarios) > _COST_HORIZONTAL_ABOVE or any(
+        len(s) > _LONG_LABEL for s in data.scenarios
+    )
+    series = [
+        {
+            "type": "bar",
+            "name": entry.name,
+            "stack": "cost",
+            "barMaxWidth": _BAR_MAX_WIDTH,
+            "emphasis": {"focus": "series"},
+            "data": list(entry.data),
+        }
+        for entry in data.components
+    ]
+    x_axis, y_axis = _bar_axes(data.scenarios, data.unit, horizontal=horizontal)
+    option: dict[str, Any] = {
+        "grid": {**_GRID, "bottom": _AXIS_NAME_MARGIN}
+        if horizontal
+        else {**_GRID, "left": _AXIS_NAME_MARGIN},
+        "legend": {**_LEGEND, "data": [s.name for s in data.components]},
+        "xAxis": x_axis,
+        "yAxis": y_axis,
+        "tooltip": {"trigger": "item"},
+        "series": series,
+    }
+    return _finish(
+        option,
+        {},
+        height=_bar_height(len(data.scenarios), 1, horizontal=horizontal),
+    )
+
+
 # ── energy balance over time ──────────────────────────────────────────────
 
 
@@ -417,29 +617,8 @@ def energy_balance(data: EnergyBalanceData) -> dict[str, Any]:
     series = [area(c, "supply", 0) for c in supply] + [
         area(c, "withdrawal", 1) for c in withdrawal
     ]
-    time_axis: dict[str, Any] = {
-        "type": "time",
-        "boundaryGap": False,
-        "axisLabel": {
-            **_AXIS_LABEL,
-            "showMinLabel": False,
-            "showMaxLabel": False,
-            "formatter": {
-                "year": "{yyyy}",
-                "month": "{MMM}",
-                "day": "{d} {MMM}",
-                "hour": "{HH}:{mm}",
-                "minute": "{HH}:{mm}",
-            },
-        },
-    }
-    value_axis: dict[str, Any] = {
-        "type": "value",
-        "name": data.unit,
-        "nameLocation": "middle",
-        "nameGap": 40,
-        "splitLine": {"lineStyle": {"opacity": 0.4}},
-    }
+    time_axis = _time_axis()
+    value_axis = _value_axis(data.unit)
     slider_bottom = 12
     slider_height = 22
     option: dict[str, Any] = {
@@ -538,11 +717,112 @@ def _find_cycle(nodes: list[str], edges: dict[str, list[str]]) -> list[str] | No
     return None
 
 
+LEAK_NODES = frozenset({"curtailment", "losses"})
+_STORAGE_SUFFIXES = (" charging", " discharging")
+# A zero-width space starts every spacer name: never a carrier id.
+_SPACER_PREFIX = "\u200b"
+
+
+def _is_leak(name: str) -> bool:
+    return name.lower() in LEAK_NODES
+
+
+def _is_storage_half(name: str) -> bool:
+    return name.lower().endswith(_STORAGE_SUFFIXES)
+
+
+def _depths(nodes: list[str], links: list[SankeyLink]) -> dict[str, int]:
+    """Each node's column: the longest path from a source, as ECharts lays it
+    out; every sink in the last column (its `justify`), except a leak sink
+    (curtailment, losses), which sits right after the deepest of its sources.
+    """
+    incoming: dict[str, list[str]] = {n: [] for n in nodes}
+    outgoing: dict[str, list[str]] = {n: [] for n in nodes}
+    for link in links:
+        outgoing[link.source].append(link.target)
+        incoming[link.target].append(link.source)
+    depth = dict.fromkeys(nodes, 0)
+    indegree = {n: len(incoming[n]) for n in nodes}
+    frontier = [n for n in nodes if indegree[n] == 0]
+    while frontier:
+        nxt: list[str] = []
+        for node in frontier:
+            for target in outgoing[node]:
+                depth[target] = max(depth[target], depth[node] + 1)
+                indegree[target] -= 1
+                if indegree[target] == 0:
+                    nxt.append(target)
+        frontier = nxt
+    last = max(depth.values(), default=0)
+    for node in nodes:
+        if outgoing[node]:
+            continue
+        if _is_leak(node) and incoming[node]:
+            depth[node] = min(last, max(depth[s] for s in incoming[node]) + 1)
+        else:
+            depth[node] = last
+    return depth
+
+
+def _column_order(names: list[str]) -> list[str]:
+    """Data order, then the leak nodes, then a store's halves: a charging
+    sink and a discharging source end at the same bottom edge."""
+    regular = [n for n in names if not _is_leak(n) and not _is_storage_half(n)]
+    leaks = [n for n in names if _is_leak(n)]
+    storage = [n for n in names if _is_storage_half(n) and not _is_leak(n)]
+    return regular + leaks + storage
+
+
+def _spacer(column: int, index: int) -> dict[str, Any]:
+    return {
+        "name": f"{_SPACER_PREFIX}{column}.{index}",
+        "depth": column,
+        "value": 0,
+        "label": {"show": False},
+        "itemStyle": {"opacity": 0},
+        "tooltip": {"show": False},
+        "emphasis": {"disabled": True},
+    }
+
+
+def _column_items(column: int, names: list[str], spacers: int) -> list[dict[str, Any]]:
+    """The column's nodes with `spacers` invisible zero-value nodes between
+    them, as evenly as the gaps allow (extras from the top); a lone node
+    gets them split above and below, so it is centred."""
+    items: list[dict[str, Any]] = [{"name": n, "depth": column} for n in names]
+    if spacers <= 0:
+        return items
+    counter = itertools.count()
+    if len(items) == 1:
+        above = [_spacer(column, next(counter)) for _ in range(spacers // 2)]
+        below = [_spacer(column, next(counter)) for _ in range(spacers - spacers // 2)]
+        return above + items + below
+    gaps = len(items) - 1
+    base, extra = divmod(spacers, gaps)
+    out: list[dict[str, Any]] = []
+    for i, item in enumerate(items):
+        out.append(item)
+        if i < gaps:
+            out.extend(
+                _spacer(column, next(counter)) for _ in range(base + (i < extra))
+            )
+    return out
+
+
 def sankey(data: SankeyData) -> dict[str, Any]:
-    """Flows left to right; supply-side nodes left, demand-side right.
+    """Flows left to right, every column spanning the same height.
 
     A sankey is a DAG: a store drawn as one node with a link each way is a
     cycle, refused here with the cycle named, before ECharts throws on it.
+    The template owns the layout ECharts would otherwise improvise: each
+    node's column (`_depths`), the order within a column (`_column_order`:
+    curtailment and losses below the regular nodes, a store's charging and
+    discharging halves at the very bottom of their columns) and the vertical
+    justification. ECharts gives every column the same gap between nodes, so
+    a column with fewer nodes would be shorter by the missing gaps and drift;
+    invisible zero-value spacer nodes make up the difference, which also
+    switches ECharts to its zero-iteration layout that keeps the data order.
+    A column still ends short when its values genuinely sum to less.
     """
     nodes = list(data.nodes or [])
     for link in data.links:
@@ -563,6 +843,15 @@ def sankey(data: SankeyData) -> dict[str, Any]:
             "discharging source"
         )
         raise FigureTemplateError(msg)
+    depth = _depths(nodes, data.links)
+    columns: dict[int, list[str]] = {}
+    for node in nodes:
+        columns.setdefault(depth[node], []).append(node)
+    widest = max(len(names) for names in columns.values())
+    items: list[dict[str, Any]] = []
+    for column in sorted(columns):
+        names = _column_order(columns[column])
+        items.extend(_column_items(column, names, widest - len(names)))
     sinks = [n for n in nodes if n not in edges]
     right_margin = min(180, max(60, 12 + 7 * max((len(n) for n in sinks), default=0)))
     option: dict[str, Any] = {
@@ -578,8 +867,9 @@ def sankey(data: SankeyData) -> dict[str, Any]:
                 "nodeAlign": "justify",
                 "nodeWidth": 14,
                 "nodeGap": 10,
+                "layoutIterations": 0,
                 "draggable": False,
-                "data": [{"name": n} for n in nodes],
+                "data": items,
                 "links": [
                     {"source": link.source, "target": link.target, "value": link.value}
                     for link in data.links
@@ -1151,6 +1441,574 @@ def conversion_graph(data: ConversionGraphData) -> dict[str, Any]:
         ],
     }
     return _finish(option, {}, height=height)
+
+
+# ── cost treemap ──────────────────────────────────────────────────────────
+
+
+# The invisible root: no header band of its own, and gaps between its
+# children that show the page rather than a border colour.
+_TREEMAP_ROOT_LEVEL: dict[str, Any] = {"upperLabel": {"show": False}}
+_TREEMAP_ROOT_STYLE: dict[str, Any] = {"borderWidth": 0, "borderColor": "transparent"}
+
+
+def _treemap_sectors(items: list[CostItem]) -> list[str]:
+    """Sector order: first appearance, then `other` for items without one."""
+    order = list(dict.fromkeys(i.sector for i in items if i.sector))
+    if any(i.sector is None for i in items):
+        order.append(_GRAPH_OTHER_SECTOR)
+    return order
+
+
+def cost_treemap(data: CostTreemapData) -> dict[str, Any]:
+    """One scenario's cost as a treemap: sectors outside, carriers inside.
+
+    A treemap has no room for a negative (ECharts would clamp it to zero
+    unseen), so a revenue is refused with a pointer to `cost_breakdown`; a
+    zero component is dropped. One sector, or none, draws the carriers
+    flat. `colour_by="carrier"` leaves the leaves uncoloured for the client
+    and fills the sector headers neutral, which the client skips;
+    `colour_by="sector"` writes the sector colour on header and leaves
+    alike, so the client leaves the whole tree alone. ECharts paints a
+    parent's visible area, its header band and the gaps between its
+    children, with the node's `borderColor`, not its `color`, so a sector
+    carries the header colour as both. ECharts lays the cells out by size
+    (its default sort); the sector order decides the palette and the data
+    listing, not the position. `levels[k]` styles the nodes at depth k (0
+    the invisible root, whose own header band is switched off and whose
+    gaps show the page; 1 sectors; 2 carriers); a level's colour ranges
+    would map onto its children, so none are set.
+    """
+    negative = [i.name for i in data.items if i.value < 0]
+    if negative:
+        msg = (
+            f"{', '.join(repr(n) for n in negative)} below zero: a treemap has "
+            "no room for a revenue; draw cost_breakdown, which stacks it below zero"
+        )
+        raise FigureTemplateError(msg)
+    items = [i for i in data.items if i.value > 0]
+    if not items:
+        msg = "every component is zero; nothing to draw"
+        raise FigureTemplateError(msg)
+    seen: set[str] = set()
+    for item in items:
+        if item.name in seen:
+            msg = f"component {item.name!r} is listed twice"
+            raise FigureTemplateError(msg)
+        seen.add(item.name)
+    order = _treemap_sectors(items)
+    nested = len(order) > 1
+    by_sector = data.colour_by == "sector" and nested
+    palette = [c for c in SCENARIO_PALETTE if c != _GRAPH_OTHER_COLOR]
+    colour = {
+        sector: _GRAPH_OTHER_COLOR
+        if sector == _GRAPH_OTHER_SECTOR
+        else palette[i % len(palette)]
+        for i, sector in enumerate(order)
+    }
+
+    def leaf(item: CostItem, sector: str) -> dict[str, Any]:
+        node: dict[str, Any] = {"name": item.name, "value": item.value}
+        if by_sector:
+            node["itemStyle"] = {"color": colour[sector]}
+        return node
+
+    if nested:
+        tree: list[dict[str, Any]] = [
+            {
+                "name": sector,
+                "itemStyle": {
+                    "color": colour[sector] if by_sector else _NEUTRAL,
+                    "borderColor": colour[sector] if by_sector else _NEUTRAL,
+                },
+                "children": [
+                    leaf(i, sector)
+                    for i in items
+                    if (i.sector or _GRAPH_OTHER_SECTOR) == sector
+                ],
+            }
+            for sector in order
+        ]
+        # Gaps show the parent's fill: the sector header colour between
+        # carriers, the background between sectors. Leaves sharing their
+        # sector's colour get a hairline border instead.
+        leaf_style: dict[str, Any] = {"gapWidth": 1, "borderWidth": 0}
+        if by_sector:
+            leaf_style = {"gapWidth": 1, "borderWidth": 1, "borderColor": "#ffffff"}
+        levels: list[dict[str, Any]] = [
+            {
+                **_TREEMAP_ROOT_LEVEL,
+                "itemStyle": {**_TREEMAP_ROOT_STYLE, "gapWidth": 3},
+            },
+            {"itemStyle": {"gapWidth": 1, "borderWidth": 0}},
+            {"itemStyle": leaf_style},
+        ]
+    else:
+        tree = [leaf(i, order[0]) for i in items]
+        levels = [
+            {
+                **_TREEMAP_ROOT_LEVEL,
+                "itemStyle": {**_TREEMAP_ROOT_STYLE, "gapWidth": 2},
+            },
+            {"itemStyle": {"gapWidth": 1, "borderWidth": 0}},
+        ]
+    # Label colours are pinned: ECharts 6 label defaults follow theme tokens
+    # and flip in the dark theme, while every fill here is a mid-tone.
+    option: dict[str, Any] = {
+        "tooltip": {"trigger": "item", "formatter": "{b}: {c} " + data.unit},
+        "series": [
+            {
+                "type": "treemap",
+                "name": data.scenario or _TREEMAP_ROOT,
+                "colorBy": "data",
+                "left": 0,
+                "right": 0,
+                "top": _TREEMAP_BREADCRUMB + 8,
+                "bottom": 0,
+                "roam": False,
+                "nodeClick": "zoomToNode",
+                "breadcrumb": {
+                    "show": True,
+                    "left": 0,
+                    "top": 0,
+                    "height": _TREEMAP_BREADCRUMB,
+                },
+                "visibleMin": _TREEMAP_VISIBLE_MIN,
+                "label": {
+                    "show": True,
+                    "fontSize": 11,
+                    "color": "#ffffff",
+                    "overflow": "truncate",
+                    "padding": 4,
+                },
+                "upperLabel": {
+                    "show": nested,
+                    "height": _TREEMAP_HEADER,
+                    "fontSize": 11,
+                    "fontWeight": "bold",
+                    "color": "#ffffff",
+                    "overflow": "truncate",
+                },
+                "levels": levels,
+                "data": tree,
+            }
+        ],
+    }
+    return _finish(option, {}, height=_height(340 + 3 * len(items)))
+
+
+# ── line charts ───────────────────────────────────────────────────────────
+#
+# Emission pathways, duration curves and time series share one look: crisp
+# lines of width 2 without symbols, a cross axis pointer, series in scenario
+# order from the palette. Their series are regions, buses, scenarios or
+# pathways, never carriers, so the template writes the colour itself, into
+# both the item and the line style (the client leaves a series alone once
+# either is set; with only the item style set, ECharts would draw the line
+# in its own palette).
+
+
+def _line_style(index: int, count: int) -> dict[str, Any]:
+    colour = SCENARIO_PALETTE[index % len(SCENARIO_PALETTE)]
+    line: dict[str, Any] = {"color": colour, "width": 2}
+    if count > len(SCENARIO_PALETTE):
+        # The palette has to cycle: thinner and a little translucent, so the
+        # crowd reads as a bundle and the hovered series stands out.
+        line = {"color": colour, "width": 1.2, "opacity": 0.85}
+    return {"itemStyle": {"color": colour}, "lineStyle": line}
+
+
+def _line(name: str, index: int, count: int, dataset: str, x: str) -> dict[str, Any]:
+    return {
+        "type": "line",
+        "name": name,
+        "showSymbol": False,
+        "emphasis": {"focus": "series"},
+        **_line_style(index, count),
+        "datasetId": dataset,
+        "encode": {"x": x, "y": name},
+    }
+
+
+def _zero_line() -> dict[str, Any]:
+    """A dotted line at zero, for a chart whose values dip below it."""
+    return {
+        "silent": True,
+        "symbol": "none",
+        "lineStyle": {"type": "dotted", "color": _NEUTRAL, "width": 1},
+        "label": {"show": False},
+        "data": [{"yAxis": 0}],
+    }
+
+
+def _has_negative(series: list[NamedSeries]) -> bool:
+    return any(v is not None and v < 0 for s in series for v in s.data)
+
+
+def _check_pathway(pathway: Pathway, what: str) -> None:
+    if len(pathway.data) != len(pathway.years):
+        msg = f"{what} has {len(pathway.data)} values for {len(pathway.years)} years"
+        raise FigureTemplateError(msg)
+    if any(b <= a for a, b in itertools.pairwise(pathway.years)):
+        msg = f"{what} years must increase: {pathway.years}"
+        raise FigureTemplateError(msg)
+
+
+def emission_pathways(data: EmissionPathwaysData) -> dict[str, Any]:
+    """A region's emissions: the data to date on the left, projections on the right.
+
+    The history is one grey line ending in a dot labelled with the last data
+    year and value, the region's first-year level a dotted reference line.
+    From that dot every projection leaves as a dashed line named at its end,
+    over a shaded band labelled "Projections", so the reader never mistakes
+    a projection for data. No legend: the end labels are the legend.
+    """
+    history = data.history
+    _check_pathway(history, "history")
+    if len(history.years) < _MIN_POINTS:
+        msg = "history needs at least two years"
+        raise FigureTemplateError(msg)
+    today, level = history.years[-1], history.data[-1]
+    names: list[str] = []
+    for pathway in data.projections:
+        _check_pathway(pathway, f"projection {pathway.name!r}")
+        if pathway.years[0] <= today:
+            msg = (
+                f"projection {pathway.name!r} starts in {pathway.years[0]}, not "
+                f"after the last history year {today}"
+            )
+            raise FigureTemplateError(msg)
+        if pathway.name in names or pathway.name == "History":
+            msg = f"projection {pathway.name!r} is named twice"
+            raise FigureTemplateError(msg)
+        names.append(pathway.name)
+    first = history.years[0]
+    last = max([today, *(p.years[-1] for p in data.projections)])
+    columns = ["year", "History", *names]
+    # One row per calendar year of the span on a category axis (a value axis
+    # would print "1,990"); a series' line runs straight across a year it
+    # has no value for (`connectNulls`), which is what a pathway between
+    # two of its own points means.
+    cells: dict[int, list[float | None]] = {
+        year: [None] * (len(columns) - 1) for year in range(first, last + 1)
+    }
+    for year, value in zip(history.years, history.data, strict=True):
+        cells[year][0] = value
+    for index, pathway in enumerate(data.projections, start=1):
+        cells[today][index] = level
+        for year, value in zip(pathway.years, pathway.data, strict=True):
+            cells[year][index] = value
+    rows: list[list[Any]] = [[str(year), *cells[year]] for year in sorted(cells)]
+    # The today label goes where neither the history nor the projections
+    # run: above the dot when the history falls into it, below when it rises.
+    pairs = zip(history.years, history.data, strict=True)
+    decade = next((v for y, v in pairs if y >= today - _LABEL_TREND_YEARS), level)
+    label_position = "bottom" if level > decade else "top"
+
+    series: list[dict[str, Any]] = [
+        {
+            "type": "line",
+            "name": "History",
+            "showSymbol": False,
+            "connectNulls": True,
+            "itemStyle": {"color": _NEUTRAL},
+            "lineStyle": {"color": _NEUTRAL, "width": 2.5},
+            "emphasis": {"focus": "series"},
+            "datasetId": "pathways",
+            "encode": {"x": "year", "y": "History"},
+            "markPoint": {
+                "symbol": "circle",
+                "symbolSize": 10,
+                "itemStyle": {"color": _NEUTRAL},
+                "label": {"show": True, "position": label_position, "distance": 8},
+                "data": [
+                    {
+                        "coord": [str(today), level],
+                        "value": f"{today}: {level:g} {data.unit}",
+                    }
+                ],
+            },
+            "markLine": {
+                "silent": True,
+                "symbol": "none",
+                "lineStyle": {"type": "dotted", "color": _NEUTRAL, "width": 1},
+                "label": {
+                    "position": "insideMiddleTop",
+                    "formatter": f"{first} level",
+                    "color": _NEUTRAL,
+                },
+                "data": [{"yAxis": history.data[0]}],
+            },
+            "markArea": {
+                "silent": True,
+                "label": {
+                    "show": True,
+                    "position": "insideTop",
+                    "color": _NEUTRAL,
+                    "fontSize": 12,
+                },
+                "data": [
+                    [
+                        {
+                            "name": "Historical data",
+                            "xAxis": str(first),
+                            "itemStyle": {"color": _NEUTRAL, "opacity": 0},
+                        },
+                        {"xAxis": str(today)},
+                    ],
+                    [
+                        {
+                            "name": "Projections",
+                            "xAxis": str(today),
+                            "itemStyle": {"color": _NEUTRAL, "opacity": 0.08},
+                        },
+                        {"xAxis": str(last)},
+                    ],
+                ],
+            },
+        }
+    ]
+    for index, pathway in enumerate(data.projections):
+        colour = SCENARIO_PALETTE[index % len(SCENARIO_PALETTE)]
+        series.append(
+            {
+                "type": "line",
+                "name": pathway.name,
+                "showSymbol": False,
+                "connectNulls": True,
+                "itemStyle": {"color": colour},
+                "lineStyle": {"color": colour, "width": 2, "type": "dashed"},
+                "emphasis": {"focus": "series"},
+                "endLabel": {
+                    "show": True,
+                    "formatter": "{a}",
+                    "distance": 6,
+                    "width": 120,
+                    "overflow": "break",
+                    "color": colour,
+                },
+                "labelLayout": {"moveOverlap": "shiftY"},
+                "datasetId": "pathways",
+                "encode": {"x": "year", "y": pathway.name},
+            }
+        )
+    step = 10 if last - first >= _DECADE_TICKS_ABOVE else 5
+    option: dict[str, Any] = {
+        "dataset": [{"id": "pathways"}],
+        "tooltip": _LINE_TOOLTIP,
+        "grid": {
+            "left": _AXIS_NAME_MARGIN,
+            "right": 130 if data.projections else 24,
+            "top": 40 if data.region else 28,
+            "bottom": 8,
+            "containLabel": True,
+        },
+        "xAxis": {
+            "type": "category",
+            "boundaryGap": False,
+            "axisLabel": {"interval": step - 1},
+            "axisTick": {"interval": step - 1, "alignWithLabel": True},
+            "splitLine": {"show": False},
+        },
+        "yAxis": {**_value_axis(data.unit), "min": 0},
+        "series": series,
+    }
+    if data.region:
+        option["title"] = {
+            "text": data.region,
+            "left": 0,
+            "top": 0,
+            "textStyle": _PANEL_TITLE_STYLE,
+        }
+    return _finish(option, {"pathways": _dataset(columns, rows)}, height=360)
+
+
+def _resample_sorted(values: list[float], points: int) -> list[float]:
+    """The descending curve of `values` at `points` evenly spaced quantiles,
+    the extremes included, by linear interpolation between neighbours."""
+    ordered = sorted(values, reverse=True)
+    n = len(ordered)
+    if n <= points:
+        return ordered
+    out: list[float] = []
+    for i in range(points):
+        pos = i * (n - 1) / (points - 1)
+        low = int(pos)
+        frac = pos - low
+        high = min(low + 1, n - 1)
+        out.append(round(ordered[low] + (ordered[high] - ordered[low]) * frac, 4))
+    return out
+
+
+def duration_curves(data: DurationCurvesData) -> dict[str, Any]:
+    """Sorted curves over the share of hours, one line per bus or scenario.
+
+    Each series is sorted descending and resampled to one shared grid of
+    quantile points over 0-100 % of its hours, so an hourly and a
+    three-hourly year sit on the same axis and a year of prices costs the
+    figure a few hundred rows.
+    """
+    curves: list[tuple[str, list[float]]] = []
+    for entry in data.series:
+        values = [v for v in entry.data if v is not None]
+        if len(values) < _MIN_POINTS:
+            msg = f"series {entry.name!r} needs at least two values"
+            raise FigureTemplateError(msg)
+        curves.append((entry.name, values))
+    points = min(_CURVE_POINTS, max(len(v) for _, v in curves))
+    sampled = [(name, _resample_sorted(values, points)) for name, values in curves]
+    # One row per share on the grid. A series shorter than the grid keeps
+    # its own points at its own shares and runs straight between them
+    # (`connectNulls`), the rest share every row.
+    columns = ["share", *(name for name, _ in sampled)]
+    cells: dict[float, list[float | None]] = {}
+    for column, (_, values) in enumerate(sampled):
+        n = len(values)
+        for i, value in enumerate(values):
+            share = round(100 * i / (n - 1), 3)
+            cells.setdefault(share, [None] * len(sampled))[column] = value
+    rows: list[list[Any]] = [[share, *cells[share]] for share in sorted(cells)]
+    count = len(sampled)
+    series = [
+        {**_line(name, i, count, "curves", "share"), "connectNulls": True}
+        for i, (name, _) in enumerate(sampled)
+    ]
+    if _has_negative(data.series):
+        series[0]["markLine"] = _zero_line()
+    grid = {**(_GRID if count > 1 else _GRID_NO_LEGEND), "left": _AXIS_NAME_MARGIN}
+    option: dict[str, Any] = {
+        "dataset": [{"id": "curves"}],
+        "tooltip": _LINE_TOOLTIP,
+        "grid": grid,
+        "xAxis": {
+            "type": "value",
+            "min": 0,
+            "max": 100,
+            "name": "Share of hours (%)",
+            "nameLocation": "middle",
+            "nameGap": 26,
+            "axisLine": {"onZero": False},
+            "splitLine": {"show": False},
+        },
+        "yAxis": _value_axis(data.unit),
+        "series": series,
+    }
+    if count > 1:
+        option["legend"] = {**_LEGEND, "data": [name for name, _ in sampled]}
+    option["grid"]["bottom"] = 24
+    return _finish(option, {"curves": _dataset(columns, rows)}, height=360)
+
+
+def _time_series_rows(
+    data: TimeSeriesData, names: list[str]
+) -> tuple[list[str], list[list[Any]]]:
+    """One row per snapshot: every series, then each band's floor and range."""
+    columns = ["snapshot", *names]
+    band_names = [name for name in names if name in data.bands]
+    for name in band_names:
+        columns += [f"{name} low", f"{name} range"]
+    rows: list[list[Any]] = []
+    for i, snapshot in enumerate(data.snapshots):
+        row: list[Any] = [snapshot, *(entry.data[i] for entry in data.series)]
+        for name in band_names:
+            low, high = data.bands[name].low[i], data.bands[name].high[i]
+            row += [low, None if low is None or high is None else high - low]
+        rows.append(row)
+    return columns, rows
+
+
+def _band_series(name: str, index: int) -> list[dict[str, Any]]:
+    """The two silent stacked lines of one band: an invisible floor at the
+    low value and a translucent area of the series' colour on top of it."""
+    colour = SCENARIO_PALETTE[index % len(SCENARIO_PALETTE)]
+    silent: dict[str, Any] = {
+        "type": "line",
+        "stack": f"band {name}",
+        "silent": True,
+        "showSymbol": False,
+        "tooltip": {"show": False},
+        "lineStyle": {"opacity": 0},
+        "itemStyle": {"color": colour},
+        "datasetId": "series",
+    }
+    return [
+        {
+            **silent,
+            "name": f"\u200b{name} low",
+            "encode": {"x": "snapshot", "y": f"{name} low"},
+        },
+        {
+            **silent,
+            "name": f"\u200b{name} range",
+            "areaStyle": {"color": colour, "opacity": 0.15},
+            "encode": {"x": "snapshot", "y": f"{name} range"},
+        },
+    ]
+
+
+def time_series(data: TimeSeriesData) -> dict[str, Any]:
+    """One line per bus or scenario over time, a shaded range where given.
+
+    A band (the daily minimum and maximum around a daily mean, say) is two
+    silent stacked lines: an invisible floor and a translucent area of the
+    series' colour on top of it. Zoom by wheel always; past a thousand
+    snapshots the slider appears as well.
+    """
+    count = len(data.snapshots)
+    if count > _MAX_SNAPSHOTS:
+        msg = (
+            f"{count} snapshots is over the {_MAX_SNAPSHOTS} the chart can carry; "
+            "resample to daily means, or take a representative period, first"
+        )
+        raise FigureTemplateError(msg)
+    _check_lengths(data.series, count, "snapshots")
+    names = [entry.name for entry in data.series]
+    if len(set(names)) != len(names):
+        msg = "series names must be unique"
+        raise FigureTemplateError(msg)
+    for name, band in data.bands.items():
+        if name not in names:
+            msg = f"band {name!r} names no series"
+            raise FigureTemplateError(msg)
+        if len(band.low) != count or len(band.high) != count:
+            msg = f"band {name!r} does not match the {count} snapshots"
+            raise FigureTemplateError(msg)
+    columns, rows = _time_series_rows(data, names)
+    n = len(names)
+    series: list[dict[str, Any]] = []
+    for index, name in enumerate(names):
+        series.append(_line(name, index, n, "series", "snapshot"))
+        if name in data.bands:
+            series += _band_series(name, index)
+    if _has_negative(data.series):
+        series[0]["markLine"] = _zero_line()
+    slider = count > _SLIDER_ABOVE
+    slider_bottom = 12
+    slider_height = 22
+    grid = {**(_GRID if n > 1 else _GRID_NO_LEGEND), "left": _AXIS_NAME_MARGIN}
+    if slider:
+        grid["bottom"] = slider_bottom + slider_height + 30
+    option: dict[str, Any] = {
+        "dataset": [{"id": "series"}],
+        "tooltip": _LINE_TOOLTIP,
+        "grid": grid,
+        "xAxis": {**_time_axis(), "axisLine": {"onZero": False}},
+        "yAxis": _value_axis(data.unit),
+        "dataZoom": [{"type": "inside"}],
+        "series": series,
+    }
+    if slider:
+        option["dataZoom"].append(
+            {
+                "type": "slider",
+                "bottom": slider_bottom,
+                "height": slider_height,
+                "brushSelect": False,
+            }
+        )
+    if n > 1:
+        option["legend"] = {**_LEGEND, "data": names}
+    return _finish(option, {"series": _dataset(columns, rows)}, height=360)
 
 
 # ── assumptions ───────────────────────────────────────────────────────────
@@ -2061,10 +2919,28 @@ def assumptions(  # noqa: PLR0913 the chart's inputs, keyword-only
 _MODELS: dict[str, type[BaseModel]] = {
     "grouped_bars": GroupedBarsData,
     "stacked_bars": StackedBarsData,
+    "cost_breakdown": CostBreakdownData,
+    "cost_treemap": CostTreemapData,
     "energy_balance": EnergyBalanceData,
     "sankey": SankeyData,
     "capacity_map": CapacityMapData,
     "conversion_graph": ConversionGraphData,
+    "emission_pathways": EmissionPathwaysData,
+    "duration_curves": DurationCurvesData,
+    "time_series": TimeSeriesData,
+}
+_DRAWERS: dict[str, Callable[[Any], dict[str, Any]]] = {
+    "grouped_bars": grouped_bars,
+    "stacked_bars": stacked_bars,
+    "cost_breakdown": cost_breakdown,
+    "cost_treemap": cost_treemap,
+    "energy_balance": energy_balance,
+    "sankey": sankey,
+    "capacity_map": capacity_map,
+    "conversion_graph": conversion_graph,
+    "emission_pathways": emission_pathways,
+    "duration_curves": duration_curves,
+    "time_series": time_series,
 }
 
 
@@ -2087,14 +2963,4 @@ def draw(kind: str, data: dict[str, Any]) -> dict[str, Any]:
         ]
         msg = f"{kind} data rejected:\n" + "\n".join(lines)
         raise FigureTemplateError(msg) from exc
-    if kind == "grouped_bars":
-        return grouped_bars(payload)  # type: ignore[arg-type]
-    if kind == "stacked_bars":
-        return stacked_bars(payload)  # type: ignore[arg-type]
-    if kind == "energy_balance":
-        return energy_balance(payload)  # type: ignore[arg-type]
-    if kind == "sankey":
-        return sankey(payload)  # type: ignore[arg-type]
-    if kind == "capacity_map":
-        return capacity_map(payload)  # type: ignore[arg-type]
-    return conversion_graph(payload)  # type: ignore[arg-type]
+    return _DRAWERS[kind](payload)

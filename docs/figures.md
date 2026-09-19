@@ -41,8 +41,9 @@ display names: the client resolves both colour and name from the id.
 
 ## Templates and house style
 
-Kinds: `grouped_bars`, `stacked_bars`, `energy_balance`, `sankey`,
-`capacity_map`, plus `assumptions` (called by `assumptions_figure.py`, not a
+Kinds: `grouped_bars`, `stacked_bars`, `cost_breakdown`, `cost_treemap`,
+`energy_balance`, `sankey`, `capacity_map`, `conversion_graph`,
+`emission_pathways`, `duration_curves`, `time_series`, plus `assumptions` (called by `assumptions_figure.py`, not a
 draw kind). `draw(kind, data)` dispatches; payloads are pydantic models in the
 same module; a bad or undrawable payload raises `FigureTemplateError` (422,
 message names the problem, e.g. the sankey cycle's nodes).
@@ -64,8 +65,22 @@ scenario and horizon series. Rules worth knowing before changing one:
   stacked on grid 0, withdrawal stacked and `inverse` on grid 1, top x axis
   labels in the gap, linked axis pointer, slider plus inside dataZoom on both,
   time axis with a day/hour formatter. At most 4000 snapshots.
-- `sankey` checks the graph is a DAG, orders sources left, reserves a right
-  margin from the longest sink name.
+- `sankey` checks the graph is a DAG and owns the layout ECharts would
+  otherwise improvise. Each node gets an explicit column (`depth`): the longest
+  path from a source, sinks in the last column, except the leak sinks
+  `curtailment` and `losses`, which sit right after the deepest of their
+  sources so their ribbons do not cross the plot. Within a column the data
+  order holds, then the leak nodes, then a store's `<store> charging` /
+  `<store> discharging` halves, so both halves end at the same bottom edge
+  (ECharts 6.1 has no circular links; a store stays two nodes). ECharts gives
+  every column one global gap, so a column with fewer nodes would be shorter
+  by the missing gaps and drift to the bottom; the template pads each column
+  to the widest one's slot count with invisible zero-value spacer nodes (a
+  zero-width space starts their names), spread over the gaps, or split above
+  and below a lone node to centre it, and sets `layoutIterations: 0` so the
+  data order is what is drawn. A column still ends short when its values
+  genuinely sum to less than the widest column's. The right margin comes from
+  the longest sink name.
 - `capacity_map` merges the bundled Europe outline
   (`services/agent/basemaps/europe_countries.json`, built by
   `scripts/build_basemap.py`) with the study's regions into one map named
@@ -73,6 +88,73 @@ scenario and horizon series. Rules worth knowing before changing one:
   `coordinateSystem: "geo"` and a px radius `6 + 22 * sqrt(total / max)`, and
   pins any `visualMap` to the region series so it never recolours the pies.
   Without coordinates it falls back to `stacked_bars`.
+- The three line kinds share one look (width-2 lines, no symbols, a cross
+  axis pointer, `emphasis.focus: series`) and colour their series from
+  `SCENARIO_PALETTE` in data order, written into both `itemStyle.color` and
+  `lineStyle.color` (the client skips a series once either is set; with only
+  the item style ECharts would draw the line in its own palette). Their series
+  are regions, buses, scenarios or pathways, never carriers. Past eight
+  series the lines thin to 1.2 px at 0.85 opacity. A value below zero adds a
+  dotted zero mark line and pins the x axis to the bottom (`onZero: false`).
+  - `emission_pathways`: history as a grey line to a `markPoint` dot labelled
+    with the last data year and value, the first-year level as a dotted
+    `markLine`, two `markArea`s labelling the halves ("Historical data",
+    "Projections", the latter shaded at 0.08), every projection prepended
+    with the today point and drawn dashed with an `endLabel` of its name
+    (`labelLayout.moveOverlap: shiftY`); no legend, 130 px right margin for
+    the end labels. The years are a category axis (a value axis prints
+    "1,990") with one dataset row per calendar year of the span, labels and
+    ticks every decade (every five years under a 40-year span), and
+    `connectNulls` on, so a pathway runs straight across a year only another
+    pathway has. The today label sits above the dot when the history falls
+    into it and below when it rises.
+  - `duration_curves`: each series sorted descending and resampled to a
+    shared grid of at most 400 quantile points over 0-100 % of its hours
+    (`_resample_sorted`), so an hourly and a three-hourly year share an axis
+    and thirty hourly years cost 12k cells. The x axis is named "Share of
+    hours (%)"; the tooltip takes the unit from the series' own y axis, not
+    from the first named value axis.
+  - `time_series`: one line per series over the shared time axis, `dataZoom`
+    inside always and the slider past 1000 snapshots, at most 4000 snapshots
+    (resample a year to daily means). A `bands` entry draws two silent
+    stacked lines under the series name (an invisible floor at `low`, an
+    area of `high - low` at 0.15 opacity in the series' colour), named with a
+    leading zero-width space and kept out of the legend by an explicit
+    `legend.data`.
+- `cost_breakdown` is total system cost per scenario: one stack per scenario,
+  one series per carrier, in the order given. Nothing is sorted (a sweep reads
+  left to right), which is why it is not `stacked_bars`. Series are named by
+  carrier id and carry no colour; a revenue is a negative value and ECharts
+  stacks it below zero. Vertical up to twelve scenarios, horizontal past that
+  or with a name over 18 characters (first scenario on top). The tooltip
+  triggers per item, since an axis hover over forty carriers lists them all.
+  At most 50 components: the validator caps a figure at 50 series
+  (`MAX_SERIES`), so the template refuses past it rather than let `_finish`
+  raise, and tells the analyst to fold the small carriers into "other".
+- `cost_treemap` is one scenario's cost as a treemap: sectors outside,
+  carriers inside, sized by cost. Sectors are listed in first-appearance
+  order with `other` last for items without one; one sector, or none, draws
+  the carriers flat with no header band. ECharts places cells by size (its
+  default `sort`), so the payload order governs the palette and the data
+  listing, not the position. `colour_by="carrier"` (default) leaves the
+  leaves uncoloured and fills the sector headers `_NEUTRAL`, so the client
+  colours the leaves and skips the headers; `colour_by="sector"` writes the
+  sector's palette colour on header and leaves alike with a hairline white
+  border between leaves, so the client leaves the tree alone. ECharts paints
+  a parent's header band and the gaps between its children with the node's
+  `borderColor`, not its `color`, so a sector carries the header colour as
+  both; the invisible root gets `upperLabel.show: false` (else it reserves
+  an empty band under the breadcrumb) and a transparent border colour. The series is
+  always `colorBy: "data"`, the client's per-item trigger. `levels[k]` styles
+  the nodes at depth k (0 the invisible root, 1 sectors, 2 carriers); a
+  level's colour ranges would map onto its children, so none are set.
+  Zeros are dropped, a negative is refused with a pointer to
+  `cost_breakdown` (ECharts would clamp it to zero unseen), duplicates are
+  refused. Click a sector to zoom (`nodeClick: "zoomToNode"`, `roam` off),
+  the breadcrumb sits top-left and its root crumb is the series name (the
+  payload's `scenario`, else "Total"); `leafDepth` is never set, so every
+  level shows at once. Label colours are pinned white: ECharts 6 label
+  defaults follow theme tokens and flip in the dark theme.
 - `assumptions` draws one vertical-bar panel per quantity (investment per
   kW, storage per kWh, efficiency, fuel cost; lifetime is not charted), each
   over only the technologies the cost table actually provided it for
@@ -189,15 +271,21 @@ dark), screenshots each with headless Chrome, crops with Pillow, and writes
 `frontend/screenshots/gallery/<row>--<variant>--<light|dark>.png` plus an
 `index.html` contact sheet. Read the PNGs directly. Takes about a minute.
 
-Rows and variants as of 2026-09-17:
+Rows and variants as of 2026-09-19:
 
 | Row | Variants |
 |---|---|
 | fig-assumptions | one horizon five technologies, three horizons ten technologies, missing rows in the cost data, a heating study, an electrobiofuels study (the last two through `default_plan`) |
 | fig-result | two scenarios six carriers, six scenarios twelve carriers, one scenario, energy with negative values |
+| fig-cost-breakdown | two scenarios eight carriers, a CO2-price sweep (order kept, an export revenue below zero), eight scenarios with forty-six carriers, fourteen scenarios with long names (horizontal) |
+| fig-cost-treemap | sector-coupled by carrier, the same by sector, one sector (flat), sixty carriers, a negative component (refused) |
 | fig-capacity-map | six country buses, thirty country buses, regions coloured by a metric, no coordinates |
-| fig-energy-flows | nine nodes, twenty-five nodes with long names, one dominant link, a cycle (refused) |
+| fig-energy-flows | nine nodes, twenty-five nodes with long names (curtailment leaving the renewables), heat supply only, aviation fuel only, a cycle (refused), one dominant link |
 | fig-dispatch-weeks | one hourly week, a three-hourly year, an hourly year (refused), supply only |
+| fig-conversion-graph | sector-coupled network, power and heat, one bus, no sectors given |
+| fig-emission-pathways | Germany (a steady decline), Poland (a transition drop then a plateau), Türkiye (still rising); illustrative numbers |
+| fig-duration-curves | one bus, four scenarios of one bus, thirty country buses, negative prices |
+| fig-time-series | one bus one hourly week, three scenarios, five country buses, a year of daily means with the daily range, a scarcity spike and negative hours |
 | fig-extra | heatmap with a visualMap, bar and line on two axes, scatter, pie |
 | render-failures | no rows, unresolved dataset id |
 
@@ -238,12 +326,14 @@ palette), not pixels. Route and schema changes need `openapi.json` and
    leaves slivers; a log axis past a 20x spread, or the value labels alone,
    is the open question. Eleven slots in one panel still break a long
    name mid-word ("Methanolisat ion" in the electrobiofuels variant).
-5. The tooltip takes the first value axis' name as the unit for every series
-   (`unitFor` in `figure-spec.ts`), so on the energy balance a withdrawal row
-   reads "Supply (GW)", and a two-axis fig-extra shows one unit for both.
-   Resolving the series' own `yAxisIndex` fixes it.
-6. Dark theme: colours are pypsa-eur's, tuned for white; a few light carriers
+5. Dark theme: colours are pypsa-eur's, tuned for white; a few light carriers
    (solar yellow, `#f0e442` in the palette) sit low-contrast on `#191919`.
+6. Treemap names: the breadcrumb has no formatter hook in ECharts, so it
+   shows raw ids (the root crumb is the series name). And pypsa-eur's
+   prefixed heat ids (`urban decentral air heat pump`, `rural gas boiler`,
+   `rural solar thermal`, ...) are missing from `pypsa-eur-style.json`, so a
+   real sector-coupled cost treemap shows those raw until they are added to
+   `scripts/gen_carrier_style.py`'s EXTRAS; the gallery uses the generic ids.
 
 ## Things a fresh session will otherwise rediscover the hard way
 
@@ -255,6 +345,10 @@ palette), not pixels. Route and schema changes need `openapi.json` and
   script grows the window and crops.
 - `registerMap` is global and permanent; never register a user-named map.
 - A `visualMap` without `seriesIndex` recolours every series, pies included.
+- `colorBy: "data"` on a treemap makes an uncoloured leaf take the theme
+  palette by index, not its parent's fill; without it the leaf inherits the
+  parent. A leaf's own `itemStyle.color` wins either way, and ECharts clamps
+  a negative treemap value to zero without a word.
 - Templates emit ids; if a name shows raw in a PNG, the id is missing from
   `pypsa-eur-style.json`'s EXTRAS, not from the template.
 - A category axis entry may be `{value, note: [ids]}` and a data item may
