@@ -69,10 +69,11 @@ _NUMERIC_DUCKDB_TYPES = frozenset(
     }
 )
 
-# Aggregating a time-varying source by sum rather than mean: extensive
-# quantities (power/energy), everything else (prices, ratios, angles) is
-# intensive and means.
-_SUM_UNITS = frozenset({"MW", "MVar", "MVA", "MWh"})
+# Aggregating a time-varying source by sum rather than mean: only energy
+# (MWh) is extensive over time. Power (MW/MVar/MVA) is intensive - it means,
+# matching the `flow` statistic - and everything else (prices, ratios,
+# angles) means too.
+_SUM_UNITS = frozenset({"MWh"})
 
 # The manifest's own name for a component's port-topology column (`bus0`/
 # `bus1`/... folded into one `bus` column by the record's connection schema).
@@ -134,8 +135,7 @@ class ResolvedSource:
 def source_aggregation(unit: str | None) -> Literal["sum", "mean"]:
     """How a time-varying numeric source collapses over a window.
 
-    Extensive units (power and energy) sum, everything else (prices, ratios,
-    angles) means.
+    Energy sums; power and everything else (prices, ratios, angles) means.
     """
     return "sum" if unit in _SUM_UNITS else "mean"
 
@@ -255,6 +255,9 @@ def resolve_source(sql: RecordSQL, component: str, source: str) -> ResolvedSourc
         spec = specs.get(source)
         if spec is not None:
             kind = _duckdb_kind(spec["dtype"])
+            # Defensive: `attribute_specs` reports every varying attribute as
+            # `DOUBLE` (its long view always casts `value` to DOUBLE), so a
+            # non-numeric time-varying spec never actually reaches here today.
             if not (spec["time_varying"] and kind != "numeric"):
                 default = (
                     clean_float(spec["default"])
@@ -412,7 +415,11 @@ def _static_entry(
         name=name,
         location="static",
         unit=unit,
-        default=clean_float(default) if kind == "numeric" else default,
+        default=(
+            clean_float(default)
+            if kind == "numeric"
+            else (None if default is None else str(default))
+        ),
         dtype=kind,
         signed=signed,
         time_varying=False,
@@ -457,8 +464,10 @@ def _component_columns(sql: RecordSQL, component: str) -> list[SourceEntry]:
     """Every selectable column source for `component`, sorted by name.
 
     Unions three sets: the manifest's own static and time-varying input
-    attributes (the topology `bus` column and any non-numeric time-varying
-    attribute dropped), the static frame's frame-only columns (present in
+    attributes (the topology `bus` column dropped; a non-numeric time-varying
+    attribute would be dropped too, but `attribute_specs` reports every
+    varying attribute as `DOUBLE`, so that branch is defensive and never
+    currently trips), the static frame's frame-only columns (present in
     `static_columns` but not declared by the manifest), and the pypsa
     registry's numeric Output attributes the record actually holds.
     """

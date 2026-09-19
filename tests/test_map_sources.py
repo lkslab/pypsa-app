@@ -557,15 +557,15 @@ def dispatch_values_record_path(
     return path
 
 
-def test_link_p0_daily_sums_match_the_resampled_reference(
+def test_link_p0_daily_means_match_the_resampled_reference(
     dispatch_values_record_path: Path, dispatch_values_network: pypsa.Network
 ) -> None:
     result = network_source_values(
         dispatch_values_record_path, "Link", "p0", step="D", start=None, end=None
     )
-    reference = dispatch_values_network.links_t.p0.resample("D").sum()
+    reference = dispatch_values_network.links_t.p0.resample("D").mean()
 
-    assert result["aggregation"] == "sum"
+    assert result["aggregation"] == "mean"
     assert result["steps"]["start"] == [ts.isoformat() for ts in reference.index]
     assert result["name"] == sorted(dispatch_values_network.links.index)
     for step_idx in range(len(reference.index)):
