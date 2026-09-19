@@ -5899,7 +5899,7 @@
     "type": "object"
    },
    "WorkspaceStatusResponse": {
-    "description": "Whether a project's workflow clone exists, and its pinned workflow.\n\n\"failed\" reports the last clone attempt's error text; a retry (same url,\nor none) clears it back to \"absent\" until the clone lands.",
+    "description": "Whether a project's workflow clone exists, and its pinned workflow.\n\n`failed` reports the last clone attempt's error text, and a retry (same\nurl, or none) clears it back to `absent` until the clone lands.",
     "properties": {
      "error": {
       "anyOf": [
@@ -7990,7 +7990,7 @@
   },
   "/api/v1/agent/monitors": {
    "post": {
-    "description": "Arm a watch over a project run the session did not start, or a task\nthe caller queued in an earlier turn. Either way, viewer access is\nenough: arming only ever watches, it never dispatches anything new.",
+    "description": "Arm a watch over a project run the session did not start, or a task\nthe caller queued in an earlier turn. Either way, viewer access is\nenough, arming only ever watches and never dispatches anything new.",
     "operationId": "create_agent_monitor_api_v1_agent_monitors_post",
     "parameters": [
      {

@@ -724,7 +724,7 @@ export interface paths {
          * Create Agent Monitor
          * @description Arm a watch over a project run the session did not start, or a task
          *     the caller queued in an earlier turn. Either way, viewer access is
-         *     enough: arming only ever watches, it never dispatches anything new.
+         *     enough, arming only ever watches and never dispatches anything new.
          */
         post: operations["create_agent_monitor_api_v1_agent_monitors_post"];
         delete?: never;
@@ -4435,8 +4435,8 @@ export interface components {
          * WorkspaceStatusResponse
          * @description Whether a project's workflow clone exists, and its pinned workflow.
          *
-         *     "failed" reports the last clone attempt's error text; a retry (same url,
-         *     or none) clears it back to "absent" until the clone lands.
+         *     `failed` reports the last clone attempt's error text, and a retry (same
+         *     url, or none) clears it back to `absent` until the clone lands.
          */
         WorkspaceStatusResponse: {
             /** Error */
