@@ -226,7 +226,7 @@ def _valid_xy(x: Any, y: Any) -> bool:
 def _parse_line_geometry(name: str, value: Any) -> list[list[float]] | None:
     """`name`'s Line `geometry` static value as `[x, y]` vertex pairs, or `None`.
 
-    Missing, unparseable, empty, another geometry type, or an unmergeable
+    Missing, unparsable, empty, another geometry type, or an unmergeable
     MultiLineString all read as `None` rather than raising, so one bad
     geometry value never fails the whole map payload. A pypsa netCDF
     round-trip turns an absent geometry into `""` rather than null, so that
