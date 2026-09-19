@@ -25,7 +25,9 @@ export function MonitorCard({
   monitors: MonitorResponse[]
   sessionId: string
 }) {
-  useTick(true)
+  // Tick only while there is something to count up; with no monitors the card
+  // renders null, so an interval here would spin for the pane's whole lifetime.
+  useTick(monitors.length > 0)
   const key = `monitor-card-collapsed:${sessionId}`
   // Read once on mount: no stored value opens expanded on the first arm, a
   // stored value honours the toggle after a remount.
