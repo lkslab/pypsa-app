@@ -1,0 +1,208 @@
+/**
+ * The Size/Width/Flow chips and the More popover: pure props in, so plain
+ * render tests suffice - no query harness needed (same seam as picker.tsx).
+ */
+import { render, screen, waitFor } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { describe, expect, it, vi } from "vitest"
+import type { MapSourcesResponse, SourceEntry } from "@/lib/api/client"
+import { resolveChannel, type Channel, type ChannelResolution } from "./encoding"
+import { EncodingChips, MoreEditor, type EncodingProps } from "./editor"
+
+function entry(overrides: Partial<SourceEntry> & { name: string }): SourceEntry {
+  return {
+    unit: null,
+    dtype: "numeric",
+    signed: false,
+    time_varying: false,
+    needs_results: false,
+    location: "statistic",
+    aggregation: null,
+    default: null,
+    ...overrides,
+  }
+}
+
+const SOURCES: MapSourcesResponse = {
+  has_results: true,
+  statistics: {
+    bus: [entry({ name: "optimal_capacity" })],
+    branch: [entry({ name: "flow", time_varying: true })],
+  },
+  columns: {
+    Bus: [entry({ name: "v_nom" })],
+    Line: [entry({ name: "s_nom" })],
+  },
+}
+
+const OFF: Record<Channel, ChannelResolution> = {
+  size: { state: "off" },
+  buscolor: { state: "off" },
+  width: { state: "off" },
+  branchcolor: { state: "off" },
+  flow: { state: "off" },
+}
+
+function moreProps(overrides: Partial<EncodingProps> = {}): EncodingProps {
+  return {
+    sources: SOURCES,
+    resolutions: OFF,
+    onChannel: vi.fn(),
+    pie: true,
+    onPie: vi.fn(),
+    split: false,
+    onSplit: vi.fn(),
+    scale: 1,
+    onScale: vi.fn(),
+    ...overrides,
+  }
+}
+
+async function openMore() {
+  await userEvent.click(screen.getByRole("button", { name: /More/ }))
+}
+
+describe("EncodingChips", () => {
+  it("shows a channel's resolved label on its chip", () => {
+    const res = resolveChannel(SOURCES, "size", { kind: "statistic", name: "optimal_capacity" })
+    render(<EncodingChips sources={SOURCES} resolutions={{ ...OFF, size: res }} onChannel={vi.fn()} />)
+    expect(screen.getByRole("button", { name: /Size.*Optimal Capacity/ })).toBeInTheDocument()
+  })
+
+  it("shows a muted, unlabeled chip when the channel is off", () => {
+    render(<EncodingChips sources={SOURCES} resolutions={OFF} onChannel={vi.fn()} />)
+    const chip = screen.getByRole("button", { name: "Size" })
+    expect(chip).toBeInTheDocument()
+  })
+
+  it("picking a source from a chip's picker calls onChannel with the parsed ref and closes the chip popover", async () => {
+    const onChannel = vi.fn()
+    render(<EncodingChips sources={SOURCES} resolutions={OFF} onChannel={onChannel} />)
+
+    await userEvent.click(screen.getByRole("button", { name: "Size" }))
+    await userEvent.click(await screen.findByRole("option", { name: /V Nom/ }))
+
+    expect(onChannel).toHaveBeenCalledWith("size", { kind: "column", component: "Bus", name: "v_nom" })
+    await waitFor(() => expect(screen.queryByRole("listbox")).not.toBeInTheDocument())
+  })
+
+  it("disables a locked entry in the chip's picker", async () => {
+    const lockedSources: MapSourcesResponse = {
+      ...SOURCES,
+      has_results: false,
+      statistics: { ...SOURCES.statistics, bus: [entry({ name: "optimal_capacity", needs_results: true })] },
+    }
+    render(<EncodingChips sources={lockedSources} resolutions={OFF} onChannel={vi.fn()} />)
+
+    await userEvent.click(screen.getByRole("button", { name: "Size" }))
+    expect(await screen.findByRole("option", { name: /Optimal Capacity/ })).toBeDisabled()
+  })
+
+  it("renders the Size, Width and Flow chips only", () => {
+    render(<EncodingChips sources={SOURCES} resolutions={OFF} onChannel={vi.fn()} />)
+    expect(screen.getByRole("button", { name: "Size" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Width" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Flow" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /color/i })).not.toBeInTheDocument()
+  })
+})
+
+describe("MoreEditor", () => {
+  it("the popover stays mounted after an outside pointer press and after Escape, and unmounts from its X", async () => {
+    render(<MoreEditor {...moreProps()} />)
+    await openMore()
+    expect(screen.getByText("Glyph scale")).toBeInTheDocument()
+
+    await userEvent.click(document.body)
+    expect(screen.getByText("Glyph scale")).toBeInTheDocument()
+
+    await userEvent.keyboard("{Escape}")
+    expect(screen.getByText("Glyph scale")).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole("button", { name: "Close" }))
+    await waitFor(() => expect(screen.queryByText("Glyph scale")).not.toBeInTheDocument())
+  })
+
+  it("the trigger itself still closes the popover", async () => {
+    render(<MoreEditor {...moreProps()} />)
+    await openMore()
+    expect(screen.getByText("Glyph scale")).toBeInTheDocument()
+
+    await openMore()
+    await waitFor(() => expect(screen.queryByText("Glyph scale")).not.toBeInTheDocument())
+  })
+
+  it("disables the pie switch when size resolves to a column source", async () => {
+    const res = resolveChannel(SOURCES, "size", { kind: "column", component: "Bus", name: "v_nom" })
+    render(<MoreEditor {...moreProps({ resolutions: { ...OFF, size: res } })} />)
+    await openMore()
+    expect(screen.getByRole("switch", { name: /Per-carrier pies/ })).toHaveAttribute("data-disabled")
+  })
+
+  it("enables the pie switch when size resolves to an active statistic", async () => {
+    const res = resolveChannel(SOURCES, "size", { kind: "statistic", name: "optimal_capacity" })
+    render(<MoreEditor {...moreProps({ resolutions: { ...OFF, size: res } })} />)
+    await openMore()
+    expect(screen.getByRole("switch", { name: /Per-carrier pies/ })).not.toHaveAttribute("data-disabled")
+  })
+
+  it("disables the split switch when size resolves to an unsigned source", async () => {
+    const res = resolveChannel(SOURCES, "size", { kind: "statistic", name: "optimal_capacity" })
+    render(<MoreEditor {...moreProps({ resolutions: { ...OFF, size: res } })} />)
+    await openMore()
+    expect(screen.getByRole("switch", { name: /Split/ })).toHaveAttribute("data-disabled")
+  })
+
+  it("enables the split switch when size resolves to a signed source", async () => {
+    const signedSources: MapSourcesResponse = {
+      ...SOURCES,
+      statistics: { ...SOURCES.statistics, bus: [entry({ name: "p", signed: true })] },
+    }
+    const res = resolveChannel(signedSources, "size", { kind: "statistic", name: "p" })
+    render(<MoreEditor {...moreProps({ sources: signedSources, resolutions: { ...OFF, size: res } })} />)
+    await openMore()
+    expect(screen.getByRole("switch", { name: /Split/ })).not.toHaveAttribute("data-disabled")
+  })
+
+  it("shows the disabled bus color and branch color rows with the by-value-coloring hint", async () => {
+    render(<MoreEditor {...moreProps()} />)
+    await openMore()
+    expect(screen.getAllByText(/Arrives with by-value coloring/)).toHaveLength(2)
+  })
+
+  it("toggling the pie switch calls onPie", async () => {
+    const onPie = vi.fn()
+    const res = resolveChannel(SOURCES, "size", { kind: "statistic", name: "optimal_capacity" })
+    render(<MoreEditor {...moreProps({ resolutions: { ...OFF, size: res }, pie: false, onPie })} />)
+    await openMore()
+    await userEvent.click(screen.getByRole("switch", { name: /Per-carrier pies/ }))
+    expect(onPie.mock.calls[0]?.[0]).toBe(true)
+  })
+
+  it("committing the scale slider calls onScale", async () => {
+    const onScale = vi.fn()
+    render(<MoreEditor {...moreProps({ onScale })} />)
+    await openMore()
+    const slider = await screen.findByRole("slider")
+    slider.focus()
+    await userEvent.keyboard("{ArrowRight}")
+    await waitFor(() => expect(onScale).toHaveBeenCalledWith(2 ** 0.05))
+  })
+
+  it("Reset restores the scale to 1", async () => {
+    const onScale = vi.fn()
+    render(<MoreEditor {...moreProps({ scale: 2, onScale })} />)
+    await openMore()
+    await userEvent.click(screen.getByRole("button", { name: "Reset" }))
+    expect(onScale).toHaveBeenCalledWith(1)
+  })
+
+  it("picking a source for the Width row calls onChannel", async () => {
+    const onChannel = vi.fn()
+    render(<MoreEditor {...moreProps({ onChannel })} />)
+    await openMore()
+    await userEvent.click(screen.getByRole("button", { name: "Width" }))
+    await userEvent.click(await screen.findByRole("option", { name: /S Nom/ }))
+    expect(onChannel).toHaveBeenCalledWith("width", { kind: "column", component: "Line", name: "s_nom" })
+  })
+})

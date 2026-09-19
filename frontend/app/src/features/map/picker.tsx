@@ -3,19 +3,10 @@
  * vocabulary, shared by the channel chips and the More popover. Pure props
  * in, rendered DOM out - no query harness needed.
  */
-import { Clock, Lock } from "lucide-react"
+import { Clock } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { formatSourceRef, type PickerGroup, type SourceRef } from "./encoding"
-
-/** Trailing hint on a locked row: a lock glyph plus why it is disabled. Matches toolbar.tsx's LockedHint. */
-function LockedHint() {
-  return (
-    <span className="ml-auto flex items-center gap-1 pl-4 text-xs text-muted-foreground">
-      <Lock className="size-3" />
-      needs a solve
-    </span>
-  )
-}
+import { LockedHint } from "./lock-hint"
 
 function rowClassName(selected: boolean) {
   return cn(
