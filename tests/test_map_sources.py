@@ -91,6 +91,21 @@ def test_a_connection_scoped_attribute_is_flagged(record_path: Path) -> None:
     assert specs["efficiency"]["connection"] is True
 
 
+def test_a_time_varying_attributes_dtype_is_what_the_long_view_serves(
+    record_path: Path,
+) -> None:
+    """`efficiency` is varying, and PyPSA's registry declares it VARCHAR-typed
+    (`"static or series"`), but `RecordSQL.attribute()`'s long view always
+    casts `value` to DOUBLE - so the reported `dtype` must be `"DOUBLE"`, not
+    the manifest's raw declaration, or a numeric-only catalog build would
+    wrongly drop it.
+    """
+    with record_sql(record_path) as sql:
+        specs = sql.attribute_specs("Generator")
+
+    assert specs["efficiency"]["dtype"] == "DOUBLE"
+
+
 def test_a_custom_frame_only_column_is_static_but_not_a_manifest_attribute(
     record_path: Path,
 ) -> None:

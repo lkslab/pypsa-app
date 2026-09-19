@@ -349,11 +349,14 @@ class SourceSpec(TypedDict):
     `datarecord.AttributeSpec` never leaves this module; a caller building a
     source catalog gets this instead.
 
-    `dtype` is the value column's DuckDB type name. `time_varying` is whether
-    the manifest declares any dims for the attribute (a long input row rather
-    than a wide static column). `connection` is whether it is scoped to a
-    component's connection (a port) rather than the component itself, e.g. a
-    `Link`'s per-port `efficiency`. Non-finite defaults (`inf` capacity
+    `dtype` is the DuckDB type the record door actually serves for the
+    attribute - `"DOUBLE"` for a varying one, since `attribute()`'s long view
+    always casts `value` to DOUBLE regardless of what the manifest declares.
+    `time_varying` is whether the manifest declares any dims for the
+    attribute (a long input row rather than a wide static column).
+    `connection` is whether it is scoped to a component's connection (a port)
+    rather than the component itself, e.g. a `Link`'s per-port `efficiency`.
+    Non-finite defaults (`inf` capacity
     bounds) pass through as-is; cleaning one for a response is the caller's job.
     """
 
@@ -393,13 +396,19 @@ class RecordSQL:
         `{}` for a type the manifest does not declare - an absent
         declaration, not an error, since a source catalog build asks every
         component type in turn.
+
+        A varying attribute's `dtype` is `"DOUBLE"` regardless of what the
+        manifest declares, since `attribute()`'s long view always casts
+        `value` to DOUBLE (PyPSA's registry declares some varying attributes,
+        e.g. `efficiency`, as `"static or series"`, which reaches the
+        manifest as VARCHAR even though the long view never serves a string).
         """
         return {
             attribute: {
-                "dtype": spec.dtype,
+                "dtype": "DOUBLE" if spec.varying else spec.dtype,
                 "default": spec.default,
                 "unit": spec.unit,
-                "time_varying": bool(spec.dims),
+                "time_varying": spec.varying,
                 "connection": spec.bus == "connection",
             }
             for attribute, spec in self._record.schema.attributes.get(
