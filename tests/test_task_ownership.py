@@ -18,8 +18,10 @@ from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.routes.tasks import router as tasks_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
+    AgentMonitor,
     AgentSession,
     MonitorKind,
+    MonitorState,
     TaskOwner,
     User,
     UserRole,
@@ -241,3 +243,70 @@ def test_list_tasks_keeps_fresh_missing_flow_run_as_pending(
     item = res.json()["data"][0]
     assert item["task_id"] == owner.task_id
     assert item["state"] == "PENDING"
+
+
+def test_cancel_drives_flow_run_to_cancelling(app: FastAPI, db: Session) -> None:
+    caller = db.scalar(select(User).where(User.username == "system"))
+    flow_run_id = new_flow_run(_noop_flow).id
+    owned_task_row(db, caller.id, task_id=str(flow_run_id))
+
+    res = TestClient(app).post(f"/tasks/{flow_run_id}/cancel")
+
+    assert res.status_code == 200
+    assert res.json()["message"] == "Task cancellation requested."
+
+    listing = TestClient(app).get("/tasks/")
+    item = listing.json()["data"][0]
+    assert item["state"] == "REVOKED"
+
+
+def test_cancel_clears_armed_monitor_on_the_task(app: FastAPI, db: Session) -> None:
+    caller = db.scalar(select(User).where(User.username == "system"))
+    flow_run_id = new_flow_run(_noop_flow).id
+    owned_task_row(db, caller.id, task_id=str(flow_run_id))
+    project = add_project(db, caller)
+    session = AgentSession(user_id=caller.id, project_id=project.id)
+    db.add(session)
+    db.commit()
+    monitor = arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.TASK,
+        subject_id=flow_run_id,
+        name="task",
+        message="watching",
+    )
+
+    res = TestClient(app).post(f"/tasks/{flow_run_id}/cancel")
+
+    assert res.status_code == 200
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.CLEARED
+
+
+def test_cancel_by_stranger_is_404(app: FastAPI, db: Session) -> None:
+    task_id = owned_task(db, add_user(db).id)
+    authenticate_as(app, add_user(db))
+
+    res = TestClient(app).post(f"/tasks/{task_id}/cancel")
+
+    assert res.status_code == 404
+
+
+def test_cancel_already_completed_task_still_answers_200(
+    app: FastAPI, db: Session
+) -> None:
+    caller = db.scalar(select(User).where(User.username == "system"))
+    flow_run_id = new_flow_run(_noop_flow).id
+    asyncio.run(_set_state(flow_run_id, StateType.COMPLETED))
+    owned_task_row(db, caller.id, task_id=str(flow_run_id))
+
+    res = TestClient(app).post(f"/tasks/{flow_run_id}/cancel")
+
+    assert res.status_code == 200
+    assert res.json()["message"] == "Task cancellation requested."
+
+    monitors = db.scalars(
+        select(AgentMonitor).where(AgentMonitor.subject_id == flow_run_id)
+    ).all()
+    assert monitors == []

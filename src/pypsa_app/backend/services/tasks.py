@@ -17,7 +17,11 @@ from sqlalchemy import select
 from pypsa_app.backend.models import TaskOwner, utcnow
 from pypsa_app.backend.schemas.common import ListMeta
 from pypsa_app.backend.schemas.task import TaskListItem, TaskListResponse, TaskState
-from pypsa_app.backend.services.agent.monitors import armed_subject_ids
+from pypsa_app.backend.services.agent.monitors import (
+    armed_subject_ids,
+    clear_subject_monitors,
+)
+from pypsa_app.backend.services.run_control import cancel_prefect_run
 from pypsa_app.backend.tasks.dispatch import (
     OWNERSHIP_RETENTION,
     read_flow_runs_by_ids,
@@ -92,4 +96,15 @@ async def list_tasks(db: Session, user: User) -> TaskListResponse:
     )
 
 
-__all__ = ["list_tasks"]
+async def cancel_task(db: Session, task_id: str) -> None:
+    """Cancel a task's flow run and drop any armed monitor on it.
+
+    Best-effort and idempotent: a terminal or vanished task still returns
+    normally, ``cancel_prefect_run`` already suppresses a vanished run.
+    """
+    await cancel_prefect_run(uuid.UUID(task_id))
+    clear_subject_monitors(db, uuid.UUID(task_id))
+    db.commit()
+
+
+__all__ = ["cancel_task", "list_tasks"]
