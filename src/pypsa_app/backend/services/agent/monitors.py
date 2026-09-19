@@ -37,6 +37,7 @@ if TYPE_CHECKING:
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import (
+    AgentMessage,
     AgentMonitor,
     AgentSession,
     MonitorKind,
@@ -90,7 +91,7 @@ class Delivery(NamedTuple):
 def _resolve_deadline(kind: MonitorKind, timeout: timedelta | None) -> datetime | None:
     if timeout is not None:
         return utcnow() + min(timeout, MONITOR_MAX_TIMEOUT)
-    if kind == MonitorKind.TASK:
+    if kind in (MonitorKind.TASK, MonitorKind.SUBAGENT):
         return utcnow() + TASK_DEFAULT_TIMEOUT
     return None
 
@@ -111,8 +112,9 @@ def arm_monitor(
     (session, subject_id) pair rather than arming a redundant second watch,
     so a tool the model calls twice on the same run or task never doubles up
     its delivery. ``timeout`` is capped at ``MONITOR_MAX_TIMEOUT``, and left
-    unset a task gets ``TASK_DEFAULT_TIMEOUT`` while a run gets no deadline,
-    since a run's own terminal states are the only signal it needs.
+    unset a task or subagent gets ``TASK_DEFAULT_TIMEOUT`` while a run gets
+    no deadline, since a run's own terminal states are the only signal it
+    needs.
     """
     existing = db.scalar(
         select(AgentMonitor).where(
@@ -160,7 +162,10 @@ def arm_by_subject(
     Resolves the kind from the id alone. A ``runs`` row with that id in the
     turn's project is a run (its own linkage to this session is not
     required, since the model may watch a run a human started), otherwise a
-    ``TaskOwner`` row for the turn's user is a task. Neither is a 404.
+    ``TaskOwner`` row for the turn's user is a task, otherwise an
+    ``AgentMessage`` whose own session is a subagent's child session (its
+    ``subagent_name`` set) owned by the turn's user in the turn's project is
+    a subagent. Neither is a 404.
     """
     run = db.scalar(
         select(Run).where(Run.id == subject_id, Run.project_id == project.id)
@@ -189,13 +194,35 @@ def arm_by_subject(
             message=f"Watching task {subject_id}.",
             timeout=timeout,
         )
-    msg = f"No run or task {subject_id} to monitor"
+    message = db.get(AgentMessage, subject_id)
+    if (
+        message is not None
+        and message.session.subagent_name is not None
+        and message.session.user_id == user.id
+        and message.session.project_id == project.id
+    ):
+        name = message.session.subagent_name
+        return arm_monitor(
+            db,
+            session=session,
+            kind=MonitorKind.SUBAGENT,
+            subject_id=subject_id,
+            name=name,
+            message=f"Watching subagent {name} ({subject_id}).",
+            timeout=timeout,
+        )
+    msg = f"No run, task, or subagent {subject_id} to monitor"
     raise MonitorSubjectNotFoundError(msg)
 
 
-def to_response(monitor: AgentMonitor, run_status: RunStatus | None) -> MonitorResponse:
-    """One monitor row as the client-facing shape, ``run_status`` supplied by
-    the caller so every caller shares the one run/monitor join."""
+def to_response(
+    monitor: AgentMonitor,
+    run_status: RunStatus | None,
+    child_session_id: uuid.UUID | None = None,
+) -> MonitorResponse:
+    """One monitor row as the client-facing shape, ``run_status`` and
+    ``child_session_id`` supplied by the caller so every caller shares the
+    one run/message join."""
     return MonitorResponse(
         id=monitor.id,
         kind=monitor.kind,
@@ -204,6 +231,7 @@ def to_response(monitor: AgentMonitor, run_status: RunStatus | None) -> MonitorR
         state=monitor.state,
         started_at=monitor.created_at,
         run_status=run_status,
+        child_session_id=child_session_id,
     )
 
 
@@ -211,14 +239,17 @@ def active_monitors(
     db: Session, session_ids: list[uuid.UUID]
 ) -> dict[uuid.UUID, list[MonitorResponse]]:
     """Every armed monitor for ``session_ids``, one query left-joined to
-    ``runs.status`` so a run-kind monitor's row carries its subject's current
-    status, grouped by session and ordered by arming time.
+    ``runs.status`` and to the subject message's ``session_id`` so a
+    run-kind monitor's row carries its subject's current status and a
+    subagent-kind one carries its child session's id, grouped by session and
+    ordered by arming time.
     """
     if not session_ids:
         return {}
     rows = db.execute(
-        select(AgentMonitor, Run.status)
+        select(AgentMonitor, Run.status, AgentMessage.session_id)
         .outerjoin(Run, Run.id == AgentMonitor.subject_id)
+        .outerjoin(AgentMessage, AgentMessage.id == AgentMonitor.subject_id)
         .where(
             AgentMonitor.session_id.in_(session_ids),
             AgentMonitor.state == MonitorState.ARMED,
@@ -226,9 +257,13 @@ def active_monitors(
         .order_by(AgentMonitor.created_at)
     ).all()
     by_session: dict[uuid.UUID, list[MonitorResponse]] = {}
-    for monitor, run_status in rows:
+    for monitor, run_status, child_session_id in rows:
         by_session.setdefault(monitor.session_id, []).append(
-            to_response(monitor, run_status)
+            to_response(
+                monitor,
+                run_status,
+                child_session_id if monitor.kind == MonitorKind.SUBAGENT else None,
+            )
         )
     return by_session
 
@@ -386,6 +421,76 @@ def _apply_run_decision(db: Session, monitor: AgentMonitor, now: datetime) -> No
     _maybe_expire(monitor, {"status": run.status.value}, now)
 
 
+def _subagent_envelope(message: AgentMessage) -> dict[str, Any]:
+    """The child turn's own result, recovered from its ``output`` part.
+
+    Empty when the turn ended before ever emitting one (a crash with no
+    persisted output), the caller supplies its own fallback in that case.
+    """
+    parts = message.parts.get("parts", []) if isinstance(message.parts, dict) else []
+    for part in parts:
+        if isinstance(part, dict) and part.get("type") == "output":
+            envelope = part.get("envelope")
+            if isinstance(envelope, dict):
+                return envelope
+    return {}
+
+
+def _apply_subagent_decision(db: Session, monitor: AgentMonitor, now: datetime) -> None:
+    """A subagent-kind monitor's subject is the child turn's own assistant
+    message, read straight from the DB, never Prefect: the child session's
+    own turn already carries everything the parent needs to know.
+    """
+    message = db.get(AgentMessage, monitor.subject_id)
+    if message is None:
+        _clear(monitor, {"status": "deleted"}, now)
+        return
+    child_session_id = str(message.session_id)
+    if message.status == "complete":
+        _fire(
+            monitor,
+            {
+                "status": "complete",
+                "child_session_id": child_session_id,
+                "envelope": _subagent_envelope(message),
+            },
+            now,
+        )
+        return
+    if message.status in ("error", "interrupted"):
+        envelope = _subagent_envelope(message)
+        if not envelope:
+            fallback_error = (
+                "the subagent turn was interrupted"
+                if message.status == "interrupted"
+                else "subagent run ended without an output"
+            )
+            envelope = {
+                "error": fallback_error,
+                "requests": 0,
+                "input_tokens": 0,
+                "output_tokens": 0,
+            }
+        _fire(
+            monitor,
+            {
+                "status": message.status,
+                "child_session_id": child_session_id,
+                "envelope": envelope,
+            },
+            now,
+        )
+        return
+    if message.status == "cancelled":
+        _clear(
+            monitor,
+            {"status": "cancelled", "child_session_id": child_session_id},
+            now,
+        )
+        return
+    _maybe_expire(monitor, {"status": "streaming"}, now)
+
+
 def _apply_task_decision(
     monitor: AgentMonitor, decision: _TaskDecision, now: datetime
 ) -> None:
@@ -420,6 +525,9 @@ def _apply_monitor_updates(
                 if monitor.kind == MonitorKind.RUN:
                     _apply_run_decision(db, monitor, now)
                     continue
+                if monitor.kind == MonitorKind.SUBAGENT:
+                    _apply_subagent_decision(db, monitor, now)
+                    continue
                 decision = task_decisions.get(monitor.id)
                 if decision is not None:
                     _apply_task_decision(monitor, decision, now)
@@ -449,6 +557,10 @@ async def evaluate_monitors() -> None:
     if not armed:
         return
 
+    # Only a task's subject is a flow-run id; a run-kind monitor decides from
+    # its own table and a subagent-kind one from its child message, so
+    # filtering on TASK here already excludes both without needing to name
+    # SUBAGENT specifically.
     task_subject_ids = [
         subject_id for _id, kind, subject_id in armed if kind == MonitorKind.TASK
     ]
@@ -637,10 +749,44 @@ def _task_outcome_text(monitor: AgentMonitor) -> str:
     return _task_success_text(monitor, result)
 
 
+def _subagent_finished_text(monitor: AgentMonitor, envelope: dict[str, Any]) -> str:
+    lines = [f"Subagent {monitor.name} finished."]
+    output = envelope.get("output")
+    if isinstance(output, str):
+        if output:
+            lines.append(output)
+    elif isinstance(output, dict):
+        lines.extend(f"{key}: {value}" for key, value in output.items())
+    requests = envelope.get("requests", 0)
+    input_tokens = envelope.get("input_tokens", 0)
+    output_tokens = envelope.get("output_tokens", 0)
+    lines.append(f"Spent {requests} requests, {input_tokens}/{output_tokens} tokens.")
+    return "\n".join(lines)
+
+
+def _subagent_outcome_text(monitor: AgentMonitor) -> str:
+    if monitor.state == MonitorState.EXPIRED:
+        return (
+            f"Monitor {monitor.id} on subagent {monitor.name} ({monitor.subject_id}) "
+            f"timed out; it may still be running. "
+            f"Call monitor({monitor.subject_id}) to keep waiting."
+        )
+    if monitor.state == MonitorState.CLEARED:
+        return f"Subagent {monitor.name} was cancelled."
+    outcome = monitor.outcome or {}
+    envelope = outcome.get("envelope") or {}
+    error = envelope.get("error")
+    if error is not None:
+        return f"Subagent {monitor.name} failed: {error}"
+    return _subagent_finished_text(monitor, envelope)
+
+
 def outcome_text(db: Session, monitor: AgentMonitor) -> str:
     """One model-facing paragraph reporting a settled monitor's outcome."""
     if monitor.kind == MonitorKind.RUN:
         return _run_outcome_text(db, monitor)
+    if monitor.kind == MonitorKind.SUBAGENT:
+        return _subagent_outcome_text(monitor)
     return _task_outcome_text(monitor)
 
 

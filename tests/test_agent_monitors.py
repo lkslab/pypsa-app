@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from prefect import flow
@@ -81,12 +81,31 @@ def add_run(
 
 
 def add_message(
-    db: Session, session: AgentSession, *, role: str = "assistant", status: str
+    db: Session,
+    session: AgentSession,
+    *,
+    role: str = "assistant",
+    status: str,
+    envelope: dict[str, Any] | None = None,
 ) -> AgentMessage:
-    message = AgentMessage(session_id=session.id, role=role, parts={}, status=status)
+    parts: dict[str, Any] = {"version": 1, "parts": []}
+    if envelope is not None:
+        parts["parts"].append({"type": "output", "envelope": envelope})
+    message = AgentMessage(session_id=session.id, role=role, parts=parts, status=status)
     db.add(message)
     db.commit()
     return message
+
+
+def add_child_session(
+    db: Session, user: User, project: Project, *, subagent_name: str = "researcher"
+) -> AgentSession:
+    session = AgentSession(
+        user_id=user.id, project_id=project.id, subagent_name=subagent_name
+    )
+    db.add(session)
+    db.commit()
+    return session
 
 
 def add_network(db: Session, *, project: Project, run: Run, name: str):
@@ -542,6 +561,305 @@ async def test_evaluate_monitors_task_past_deadline_expires(
     assert monitor.outcome["expired"] is True
     assert "state" in monitor.outcome
     assert monitor.settled_at is not None
+
+
+# --- evaluate_monitors: subagent kind -----------------------------------
+
+
+def test_arm_monitor_subagent_default_timeout_is_thirty_minutes(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.SUBAGENT,
+        subject_id=uuid.uuid4(),
+        name="researcher",
+        message="watching",
+    )
+
+    assert monitor.deadline is not None
+    delta = monitor.deadline - monitors_module.utcnow()
+    assert delta <= monitors_module.TASK_DEFAULT_TIMEOUT
+    assert delta > monitors_module.TASK_DEFAULT_TIMEOUT - timedelta(minutes=1)
+
+
+async def test_evaluate_monitors_subagent_fires_complete_with_envelope_and_child(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    child = add_child_session(db, user, project)
+    envelope = {
+        "output": "done",
+        "error": None,
+        "requests": 2,
+        "input_tokens": 10,
+        "output_tokens": 20,
+    }
+    message = add_message(db, child, status="complete", envelope=envelope)
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.SUBAGENT,
+        subject_id=message.id,
+        name="researcher",
+        message="watching",
+    )
+
+    await monitors_module.evaluate_monitors()
+
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.FIRED
+    assert monitor.outcome["status"] == "complete"
+    assert monitor.outcome["child_session_id"] == str(child.id)
+    assert monitor.outcome["envelope"] == envelope
+    assert monitor.settled_at is not None
+
+
+@pytest.mark.parametrize(
+    ("status", "fallback_error"),
+    [
+        ("error", "subagent run ended without an output"),
+        ("interrupted", "the subagent turn was interrupted"),
+    ],
+)
+async def test_evaluate_monitors_subagent_fires_failed_without_output_part(
+    app: FastAPI, db: Session, status: str, fallback_error: str
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    child = add_child_session(db, user, project)
+    message = add_message(db, child, status=status)
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.SUBAGENT,
+        subject_id=message.id,
+        name="researcher",
+        message="watching",
+    )
+
+    await monitors_module.evaluate_monitors()
+
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.FIRED
+    assert monitor.outcome["status"] == status
+    assert monitor.outcome["child_session_id"] == str(child.id)
+    assert monitor.outcome["envelope"] == {
+        "error": fallback_error,
+        "requests": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+    }
+
+
+async def test_evaluate_monitors_subagent_fires_failed_with_output_part_error(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    child = add_child_session(db, user, project)
+    envelope = {
+        "output": None,
+        "error": "boom",
+        "requests": 1,
+        "input_tokens": 5,
+        "output_tokens": 0,
+    }
+    message = add_message(db, child, status="error", envelope=envelope)
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.SUBAGENT,
+        subject_id=message.id,
+        name="researcher",
+        message="watching",
+    )
+
+    await monitors_module.evaluate_monitors()
+
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.FIRED
+    assert monitor.outcome["envelope"] == envelope
+
+
+async def test_evaluate_monitors_subagent_clears_on_cancelled(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    child = add_child_session(db, user, project)
+    message = add_message(db, child, status="cancelled")
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.SUBAGENT,
+        subject_id=message.id,
+        name="researcher",
+        message="watching",
+    )
+
+    await monitors_module.evaluate_monitors()
+
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.CLEARED
+    assert monitor.outcome == {"status": "cancelled", "child_session_id": str(child.id)}
+
+
+async def test_evaluate_monitors_subagent_clears_on_deleted_message(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.SUBAGENT,
+        subject_id=uuid.uuid4(),
+        name="researcher",
+        message="watching",
+    )
+
+    await monitors_module.evaluate_monitors()
+
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.CLEARED
+    assert monitor.outcome == {"status": "deleted"}
+
+
+async def test_evaluate_monitors_subagent_streaming_past_deadline_expires(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    child = add_child_session(db, user, project)
+    message = add_message(db, child, status="streaming")
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.SUBAGENT,
+        subject_id=message.id,
+        name="researcher",
+        message="watching",
+    )
+    monitor.deadline = monitors_module.utcnow() - timedelta(seconds=1)
+    db.commit()
+
+    await monitors_module.evaluate_monitors()
+
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.EXPIRED
+    assert monitor.outcome == {"expired": True, "status": "streaming"}
+
+
+async def test_evaluate_monitors_subagent_stays_armed_while_streaming(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    child = add_child_session(db, user, project)
+    message = add_message(db, child, status="streaming")
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.SUBAGENT,
+        subject_id=message.id,
+        name="researcher",
+        message="watching",
+    )
+
+    await monitors_module.evaluate_monitors()
+
+    db.refresh(monitor)
+    assert monitor.state == MonitorState.ARMED
+
+
+# --- arm_by_subject: subagent resolution ----------------------------------
+
+
+def test_arm_by_subject_resolves_a_subagent_child_message(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    child = add_child_session(db, user, project, subagent_name="researcher")
+    message = add_message(db, child, status="streaming")
+
+    monitor = monitors_module.arm_by_subject(
+        db,
+        session=session,
+        user=user,
+        project=project,
+        subject_id=message.id,
+        timeout=None,
+    )
+
+    assert monitor.kind == MonitorKind.SUBAGENT
+    assert monitor.name == "researcher"
+    assert monitor.subject_id == message.id
+
+
+def test_arm_by_subject_foreign_users_child_still_raises(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    other_user = add_user(db)
+    other_project = add_project(db, other_user)
+    child = add_child_session(db, other_user, other_project)
+    message = add_message(db, child, status="streaming")
+
+    with pytest.raises(monitors_module.MonitorSubjectNotFoundError):
+        monitors_module.arm_by_subject(
+            db,
+            session=session,
+            user=user,
+            project=project,
+            subject_id=message.id,
+            timeout=None,
+        )
+
+
+# --- active_monitors: subagent kind ----------------------------------------
+
+
+def test_active_monitors_carries_child_session_id_for_subagent_kind(
+    app: FastAPI, db: Session
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    child = add_child_session(db, user, project)
+    message = add_message(db, child, status="streaming")
+    monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.SUBAGENT,
+        subject_id=message.id,
+        name="researcher",
+        message="watching",
+    )
+
+    by_session = monitors_module.active_monitors(db, [session.id])
+
+    assert len(by_session[session.id]) == 1
+    response = by_session[session.id][0]
+    assert response.child_session_id == child.id
+    assert response.run_status is None
 
 
 # --- claim_deliveries ----------------------------------------------------
