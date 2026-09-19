@@ -19,7 +19,7 @@ export function useTasks(enabled = true) {
     placeholderData: keepPreviousData,
     staleTime: 5000,
     refetchInterval: (query) =>
-      query.state.data?.data.some((t) => isRunningTaskState(t.state)) ? 5000 : false,
+      (query.state.data?.data ?? []).some((t) => isRunningTaskState(t.state)) ? 5000 : false,
   })
 }
 

@@ -8,14 +8,11 @@ import { Badge } from "@/components/ui/badge"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Spinner } from "@/components/ui/spinner"
 import { revealTasks, useShellStore } from "@/stores/shell"
-import { useActiveTaskCount } from "@/stores/tasks"
+import { isRunningTaskState, useTasks } from "@/lib/api/queries"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 
 const TasksTool = lazy(() => import("@/features/tasks/TasksTool"))
-const ClearFinishedTasks = lazy(() =>
-  import("@/features/tasks/TasksTool").then((m) => ({ default: m.ClearFinishedTasks })),
-)
 
 /** Small count pill, inline beside the label when expanded, on the icon when collapsed. */
 function CountBadge({ count, floating }: { count: number; floating: boolean }) {
@@ -34,7 +31,7 @@ function CountBadge({ count, floating }: { count: number; floating: boolean }) {
 export function TasksPopover({ expanded }: { expanded: boolean }) {
   const open = useShellStore((s) => s.tasksOpen)
   const setOpen = useShellStore((s) => s.setTasksOpen)
-  const activeTasks = useActiveTaskCount()
+  const activeTasks = (useTasks().data?.data ?? []).filter((t) => isRunningTaskState(t.state)).length
 
   // A task starting is exactly when you want to see Tasks. Only the first one:
   // reopening a popover the user closed because another task in the batch
@@ -86,11 +83,6 @@ export function TasksPopover({ expanded }: { expanded: boolean }) {
       <PopoverContent side="right" align="end" className="w-80 gap-0 p-0">
         <div className="flex h-8 items-center border-b px-3">
           <span className="text-xs font-medium text-muted-foreground">Tasks</span>
-          <span className="ml-auto">
-            <Suspense fallback={null}>
-              <ClearFinishedTasks />
-            </Suspense>
-          </span>
         </div>
         <div className="max-h-96 overflow-y-auto">
           <Suspense fallback={<Spinner />}>
