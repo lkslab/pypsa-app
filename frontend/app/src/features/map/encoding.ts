@@ -43,7 +43,7 @@ function isBusChannel(channel: Channel): channel is BusChannel {
   return (BUS_CHANNELS as readonly Channel[]).includes(channel)
 }
 
-/** `"s:flow"` -> a statistic ref; `"c:Line.s_nom"` -> a column ref (the first `.` separates component from name). Anything else is malformed. */
+/** `"s:flow"` -> a statistic ref, `"c:Line.s_nom"` -> a column ref (the first `.` separates component from name). Anything else is malformed. */
 export function parseSourceRef(field: string): SourceRef | null {
   if (field.startsWith("s:")) {
     const name = field.slice(2)
@@ -68,7 +68,7 @@ function statisticGroup(channel: Channel): "bus" | "branch" {
   return isBusChannel(channel) ? "bus" : "branch"
 }
 
-/** Whether a column ref's component is valid for this channel's group (bus: `Bus` only; branch: `Line`/`Link`/`Transformer`). */
+/** Whether a column ref's component is valid for this channel's group (bus allows only `Bus`, branch allows `Line`/`Link`/`Transformer`). */
 function componentAllowed(channel: Channel, component: string): boolean {
   return isBusChannel(channel) ? component === "Bus" : (BRANCH_COLUMN_COMPONENTS as readonly string[]).includes(component)
 }
@@ -165,12 +165,12 @@ export function channelUnit(res: ChannelResolution): string {
   return res.state === "locked" || res.state === "active" ? (res.entry.unit ?? "") : ""
 }
 
-/** Whether pie-chart rendering applies: an active statistic, whose per-carrier rows exist. */
+/** True only for an active statistic - a column resolution has no per-carrier rows to draw. */
 export function pieApplicable(res: ChannelResolution): boolean {
   return res.state === "active" && res.ref.kind === "statistic"
 }
 
-/** Whether split rendering applies: active and the entry is signed. */
+/** True only when the resolution is active and its entry is signed. */
 export function splitApplicable(res: ChannelResolution): boolean {
   return res.state === "active" && res.entry.signed
 }

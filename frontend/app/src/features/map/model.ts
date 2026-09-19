@@ -45,12 +45,12 @@ export function metricsBranchTable(metrics: MapMetricsResponse, metric: string):
   return { component: metrics.branches.component, name: metrics.branches.name, value: column }
 }
 
-/** A bus table built directly from a values payload's row: every row is stamped with the resolved map carrier. */
+/** A bus table built directly from a values payload's row, every row stamped with the resolved map carrier. */
 export function valuesBusTable(names: string[], row: (number | null)[], carrier: string): BusTable {
   return { bus: names, carrier: names.map(() => carrier), value: row }
 }
 
-/** A branch table built directly from a values payload's row: every row is stamped with the given component. */
+/** A branch table built directly from a values payload's row, every row stamped with the given component. */
 export function valuesBranchTable(component: string, names: string[], row: (number | null)[]): BranchTable {
   return { component: names.map(() => component), name: names, value: row }
 }
@@ -74,7 +74,7 @@ export function glyphSize(g: BusGlyph): number {
 
 /** `busGlyphs`' shaping options. */
 export interface BusGlyphOptions {
-  /** Draw split circles: positive carriers on top, negative (absolute) below, instead of folding negatives into the positive half. */
+  /** Draw split circles, positive carriers on top, negative (absolute) below, instead of folding negatives into the positive half. */
   split: boolean
   /** Keep one wedge per carrier. `false` collapses every row of a bus into a single `""`-carrier wedge (and, under split, a single `""`-carrier negWedge). */
   grouped: boolean

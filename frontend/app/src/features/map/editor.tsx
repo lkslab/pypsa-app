@@ -38,7 +38,7 @@ export interface EncodingProps {
   onScale: (s: number) => void
 }
 
-/** The three channels this phase exposes a picker for; bus/branch color stay disabled (phase 3). */
+/** The three channels this phase exposes a picker for, bus/branch color stay disabled (phase 3). */
 type PickerChannel = "size" | "width" | "flow"
 
 const CHANNEL_LABEL: Record<PickerChannel, string> = { size: "Size", width: "Width", flow: "Flow" }
@@ -166,8 +166,8 @@ export function MoreEditor(props: EncodingProps) {
           return
         }
         if (eventDetails.reason === "trigger-press" || eventDetails.reason === "close-press") setOpen(false)
-        // Any other reason (outside-press, escape-key, focus-out, ...) is swallowed: the
-        // popover stays open so map interaction never closes it.
+        // Any other reason (outside-press, escape-key, focus-out, ...) is swallowed,
+        // the popover stays open so map interaction never closes it.
       }}
     >
       <PopoverTrigger render={<IconButton label="More" variant="ghost" size="icon-sm" />}>

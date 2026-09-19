@@ -316,7 +316,7 @@ describe("aggregateValues", () => {
   })
 
   it("sums an energy row over the selected steps, matching aggregateFrames' hand-computed sum", () => {
-    // same fixture as aggregateFrames' "sums energy per row" case: b1 = 1+2+3 = 6, b2 = null+10+20 = 30
+    // same fixture as aggregateFrames' "sums energy per row" case, b1 = 1+2+3 = 6, b2 = null+10+20 = 30
     const values: SourceValuesResponse = {
       aggregation: "sum",
       component: "Bus",
@@ -339,7 +339,7 @@ describe("aggregateValues", () => {
   })
 
   it("weight-averages a mean row over the selected steps, matching aggregateFrames' hand-computed mean", () => {
-    // same fixture as aggregateFrames' "weights the flow mean" case: (10*1 + 30*3) / (1+3) = 25
+    // same fixture as aggregateFrames' "weights the flow mean" case, (10*1 + 30*3) / (1+3) = 25
     const values: SourceValuesResponse = {
       aggregation: "mean",
       component: "Line",

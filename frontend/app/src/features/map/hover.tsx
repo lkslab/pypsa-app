@@ -69,7 +69,7 @@ function EdgeCard({
   geo: MapGeoResponse
   value: number | null
   branchUnit: string
-  /** null when the flow channel is off, hiding the flow line entirely; a present-but-null per-edge value still shows a dash. */
+  /** null when the flow channel is off, hiding the flow line entirely. A present-but-null per-edge value still shows a dash. */
   flowVals: (number | null)[] | null
   flowUnit: string
 }) {
@@ -78,7 +78,7 @@ function EdgeCard({
   const loc1 = geo.edges.loc1[index]
   const flowVal = flowVals ? (flowVals[index] ?? null) : null
   // The width value always reads loc0 -> loc1. When a flow is active, its
-  // sign decides the direction instead: negative means power actually moves
+  // sign decides the direction instead, negative means power actually moves
   // loc1 -> loc0.
   const reversed = flowVal !== null && flowVal < 0
   const [from, to] = reversed ? [loc1, loc0] : [loc0, loc1]

@@ -206,7 +206,7 @@ export default function MapView({ networkId }: { networkId: string }) {
 
   const hasResults = metrics?.has_results ?? false
 
-  // Size/width/flow are the three channels this phase fetches and renders;
+  // Size/width/flow are the three channels this phase fetches and renders.
   // buscolor/branchcolor are resolved (for the toolbar's picker and the time
   // strip's dock condition below) but never fetched or drawn until phase 3.
   const grouped = pieApplicable(resolutions.size) && pie
@@ -217,7 +217,7 @@ export default function MapView({ networkId }: { networkId: string }) {
   const widthColumn = columnRefOf(resolutions.width)
   const flowColumn = columnRefOf(resolutions.flow)
 
-  // The frames endpoint serves time-varying statistics; the values endpoint
+  // The frames endpoint serves time-varying statistics. The values endpoint
   // serves column sources only (phase 1 contract), so an active column never
   // drives the frames request.
   const statisticTimeVarying = (res: ChannelResolution): boolean =>
@@ -247,7 +247,7 @@ export default function MapView({ networkId }: { networkId: string }) {
   } = useMapFrames(networkId, carrier, timeStep, timeWindow, framesEnabled)
 
   // Three fixed hooks - size, width, flow - each enabled only when its
-  // channel resolves to an active column. Hooks stay unconditional; gating
+  // channel resolves to an active column. Hooks stay unconditional, gating
   // happens through the `enabled` argument. A static column (its entry not
   // time-varying) always gets undefined/null in place of the shared
   // step/window, so its cache key stays put across every time-window shift
@@ -274,7 +274,7 @@ export default function MapView({ networkId }: { networkId: string }) {
     isFetching: flowValuesFetching,
   } = useMapValues(networkId, flowColumn?.component, flowColumn?.name, flowValuesStep, flowValuesWindow, !!flowColumn)
 
-  // The horizon driving the time strip and every step-index computation:
+  // The horizon driving the time strip and every step-index computation is
   // the frames payload when that query is enabled and loaded, else the
   // first loaded time-varying values payload (fixed size/width/flow order).
   // `horizon`/`datetime`/`steps` are the same record axis in all of them.
@@ -352,7 +352,7 @@ export default function MapView({ networkId }: { networkId: string }) {
 
   // Locked, unknown and off channels produce undefined tables (plain
   // topology). An active statistic draws from the metrics payload when
-  // static, the aggregated frames payload when time-varying; an active
+  // static, the aggregated frames payload when time-varying. An active
   // column draws from its own values payload, aggregated the same way.
   const busTable = useMemo(() => {
     const res = resolutions.size
@@ -783,7 +783,7 @@ export default function MapView({ networkId }: { networkId: string }) {
   )
 
   // Time strip mounts whenever any channel's resolution is time-varying
-  // (chosen-not-resolved still counts, docking the strip locked); it locks
+  // (chosen-not-resolved still counts, docking the strip locked). It locks
   // specifically when the driving choice needs a solve it doesn't have yet.
   const allResolutions = [resolutions.size, resolutions.buscolor, resolutions.width, resolutions.branchcolor, resolutions.flow]
   const timeVarying = anyTimeVarying(allResolutions)

@@ -317,7 +317,7 @@ describe("buildLayers", () => {
   })
 
   it("scales the flow arrows against flowValues' own max, independent of the branchValues width scale", () => {
-    // branchValues' max magnitude is 3 (unrelated small width scale); flowValues' max magnitude is 20
+    // branchValues' max magnitude is 3 (unrelated small width scale), flowValues' max magnitude is 20
     const [, flowsLayer] = buildLayers({
       ...baseInputs,
       branchValues: [3, null, 1, 2],
@@ -325,7 +325,7 @@ describe("buildLayers", () => {
     }) as [Layer, Layer]
     expect(flowsLayer.id).toBe("flows")
     const rows = flowsLayer.props.data as { i: number; polygon: [number, number][] }[]
-    // only two nonzero flow entries produce triangles (L_AB=10, T_BC=-20); K_DA_dc's flow is 0
+    // only two nonzero flow entries produce triangles (L_AB=10, T_BC=-20), K_DA_dc's flow is 0
     expect(rows).toHaveLength(2)
   })
 })

@@ -27,7 +27,7 @@ function entry(overrides: Partial<SourceEntry> & { name: string }): SourceEntry 
   }
 }
 
-/** A catalog with results present: one statistic per group, a Bus column, and Line/Link columns (no Transformer). */
+/** A catalog with results present, one statistic per group, a Bus column, and Line/Link columns (no Transformer). */
 const sources: MapSourcesResponse = {
   has_results: true,
   statistics: {

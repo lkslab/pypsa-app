@@ -195,7 +195,7 @@ export function aggregateFrames(frames: MapFramesResponse, indices: number[]): {
   }
 }
 
-/** A values-payload cell coerced to a number - a string cell (never expected; pickers are numeric-only) is treated as null defensively. */
+/** A values-payload cell coerced to a number - a string cell (never expected, pickers are numeric-only) is treated as null defensively. */
 function numericCell(cell: number | string | null): number | null {
   return typeof cell === "number" ? cell : null
 }
