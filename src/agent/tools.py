@@ -33,6 +33,7 @@ from agent.knowledge_tools import knowledge_toolset
 from agent.policy_tools import policy_toolset
 from agent.schemas import ExecConfig, ProjectDirInfo
 from agent.skills import skill_descriptions, study_active
+from agent.subagents import dispatch_toolset
 
 logger = logging.getLogger(__name__)
 
@@ -98,6 +99,7 @@ agent: Agent[TurnDeps, str] = Agent(
             baseline_toolset,
             bundle_toolset,
             check_toolset,
+            dispatch_toolset,
         )
     ],
 )

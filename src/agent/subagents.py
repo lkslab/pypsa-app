@@ -3,9 +3,9 @@
 Pure vocabulary, no I/O and no knowledge of study stages or skills: a
 subagent's toolset is derived entirely from its `grants` (later tasks), and
 whether it is offered to a turn at all is decided by the caller-supplied
-`gate` callable. Nothing here imports `agent.tools`; later tasks build the
-scoped file implementations, the generated dispatcher tool, and the
-grant-derived toolsets on top of this module.
+`gate` callable. Nothing here imports `agent.tools`, so `tools.py` can import
+`dispatch_toolset` from here without a cycle; later tasks build the scoped
+file implementations and the grant-derived toolsets on top of this module.
 
 `DEPTH_CAP` bounds how many subagent calls may nest (a subagent dispatching
 another subagent, and so on); `DEFAULT_REQUEST_LIMIT` is the one shared
@@ -17,10 +17,13 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
+import httpx
 from pydantic import BaseModel
-from pydantic_ai import RunContext
+from pydantic_ai import RunContext, Tool
+from pydantic_ai.tools import ToolDefinition
+from pydantic_ai.toolsets import AbstractToolset, FunctionToolset
 
-from agent.deps import TurnDeps
+from agent.deps import TurnDeps, back_channel_error, halt_turn, headers, json_dict
 
 DEFAULT_REQUEST_LIMIT = 25
 DEPTH_CAP = 2
@@ -142,16 +145,23 @@ _registry: dict[str, SubagentConfig[Any]] = {}
 
 
 def register(config: SubagentConfig[Any]) -> None:
-    """Register a subagent config. Raises ValueError on a duplicate name."""
+    """Register a subagent config. Raises ValueError on a duplicate name.
+
+    Also mounts the config's generated dispatcher tool onto `dispatch_toolset`
+    (the consultant-side accessor, `lambda deps: deps`, since a consultant's
+    own deps are already `TurnDeps`).
+    """
     if config.name in _registry:
         msg = f"a subagent named '{config.name}' is already registered"
         raise ValueError(msg)
     _registry[config.name] = config
+    _dispatch_functions.add_tool(dispatcher_tool(config, lambda deps: deps))
 
 
 def unregister(name: str) -> None:
     """Remove a subagent config. A no-op when `name` is not registered."""
     _registry.pop(name, None)
+    _dispatch_functions.tools.pop(name, None)
 
 
 def get_config(name: str) -> SubagentConfig[Any] | None:
@@ -177,3 +187,75 @@ def render_prompt(state: BaseModel) -> str:
         f"{field}: {value}"
         for field, value in state.model_dump(exclude_unset=True).items()
     )
+
+
+# --- dispatcher tool ---------------------------------------------------------
+
+_DISPATCH_ROUTE = "/api/v1/agent/subagents"
+
+
+def dispatcher_tool(
+    config: SubagentConfig[Any], to_turn_deps: Callable[[Any], TurnDeps]
+) -> Tool[Any]:
+    """Build `config`'s dispatcher tool, its schema generated from `input_model`.
+
+    `to_turn_deps` maps whatever deps type the calling agent carries onto the
+    `TurnDeps` the back channel needs: the consultant passes its deps through
+    unchanged (`lambda deps: deps`), a subagent's own run instead reaches
+    through `SubagentDeps.turn`.
+
+    On a 2xx response returns the body verbatim and calls `halt_turn`, so the
+    model gets exactly one more request (tools stripped) to report and end
+    the turn, the same poll-prevention rule every other dispatching tool
+    uses. An `httpx.HTTPError` or a non-2xx response returns `{"error": ...}`
+    without halting.
+    """
+
+    async def dispatch(ctx: RunContext[Any], **kwargs: Any) -> dict[str, Any]:
+        deps = to_turn_deps(ctx.deps)
+        state = config.input_model.model_validate(kwargs)
+        try:
+            response = await deps.http.post(
+                f"{deps.app_base_url}{_DISPATCH_ROUTE}",
+                headers=headers(deps),
+                json={
+                    "name": config.name,
+                    "input": state.model_dump(mode="json"),
+                    "call_id": ctx.tool_call_id,
+                },
+            )
+        except httpx.HTTPError as e:
+            return {"error": f"Could not dispatch {config.name}: {e}"}
+        if not response.is_success:
+            return {"error": back_channel_error(response)}
+        body = json_dict(response)
+        halt_turn(deps, f"monitor {body['monitor_id']} armed on subagent {config.name}")
+        return body
+
+    return Tool.from_schema(
+        function=dispatch,
+        name=config.name,
+        description=config.description,
+        json_schema=config.input_model.model_json_schema(),
+        takes_ctx=True,
+    )
+
+
+# The consultant-side function toolset `register`/`unregister` keep in sync
+# with the config registry, one dispatcher tool per registered config.
+_dispatch_functions: FunctionToolset[TurnDeps] = FunctionToolset()
+
+
+async def _dispatch_gate(ctx: RunContext[TurnDeps], tool_def: ToolDefinition) -> bool:
+    """Hide a dispatcher tool once its config's gate rejects the turn's deps.
+
+    Looked up by name and evaluated per request, never cached at registration
+    time, so a gate reading e.g. the active skill reflects the turn it runs in.
+    """
+    config = get_config(tool_def.name)
+    return config is not None and config.gate(ctx.deps)
+
+
+dispatch_toolset: AbstractToolset[TurnDeps] = _dispatch_functions.filtered(
+    _dispatch_gate
+)
