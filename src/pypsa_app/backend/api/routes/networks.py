@@ -8,6 +8,7 @@ Server mode never mounts it.
 import logging
 import re
 import tempfile
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated
 
@@ -33,6 +34,7 @@ from pypsa_app.backend.ratelimit import rate_limit_expensive
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.network import (
     ComponentDataResponse,
+    MapFramesResponse,
     MapGeoResponse,
     MapMetricsResponse,
     NetworkListResponse,
@@ -40,6 +42,7 @@ from pypsa_app.backend.schemas.network import (
     NetworkResponse,
     NetworkUpdate,
 )
+from pypsa_app.backend.services.map_frames import Step, network_map_frames
 from pypsa_app.backend.services.map_geo import network_map
 from pypsa_app.backend.services.map_metrics import network_map_metrics
 from pypsa_app.backend.services.network_load import load_network
@@ -50,6 +53,7 @@ from pypsa_app.backend.services.network_queries import (
 )
 from pypsa_app.backend.services.network_registration import register_network_path
 from pypsa_app.backend.services.record import component_page
+from pypsa_app.backend.settings import settings
 
 # Anything outside printable ASCII (so headers, which starlette encodes as
 # latin-1, never choke on it), plus quotes and slashes that would break out
@@ -89,7 +93,12 @@ def register_network(
         db, user, body.project_id, ProjectRole.EDITOR, request=request
     )
     network = register_network_path(db, Path(body.path), user, project)
-    return network_response(network, effective_role(user, project))
+    access = effective_role(
+        user,
+        project,
+        instance_visible_enabled=settings.sharing_instance_visible_enabled,
+    )
+    return network_response(network, access)
 
 
 @router.get("/{network_id}")
@@ -185,6 +194,27 @@ def get_network_map_metrics(
         raise HTTPException(404, "Network record not found")
     payload = network_map_metrics(Path(auth.model.record_path), carrier)
     return MapMetricsResponse(**payload)
+
+
+@router.get("/{network_id}/map/frames")
+def get_network_map_frames(
+    auth: Annotated[Authorized[Network], Depends(require_network())],
+    carrier: Annotated[str | None, Query()] = None,
+    step: Annotated[Step | None, Query()] = None,
+    start: Annotated[datetime | None, Query()] = None,
+    end: Annotated[datetime | None, Query()] = None,
+) -> MapFramesResponse:
+    """One bus carrier's time-varying energy balance and flow, per step.
+
+    Read straight from the record, no network built and nothing cached
+    server-side. `start`/`end` window the snapshots, inclusive/exclusive.
+    """
+    if auth.model.record_missing:
+        raise HTTPException(404, "Network record not found")
+    payload = network_map_frames(
+        Path(auth.model.record_path), carrier, step=step, start=start, end=end
+    )
+    return MapFramesResponse(**payload)
 
 
 def _export_filename(name: str | None) -> str:

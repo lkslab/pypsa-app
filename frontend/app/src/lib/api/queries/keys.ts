@@ -11,7 +11,7 @@
  */
 import type { QueryClient } from "@tanstack/react-query"
 import type { AdminSessionListParams } from "./admin"
-import type { ComponentParams, NetworkListParams } from "./networks"
+import type { ComponentParams, FramesWindow, NetworkListParams } from "./networks"
 import type { ProjectListParams } from "./projects"
 import type { RunListParams } from "./runs"
 
@@ -37,6 +37,12 @@ export const keys = {
     networkId,
     carrier ?? "",
   ],
+  mapFrames: (
+    networkId: string | undefined,
+    carrier: string | undefined,
+    step: "snapshot" | "h" | "D" | "W" | undefined,
+    window: FramesWindow | null,
+  ) => ["map-frames", networkId, carrier ?? "", step ?? "", window?.start ?? "", window?.end ?? ""],
 
   projects: () => ["projects"],
   projectsList: (params: ProjectListParams) => ["projects", params],
@@ -60,6 +66,9 @@ export const keys = {
     "config-deviations",
     configfile,
   ],
+  projectMembers: (id: string | undefined) => ["project", id, "members"],
+  /** One search's results, nested under the member list its own invalidation also covers. */
+  memberLookup: (id: string | undefined, q: string) => ["project", id, "members", "lookup", q],
 
   fsBrowse: (path: string | undefined) => ["fs-browse", path],
 
@@ -84,6 +93,8 @@ export const keys = {
   adminBackends: () => ["admin", "backends"],
   adminSessions: () => ["admin", "sessions"],
   adminSessionsList: (params: AdminSessionListParams) => ["admin", "sessions", params],
+  adminProjects: () => ["admin", "projects"],
+  adminProjectsList: (params: ProjectListParams) => ["admin", "projects", params],
 
   agentSessions: () => ["agent-sessions"],
   agentSessionsList: (filterQ: string | undefined) => ["agent-sessions", filterQ ?? null],

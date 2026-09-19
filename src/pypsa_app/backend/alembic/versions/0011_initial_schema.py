@@ -2,7 +2,7 @@
 
 Revision ID: 0011
 Revises:
-Create Date: 2026-09-18 17:38:11.626019
+Create Date: 2026-09-18 18:16:30.469607
 
 """
 
@@ -153,6 +153,16 @@ def upgrade() -> None:
         op.f("ix_agent_sessions_user_id"), "agent_sessions", ["user_id"], unique=False
     )
     op.create_table(
+        "backend_allowlist",
+        sa.Column("user_id", sa.Uuid(), nullable=False),
+        sa.Column("backend_id", sa.Uuid(), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["backend_id"], ["snakedispatch_backends.id"], ondelete="CASCADE"
+        ),
+        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("user_id", "backend_id"),
+    )
+    op.create_table(
         "federated_identities",
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("user_id", sa.Uuid(), nullable=False),
@@ -238,16 +248,6 @@ def upgrade() -> None:
     )
     op.create_index(
         op.f("ix_task_owners_user_id"), "task_owners", ["user_id"], unique=False
-    )
-    op.create_table(
-        "user_backends",
-        sa.Column("user_id", sa.Uuid(), nullable=False),
-        sa.Column("backend_id", sa.Uuid(), nullable=False),
-        sa.ForeignKeyConstraint(
-            ["backend_id"], ["snakedispatch_backends.id"], ondelete="CASCADE"
-        ),
-        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
-        sa.PrimaryKeyConstraint("user_id", "backend_id"),
     )
     op.create_table(
         "user_settings",

@@ -1,7 +1,7 @@
 import type { Layer } from "@deck.gl/core"
 import { describe, expect, it } from "vitest"
 import type { MapGeoResponse } from "@/lib/api/client"
-import { MAX_RADIUS_PX, radiusFor } from "./glyphs"
+import { MAX_RADIUS_PX, MAX_WIDTH_PX, radiusFor } from "./glyphs"
 import { branchColor, branchKeys, buildLayers, type LayerInputs } from "./layers"
 import type { BusGlyph } from "./model"
 
@@ -44,7 +44,7 @@ const geo: MapGeoResponse = {
 const colorFor = (c: string): string => ({ AC: "#3366ff", wind: "#112233", solar: "#445566" })[c] ?? "gray"
 
 function glyph(overrides: Partial<BusGlyph>): BusGlyph {
-  return { index: 0, location: "A", bus: "A", x: 0, y: 0, total: 0, wedges: [], ...overrides }
+  return { index: 0, location: "A", bus: "A", x: 0, y: 0, total: 0, wedges: [], negTotal: 0, negWedges: [], ...overrides }
 }
 
 const baseInputs: LayerInputs = {
@@ -60,6 +60,8 @@ const baseInputs: LayerInputs = {
   dim: false,
   colorFor,
   isDark: false,
+  split: false,
+  flows: false,
 }
 
 describe("branchKeys", () => {
@@ -225,5 +227,79 @@ describe("buildLayers", () => {
     const rows = selectedLayer.props.data as { i: number; radius: number }[]
     expect(rows).toHaveLength(1)
     expect(rows[0]!.radius).toBeCloseTo(radiusFor(10, 10, MAX_RADIUS_PX) + 2)
+  })
+
+  it("draws a split glyph's positive carriers as upper wedges and negative as lower, both starting at 3 o'clock", () => {
+    const splitGlyph = glyph({
+      total: 10,
+      wedges: [{ carrier: "wind", value: 10 }],
+      negTotal: 4,
+      negWedges: [{ carrier: "gas", value: 4 }],
+    })
+    const [, pies] = buildLayers({ ...baseInputs, glyphs: [splitGlyph], maxTotal: 10, split: true })
+    const rows = pies.props.data as { carrier: string; polygon: [number, number][] }[]
+    expect(rows.map((r) => r.carrier)).toEqual(["wind", "gas"])
+    const windStart = rows[0]!.polygon[1]! // polygon[0] is the center, [1] the arc's first point
+    const gasStart = rows[1]!.polygon[1]!
+    expect(windStart[1]).toBeCloseTo(splitGlyph.y)
+    expect(gasStart[1]).toBeCloseTo(splitGlyph.y)
+    expect(windStart[0]).toBeGreaterThan(splitGlyph.x)
+    expect(gasStart[0]).toBeGreaterThan(splitGlyph.x)
+  })
+
+  it("never draws a lower wedge for an unsplit glyph even when negWedges is populated", () => {
+    const splitGlyph = glyph({
+      total: 10,
+      wedges: [{ carrier: "wind", value: 10 }],
+      negTotal: 4,
+      negWedges: [{ carrier: "gas", value: 4 }],
+    })
+    const [, pies] = buildLayers({ ...baseInputs, glyphs: [splitGlyph], maxTotal: 10, split: false })
+    const rows = pies.props.data as { carrier: string }[]
+    expect(rows.map((r) => r.carrier)).toEqual(["wind"])
+  })
+
+  it("keeps a glyph with only a negative (split) total out of dots", () => {
+    const negOnly = glyph({ total: 0, wedges: [], negTotal: 5, negWedges: [{ carrier: "gas", value: 5 }] })
+    const [, pies, dots] = buildLayers({ ...baseInputs, glyphs: [negOnly], maxTotal: 10, split: true })
+    expect((dots.props.data as unknown[]).length).toBe(0)
+    expect((pies.props.data as unknown[]).length).toBe(1)
+  })
+
+  it("adds no flows layer when inputs.flows is false", () => {
+    const layers = buildLayers({ ...baseInputs, flows: false })
+    expect(layers.map((l) => l.id)).not.toContain("flows")
+  })
+
+  it("inserts the flows layer between edges and pies when inputs.flows is true", () => {
+    const layers = buildLayers({ ...baseInputs, flows: true })
+    expect(layers.map((l) => l.id)).toEqual(["edges", "flows", "pies", "dots", "selected"])
+  })
+
+  it("adds a pickable triangle per nonzero edge, tip toward loc1 for positive and loc0 for negative", () => {
+    const flowValues = [5, -5, 0, null] // aligned with geo.edges: L_AB, T_BC, K_CD_h2, K_DA_dc
+    const layers = buildLayers({ ...baseInputs, branchValues: flowValues, flows: true })
+    const flowsLayer = layers.find((l) => l.id === "flows")!
+    const rows = flowsLayer.props.data as { i: number; polygon: [number, number][] }[]
+    // only the two nonzero edges (L_AB positive, T_BC negative) produce a triangle
+    expect(rows).toHaveLength(2)
+    const posRow = rows.find((r) => geo.edges.name[r.i] === "L_AB")!
+    const negRow = rows.find((r) => geo.edges.name[r.i] === "T_BC")!
+    // L_AB runs A(0,0) -> B(10,0): positive flow points toward loc1 (B), tip x beyond the midpoint
+    const posMidX = (geo.edges.x0[posRow.i]! + geo.edges.x1[posRow.i]!) / 2
+    expect(posRow.polygon[0]![0]).toBeGreaterThan(posMidX)
+    // T_BC runs B(10,0) -> C(10,10): negative flow points toward loc0 (B), tip y below the midpoint
+    const negMidY = (geo.edges.y0[negRow.i]! + geo.edges.y1[negRow.i]!) / 2
+    expect(negRow.polygon[0]![1]).toBeLessThan(negMidY)
+    expect((flowsLayer.props as { pickable: boolean }).pickable).toBe(true)
+  })
+
+  it("widths edges by the absolute value when flows, scaled against the max absolute value", () => {
+    const flowValues = [5, -8, null, 3]
+    const [edges] = buildLayers({ ...baseInputs, branchValues: flowValues, flows: true })
+    const rows = edges.props.data as { i: number; value: number | null }[]
+    const getWidth = props(edges).getWidth as (d: { i: number; value: number | null }) => number
+    const row = rows.find((r) => geo.edges.name[r.i] === "T_BC")! // value -8, max |value| is 8
+    expect(getWidth(row)).toBeCloseTo(MAX_WIDTH_PX) // MAX_WIDTH_PX * sqrt(8/8)
   })
 })

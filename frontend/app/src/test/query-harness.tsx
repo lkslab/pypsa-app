@@ -8,7 +8,7 @@ import type { ReactNode } from "react"
 import { MemoryRouter } from "react-router"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { vi } from "vitest"
-import type { MapGeoResponse, MapMetricsResponse } from "@/lib/api/client"
+import type { MapFramesResponse, MapGeoResponse, MapMetricsResponse } from "@/lib/api/client"
 import type { components, paths } from "@/lib/api/schema"
 
 type SchemaKey = keyof paths & string
@@ -116,6 +116,24 @@ export const EMPTY_MAP_METRICS: MapMetricsResponse = {
 }
 
 /**
+ * A map frames response with nothing to draw, the unsolved-network shape:
+ * has_results false, steps/buses/branches empty. Route it at
+ * `/api/v1/networks/{id}/map/frames` alongside EMPTY_MAP_GEO and EMPTY_MAP_METRICS.
+ */
+export const EMPTY_MAP_FRAMES: MapFramesResponse = {
+  carrier: null,
+  has_results: false,
+  datetime: true,
+  step: "W",
+  horizon: null,
+  units: { energy_balance: "MWh", flow: "MW" },
+  transmission_carriers: [],
+  steps: { start: [], weight: [] },
+  buses: { bus: [], carrier: [], energy: [] },
+  branches: { name: [], component: [], carrier: [], flow: [] },
+}
+
+/**
  * Complete bodies for the requests almost every mounted page makes, so tests
  * can route them schema-complete and override only the fields they exercise:
  * `http.route("/api/v1/version/", { ...VERSION, mode: "local" })`.
@@ -136,6 +154,10 @@ export const VERSION: components["schemas"]["VersionResponse"] = {
     password_login_enabled: true,
     oidc_enabled: false,
     oidc_provider_name: null,
+  },
+  sharing: {
+    instance_visible: true,
+    member_lookup: true,
   },
   map_style_url: "",
   map_style_url_dark: "",

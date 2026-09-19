@@ -72,6 +72,7 @@ describe("tabPath / resolveTab round trip", () => {
       buses: null,
       branches: null,
       scale: null,
+      t: null,
     })
   })
 
@@ -86,6 +87,7 @@ describe("tabPath / resolveTab round trip", () => {
       buses: null,
       branches: null,
       scale: null,
+      t: null,
     })
     expect(tabPath("p1", entry({ kind: "network", networkId: "n1" }))).toBe("/projects/p1/networks/n1")
   })
@@ -104,6 +106,7 @@ describe("tabPath / resolveTab round trip", () => {
       buses: null,
       branches: null,
       scale: null,
+      t: null,
     })
   })
 
@@ -135,6 +138,7 @@ describe("tabPath / resolveTab round trip", () => {
       buses: "expanded_capacity",
       branches: "expanded_capacity",
       scale: "2",
+      t: null,
     })
   })
 
@@ -144,6 +148,20 @@ describe("tabPath / resolveTab round trip", () => {
       { preset: "capacity", buses: "optimal_capacity", branches: "optimal_capacity", scale: "1" },
     )
     expect(tabPath("p1", e)).toBe("/projects/p1/networks/n1")
+  })
+
+  it("network keeps t and omits it when empty", () => {
+    const e = entry(
+      { kind: "network", networkId: "n1" },
+      { t: "2024-01-01T00:00:00Z/2024-01-02T00:00:00Z" },
+    )
+    expect(tabPath("p1", e)).toBe("/projects/p1/networks/n1?t=2024-01-01T00%3A00%3A00Z%2F2024-01-02T00%3A00%3A00Z")
+    const r = roundTrip(e)
+    expect(r.desc).toEqual({ kind: "network", networkId: "n1" })
+    expect(r.addressable.t).toBe("2024-01-01T00:00:00Z/2024-01-02T00:00:00Z")
+
+    expect(tabPath("p1", entry({ kind: "network", networkId: "n1" }, { t: "" }))).toBe("/projects/p1/networks/n1")
+    expect(roundTrip(entry({ kind: "network", networkId: "n1" })).addressable.t).toBeFalsy()
   })
 
   it("carries the project id through", () => {
@@ -198,6 +216,7 @@ describe("resolveTab", () => {
       buses: null,
       branches: null,
       scale: null,
+      t: null,
     })
   })
 })
@@ -241,6 +260,14 @@ describe("view and carrier history semantics", () => {
     const before = historyKey(store())
     store().setTabState("g1", "network:n0", { component: "Generator", row: "coal 1" })
     expect(historyKey(store())).toBe(before)
+  })
+
+  it("changing t alone leaves the history key unchanged, unlike preset", () => {
+    const before = historyKey(store())
+    store().setTabState("g1", "network:n0", { t: "10/20" })
+    expect(historyKey(store())).toBe(before)
+    store().setTabState("g1", "network:n0", { preset: "expansion" })
+    expect(historyKey(store())).not.toBe(before)
   })
 })
 

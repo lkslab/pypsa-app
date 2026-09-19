@@ -51,7 +51,9 @@ caller on a given project, in this order:
 2. An explicit `ProjectMember` row, if one exists, wins outright.
 3. Absent a row, an admin resolves to `owner` through the instance capability
    (`via_admin=True` — see below).
-4. Absent both, `Project.instance_visible` opens a `viewer` role to every active user.
+4. Absent both, `Project.instance_visible` opens a `viewer` role to every active
+   user — but only while `sharing_instance_visible_enabled` is on (see Sharing
+   settings below).
 5. Otherwise, no role at all.
 
 `effective_role` and `via_admin` are stamped onto every project-bearing API response
@@ -67,11 +69,32 @@ nothing for the caller to name or remove separately, since it exists uncondition
 and cascades away with the account. Its `instance_visible` flag and description stay
 editable like any other project's.
 
-Deleting a user is refused with 409 (`"User still owns N project(s)"`) while they
-still hold an ownership stake in any *non-personal* project — either they created it,
-or they are its sole `owner` member. The personal project is excluded from that count
-on either count: it cascades away with the account by design, and nothing else is left
-ownerless by the deletion.
+Ownership lives only in `project_members` rows — there is no per-project creator
+column, on a personal project or any other — so "who owns a project" is always a
+question about membership, never a stored field. That also means content inside a
+shared project (a network, a report, a run) carries no creator of its own: once
+multiple members can touch a project, attributing a network to "whoever uploaded it"
+would need its own column and its own lifecycle, which this phase deliberately
+doesn't add.
+
+## Deleting a user
+
+`services/users.py::delete_user` refuses with 409 (`"User still owns N project(s)"`)
+while the target still holds an ownership stake in any *non-personal* project — they
+are the sole `owner` member of it, per `_sole_owned_non_personal_project_count`. The
+personal project is excluded from that count on purpose: deleting the user cascades
+it away regardless (`delete_project_cascade(..., allow_personal=True)`), so it never
+blocks the deletion and never needs a co-owner to hand off to.
+
+The cascade is deliberate, not incidental: the personal project's networks and their
+records, reports, sessions and runs are all deleted along with the project directory
+itself. Their `ProjectMember` rows in every *other* project disappear too, through the
+FK cascade on `project_members.user_id`, and so do every one of their `AgentSession`
+rows — that FK cascades on `user_id`, not on the project, so an assistant session the
+user held in someone else's shared project goes with them just like one in their own
+personal project. What does *not* go: networks, reports and runs they created in a
+shared project stay in place, now unattributed, since those tables carry no creator
+column for the delete to cascade from.
 
 ## Instance visibility
 
@@ -106,27 +129,115 @@ genuinely missing or merely invisible to the caller.
 
 An admin who resolves access to a project purely through the instance capability —
 no membership row of their own — is doing something a plain member could not, and
-`api/deps.py::audit_admin_override` logs it (`extra={admin_id, project_id, action}`),
-except for a read of a project that is already open to everyone (a `GET` on an
-`instance_visible` project needs no admin capability to justify). The three dedicated
-admin resource routes (`DELETE /admin/networks/{id}`, `DELETE /admin/runs/{id}`,
-`DELETE /admin/sessions/{id}`) audit on a slightly wider condition: they fire whenever
-the admin has no membership row at all (`via_admin`) *or* holds an explicit membership
-that ranks below `editor` — the level the underlying delete would ordinarily demand —
-since either way `projects:manage_all` did some of the work a plain membership row
-would not have covered.
+`api/deps.py::audit_admin_override` logs it as `admin.override`
+(`extra={actor_id, project_id, action}`), except for a plain `GET` on a project that
+is already open to everyone *and* stays exempt from the audit: that exemption only
+holds while `sharing_instance_visible_enabled` is on. With it off,
+`effective_role` grants no implicit viewer from `instance_visible` at all (see
+`policy.effective_role`), so there is no such thing as "already open to everyone"
+anymore — every admin `GET` on a project they hold no membership on is a genuine
+override on something nobody else can see, and gets audited like any other action.
+The three dedicated admin resource routes (`DELETE /admin/networks/{id}`,
+`DELETE /admin/runs/{id}`, `DELETE /admin/sessions/{id}`) audit on a slightly wider
+condition: they fire whenever the admin has no membership row at all (`via_admin`)
+*or* holds an explicit membership that ranks below `editor` — the level the
+underlying delete would ordinarily demand — since either way `projects:manage_all`
+did some of the work a plain membership row would not have covered.
 
-## Sharing (coming in phase 2)
+## Sharing settings
 
-Two settings are named now so phase 2 can fill them in without another rename:
+Two settings, both server-only and both on by default, gate the two sharing
+mechanisms this phase ships:
 
-- `SHARING_INSTANCE_VISIBLE_ENABLED` — whether the `instance_visible` toggle is
-  offered at all.
-- `SHARING_MEMBER_LOOKUP_ENABLED` — whether a project owner can look up another user
-  to add as a member.
+- `sharing_instance_visible_enabled` (`SHARING_INSTANCE_VISIBLE_ENABLED`) — whether a
+  project owner can turn on `instance_visible` at all. Off refuses the flag
+  everywhere: `PATCH` on a project 422s (`SharingDisabledError`,
+  `"Instance-wide visibility is disabled on this instance"`) if it tries to turn the
+  flag *on*, `effective_role` and `visible_projects_clause` stop granting or listing
+  the implicit viewer role even on a row that still carries `instance_visible=True`
+  from before the setting was flipped, and every response reports
+  `instance_visible=False` regardless of what the row holds. Turning the flag *off*
+  on a project is never refused.
+- `sharing_member_lookup_enabled` (`SHARING_MEMBER_LOOKUP_ENABLED`) — whether
+  `GET /api/v1/projects/{project_id}/members/lookup` does substring matching on
+  username or email. Off restricts it to an exact (case-insensitive) match on either
+  field; a project owner can still add anyone by exact username or email, they just
+  lose autocomplete-as-you-type.
 
-Neither exists in `settings.py` yet; this phase ships the roles and the toggle itself,
-not the settings that will gate them.
+## Membership management
+
+`services/project_members.py` is the only place that writes a `ProjectMember` row;
+its five operations are exposed one-to-one by `api/routes/project_members.py`, all
+mounted under `/api/v1/projects/{project_id}`:
+
+| Method & path | Minimum role | Behavior |
+|---|---|---|
+| `GET /members` | viewer | List every membership row, owners first, then by join order. |
+| `POST /members` | owner | Add a user at a given role. |
+| `PATCH /members/{user_id}` | owner | Change a member's role. |
+| `DELETE /members/{user_id}` | owner | Remove a member. |
+| `GET /members/lookup?q=` | owner | Search active users by username/email to add. |
+
+An owner may act on their own membership row — change their own role, remove
+themselves — subject to the same rules as acting on anyone else. Refusals:
+
+| Status | Detail | When |
+|---|---|---|
+| 404 | `"User not found"` | `add_member` given a `user_id` with no matching user. |
+| 409 | `"User is already a member"` | `add_member` given a `user_id` that already has a row. |
+| 409 | `"A personal project has exactly one owner"` | `add_member` or `change_role` would create a second `OWNER` row on a personal project. |
+| 404 | `"Not a member"` | `change_role` or `remove_member` given a `user_id` with no membership row. |
+| 409 | `"A project needs at least one owner"` | `change_role` or `remove_member` would leave a project with zero `OWNER` rows (the last-owner rule). |
+
+The last-owner rule is a live count, not a cached flag: `change_role`/`remove_member`
+count current `OWNER` rows before acting, so it also catches the case where the
+caller is demoting or removing themselves as the sole remaining owner.
+
+## Compute backend access
+
+`services/run_dispatch.py::get_user_backends` is the single source of which
+`SnakedispatchBackend` rows a user may run against, and both the listing route
+(`GET /api/v1/runs/backends`) and run creation (`POST /api/v1/runs/`, via
+`resolve_run_target`) call it rather than querying backends directly:
+
+- An admin gets every active backend, allowlist or not — the instance capability
+  bypasses the allowlist the same way it bypasses project membership.
+- A non-admin gets every active backend with an *empty* allowlist (open to
+  everyone) plus every active backend whose allowlist names them; a backend with at
+  least one allowlist row is restricted to those named users (plus admins).
+- Picking a `backend_id` the caller's `get_user_backends` list doesn't contain 403s
+  with `"You don't have access to the requested backend"`, whether that's because the
+  backend is inactive, doesn't exist, or has a non-empty allowlist that excludes them.
+
+An admin manages the allowlist wholesale through
+`PUT /api/v1/admin/backends/{backend_id}/allowlist` (`BackendAllowlistUpdate.user_ids`,
+`services/users.py::set_backend_allowlist`), which replaces the set atomically —
+an unknown id 404s before anything is written, and an empty list clears the
+allowlist, reopening the backend to every member.
+
+## Audit events
+
+`backend/audit.py` is the one logger every client-relevant security event goes
+through (`pypsa_app.backend.audit`, INFO level, `event` doubles as the log message).
+Six events, each carrying `actor_id` plus the fields below:
+
+| Event | Emitted by | Extra fields |
+|---|---|---|
+| `member.added` | `project_members.add_member` | `project_id`, `subject_id`, `role` |
+| `member.role_changed` | `project_members.change_role` | `project_id`, `subject_id`, `role`, `old_role` |
+| `member.removed` | `project_members.remove_member` | `project_id`, `subject_id`, `role` |
+| `project.visibility_changed` | `project.update_project`, only when the flag actually flips | `project_id`, `instance_visible` |
+| `admin.override` | `api/deps.py::audit_admin_override` (see above) | `project_id`, `action` |
+| `backend.allowlist_changed` | `users.set_backend_allowlist`, only when the set actually changed | `backend_id`, `added`, `removed` |
+
+`subject_id` is the user a membership change was applied to (as opposed to
+`actor_id`, who made the change); `added`/`removed` on `backend.allowlist_changed`
+are comma-joined user ids. The five project-scoped events (everything but
+`backend.allowlist_changed`) go through `audit_event(event, actor=..., project=...,
+**fields)`, which always adds `actor_id`/`project_id`; `backend.allowlist_changed`
+goes through the parallel `audit_backend_event(event, actor=..., backend=...,
+**fields)`, which adds `actor_id`/`backend_id` instead — there is no `project_id` on
+a backend event.
 
 ## Local mode
 

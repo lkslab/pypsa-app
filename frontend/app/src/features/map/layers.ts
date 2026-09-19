@@ -8,8 +8,20 @@ import type { Layer } from "@deck.gl/core"
 import { LineLayer, ScatterplotLayer, SolidPolygonLayer } from "@deck.gl/layers"
 import type { MapGeoResponse } from "@/lib/api/client"
 import { CSS_NAMED_COLORS } from "./css-colors"
-import { branchWidth, degPerPx, radiusFor, wedgeAngles, wedgePolygon, MAX_RADIUS_PX, MAX_WIDTH_PX } from "./glyphs"
-import type { BusGlyph } from "./model"
+import {
+  arrowHead,
+  arrowPolygon,
+  branchWidth,
+  degPerPx,
+  halfWedgeAngles,
+  radiusFor,
+  wedgeAngles,
+  wedgePolygon,
+  MAX_ARROW_PX,
+  MAX_RADIUS_PX,
+  MAX_WIDTH_PX,
+} from "./glyphs"
+import { glyphSize, type BusGlyph } from "./model"
 import type { Selection, SelectedBranch } from "./selection"
 
 export type BranchKey = string
@@ -51,7 +63,7 @@ export interface LayerInputs {
   geo: MapGeoResponse
   glyphs: BusGlyph[]
   branchValues: (number | null)[]
-  /** The largest bus total in view, from `maxVisibleTotal`. */
+  /** The largest bus glyph size in view, from `maxVisibleTotal` - under split, a bus's glyph size is the max of its two halves, not its net total. */
   maxTotal: number
   /** The `scale` tab field, as a number. */
   scale: number
@@ -62,6 +74,10 @@ export interface LayerInputs {
   dim: boolean
   colorFor: (c: string) => string
   isDark: boolean
+  /** Draw bus glyphs as split circles: positive carriers on top, negative (as absolute values) below. */
+  split: boolean
+  /** `branchValues` are signed flows: edge widths use their absolute value and a flow-arrow layer is drawn. */
+  flows: boolean
 }
 
 interface EdgeRow {
@@ -72,6 +88,11 @@ interface EdgeRow {
 interface PieRow {
   i: number
   carrier: string
+  polygon: [number, number][]
+}
+
+interface FlowRow {
+  i: number
   polygon: [number, number][]
 }
 
@@ -127,17 +148,42 @@ function cssColor(input: string): [number, number, number] {
  * deck.gl having copied it.
  */
 export function buildLayers(inputs: LayerInputs): Layer[] {
-  const { geo, glyphs, branchValues, maxTotal, scale, zoom, selection, selectedBranch, hidden, dim, colorFor, isDark } =
-    inputs
+  const {
+    geo,
+    glyphs,
+    branchValues,
+    maxTotal,
+    scale,
+    zoom,
+    selection,
+    selectedBranch,
+    hidden,
+    dim,
+    colorFor,
+    isDark,
+    split,
+    flows,
+  } = inputs
   const dimOthers = dim || selection.size > 0
   const foreground = isDark ? FOREGROUND_DARK : FOREGROUND_LIGHT
   const maxRadiusPx = MAX_RADIUS_PX * scale
   const maxWidthPx = MAX_WIDTH_PX * scale
+  const maxArrowPx = MAX_ARROW_PX * scale
 
   const isSelectedBranch = (i: number): boolean =>
     selectedBranch !== null &&
     geo.edges.component[i] === selectedBranch.component &&
     geo.edges.name[i] === selectedBranch.name
+
+  const edgeAlpha = (i: number): number => {
+    const loc0 = geo.edges.loc0[i]
+    const loc1 = geo.edges.loc1[i]
+    const touches = selection.has(loc0) || selection.has(loc1)
+    const dimmed = dimOthers && !touches && !isSelectedBranch(i)
+    return dimmed ? ALPHA_DIM : ALPHA_FULL
+  }
+  const edgeRgb = (i: number): [number, number, number] =>
+    cssColor(branchColor(geo.edges.component[i], geo.edges.carrier[i], colorFor))
 
   const edgeRows: EdgeRow[] = []
   for (let i = 0; i < geo.edges.name.length; i++) {
@@ -145,45 +191,86 @@ export function buildLayers(inputs: LayerInputs): Layer[] {
     if (hidden.has(key)) continue
     edgeRows.push({ i, value: branchValues[i] })
   }
-  const maxBranchValue = branchValues.reduce((max: number, v) => (v !== null && v > max ? v : max), 0)
+  // Under flows, values are signed - both the edge width scale and each
+  // triangle's head size scale against the largest magnitude, not the max value.
+  const scaleValues = flows ? branchValues.map((v) => (v === null ? null : Math.abs(v))) : branchValues
+  const maxBranchValue = scaleValues.reduce((max: number, v) => (v !== null && v > max ? v : max), 0)
 
   const edges = new LineLayer<EdgeRow>({
     id: "edges",
     data: edgeRows,
     getSourcePosition: (d) => [geo.edges.x0[d.i], geo.edges.y0[d.i]],
     getTargetPosition: (d) => [geo.edges.x1[d.i], geo.edges.y1[d.i]],
-    getColor: (d) => {
-      const loc0 = geo.edges.loc0[d.i]
-      const loc1 = geo.edges.loc1[d.i]
-      const touches = selection.has(loc0) || selection.has(loc1)
-      const dimmed = dimOthers && !touches && !isSelectedBranch(d.i)
-      const alpha = dimmed ? ALPHA_DIM : ALPHA_FULL
-      const [r, g, b] = cssColor(branchColor(geo.edges.component[d.i], geo.edges.carrier[d.i], colorFor))
-      return [r, g, b, alpha]
-    },
+    getColor: (d) => [...edgeRgb(d.i), edgeAlpha(d.i)],
     getWidth: (d) => {
-      const width = branchWidth(d.value, maxBranchValue, maxWidthPx)
+      const value = flows && d.value !== null ? Math.abs(d.value) : d.value
+      const width = branchWidth(value, maxBranchValue, maxWidthPx)
       return isSelectedBranch(d.i) ? width + 2 : width
     },
     widthUnits: "pixels",
     pickable: true,
   })
 
+  const flowRows: FlowRow[] = []
+  if (flows) {
+    for (const { i, value } of edgeRows) {
+      if (value === null || value === 0) continue
+      const midY = (geo.edges.y0[i] + geo.edges.y1[i]) / 2
+      const dpp = degPerPx(zoom, midY)
+      const headPx = arrowHead(value, maxBranchValue, maxArrowPx)
+      const p0: [number, number] = [geo.edges.x0[i], geo.edges.y0[i]]
+      const p1: [number, number] = [geo.edges.x1[i], geo.edges.y1[i]]
+      const [from, to] = value > 0 ? [p0, p1] : [p1, p0]
+      const polygon = arrowPolygon(from, to, headPx, dpp)
+      if (polygon.length === 0) continue
+      flowRows.push({ i, polygon })
+    }
+  }
+
+  const flowsLayer = flows
+    ? new SolidPolygonLayer<FlowRow>({
+        id: "flows",
+        data: flowRows,
+        getPolygon: (d) => d.polygon,
+        getFillColor: (d) => [...edgeRgb(d.i), edgeAlpha(d.i)],
+        pickable: true,
+      })
+    : null
+
   const pieRows: PieRow[] = []
   const dotRows: DotRow[] = []
   for (const glyph of glyphs) {
-    if (glyph.total <= 0) {
+    if (glyphSize(glyph) <= 0) {
       dotRows.push({ i: glyph.index, x: glyph.x, y: glyph.y })
       continue
     }
     const dpp = degPerPx(zoom, glyph.y)
-    const radiusPx = radiusFor(glyph.total, maxTotal, maxRadiusPx)
-    for (const wedge of wedgeAngles(glyph.wedges)) {
-      pieRows.push({
-        i: glyph.index,
-        carrier: wedge.carrier,
-        polygon: wedgePolygon([glyph.x, glyph.y], radiusPx, wedge.start, wedge.end, dpp),
-      })
+    if (split) {
+      const upperRadiusPx = radiusFor(glyph.total, maxTotal, maxRadiusPx)
+      for (const wedge of halfWedgeAngles(glyph.wedges, "upper")) {
+        pieRows.push({
+          i: glyph.index,
+          carrier: wedge.carrier,
+          polygon: wedgePolygon([glyph.x, glyph.y], upperRadiusPx, wedge.start, wedge.end, dpp),
+        })
+      }
+      const lowerRadiusPx = radiusFor(glyph.negTotal, maxTotal, maxRadiusPx)
+      for (const wedge of halfWedgeAngles(glyph.negWedges, "lower")) {
+        pieRows.push({
+          i: glyph.index,
+          carrier: wedge.carrier,
+          polygon: wedgePolygon([glyph.x, glyph.y], lowerRadiusPx, wedge.start, wedge.end, dpp),
+        })
+      }
+    } else {
+      const radiusPx = radiusFor(glyph.total, maxTotal, maxRadiusPx)
+      for (const wedge of wedgeAngles(glyph.wedges)) {
+        pieRows.push({
+          i: glyph.index,
+          carrier: wedge.carrier,
+          polygon: wedgePolygon([glyph.x, glyph.y], radiusPx, wedge.start, wedge.end, dpp),
+        })
+      }
     }
   }
 
@@ -217,7 +304,7 @@ export function buildLayers(inputs: LayerInputs): Layer[] {
 
   const selectedRows: SelectedRow[] = glyphs
     .filter((g) => selection.has(g.location))
-    .map((g) => ({ i: g.index, x: g.x, y: g.y, radius: radiusFor(g.total, maxTotal, maxRadiusPx) + 2 }))
+    .map((g) => ({ i: g.index, x: g.x, y: g.y, radius: radiusFor(glyphSize(g), maxTotal, maxRadiusPx) + 2 }))
 
   const selected = new ScatterplotLayer<SelectedRow>({
     id: "selected",
@@ -233,5 +320,5 @@ export function buildLayers(inputs: LayerInputs): Layer[] {
     pickable: false,
   })
 
-  return [edges, pies, dots, selected]
+  return flowsLayer ? [edges, flowsLayer, pies, dots, selected] : [edges, pies, dots, selected]
 }

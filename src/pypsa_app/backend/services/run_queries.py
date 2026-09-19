@@ -45,6 +45,7 @@ from pypsa_app.backend.schemas.run import (
     RunResponse,
     RunSummary,
 )
+from pypsa_app.backend.settings import settings
 
 
 def _resolved_role(access: Access) -> ProjectRole:
@@ -172,7 +173,12 @@ def _list_runs(
     passes ``False`` to see every row, each still stamped with the caller's
     own resolved role.
     """
-    restrict_clause = visible_projects_clause(user) if restrict else None
+    visible_enabled = settings.sharing_instance_visible_enabled
+    restrict_clause = (
+        visible_projects_clause(user, instance_visible_enabled=visible_enabled)
+        if restrict
+        else None
+    )
 
     filter_options = _run_filter_options(db, restrict_clause)
 
@@ -204,7 +210,15 @@ def _list_runs(
     runs = db.scalars(runs_query).all()
 
     return RunListResponse(
-        data=[run_summary(r, effective_role(user, r.project)) for r in runs],
+        data=[
+            run_summary(
+                r,
+                effective_role(
+                    user, r.project, instance_visible_enabled=visible_enabled
+                ),
+            )
+            for r in runs
+        ],
         meta=RunListMeta.model_validate(
             {**list_meta(total, filters, len(runs)), **filter_options}
         ),

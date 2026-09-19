@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button"
 import { CarrierSwatch } from "@/components/ComponentValue"
 import type { MapGeoResponse, MapMetricsResponse } from "@/lib/api/client"
 import { formatNumber } from "@/lib/format"
-import { aggregate, branchValues, breakdown, formatValue, type BranchMetric, type BusMetric } from "./model"
+import { aggregate, branchValues, breakdown, formatValue, metricsBranchTable, type BusTable } from "./model"
 
 const BRANCH_CAP = 6
 
@@ -71,8 +71,8 @@ function CarrierRow({
 function BusPanel({
   index,
   geo,
-  metrics,
-  metric,
+  busTable,
+  split,
   unit,
   colorFor,
   nameFor,
@@ -81,8 +81,8 @@ function BusPanel({
 }: {
   index: number
   geo: MapGeoResponse
-  metrics: MapMetricsResponse | undefined
-  metric: BusMetric
+  busTable: BusTable | undefined
+  split: boolean
   unit: string
   colorFor: (c: string) => string
   nameFor: (c: string) => string
@@ -93,8 +93,12 @@ function BusPanel({
   const bus = geo.locations.bus[index]
   const country = geo.locations.country[index]
   const vNom = geo.locations.v_nom[index]
-  const rows = metrics ? breakdown(metrics, metric, bus) : []
+  const rows = busTable ? breakdown(busTable, bus) : []
   const total = rows.reduce((sum, r) => sum + r.value, 0)
+  const supply = rows.filter((r) => r.value > 0)
+  const withdrawal = rows.filter((r) => r.value < 0).map((r) => ({ ...r, value: -r.value }))
+  const supplyTotal = supply.reduce((sum, r) => sum + r.value, 0)
+  const withdrawalTotal = withdrawal.reduce((sum, r) => sum + r.value, 0)
   const touching = geo.edges.name.filter(
     (_, i) => geo.edges.loc0[i] === location || geo.edges.loc1[i] === location,
   )
@@ -108,10 +112,34 @@ function BusPanel({
       </div>
       <div className="mb-3 text-sm font-medium">{formatValue(total, unit)}</div>
 
-      {rows.length > 0 && (
+      {!split && rows.length > 0 && (
         <div className="mb-3 flex flex-col gap-1">
           <div className="text-xs font-medium text-muted-foreground">By carrier</div>
           {rows.map((r) => (
+            <CarrierRow key={r.carrier} carrier={r.carrier} value={r.value} unit={unit} colorFor={colorFor} nameFor={nameFor} />
+          ))}
+        </div>
+      )}
+
+      {split && supply.length > 0 && (
+        <div className="mb-3 flex flex-col gap-1">
+          <div className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
+            <span>Supply</span>
+            <span>{formatValue(supplyTotal, unit)}</span>
+          </div>
+          {supply.map((r) => (
+            <CarrierRow key={r.carrier} carrier={r.carrier} value={r.value} unit={unit} colorFor={colorFor} nameFor={nameFor} />
+          ))}
+        </div>
+      )}
+
+      {split && withdrawal.length > 0 && (
+        <div className="mb-3 flex flex-col gap-1">
+          <div className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
+            <span>Withdrawal</span>
+            <span>{formatValue(withdrawalTotal, unit)}</span>
+          </div>
+          {withdrawal.map((r) => (
             <CarrierRow key={r.carrier} carrier={r.carrier} value={r.value} unit={unit} colorFor={colorFor} nameFor={nameFor} />
           ))}
         </div>
@@ -142,6 +170,8 @@ function BranchPanel({
   index,
   geo,
   metrics,
+  branchVals,
+  flows,
   unit,
   colorFor,
   nameFor,
@@ -151,6 +181,9 @@ function BranchPanel({
   index: number
   geo: MapGeoResponse
   metrics: MapMetricsResponse | undefined
+  /** The caller's resolved per-edge values, aligned with `geo.edges`, signed flows when `flows` is true. */
+  branchVals: (number | null)[]
+  flows: boolean
   unit: string
   colorFor: (c: string) => string
   nameFor: (c: string) => string
@@ -167,9 +200,13 @@ function BranchPanel({
   // network is unsolved, so they're only requested once `has_results` says
   // they exist - model.ts's branchColumn throws on a missing column instead
   // of papering over it.
-  const nominal = branchValues(geo, metrics, "nominal_capacity")[index]
-  const optimal = metrics?.has_results ? branchValues(geo, metrics, "optimal_capacity")[index] : null
-  const expanded = metrics?.has_results ? branchValues(geo, metrics, "expanded_capacity")[index] : null
+  const nominal = branchValues(geo, metrics ? metricsBranchTable(metrics, "nominal_capacity") : undefined)[index]
+  const optimal = metrics?.has_results ? branchValues(geo, metricsBranchTable(metrics, "optimal_capacity"))[index] : null
+  const expanded = metrics?.has_results ? branchValues(geo, metricsBranchTable(metrics, "expanded_capacity"))[index] : null
+  const flow = flows ? (branchVals[index] ?? null) : null
+  // A negative flow means power actually moves loc1 -> loc0.
+  const flowReversed = flow !== null && flow < 0
+  const [flowFrom, flowTo] = flowReversed ? [loc1[index], loc0[index]] : [loc0[index], loc1[index]]
 
   return (
     <>
@@ -192,6 +229,18 @@ function BranchPanel({
         <Row label="Nominal">{nominal != null ? formatValue(nominal, unit) : "–"}</Row>
         {optimal != null && <Row label="Optimal">{formatValue(optimal, unit)}</Row>}
         {expanded != null && <Row label="Expanded">{formatValue(expanded, unit)}</Row>}
+        {flows && (
+          <Row label="Flow">
+            {flow === null ? (
+              "–"
+            ) : (
+              <span className="flex items-center justify-end gap-1.5">
+                {`${flowFrom} → ${flowTo}`}
+                <span className="text-muted-foreground">{formatValue(Math.abs(flow), unit)}</span>
+              </span>
+            )}
+          </Row>
+        )}
       </div>
 
       <Button variant="outline" size="sm" onClick={() => onShowInTables(edgeComponent, edgeName)}>
@@ -204,8 +253,7 @@ function BranchPanel({
 function SetPanel({
   locations,
   geo,
-  metrics,
-  metric,
+  busTable,
   unit,
   colorFor,
   nameFor,
@@ -214,8 +262,7 @@ function SetPanel({
 }: {
   locations: string[]
   geo: MapGeoResponse
-  metrics: MapMetricsResponse | undefined
-  metric: BusMetric
+  busTable: BusTable | undefined
   unit: string
   colorFor: (c: string) => string
   nameFor: (c: string) => string
@@ -227,7 +274,7 @@ function SetPanel({
     const bus = busByLocation.get(loc)
     return bus ? [bus] : []
   })
-  const rows = metrics ? aggregate(metrics, metric, buses).rows : []
+  const rows = busTable ? aggregate(busTable, buses).rows : []
 
   return (
     <>
@@ -261,8 +308,11 @@ export function MapInspector(props: {
   target: InspectorTarget
   geo: MapGeoResponse
   metrics: MapMetricsResponse | undefined
-  busMetric: BusMetric
-  branchMetric: BranchMetric
+  busTable: BusTable | undefined
+  /** The caller's resolved per-edge values, aligned with `geo.edges`, signed flows when `flows` is true. */
+  branchVals: (number | null)[]
+  flows: boolean
+  split: boolean
   unit: string
   colorFor: (c: string) => string
   nameFor: (c: string) => string
@@ -270,9 +320,8 @@ export function MapInspector(props: {
   onClose: () => void
   onShowInTables: (component: string, row: string) => void
 }) {
-  // branchMetric only informs the unit the caller resolves for a branch target.
-  // The panel itself always shows all three branch metrics side by side.
-  const { target, geo, metrics, busMetric, unit, colorFor, nameFor, onSelect, onClose, onShowInTables } = props
+  const { target, geo, metrics, busTable, branchVals, flows, split, unit, colorFor, nameFor, onSelect, onClose, onShowInTables } =
+    props
 
   return (
     <div className="flex w-72 shrink-0 flex-col overflow-y-auto border-l bg-background p-3">
@@ -280,8 +329,8 @@ export function MapInspector(props: {
         <BusPanel
           index={target.index}
           geo={geo}
-          metrics={metrics}
-          metric={busMetric}
+          busTable={busTable}
+          split={split}
           unit={unit}
           colorFor={colorFor}
           nameFor={nameFor}
@@ -294,6 +343,8 @@ export function MapInspector(props: {
           index={target.index}
           geo={geo}
           metrics={metrics}
+          branchVals={branchVals}
+          flows={flows}
           unit={unit}
           colorFor={colorFor}
           nameFor={nameFor}
@@ -305,8 +356,7 @@ export function MapInspector(props: {
         <SetPanel
           locations={target.locations}
           geo={geo}
-          metrics={metrics}
-          metric={busMetric}
+          busTable={busTable}
           unit={unit}
           colorFor={colorFor}
           nameFor={nameFor}

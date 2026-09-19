@@ -1,7 +1,8 @@
 import { render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
-import type { MapGeoResponse, MapMetricsResponse } from "@/lib/api/client"
+import type { MapGeoResponse } from "@/lib/api/client"
 import { MapHoverCard } from "./hover"
+import type { BusTable } from "./model"
 
 const geo: MapGeoResponse = {
   carrier: "AC",
@@ -32,33 +33,10 @@ const geo: MapGeoResponse = {
   },
 }
 
-const metrics: MapMetricsResponse = {
-  carrier: "AC",
-  has_results: true,
-  transmission_carriers: [],
-  units: {
-    installed_capacity: "MW",
-    optimal_capacity: "MW",
-    expanded_capacity: "MW",
-    capex: "currency",
-    nominal_capacity: "MW",
-  },
-  buses: {
-    bus: ["A", "A", "A", "A", "A", "A", "A"],
-    carrier: ["wind", "solar", "gas", "coal", "hydro", "battery", "oil"],
-    installed_capacity: [700, 600, 500, 400, 300, 200, 100],
-    optimal_capacity: [700, 600, 500, 400, 300, 200, 100],
-    expanded_capacity: null,
-    capex: null,
-  },
-  branches: {
-    component: ["Line"],
-    name: ["L_AB"],
-    carrier: [null],
-    nominal_capacity: [5],
-    optimal_capacity: [42],
-    expanded_capacity: null,
-  },
+const busTable: BusTable = {
+  bus: ["A", "A", "A", "A", "A", "A", "A"],
+  carrier: ["wind", "solar", "gas", "coal", "hydro", "battery", "oil"],
+  value: [700, 600, 500, 400, 300, 200, 100],
 }
 
 const colorFor = (c: string) => `color-${c}`
@@ -70,9 +48,9 @@ describe("MapHoverCard", () => {
       <MapHoverCard
         target={{ kind: "bus", index: 0 }}
         geo={geo}
-        metrics={metrics}
-        metric="optimal_capacity"
+        busTable={busTable}
         branchVals={[42]}
+        flows={false}
         unit="MW"
         colorFor={colorFor}
         nameFor={nameFor}
@@ -91,9 +69,9 @@ describe("MapHoverCard", () => {
       <MapHoverCard
         target={{ kind: "edge", index: 0 }}
         geo={geo}
-        metrics={metrics}
-        metric="optimal_capacity"
+        busTable={busTable}
         branchVals={[42]}
+        flows={false}
         unit="MW"
         colorFor={colorFor}
         nameFor={nameFor}
@@ -109,14 +87,48 @@ describe("MapHoverCard", () => {
       <MapHoverCard
         target={{ kind: "edge", index: 0 }}
         geo={geo}
-        metrics={metrics}
-        metric="optimal_capacity"
+        busTable={busTable}
         branchVals={[null]}
+        flows={false}
         unit="MW"
         colorFor={colorFor}
         nameFor={nameFor}
       />,
     )
     expect(screen.getByText("–")).toBeInTheDocument()
+  })
+
+  it("shows loc0 -> loc1 and the raw value for a positive flow", () => {
+    render(
+      <MapHoverCard
+        target={{ kind: "edge", index: 0 }}
+        geo={geo}
+        busTable={busTable}
+        branchVals={[7]}
+        flows={true}
+        unit="MW"
+        colorFor={colorFor}
+        nameFor={nameFor}
+      />,
+    )
+    expect(screen.getByText("Bus A → Bus B")).toBeInTheDocument()
+    expect(screen.getByText("7 MW")).toBeInTheDocument()
+  })
+
+  it("flips to loc1 -> loc0 and shows the absolute value for a negative flow", () => {
+    render(
+      <MapHoverCard
+        target={{ kind: "edge", index: 0 }}
+        geo={geo}
+        busTable={busTable}
+        branchVals={[-7]}
+        flows={true}
+        unit="MW"
+        colorFor={colorFor}
+        nameFor={nameFor}
+      />,
+    )
+    expect(screen.getByText("Bus B → Bus A")).toBeInTheDocument()
+    expect(screen.getByText("7 MW")).toBeInTheDocument()
   })
 })

@@ -24,6 +24,17 @@ class AuthCapabilities(BaseModel):
     oidc_provider_name: str | None
 
 
+class SharingCapabilities(BaseModel):
+    """Which sharing settings are on, so the client knows which UI to offer.
+
+    Local mode reports both false: there is only one user, so neither
+    instance-wide visibility nor a member search means anything there.
+    """
+
+    instance_visible: bool
+    member_lookup: bool
+
+
 class VersionResponse(BaseModel):
     version: str
     pypsa_version: str
@@ -34,5 +45,6 @@ class VersionResponse(BaseModel):
     # Models users may pick for the assistant. The first entry is the default.
     agent_models: list[str]
     auth: AuthCapabilities
+    sharing: SharingCapabilities
     map_style_url: str
     map_style_url_dark: str

@@ -118,6 +118,7 @@ def _list_networks(
     passes ``False`` to see every row, each still stamped with the caller's
     own resolved role.
     """
+    visible_enabled = settings.sharing_instance_visible_enabled
     query: Select[tuple[Network]] = (
         select(Network)
         .options(joinedload(Network.project).selectinload(Project.members))
@@ -125,7 +126,9 @@ def _list_networks(
     )
 
     if restrict:
-        query = query.where(visible_projects_clause(user))
+        query = query.where(
+            visible_projects_clause(user, instance_visible_enabled=visible_enabled)
+        )
 
     query = apply_filter_to_query(
         query,
@@ -144,7 +147,15 @@ def _list_networks(
     networks = db.scalars(networks_query).all()
 
     return NetworkListResponse(
-        data=[network_response(n, effective_role(user, n.project)) for n in networks],
+        data=[
+            network_response(
+                n,
+                effective_role(
+                    user, n.project, instance_visible_enabled=visible_enabled
+                ),
+            )
+            for n in networks
+        ],
         meta=NetworkListMeta.model_validate(list_meta(total, filters, len(networks))),
     )
 

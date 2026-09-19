@@ -50,12 +50,16 @@ def membership_role(user: User, project: Project) -> ProjectRole | None:
     return None
 
 
-def effective_role(user: User, project: Project) -> Access:
+def effective_role(
+    user: User, project: Project, *, instance_visible_enabled: bool
+) -> Access:
     """The role that actually governs ``user`` on ``project``.
 
     Precedence, a non-active account has no role regardless of membership or
     admin status, an explicit membership row wins over the admin bypass, and
-    absent both, ``instance_visible`` grants everyone a viewer role.
+    absent both, ``instance_visible`` grants everyone a viewer role, but only
+    while ``instance_visible_enabled`` (the caller's
+    ``settings.sharing_instance_visible_enabled`` read) is true.
     """
     if user.status != UserStatus.ACTIVE:
         return Access(role=None, via_admin=False)
@@ -67,7 +71,7 @@ def effective_role(user: User, project: Project) -> Access:
     if is_admin(user):
         return Access(role=ProjectRole.OWNER, via_admin=True)
 
-    if project.instance_visible:
+    if instance_visible_enabled and project.instance_visible:
         return Access(role=ProjectRole.VIEWER, via_admin=False)
 
     return Access(role=None, via_admin=False)
@@ -81,18 +85,21 @@ def satisfies(access: Access, minimum: ProjectRole) -> bool:
     return ROLE_RANK[access.role] >= ROLE_RANK[minimum]
 
 
-def visible_projects_clause(user: User) -> ColumnElement[bool]:
+def visible_projects_clause(
+    user: User, *, instance_visible_enabled: bool
+) -> ColumnElement[bool]:
     """Memberships plus instance-visible projects. No admin bypass, ever.
 
     Deliberately not the SQL twin of ``effective_role``, admin access stays
     scoped per project through ``require_project`` instead of widening every
     listing. Assumes the caller is already active, so it skips the status
-    check ``effective_role`` opens with.
+    check ``effective_role`` opens with. The ``instance_visible`` disjunct is
+    dropped entirely when ``instance_visible_enabled`` is false.
     """
-    return or_(
-        Project.members.any(ProjectMember.user_id == user.id),
-        Project.instance_visible.is_(True),
-    )
+    membership = Project.members.any(ProjectMember.user_id == user.id)
+    if not instance_visible_enabled:
+        return membership
+    return or_(membership, Project.instance_visible.is_(True))
 
 
 __all__ = [

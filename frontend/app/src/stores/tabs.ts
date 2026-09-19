@@ -12,6 +12,7 @@
  * Everything outside the workspace (lists, runs, settings, admin) is ordinary
  * routing.
  */
+import { useMemo } from "react"
 import { create } from "zustand"
 import { persist } from "zustand/middleware"
 import { matchPath } from "react-router"
@@ -36,6 +37,7 @@ export type AddressableField =
   | "buses"
   | "branches"
   | "scale"
+  | "t"
 
 export interface TabEntry {
   key: string
@@ -123,6 +125,7 @@ export function tabPath(projectId: string, entry: TabEntry): string {
   const buses = str(state.buses)
   const branches = str(state.branches)
   const scale = str(state.scale)
+  const t = str(state.t)
   if (component) params.set("component", component)
   if (row) params.set("row", row)
   if (view && view !== "map") params.set("view", view)
@@ -131,6 +134,7 @@ export function tabPath(projectId: string, entry: TabEntry): string {
   if (buses && buses !== "optimal_capacity") params.set("buses", buses)
   if (branches && branches !== "optimal_capacity") params.set("branches", branches)
   if (scale && scale !== "1") params.set("scale", scale)
+  if (t) params.set("t", t)
   const query = params.toString()
   return query ? `${base}/networks/${desc.networkId}?${query}` : `${base}/networks/${desc.networkId}`
 }
@@ -181,6 +185,7 @@ export function resolveTab(pathname: string, search = ""): ResolvedTab | null {
         buses: q.get("buses"),
         branches: q.get("branches"),
         scale: q.get("scale"),
+        t: q.get("t"),
       },
     }
   }
@@ -638,6 +643,15 @@ export const useTabStore = create<TabStore>()(
     },
   ),
 )
+
+/**
+ * The tabs open right now, one key per editor group, so a row in the sidebar
+ * or the project overview can mark itself current.
+ */
+export function useVisibleTabKeys(): Set<string> {
+  const groups = useTabStore(groupsOf)
+  return useMemo(() => new Set(groups.flatMap((g) => (g.activeKey ? [g.activeKey] : []))), [groups])
+}
 
 /** The focused network, or undefined when the focused tab is not a network. */
 export function useFocusedNetworkId(): string | undefined {

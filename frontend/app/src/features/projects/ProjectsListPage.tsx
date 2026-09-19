@@ -1,4 +1,4 @@
-import { FolderOpen, FolderPlus, Globe, Loader2, MoreHorizontal, Pencil, Trash2 } from "lucide-react"
+import { FolderOpen, FolderPlus, Globe, Loader2, MoreHorizontal, Pencil, Trash2, Users } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -167,33 +167,43 @@ export default function ProjectsListPage() {
               {p.path_missing && <Badge variant="destructive">directory missing</Badge>}
             </div>
           )}
-          rowMenu={(p) =>
-            canOwn(p.effective_role) && (
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  render={<IconButton label="Project actions" size="icon" className="size-7" />}
+          rowMenu={(p) => (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={<IconButton label="Project actions" size="icon" className="size-7" />}
+              >
+                <MoreHorizontal className="size-4" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem
+                  onClick={() => showDialog({ kind: "edit-project", projectId: p.id, tab: "members" })}
                 >
-                  <MoreHorizontal className="size-4" />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem onClick={() => showDialog({ kind: "edit-project", projectId: p.id })}>
-                    <Pencil className="size-4" />
-                    Settings
-                  </DropdownMenuItem>
-                  {/* A personal project is the account's own and cannot be deleted. */}
-                  {!p.is_personal && (
+                  <Users className="size-4" />
+                  Members
+                </DropdownMenuItem>
+                {canOwn(p.effective_role) && (
+                  <>
                     <DropdownMenuItem
-                      variant="destructive"
-                      onClick={() => showDialog({ kind: "delete-project", projectId: p.id })}
+                      onClick={() => showDialog({ kind: "edit-project", projectId: p.id, tab: "general" })}
                     >
-                      <Trash2 className="size-4" />
-                      Delete
+                      <Pencil className="size-4" />
+                      Settings
                     </DropdownMenuItem>
-                  )}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )
-          }
+                    {/* A personal project is the account's own and cannot be deleted. */}
+                    {!p.is_personal && (
+                      <DropdownMenuItem
+                        variant="destructive"
+                        onClick={() => showDialog({ kind: "delete-project", projectId: p.id })}
+                      >
+                        <Trash2 className="size-4" />
+                        Delete
+                      </DropdownMenuItem>
+                    )}
+                  </>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
           filteredEmpty={
             filtered ? (
               <Empty className="border-0 py-0">
