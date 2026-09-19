@@ -234,6 +234,21 @@ jobs:
         bash scripts/build_sandbox_images.sh sandbox
         bash scripts/build_sandbox_images.sh runner
 
+    # DIAGNOSTIC, temporary (lkslab/pypsa-app#250). The nested run VM's public
+    # TLS egress resets on Blacksmith's Firecracker-in-Firecracker path while
+    # DNS and TCP open fine, the classic path-MTU black hole for a VM-in-a-VM.
+    # Dump the runner's MTU for the record and clamp forwarded TCP SYNs to the
+    # path MTU so the guest's TLS flight fits. If this turns the two egress
+    # tests green, MTU was the cause and a minimal clamp moves into enable-kvm;
+    # otherwise the dump tells us whether it's a Blacksmith egress reset instead.
+    - name: Clamp nested-guest MSS to path MTU
+      run: |
+        ip -brief link
+        ip route
+        sudo sysctl -w net.ipv4.ip_forward=1
+        sudo iptables -t mangle -A FORWARD -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu
+        sudo iptables -t mangle -L FORWARD -n -v
+
     # REQUIRE_KVM_TESTS=1 turns a would-be skip (missing device or image) into
     # a failure, and pytest exits 5 when a marker collects nothing, so this
     # job cannot pass by silently running zero sandbox tests.
