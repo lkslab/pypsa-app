@@ -12,7 +12,8 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
-from opentelemetry.trace import StatusCode
+from opentelemetry.trace import Span, StatusCode
+from pydantic import ValidationError
 from pydantic_ai import Agent, AgentRun
 from pydantic_ai.exceptions import UsageLimitExceeded
 from pydantic_ai.messages import (
@@ -34,7 +35,22 @@ from agent import telemetry
 from agent.deps import TurnDeps
 from agent.executor import Executor, LocalExecutor
 from agent.llm import build_model
-from agent.schemas import HistoryEntry, RecordedEntry, TextEntry, TurnRequest
+from agent.schemas import (
+    HistoryEntry,
+    RecordedEntry,
+    SubagentBlock,
+    TextEntry,
+    TurnRequest,
+)
+from agent.subagent_tools import build_agent
+from agent.subagents import (
+    DEPTH_CAP,
+    SubagentConfig,
+    SubagentDeps,
+    SubagentEnvelope,
+    get_config,
+    render_prompt,
+)
 from agent.tools import TOOL_CALL_BUDGET, agent
 
 logger = logging.getLogger(__name__)
@@ -90,7 +106,7 @@ def _summarize(content: object) -> str:
     return text[:200]
 
 
-async def _stream_nodes(run: AgentRun[TurnDeps, str]) -> AsyncIterator[TurnEvent]:
+async def _stream_nodes(run: AgentRun[Any, Any]) -> AsyncIterator[TurnEvent]:
     """Iterate one bound agent run's nodes, yielding its text and tool events.
 
     Split out of `turn_events` so a `UsageLimitExceeded` raised mid-iteration
@@ -148,6 +164,139 @@ async def _stream_nodes(run: AgentRun[TurnDeps, str]) -> AsyncIterator[TurnEvent
                             yield (ref[0], result.content)
 
 
+async def _run_subagent(
+    request: TurnRequest,
+    block: SubagentBlock,
+    config: SubagentConfig[Any],
+    state: Any,
+    span: Span,
+    *,
+    executor: Executor | None,
+) -> AsyncIterator[TurnEvent]:
+    """Run a validated subagent call, ending with the envelope and `done`.
+
+    Mirrors the consultant branch of `turn_events`: same `TurnDeps` shape,
+    same history/usage placement ahead of any error, so phase 2's handling of
+    those events never has to know which branch produced them. The one extra
+    step is the envelope itself, always emitted right after `usage` and
+    before any paired `error` event.
+    """
+    async with httpx.AsyncClient(timeout=30.0) as http:
+        turn = TurnDeps(
+            app_base_url=request.app.base_url.rstrip("/"),
+            turn_token=request.app.turn_token,
+            http=http,
+            exec_config=request.exec,
+            project=request.project,
+            instructions=request.instructions,
+            active_skill=request.active_skill,
+            knowledge=request.knowledge,
+            monitors=request.monitors,
+            executor=executor or LocalExecutor(),
+        )
+        try:
+            model = build_model(request.model)
+            turn.model = model
+            history = _to_history(request.history)
+            deps = SubagentDeps(
+                turn=turn, name=block.name, call_id=block.call_id, state=state
+            )
+            budget_exceeded = False
+            async with build_agent(config).iter(
+                render_prompt(state),
+                deps=deps,
+                model=model,
+                message_history=history,
+                usage_limits=UsageLimits(request_limit=config.request_limit),
+            ) as run:
+                try:
+                    async for event in _stream_nodes(run):
+                        yield event
+                except UsageLimitExceeded:
+                    budget_exceeded = True
+                    logger.warning(
+                        "Subagent hit its request budget",
+                        extra={"subagent": config.name, "limit": config.request_limit},
+                    )
+            usage = run.usage
+            yield ("history", {"messages": json.loads(run.new_messages_json())})
+            yield (
+                "usage",
+                {
+                    "input_tokens": usage.input_tokens,
+                    "output_tokens": usage.output_tokens,
+                    "cache_read_tokens": usage.cache_read_tokens,
+                    "cache_write_tokens": usage.cache_write_tokens,
+                },
+            )
+            counts = {
+                "requests": usage.requests,
+                "input_tokens": usage.input_tokens,
+                "output_tokens": usage.output_tokens,
+            }
+            result = run.result
+            if budget_exceeded:
+                message = f"request budget of {config.request_limit} exhausted"
+                envelope = SubagentEnvelope(error=message, **counts)
+                yield ("output", envelope.model_dump())
+                yield ("error", {"kind": "budget", "message": message})
+            elif result is None:
+                message = "the subagent run ended without an output"
+                envelope = SubagentEnvelope(error=message, **counts)
+                yield ("output", envelope.model_dump())
+                yield ("error", {"kind": "subagent", "message": message})
+            else:
+                output = result.output
+                envelope = SubagentEnvelope(
+                    output=output if isinstance(output, str) else output.model_dump(),
+                    **counts,
+                )
+                yield ("output", envelope.model_dump())
+        except Exception as e:
+            logger.exception("Subagent run failed", extra={"subagent": config.name})
+            span.record_exception(e)
+            span.set_status(StatusCode.ERROR)
+            message = str(e)[:500]
+            yield ("output", SubagentEnvelope(error=message).model_dump())
+            yield ("error", {"kind": "subagent", "message": message})
+        yield ("done", {})
+
+
+async def _subagent_turn_events(
+    request: TurnRequest,
+    block: SubagentBlock,
+    span: Span,
+    *,
+    executor: Executor | None,
+) -> AsyncIterator[TurnEvent]:
+    """The subagent branch of `turn_events`.
+
+    Refuses before any run for an unknown name, a depth over the cap, or
+    input that fails the config's own model: no `TurnDeps`, no HTTP client,
+    no history or usage events, just the envelope, the paired `error`, and
+    `done`. Anything past that hands off to `_run_subagent`.
+    """
+    config = get_config(block.name)
+    if config is None:
+        message = f"unknown subagent '{block.name}'"
+    elif block.depth > DEPTH_CAP:
+        message = f"subagent depth cap of {DEPTH_CAP} exceeded"
+    else:
+        try:
+            state = config.input_model.model_validate(block.input)
+        except ValidationError as e:
+            message = str(e)[:500]
+        else:
+            async for event in _run_subagent(
+                request, block, config, state, span, executor=executor
+            ):
+                yield event
+            return
+    yield ("output", SubagentEnvelope(error=message).model_dump())
+    yield ("error", {"kind": "subagent", "message": message})
+    yield ("done", {})
+
+
 async def turn_events(
     request: TurnRequest, *, executor: Executor | None = None
 ) -> AsyncIterator[TurnEvent]:
@@ -157,9 +306,23 @@ async def turn_events(
     run itself, so a bad config (e.g. no API key) becomes an `error` event instead of
     an unhandled exception on the stream. `executor` is the seam the HTTP service
     injects a runtime-built executor through; local mode leaves it unset, which
-    defaults to the in-process `LocalExecutor`.
+    defaults to the in-process `LocalExecutor`. A `request.subagent` block
+    replays that dispatch as a turn of its own instead of the consultant's.
     """
     telemetry.configure()
+    if request.subagent is not None:
+        block = request.subagent
+        with telemetry.turn_span(
+            request.session_id,
+            request.message_id,
+            subagent_name=block.name,
+            call_id=block.call_id,
+        ) as span:
+            async for event in _subagent_turn_events(
+                request, block, span, executor=executor
+            ):
+                yield event
+        return
     with telemetry.turn_span(request.session_id, request.message_id) as span:
         async with httpx.AsyncClient(timeout=30.0) as http:
             deps = TurnDeps(
