@@ -149,19 +149,25 @@ def register(config: SubagentConfig[Any]) -> None:
 
     Also mounts the config's generated dispatcher tool onto `dispatch_toolset`
     (the consultant-side accessor, `lambda deps: deps`, since a consultant's
-    own deps are already `TurnDeps`).
+    own deps are already `TurnDeps`) and onto `subagent_dispatch_toolset` (the
+    accessor a subagent's own run uses, `lambda deps: deps.turn`), so both
+    stay in sync with the registry as it changes.
     """
     if config.name in _registry:
         msg = f"a subagent named '{config.name}' is already registered"
         raise ValueError(msg)
     _registry[config.name] = config
     _dispatch_functions.add_tool(dispatcher_tool(config, lambda deps: deps))
+    _subagent_dispatch_functions.add_tool(
+        dispatcher_tool(config, lambda deps: deps.turn)
+    )
 
 
 def unregister(name: str) -> None:
     """Remove a subagent config. A no-op when `name` is not registered."""
     _registry.pop(name, None)
     _dispatch_functions.tools.pop(name, None)
+    _subagent_dispatch_functions.tools.pop(name, None)
 
 
 def get_config(name: str) -> SubagentConfig[Any] | None:
@@ -258,4 +264,30 @@ async def _dispatch_gate(ctx: RunContext[TurnDeps], tool_def: ToolDefinition) ->
 
 dispatch_toolset: AbstractToolset[TurnDeps] = _dispatch_functions.filtered(
     _dispatch_gate
+)
+
+
+# The subagent-side twin of `_dispatch_functions`/`dispatch_toolset` above: the
+# same live-toolset-plus-per-request-gate shape, but keyed off `deps.turn`
+# since a subagent's own run carries `SubagentDeps`, not `TurnDeps`, directly.
+# Shared by every `DispatchGrant`, so a peer registered or unregistered after
+# a subagent's `Agent` was built is still picked up live, the same way the
+# consultant's own dispatch_toolset never snapshots the registry.
+_subagent_dispatch_functions: FunctionToolset[Any] = FunctionToolset()
+
+
+async def _subagent_dispatch_gate(
+    ctx: RunContext[Any], tool_def: ToolDefinition
+) -> bool:
+    """Hide a dispatcher tool once its config's gate rejects the calling turn.
+
+    Mirrors `_dispatch_gate`, reading the turn off `ctx.deps.turn`
+    (`SubagentDeps.turn`) instead of `ctx.deps` directly.
+    """
+    config = get_config(tool_def.name)
+    return config is not None and config.gate(ctx.deps.turn)
+
+
+subagent_dispatch_toolset: AbstractToolset[Any] = _subagent_dispatch_functions.filtered(
+    _subagent_dispatch_gate
 )

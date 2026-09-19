@@ -49,8 +49,7 @@ from agent.subagents import (
     SubagentDeps,
     WorkdirReadGrant,
     WorkdirWriteGrant,
-    dispatcher_tool,
-    registered,
+    subagent_dispatch_toolset,
 )
 from agent.tools import (
     attach_figure_impl,
@@ -284,19 +283,15 @@ def _figures_toolset() -> FunctionToolset[Deps]:
     return toolset
 
 
-def _dispatch_toolset() -> FunctionToolset[Deps]:
-    """One dispatcher tool per currently registered subagent config.
-
-    Built fresh each time a grant is resolved into a toolset (at `build_agent`
-    time), from a subagent's own run, mapping its `SubagentDeps` back onto the
-    `TurnDeps` the back channel needs.
-    """
-    tools = [dispatcher_tool(other, lambda deps: deps.turn) for other in registered()]
-    return FunctionToolset(tools=tools)
-
-
 def _grant_toolset(grant: Grant) -> AbstractToolset[Deps]:  # noqa: PLR0911 one branch per grant type, exhaustive
-    """The unfiltered toolset one grant exposes."""
+    """The unfiltered toolset one grant exposes.
+
+    `DispatchGrant` returns the shared, live `subagent_dispatch_toolset`
+    (`agent.subagents`) rather than a snapshot built from `registered()`: it
+    stays in sync with `register`/`unregister` after this Agent is built, and
+    already applies each peer's own `gate` per request, the same way the
+    consultant's own dispatch_toolset does.
+    """
     if isinstance(grant, KnowledgeGrant):
         return _knowledge_toolset().filtered(_knowledge_gate)
     if isinstance(grant, WorkdirReadGrant):
@@ -310,7 +305,7 @@ def _grant_toolset(grant: Grant) -> AbstractToolset[Deps]:  # noqa: PLR0911 one 
     if isinstance(grant, FiguresGrant):
         return _figures_toolset()
     if isinstance(grant, DispatchGrant):
-        return _dispatch_toolset()
+        return subagent_dispatch_toolset
     msg = f"unknown grant type: {grant!r}"  # pragma: no cover, Grant is exhaustive
     raise TypeError(msg)
 

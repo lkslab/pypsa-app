@@ -197,6 +197,46 @@ async def test_dispatch_grant_exposes_other_registered_configs_dispatcher(
         unregister("scout-other")
 
 
+async def test_dispatch_grant_hides_a_peer_whose_gate_is_false(turn: TurnDeps) -> None:
+    """The subagent side must apply the same per-request gate the consultant's
+    own dispatch_toolset does, not just offer every registered peer."""
+    gated_off = fixture_config(name="scout-gated-off", gate=lambda deps: False)
+    register(gated_off)
+    try:
+        config = fixture_config(name="scout-dispatch-gate", grants=(DispatchGrant(),))
+        agent = build_agent(config)
+
+        names = await _function_tool_names(agent, _sub_deps(turn))
+
+        assert "scout-gated-off" not in names
+    finally:
+        unregister("scout-gated-off")
+
+
+async def test_dispatch_grant_reflects_registry_changes_after_build(
+    turn: TurnDeps,
+) -> None:
+    """A peer registered after the agent was built must show up, and one
+    unregistered afterward must disappear: the registry is resolved live, not
+    snapshotted at `build_agent` time."""
+    config = fixture_config(name="scout-dispatch-live", grants=(DispatchGrant(),))
+    agent = build_agent(config)
+
+    names_before = await _function_tool_names(agent, _sub_deps(turn))
+    assert "scout-late-arrival" not in names_before
+
+    late = fixture_config(name="scout-late-arrival")
+    register(late)
+    try:
+        names_after_register = await _function_tool_names(agent, _sub_deps(turn))
+        assert "scout-late-arrival" in names_after_register
+    finally:
+        unregister("scout-late-arrival")
+
+    names_after_unregister = await _function_tool_names(agent, _sub_deps(turn))
+    assert "scout-late-arrival" not in names_after_unregister
+
+
 # --- scope refusal ------------------------------------------------------------
 
 
