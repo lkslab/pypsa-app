@@ -1,0 +1,104 @@
+"""Subagent config vocabulary: grants, deps, envelope, registry, prompt render.
+
+Direct module-level unit tests, the same seam `tests/test_agent_registry.py`
+uses for its registry: no I/O, no app machinery, just the pure dataclasses
+and the in-memory config registry.
+"""
+
+import pytest
+
+from agent.subagents import (
+    DEFAULT_REQUEST_LIMIT,
+    DEPTH_CAP,
+    SubagentConfig,
+    get_config,
+    register,
+    registered,
+    render_prompt,
+    unregister,
+)
+from tests.helpers.subagents import FixtureInput, fixture_config, registered_fixture
+
+__all__ = ["registered_fixture"]
+
+
+# --- registry -------------------------------------------------------------
+
+
+def test_register_then_get_returns_the_config() -> None:
+    config = fixture_config(name="scout-a")
+    register(config)
+    try:
+        assert get_config("scout-a") is config
+    finally:
+        unregister("scout-a")
+
+
+def test_get_config_unknown_name_is_none() -> None:
+    assert get_config("does-not-exist") is None
+
+
+def test_register_duplicate_name_raises_value_error() -> None:
+    config = fixture_config(name="scout-b")
+    register(config)
+    try:
+        with pytest.raises(ValueError, match="scout-b"):
+            register(fixture_config(name="scout-b"))
+    finally:
+        unregister("scout-b")
+
+
+def test_unregister_removes_the_config() -> None:
+    config = fixture_config(name="scout-c")
+    register(config)
+    unregister("scout-c")
+    assert get_config("scout-c") is None
+
+
+def test_unregister_unknown_name_is_a_no_op() -> None:
+    unregister("never-registered")
+
+
+def test_registered_lists_every_registered_config(
+    registered_fixture: SubagentConfig[FixtureInput],
+) -> None:
+    assert registered_fixture in registered()
+
+
+# --- render_prompt ----------------------------------------------------------
+
+
+def test_render_prompt_renders_two_fields_as_two_lines() -> None:
+    state = FixtureInput(question="What is the peak load?", detail="in 2030")
+
+    assert render_prompt(state) == ("question: What is the peak load?\ndetail: in 2030")
+
+
+def test_render_prompt_omits_unset_fields() -> None:
+    state = FixtureInput(question="What is the peak load?")
+
+    assert render_prompt(state) == "question: What is the peak load?"
+
+
+# --- config defaults ---------------------------------------------------------
+
+
+def test_fixture_config_defaults_to_text_output_is_overridden_by_helper() -> None:
+    # The fixture helper sets an explicit output_model; a bare config without
+    # one defaults to plain text (None).
+    config = fixture_config(output_model=None)
+    assert config.output_model is None
+
+
+def test_config_default_request_limit_is_the_shared_constant() -> None:
+    config = fixture_config()
+    assert config.request_limit == DEFAULT_REQUEST_LIMIT
+
+
+def test_config_default_gate_is_always_visible() -> None:
+    config = fixture_config()
+    assert config.gate(object()) is True
+
+
+def test_depth_cap_is_two() -> None:
+    assert DEPTH_CAP == 2
