@@ -1,80 +1,13 @@
 /**
- * The map lens' glyph model: joins geo locations/edges to metric tables,
- * resolves the fallback when a network has no results, and formats values.
- * Pure, no rendering - MapView's callees build glyphs and hover/inspector
- * data from these functions without touching deck.gl.
+ * The map lens' glyph model: joins geo locations/edges to metric or values
+ * tables, and formats values. Pure, no rendering - MapView's callees build
+ * glyphs and hover/inspector data from these functions without touching
+ * deck.gl.
  */
 
 import type { MapGeoResponse, MapMetricsResponse } from "@/lib/api/client"
-import { formatNumber, humanize } from "@/lib/format"
+import { formatNumber } from "@/lib/format"
 import type { Wedge } from "./glyphs"
-
-export type BusMetric = "installed_capacity" | "optimal_capacity" | "expanded_capacity" | "capex" | "energy_balance"
-export type BranchMetric = "nominal_capacity" | "optimal_capacity" | "expanded_capacity" | "flow"
-export type PresetId = "capacity" | "expansion" | "cost" | "balance"
-
-/** The two metrics that vary over time - results-only, resolved through the frames endpoint rather than a static metrics column. */
-export function isTimeVarying(metric: BusMetric | BranchMetric): metric is "energy_balance" | "flow" {
-  return metric === "energy_balance" || metric === "flow"
-}
-
-/** A bus metric backed by a static metrics column, i.e. every metric but the time-varying one. */
-export type StaticBusMetric = Exclude<BusMetric, "energy_balance">
-/** A branch metric backed by a static metrics column, i.e. every metric but the time-varying one. */
-export type StaticBranchMetric = Exclude<BranchMetric, "flow">
-
-export const PRESETS: Record<PresetId, { label: string; buses: BusMetric; branches: BranchMetric }> = {
-  capacity: { label: "Capacity", buses: "optimal_capacity", branches: "optimal_capacity" },
-  expansion: { label: "Expansion", buses: "expanded_capacity", branches: "expanded_capacity" },
-  cost: { label: "Cost", buses: "capex", branches: "optimal_capacity" },
-  balance: { label: "Balance", buses: "energy_balance", branches: "flow" },
-}
-
-export const BUS_METRICS: { id: BusMetric; label: string; needsResults: boolean; timeVarying: boolean }[] = [
-  { id: "installed_capacity", label: humanize("installed_capacity"), needsResults: false, timeVarying: false },
-  { id: "optimal_capacity", label: humanize("optimal_capacity"), needsResults: true, timeVarying: false },
-  { id: "expanded_capacity", label: humanize("expanded_capacity"), needsResults: true, timeVarying: false },
-  { id: "capex", label: humanize("capex"), needsResults: true, timeVarying: false },
-  { id: "energy_balance", label: humanize("energy_balance"), needsResults: true, timeVarying: true },
-]
-
-export const BRANCH_METRICS: { id: BranchMetric; label: string; needsResults: boolean; timeVarying: boolean }[] = [
-  { id: "nominal_capacity", label: humanize("nominal_capacity"), needsResults: false, timeVarying: false },
-  { id: "optimal_capacity", label: humanize("optimal_capacity"), needsResults: true, timeVarying: false },
-  { id: "expanded_capacity", label: humanize("expanded_capacity"), needsResults: true, timeVarying: false },
-  { id: "flow", label: humanize("flow"), needsResults: true, timeVarying: true },
-]
-
-/** The preset whose bus and branch metric both match, or null for a custom combination. */
-export function presetOf(buses: BusMetric, branches: BranchMetric): PresetId | null {
-  for (const id of Object.keys(PRESETS) as PresetId[]) {
-    const preset = PRESETS[id]
-    if (preset.buses === buses && preset.branches === branches) return id
-  }
-  return null
-}
-
-/**
- * The metric each glyph actually draws, with the has-results fallback applied.
- * `metrics` undefined, like `has_results: false`, is the unsolved case: a
- * results-only metric falls back to the one results-free metric of its kind.
- */
-export function resolveMetrics(
-  metrics: MapMetricsResponse | undefined,
-  buses: BusMetric,
-  branches: BranchMetric,
-): { bus: { metric: BusMetric; fallback: boolean }; branch: { metric: BranchMetric; fallback: boolean } } {
-  const hasResults = metrics?.has_results ?? false
-  const bus =
-    !hasResults && buses !== "installed_capacity"
-      ? { metric: "installed_capacity" as const, fallback: true }
-      : { metric: buses, fallback: false }
-  const branch =
-    !hasResults && branches !== "nominal_capacity"
-      ? { metric: "nominal_capacity" as const, fallback: true }
-      : { metric: branches, fallback: false }
-  return { bus, branch }
-}
 
 /** A small per-bus table: one row per (bus, carrier), joined to a single metric's values. */
 export interface BusTable {
@@ -91,23 +24,35 @@ export interface BranchTable {
 }
 
 /**
- * A bus table for one static metric. The backend only sends `null` for a
- * whole results-only column when `has_results` is false, a case
- * `resolveMetrics` already substitutes away before any caller reaches here -
- * so a `null` column at this point is a contract violation, not a normal
- * state to paper over with silent zeros.
+ * A bus table for one statistic column, `metric` being the catalog's
+ * statistic name. The backend only sends `null` for a whole results-only
+ * column when the network has no results - a case the caller must substitute
+ * away before reaching here - so a `null` column at this point is a contract
+ * violation, not a normal state to paper over with silent zeros.
  */
-export function metricsBusTable(metrics: MapMetricsResponse, metric: StaticBusMetric): BusTable {
-  const column = metrics.buses[metric]
+export function metricsBusTable(metrics: MapMetricsResponse, metric: string): BusTable {
+  const columns = metrics.buses as unknown as Record<string, (number | null)[] | null>
+  const column = columns[metric]
   if (!column) throw new Error(`map metrics: bus column "${metric}" is missing`)
   return { bus: metrics.buses.bus, carrier: metrics.buses.carrier, value: column }
 }
 
-/** A branch table for one static metric. See `metricsBusTable` for why a missing column throws instead of falling back. */
-export function metricsBranchTable(metrics: MapMetricsResponse, metric: StaticBranchMetric): BranchTable {
-  const column = metrics.branches[metric]
+/** A branch table for one statistic column. See `metricsBusTable` for why a missing column throws instead of falling back. */
+export function metricsBranchTable(metrics: MapMetricsResponse, metric: string): BranchTable {
+  const columns = metrics.branches as unknown as Record<string, (number | null)[] | null>
+  const column = columns[metric]
   if (!column) throw new Error(`map metrics: branch column "${metric}" is missing`)
   return { component: metrics.branches.component, name: metrics.branches.name, value: column }
+}
+
+/** A bus table built directly from a values payload's row: every row is stamped with the resolved map carrier. */
+export function valuesBusTable(names: string[], row: (number | null)[], carrier: string): BusTable {
+  return { bus: names, carrier: names.map(() => carrier), value: row }
+}
+
+/** A branch table built directly from a values payload's row: every row is stamped with the given component. */
+export function valuesBranchTable(component: string, names: string[], row: (number | null)[]): BranchTable {
+  return { component: names.map(() => component), name: names, value: row }
 }
 
 export interface BusGlyph {
@@ -127,20 +72,31 @@ export function glyphSize(g: BusGlyph): number {
   return Math.max(g.total, g.negTotal)
 }
 
+/** `busGlyphs`' shaping options. */
+export interface BusGlyphOptions {
+  /** Draw split circles: positive carriers on top, negative (absolute) below, instead of folding negatives into the positive half. */
+  split: boolean
+  /** Keep one wedge per carrier. `false` collapses every row of a bus into a single `""`-carrier wedge (and, under split, a single `""`-carrier negWedge). */
+  grouped: boolean
+}
+
 /**
  * One glyph per geo location, in payload order. Joins `table.bus` to
  * `geo.locations.bus`, dropping a table row whose bus has no location. A
  * null cell counts as 0, and hidden carriers are dropped from every half.
- * Positive values always become `wedges`. Negative values are excluded
- * entirely when `split` is false (phase 2's rule); when `split` is true they
- * become `negWedges` with their absolute value, contributing to `negTotal`.
+ * Positive values always become `wedges`. A negative value is never dropped:
+ * when `split` is true it becomes a `negWedge` with its absolute value,
+ * contributing to `negTotal`; when `split` is false it instead joins
+ * `wedges` with its absolute value. `grouped: false` additionally collapses
+ * every row into one wedge (one negWedge under split) per half, carrier `""`.
  */
 export function busGlyphs(
   geo: MapGeoResponse,
   table: BusTable | undefined,
   hiddenCarriers: ReadonlySet<string>,
-  split: boolean,
+  opts: BusGlyphOptions,
 ): BusGlyph[] {
+  const { split, grouped } = opts
   const { locations } = geo
   const glyphs: BusGlyph[] = locations.name.map((location, i) => ({
     index: i,
@@ -163,6 +119,32 @@ export function busGlyphs(
   }
 
   const { bus, carrier, value } = table
+
+  if (grouped) {
+    for (let j = 0; j < bus.length; j++) {
+      const matches = glyphsByBus.get(bus[j])
+      if (!matches) continue
+      if (hiddenCarriers.has(carrier[j])) continue
+      const raw = value[j] ?? 0
+      if (raw === 0) continue
+      for (const glyph of matches) {
+        if (raw > 0) {
+          glyph.wedges.push({ carrier: carrier[j], value: raw })
+          glyph.total += raw
+        } else if (split) {
+          glyph.negWedges.push({ carrier: carrier[j], value: -raw })
+          glyph.negTotal += -raw
+        } else {
+          glyph.wedges.push({ carrier: carrier[j], value: -raw })
+          glyph.total += -raw
+        }
+      }
+    }
+    return glyphs
+  }
+
+  const posSums = new Map<BusGlyph, number>()
+  const negSums = new Map<BusGlyph, number>()
   for (let j = 0; j < bus.length; j++) {
     const matches = glyphsByBus.get(bus[j])
     if (!matches) continue
@@ -171,12 +153,24 @@ export function busGlyphs(
     if (raw === 0) continue
     for (const glyph of matches) {
       if (raw > 0) {
-        glyph.wedges.push({ carrier: carrier[j], value: raw })
-        glyph.total += raw
+        posSums.set(glyph, (posSums.get(glyph) ?? 0) + raw)
       } else if (split) {
-        glyph.negWedges.push({ carrier: carrier[j], value: -raw })
-        glyph.negTotal += -raw
+        negSums.set(glyph, (negSums.get(glyph) ?? 0) + -raw)
+      } else {
+        posSums.set(glyph, (posSums.get(glyph) ?? 0) + -raw)
       }
+    }
+  }
+  for (const glyph of glyphs) {
+    const pos = posSums.get(glyph)
+    if (pos !== undefined) {
+      glyph.wedges.push({ carrier: "", value: pos })
+      glyph.total = pos
+    }
+    const neg = negSums.get(glyph)
+    if (neg !== undefined) {
+      glyph.negWedges.push({ carrier: "", value: neg })
+      glyph.negTotal = neg
     }
   }
   return glyphs

@@ -5,7 +5,7 @@
  * no side effects.
  */
 
-import type { MapFramesResponse, MapHorizon } from "@/lib/api/client"
+import type { MapFramesResponse, MapHorizon, SourceValuesResponse } from "@/lib/api/client"
 import type { BranchTable, BusTable } from "./model"
 
 export type Step = "snapshot" | "h" | "D" | "W"
@@ -193,6 +193,30 @@ export function aggregateFrames(frames: MapFramesResponse, indices: number[]): {
     buses: { bus: buses.bus, carrier: buses.carrier, value: busValues },
     branches: { component: branches.component, name: branches.name, value: branchValues },
   }
+}
+
+/** A values-payload cell coerced to a number - a string cell (never expected; pickers are numeric-only) is treated as null defensively. */
+function numericCell(cell: number | string | null): number | null {
+  return typeof cell === "number" ? cell : null
+}
+
+/**
+ * One aggregated number per member of `values.name`, over the given step
+ * indices. A non-time-varying payload (`steps: null`) has exactly one row,
+ * the per-member value itself. A time-varying payload sums the selected
+ * steps ("sum") or takes their snapshot-weight-weighted mean ("mean"), null
+ * when every selected step is null for that member - see `sumOverIndices`
+ * and `weightedMean`, which this reuses.
+ */
+export function aggregateValues(values: SourceValuesResponse, indices: number[]): (number | null)[] {
+  if (values.steps === null) {
+    return values.values[0]!.map(numericCell)
+  }
+  const column = values.values.map((row) => row.map(numericCell))
+  const { weight } = values.steps
+  return values.name.map((_, j) =>
+    values.aggregation === "mean" ? weightedMean(column, weight, indices, j) : sumOverIndices(column, indices, j),
+  )
 }
 
 /** The range shifted by one step, keeping its width, wrapping to start = 0 when the shifted end would pass the span. */
