@@ -110,7 +110,8 @@ function BusPanel({
       <div className="mb-2 text-xs text-muted-foreground">
         {`${bus} · ${geo.carrier ?? "–"} · ${vNom != null ? `${vNom} kV` : "–"} · ${country ?? "–"}`}
       </div>
-      <div className="mb-3 text-sm font-medium">{formatValue(total, busUnit)}</div>
+      {/* busTable is undefined until a size source resolves - render nothing rather than a bare "0" total. */}
+      {busTable && <div className="mb-3 text-sm font-medium">{formatValue(total, busUnit)}</div>}
 
       {!split && rows.length > 0 && (
         <div className="mb-3 flex flex-col gap-1">
@@ -171,7 +172,6 @@ function BranchPanel({
   geo,
   metrics,
   flowVals,
-  branchUnit,
   flowUnit,
   colorFor,
   nameFor,
@@ -183,7 +183,6 @@ function BranchPanel({
   metrics: MapMetricsResponse | undefined
   /** The caller's resolved per-edge flow values, aligned with `geo.edges`, or null when the flow channel is off. */
   flowVals: (number | null)[] | null
-  branchUnit: string
   flowUnit: string
   colorFor: (c: string) => string
   nameFor: (c: string) => string
@@ -194,15 +193,19 @@ function BranchPanel({
   const edgeName = name[index]
   const edgeComponent = component[index]
   const edgeCarrier = carrier[index]
-  // Nominal, optimal and expanded capacity share one payload unit (always
-  // "MW"), so every row formats with the panel's `branchUnit` prop. Optimal
-  // and expanded are results-only columns the backend omits entirely when
-  // the network is unsolved, so they're only requested once `has_results`
-  // says they exist - model.ts's branchColumn throws on a missing column
-  // instead of papering over it.
+  // Nominal, optimal and expanded capacity each carry their own unit in the
+  // metrics payload (`metrics.units.<metric>`) - never the width channel's
+  // unit, which may be bound to an unrelated column. Optimal and expanded
+  // are results-only columns the backend omits entirely when the network is
+  // unsolved, so they're only requested once `has_results` says they exist -
+  // model.ts's branchColumn throws on a missing column instead of papering
+  // over it.
   const nominal = branchValues(geo, metrics ? metricsBranchTable(metrics, "nominal_capacity") : undefined)[index]
   const optimal = metrics?.has_results ? branchValues(geo, metricsBranchTable(metrics, "optimal_capacity"))[index] : null
   const expanded = metrics?.has_results ? branchValues(geo, metricsBranchTable(metrics, "expanded_capacity"))[index] : null
+  const nominalUnit = metrics?.units.nominal_capacity ?? ""
+  const optimalUnit = metrics?.units.optimal_capacity ?? ""
+  const expandedUnit = metrics?.units.expanded_capacity ?? ""
   const flow = flowVals ? (flowVals[index] ?? null) : null
   // A negative flow means power actually moves loc1 -> loc0.
   const flowReversed = flow !== null && flow < 0
@@ -226,9 +229,9 @@ function BranchPanel({
         <Row label="Route">{`${loc0[index]} → ${loc1[index]}`}</Row>
         {/* Length carries no unit in the payload, assumed km per PyPSA/pypsa-eur convention. */}
         <Row label="Length">{length[index] != null ? `${formatNumber(length[index])} km` : "–"}</Row>
-        <Row label="Nominal">{nominal != null ? formatValue(nominal, branchUnit) : "–"}</Row>
-        {optimal != null && <Row label="Optimal">{formatValue(optimal, branchUnit)}</Row>}
-        {expanded != null && <Row label="Expanded">{formatValue(expanded, branchUnit)}</Row>}
+        <Row label="Nominal">{nominal != null ? formatValue(nominal, nominalUnit) : "–"}</Row>
+        {optimal != null && <Row label="Optimal">{formatValue(optimal, optimalUnit)}</Row>}
+        {expanded != null && <Row label="Expanded">{formatValue(expanded, expandedUnit)}</Row>}
         {flowVals !== null && (
           <Row label="Flow">
             {flow === null ? (
@@ -313,7 +316,6 @@ export function MapInspector(props: {
   flowVals: (number | null)[] | null
   split: boolean
   busUnit: string
-  branchUnit: string
   flowUnit: string
   colorFor: (c: string) => string
   nameFor: (c: string) => string
@@ -329,7 +331,6 @@ export function MapInspector(props: {
     flowVals,
     split,
     busUnit,
-    branchUnit,
     flowUnit,
     colorFor,
     nameFor,
@@ -359,7 +360,6 @@ export function MapInspector(props: {
           geo={geo}
           metrics={metrics}
           flowVals={flowVals}
-          branchUnit={branchUnit}
           flowUnit={flowUnit}
           colorFor={colorFor}
           nameFor={nameFor}

@@ -226,6 +226,12 @@ export default function MapView({ networkId }: { networkId: string }) {
     (statisticTimeVarying(resolutions.size) || statisticTimeVarying(resolutions.width) || statisticTimeVarying(resolutions.flow)) &&
     hasResults
 
+  // An active column's own time-varying flag, distinct from the statistic
+  // check above - drives whether that channel's values query keys off the
+  // shared step/window at all (below) or stays on one static cache entry.
+  const columnTimeVarying = (res: ChannelResolution): boolean =>
+    res.state === "active" && res.ref.kind === "column" && res.entry.time_varying
+
   const [t, setT] = useTabField("t", "")
   // The first request for a driving query always asks for the whole horizon
   // (no step, no window) since the horizon itself is unknown until a payload
@@ -242,22 +248,31 @@ export default function MapView({ networkId }: { networkId: string }) {
 
   // Three fixed hooks - size, width, flow - each enabled only when its
   // channel resolves to an active column. Hooks stay unconditional; gating
-  // happens through the `enabled` argument.
+  // happens through the `enabled` argument. A static column (its entry not
+  // time-varying) always gets undefined/null in place of the shared
+  // step/window, so its cache key stays put across every time-window shift
+  // instead of refetching the same single row on every scroll/playback tick.
+  const sizeValuesStep = columnTimeVarying(resolutions.size) ? timeStep : undefined
+  const sizeValuesWindow = columnTimeVarying(resolutions.size) ? timeWindow : null
   const {
     data: sizeValuesData,
     error: sizeValuesError,
     isFetching: sizeValuesFetching,
-  } = useMapValues(networkId, sizeColumn?.component, sizeColumn?.name, timeStep, timeWindow, !!sizeColumn)
+  } = useMapValues(networkId, sizeColumn?.component, sizeColumn?.name, sizeValuesStep, sizeValuesWindow, !!sizeColumn)
+  const widthValuesStep = columnTimeVarying(resolutions.width) ? timeStep : undefined
+  const widthValuesWindow = columnTimeVarying(resolutions.width) ? timeWindow : null
   const {
     data: widthValuesData,
     error: widthValuesError,
     isFetching: widthValuesFetching,
-  } = useMapValues(networkId, widthColumn?.component, widthColumn?.name, timeStep, timeWindow, !!widthColumn)
+  } = useMapValues(networkId, widthColumn?.component, widthColumn?.name, widthValuesStep, widthValuesWindow, !!widthColumn)
+  const flowValuesStep = columnTimeVarying(resolutions.flow) ? timeStep : undefined
+  const flowValuesWindow = columnTimeVarying(resolutions.flow) ? timeWindow : null
   const {
     data: flowValuesData,
     error: flowValuesError,
     isFetching: flowValuesFetching,
-  } = useMapValues(networkId, flowColumn?.component, flowColumn?.name, timeStep, timeWindow, !!flowColumn)
+  } = useMapValues(networkId, flowColumn?.component, flowColumn?.name, flowValuesStep, flowValuesWindow, !!flowColumn)
 
   // The horizon driving the time strip and every step-index computation:
   // the frames payload when that query is enabled and loaded, else the
@@ -358,7 +373,7 @@ export default function MapView({ networkId }: { networkId: string }) {
       return res.entry.time_varying ? aggregated?.branches : metricsBranchTable(metrics, res.ref.name)
     }
     if (!widthValuesData) return undefined
-    return valuesBranchTable(res.ref.component, widthValuesData.name, aggregateValues(widthValuesData, widthValueIndices))
+    return valuesBranchTable(widthValuesData.component, widthValuesData.name, aggregateValues(widthValuesData, widthValueIndices))
   }, [resolutions.width, metrics, aggregated, widthValuesData, widthValueIndices])
 
   const flowTable = useMemo(() => {
@@ -369,7 +384,7 @@ export default function MapView({ networkId }: { networkId: string }) {
       return res.entry.time_varying ? aggregated?.branches : metricsBranchTable(metrics, res.ref.name)
     }
     if (!flowValuesData) return undefined
-    return valuesBranchTable(res.ref.component, flowValuesData.name, aggregateValues(flowValuesData, flowValueIndices))
+    return valuesBranchTable(flowValuesData.component, flowValuesData.name, aggregateValues(flowValuesData, flowValueIndices))
   }, [resolutions.flow, metrics, aggregated, flowValuesData, flowValueIndices])
 
   const glyphs = useMemo(
@@ -863,7 +878,6 @@ export default function MapView({ networkId }: { networkId: string }) {
                 flowVals={flowVals}
                 split={splitActive}
                 busUnit={busUnit}
-                branchUnit={branchUnit}
                 flowUnit={flowUnit}
                 colorFor={colorFor}
                 nameFor={nameFor}

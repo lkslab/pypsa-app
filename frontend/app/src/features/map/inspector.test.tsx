@@ -83,7 +83,6 @@ const baseProps = {
   flowVals: null,
   split: false,
   busUnit: "MW",
-  branchUnit: "MW",
   flowUnit: "MW",
   colorFor,
   nameFor,
@@ -111,11 +110,11 @@ describe("MapInspector bus target", () => {
     expect(screen.getByText("+1 more")).toBeInTheDocument()
   })
 
-  it("formats the bus card with busUnit, distinct from branchUnit", () => {
-    render(<MapInspector {...baseProps} branchUnit="currency" target={{ kind: "bus", index: 0 }} />)
-    // busUnit stays "MW" formatting even though branchUnit differs.
-    expect(screen.getByText("160 MW")).toBeInTheDocument()
-    expect(screen.queryByText("160")).not.toBeInTheDocument()
+  it("omits the total line, rather than a bare 0, when no size source is bound", () => {
+    render(<MapInspector {...baseProps} busTable={undefined} target={{ kind: "bus", index: 0 }} />)
+    expect(screen.getByText("Bus A")).toBeInTheDocument()
+    expect(screen.queryByText("0 MW")).not.toBeInTheDocument()
+    expect(screen.queryByText("By carrier")).not.toBeInTheDocument()
   })
 
   it("calls onClose when the close button is clicked", async () => {
@@ -163,6 +162,23 @@ describe("MapInspector branch target", () => {
     expect(screen.getByText("L1")).toBeInTheDocument()
     expect(screen.getByText("100 MW")).toBeInTheDocument()
     expect(screen.queryByText("150 MW")).not.toBeInTheDocument()
+  })
+
+  it("formats capacity rows with the metrics payload's own per-metric units, regardless of the width channel", () => {
+    // The width channel could be bound to any column (currency, km, ...) -
+    // nominal/optimal/expanded must still take their unit from
+    // metrics.units.<metric>, never from that unrelated channel.
+    const mixedUnits: MapMetricsResponse = {
+      ...metrics,
+      units: { ...metrics.units, nominal_capacity: "km", optimal_capacity: "currency" },
+    }
+    render(<MapInspector {...baseProps} metrics={mixedUnits} target={{ kind: "branch", index: 0 }} />)
+    // Both the Length row (geo) and the Nominal row (metrics, now "km") read "100 km".
+    expect(screen.getAllByText("100 km")).toHaveLength(2)
+    // formatCurrency renders a bare compact number, no unit suffix.
+    expect(screen.getByText("150")).toBeInTheDocument()
+    // expanded_capacity is still "MW" in mixedUnits.
+    expect(screen.getByText("50 MW")).toBeInTheDocument()
   })
 })
 
