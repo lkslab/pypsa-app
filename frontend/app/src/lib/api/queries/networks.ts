@@ -281,3 +281,52 @@ export function useMapFrames(
     placeholderData: keepPreviousData,
   })
 }
+
+/**
+ * The map source catalog for one network: every statistic and column the
+ * encoding editor can bind to. Cached forever, same rationale as useMapGeo:
+ * the record behind it never changes shape mid-session.
+ */
+export function useMapSources(networkId: string | undefined) {
+  return useQuery({
+    queryKey: keys.mapSources(networkId),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/networks/{network_id}/map/sources", {
+          params: { path: { network_id: networkId! } },
+        }),
+      ),
+    enabled: !!networkId,
+    staleTime: Infinity,
+  })
+}
+
+/**
+ * One source's values for one component, at a step and window the caller
+ * picks. Cached forever like useMapFrames, and keepPreviousData for the same
+ * reason: a step or window change never blanks the map while the new values load.
+ */
+export function useMapValues(
+  networkId: string | undefined,
+  component: string | undefined,
+  source: string | undefined,
+  step: "snapshot" | "h" | "D" | "W" | undefined,
+  window: FramesWindow | null,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: keys.mapValues(networkId, component, source, step, window),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/networks/{network_id}/map/values", {
+          params: {
+            path: { network_id: networkId! },
+            query: { component: component!, source: source!, step, start: window?.start, end: window?.end },
+          },
+        }),
+      ),
+    enabled: !!networkId && !!component && !!source && enabled,
+    staleTime: Infinity,
+    placeholderData: keepPreviousData,
+  })
+}

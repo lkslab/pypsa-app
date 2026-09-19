@@ -43,6 +43,22 @@ export const keys = {
     step: "snapshot" | "h" | "D" | "W" | undefined,
     window: FramesWindow | null,
   ) => ["map-frames", networkId, carrier ?? "", step ?? "", window?.start ?? "", window?.end ?? ""],
+  mapSources: (networkId: string | undefined) => ["map-sources", networkId],
+  mapValues: (
+    networkId: string | undefined,
+    component: string | undefined,
+    source: string | undefined,
+    step: "snapshot" | "h" | "D" | "W" | undefined,
+    window: FramesWindow | null,
+  ) => [
+    "map-values",
+    networkId,
+    component ?? "",
+    source ?? "",
+    step ?? "",
+    window?.start ?? "",
+    window?.end ?? "",
+  ],
 
   projects: () => ["projects"],
   projectsList: (params: ProjectListParams) => ["projects", params],
