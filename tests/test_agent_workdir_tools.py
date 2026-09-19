@@ -963,6 +963,95 @@ async def test_edit_file_unreadable_is_retryable(deps: TurnDeps) -> None:
         await tools.edit_file_impl(deps, "absent.txt", "a", "b")
 
 
+async def test_read_file_scope_allows_path_inside_prefix(deps: TurnDeps) -> None:
+    await tools.write_file_impl(deps, "results/output.txt", "ok")
+
+    content = await tools.read_file_impl(deps, "results/output.txt", scope=("results",))
+
+    assert content == "ok"
+
+
+async def test_read_file_scope_refuses_path_outside_prefix(deps: TurnDeps) -> None:
+    await tools.write_file_impl(deps, "config/base.yaml", "co2: 0.1")
+
+    with pytest.raises(
+        ModelRetry,
+        match=re.escape(
+            "Path 'config/base.yaml' is outside this subagent's read scope "
+            "(granted: results/)."
+        ),
+    ):
+        await tools.read_file_impl(deps, "config/base.yaml", scope=("results",))
+
+
+async def test_write_file_scope_allows_path_inside_prefix(deps: TurnDeps) -> None:
+    path = _project_path(deps)
+
+    result = await tools.write_file_impl(
+        deps, "results/out.txt", "hi", scope=("results",)
+    )
+
+    assert result == {"path": "results/out.txt", "bytes_written": 2}
+    assert (path / "results/out.txt").read_text() == "hi"
+
+
+async def test_write_file_scope_refuses_path_outside_prefix(deps: TurnDeps) -> None:
+    with pytest.raises(
+        ModelRetry,
+        match=re.escape(
+            "Path 'config/base.yaml' is outside this subagent's write scope "
+            "(granted: results/)."
+        ),
+    ):
+        await tools.write_file_impl(deps, "config/base.yaml", "x", scope=("results",))
+
+
+async def test_edit_file_scope_allows_path_inside_prefix(deps: TurnDeps) -> None:
+    await tools.write_file_impl(deps, "results/note.txt", "alpha beta")
+
+    result = await tools.edit_file_impl(
+        deps, "results/note.txt", "beta", "delta", scope=("results",)
+    )
+
+    assert result == {"path": "results/note.txt", "replacements": 1}
+
+
+async def test_edit_file_scope_refuses_path_outside_prefix(deps: TurnDeps) -> None:
+    await tools.write_file_impl(deps, "config/base.yaml", "alpha beta")
+
+    with pytest.raises(
+        ModelRetry,
+        match=re.escape(
+            "Path 'config/base.yaml' is outside this subagent's write scope "
+            "(granted: results/)."
+        ),
+    ):
+        await tools.edit_file_impl(
+            deps, "config/base.yaml", "beta", "delta", scope=("results",)
+        )
+
+
+async def test_file_tools_scope_prefix_equal_to_path_is_inside(
+    deps: TurnDeps,
+) -> None:
+    """A path equal to the granted prefix itself (a file, not a dir) is inside."""
+    await tools.write_file_impl(deps, "notes", "content")
+
+    content = await tools.read_file_impl(deps, "notes", scope=("notes",))
+
+    assert content == "content"
+
+
+@pytest.mark.parametrize("bad_path", ["../escape.txt", "/etc/passwd"])
+async def test_file_tools_scope_does_not_mask_escape_checks(
+    deps: TurnDeps, bad_path: str
+) -> None:
+    """Escape rejection happens before scope is even considered."""
+    with pytest.raises(ModelRetry) as exc_info:
+        await tools.read_file_impl(deps, bad_path, scope=("results",))
+    assert "scope" not in str(exc_info.value)
+
+
 @pytest.mark.parametrize(
     "command",
     [

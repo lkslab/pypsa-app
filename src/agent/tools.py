@@ -13,7 +13,7 @@ import re
 import tempfile
 from http import HTTPStatus
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 from pydantic_ai import Agent, ModelRetry, RunContext
@@ -256,6 +256,20 @@ def _safe_path(root: Path, user_path: str) -> Path:
         msg = f"Path {user_path!r} escapes the project directory."
         raise ModelRetry(msg)
     return resolved
+
+
+def _check_scope(
+    path: str, scope: tuple[str, ...], *, kind: Literal["read", "write"]
+) -> None:
+    """Reject a path outside a subagent's scope. Empty scope is unrestricted."""
+    if not scope:
+        return
+    prefixes = tuple(p.rstrip("/") for p in scope)
+    if any(path == prefix or path.startswith(f"{prefix}/") for prefix in prefixes):
+        return
+    granted = ", ".join(f"{prefix}/" for prefix in prefixes)
+    msg = f"Path {path!r} is outside this subagent's {kind} scope (granted: {granted})."
+    raise ModelRetry(msg)
 
 
 def _exec_result(result: ExecResult) -> dict[str, Any]:
@@ -588,10 +602,17 @@ async def run_shell_impl(deps: TurnDeps, command: str) -> dict[str, Any]:
     return await _run_exec(deps, exec_config, ["/bin/sh", "-c", command], root)
 
 
-async def read_file_impl(deps: TurnDeps, path: str) -> str:
-    """Read a project-dir file, capped at the configured output size."""
+async def read_file_impl(
+    deps: TurnDeps, path: str, *, scope: tuple[str, ...] = ()
+) -> str:
+    """Read a project-dir file, capped at the configured output size.
+
+    `scope` restricts the path to a set of prefixes (a subagent grant);
+    empty means unrestricted.
+    """
     exec_config, root = await _require_project_dir(deps)
     target = _safe_path(root, path)
+    _check_scope(target.relative_to(root.resolve()).as_posix(), scope, kind="read")
     cap = exec_config.output_cap
     try:
         # read one byte past the cap so a huge artifact never goes fully resident
@@ -605,10 +626,17 @@ async def read_file_impl(deps: TurnDeps, path: str) -> str:
     return data.decode(errors="replace")
 
 
-async def write_file_impl(deps: TurnDeps, path: str, content: str) -> dict[str, Any]:
-    """Write a project-dir file, creating parent directories inside it."""
+async def write_file_impl(
+    deps: TurnDeps, path: str, content: str, *, scope: tuple[str, ...] = ()
+) -> dict[str, Any]:
+    """Write a project-dir file, creating parent directories inside it.
+
+    `scope` restricts the path to a set of prefixes (a subagent grant);
+    empty means unrestricted.
+    """
     _, root = await _require_project_dir(deps)
     target = _safe_path(root, path)
+    _check_scope(target.relative_to(root.resolve()).as_posix(), scope, kind="write")
     target.parent.mkdir(parents=True, exist_ok=True)
     data = content.encode()
     target.write_bytes(data)
@@ -616,11 +644,21 @@ async def write_file_impl(deps: TurnDeps, path: str, content: str) -> dict[str, 
 
 
 async def edit_file_impl(
-    deps: TurnDeps, path: str, old_string: str, new_string: str
+    deps: TurnDeps,
+    path: str,
+    old_string: str,
+    new_string: str,
+    *,
+    scope: tuple[str, ...] = (),
 ) -> dict[str, Any]:
-    """Replace the single occurrence of old_string in a project-dir file."""
+    """Replace the single occurrence of old_string in a project-dir file.
+
+    `scope` restricts the path to a set of prefixes (a subagent grant);
+    empty means unrestricted.
+    """
     _, root = await _require_project_dir(deps)
     target = _safe_path(root, path)
+    _check_scope(target.relative_to(root.resolve()).as_posix(), scope, kind="write")
     try:
         content = target.read_text()
     except OSError as e:
