@@ -17,7 +17,7 @@ import pandas as pd
 import pypsa
 import pytest
 
-from pypsa_app.backend.services.map_sources import network_map_sources
+from pypsa_app.backend.services.map_sources import _static_entry, network_map_sources
 from pypsa_app.backend.services.record import (
     ComponentNotFoundError,
     record_sql,
@@ -225,14 +225,96 @@ def test_columns_are_sorted_by_name(record_path: Path) -> None:
     assert names == sorted(names)
 
 
+def test_a_timestamp_static_column_is_categorical_not_numeric(tmp_path: Path) -> None:
+    """A DuckDB type outside the numeric whitelist (here `TIMESTAMP`) must read
+    as categorical - a blacklist keying off `{VARCHAR, BOOLEAN}` would instead
+    call it numeric, MIN-scan it, and hand back a nonsense `clean_float` default.
+    """
+    n = _catalog_network()
+    n.buses["commissioned"] = pd.to_datetime(["2020-01-01", "2021-01-01"])
+    path = tmp_path / "record"
+    write_network_record(n, path)
+
+    sources = network_map_sources(path)
+
+    entry = next(e for e in sources["columns"]["Bus"] if e["name"] == "commissioned")
+    assert entry["dtype"] == "categorical"
+    assert entry["signed"] is False
+
+
+def test_a_static_column_name_needing_quoting_does_not_break_the_catalog(
+    tmp_path: Path,
+) -> None:
+    """A space and a DuckDB reserved word (`order`) both need identifier
+    quoting to survive interpolation into the `MIN(...)` scan - unquoted,
+    either breaks the whole catalog with a parse error.
+    """
+    n = _catalog_network()
+    n.buses["bus type"] = [-1.0, 2.0]
+    n.buses["order"] = [3.0, 4.0]
+    path = tmp_path / "record"
+    write_network_record(n, path)
+
+    sources = network_map_sources(path)  # must not raise
+
+    names = {e["name"] for e in sources["columns"]["Bus"]}
+    assert {"bus type", "order"} <= names
+    entry = next(e for e in sources["columns"]["Bus"] if e["name"] == "bus type")
+    # The quoted MIN scan still catches a genuine negative value.
+    assert entry["signed"] is True
+
+
+def test_a_static_column_name_carrying_a_sql_payload_is_inert(
+    tmp_path: Path,
+) -> None:
+    """A malicious column name must not execute as SQL - DuckDB's Python
+    `execute` runs a whole multi-statement string, so an unquoted name closing
+    the `MIN(...)` early and appending a second statement would actually run
+    it. Proven here by a payload that drops the very view it targets.
+    """
+    n = _catalog_network()
+    payload = "x) FROM static_Bus; DROP TABLE static_Bus; --"
+    n.buses[payload] = [1.0, 2.0]
+    path = tmp_path / "record"
+    write_network_record(n, path)
+
+    sources = network_map_sources(path)  # must not raise, must not drop anything
+
+    with record_sql(path) as sql:
+        untouched = sql.query(f"SELECT COUNT(*) AS n FROM {sql.static('Bus')}")
+        assert untouched["n"].iloc[0] == 2
+
+    names = {e["name"] for e in sources["columns"]["Bus"]}
+    assert payload in names
+
+
+def test_a_negative_default_alone_marks_a_static_source_signed() -> None:
+    """`_static_entry`'s default-only branch, isolated from the MIN scan: every
+    value the record actually holds is non-negative, only the manifest/registry
+    default is.
+    """
+    entry = _static_entry("x", kind="numeric", unit=None, default=-1.0, min_value=5.0)
+
+    assert entry["signed"] is True
+
+
+def test_a_non_negative_default_and_value_leaves_a_static_source_unsigned() -> None:
+    entry = _static_entry("x", kind="numeric", unit=None, default=0.0, min_value=5.0)
+
+    assert entry["signed"] is False
+
+
 def _dispatch_network() -> pypsa.Network:
     """Two AC buses, a line and a controllable link between them.
 
     `b0` carries a load its own generator cannot cover on its own, so the
     optimizer routes power such that `Bus.p` at `b0` comes out negative -
     exercising the long-source MIN scan `signed` reads from. `lk0`'s
-    `p_min_pu` is pinned to -1 (a static override, not a snapshot series), a
-    genuinely negative row in the record's `input_p_min_pu` long view.
+    `p_min_pu` is pinned to -1 (a static override, not a snapshot series): the
+    manifest default for `Link.p_min_pu` is 0.0, not negative, so this is a
+    genuinely negative *value* row in the record's `input_p_min_pu` long view,
+    not the default-negative branch (that one is covered directly against
+    `_static_entry`, isolated from any MIN scan).
     """
     n = pypsa.Network()
     n.set_snapshots(pd.date_range("2024-01-01", periods=2, freq="h"))

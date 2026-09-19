@@ -36,9 +36,29 @@ if TYPE_CHECKING:
 # insertion-ordered but callers should not rely on that over `sorted` names.
 MAP_COMPONENTS = ("Bus", "Line", "Link", "Transformer")
 
-# Duck DB type names that are not a numeric family. Everything else the record
-# door serves (DOUBLE, BIGINT, INTEGER, ...) is numeric.
-_CATEGORICAL_DUCKDB_TYPES = frozenset({"VARCHAR", "BOOLEAN"})
+# DuckDB numeric type families. Whitelisted rather than blacklisted (a custom
+# static column can carry any DuckDB type the writer chose, e.g. DATE or
+# LIST): anything not named here reads as categorical, never MIN-scanned.
+# Parameterised forms (`DECIMAL(18,3)`) are matched on their base name.
+_NUMERIC_DUCKDB_TYPES = frozenset(
+    {
+        "TINYINT",
+        "SMALLINT",
+        "INTEGER",
+        "BIGINT",
+        "HUGEINT",
+        "UTINYINT",
+        "USMALLINT",
+        "UINTEGER",
+        "UBIGINT",
+        "UHUGEINT",
+        "FLOAT",
+        "DOUBLE",
+        "REAL",
+        "DECIMAL",
+        "NUMERIC",
+    }
+)
 
 # Aggregating a time-varying source by sum rather than mean: extensive
 # quantities (power/energy), everything else (prices, ratios, angles) is
@@ -112,7 +132,18 @@ def source_aggregation(unit: str | None) -> Literal["sum", "mean"]:
 
 
 def _duckdb_kind(dtype: str) -> Literal["numeric", "categorical"]:
-    return "categorical" if dtype in _CATEGORICAL_DUCKDB_TYPES else "numeric"
+    base = dtype.split("(", maxsplit=1)[0].upper()
+    return "numeric" if base in _NUMERIC_DUCKDB_TYPES else "categorical"
+
+
+def _quote_identifier(name: str) -> str:
+    """`name` as a double-quoted DuckDB identifier, embedded quotes doubled.
+
+    The only safe way to interpolate a name the record door did not itself
+    generate (a custom static column can be any string an uploaded network's
+    author chose) into a SQL string.
+    """
+    return '"' + name.replace('"', '""') + '"'
 
 
 def _registry_kind(dtype: Any) -> Literal["numeric", "categorical"]:
@@ -165,15 +196,19 @@ def _static_mins(
     """`MIN(column)` for every static `columns`, one query for the whole component.
 
     `columns` are the record's own reported column names
-    (`RecordSQL.static_columns`/`attribute_specs`), never request input.
+    (`RecordSQL.static_columns`/`attribute_specs`) - never request input, but a
+    custom static column can still be any string an uploaded network's author
+    chose, so every name is quoted as a DuckDB identifier before it reaches
+    the query, both as the `MIN(...)` argument and its alias.
     """
     if not columns:
         return {}
     view = sql.static(component)
-    select = ", ".join(f"MIN({column}) AS {column}" for column in columns)
+    quoted = {column: _quote_identifier(column) for column in columns}
+    select = ", ".join(f"MIN({quoted[c]}) AS {quoted[c]}" for c in columns)
     frame = sql.query(f"SELECT {select} FROM {view}")  # noqa: S608
-    if frame.empty:
-        return dict.fromkeys(columns)
+    # An ungrouped aggregate always returns exactly one row, even over zero
+    # input rows (every MIN reads as NULL then).
     row = frame.iloc[0]
     return {column: row[column] for column in columns}
 
@@ -191,8 +226,7 @@ def _long_min(sql: RecordSQL, view: str, names_view: str) -> float | None:
         f"WHERE name IN (SELECT name FROM {names_view})"
     )
     frame = sql.query(query)
-    if frame.empty:
-        return None
+    # An ungrouped aggregate always returns exactly one row.
     value = frame.iloc[0]["value"]
     return None if pd.isna(value) else float(value)
 
@@ -436,10 +470,13 @@ def _component_columns(sql: RecordSQL, component: str) -> list[SourceEntry]:
 
     frame_only = sorted(set(static_columns) - set(specs))
 
+    # A manifest-declared static attribute the frame does not actually carry
+    # as a column has nothing to `MIN(...)` - skip it and let `_static_entry`
+    # fall back to its manifest default alone (`mins.get(name)` reads `None`).
     static_numeric = [
         name
         for name, spec in static_specs.items()
-        if _duckdb_kind(spec["dtype"]) == "numeric"
+        if _duckdb_kind(spec["dtype"]) == "numeric" and name in static_columns
     ]
     static_numeric += [
         name for name in frame_only if _duckdb_kind(static_columns[name]) == "numeric"
