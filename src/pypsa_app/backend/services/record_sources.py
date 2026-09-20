@@ -70,7 +70,7 @@ _SUM_UNITS = frozenset({"MWh"})
 # `bus1`/... folded into one `bus` column by the record's connection schema).
 # It identifies where a member connects, never a source of data to size or
 # color by.
-_TOPOLOGY_ATTRIBUTE = "bus"
+TOPOLOGY_ATTRIBUTE = "bus"
 
 # The registry's own name for whether a row is an input or an output attribute.
 _OUTPUT_STATUS = "Output"
@@ -173,7 +173,7 @@ def resolve_source(sql: RecordSQL, component: str, source: str) -> ResolvedSourc
         msg = f"Component '{component}' not found"
         raise ComponentNotFoundError(msg)
 
-    if source != _TOPOLOGY_ATTRIBUTE:
+    if source != TOPOLOGY_ATTRIBUTE:
         specs = sql.attribute_specs(component)
         spec = specs.get(source)
         if spec is not None:

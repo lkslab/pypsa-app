@@ -29,7 +29,7 @@ from pypsa_app.backend.services.map_metrics import RESULT_OUTPUTS, UNITS
 from pypsa_app.backend.services.map_time import MapFrameSteps, MapHorizon, Step, Window
 from pypsa_app.backend.services.record import ComponentNotFoundError, record_sql
 from pypsa_app.backend.services.record_sources import (
-    _TOPOLOGY_ATTRIBUTE,
+    TOPOLOGY_ATTRIBUTE,
     RegistryAttr,
     duckdb_kind,
     member_rows,
@@ -303,7 +303,7 @@ def _component_columns(sql: RecordSQL, component: str) -> list[SourceEntry]:
     static_specs: dict[str, SourceSpec] = {}
     input_specs: dict[str, SourceSpec] = {}
     for name, spec in specs.items():
-        if name == _TOPOLOGY_ATTRIBUTE:
+        if name == TOPOLOGY_ATTRIBUTE:
             continue
         kind = duckdb_kind(spec["dtype"])
         if spec["time_varying"]:

@@ -54,6 +54,7 @@ if TYPE_CHECKING:
     from pypsa_app.backend.services.record import RecordSQL
 
 __all__ = [
+    "FLOW_OUTPUTS",
     "MapFrameBranches",
     "MapFrameBuses",
     "MapFrameSteps",
@@ -68,8 +69,11 @@ __all__ = [
 ]
 
 # A record holding either output means it was solved: `p` for one-port
-# members, `p0` for branch ports.
-_RESULT_OUTPUTS = frozenset({"p", "p0"})
+# members, `p0` for branch ports. Deliberately narrower than
+# `map_metrics.RESULT_OUTPUTS` (which also covers `*_nom_opt`) - never merge
+# the two, they answer different questions ("was it solved at all" here vs.
+# "does it carry an optimized nominal value" there).
+FLOW_OUTPUTS = frozenset({"p", "p0"})
 
 # `map_metrics.ONE_PORT_COMPONENTS` omits Load, which has no nominal-capacity
 # attribute, but energy balance needs it, with its own `sign` of -1.
@@ -126,7 +130,7 @@ def network_map_frames(
     snapshots exist.
     """
     with record_sql(record_path) as sql:
-        has_results = bool(sql.outputs & _RESULT_OUTPUTS)
+        has_results = bool(sql.outputs & FLOW_OUTPUTS)
         is_datetime = sql.snapshot_is_timestamp
         axis = map_time.axis(sql)
         horizon, span_hours = map_time.horizon(axis, is_datetime=is_datetime)

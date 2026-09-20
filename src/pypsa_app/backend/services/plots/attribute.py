@@ -15,9 +15,11 @@ sparse-row coalesce (a member's own broadcast value, else the source's
 default, filling in for snapshots a per-snapshot row doesn't cover) reuses
 `record_sources.time_varying_values` unchanged, only reducing its per-step,
 per-member output further. `over="member"`'s own `_member_time_varying_values`
-below reimplements that same coalesce exactly, over the whole horizon at
-once - see its own docstring for why it deliberately bypasses
-`time_varying_values` rather than reusing it.
+below reimplements that coalesce over the whole horizon, with one deliberate
+divergence: a NaN-default member contributes nothing at all rather than
+poisoning the aggregate, and an all-uncovered member with a NaN default masks
+to `None` instead of a spurious `0.0` - see its own docstring for why it
+bypasses `time_varying_values` rather than reusing it.
 """
 
 from __future__ import annotations
@@ -390,7 +392,7 @@ def _heatmap_option(frame: pd.DataFrame, *, unit: str | None) -> dict[str, Any]:
     if frame.empty:
         return heatmap([], [], [], unit=unit)
     steps = list(dict.fromkeys(frame["step"]))
-    members = list(dict.fromkeys(frame["member"]))
+    member_names = list(dict.fromkeys(frame["member"]))
     # `pd.DataFrame(records)` upcasts a column mixing `None` with floats to
     # `float64`, turning every `None` cell back into NaN - re-clean here so a
     # genuinely missing cell reads as `None` (omitted by `options.heatmap`'s
@@ -401,8 +403,10 @@ def _heatmap_option(frame: pd.DataFrame, *, unit: str | None) -> dict[str, Any]:
         key: (None if pd.isna(value) else float(value))
         for key, value in zip(keys, frame["value"], strict=True)
     }
-    grid = [[value_of.get((step, member)) for member in members] for step in steps]
-    return heatmap(steps, members, grid, unit=unit)
+    grid = [
+        [value_of.get((step, member)) for member in member_names] for step in steps
+    ]
+    return heatmap(steps, member_names, grid, unit=unit)
 
 
 def _option(frame: pd.DataFrame, params: AttributeParams) -> dict[str, Any]:

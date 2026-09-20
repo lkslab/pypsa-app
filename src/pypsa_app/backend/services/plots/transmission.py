@@ -24,7 +24,7 @@ from pydantic import (
 )
 
 from pypsa_app.backend.services import map_time
-from pypsa_app.backend.services.map_frames import _RESULT_OUTPUTS, grouped_output_sum
+from pypsa_app.backend.services.map_frames import FLOW_OUTPUTS, grouped_output_sum
 from pypsa_app.backend.services.map_geo import resolve_bus_carrier
 from pypsa_app.backend.services.map_metrics import branch_ports, member_port_counts
 from pypsa_app.backend.services.map_time import (
@@ -139,7 +139,7 @@ def _capacity_frame(sql: RecordSQL, params: TransmissionParams) -> pd.DataFrame:
 
 
 def _flow_frame(sql: RecordSQL, params: TransmissionParams) -> pd.DataFrame:
-    if not (sql.outputs & _RESULT_OUTPUTS):
+    if not (sql.outputs & FLOW_OUTPUTS):
         raise ResultsRequiredError
     member_ports, _buses_present = _member_ports(sql, params.bus_carrier)
     transmission = _transmission_members(member_ports)
