@@ -1,0 +1,98 @@
+/**
+ * Shared shape for a child subagent's live state: the envelope a dispatch call
+ * resumes with, the child session id a dispatch tool result points at, and one
+ * hook mirroring ChatPane's live/persisted handover for the child's own turn.
+ * The monitor row, the dispatch chip and the child transcript view all read
+ * through this instead of re-deriving it.
+ */
+import { useEffect, useRef } from "react"
+import { useAgentTurn } from "@/lib/api/agent-stream"
+import type { AgentMessageResponse, MessagePart } from "@/lib/api/client"
+import { useAgentMessages } from "@/lib/api/queries"
+
+/** Phase 1's SubagentEnvelope shape, replayed on the subagent-ref and output parts. */
+export interface SubagentEnvelope {
+  output: string | Record<string, unknown> | null
+  error: string | null
+  requests: number
+  input_tokens: number
+  output_tokens: number
+}
+
+/** Tolerant of a missing or mistyped key: every field falls back to null/0. */
+export function parseEnvelope(raw: Record<string, unknown>): SubagentEnvelope {
+  const { output, error, requests, input_tokens, output_tokens } = raw
+  return {
+    output:
+      typeof output === "string" || (typeof output === "object" && output !== null)
+        ? (output as string | Record<string, unknown>)
+        : null,
+    error: typeof error === "string" ? error : null,
+    requests: typeof requests === "number" ? requests : 0,
+    input_tokens: typeof input_tokens === "number" ? input_tokens : 0,
+    output_tokens: typeof output_tokens === "number" ? output_tokens : 0,
+  }
+}
+
+/**
+ * The child session id a dispatch tool's result summary points at. The
+ * summary is free text for every other tool, so prose and JSON missing the
+ * dispatched marker both read as no target rather than throwing.
+ */
+export function dispatchTarget(summary: string): string | null {
+  try {
+    const parsed = JSON.parse(summary) as unknown
+    if (typeof parsed !== "object" || parsed === null) return null
+    const { status, session_id } = parsed as Record<string, unknown>
+    return status === "dispatched" && typeof session_id === "string" ? session_id : null
+  } catch {
+    return null
+  }
+}
+
+export interface SubagentTurnState {
+  messages: AgentMessageResponse[] | undefined
+  liveMessageId: string | null
+  liveParts: MessagePart[]
+  currentTool: string | null
+  phase: "running" | "finished" | "failed"
+  envelope: SubagentEnvelope | null
+}
+
+/**
+ * A child session's own turn, mirroring ChatPane's live/persisted handover:
+ * arms `useAgentTurn` on the newest streaming message and refetches once the
+ * stream settles. `onSettled` fires exactly once per settled message id, ref-
+ * guarded the same way ChatPane's `finishedRef` is.
+ */
+export function useSubagentTurn(sessionId: string | null, onSettled?: () => void): SubagentTurnState {
+  const { data: messages, refetch } = useAgentMessages(sessionId ?? undefined)
+  const streamingMessage = messages?.findLast((m) => m.status === "streaming")
+  const liveMessageId = streamingMessage?.id ?? null
+  const turn = useAgentTurn(sessionId, liveMessageId)
+
+  const settledRef = useRef<Set<string>>(new Set())
+  useEffect(() => {
+    if (!liveMessageId) return
+    if (turn.status !== "done" && turn.status !== "error" && turn.status !== "cancelled") return
+    if (settledRef.current.has(liveMessageId)) return
+    settledRef.current.add(liveMessageId)
+    void refetch()
+    onSettled?.()
+  }, [turn.status, liveMessageId, refetch, onSettled])
+
+  const lastToolCall = turn.parts.findLast((p) => p.type === "tool-call")
+  const currentTool = lastToolCall?.type === "tool-call" ? lastToolCall.name : null
+
+  const lastAssistant = messages?.findLast((m) => m.role === "assistant")
+  const outputPart = lastAssistant?.parts.parts?.findLast((p) => p.type === "output")
+  const envelope = outputPart?.type === "output" ? parseEnvelope(outputPart.envelope) : null
+
+  const anyStreaming = messages?.some((m) => m.status === "streaming") ?? false
+  const failed =
+    (lastAssistant != null && (lastAssistant.status === "error" || lastAssistant.status === "interrupted")) ||
+    envelope?.error != null
+  const phase: SubagentTurnState["phase"] = anyStreaming ? "running" : failed ? "failed" : "finished"
+
+  return { messages, liveMessageId, liveParts: turn.parts, currentTool, phase, envelope }
+}

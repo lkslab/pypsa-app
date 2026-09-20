@@ -116,6 +116,7 @@ export const keys = {
 
   agentSessions: () => ["agent-sessions"],
   agentSessionsList: (filterQ: string | undefined) => ["agent-sessions", filterQ ?? null],
+  agentSession: (id: string | undefined) => ["agent-session", id],
   agentMessages: (sessionId: string | undefined) => ["agent-messages", sessionId],
   agentFigure: (sessionId: string | undefined, figureId: string | undefined) => [
     "agent-figure",
