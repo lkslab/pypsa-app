@@ -81,8 +81,12 @@ export function useSubagentTurn(sessionId: string | null, onSettled?: () => void
     onSettled?.()
   }, [turn.status, liveMessageId, refetch, onSettled])
 
+  // useAgentTurn keeps its last parts around once messageId goes null, so
+  // gate on liveMessageId rather than turn.parts alone - otherwise a settled
+  // child would keep showing the tool its last turn happened to end on.
   const lastToolCall = turn.parts.findLast((p) => p.type === "tool-call")
-  const currentTool = lastToolCall?.type === "tool-call" ? lastToolCall.name : null
+  const currentTool =
+    liveMessageId && lastToolCall?.type === "tool-call" ? lastToolCall.name : null
 
   const lastAssistant = messages?.findLast((m) => m.role === "assistant")
   const outputPart = lastAssistant?.parts.parts?.findLast((p) => p.type === "output")

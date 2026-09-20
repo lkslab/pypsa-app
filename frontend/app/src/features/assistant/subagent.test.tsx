@@ -7,43 +7,8 @@ import { act, renderHook, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AgentMessageResponse } from "@/lib/api/client"
 import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { ScriptedEventSource } from "@/test/scripted-event-source"
 import { dispatchTarget, parseEnvelope, useSubagentTurn } from "./subagent"
-
-type ScriptedEvent = [type: string, data?: unknown]
-
-/** An EventSource that replays a scripted turn once the hook has subscribed. */
-class ScriptedEventSource {
-  static instances: ScriptedEventSource[] = []
-  static script: ScriptedEvent[] = []
-  url: string
-  closed = false
-  private listeners = new Map<string, ((e: MessageEvent) => void)[]>()
-
-  constructor(url: string) {
-    this.url = url
-    ScriptedEventSource.instances.push(this)
-    queueMicrotask(() => {
-      for (const [type, data] of ScriptedEventSource.script) this.emit(type, data)
-    })
-  }
-
-  addEventListener(type: string, fn: (e: MessageEvent) => void) {
-    this.listeners.set(type, [...(this.listeners.get(type) ?? []), fn])
-  }
-
-  removeEventListener(type: string, fn: (e: MessageEvent) => void) {
-    this.listeners.set(type, (this.listeners.get(type) ?? []).filter((l) => l !== fn))
-  }
-
-  close() {
-    this.closed = true
-  }
-
-  emit(type: string, data?: unknown) {
-    const payload = data === undefined ? undefined : JSON.stringify(data)
-    for (const fn of this.listeners.get(type) ?? []) fn({ data: payload } as MessageEvent)
-  }
-}
 
 let http: FetchStub
 const MESSAGES_PATH = "/api/v1/agent/sessions/child-1/messages"
@@ -134,10 +99,26 @@ describe("useSubagentTurn", () => {
     expect(result.current.phase).toBe("running")
   })
 
-  it("refetches messages and fires onSettled exactly once when the stream settles", async () => {
+  it("clears currentTool once the child settles, even though useAgentTurn keeps its old parts", async () => {
     http.route(MESSAGES_PATH, [streamingMessage], 200)
-    const onSettled = vi.fn()
-    renderSubagentTurn("child-1", onSettled)
+    ScriptedEventSource.script = [["tool-call", { id: "t1", name: "get_statistics", args: {} }]]
+
+    const { result } = renderSubagentTurn("child-1")
+    await waitFor(() => expect(result.current.currentTool).toBe("get_statistics"))
+
+    // Settle, then have the refetch report the message as complete so
+    // liveMessageId clears - useAgentTurn itself never empties turn.parts,
+    // so currentTool must be gated on liveMessageId rather than turn.parts.
+    http.route(MESSAGES_PATH, [{ ...streamingMessage, status: "complete" }], 200)
+    act(() => ScriptedEventSource.instances[0].emit("done"))
+
+    await waitFor(() => expect(result.current.liveMessageId).toBeNull())
+    expect(result.current.currentTool).toBeNull()
+  })
+
+  it("refetches messages once the stream settles", async () => {
+    http.route(MESSAGES_PATH, [streamingMessage], 200)
+    renderSubagentTurn("child-1")
 
     await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
     const before = http.requests.filter((r) => r.path === MESSAGES_PATH).length
@@ -147,14 +128,32 @@ describe("useSubagentTurn", () => {
     await waitFor(() =>
       expect(http.requests.filter((r) => r.path === MESSAGES_PATH).length).toBeGreaterThan(before),
     )
-    await waitFor(() => expect(onSettled).toHaveBeenCalledTimes(1))
+  })
 
-    // A second settle-shaped event on the same message must not fire again.
+  it("guards onSettled with a ref so a re-run of the settle effect does not refire it", async () => {
+    http.route(MESSAGES_PATH, [streamingMessage], 200)
+    const onSettledA = vi.fn()
+    const client = testQueryClient()
+    const { rerender } = renderHook(({ onSettled }) => useSubagentTurn("child-1", onSettled), {
+      wrapper: wrapper(client),
+      initialProps: { onSettled: onSettledA },
+    })
+
+    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
     act(() => ScriptedEventSource.instances[0].emit("done"))
+    await waitFor(() => expect(onSettledA).toHaveBeenCalledTimes(1))
+
+    // A fresh onSettled identity forces the settle effect to re-run for the
+    // same already-settled message id; the settledRef guard must still
+    // swallow it rather than calling the new callback.
+    const onSettledB = vi.fn()
+    rerender({ onSettled: onSettledB })
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 10))
     })
-    expect(onSettled).toHaveBeenCalledTimes(1)
+
+    expect(onSettledB).not.toHaveBeenCalled()
+    expect(onSettledA).toHaveBeenCalledTimes(1)
   })
 
   it("reports phase failed with the envelope's error for a failed final message", async () => {

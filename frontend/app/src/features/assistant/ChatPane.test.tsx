@@ -22,48 +22,13 @@ import {
   type FetchStub,
   type RecordedRequest,
 } from "@/test/query-harness"
+import { ScriptedEventSource } from "@/test/scripted-event-source"
 import type { ExtendedPart } from "./turn"
 import { ChatPane } from "./ChatPane"
 
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
 }))
-
-type ScriptedEvent = [type: string, data?: unknown]
-
-/** An EventSource that replays a scripted turn once the hook has subscribed. */
-class ScriptedEventSource {
-  static instances: ScriptedEventSource[] = []
-  static script: ScriptedEvent[] = []
-  url: string
-  closed = false
-  private listeners = new Map<string, ((e: MessageEvent) => void)[]>()
-
-  constructor(url: string) {
-    this.url = url
-    ScriptedEventSource.instances.push(this)
-    queueMicrotask(() => {
-      for (const [type, data] of ScriptedEventSource.script) this.emit(type, data)
-    })
-  }
-
-  addEventListener(type: string, fn: (e: MessageEvent) => void) {
-    this.listeners.set(type, [...(this.listeners.get(type) ?? []), fn])
-  }
-
-  removeEventListener(type: string, fn: (e: MessageEvent) => void) {
-    this.listeners.set(type, (this.listeners.get(type) ?? []).filter((l) => l !== fn))
-  }
-
-  close() {
-    this.closed = true
-  }
-
-  emit(type: string, data?: unknown) {
-    const payload = data === undefined ? undefined : JSON.stringify(data)
-    for (const fn of this.listeners.get(type) ?? []) fn({ data: payload } as MessageEvent)
-  }
-}
 
 let http: FetchStub
 let restoreClipboard: (() => void) | undefined
