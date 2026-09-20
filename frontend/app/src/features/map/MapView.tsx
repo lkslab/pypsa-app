@@ -934,6 +934,7 @@ export default function MapView({ networkId }: { networkId: string }) {
                 references={legendRefs}
                 split={splitActive}
                 maxRadiusPx={MAX_RADIUS_PX * legendScale}
+                colorbars={[]}
               />
             </div>
           )}

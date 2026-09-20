@@ -25,6 +25,7 @@ function renderLegend(overrides: Partial<Parameters<typeof MapLegend>[0]> = {}) 
       references={references}
       split={false}
       maxRadiusPx={36}
+      colorbars={[]}
       {...overrides}
     />,
   )
@@ -177,5 +178,54 @@ describe("MapLegend", () => {
     expect(line).not.toBeNull()
     expect(line!.getAttribute("stroke-width")).toBe("8")
     expect(screen.getByText("500 MW")).toBeInTheDocument()
+  })
+
+  it("renders a single colorbar with label, gradient style and formatted min/max", () => {
+    const { container } = renderLegend({
+      entries: [],
+      references: { circles: [], line: null },
+      colorbars: [
+        { label: "Capacity", unit: "MW", min: 0, max: 100, gradient: "linear-gradient(to right, rgb(0,0,0), rgb(255,255,255))" },
+      ],
+    })
+    expect(screen.getByText("Capacity")).toBeInTheDocument()
+    const bar = container.querySelector("[data-slot=colorbar-gradient]") as HTMLElement
+    expect(bar).not.toBeNull()
+    expect(bar.style.background).toBe("linear-gradient(to right, rgb(0, 0, 0), rgb(255, 255, 255))")
+    expect(screen.getByText("0 MW")).toBeInTheDocument()
+    expect(screen.getByText("100 MW")).toBeInTheDocument()
+  })
+
+  it("renders two colorbars in array order", () => {
+    renderLegend({
+      entries: [],
+      references: { circles: [], line: null },
+      colorbars: [
+        { label: "Capacity", unit: "MW", min: 0, max: 100, gradient: "linear-gradient(to right, red, blue)" },
+        { label: "Price", unit: "currency", min: 1, max: 2, gradient: "linear-gradient(to right, green, yellow)" },
+      ],
+    })
+    const labels = screen.getAllByText(/Capacity|Price/).map((el) => el.textContent)
+    expect(labels).toEqual(["Capacity", "Price"])
+  })
+
+  it("renders no colorbar and returns null when entries, references and colorbars are all empty", () => {
+    const { container } = renderLegend({
+      entries: [],
+      references: { circles: [], line: null },
+      colorbars: [],
+    })
+    expect(container.firstChild).toBeNull()
+  })
+
+  it("formats colorbar min/max with unit-aware scaling", () => {
+    renderLegend({
+      entries: [],
+      references: { circles: [], line: null },
+      colorbars: [
+        { label: "Capacity", unit: "MW", min: 0, max: 12500, gradient: "linear-gradient(to right, red, blue)" },
+      ],
+    })
+    expect(screen.getByText("12.5 GW")).toBeInTheDocument()
   })
 })
