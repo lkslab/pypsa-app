@@ -52,8 +52,6 @@ EXPECTED_SERVER_ONLY = {
     "agent_default_workflow_repo",
     "redis_url",
     "plot_cache_ttl",
-    "network_cache_ttl",
-    "max_cache_size_mb",
     "ratelimit_enabled",
     "ratelimit_default",
     "ratelimit_login",

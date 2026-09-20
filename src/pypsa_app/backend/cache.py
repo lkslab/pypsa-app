@@ -1,24 +1,13 @@
-"""Redis cache infrastructure, decorator, and in-process network cache"""
+"""Redis cache infrastructure"""
 
 from __future__ import annotations
 
-import hashlib
-import inspect
 import json
 import logging
-import threading
-import time
-from collections import OrderedDict
-from functools import lru_cache, wraps
-from typing import TYPE_CHECKING, Any, TypedDict, cast
+from functools import lru_cache
+from typing import Any, TypedDict, cast
 
 from pypsa_app.backend.settings import settings
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
-    from pathlib import Path
-
-    import pypsa
 
 try:
     import redis
@@ -36,67 +25,6 @@ class RedisKeyStats(TypedDict):
     total_keys: int
     keys_by_type: dict[str, int]
     memory_used: str | None
-
-
-class NetworkCacheStats(TypedDict):
-    """Network cache counters and the entries currently held."""
-
-    size: int
-    max_size: int
-    ttl_seconds: int
-    hits: int
-    misses: int
-    hit_rate_percent: float
-    cached_networks: list[dict[str, str]]
-
-
-def cache[**P, R](
-    namespace: str, ttl: int
-) -> Callable[[Callable[P, R]], Callable[P, R]]:
-    """Cache a function's result in Redis, keyed on all of its arguments.
-
-    Args:
-        namespace: Key prefix, so entries are groupable and countable by kind.
-        ttl: Time to live in seconds.
-
-    """
-
-    def decorator(func: Callable[P, R]) -> Callable[P, R]:
-        param_names = list(inspect.signature(func).parameters.keys())
-
-        @wraps(func)
-        def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
-            values = dict(zip(param_names, args, strict=False))
-            values.update(kwargs)
-
-            # Every argument is part of the identity, so the key is a hash of all
-            # of them rather than a template of the interesting ones.
-            serializable = {}
-            for key, value in values.items():
-                if hasattr(value, "model_dump"):
-                    serializable[key] = value.model_dump()
-                else:
-                    serializable[key] = value
-
-            cache_hash = hashlib.md5(  # noqa: S324
-                json.dumps(serializable, sort_keys=True).encode()
-            ).hexdigest()[:12]
-            cache_key = f"{namespace}:{cache_hash}"
-
-            cached_data = get_cache_service().get(cache_key)
-            if cached_data:
-                logger.debug("Cache hit", extra={"cache_key": cache_key})
-                return cast("R", cached_data)
-
-            logger.debug("Cache miss", extra={"cache_key": cache_key})
-            result = func(*args, **kwargs)
-            get_cache_service().set(cache_key, result, ttl=ttl)
-
-            return result
-
-        return wrapper
-
-    return decorator
 
 
 class CacheService:
@@ -234,96 +162,3 @@ def get_cache_service() -> CacheService | DummyCacheService:
             settings.redis_url,
         )
         return DummyCacheService()
-
-
-class NetworkCache:
-    """Thread-safe LRU cache for loaded PyPSA networks with TTL"""
-
-    def __init__(self, ttl_seconds: int = 3600, max_size: int = 10) -> None:
-        self.ttl_seconds = ttl_seconds
-        self.max_size = max_size
-        self.cache: OrderedDict[str, tuple[pypsa.Network, float]] = OrderedDict()
-        self.hits = self.misses = 0
-        self._lock = threading.Lock()
-
-    def get(self, record_path: Path) -> pypsa.Network | None:
-        """Get network from cache if not expired (thread-safe)"""
-        key = str(record_path)
-
-        with self._lock:
-            if key not in self.cache:
-                self.misses += 1
-                return None
-
-            network, timestamp = self.cache[key]
-            if time.time() - timestamp > self.ttl_seconds:
-                del self.cache[key]
-                self.misses += 1
-                return None
-
-            self.cache.move_to_end(key)
-            self.hits += 1
-            return network
-
-    def set(self, record_path: Path, network: pypsa.Network) -> None:
-        """Add network to cache with LRU eviction (thread-safe)"""
-        key = str(record_path)
-
-        with self._lock:
-            # Evict oldest if at capacity
-            if len(self.cache) >= self.max_size and key not in self.cache:
-                oldest = next(iter(self.cache))
-                del self.cache[oldest]
-                logger.debug(
-                    "Evicted oldest network from cache (LRU)",
-                    extra={
-                        "evicted_network": oldest,
-                        "cache_size": len(self.cache),
-                        "max_size": self.max_size,
-                    },
-                )
-
-            self.cache[key] = (network, time.time())
-            self.cache.move_to_end(key)
-            logger.debug(
-                "Cached network",
-                extra={
-                    "record_path": str(record_path),
-                    "cache_size": len(self.cache),
-                },
-            )
-
-    def clear(self) -> None:
-        """Clear all cached networks (thread-safe)"""
-        with self._lock:
-            cached_count = len(self.cache)
-            self.cache.clear()
-            self.hits = self.misses = 0
-            logger.info("Network cache cleared, %d entries dropped", cached_count)
-
-    def stats(self) -> NetworkCacheStats:
-        """Get cache statistics (thread-safe)"""
-        with self._lock:
-            total = self.hits + self.misses
-            return {
-                "size": len(self.cache),
-                "max_size": self.max_size,
-                "ttl_seconds": self.ttl_seconds,
-                "hits": self.hits,
-                "misses": self.misses,
-                "hit_rate_percent": round((self.hits / total * 100) if total else 0, 2),
-                "cached_networks": [
-                    {"record_path": k, "cached_at": time.ctime(t)}
-                    for k, (_, t) in self.cache.items()
-                ],
-            }
-
-
-@lru_cache(maxsize=1)
-def get_network_cache() -> NetworkCache:
-    """The process's network cache, built on first use rather than at import.
-
-    Deferred so importing this module does not snapshot the TTL from whatever
-    settings said at import time.
-    """
-    return NetworkCache(ttl_seconds=settings.network_cache_ttl)

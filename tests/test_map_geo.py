@@ -17,9 +17,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.networks import router as networks_router
-from pypsa_app.backend.cache import get_network_cache
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Network
+from pypsa_app.backend.services import record as record_module
 from tests.helpers.networks import write_record_network
 
 if TYPE_CHECKING:
@@ -193,14 +193,19 @@ def test_a_missing_record_reads_as_gone(sited: MapClient) -> None:
     assert res.json()["detail"] == "Network record not found"
 
 
-def test_reading_the_map_never_builds_the_network(sited: MapClient) -> None:
-    cache = get_network_cache()
-    cache.clear()
+def test_reading_the_map_never_builds_the_network(
+    sited: MapClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The map route reads the record through the SQL door, never through a
+    full `pypsa.Network` build."""
+
+    def _boom(path: Path) -> pypsa.Network:
+        msg = f"build_network should never be called, got {path}"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr(record_module, "build_network", _boom)
 
     sited.fetch()
-
-    assert cache.stats()["size"] == 0
-    assert cache.stats()["misses"] == 0
 
 
 def test_a_network_without_a_location_column_maps_every_bus_to_itself(

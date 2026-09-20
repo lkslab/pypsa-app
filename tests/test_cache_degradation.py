@@ -2,8 +2,10 @@
 
 The DummyCacheService fallback only covers a Redis that was already gone at
 construction. redis.from_url just builds a lazy pool, so a server that dies
-later leaves a live CacheService whose calls raise — and the @cache decorator
-does not catch, so run outputs, statistics and plots all 500.
+later leaves a live CacheService whose calls raise. Coverage here is
+CacheService's get/set/ping degrading to a miss/failure/False instead of
+raising, so a caller like the plot render cache stays uncached rather than
+500ing.
 """
 
 from unittest.mock import Mock
@@ -11,7 +13,7 @@ from unittest.mock import Mock
 import pytest
 import redis
 
-from pypsa_app.backend.cache import CacheService, DummyCacheService, cache
+from pypsa_app.backend.cache import CacheService, DummyCacheService
 
 
 @pytest.fixture
@@ -39,27 +41,7 @@ def test_ping_answers_false_rather_than_raising(broken_cache: CacheService) -> N
     assert broken_cache.ping() is False
 
 
-def test_the_decorated_function_still_returns_during_an_outage(
-    broken_cache: CacheService, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The point of all of the above: the endpoint answers, uncached."""
-    import pypsa_app.backend.cache as cache_module
-
-    monkeypatch.setattr(cache_module, "get_cache_service", lambda: broken_cache)
-    calls = []
-
-    @cache("outage", ttl=60)
-    def expensive(x: int) -> dict:
-        calls.append(x)
-        return {"value": x}
-
-    assert expensive(1) == {"value": 1}
-    assert expensive(1) == {"value": 1}
-    # Twice, because nothing could be cached. Correct beats fast here.
-    assert calls == [1, 1]
-
-
-def test_the_three_cache_implementations_agree_on_ping(
+def test_the_two_cache_implementations_agree_on_ping(
     broken_cache: CacheService,
 ) -> None:
     """One contract: False means do not rely on me."""

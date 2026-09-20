@@ -24,9 +24,9 @@ from pypsa.statistics.expressions import (
 )
 
 from pypsa_app.backend.api.routes.networks import router as networks_router
-from pypsa_app.backend.cache import get_network_cache
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Network
+from pypsa_app.backend.services import record as record_module
 from pypsa_app.backend.services.map_time import STEP_HOURS, pick_step
 from tests.helpers.networks import dispatch_network, solved, write_record_network
 
@@ -158,14 +158,19 @@ def test_a_missing_record_reads_as_gone(dispatched: Dispatched) -> None:
     assert res.json()["detail"] == "Network record not found"
 
 
-def test_reading_frames_never_builds_the_network(dispatched: Dispatched) -> None:
-    cache = get_network_cache()
-    cache.clear()
+def test_reading_frames_never_builds_the_network(
+    dispatched: Dispatched, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The frames route reads the record through the SQL door, never through a
+    full `pypsa.Network` build."""
+
+    def _boom(path: Path) -> pypsa.Network:
+        msg = f"build_network should never be called, got {path}"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr(record_module, "build_network", _boom)
 
     dispatched.solved.fetch()
-
-    assert cache.stats()["size"] == 0
-    assert cache.stats()["misses"] == 0
 
 
 def test_an_unsolved_record_reports_no_results_with_a_filled_horizon(

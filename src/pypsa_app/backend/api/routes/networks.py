@@ -282,9 +282,10 @@ def export_network(
 ) -> FileResponse:
     """Build the network on demand and hand it back as netCDF.
 
-    Generated fresh into a temp file per request and unlinked once the
-    response has streamed. The LRU behind `load_network` caches the built
-    `pypsa.Network`, never these bytes, so nothing netcdf is stored.
+    `load_network` builds fresh on every call - records are immutable, so
+    there is nothing to invalidate, and the route sits behind the expensive
+    rate limit. Generated into a temp file per request and unlinked once the
+    response has streamed; nothing netcdf is stored.
     """
     network = auth.model
     if network.record_missing:

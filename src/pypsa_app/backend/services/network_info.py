@@ -27,31 +27,6 @@ class NetworkDbInfo(TypedDict):
     facets: dict[str, Any] | None
 
 
-_MATPLOTLIB_COLOR_SHORTHANDS = {
-    "b": "blue",
-    "g": "green",
-    "r": "red",
-    "c": "cyan",
-    "m": "magenta",
-    "y": "yellow",
-    "k": "black",
-    "w": "white",
-}
-
-
-def sanitize_carriers_inplace(n: pypsa.Network) -> None:
-    """Add missing carriers, assign colors, and spell the colors for Plotly.
-
-    Plotly.js does not accept matplotlib's single-character shorthands.
-    """
-    n.c.carriers.add_missing_carriers()
-    n.c.carriers.assign_colors()
-    # TODO-framework should be moved to obj.sanitize
-    carriers = n.c.carriers.static
-    if "color" in carriers.columns:
-        carriers["color"] = carriers["color"].replace(_MATPLOTLIB_COLOR_SHORTHANDS)
-
-
 def extract_network_info(n: pypsa.Network) -> NetworkDbInfo:
     """Metadata for the database row, read off an in-memory network.
 

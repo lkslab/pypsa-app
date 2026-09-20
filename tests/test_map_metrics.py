@@ -19,9 +19,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.networks import router as networks_router
-from pypsa_app.backend.cache import get_network_cache
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Network
+from pypsa_app.backend.services import record as record_module
 from pypsa_app.backend.services.record import RecordError, record_sql
 from tests.helpers.networks import sited_network, solved, write_record_network
 
@@ -156,14 +156,19 @@ def test_a_missing_record_reads_as_gone(sited: Sited) -> None:
     assert res.json()["detail"] == "Network record not found"
 
 
-def test_reading_metrics_never_builds_the_network(sited: Sited) -> None:
-    cache = get_network_cache()
-    cache.clear()
+def test_reading_metrics_never_builds_the_network(
+    sited: Sited, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The metrics route reads the record through the SQL door, never through
+    a full `pypsa.Network` build."""
+
+    def _boom(path: Path) -> pypsa.Network:
+        msg = f"build_network should never be called, got {path}"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr(record_module, "build_network", _boom)
 
     sited.client.fetch()
-
-    assert cache.stats()["size"] == 0
-    assert cache.stats()["misses"] == 0
 
 
 def test_an_unsolved_record_reports_no_results(sited: Sited) -> None:
