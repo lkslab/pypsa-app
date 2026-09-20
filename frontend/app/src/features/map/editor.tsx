@@ -52,7 +52,7 @@ const CHANNEL_LABEL: Record<Channel, string> = {
   flow: "Flow",
 }
 
-/** Capitalizes a colormap name for display, e.g. "viridis" -> "Viridis". */
+/** Capitalizes a colormap name for display, e.g. `viridis` -> `Viridis`. */
 const cap = (c: Colormap) => c[0].toUpperCase() + c.slice(1)
 
 /** log2(0.25) / log2(4), the slider's own domain - the scale itself is x0.25-x4. */

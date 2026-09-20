@@ -264,7 +264,7 @@ describe("busColorValues", () => {
   const table = metricsBusTable(metrics, "optimal_capacity")
 
   it("sums the signed value of every row for a bus, aligned with geo.locations, null for a bus with no row", () => {
-    // A: 100 (wind) + 50 (solar) - 20 (H2) = 130; B has no row at all -> null; C's row never reaches a location.
+    // A: 100 (wind) + 50 (solar) - 20 (H2) = 130. B has no row at all -> null. C's row never reaches a location.
     expect(busColorValues(geo, table)).toEqual([130, null])
   })
 

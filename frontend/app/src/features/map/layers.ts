@@ -81,11 +81,11 @@ export interface LayerInputs {
   flowValues: (number | null)[] | null
   /** Fill every bus glyph wedge with the theme foreground colour instead of its carrier's colour. */
   mono: boolean
-  /** Per-bus by-value fill, aligned with glyph index; a null entry falls back to `NULL_RGB`. `null` leaves mono wedges and dots on the theme foreground. */
+  /** Per-bus by-value fill, aligned with glyph index. A null entry falls back to `NULL_RGB`, a null array leaves mono wedges and dots on the theme foreground. */
   busColorRgb: ([number, number, number] | null)[] | null
-  /** Per-edge by-value colour, aligned with `geo.edges`; a null entry falls back to `NULL_RGB`. `null` leaves edges and flow arrows on `branchColor`. */
+  /** Per-edge by-value colour, aligned with `geo.edges`. A null entry falls back to `NULL_RGB`, a null array leaves edges and flow arrows on `branchColor`. */
   edgeColorRgb: ([number, number, number] | null)[] | null
-  /** Draw edges along `geo.edges.geometry` as a PathLayer instead of a straight LineLayer; a null geometry entry still falls back to the edge's two endpoints. */
+  /** Draw edges along `geo.edges.geometry` as a PathLayer instead of a straight LineLayer. A null geometry entry still falls back to the edge's two endpoints. */
   pathGeometry: boolean
 }
 

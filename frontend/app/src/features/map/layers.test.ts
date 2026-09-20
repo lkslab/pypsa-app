@@ -376,7 +376,7 @@ describe("buildLayers", () => {
       [10, 0],
     ])
     const withoutGeometry = rows.find((r) => geoWithGeometry.edges.name[r.i] === "T_BC")!
-    // straight fallback: the edge's own two endpoints
+    // straight fallback, the edge's own two endpoints
     expect(getPath(withoutGeometry)).toEqual([
       [geoWithGeometry.edges.x0[withoutGeometry.i], geoWithGeometry.edges.y0[withoutGeometry.i]],
       [geoWithGeometry.edges.x1[withoutGeometry.i], geoWithGeometry.edges.y1[withoutGeometry.i]],

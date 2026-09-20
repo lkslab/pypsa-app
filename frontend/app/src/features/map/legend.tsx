@@ -84,7 +84,7 @@ function CircleReferences({
   )
 }
 
-/** A compact by-value color-scale row: label above a gradient bar, min/max beneath its ends. */
+/** A compact by-value color-scale row, label above a gradient bar, min/max beneath its ends. */
 function Colorbar({ bar }: { bar: LegendColorbar }) {
   return (
     <div className="flex flex-col gap-0.5">

@@ -221,11 +221,11 @@ export function branchValues(geo: MapGeoResponse, table: BranchTable | undefined
 }
 
 /**
- * Per-bus color values aligned with `geo.locations`: the net signed sum of
+ * Per-bus color values aligned with `geo.locations`, the net signed sum of
  * every table row whose bus matches, a null cell counting as 0. Unlike
  * `busGlyphs`, this ignores `hiddenCarriers` - color is a per-bus quantity,
  * not a per-carrier breakdown. A location whose bus has no matching row at
- * all is null; `table` undefined -> all null.
+ * all is null. `table` undefined maps every location to null.
  */
 export function busColorValues(geo: MapGeoResponse, table: BusTable | undefined): (number | null)[] {
   if (!table) return geo.locations.name.map(() => null)

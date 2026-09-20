@@ -1,5 +1,5 @@
 /**
- * Sequential color scales for the by-value map channels: a value domain
+ * Sequential color scales for the by-value map channels, a value domain
  * taken from the loaded data, linearly interpolated over a matplotlib
  * colormap's anchor stops. Pure, no rendering - MapView and the legend
  * consume `rgb()` and `gradient` without touching the stop tables directly.
@@ -94,7 +94,7 @@ const STOPS: Record<Colormap, readonly Rgb[]> = {
   ],
 }
 
-/** `field` as a `Colormap`; `""` or anything unknown falls back to `"viridis"`. */
+/** `field` as a `Colormap`, falling back to `"viridis"` for `""` or anything unknown. */
 export function parseColormap(field: string): Colormap {
   return (COLORMAPS as readonly string[]).includes(field) ? (field as Colormap) : "viridis"
 }
