@@ -49,7 +49,7 @@ def _write_network(db: Session, tmp_path: Path) -> Network:
 # --- discovery ---------------------------------------------------------------
 
 
-def test_discovery_lists_every_capacity_kind(app: FastAPI, db: Session) -> None:
+def test_discovery_lists_every_registered_kind(app: FastAPI, db: Session) -> None:
     authenticate_as(app, add_user(db))
 
     res = TestClient(app).get("/plots/kinds")
@@ -61,6 +61,9 @@ def test_discovery_lists_every_capacity_kind(app: FastAPI, db: Session) -> None:
         "optimal_capacity",
         "expanded_capacity",
         "capex",
+        "energy_balance",
+        "transmission",
+        "marginal_price",
     }
 
 

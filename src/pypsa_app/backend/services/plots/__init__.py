@@ -2,9 +2,10 @@
 
 Fixed V1 order: installed_capacity, optimal_capacity, expanded_capacity,
 capex, energy_balance, transmission, marginal_price, attribute. This task
-registers only the four capacity kinds; a later task appends its module's
-kinds to `_REGISTRY` below in that same order, so `all_kinds()` stays
-deterministic without a separate manifest to keep in sync.
+appends the three time-series kinds after the four capacity kinds; a later
+task appends its own module's kinds to `_REGISTRY` below in that same order,
+so `all_kinds()` stays deterministic without a separate manifest to keep in
+sync.
 """
 
 from __future__ import annotations
@@ -18,6 +19,9 @@ from pypsa_app.backend.services.plots.capacity import (
     InstalledCapacityKind,
     OptimalCapacityKind,
 )
+from pypsa_app.backend.services.plots.energy import EnergyBalanceKind
+from pypsa_app.backend.services.plots.price import MarginalPriceKind
+from pypsa_app.backend.services.plots.transmission import TransmissionKind
 
 __all__ = ["all_kinds", "get_kind"]
 
@@ -26,6 +30,9 @@ _REGISTRY: tuple[PlotKind[Any], ...] = (
     OptimalCapacityKind(),
     ExpandedCapacityKind(),
     CapexKind(),
+    EnergyBalanceKind(),
+    TransmissionKind(),
+    MarginalPriceKind(),
 )
 
 _BY_NAME: dict[str, PlotKind[Any]] = {kind.name: kind for kind in _REGISTRY}

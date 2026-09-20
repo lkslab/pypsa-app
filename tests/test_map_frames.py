@@ -28,7 +28,7 @@ from pypsa_app.backend.cache import get_network_cache
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Network
 from pypsa_app.backend.services.map_time import STEP_HOURS, pick_step
-from tests.helpers.networks import solved, write_record_network
+from tests.helpers.networks import dispatch_network, solved, write_record_network
 
 if TYPE_CHECKING:
     import uuid
@@ -40,112 +40,6 @@ if TYPE_CHECKING:
 @pytest.fixture
 def app(app_factory) -> FastAPI:
     return app_factory((networks_router, "/networks"))
-
-
-def dispatch_network(*, snapshots: pd.DatetimeIndex | None = None) -> pypsa.Network:
-    """The phase-1 sited shape, extended with 6 hourly snapshots to dispatch.
-
-    Same buses and branches as `test_map_metrics._sited_network`: AC buses
-    a0..a2, H2 buses h0/h1, one of each branch shape (`line1`/`tr1` plain AC
-    transmission, `dc1` a transmission link, `electro1` an AC->H2 conversion
-    link, `conv3` a three-port AC/AC/H2 link, `pipeline1` H2-H2 transmission).
-    `line1`/`tr1` carry `x`/`r` so `optimize` can post-process them. Loads at
-    `a2` and `h0` vary over the snapshots. `wind1` prices through
-    `marginal_cost` so the LP has a well-posed objective.
-
-    `snapshots` defaults to 6 hourly snapshots from 2024-01-01. Pass a
-    differently-timed index of the same length to shift the time series.
-    """
-    n = pypsa.Network()
-    n.set_snapshots(
-        snapshots
-        if snapshots is not None
-        else pd.date_range("2024-01-01", periods=6, freq="h")
-    )
-    n.add(
-        "Carrier",
-        [
-            "AC",
-            "H2",
-            "AC line",
-            "DC",
-            "electrolysis",
-            "threeport",
-            "wind",
-            "solar",
-            "battery",
-            "hydrogen storage",
-            "H2 pipeline",
-            "electricity demand",
-            "hydrogen demand",
-        ],
-    )
-    n.add("Bus", ["a0", "a1", "a2"], carrier="AC")
-    n.add("Bus", ["h0", "h1"], carrier="H2")
-
-    n.add(
-        "Line",
-        "line1",
-        bus0="a0",
-        bus1="a1",
-        s_nom=100.0,
-        carrier="AC line",
-        x=0.1,
-        r=0.01,
-    )
-    n.add("Transformer", "tr1", bus0="a1", bus1="a2", s_nom=50.0, x=0.1, r=0.01)
-    n.add("Link", "dc1", bus0="a0", bus1="a2", carrier="DC", p_nom=20.0)
-    n.add(
-        "Link",
-        "electro1",
-        bus0="a0",
-        bus1="h0",
-        carrier="electrolysis",
-        p_nom=10.0,
-        efficiency=0.7,
-    )
-    n.add(
-        "Link",
-        "conv3",
-        bus0="a0",
-        bus1="a1",
-        bus2="h0",
-        carrier="threeport",
-        p_nom=5.0,
-        efficiency=0.5,
-        efficiency2=0.3,
-    )
-    n.add("Link", "pipeline1", bus0="h0", bus1="h1", carrier="H2 pipeline", p_nom=12.0)
-
-    n.add("Generator", "wind1", bus="a0", carrier="wind", p_nom=10.0, marginal_cost=1.0)
-    n.add(
-        "Generator",
-        "solarX",
-        bus="a1",
-        carrier="solar",
-        p_nom=5.0,
-        active=False,
-        marginal_cost=1.0,
-    )
-    n.add("StorageUnit", "batt1", bus="a2", carrier="battery", p_nom=15.0)
-    n.add("Store", "store1", bus="h0", carrier="hydrogen storage", e_nom=8.0)
-
-    n.add("Load", "load1", bus="a1", carrier="electricity demand", p_set=2.0)
-    n.add(
-        "Load",
-        "load_a2",
-        bus="a2",
-        carrier="electricity demand",
-        p_set=pd.Series([1.0, 2.0, 3.0, 2.0, 1.0, 2.0], index=n.snapshots),
-    )
-    n.add(
-        "Load",
-        "load_h0",
-        bus="h0",
-        carrier="hydrogen demand",
-        p_set=pd.Series([0.5, 1.0, 1.5, 1.0, 0.5, 1.0], index=n.snapshots),
-    )
-    return n
 
 
 @dataclass(frozen=True)
