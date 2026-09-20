@@ -7,5 +7,5 @@ pandas==3.0.5
 xarray==2026.7.0
 netCDF4==1.7.4
 pyarrow==25.0.1
-matplotlib==3.11.1
+matplotlib==3.11.2
 geopandas==1.1.4
