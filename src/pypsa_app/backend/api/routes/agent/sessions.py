@@ -58,6 +58,7 @@ from pypsa_app.backend.services.agent.session import (
     activate_skill as activate_skill_service,
 )
 from pypsa_app.backend.services.agent.session import (
+    cancel_session_turns,
     delete_agent_session,
     open_turn,
 )
@@ -90,8 +91,16 @@ def list_sessions(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
     filter_q: Annotated[str | None, Query(description="JSON filter AST")] = None,
+    parent_message: Annotated[
+        uuid.UUID | None,
+        Query(description="List this message's child sessions instead"),
+    ] = None,
 ) -> list[AgentSessionResponse]:
     query = select(AgentSession).where(AgentSession.user_id == user.id)
+    if parent_message is None:
+        query = query.where(AgentSession.parent_message_id.is_(None))
+    else:
+        query = query.where(AgentSession.parent_message_id == parent_message)
     query = apply_filter_to_query(
         query,
         filter_q,
@@ -179,12 +188,15 @@ def activate_skill(
 
 
 @router.delete("/sessions/{session_id}", status_code=204)
-def delete_session(
+async def delete_session(
     session_id: uuid.UUID,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
+    turns: Annotated[TurnRegistry, Depends(get_turn_registry)],
 ) -> None:
-    delete_agent_session(_own_session(db, user, session_id), db)
+    """Async so task.cancel() runs on the event loop that owns the task,
+    same reason as the cancel route above."""
+    delete_agent_session(_own_session(db, user, session_id), db, turns)
 
 
 @router.get(
@@ -388,7 +400,5 @@ async def cancel(
 ) -> dict[str, bool]:
     """Async so task.cancel() runs on the event loop that owns the task."""
     session = _own_session(db, user, session_id)
-    cancelled = any(
-        turns.cancel(m.id) for m in session.messages if m.status == "streaming"
-    )
+    cancelled = cancel_session_turns(db, session, turns)
     return {"cancelled": cancelled}

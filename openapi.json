@@ -448,8 +448,11 @@
         "mapping": {
          "change-card": "#/components/schemas/ChangeCardPart",
          "figure": "#/components/schemas/FigurePart",
+         "output": "#/components/schemas/SubagentOutputPart",
          "report-ref": "#/components/schemas/ReportRefPart",
          "run-ref": "#/components/schemas/RunRefPart",
+         "subagent-input": "#/components/schemas/SubagentInputPart",
+         "subagent-ref": "#/components/schemas/SubagentRefPart",
          "text": "#/components/schemas/TextPart",
          "tool-call": "#/components/schemas/ToolCallPart"
         },
@@ -473,6 +476,15 @@
         },
         {
          "$ref": "#/components/schemas/FigurePart"
+        },
+        {
+         "$ref": "#/components/schemas/SubagentInputPart"
+        },
+        {
+         "$ref": "#/components/schemas/SubagentOutputPart"
+        },
+        {
+         "$ref": "#/components/schemas/SubagentRefPart"
         }
        ]
       },
@@ -1017,10 +1029,45 @@
       "title": "Name",
       "type": "string"
      },
+     "parent_message_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Parent Message Id"
+     },
+     "parent_session_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Parent Session Id"
+     },
      "project_id": {
       "format": "uuid",
       "title": "Project Id",
       "type": "string"
+     },
+     "subagent_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Subagent Name"
      },
      "updated_at": {
       "format": "date-time",
@@ -3216,8 +3263,20 @@
     "type": "object"
    },
    "MonitorResponse": {
-    "description": "One armed or settled watch over a run or Prefect task.",
+    "description": "One armed or settled watch over a run, Prefect task, or subagent.",
     "properties": {
+     "child_session_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Child Session Id"
+     },
      "id": {
       "format": "uuid",
       "title": "Id",
@@ -3226,7 +3285,8 @@
      "kind": {
       "enum": [
        "run",
-       "task"
+       "task",
+       "subagent"
       ],
       "title": "Kind",
       "type": "string"
@@ -6020,6 +6080,145 @@
     "title": "StatisticsParams",
     "type": "object"
    },
+   "SubagentDispatchRequest": {
+    "description": "A parent turn's dispatch call, relayed to the back channel to spawn\nthe child session.",
+    "properties": {
+     "call_id": {
+      "anyOf": [
+       {
+        "maxLength": 255,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Call Id"
+     },
+     "input": {
+      "additionalProperties": true,
+      "title": "Input",
+      "type": "object"
+     },
+     "name": {
+      "maxLength": 255,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "input"
+    ],
+    "title": "SubagentDispatchRequest",
+    "type": "object"
+   },
+   "SubagentDispatchResponse": {
+    "properties": {
+     "monitor_id": {
+      "format": "uuid",
+      "title": "Monitor Id",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "session_id": {
+      "format": "uuid",
+      "title": "Session Id",
+      "type": "string"
+     },
+     "status": {
+      "const": "dispatched",
+      "title": "Status",
+      "type": "string"
+     }
+    },
+    "required": [
+     "monitor_id",
+     "session_id",
+     "name",
+     "status"
+    ],
+    "title": "SubagentDispatchResponse",
+    "type": "object"
+   },
+   "SubagentInputPart": {
+    "description": "The input a dispatch call handed to a subagent, replayed in the parent turn.",
+    "properties": {
+     "input": {
+      "additionalProperties": true,
+      "title": "Input",
+      "type": "object"
+     },
+     "type": {
+      "const": "subagent-input",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "type",
+     "input"
+    ],
+    "title": "SubagentInputPart",
+    "type": "object"
+   },
+   "SubagentOutputPart": {
+    "description": "A subagent's own turn result, the phase 1 ``SubagentEnvelope`` shape\n(``output``, ``error``, ``requests``, ``input_tokens``, ``output_tokens``).",
+    "properties": {
+     "envelope": {
+      "additionalProperties": true,
+      "title": "Envelope",
+      "type": "object"
+     },
+     "type": {
+      "const": "output",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "type",
+     "envelope"
+    ],
+    "title": "SubagentOutputPart",
+    "type": "object"
+   },
+   "SubagentRefPart": {
+    "description": "A dispatched subagent call as the parent session sees it, a link to\nthe child session plus the envelope it resumed with.",
+    "properties": {
+     "envelope": {
+      "additionalProperties": true,
+      "title": "Envelope",
+      "type": "object"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "session_id": {
+      "format": "uuid",
+      "title": "Session Id",
+      "type": "string"
+     },
+     "type": {
+      "const": "subagent-ref",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "type",
+     "session_id",
+     "name",
+     "envelope"
+    ],
+    "title": "SubagentRefPart",
+    "type": "object"
+   },
    "TaskListItem": {
     "description": "One owned task row in the listing, with its live Prefect-mapped state.",
     "properties": {
@@ -7583,7 +7782,7 @@
   },
   "/api/v1/admin/sessions/{session_id}": {
    "delete": {
-    "description": "Delete any assistant session (admin only).",
+    "description": "Delete any assistant session (admin only).\n\nAsync so task.cancel() runs on the event loop that owns the task, same\nreason as the agent-facing cancel/delete routes.",
     "operationId": "delete_session_admin_api_v1_admin_sessions__session_id__delete",
     "parameters": [
      {
@@ -8994,6 +9193,25 @@
        "description": "JSON filter AST",
        "title": "Filter Q"
       }
+     },
+     {
+      "description": "List this message's child sessions instead",
+      "in": "query",
+      "name": "parent_message",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "uuid",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "List this message's child sessions instead",
+       "title": "Parent Message"
+      }
      }
     ],
     "responses": {
@@ -9070,6 +9288,7 @@
   },
   "/api/v1/agent/sessions/{session_id}": {
    "delete": {
+    "description": "Async so task.cancel() runs on the event loop that owns the task,\nsame reason as the cancel route above.",
     "operationId": "delete_session_api_v1_agent_sessions__session_id__delete",
     "parameters": [
      {
@@ -9622,6 +9841,59 @@
      }
     },
     "summary": "Post Message",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/subagents": {
+   "post": {
+    "description": "Spawn ``body.name``'s child session off the calling turn and start its\nown turn in the background.\n\nDispatch spends budget and grants may write, matching the runs back\nchannel's own EDITOR requirement.",
+    "operationId": "create_subagent_dispatch_api_v1_agent_subagents_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SubagentDispatchRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SubagentDispatchResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Create Subagent Dispatch",
     "tags": [
      "agent"
     ]

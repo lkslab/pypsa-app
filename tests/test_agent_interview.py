@@ -95,3 +95,14 @@ def test_consultant_carries_the_monitor_rule() -> None:
     assert "monitor is already armed" in normalized
     assert "Never poll, wait or re-call a status tool" in normalized
     assert "never re-arm a monitor" in normalized
+
+
+def test_consultant_carries_the_dispatch_rule() -> None:
+    """A dispatch returns a pending result delivered later in a resume
+    message. An error brief is relayed plainly, then retried narrower or set
+    aside. A dispatched specialist is never polled."""
+    normalized = " ".join(CONSULTANT.split())
+    assert "hands work to a specialist and returns a pending result" in normalized
+    assert "specialist's brief arrives later in a resume message" in normalized
+    assert "retried narrower or" in normalized
+    assert "Never poll for a dispatched specialist" in normalized

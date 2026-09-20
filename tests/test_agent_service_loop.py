@@ -121,11 +121,13 @@ def _subagent_request(
     project: ProjectDirInfo | None = None,
     exec_config: ExecConfig | None = None,
     knowledge: KnowledgeConfig | None = None,
+    prompt: str | None = None,
 ) -> TurnRequest:
     return TurnRequest(
         session_id="s1",
         message_id="m1",
         user_id="u1",
+        prompt=prompt,
         subagent=SubagentBlock(
             name=name,
             input=subagent_input or {"question": "What is peak load?"},
@@ -1040,6 +1042,87 @@ async def test_subagent_block_runs_the_fixture_and_ends_with_an_envelope(
     assert output["input_tokens"] > 0
 
 
+async def test_subagent_block_without_prompt_opens_with_rendered_input() -> None:
+    """A fresh dispatch (no `prompt`) still opens with `render_prompt`'s
+    rendering of the subagent's input."""
+    config = fixture_config(name="scout-fresh", output_model=None)
+    register(config)
+    try:
+        received: list[list] = []
+
+        async def stream_model(messages, info: AgentInfo):
+            received.append(list(messages))
+            yield "ok"
+
+        request = _subagent_request(
+            name="scout-fresh", subagent_input={"question": "What is peak load?"}
+        )
+        with build_agent(config).override(
+            model=FunctionModel(stream_function=stream_model)
+        ):
+            [e async for e in turn_events(request)]
+
+        assert received
+        prompts = [
+            part.content
+            for part in received[0][-1].parts
+            if part.part_kind == "user-prompt"
+        ]
+        assert prompts == ["question: What is peak load?"]
+    finally:
+        unregister(config.name)
+
+
+async def test_subagent_block_with_prompt_resumes_over_recorded_history() -> None:
+    """A resumed child turn (`prompt` set alongside `subagent`) opens with
+    the monitor outcome text as its new user message, laid over the recorded
+    history from the interrupted run, never a re-rendered `render_prompt`."""
+    config = fixture_config(name="scout-resume", output_model=None)
+    register(config)
+    try:
+
+        async def first_stream(messages, info: AgentInfo):
+            yield "first reply"
+
+        with build_agent(config).override(
+            model=FunctionModel(stream_function=first_stream)
+        ):
+            first_events = [
+                e async for e in turn_events(_subagent_request(name="scout-resume"))
+            ]
+        recorded_messages = next(d for n, d in first_events if n == "history")[
+            "messages"
+        ]
+
+        received: list[list] = []
+
+        async def resume_stream(messages, info: AgentInfo):
+            received.append(list(messages))
+            yield "resumed reply"
+
+        resume_request = _subagent_request(
+            name="scout-resume",
+            history=[RecordedEntry(messages=recorded_messages)],
+            prompt="Monitor outcome: build succeeded.",
+        )
+        with build_agent(config).override(
+            model=FunctionModel(stream_function=resume_stream)
+        ):
+            [e async for e in turn_events(resume_request)]
+
+        assert received, "the resumed turn never reached the model"
+        seen_parts = [part.part_kind for m in received[0] for part in m.parts]
+        assert "text" in seen_parts  # the first turn's assistant reply, replayed
+        prompts = [
+            part.content
+            for part in received[0][-1].parts
+            if part.part_kind == "user-prompt"
+        ]
+        assert prompts == ["Monitor outcome: build succeeded."]
+    finally:
+        unregister(config.name)
+
+
 async def test_subagent_streams_tool_events_and_ends_with_an_envelope(
     registered_fixture,
 ) -> None:
@@ -1291,7 +1374,7 @@ async def test_subagent_invalid_input_yields_refusal_envelope(
     assert "errors.pydantic.dev" not in error["message"]
 
 
-def test_turn_request_requires_prompt_or_subagent() -> None:
+def test_turn_request_requires_prompt_when_subagent_is_also_absent() -> None:
     with pytest.raises(ValidationError):
         TurnRequest(
             session_id="s1",
@@ -1306,18 +1389,20 @@ def test_turn_request_requires_prompt_or_subagent() -> None:
         )
 
 
-def test_turn_request_rejects_prompt_together_with_subagent() -> None:
-    with pytest.raises(ValidationError):
-        TurnRequest(
-            session_id="s1",
-            message_id="m1",
-            user_id="u1",
-            prompt="hi",
-            subagent=SubagentBlock(name="fixture_scout", input={"question": "q"}),
-            model=ModelConfig(
-                model="claude-sonnet-4-5",
-                api_key="k",
-                base_url="https://api.anthropic.com/v1/",
-            ),
-            app=AppConfig(base_url="http://app:8000", turn_token="tok"),
-        )
+def test_turn_request_allows_prompt_together_with_subagent() -> None:
+    """In a resumed child turn, `prompt` is the new user message laid over
+    `subagent`'s recorded history, not mutually exclusive with it."""
+    request = TurnRequest(
+        session_id="s1",
+        message_id="m1",
+        user_id="u1",
+        prompt="hi",
+        subagent=SubagentBlock(name="fixture_scout", input={"question": "q"}),
+        model=ModelConfig(
+            model="claude-sonnet-4-5",
+            api_key="k",
+            base_url="https://api.anthropic.com/v1/",
+        ),
+        app=AppConfig(base_url="http://app:8000", turn_token="tok"),
+    )
+    assert request.prompt == "hi"

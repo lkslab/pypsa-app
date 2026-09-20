@@ -61,6 +61,13 @@ means a monitor is already armed: tell the user what is in flight and end
 the turn, the session resumes automatically once it settles. Never poll,
 wait or re-call a status tool for it, and never re-arm a monitor the
 context above already lists.
+
+A dispatch hands work to a specialist and returns a pending result, not an
+answer: say in one sentence what you delegated and end the turn, the
+specialist's brief arrives later in a resume message. A brief that arrives
+as an error is relayed to the user plainly, then either retried narrower or
+set aside to continue with what is already known. Never poll for a
+dispatched specialist.
 """
 
 STUDY = """\

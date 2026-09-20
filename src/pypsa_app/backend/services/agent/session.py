@@ -33,12 +33,18 @@ if TYPE_CHECKING:
 
     from pypsa_app.backend.models import User
     from pypsa_app.backend.pagination import FilteredListParams
+    from pypsa_app.backend.services.agent.turns import TurnRegistry
 
 logger = logging.getLogger(__name__)
 
 _SESSION_FIELD_MAP: FieldMap = {}
 
 TITLE_MAX_LENGTH = 80
+
+# Guards the tree walk against a stray cycle in the data, well past any
+# real subagent nesting (a separate, model-facing cap lives on the dispatch
+# side).
+_MAX_DESCENDANT_DEPTH = 20
 
 
 class TurnInProgressError(DomainError):
@@ -57,6 +63,13 @@ class UnknownSkillError(DomainError):
     """Refused: activation named a skill the app does not know."""
 
     status_code = 422
+
+
+class SubagentSessionError(DomainError):
+    """Refused: a subagent's own child session is read-only outside the
+    resume path that carries its monitor's outcome back to the parent."""
+
+    status_code = 409
 
 
 @dataclass(frozen=True)
@@ -86,7 +99,14 @@ def open_turn(
     still-default-named session from its first message, adds the user and
     streaming assistant messages, commits, and returns the assistant message
     id with the history `TurnRegistry.start` sends onward.
+
+    Refuses a subagent's own child session outright: the resume path that
+    carries its monitor's outcome to the parent never goes through here, so a
+    posted user message on one is never legitimate.
     """
+    if session.subagent_name is not None:
+        msg = "This session belongs to a subagent and is read-only."
+        raise SubagentSessionError(msg)
     if agent_capability(db, user.id).state != "ready":
         msg = "The assistant is not configured. Set an LLM provider in Settings."
         raise AssistantUnavailableError(msg)
@@ -132,8 +152,83 @@ def activate_skill(db: Session, session: AgentSession, skill: str) -> None:
     db.commit()
 
 
-def delete_agent_session(session: AgentSession, db: Session) -> None:
-    """Delete a session and its messages. The project directory is untouched."""
+def _direct_children(db: Session, session: AgentSession) -> list[AgentSession]:
+    """The sessions spawned from one of ``session``'s own messages."""
+    message_ids = [m.id for m in session.messages]
+    if not message_ids:
+        return []
+    return list(
+        db.scalars(
+            select(AgentSession).where(AgentSession.parent_message_id.in_(message_ids))
+        )
+    )
+
+
+def descendant_sessions(
+    db: Session, session: AgentSession, *, _depth: int = 0
+) -> list[AgentSession]:
+    """Every child, grandchild, ... session spawned (transitively) from a
+    message in ``session``, pre-order (a session always precedes its own
+    descendants).
+
+    Recurses one generation at a time, bounded by ``_MAX_DESCENDANT_DEPTH``
+    against a stray cycle in the data.
+    """
+    if _depth >= _MAX_DESCENDANT_DEPTH:
+        return []
+    children = _direct_children(db, session)
+    descendants = list(children)
+    for child in children:
+        descendants.extend(descendant_sessions(db, child, _depth=_depth + 1))
+    return descendants
+
+
+def _cancel_streaming_turns(turns: TurnRegistry, sessions: list[AgentSession]) -> bool:
+    """Cancel every still-streaming message's turn across ``sessions``.
+
+    Collects every result before reducing with ``any`` so a later session's
+    turn is never skipped just because an earlier one already cancelled.
+    """
+    results = [
+        turns.cancel(message.id)
+        for s in sessions
+        for message in s.messages
+        if message.status == "streaming"
+    ]
+    return any(results)
+
+
+def cancel_session_turns(
+    db: Session, session: AgentSession, turns: TurnRegistry
+) -> bool:
+    """Cancel ``session``'s own streaming turn and every descendant's, so
+    stopping a parent stops its children and grandchildren too.
+
+    A cancelled child's monitor falls out of the reconcile tick's own
+    ``cancelled`` decision on the next pass, no separate path needed here.
+    """
+    return _cancel_streaming_turns(turns, [session, *descendant_sessions(db, session)])
+
+
+def delete_agent_session(
+    session: AgentSession, db: Session, turns: TurnRegistry | None = None
+) -> None:
+    """Delete a session and its whole subagent tree. The project directory is
+    untouched.
+
+    When ``turns`` is given, cancels the session's own still-streaming turn
+    and every descendant's first, so nothing keeps running once its session
+    row is gone. The parent's own live turn is the one that dispatched the
+    children and could dispatch more, so it needs the same treatment. Deletes
+    the tree depth-first, leaves before their own parents, then the session
+    itself. ORM cascades take care of each session's own messages and
+    monitors.
+    """
+    descendants = descendant_sessions(db, session)
+    if turns is not None:
+        _cancel_streaming_turns(turns, [session, *descendants])
+    for child in reversed(descendants):
+        db.delete(child)
     db.delete(session)
     db.commit()
 

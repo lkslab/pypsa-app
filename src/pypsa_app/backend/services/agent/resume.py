@@ -30,10 +30,12 @@ from pypsa_app.backend.models import (
     AgentMonitor,
     AgentSession,
     MonitorKind,
+    MonitorState,
     utcnow,
 )
 from pypsa_app.backend.services.agent.history import build_history
 from pypsa_app.backend.services.agent.monitors import monitor_context, outcome_text
+from pypsa_app.backend.services.agent.subagents import subagent_block
 from pypsa_app.backend.services.project_workdir import project_dir
 
 logger = logging.getLogger(__name__)
@@ -144,6 +146,27 @@ def _prepare_delivery(delivery: Delivery) -> _Prepared | None:
             for monitor in ordered
             if monitor.kind == MonitorKind.RUN
         ]
+        # Only a FIRED subagent outcome carries child_session_id/envelope
+        # (EXPIRED's is just {"expired": True, ...}), so a cleared or
+        # expired monitor gets no ref chip, just its text paragraph above.
+        # Both keys are required on a FIRED outcome, indexed rather than
+        # `.get()`-defaulted so a malformed outcome raises here, before
+        # anything commits, for `start_resume_turn`'s own catch to un-claim
+        # cleanly, instead of reaching SubagentRefPart's required fields as
+        # a bad None.
+        parts += [
+            {
+                "type": "subagent-ref",
+                "session_id": cast("dict[str, Any]", monitor.outcome)[
+                    "child_session_id"
+                ],
+                "name": monitor.name,
+                "envelope": cast("dict[str, Any]", monitor.outcome)["envelope"],
+            }
+            for monitor in ordered
+            if monitor.kind == MonitorKind.SUBAGENT
+            and monitor.state == MonitorState.FIRED
+        ]
 
         # An "event" turn, a system-styled chat row the model still reads as user.
         user_message = AgentMessage(
@@ -171,6 +194,7 @@ def _prepare_delivery(delivery: Delivery) -> _Prepared | None:
             # cleanup below.
             monitors = monitor_context(db, session)
             project = session.project
+            block = subagent_block(db, session)
         except Exception:
             logger.warning(
                 "Delivery context build failed for session %s, deleting its"
@@ -194,23 +218,27 @@ def _prepare_delivery(delivery: Delivery) -> _Prepared | None:
             db.commit()
             return None
 
-        return _Prepared(
-            kwargs={
-                "session_id": session.id,
-                "message_id": assistant_message_id,
-                "user_id": session.user_id,
-                "history": history,
-                "prompt": text,
-                "project_id": session.project_id,
-                "workflow_url": project.workflow_url,
-                "workdir": project_dir(project),
-                "model": session.model,
-                "instructions": session.instructions,
-                "active_skill": session.active_skill,
-                "monitors": monitors,
-            },
-            event_message_id=event_message_id,
-        )
+        kwargs: dict[str, Any] = {
+            "session_id": session.id,
+            "message_id": assistant_message_id,
+            "user_id": session.user_id,
+            "history": history,
+            "prompt": text,
+            "project_id": session.project_id,
+            "workflow_url": project.workflow_url,
+            "workdir": project_dir(project),
+            "model": session.model,
+            "instructions": session.instructions,
+            "active_skill": session.active_skill,
+            "monitors": monitors,
+        }
+        # A resumed subagent (depth-1+) needs its dispatch block replayed so
+        # the child turn still knows which subagent it is. A consultant
+        # session has none, so the key is left out rather than sent as None.
+        if block is not None:
+            kwargs["subagent"] = block
+
+        return _Prepared(kwargs=kwargs, event_message_id=event_message_id)
 
 
 async def start_resume_turn(delivery: Delivery, turns: TurnRegistry) -> None:
