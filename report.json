@@ -1,0 +1,376 @@
+[
+ {
+  "route": "/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/networks/5e2be3cc-7355-44f4-884e-2825970daa82?view=map&carrier=AC",
+  "viewport": 1280,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/networks/5e2be3cc-7355-44f4-884e-2825970daa82?carrier=AC",
+  "errors": [
+   "404 http://localhost:8000/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)",
+   "404 http://localhost:8000/api/v1/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/diff",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_bd30297b_d6c7_4915_8899_8f4a89a1dfe6_networks_5e2be3cc_7355_44f4_884e_2825970daa82_view_map_carrier_AC-1280-light.png"
+ },
+ {
+  "route": "/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/networks/5e2be3cc-7355-44f4-884e-2825970daa82?view=map&carrier=AC",
+  "viewport": 1280,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/networks/5e2be3cc-7355-44f4-884e-2825970daa82?carrier=AC",
+  "errors": [
+   "404 http://localhost:8000/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_bd30297b_d6c7_4915_8899_8f4a89a1dfe6_networks_5e2be3cc_7355_44f4_884e_2825970daa82_view_map_carrier_AC-1280-dark.png"
+ },
+ {
+  "route": "/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/networks/5e2be3cc-7355-44f4-884e-2825970daa82?view=map&carrier=AC",
+  "viewport": 375,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/networks/5e2be3cc-7355-44f4-884e-2825970daa82?carrier=AC",
+  "errors": [
+   "404 http://localhost:8000/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_bd30297b_d6c7_4915_8899_8f4a89a1dfe6_networks_5e2be3cc_7355_44f4_884e_2825970daa82_view_map_carrier_AC-375-light.png"
+ },
+ {
+  "route": "/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/networks/5e2be3cc-7355-44f4-884e-2825970daa82?view=map&carrier=AC",
+  "viewport": 375,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/networks/5e2be3cc-7355-44f4-884e-2825970daa82?carrier=AC",
+  "errors": [
+   "404 http://localhost:8000/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_bd30297b_d6c7_4915_8899_8f4a89a1dfe6_networks_5e2be3cc_7355_44f4_884e_2825970daa82_view_map_carrier_AC-375-dark.png"
+ },
+ {
+  "route": "/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/networks/5e2be3cc-7355-44f4-884e-2825970daa82?view=map&carrier=AC&buscolor=c:Bus.marginal_price&buscmap=viridis",
+  "viewport": 1280,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/networks/5e2be3cc-7355-44f4-884e-2825970daa82?carrier=AC&buscolor=c%3ABus.marginal_price&buscmap=viridis",
+  "errors": [
+   "404 http://localhost:8000/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_bd30297b_d6c7_4915_8899_8f4a89a1dfe6_networks_5e2be3cc_7355_44f4_884e_2825970daa82_view_map_carrier_AC_buscolor_c_Bus_marginal_price_buscmap_viridis-1280-light.png"
+ },
+ {
+  "route": "/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/networks/5e2be3cc-7355-44f4-884e-2825970daa82?view=map&carrier=AC&buscolor=c:Bus.marginal_price&buscmap=viridis",
+  "viewport": 1280,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/networks/5e2be3cc-7355-44f4-884e-2825970daa82?carrier=AC&buscolor=c%3ABus.marginal_price&buscmap=viridis",
+  "errors": [
+   "404 http://localhost:8000/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_bd30297b_d6c7_4915_8899_8f4a89a1dfe6_networks_5e2be3cc_7355_44f4_884e_2825970daa82_view_map_carrier_AC_buscolor_c_Bus_marginal_price_buscmap_viridis-1280-dark.png"
+ },
+ {
+  "route": "/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/networks/5e2be3cc-7355-44f4-884e-2825970daa82?view=map&carrier=AC&buscolor=c:Bus.marginal_price&buscmap=viridis",
+  "viewport": 375,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/networks/5e2be3cc-7355-44f4-884e-2825970daa82?carrier=AC&buscolor=c%3ABus.marginal_price&buscmap=viridis",
+  "errors": [
+   "404 http://localhost:8000/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_bd30297b_d6c7_4915_8899_8f4a89a1dfe6_networks_5e2be3cc_7355_44f4_884e_2825970daa82_view_map_carrier_AC_buscolor_c_Bus_marginal_price_buscmap_viridis-375-light.png"
+ },
+ {
+  "route": "/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/networks/5e2be3cc-7355-44f4-884e-2825970daa82?view=map&carrier=AC&buscolor=c:Bus.marginal_price&buscmap=viridis",
+  "viewport": 375,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/networks/5e2be3cc-7355-44f4-884e-2825970daa82?carrier=AC&buscolor=c%3ABus.marginal_price&buscmap=viridis",
+  "errors": [
+   "404 http://localhost:8000/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_bd30297b_d6c7_4915_8899_8f4a89a1dfe6_networks_5e2be3cc_7355_44f4_884e_2825970daa82_view_map_carrier_AC_buscolor_c_Bus_marginal_price_buscmap_viridis-375-dark.png"
+ },
+ {
+  "route": "/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/networks/5e2be3cc-7355-44f4-884e-2825970daa82?view=map&carrier=AC&buscolor=c:Bus.marginal_price&branchcolor=s:flow&buscmap=magma&branchcmap=cividis",
+  "viewport": 1280,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/networks/5e2be3cc-7355-44f4-884e-2825970daa82?carrier=AC&buscolor=c%3ABus.marginal_price&branchcolor=s%3Aflow&buscmap=magma&branchcmap=cividis",
+  "errors": [
+   "404 http://localhost:8000/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_bd30297b_d6c7_4915_8899_8f4a89a1dfe6_networks_5e2be3cc_7355_44f4_884e_2825970daa82_view_map_carrier_AC_buscolor_c_Bus_marginal_price_branchcolor_s_flow_buscmap_magma_branchcmap_cividis-1280-light.png"
+ },
+ {
+  "route": "/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/networks/5e2be3cc-7355-44f4-884e-2825970daa82?view=map&carrier=AC&buscolor=c:Bus.marginal_price&branchcolor=s:flow&buscmap=magma&branchcmap=cividis",
+  "viewport": 1280,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/networks/5e2be3cc-7355-44f4-884e-2825970daa82?carrier=AC&buscolor=c%3ABus.marginal_price&branchcolor=s%3Aflow&buscmap=magma&branchcmap=cividis",
+  "errors": [
+   "404 http://localhost:8000/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)",
+   "404 http://localhost:8000/api/v1/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/diff",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_bd30297b_d6c7_4915_8899_8f4a89a1dfe6_networks_5e2be3cc_7355_44f4_884e_2825970daa82_view_map_carrier_AC_buscolor_c_Bus_marginal_price_branchcolor_s_flow_buscmap_magma_branchcmap_cividis-1280-dark.png"
+ },
+ {
+  "route": "/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/networks/5e2be3cc-7355-44f4-884e-2825970daa82?view=map&carrier=AC&buscolor=c:Bus.marginal_price&branchcolor=s:flow&buscmap=magma&branchcmap=cividis",
+  "viewport": 375,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/networks/5e2be3cc-7355-44f4-884e-2825970daa82?carrier=AC&buscolor=c%3ABus.marginal_price&branchcolor=s%3Aflow&buscmap=magma&branchcmap=cividis",
+  "errors": [
+   "404 http://localhost:8000/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_bd30297b_d6c7_4915_8899_8f4a89a1dfe6_networks_5e2be3cc_7355_44f4_884e_2825970daa82_view_map_carrier_AC_buscolor_c_Bus_marginal_price_branchcolor_s_flow_buscmap_magma_branchcmap_cividis-375-light.png"
+ },
+ {
+  "route": "/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/networks/5e2be3cc-7355-44f4-884e-2825970daa82?view=map&carrier=AC&buscolor=c:Bus.marginal_price&branchcolor=s:flow&buscmap=magma&branchcmap=cividis",
+  "viewport": 375,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/networks/5e2be3cc-7355-44f4-884e-2825970daa82?carrier=AC&buscolor=c%3ABus.marginal_price&branchcolor=s%3Aflow&buscmap=magma&branchcmap=cividis",
+  "errors": [
+   "404 http://localhost:8000/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_bd30297b_d6c7_4915_8899_8f4a89a1dfe6_networks_5e2be3cc_7355_44f4_884e_2825970daa82_view_map_carrier_AC_buscolor_c_Bus_marginal_price_branchcolor_s_flow_buscmap_magma_branchcmap_cividis-375-dark.png"
+ },
+ {
+  "route": "/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/networks/5e2be3cc-7355-44f4-884e-2825970daa82?view=map&carrier=AC&size=s:optimal_capacity&buscolor=s:energy_balance",
+  "viewport": 1280,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/networks/5e2be3cc-7355-44f4-884e-2825970daa82?carrier=AC&size=s%3Aoptimal_capacity&buscolor=s%3Aenergy_balance",
+  "errors": [
+   "404 http://localhost:8000/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_bd30297b_d6c7_4915_8899_8f4a89a1dfe6_networks_5e2be3cc_7355_44f4_884e_2825970daa82_view_map_carrier_AC_size_s_optimal_capacity_buscolor_s_energy_balance-1280-light.png"
+ },
+ {
+  "route": "/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/networks/5e2be3cc-7355-44f4-884e-2825970daa82?view=map&carrier=AC&size=s:optimal_capacity&buscolor=s:energy_balance",
+  "viewport": 1280,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/networks/5e2be3cc-7355-44f4-884e-2825970daa82?carrier=AC&size=s%3Aoptimal_capacity&buscolor=s%3Aenergy_balance",
+  "errors": [
+   "404 http://localhost:8000/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_bd30297b_d6c7_4915_8899_8f4a89a1dfe6_networks_5e2be3cc_7355_44f4_884e_2825970daa82_view_map_carrier_AC_size_s_optimal_capacity_buscolor_s_energy_balance-1280-dark.png"
+ },
+ {
+  "route": "/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/networks/5e2be3cc-7355-44f4-884e-2825970daa82?view=map&carrier=AC&size=s:optimal_capacity&buscolor=s:energy_balance",
+  "viewport": 375,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/networks/5e2be3cc-7355-44f4-884e-2825970daa82?carrier=AC&size=s%3Aoptimal_capacity&buscolor=s%3Aenergy_balance",
+  "errors": [
+   "404 http://localhost:8000/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_bd30297b_d6c7_4915_8899_8f4a89a1dfe6_networks_5e2be3cc_7355_44f4_884e_2825970daa82_view_map_carrier_AC_size_s_optimal_capacity_buscolor_s_energy_balance-375-light.png"
+ },
+ {
+  "route": "/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/networks/5e2be3cc-7355-44f4-884e-2825970daa82?view=map&carrier=AC&size=s:optimal_capacity&buscolor=s:energy_balance",
+  "viewport": 375,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/networks/5e2be3cc-7355-44f4-884e-2825970daa82?carrier=AC&size=s%3Aoptimal_capacity&buscolor=s%3Aenergy_balance",
+  "errors": [
+   "404 http://localhost:8000/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_bd30297b_d6c7_4915_8899_8f4a89a1dfe6_networks_5e2be3cc_7355_44f4_884e_2825970daa82_view_map_carrier_AC_size_s_optimal_capacity_buscolor_s_energy_balance-375-dark.png"
+ },
+ {
+  "route": "/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/networks/5e2be3cc-7355-44f4-884e-2825970daa82?view=tables",
+  "viewport": 1280,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/networks/5e2be3cc-7355-44f4-884e-2825970daa82?view=tables",
+  "errors": [
+   "404 http://localhost:8000/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)",
+   "404 http://localhost:8000/api/v1/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/diff",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [
+    "table.w-full.caption-bottom",
+    "thead.[&_tr]:border-b.sticky",
+    "tr.border-b.transition-colors",
+    "th.h-10.px-2",
+    "th.h-10.px-2"
+   ],
+   "count": 1523
+  },
+  "file": "projects_bd30297b_d6c7_4915_8899_8f4a89a1dfe6_networks_5e2be3cc_7355_44f4_884e_2825970daa82_view_tables-1280-light.png"
+ },
+ {
+  "route": "/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/networks/5e2be3cc-7355-44f4-884e-2825970daa82?view=tables",
+  "viewport": 1280,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/networks/5e2be3cc-7355-44f4-884e-2825970daa82?view=tables",
+  "errors": [
+   "404 http://localhost:8000/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)",
+   "404 http://localhost:8000/api/v1/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/diff",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [
+    "table.w-full.caption-bottom",
+    "thead.[&_tr]:border-b.sticky",
+    "tr.border-b.transition-colors",
+    "th.h-10.px-2",
+    "th.h-10.px-2"
+   ],
+   "count": 1523
+  },
+  "file": "projects_bd30297b_d6c7_4915_8899_8f4a89a1dfe6_networks_5e2be3cc_7355_44f4_884e_2825970daa82_view_tables-1280-dark.png"
+ },
+ {
+  "route": "/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/networks/5e2be3cc-7355-44f4-884e-2825970daa82?view=tables",
+  "viewport": 375,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/networks/5e2be3cc-7355-44f4-884e-2825970daa82?view=tables",
+  "errors": [
+   "404 http://localhost:8000/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [
+    "table.w-full.caption-bottom",
+    "thead.[&_tr]:border-b.sticky",
+    "tr.border-b.transition-colors",
+    "th.h-10.px-2",
+    "span#base-ui-_r_2f_.inline-flex"
+   ],
+   "count": 2134
+  },
+  "file": "projects_bd30297b_d6c7_4915_8899_8f4a89a1dfe6_networks_5e2be3cc_7355_44f4_884e_2825970daa82_view_tables-375-light.png"
+ },
+ {
+  "route": "/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/networks/5e2be3cc-7355-44f4-884e-2825970daa82?view=tables",
+  "viewport": 375,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/networks/5e2be3cc-7355-44f4-884e-2825970daa82?view=tables",
+  "errors": [
+   "404 http://localhost:8000/api/v1/auth/me",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)",
+   "404 http://localhost:8000/api/v1/projects/bd30297b-d6c7-4915-8899-8f4a89a1dfe6/diff",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [
+    "table.w-full.caption-bottom",
+    "thead.[&_tr]:border-b.sticky",
+    "tr.border-b.transition-colors",
+    "th.h-10.px-2",
+    "span#base-ui-_r_2p_.inline-flex"
+   ],
+   "count": 2134
+  },
+  "file": "projects_bd30297b_d6c7_4915_8899_8f4a89a1dfe6_networks_5e2be3cc_7355_44f4_884e_2825970daa82_view_tables-375-dark.png"
+ }
+]
