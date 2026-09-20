@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, ListChecks, Loader2, Play } from "lucide-react"
+import { ChevronDown, ChevronRight, ListChecks, Loader2, Play, Workflow } from "lucide-react"
 import { useState } from "react"
 import { Link } from "react-router"
 import { RunStatusBadge } from "@/components/run-status"
@@ -8,6 +8,9 @@ import { formatClock } from "@/lib/format"
 import { projectPath } from "@/lib/open"
 import { readString, writeString } from "@/lib/storage"
 import { useTick } from "@/lib/use-tick"
+import { useTabStore } from "@/stores/tabs"
+import { useWorkspaceLayout } from "@/stores/workspace-layout"
+import { useSubagentTurn } from "./subagent"
 
 const ROW_CLASS = "flex items-center gap-2.5 px-2.5 py-1 text-2xs"
 
@@ -21,9 +24,11 @@ const ROW_CLASS = "flex items-center gap-2.5 px-2.5 py-1 text-2xs"
 export function MonitorCard({
   monitors,
   sessionId,
+  onSubagentSettled,
 }: {
   monitors: MonitorResponse[]
   sessionId: string
+  onSubagentSettled?: (childSessionId: string) => void
 }) {
   // Tick only while there is something to count up; with no monitors the card
   // renders null, so an interval here would spin for the pane's whole lifetime.
@@ -61,13 +66,11 @@ export function MonitorCard({
         </button>
       )}
       {!(showHeader && collapsed) &&
-        monitors.map((m) =>
-          m.kind === "run" ? (
-            <MonitorRunRow key={m.id} monitor={m} />
-          ) : (
-            <MonitorTaskRow key={m.id} monitor={m} />
-          ),
-        )}
+        monitors.map((m) => {
+          if (m.kind === "run") return <MonitorRunRow key={m.id} monitor={m} />
+          if (m.kind === "task") return <MonitorTaskRow key={m.id} monitor={m} />
+          return <MonitorSubagentRow key={m.id} monitor={m} onSettled={onSubagentSettled} />
+        })}
     </div>
   )
 }
@@ -127,12 +130,55 @@ function MonitorTaskRow({ monitor }: { monitor: MonitorResponse }) {
   )
 }
 
+/**
+ * A watched subagent: name, the child's current tool once the stream reports
+ * one, elapsed, and a chevron. The whole row opens the child transcript; inert
+ * without a project or a child session to point at. No status badge - the tool
+ * name carries what the child is doing, and clears once it settles.
+ */
+function MonitorSubagentRow({
+  monitor,
+  onSettled,
+}: {
+  monitor: MonitorResponse
+  onSettled?: (childSessionId: string) => void
+}) {
+  const activeProjectId = useTabStore((s) => s.activeProjectId)
+  const openSubagent = useWorkspaceLayout((s) => s.openSubagent)
+  const childId = monitor.child_session_id ?? null
+  const { currentTool } = useSubagentTurn(childId, () => {
+    if (childId) onSettled?.(childId)
+  })
+  const canOpen = !!activeProjectId && !!childId
+
+  return (
+    <button
+      type="button"
+      disabled={!canOpen}
+      onClick={() => {
+        if (activeProjectId && childId) openSubagent(activeProjectId, childId)
+      }}
+      className={`${ROW_CLASS} w-full ${canOpen ? "hover:bg-accent" : ""}`}
+    >
+      <Workflow className="size-3 shrink-0 text-muted-foreground" />
+      <span className="min-w-0 flex-1 truncate font-medium">{monitor.name}</span>
+      {currentTool && <span className="shrink-0 truncate text-muted-foreground">{currentTool}</span>}
+      <span className="shrink-0 tabular-nums text-muted-foreground">
+        {formatClock(monitor.started_at)}
+      </span>
+      <ChevronRight className="size-3 shrink-0 text-muted-foreground" />
+    </button>
+  )
+}
+
 /** Renders counts like `1 run and 1 task`, `2 runs`, or `1 task`, one clause per monitor kind, in order. */
 function monitorSummary(monitors: MonitorResponse[]): string {
   const runs = monitors.filter((m) => m.kind === "run").length
   const tasks = monitors.filter((m) => m.kind === "task").length
+  const subagents = monitors.filter((m) => m.kind === "subagent").length
   const parts: string[] = []
   if (runs > 0) parts.push(`${runs} run${runs === 1 ? "" : "s"}`)
   if (tasks > 0) parts.push(`${tasks} task${tasks === 1 ? "" : "s"}`)
+  if (subagents > 0) parts.push(`${subagents} subagent${subagents === 1 ? "" : "s"}`)
   return parts.join(" and ")
 }

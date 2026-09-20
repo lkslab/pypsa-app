@@ -147,6 +147,15 @@ export function ChatPane({
     setAwaitingResume(true)
   }, [runMonitors, activeRuns, qc, sessionId])
 
+  // Live pickup for a subagent monitor: MonitorCard's own useSubagentTurn calls
+  // this once the child's turn settles, the same trigger the run settle effect
+  // above uses, reusing the same resume-poll machinery.
+  const handleSubagentSettled = (_childSessionId: string) => {
+    qc.invalidateQueries({ queryKey: keys.agentSessions() })
+    qc.invalidateQueries({ queryKey: keys.agentMessages(sessionId) })
+    setAwaitingResume(true)
+  }
+
   // The settle above races the server's not-yet-committed resume turn, so poll
   // the messages until it arrives (the resume effect then arms it) or give up.
   useEffect(() => {
@@ -350,7 +359,13 @@ export function ChatPane({
         </ConversationContent>
       </Conversation>
       <div className="px-6 pb-4">
-        {!streaming && <MonitorCard monitors={monitors} sessionId={sessionId} />}
+        {!streaming && (
+          <MonitorCard
+            monitors={monitors}
+            sessionId={sessionId}
+            onSubagentSettled={handleSubagentSettled}
+          />
+        )}
         {composer}
       </div>
     </div>
