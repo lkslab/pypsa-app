@@ -8,7 +8,7 @@ import { ModelPicker } from "./ModelPicker"
 import { MonitorCard } from "./MonitorCard"
 import { SlashMenu } from "./SlashMenu"
 import { matchSlashCommands } from "./slash-commands"
-import { partsText, type TurnView } from "./turn"
+import { partsText, toTurnView, type TurnView } from "./turn"
 import { type AgentTurnStatus, useAgentTurn } from "@/lib/api/agent-stream"
 import type { AgentMessageResponse } from "@/lib/api/client"
 import {
@@ -370,28 +370,6 @@ export function ChatPane({
       </div>
     </div>
   )
-}
-
-function toTurnView(message: AgentMessageResponse, sessionId: string, error?: string): TurnView {
-  const { input_tokens, output_tokens, cache_read_tokens, cache_write_tokens } = message
-  return {
-    id: message.id,
-    sessionId,
-    role: message.role,
-    parts: message.parts.parts ?? [],
-    status: message.status,
-    createdAt: message.created_at,
-    error,
-    usage:
-      input_tokens != null && output_tokens != null
-        ? {
-            input_tokens,
-            output_tokens,
-            cache_read_tokens: cache_read_tokens ?? 0,
-            cache_write_tokens: cache_write_tokens ?? 0,
-          }
-        : null,
-  }
 }
 
 /** Maps the stream's status values onto the ones a rendered turn uses. */

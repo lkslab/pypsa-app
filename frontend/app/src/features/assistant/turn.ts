@@ -1,5 +1,5 @@
 import type { AgentUsage } from "@/lib/api/agent-stream"
-import type { MessagePart } from "@/lib/api/client"
+import type { AgentMessageResponse, MessagePart } from "@/lib/api/client"
 
 /**
  * The parts the chat can render. Extends the OpenAPI `MessagePart` with the
@@ -25,4 +25,28 @@ export interface TurnView {
 /** The plain text of a turn, tool calls and report links left out. */
 export function partsText(parts: MessagePart[]): string {
   return parts.map((p) => (p.type === "text" ? p.text : "")).join("")
+}
+
+/** A persisted message as a TurnView. `error` overrides the generic status text,
+ * e.g. with a stream's own wording or a subagent's envelope error. */
+export function toTurnView(message: AgentMessageResponse, sessionId: string, error?: string): TurnView {
+  const { input_tokens, output_tokens, cache_read_tokens, cache_write_tokens } = message
+  return {
+    id: message.id,
+    sessionId,
+    role: message.role,
+    parts: message.parts.parts ?? [],
+    status: message.status,
+    createdAt: message.created_at,
+    error,
+    usage:
+      input_tokens != null && output_tokens != null
+        ? {
+            input_tokens,
+            output_tokens,
+            cache_read_tokens: cache_read_tokens ?? 0,
+            cache_write_tokens: cache_write_tokens ?? 0,
+          }
+        : null,
+  }
 }
