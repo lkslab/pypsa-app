@@ -40,7 +40,7 @@ export function OutputCard({ envelope }: { envelope: SubagentEnvelope }) {
           Details
           <ChevronDown className="size-3 shrink-0 transition-transform group-data-[panel-open]/output-card:rotate-180" />
         </CollapsibleTrigger>
-        <CollapsibleContent className="flex flex-col gap-0.5 pt-1 pl-1 font-mono text-[11px] text-muted-foreground">
+        <CollapsibleContent className="flex flex-col gap-0.5 pt-1 pl-1 font-mono text-2xs text-muted-foreground">
           <FieldLines fields={fields} />
         </CollapsibleContent>
       </Collapsible>
