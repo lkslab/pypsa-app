@@ -183,4 +183,31 @@ describe("useSubagentTurn", () => {
     expect(result.current.currentTool).toBeNull()
     expect(result.current.envelope).toBeNull()
   })
+
+  it("fires onSettled once when it mounts against an already-terminal child", async () => {
+    http.route(MESSAGES_PATH, [{ ...streamingMessage, status: "complete" }], 200)
+    const onSettled = vi.fn()
+
+    const { result } = renderSubagentTurn("child-1", onSettled)
+
+    await waitFor(() => expect(result.current.phase).toBe("finished"))
+    await waitFor(() => expect(onSettled).toHaveBeenCalledTimes(1))
+
+    // Stays at one call - no live message ever armed, so the streaming->terminal
+    // settle effect never runs for this session.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    })
+    expect(onSettled).toHaveBeenCalledTimes(1)
+  })
+
+  it("never fires onSettled before the child's messages have loaded", async () => {
+    const onSettled = vi.fn()
+    renderSubagentTurn(null, onSettled)
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    })
+    expect(onSettled).not.toHaveBeenCalled()
+  })
 })

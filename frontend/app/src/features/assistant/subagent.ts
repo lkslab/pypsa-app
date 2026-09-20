@@ -6,7 +6,7 @@
  * through this instead of re-deriving it.
  */
 import { useEffect, useRef } from "react"
-import { useAgentTurn } from "@/lib/api/agent-stream"
+import { type AgentTurnStatus, useAgentTurn } from "@/lib/api/agent-stream"
 import type { AgentMessageResponse, MessagePart } from "@/lib/api/client"
 import { useAgentMessages } from "@/lib/api/queries"
 
@@ -50,20 +50,20 @@ export function dispatchTarget(summary: string): string | null {
   }
 }
 
-/** A field value as the right side of a `key: value` line: strings render bare, everything else as JSON. */
+/** A field value as the right side of a `key: value` line: strings render bare,
+ * everything else as JSON. Values always come from a JSON-decoded envelope or
+ * tool input, so stringify can neither throw nor return undefined. */
 export function formatFieldValue(value: unknown): string {
-  if (typeof value === "string") return value
-  try {
-    return JSON.stringify(value) ?? String(value)
-  } catch {
-    return String(value)
-  }
+  return typeof value === "string" ? value : JSON.stringify(value)
 }
 
 export interface SubagentTurnState {
   messages: AgentMessageResponse[] | undefined
   liveMessageId: string | null
   liveParts: MessagePart[]
+  /** The armed turn's own stream status, for the live message's status/error passthrough. */
+  status: AgentTurnStatus
+  error: string | null
   currentTool: string | null
   phase: "running" | "finished" | "failed"
   envelope: SubagentEnvelope | null
@@ -73,7 +73,10 @@ export interface SubagentTurnState {
  * A child session's own turn, mirroring ChatPane's live/persisted handover:
  * arms `useAgentTurn` on the newest streaming message and refetches once the
  * stream settles. `onSettled` fires exactly once per settled message id, ref-
- * guarded the same way ChatPane's `finishedRef` is.
+ * guarded the same way ChatPane's `finishedRef` is - and once more, ref-
+ * guarded per session id, when the hook mounts against a child whose messages
+ * are already terminal (a remounted monitor row whose stream this instance
+ * never observed), so a caller's awaitingResume still gets poked.
  */
 export function useSubagentTurn(sessionId: string | null, onSettled?: () => void): SubagentTurnState {
   const { data: messages, refetch } = useAgentMessages(sessionId ?? undefined)
@@ -108,5 +111,34 @@ export function useSubagentTurn(sessionId: string | null, onSettled?: () => void
     envelope?.error != null
   const phase: SubagentTurnState["phase"] = anyStreaming ? "running" : failed ? "failed" : "finished"
 
-  return { messages, liveMessageId, liveParts: turn.parts, currentTool, phase, envelope }
+  // Tracks whether this hook instance ever saw a live message, so the
+  // mount-terminal effect below only fires for a child it never watched
+  // running - a child that did run through to settle here is already
+  // covered by the settledRef effect above, and firing both would double-count.
+  const everRunningRef = useRef(false)
+  useEffect(() => {
+    if (liveMessageId) everRunningRef.current = true
+  }, [liveMessageId])
+
+  const mountTerminalRef = useRef<Set<string>>(new Set())
+  useEffect(() => {
+    if (!sessionId) return
+    if (!messages || messages.length === 0) return
+    if (phase === "running") return
+    if (everRunningRef.current) return
+    if (mountTerminalRef.current.has(sessionId)) return
+    mountTerminalRef.current.add(sessionId)
+    onSettled?.()
+  }, [sessionId, messages, phase, onSettled])
+
+  return {
+    messages,
+    liveMessageId,
+    liveParts: turn.parts,
+    status: turn.status,
+    error: turn.error,
+    currentTool,
+    phase,
+    envelope,
+  }
 }

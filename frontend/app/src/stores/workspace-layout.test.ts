@@ -135,6 +135,13 @@ describe("active chat session per project", () => {
     store().setActiveSession("nope", null)
     expect(store().activeSessions).toBe(before)
   })
+
+  it("clearing an unknown project with no subagent pointer either touches neither slice", () => {
+    store().setActiveSession("p1", "s1")
+    const beforeSubagent = store().subagentSessions
+    store().setActiveSession("nope", null)
+    expect(store().subagentSessions).toBe(beforeSubagent)
+  })
 })
 
 describe("open child pointer per project", () => {

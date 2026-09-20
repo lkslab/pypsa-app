@@ -13,21 +13,17 @@ import { IconButton } from "@/components/icon-button"
 import type { AgentUsage } from "@/lib/api/agent-stream"
 import type { FigurePart, MessagePart } from "@/lib/api/client"
 import { copyToClipboard } from "@/lib/clipboard"
+import { compactTokens } from "@/lib/format"
 import { projectPath } from "@/lib/open"
 import { ChangeCard } from "@/features/changes"
 import { RunChip } from "@/features/runs"
 import { useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { FigureCard } from "./FigureCard"
-import { OutputCard } from "./OutputCard"
+import { FieldLines, OutputCard } from "./OutputCard"
 import { SubagentChip } from "./SubagentChip"
-import { dispatchTarget, formatFieldValue, parseEnvelope } from "./subagent"
+import { dispatchTarget, parseEnvelope } from "./subagent"
 import { partsText, type ExtendedPart, type TurnView } from "./turn"
-
-/** Compact token count, e.g. 175,983 -> 175k. Under 1000 stays exact. */
-function compactTokens(n: number): string {
-  return n < 1000 ? String(n) : `${Math.floor(n / 1000)}k`
-}
 
 /** The token tooltip's text. Cached tokens only show once any were reused. */
 function tokenTooltip(usage: AgentUsage): string {
@@ -157,11 +153,7 @@ function EventMessage({ view }: { view: TurnView }) {
       ))}
       {subagentInputs.map((p, i) => (
         <div key={i} className="flex flex-col items-center gap-0.5">
-          {Object.entries(p.input).map(([key, value]) => (
-            <span key={key}>
-              {key}: {formatFieldValue(value)}
-            </span>
-          ))}
+          <FieldLines fields={p.input} />
         </div>
       ))}
     </div>

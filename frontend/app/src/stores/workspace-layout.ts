@@ -137,11 +137,16 @@ export const useWorkspaceLayout = create<WorkspaceLayoutState>()(
 
       setActiveSession: (projectId, sessionId) =>
         set((s) => {
+          const hadSubagent = projectId in s.subagentSessions
           const { [projectId]: _closed, ...subagentSessions } = s.subagentSessions
-          if (sessionId) return { activeSessions: { ...s.activeSessions, [projectId]: sessionId }, subagentSessions }
-          if (!(projectId in s.activeSessions)) return { subagentSessions }
+          if (sessionId)
+            return {
+              activeSessions: { ...s.activeSessions, [projectId]: sessionId },
+              ...(hadSubagent ? { subagentSessions } : {}),
+            }
+          if (!(projectId in s.activeSessions)) return hadSubagent ? { subagentSessions } : s
           const { [projectId]: _gone, ...activeSessions } = s.activeSessions
-          return { activeSessions, subagentSessions }
+          return { activeSessions, ...(hadSubagent ? { subagentSessions } : {}) }
         }),
 
       openSubagent: (projectId, sessionId) =>

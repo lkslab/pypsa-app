@@ -2,19 +2,13 @@ import { ArrowLeft, CircleStop, Workflow } from "lucide-react"
 import { useEffect } from "react"
 import { Conversation, ConversationContent } from "@/components/ai-elements/conversation"
 import { IconButton } from "@/components/icon-button"
-import { ApiError } from "@/lib/api/client"
 import { useAgentSession, useCancelAgentSession } from "@/lib/api/queries"
-import { formatClock, formatDuration } from "@/lib/format"
+import { compactTokens, formatClock, formatDuration } from "@/lib/format"
 import { useTick } from "@/lib/use-tick"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { ChatMessage } from "./ChatMessage"
 import { useSubagentTurn } from "./subagent"
-import { toTurnView } from "./turn"
-
-/** Compact token count, e.g. 175,983 -> 175k. Under 1000 stays exact. */
-function compactTokens(n: number): string {
-  return n < 1000 ? String(n) : `${Math.floor(n / 1000)}k`
-}
+import { liveStatus, toTurnView } from "./turn"
 
 /**
  * The read-only transcript of a dispatched child session, replacing the whole
@@ -32,12 +26,17 @@ export function SubagentView({ sessionId, projectId }: { sessionId: string; proj
   useTick(turn.phase === "running")
 
   // The parent may have been deleted (cascading the child with it) between
-  // opening the pointer and this session's own fetch resolving.
+  // opening the pointer and this session's own fetch resolving - a 404. Any
+  // other failure closes the pointer too, rather than leaving a blank panel
+  // with no Back button once retries are exhausted.
   useEffect(() => {
-    if (child.error instanceof ApiError && child.error.status === 404) closeSubagent(projectId)
-  }, [child.error, projectId, closeSubagent])
+    if (child.isError) closeSubagent(projectId)
+  }, [child.isError, projectId, closeSubagent])
 
-  if (!child.data) return null
+  // Gate on both fetches: between the session resolving and the messages
+  // fetch answering, phase would read "finished" with no messages yet and
+  // flash a 0 requests / 0 tokens line.
+  if (!child.data || !turn.messages) return null
 
   const depthTwo = !!parent.data?.subagent_name
   const parentName = parent.data?.name ?? "the parent"
@@ -118,7 +117,8 @@ export function SubagentView({ sessionId, projectId }: { sessionId: string; proj
                 sessionId,
                 role: "assistant",
                 parts: turn.liveParts,
-                status: "streaming",
+                status: liveStatus(turn.status),
+                error: turn.error,
               }}
               label={label}
               isLast

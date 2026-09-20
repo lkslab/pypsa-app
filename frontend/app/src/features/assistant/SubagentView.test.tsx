@@ -159,6 +159,39 @@ describe("SubagentView header", () => {
     expect(screen.getByText("1 requests / 15 tokens")).toBeInTheDocument()
     expect(screen.queryByText("Failed")).toBeNull()
   })
+
+  it("withholds the finished stats line until the child's own messages have loaded", async () => {
+    // The session fetch can resolve before the messages fetch does - delay the
+    // latter by hand so both requests land in flight at once, like the real ones.
+    let resolveMessages: (() => void) | undefined
+    const pending = new Promise<void>((resolve) => {
+      resolveMessages = resolve
+    })
+    const stubbed = globalThis.fetch
+    http.route("/api/v1/agent/sessions/child-1", session(), 200)
+    http.route("/api/v1/agent/sessions/parent-1", parentSession(), 200)
+    http.route("/api/v1/agent/sessions/child-1/messages", [inputEvent(), finishedMessage()], 200)
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: Request | string, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : input.url
+        if (url.includes("/messages")) await pending
+        return stubbed(input as string, init)
+      }),
+    )
+
+    const client = testQueryClient()
+    const { container } = render(<SubagentView sessionId="child-1" projectId="p1" />, {
+      wrapper: wrapper(client),
+    })
+
+    // Neither the session query nor the messages query has settled the panel yet.
+    expect(container).toBeEmptyDOMElement()
+
+    resolveMessages?.()
+    await waitFor(() => expect(screen.queryByText(/requests/)).toBeInTheDocument())
+    expect(screen.getByText("Investigate solar capacity")).toBeInTheDocument()
+  })
 })
 
 describe("SubagentView body", () => {
@@ -201,6 +234,13 @@ describe("SubagentView body", () => {
     setup({ messages: [inputEvent(), streamingMessage] })
 
     expect(await screen.findByText("Checking the network…")).toBeInTheDocument()
+  })
+
+  it("surfaces a live stream error through the same status mapping ChatPane uses", async () => {
+    ScriptedEventSource.script = [["error", { message: "boom live" }]]
+    setup({ messages: [inputEvent(), streamingMessage] })
+
+    expect(await screen.findByText("boom live")).toBeInTheDocument()
   })
 })
 
@@ -247,6 +287,17 @@ describe("SubagentView deleted parent", () => {
   it("closes the subagent pointer on a 404 for the child session itself", async () => {
     useWorkspaceLayout.setState({ subagentSessions: { p1: "child-1" }, activeSessions: {} })
     setup({ child: null })
+
+    await waitFor(() => expect(useWorkspaceLayout.getState().subagentSessions.p1).toBeUndefined())
+  })
+
+  it("closes the subagent pointer on a non-404 failure too, instead of a blank back-less panel", async () => {
+    useWorkspaceLayout.setState({ subagentSessions: { p1: "child-1" }, activeSessions: {} })
+    http.route("/api/v1/agent/sessions/child-1", { detail: "boom" }, 500)
+    http.route("/api/v1/agent/sessions/child-1/messages", [], 200)
+
+    const client = testQueryClient()
+    render(<SubagentView sessionId="child-1" projectId="p1" />, { wrapper: wrapper(client) })
 
     await waitFor(() => expect(useWorkspaceLayout.getState().subagentSessions.p1).toBeUndefined())
   })

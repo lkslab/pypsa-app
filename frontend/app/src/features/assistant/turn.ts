@@ -1,4 +1,4 @@
-import type { AgentUsage } from "@/lib/api/agent-stream"
+import type { AgentTurnStatus, AgentUsage } from "@/lib/api/agent-stream"
 import type { AgentMessageResponse, MessagePart } from "@/lib/api/client"
 
 /**
@@ -20,6 +20,14 @@ export interface TurnView {
   createdAt?: string
   usage?: AgentUsage | null
   error?: string | null
+}
+
+/** Maps the stream's status values onto the ones a rendered turn uses. */
+export function liveStatus(status: AgentTurnStatus): TurnView["status"] {
+  if (status === "error") return "error"
+  if (status === "cancelled") return "cancelled"
+  if (status === "done") return "complete"
+  return "streaming"
 }
 
 /** The plain text of a turn, tool calls and report links left out. */

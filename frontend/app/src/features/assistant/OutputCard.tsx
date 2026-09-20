@@ -2,6 +2,20 @@ import { ChevronDown } from "lucide-react"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { formatFieldValue, type SubagentEnvelope } from "./subagent"
 
+/** One `key: value` line per field, shared by the output card and the dispatch
+ * input event - the only two places a subagent's plain-object fields render. */
+export function FieldLines({ fields }: { fields: Record<string, unknown> }) {
+  return (
+    <>
+      {Object.entries(fields).map(([key, value]) => (
+        <span key={key}>
+          {key}: {formatFieldValue(value)}
+        </span>
+      ))}
+    </>
+  )
+}
+
 /**
  * A subagent's own turn result, the brief card its output ends on: a plain
  * summary on top, every output field folded underneath as `key: value` lines.
@@ -27,11 +41,7 @@ export function OutputCard({ envelope }: { envelope: SubagentEnvelope }) {
           <ChevronDown className="size-3 shrink-0 transition-transform group-data-[panel-open]/output-card:rotate-180" />
         </CollapsibleTrigger>
         <CollapsibleContent className="flex flex-col gap-0.5 pt-1 pl-1 font-mono text-[11px] text-muted-foreground">
-          {entries.map(([key, value]) => (
-            <span key={key}>
-              {key}: {formatFieldValue(value)}
-            </span>
-          ))}
+          <FieldLines fields={fields} />
         </CollapsibleContent>
       </Collapsible>
     </div>

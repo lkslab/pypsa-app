@@ -8,8 +8,8 @@ import { ModelPicker } from "./ModelPicker"
 import { MonitorCard } from "./MonitorCard"
 import { SlashMenu } from "./SlashMenu"
 import { matchSlashCommands } from "./slash-commands"
-import { partsText, toTurnView, type TurnView } from "./turn"
-import { type AgentTurnStatus, useAgentTurn } from "@/lib/api/agent-stream"
+import { liveStatus, partsText, toTurnView } from "./turn"
+import { useAgentTurn } from "@/lib/api/agent-stream"
 import type { AgentMessageResponse } from "@/lib/api/client"
 import {
   isTerminalRun,
@@ -370,12 +370,4 @@ export function ChatPane({
       </div>
     </div>
   )
-}
-
-/** Maps the stream's status values onto the ones a rendered turn uses. */
-function liveStatus(status: AgentTurnStatus): TurnView["status"] {
-  if (status === "error") return "error"
-  if (status === "cancelled") return "cancelled"
-  if (status === "done") return "complete"
-  return "streaming"
 }
