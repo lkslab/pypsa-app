@@ -780,6 +780,51 @@ async def test_evaluate_monitors_subagent_clears_on_deleted_message(
     assert monitor.outcome == {"status": "deleted"}
 
 
+def test_subagent_outcome_text_distinguishes_deleted_from_cancelled(
+    app: FastAPI, db: Session
+) -> None:
+    """A CLEARED subagent monitor must word "deleted" and "cancelled"
+    differently, not the generic "was cancelled" that used to cover both."""
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+
+    deleted = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.SUBAGENT,
+        subject_id=uuid.uuid4(),
+        name="researcher",
+        message="watching",
+    )
+    monitors_module._clear(deleted, {"status": "deleted"}, monitors_module.utcnow())
+
+    child = add_child_session(db, user, project)
+    message = add_message(db, child, status="cancelled")
+    cancelled = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.SUBAGENT,
+        subject_id=message.id,
+        name="reviewer",
+        message="watching",
+    )
+    monitors_module._clear(
+        cancelled,
+        {"status": "cancelled", "child_session_id": str(child.id)},
+        monitors_module.utcnow(),
+    )
+    db.commit()
+
+    assert (
+        monitors_module.outcome_text(db, deleted) == "Subagent researcher was deleted."
+    )
+    assert (
+        monitors_module.outcome_text(db, cancelled)
+        == "Subagent reviewer was cancelled."
+    )
+
+
 async def test_evaluate_monitors_subagent_streaming_past_deadline_expires(
     app: FastAPI, db: Session
 ) -> None:
@@ -853,6 +898,30 @@ def test_arm_by_subject_resolves_a_subagent_child_message(
     assert monitor.kind == MonitorKind.SUBAGENT
     assert monitor.name == "researcher"
     assert monitor.subject_id == message.id
+
+
+def test_arm_by_subject_rejects_the_childs_opening_event_row(
+    app: FastAPI, db: Session
+) -> None:
+    """The child's opening ``event`` row (its ``subagent-input`` part, always
+    empty of output) must not resolve as the watchable subject — only the
+    assistant row does — or arming on it would fire on the next tick with
+    nothing to report."""
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    child = add_child_session(db, user, project, subagent_name="researcher")
+    opening = add_message(db, child, role="event", status="complete")
+
+    with pytest.raises(monitors_module.MonitorSubjectNotFoundError):
+        monitors_module.arm_by_subject(
+            db,
+            session=session,
+            user=user,
+            project=project,
+            subject_id=opening.id,
+            timeout=None,
+        )
 
 
 def test_arm_by_subject_foreign_users_child_still_raises(

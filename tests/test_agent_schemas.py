@@ -3,7 +3,14 @@
 import pytest
 from pydantic import ValidationError
 
-from agent.schemas import ExecConfig, KnowledgeConfig, ProjectDirInfo, TurnRequest
+from agent.schemas import (
+    ArmedMonitor,
+    ExecConfig,
+    KnowledgeConfig,
+    MonitorContext,
+    ProjectDirInfo,
+    TurnRequest,
+)
 from pypsa_app.backend.schemas.agent import (
     AgentMessageParts,
     AgentMessageResponse,
@@ -41,6 +48,25 @@ def test_parts_roundtrip() -> None:
 def test_unknown_part_type_rejected() -> None:
     with pytest.raises(ValidationError):
         AgentMessageParts.model_validate({"version": 1, "parts": [{"type": "bogus"}]})
+
+
+def test_monitor_context_validates_with_an_armed_subagent_kind_monitor() -> None:
+    """An armed subagent-kind monitor must validate: a parent turn opened (or
+    resumed) while a child dispatch is still in flight serialises one of
+    these into the turn payload."""
+    monitors = MonitorContext(
+        armed=[
+            ArmedMonitor(
+                id="mon-1",
+                kind="subagent",
+                subject_id="msg-1",
+                name="researcher",
+                started_at="2026-01-01T00:00:00",
+                deadline="2026-01-01T00:30:00",
+            )
+        ]
+    )
+    assert monitors.armed[0].kind == "subagent"
 
 
 def test_change_card_part_roundtrip() -> None:

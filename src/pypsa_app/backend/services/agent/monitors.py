@@ -162,10 +162,12 @@ def arm_by_subject(
     Resolves the kind from the id alone. A ``runs`` row with that id in the
     turn's project is a run (its own linkage to this session is not
     required, since the model may watch a run a human started), otherwise a
-    ``TaskOwner`` row for the turn's user is a task, otherwise an
+    ``TaskOwner`` row for the turn's user is a task, otherwise an assistant
     ``AgentMessage`` whose own session is a subagent's child session (its
     ``subagent_name`` set) owned by the turn's user in the turn's project is
-    a subagent. None of the three is a 404.
+    a subagent — the assistant row specifically, so arming on the child's
+    opening ``event`` row (still empty) cannot fire on the next tick with
+    nothing to report. None of the three is a 404.
     """
     run = db.scalar(
         select(Run).where(Run.id == subject_id, Run.project_id == project.id)
@@ -197,6 +199,7 @@ def arm_by_subject(
     message = db.get(AgentMessage, subject_id)
     if (
         message is not None
+        and message.role == "assistant"
         and message.session.subagent_name is not None
         and message.session.user_id == user.id
         and message.session.project_id == project.id
@@ -427,12 +430,10 @@ def _subagent_envelope(message: AgentMessage) -> dict[str, Any]:
     Empty when the turn ended before ever emitting one (a crash with no
     persisted output), the caller supplies its own fallback in that case.
     """
-    parts = message.parts.get("parts", []) if isinstance(message.parts, dict) else []
+    parts = (message.parts or {}).get("parts", [])
     for part in parts:
-        if isinstance(part, dict) and part.get("type") == "output":
-            envelope = part.get("envelope")
-            if isinstance(envelope, dict):
-                return envelope
+        if part.get("type") == "output":
+            return cast("dict[str, Any]", part.get("envelope", {}))
     return {}
 
 
@@ -771,7 +772,8 @@ def _subagent_outcome_text(monitor: AgentMonitor) -> str:
             f"Call monitor({monitor.subject_id}) to keep waiting."
         )
     if monitor.state == MonitorState.CLEARED:
-        return f"Subagent {monitor.name} was cancelled."
+        status = (monitor.outcome or {}).get("status", "unknown")
+        return f"Subagent {monitor.name} was {status}."
     outcome = monitor.outcome or {}
     envelope = outcome.get("envelope") or {}
     error = envelope.get("error")

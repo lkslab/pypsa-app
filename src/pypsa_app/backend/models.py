@@ -25,7 +25,6 @@ from sqlalchemy import (
 from sqlalchemy.orm import (
     Mapped,
     column_property,
-    foreign,  # noqa: F401  # referenced by name inside a string primaryjoin below
     mapped_column,
     relationship,
 )

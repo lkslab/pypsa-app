@@ -50,7 +50,7 @@ class KnowledgeConfig(BaseModel):
 
 class ArmedMonitor(BaseModel):
     id: str
-    kind: Literal["run", "task"]
+    kind: Literal["run", "task", "subagent"]
     subject_id: str
     name: str
     started_at: str

@@ -16,7 +16,10 @@ from pypsa_app.backend.schemas.agent import (
     SubagentDispatchRequest,
     SubagentDispatchResponse,
 )
-from pypsa_app.backend.services.agent.subagents import dispatch_subagent
+from pypsa_app.backend.services.agent.subagents import (
+    dispatch_subagent,
+    settle_dispatch_failure,
+)
 from pypsa_app.backend.services.agent.turns import TurnRegistry
 from pypsa_app.backend.services.project_workdir import project_dir
 
@@ -53,29 +56,43 @@ async def create_subagent_dispatch(
         input_data=body.input,
         call_id=body.call_id,
     )
-    turns.start(
-        session_id=dispatched.child_session_id,
-        message_id=dispatched.child_message_id,
-        user_id=user.id,
-        history=[],
-        prompt="",
-        subagent={
-            "name": body.name,
-            "input": body.input,
-            "call_id": body.call_id,
-            "depth": dispatched.depth,
-        },
-        project_id=project.id,
-        workflow_url=project.workflow_url,
-        workdir=project_dir(project),
-        model=dispatched.model,
-        instructions=None,
-        active_skill=None,
-        monitors=None,
-        # In local mode the back-channel dials the address the browser reached
-        # the app on, since no app URL is configured there.
-        app_url=str(request.base_url).rstrip("/"),
-    )
+    try:
+        turns.start(
+            session_id=dispatched.child_session_id,
+            message_id=dispatched.child_message_id,
+            user_id=user.id,
+            history=[],
+            prompt="",
+            subagent={
+                "name": body.name,
+                "input": body.input,
+                "call_id": body.call_id,
+                "depth": dispatched.depth,
+            },
+            project_id=project.id,
+            workflow_url=project.workflow_url,
+            workdir=project_dir(project),
+            model=dispatched.model,
+            instructions=None,
+            active_skill=None,
+            monitors=None,
+            # In local mode the back-channel dials the address the browser
+            # reached the app on, since no app URL is configured there.
+            app_url=str(request.base_url).rstrip("/"),
+        )
+    except Exception:
+        logger.warning(
+            "Subagent turn start failed, settling child message to interrupted",
+            extra={
+                "session_id": str(dispatched.child_session_id),
+                "message_id": str(dispatched.child_message_id),
+            },
+            exc_info=True,
+        )
+        await run_in_threadpool(
+            settle_dispatch_failure, db, dispatched.child_message_id
+        )
+        raise
     logger.info(
         "Subagent dispatched",
         extra={

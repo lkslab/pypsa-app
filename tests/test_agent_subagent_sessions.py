@@ -487,6 +487,29 @@ def test_subagent_block_round_trips_the_dispatch_input(db: Session) -> None:
     }
 
 
+def test_subagent_block_raises_when_opening_input_part_is_missing(
+    db: Session,
+) -> None:
+    """A subagent session with no opening ``subagent-input`` part is a data
+    error, not a silent empty input."""
+    user = add_user(db)
+    project = add_project(db, user)
+    parent = _add_session(db, user, project)
+    parent_msg = _add_message(db, parent, status="streaming")
+    child = _add_session(
+        db,
+        user,
+        project,
+        subagent_name="fixture",
+        parent_message_id=parent_msg.id,
+        dispatch_call_id="call-xyz",
+    )
+    db.commit()
+
+    with pytest.raises(ValueError, match="opening subagent-input part"):
+        subagent_block(db, child)
+
+
 # --- dispatch_subagent / the back-channel route --------------------------------
 
 

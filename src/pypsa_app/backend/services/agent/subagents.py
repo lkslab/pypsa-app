@@ -107,7 +107,8 @@ def dispatch_subagent(
     since a subagent's own model is not independently configurable. Nothing
     here validates ``name`` against the agent-side registry, an unknown name
     settles through the child turn's own refusal, keeping the backend
-    agnostic of the subagent registry.
+    agnostic of the subagent registry. ``arm_monitor`` owns the single
+    transaction's commit, so nothing here commits again after it.
     """
     depth = subagent_depth(db, turn.session) + 1
     if depth > DEPTH_CAP:
@@ -154,7 +155,6 @@ def dispatch_subagent(
         name=name,
         message=f"Watching subagent {name}.",
     )
-    db.commit()
 
     return DispatchedSubagent(
         child_session_id=child.id,
@@ -165,10 +165,35 @@ def dispatch_subagent(
     )
 
 
+def settle_dispatch_failure(db: Session, child_message_id: uuid.UUID) -> None:
+    """Settle a freshly dispatched child's assistant row to ``interrupted``
+    after ``turns.start`` itself raised.
+
+    ``dispatch_subagent`` has already committed the child session, its
+    streaming assistant row and the parent's armed monitor by the time the
+    back-channel route calls ``turns.start``; left streaming, the child would
+    only settle at the monitor's own expiry. Interrupting it here lets
+    ``_apply_subagent_decision`` fire the parent's watch on the next
+    reconcile tick instead.
+    """
+    message = db.get(AgentMessage, child_message_id)
+    if message is not None:
+        message.status = "interrupted"
+        db.commit()
+
+
 def subagent_block(db: Session, session: AgentSession) -> dict[str, Any] | None:
     """The child turn's own ``subagent`` payload block, recovered from its
     opening event message. ``None`` for a consultant session (no dispatch
-    ever spawned it)."""
+    ever spawned it).
+
+    ``dispatch_subagent`` always writes the ``subagent-input`` part on a
+    subagent session's opening event message, so its absence is a data error,
+    not a shape the caller should quietly paper over with an empty input —
+    raises instead. Not client-driven (only the resume path calls this), so a
+    plain error is enough; ``resume._prepare_delivery`` already treats any
+    raise here as a failed delivery to un-claim and retry.
+    """
     if session.subagent_name is None:
         return None
     opening = db.scalars(
@@ -176,12 +201,15 @@ def subagent_block(db: Session, session: AgentSession) -> dict[str, Any] | None:
         .where(AgentMessage.session_id == session.id, AgentMessage.role == "event")
         .order_by(AgentMessage.created_at)
     ).first()
-    input_data: dict[str, Any] = {}
+    input_data: dict[str, Any] | None = None
     if opening is not None and isinstance(opening.parts, dict):
         for part in opening.parts.get("parts", []):
             if isinstance(part, dict) and part.get("type") == "subagent-input":
                 input_data = part.get("input", {})
                 break
+    if input_data is None:
+        msg = f"subagent session {session.id} has no opening subagent-input part"
+        raise ValueError(msg)
     return {
         "name": session.subagent_name,
         "input": input_data,
@@ -195,6 +223,7 @@ __all__ = [
     "DispatchedSubagent",
     "SubagentDepthError",
     "dispatch_subagent",
+    "settle_dispatch_failure",
     "subagent_block",
     "subagent_depth",
 ]

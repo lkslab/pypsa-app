@@ -149,12 +149,19 @@ def _prepare_delivery(delivery: Delivery) -> _Prepared | None:
         # Only a FIRED subagent outcome carries child_session_id/envelope
         # (EXPIRED's is just {"expired": True, ...}), so a cleared or
         # expired monitor gets no ref chip, just its text paragraph above.
+        # Both keys are required on a FIRED outcome, indexed rather than
+        # `.get()`-defaulted so a malformed outcome raises here, before
+        # anything commits, for `start_resume_turn`'s own catch to un-claim
+        # cleanly, instead of reaching SubagentRefPart's required fields as
+        # a bad None.
         parts += [
             {
                 "type": "subagent-ref",
-                "session_id": (monitor.outcome or {}).get("child_session_id"),
+                "session_id": cast("dict[str, Any]", monitor.outcome)[
+                    "child_session_id"
+                ],
                 "name": monitor.name,
-                "envelope": (monitor.outcome or {}).get("envelope"),
+                "envelope": cast("dict[str, Any]", monitor.outcome)["envelope"],
             }
             for monitor in ordered
             if monitor.kind == MonitorKind.SUBAGENT
