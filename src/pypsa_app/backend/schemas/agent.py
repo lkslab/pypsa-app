@@ -238,6 +238,9 @@ class AgentMessageResponse(BaseModel):
     parts: AgentMessageParts
     status: MessageStatus
     created_at: datetime
+    # Set when the row moved out of "streaming" into a terminal status. Null
+    # for a row created already complete, where created_at suffices.
+    completed_at: datetime | None = None
     # Null until the turn reports usage.
     input_tokens: int | None = None
     output_tokens: int | None = None

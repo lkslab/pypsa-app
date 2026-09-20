@@ -794,6 +794,37 @@ async def test_run_turn_persists_message(
     assert saved.parts["parts"][1]["summary"] == "2 networks"
 
 
+async def test_run_turn_stamps_completed_at(
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
+) -> None:
+    test_user, session, msg = seed_streaming_message(db)
+
+    async def fake_stream(payload):
+        yield TurnEvent("text-delta", {"delta": "hi"})
+        yield TurnEvent("done", {})
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+
+    registry.start(
+        session_id=session.id,
+        message_id=msg.id,
+        user_id=test_user.id,
+        history=[],
+        prompt="hi",
+        project_id=session.project_id,
+        workdir=Path("/data/x"),
+    )
+    await asyncio.wait_for(registry._tasks[msg.id], 5)
+
+    db.expire_all()
+    saved = db.get(AgentMessage, msg.id)
+    assert saved.status == "complete"
+    assert saved.completed_at is not None
+
+
 async def test_run_turn_persists_figure_part(
     db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
 ) -> None:

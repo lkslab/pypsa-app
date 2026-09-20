@@ -1911,5 +1911,6 @@ async def test_heal_orphaned_streaming_unblocks_a_deferred_delivery(
     assert healed == 1
     db.refresh(orphan)
     assert orphan.status == "interrupted"
+    assert orphan.completed_at is not None
     deliveries = monitors_module.claim_deliveries()
     assert deliveries == [Delivery(session_id=session.id, monitor_ids=[monitor.id])]
