@@ -151,8 +151,8 @@ export function MapLegend(props: {
 
       {(references.circles.length > 0 || references.line || colorbars.length > 0) && (
         <div className="flex shrink-0 flex-col gap-1 border-t border-border pt-1.5">
-          {colorbars.map((bar) => (
-            <Colorbar key={bar.label} bar={bar} />
+          {colorbars.map((bar, i) => (
+            <Colorbar key={i} bar={bar} />
           ))}
           {references.circles.length > 0 && (
             <CircleReferences circles={references.circles} split={split} unit={unit} maxRadiusPx={maxRadiusPx} />

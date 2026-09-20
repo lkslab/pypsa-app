@@ -228,7 +228,7 @@ export function branchValues(geo: MapGeoResponse, table: BranchTable | undefined
  * all is null. `table` undefined maps every location to null.
  */
 export function busColorValues(geo: MapGeoResponse, table: BusTable | undefined): (number | null)[] {
-  if (!table) return geo.locations.name.map(() => null)
+  if (!table) return geo.locations.bus.map(() => null)
 
   const sums = new Map<string, number>()
   const { bus, value } = table
