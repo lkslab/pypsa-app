@@ -37,6 +37,8 @@ export type AddressableField =
   | "buscolor"
   | "width"
   | "branchcolor"
+  | "buscmap"
+  | "branchcmap"
   | "flow"
   | "pie"
   | "split"
@@ -83,7 +85,20 @@ export const tabKey = (d: TabDescriptor): string =>
  * as opposed to a refinement of the current one (like selecting a row).
  */
 const PUSH_FIELDS: Record<TabDescriptor["kind"], AddressableField[]> = {
-  network: ["view", "carrier", "size", "buscolor", "width", "branchcolor", "flow", "pie", "split", "scale"],
+  network: [
+    "view",
+    "carrier",
+    "size",
+    "buscolor",
+    "width",
+    "branchcolor",
+    "buscmap",
+    "branchcmap",
+    "flow",
+    "pie",
+    "split",
+    "scale",
+  ],
   report: ["mode"],
   changes: [],
   run: [],
@@ -129,6 +144,8 @@ export function tabPath(projectId: string, entry: TabEntry): string {
   const buscolor = str(state.buscolor)
   const width = str(state.width)
   const branchcolor = str(state.branchcolor)
+  const buscmap = str(state.buscmap)
+  const branchcmap = str(state.branchcmap)
   const flow = str(state.flow)
   const pie = str(state.pie)
   const split = str(state.split)
@@ -142,6 +159,8 @@ export function tabPath(projectId: string, entry: TabEntry): string {
   if (buscolor) params.set("buscolor", buscolor)
   if (width) params.set("width", width)
   if (branchcolor) params.set("branchcolor", branchcolor)
+  if (buscmap) params.set("buscmap", buscmap)
+  if (branchcmap) params.set("branchcmap", branchcmap)
   if (flow) params.set("flow", flow)
   if (pie === "0") params.set("pie", "0")
   if (split === "1") params.set("split", "1")
@@ -197,6 +216,8 @@ export function resolveTab(pathname: string, search = ""): ResolvedTab | null {
         buscolor: q.get("buscolor"),
         width: q.get("width"),
         branchcolor: q.get("branchcolor"),
+        buscmap: q.get("buscmap"),
+        branchcmap: q.get("branchcmap"),
         flow: q.get("flow"),
         pie: q.get("pie"),
         split: q.get("split"),

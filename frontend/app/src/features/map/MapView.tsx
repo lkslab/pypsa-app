@@ -166,15 +166,14 @@ export default function MapView({ networkId }: { networkId: string }) {
     basemap: "" as Basemap | "",
     branch: "",
     hiddenCarriers: [] as string[],
-    // "" means viridis, same unset-until-chosen convention as basemap above.
-    buscmap: "" as string,
-    branchcmap: "" as string,
     geometry: false,
   })
   const [sizeField] = useTabField("size", "")
   const [buscolorField] = useTabField("buscolor", "")
   const [widthField] = useTabField("width", "")
   const [branchcolorField] = useTabField("branchcolor", "")
+  const [buscmapField, setBuscmapField] = useTabField("buscmap", "")
+  const [branchcmapField, setBranchcmapField] = useTabField("branchcmap", "")
   const [flowField] = useTabField("flow", "")
   const [pieField] = useTabField("pie", "")
   const [splitField] = useTabField("split", "")
@@ -210,10 +209,10 @@ export default function MapView({ networkId }: { networkId: string }) {
   const onPie = useCallback((v: boolean) => setTabState({ pie: v ? "" : "0" }), [setTabState])
   const onSplit = useCallback((v: boolean) => setTabState({ split: v ? "1" : "" }), [setTabState])
 
-  const busColormap = parseColormap(mapState.buscmap)
-  const branchColormap = parseColormap(mapState.branchcmap)
-  const onBusColormap = useCallback((c: Colormap) => setMapState({ buscmap: c }), [setMapState])
-  const onBranchColormap = useCallback((c: Colormap) => setMapState({ branchcmap: c }), [setMapState])
+  const busColormap = parseColormap(buscmapField)
+  const branchColormap = parseColormap(branchcmapField)
+  const onBusColormap = useCallback((c: Colormap) => setBuscmapField(c), [setBuscmapField])
+  const onBranchColormap = useCallback((c: Colormap) => setBranchcmapField(c), [setBranchcmapField])
 
   const hasResults = metrics?.has_results ?? false
 

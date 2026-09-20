@@ -72,6 +72,8 @@ describe("tabPath / resolveTab round trip", () => {
       buscolor: null,
       width: null,
       branchcolor: null,
+      buscmap: null,
+      branchcmap: null,
       flow: null,
       pie: null,
       split: null,
@@ -91,6 +93,8 @@ describe("tabPath / resolveTab round trip", () => {
       buscolor: null,
       width: null,
       branchcolor: null,
+      buscmap: null,
+      branchcmap: null,
       flow: null,
       pie: null,
       split: null,
@@ -114,6 +118,8 @@ describe("tabPath / resolveTab round trip", () => {
       buscolor: null,
       width: null,
       branchcolor: null,
+      buscmap: null,
+      branchcmap: null,
       flow: null,
       pie: null,
       split: null,
@@ -150,11 +156,22 @@ describe("tabPath / resolveTab round trip", () => {
       view: null,
       carrier: null,
       ...channels,
+      buscmap: null,
+      branchcmap: null,
       pie: null,
       split: null,
       scale: "2",
       t: null,
     })
+  })
+
+  it("network keeps the colormap params", () => {
+    const e = entry({ kind: "network", networkId: "n1" }, { buscmap: "magma", branchcmap: "plasma" })
+    expect(tabPath("p1", e)).toBe("/projects/p1/networks/n1?buscmap=magma&branchcmap=plasma")
+    const r = roundTrip(e)
+    expect(r.desc).toEqual({ kind: "network", networkId: "n1" })
+    expect(r.addressable.buscmap).toBe("magma")
+    expect(r.addressable.branchcmap).toBe("plasma")
   })
 
   it("network omits the channel params, pie, split and scale at their defaults", () => {
@@ -249,6 +266,8 @@ describe("resolveTab", () => {
       buscolor: null,
       width: null,
       branchcolor: null,
+      buscmap: null,
+      branchcmap: null,
       flow: null,
       pie: null,
       split: null,
