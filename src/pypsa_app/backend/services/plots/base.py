@@ -31,6 +31,7 @@ __all__ = [
     "PlotFrame",
     "PlotKind",
     "PlotParameterError",
+    "RecordMissingError",
     "RenderResult",
     "ResultsRequiredError",
     "UnknownPlotKindError",
@@ -89,6 +90,22 @@ class PlotParameterError(DomainError):
             {".".join(str(part) for part in e["loc"]) for e in exc.errors()}
         )
         return cls(f"Invalid parameters for plot '{kind}': {', '.join(fields)}")
+
+
+class RecordMissingError(DomainError):
+    """The network row's record directory is gone from disk.
+
+    Checked from inside `render_plot`'s compute closure rather than by the
+    route, so the check - like the record open it guards - only happens on a
+    cache miss; a cache hit must answer from the cache even after the record
+    directory is deleted, which the route can't tell apart from a live one
+    without asking the cache first.
+    """
+
+    status_code = 404
+
+    def __init__(self) -> None:
+        super().__init__("Network record not found")
 
 
 class ResultsRequiredError(DomainError):

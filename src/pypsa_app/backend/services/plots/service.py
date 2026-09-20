@@ -1,38 +1,61 @@
-"""The plot registry's two service entry points: `render_plot`, `kind_infos`.
+"""The plot registry's service entry points: `render_plot`, `render_batch`,
+`kind_infos`.
 
-`render_plot` opens the record's SQL door exactly once per call - uncached
-here, a later phase wraps it. `kind_infos` is the discovery payload, deriving
-each param field's shape straight off the kind's own pydantic model rather
-than a hand-maintained manifest, so a new kind only has to define its model.
+`render_plot` validates and normalizes `params` first, then routes the actual
+compute - which opens the record's SQL door - through `cache.cached_render`,
+so a cache hit never touches the record. `render_batch` fans a list of
+resolved specs out to `render_plot`, isolating each spec's `DomainError` into
+its own result entry rather than failing the whole batch. `kind_infos` is the
+discovery payload, deriving each param field's shape straight off the kind's
+own pydantic model rather than a hand-maintained manifest, so a new kind only
+has to define its model.
 """
 
 from __future__ import annotations
 
+import logging
 import types
-from typing import TYPE_CHECKING, Any, Literal, cast, get_args, get_origin
+from typing import TYPE_CHECKING, Any, Literal, TypedDict, cast, get_args, get_origin
 
 import pydantic
 
+from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.services.map_metrics import RESULT_OUTPUTS
 from pypsa_app.backend.services.plots import all_kinds, get_kind
 from pypsa_app.backend.services.plots.base import (
     PlotFrame,
     PlotParameterError,
+    RecordMissingError,
     RenderResult,
     ResultsRequiredError,
 )
+from pypsa_app.backend.services.plots.cache import cached_render
 from pypsa_app.backend.services.record import record_sql
 from pypsa_app.backend.utils.serializers import clean_float
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
+    from uuid import UUID
 
     import pandas as pd
 
     from pypsa_app.backend.services.plots.base import PlotKind
 
-__all__ = ["kind_infos", "render_plot"]
+__all__ = ["ResolvedBatchSpec", "kind_infos", "render_batch", "render_plot"]
+
+logger = logging.getLogger(__name__)
+
+
+class ResolvedBatchSpec(TypedDict):
+    """One `PlotBatchSpec`, resolved to a record path (or `None` when unseen)."""
+
+    key: str
+    kind: str
+    params: dict[str, Any]
+    network_id: UUID
+    record_path: Path | None
+
 
 _FieldType = Literal["string", "number", "boolean", "enum"]
 
@@ -60,29 +83,75 @@ def render_plot(
     except pydantic.ValidationError as exc:
         raise PlotParameterError.from_validation(kind_name, exc) from exc
 
-    with record_sql(record_path) as sql:
-        if kind.needs_results and not (sql.outputs & RESULT_OUTPUTS):
-            raise ResultsRequiredError
-        frame = kind.compute(sql, parsed)
+    # Normalized before the cache lookup, so `{}` and its explicit-defaults
+    # equivalent share one entry, and so a bad param 422s (above) before any
+    # cache access happens.
+    normalized_params = parsed.model_dump(mode="json")
 
-    # `frame_defaults(params)` never sees the record, so it can only report a
-    # kind-generic unit hint. A kind whose real unit depends on the record
-    # (e.g. energy_balance's bus `unit` column) stashes it on the frame it
-    # already computed; when present, it overrides that generic hint so the
-    # response's heading and its option's axis never disagree.
-    frame_defaults = kind.frame_defaults(parsed)
-    computed_unit = frame.attrs.get("unit")
-    if isinstance(computed_unit, str):
-        frame_defaults["unit"] = computed_unit
+    def _compute() -> RenderResult:
+        # Only reached on a cache miss - a hit must never touch the record,
+        # so this existence check and the door it guards both live here.
+        if not record_path.exists():
+            raise RecordMissingError
+        with record_sql(record_path) as sql:
+            if kind.needs_results and not (sql.outputs & RESULT_OUTPUTS):
+                raise ResultsRequiredError
+            frame = kind.compute(sql, parsed)
 
-    return RenderResult(
-        kind=kind_name,
-        params=parsed.model_dump(mode="json"),
-        chart=parsed.chart,
-        option=kind.option(frame, parsed),
-        frame=_serialize_frame(frame),
-        frame_defaults=frame_defaults,
-    )
+        # `frame_defaults(params)` never sees the record, so it can only
+        # report a kind-generic unit hint. A kind whose real unit depends on
+        # the record (e.g. energy_balance's bus `unit` column) stashes it on
+        # the frame it already computed; when present, it overrides that
+        # generic hint so the response's heading and its option's axis never
+        # disagree.
+        frame_defaults = kind.frame_defaults(parsed)
+        computed_unit = frame.attrs.get("unit")
+        if isinstance(computed_unit, str):
+            frame_defaults["unit"] = computed_unit
+
+        return RenderResult(
+            kind=kind_name,
+            params=normalized_params,
+            chart=parsed.chart,
+            option=kind.option(frame, parsed),
+            frame=_serialize_frame(frame),
+            frame_defaults=frame_defaults,
+        )
+
+    return cached_render(record_path, kind_name, normalized_params, compute=_compute)
+
+
+def render_batch(specs: list[ResolvedBatchSpec]) -> dict[str, dict[str, Any]]:
+    """Render every spec, isolating each one's failure into its own entry.
+
+    An unseen network (`record_path` is `None`) reports 404 without calling
+    `render_plot` at all; any `DomainError` `render_plot` raises for a spec -
+    an unknown kind, bad params, missing results - becomes that spec's error
+    instead of failing the batch. This is the batch's sanctioned
+    fault-isolation site: each swallow is logged at WARNING with the spec's
+    key and the traceback.
+    """
+    results: dict[str, dict[str, Any]] = {}
+    for spec in specs:
+        if spec["record_path"] is None:
+            results[spec["key"]] = {
+                "error": {"status": 404, "detail": "Network not found"}
+            }
+            continue
+        try:
+            result = render_plot(spec["record_path"], spec["kind"], spec["params"])
+        except DomainError as exc:
+            logger.warning(
+                "Batch plot render failed",
+                exc_info=True,
+                extra={"spec_key": spec["key"], "kind": spec["kind"]},
+            )
+            results[spec["key"]] = {
+                "error": {"status": exc.status_code, "detail": exc.detail}
+            }
+            continue
+        results[spec["key"]] = {"ok": result}
+    return results
 
 
 def _serialize_frame(frame: pd.DataFrame) -> PlotFrame:

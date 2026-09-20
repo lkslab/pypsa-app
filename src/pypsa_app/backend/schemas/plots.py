@@ -1,11 +1,13 @@
 """Plot registry schemas: discovery, render request/response."""
 
-from typing import Any, Literal
+from typing import Any, Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from pypsa_app.backend.services.plots.base import ChartType
+
+MAX_BATCH_SPECS = 30
 
 
 class PlotParamFieldInfo(BaseModel):
@@ -64,3 +66,40 @@ class PlotRenderResponse(BaseModel):
     option: dict[str, Any]
     frame: PlotFramePayload
     frame_defaults: PlotFrameDefaults
+
+
+class PlotBatchSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    key: str
+    kind: str
+    network_id: UUID
+    params: dict[str, Any] = Field(default_factory=dict)
+
+
+class PlotBatchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    specs: list[PlotBatchSpec] = Field(min_length=1, max_length=MAX_BATCH_SPECS)
+
+    @model_validator(mode="after")
+    def _keys_are_unique(self) -> Self:
+        keys = [spec.key for spec in self.specs]
+        if len(set(keys)) != len(keys):
+            msg = "Duplicate keys in batch request"
+            raise ValueError(msg)
+        return self
+
+
+class PlotBatchError(BaseModel):
+    status: int
+    detail: str
+
+
+class PlotBatchItem(BaseModel):
+    ok: PlotRenderResponse | None = None
+    error: PlotBatchError | None = None
+
+
+class PlotBatchResponse(BaseModel):
+    results: dict[str, PlotBatchItem]
