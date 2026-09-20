@@ -39,6 +39,10 @@ function encodingProps(overrides: Partial<EncodingProps> = {}): EncodingProps {
     onSplit: vi.fn(),
     scale: 1,
     onScale: vi.fn(),
+    busColormap: "viridis",
+    onBusColormap: vi.fn(),
+    branchColormap: "viridis",
+    onBranchColormap: vi.fn(),
     ...overrides,
   }
 }

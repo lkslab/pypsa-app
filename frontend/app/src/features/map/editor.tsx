@@ -11,10 +11,12 @@ import { Lock, SlidersHorizontal, X } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Slider } from "@/components/ui/slider"
 import { Switch } from "@/components/ui/switch"
 import type { MapSourcesResponse } from "@/lib/api/client"
 import { cn } from "@/lib/utils"
+import { COLORMAPS, type Colormap } from "./color-scale"
 import {
   channelLabel,
   pickerGroups,
@@ -36,12 +38,22 @@ export interface EncodingProps {
   onSplit: (v: boolean) => void
   scale: number
   onScale: (s: number) => void
+  busColormap: Colormap
+  onBusColormap: (c: Colormap) => void
+  branchColormap: Colormap
+  onBranchColormap: (c: Colormap) => void
 }
 
-/** The three channels this phase exposes a picker for, bus/branch color stay disabled (phase 3). */
-type PickerChannel = "size" | "width" | "flow"
+const CHANNEL_LABEL: Record<Channel, string> = {
+  size: "Size",
+  buscolor: "Bus color",
+  width: "Width",
+  branchcolor: "Branch color",
+  flow: "Flow",
+}
 
-const CHANNEL_LABEL: Record<PickerChannel, string> = { size: "Size", width: "Width", flow: "Flow" }
+/** Capitalizes a colormap name for display, e.g. "viridis" -> "Viridis". */
+const cap = (c: Colormap) => c[0].toUpperCase() + c.slice(1)
 
 /** log2(0.25) / log2(4), the slider's own domain - the scale itself is x0.25-x4. */
 const SCALE_MIN = -2
@@ -64,7 +76,7 @@ function ChannelPickerTrigger({
   sources,
   resolutions,
   onChannel,
-}: { channel: PickerChannel } & Pick<EncodingProps, "sources" | "resolutions" | "onChannel">) {
+}: { channel: Channel } & Pick<EncodingProps, "sources" | "resolutions" | "onChannel">) {
   const [open, setOpen] = useState(false)
   const res = resolutions[channel]
   const label = channelLabel(res)
@@ -111,13 +123,30 @@ export function EncodingChips(props: Pick<EncodingProps, "sources" | "resolution
   )
 }
 
-/** A disabled row for a channel that isn't editable yet (bus/branch color, phase 3). */
-function DisabledRow({ label }: { label: string }) {
+/** The compact colormap picker under an active color channel row. */
+function ColormapSelect({
+  label,
+  value,
+  onChange,
+}: {
+  label: string
+  value: Colormap
+  onChange: (c: Colormap) => void
+}) {
+  const items = COLORMAPS.map((c) => ({ value: c, label: cap(c) }))
   return (
-    <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-      <span>{label}</span>
-      <span>Arrives with by-value coloring</span>
-    </div>
+    <Select value={value} onValueChange={(v) => v && onChange(v as Colormap)} items={items}>
+      <SelectTrigger aria-label={`${label} colormap`} className="ml-auto h-6 w-28" size="sm">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {COLORMAPS.map((c) => (
+          <SelectItem key={c} value={c}>
+            {cap(c)}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   )
 }
 
@@ -148,7 +177,21 @@ function SwitchRow({
  * interaction stay live underneath it.
  */
 export function MoreEditor(props: EncodingProps) {
-  const { sources, resolutions, onChannel, pie, onPie, split, onSplit, scale, onScale } = props
+  const {
+    sources,
+    resolutions,
+    onChannel,
+    pie,
+    onPie,
+    split,
+    onSplit,
+    scale,
+    onScale,
+    busColormap,
+    onBusColormap,
+    branchColormap,
+    onBranchColormap,
+  } = props
   const [open, setOpen] = useState(false)
 
   // The slider drags in exponent space so it reads as logarithmic. Only the
@@ -197,11 +240,26 @@ export function MoreEditor(props: EncodingProps) {
           />
         </div>
 
-        <DisabledRow label="Bus color" />
+        <div className="flex flex-col gap-1">
+          <ChannelPickerTrigger channel="buscolor" sources={sources} resolutions={resolutions} onChannel={onChannel} />
+          {resolutions.buscolor.state === "active" && (
+            <ColormapSelect label="Bus color" value={busColormap} onChange={onBusColormap} />
+          )}
+        </div>
 
         <ChannelPickerTrigger channel="width" sources={sources} resolutions={resolutions} onChannel={onChannel} />
 
-        <DisabledRow label="Branch color" />
+        <div className="flex flex-col gap-1">
+          <ChannelPickerTrigger
+            channel="branchcolor"
+            sources={sources}
+            resolutions={resolutions}
+            onChannel={onChannel}
+          />
+          {resolutions.branchcolor.state === "active" && (
+            <ColormapSelect label="Branch color" value={branchColormap} onChange={onBranchColormap} />
+          )}
+        </div>
 
         <ChannelPickerTrigger channel="flow" sources={sources} resolutions={resolutions} onChannel={onChannel} />
 

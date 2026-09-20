@@ -823,6 +823,10 @@ export default function MapView({ networkId }: { networkId: string }) {
         onSplit={onSplit}
         scale={scale}
         onScale={(s) => setScaleField(String(s))}
+        busColormap="viridis"
+        onBusColormap={() => {}}
+        branchColormap="viridis"
+        onBranchColormap={() => {}}
         selectionCount={selectionCount}
         onClearSelection={clearSelection}
       />
