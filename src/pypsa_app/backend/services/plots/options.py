@@ -90,8 +90,8 @@ def heatmap(
 
     `visualMap`'s `min`/`max` come from the data itself - no explicit colors,
     the client themes the gradient. A `None` cell (a member with no value at
-    that step) is simply omitted from the series data, matching an ECharts
-    heatmap's own sparse-data convention.
+    that step) is omitted from the series data, matching an ECharts heatmap's
+    own sparse-data convention.
     """
     data = [
         [step_index, member_index, value]
