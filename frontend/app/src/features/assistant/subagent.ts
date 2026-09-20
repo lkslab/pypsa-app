@@ -107,7 +107,10 @@ export function useSubagentTurn(sessionId: string | null, onSettled?: () => void
 
   const anyStreaming = messages?.some((m) => m.status === "streaming") ?? false
   const failed =
-    (lastAssistant != null && (lastAssistant.status === "error" || lastAssistant.status === "interrupted")) ||
+    (lastAssistant != null &&
+      (lastAssistant.status === "error" ||
+        lastAssistant.status === "interrupted" ||
+        lastAssistant.status === "cancelled")) ||
     envelope?.error != null
   const phase: SubagentTurnState["phase"] = anyStreaming ? "running" : failed ? "failed" : "finished"
 

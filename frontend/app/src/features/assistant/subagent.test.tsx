@@ -176,6 +176,22 @@ describe("useSubagentTurn", () => {
     expect(result.current.envelope?.error).toBe("boom")
   })
 
+  it("reports phase failed for a cancelled final message", async () => {
+    const stopped: AgentMessageResponse = {
+      id: "m2",
+      role: "assistant",
+      parts: { version: 1, parts: [] },
+      status: "cancelled",
+      created_at: "2026-08-17T09:30:00Z",
+    }
+    http.route(MESSAGES_PATH, [stopped], 200)
+
+    const { result } = renderSubagentTurn("child-1")
+
+    await waitFor(() => expect(result.current.messages).toHaveLength(1))
+    expect(result.current.phase).toBe("failed")
+  })
+
   it("stays idle with no messages and no session", () => {
     const { result } = renderSubagentTurn(null)
     expect(result.current.phase).toBe("finished")

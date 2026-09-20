@@ -16,7 +16,7 @@ const ROW_CLASS = "flex items-center gap-2.5 px-2.5 py-1 text-2xs"
 
 /**
  * The chat pane's waiting affordance while monitors are armed: a compact card
- * above the composer counting the watched runs and tasks by kind, one row each.
+ * above the composer counting the watched runs, tasks and subagents by kind, one row each.
  * A single monitor renders as one header-less row; two or more get a collapsible
  * header. The card ticks every second so each row's elapsed clock counts up
  * live. Renders nothing when no monitors are armed.
@@ -171,7 +171,7 @@ function MonitorSubagentRow({
   )
 }
 
-/** Renders counts like `1 run and 1 task`, `2 runs`, or `1 task`, one clause per monitor kind, in order. */
+/** Renders counts like `1 run and 1 task`, `2 runs`, or `1 subagent`, one clause per monitor kind, in order. */
 function monitorSummary(monitors: MonitorResponse[]): string {
   const runs = monitors.filter((m) => m.kind === "run").length
   const tasks = monitors.filter((m) => m.kind === "task").length

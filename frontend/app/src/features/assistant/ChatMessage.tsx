@@ -177,12 +177,10 @@ function toolCalls(
         args: p.args,
         summary: p.summary,
         state: toolState(p.summary, view.status),
-        ...(target
+        ...(target && activeProjectId
           ? {
               icon: Workflow,
-              onOpen: () => {
-                if (activeProjectId) openSubagent(activeProjectId, target)
-              },
+              onOpen: () => openSubagent(activeProjectId, target),
             }
           : {}),
       }

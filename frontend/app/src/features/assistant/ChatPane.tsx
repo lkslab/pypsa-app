@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query"
 import type { KeyboardEvent } from "react"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Conversation, ConversationContent } from "@/components/ai-elements/conversation"
 import { PromptInput } from "@/components/ai-elements/prompt-input"
 import { ChatMessage } from "./ChatMessage"
@@ -150,11 +150,11 @@ export function ChatPane({
   // Live pickup for a subagent monitor: MonitorCard's own useSubagentTurn calls
   // this once the child's turn settles, the same trigger the run settle effect
   // above uses, reusing the same resume-poll machinery.
-  const handleSubagentSettled = (_childSessionId: string) => {
+  const handleSubagentSettled = useCallback(() => {
     qc.invalidateQueries({ queryKey: keys.agentSessions() })
     qc.invalidateQueries({ queryKey: keys.agentMessages(sessionId) })
     setAwaitingResume(true)
-  }
+  }, [qc, sessionId])
 
   // The settle above races the server's not-yet-committed resume turn, so poll
   // the messages until it arrives (the resume effect then arms it) or give up.

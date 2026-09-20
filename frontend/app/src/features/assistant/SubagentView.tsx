@@ -55,7 +55,7 @@ export function SubagentView({ sessionId, projectId }: { sessionId: string; proj
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="flex items-center gap-2 border-b px-4 py-2">
-        <IconButton label="Back" onClick={goBack}>
+        <IconButton label="Back" onClick={goBack} disabled={parent.isLoading}>
           <ArrowLeft />
         </IconButton>
         <Workflow className="size-4 shrink-0 text-muted-foreground" />
