@@ -24,7 +24,7 @@ from pydantic import (
 )
 
 from pypsa_app.backend.services import map_time
-from pypsa_app.backend.services.map_frames import grouped_output_sum
+from pypsa_app.backend.services.map_frames import _RESULT_OUTPUTS, grouped_output_sum
 from pypsa_app.backend.services.map_geo import resolve_bus_carrier
 from pypsa_app.backend.services.map_metrics import branch_ports, member_port_counts
 from pypsa_app.backend.services.map_time import (
@@ -52,10 +52,6 @@ _FLOW_COLUMNS = ["step", "carrier", "value"]
 
 _CAPACITY_CHARTS = frozenset({"bar", "horizontal_bar"})
 _FLOW_CHARTS = frozenset({"line", "area"})
-
-# A record holding either output means it was solved, mirroring
-# `map_frames._RESULT_OUTPUTS`.
-_RESULT_OUTPUTS = frozenset({"p", "p0"})
 
 
 class TransmissionParams(BaseModel):
@@ -88,7 +84,12 @@ class TransmissionParams(BaseModel):
     @field_validator("chart")
     @classmethod
     def _check_chart_matches_value(cls, chart: str, info: ValidationInfo) -> str:
-        value = info.data.get("value", "capacity")
+        if "value" not in info.data:
+            # `value` itself failed validation - skip the cross-check rather
+            # than judge `chart` against a guessed default and pile a
+            # spurious second error onto the real one.
+            return chart
+        value = info.data["value"]
         allowed = _CAPACITY_CHARTS if value == "capacity" else _FLOW_CHARTS
         if chart not in allowed:
             msg = f"chart='{chart}' is incompatible with value='{value}'"

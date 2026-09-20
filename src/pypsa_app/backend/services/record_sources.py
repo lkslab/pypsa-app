@@ -109,12 +109,12 @@ def source_aggregation(unit: str | None) -> Literal["sum", "mean"]:
     return "sum" if unit in _SUM_UNITS else "mean"
 
 
-def _duckdb_kind(dtype: str) -> Literal["numeric", "categorical"]:
+def duckdb_kind(dtype: str) -> Literal["numeric", "categorical"]:
     base = dtype.split("(", maxsplit=1)[0].upper()
     return "numeric" if base in _NUMERIC_DUCKDB_TYPES else "categorical"
 
 
-def _quote_identifier(name: str) -> str:
+def quote_identifier(name: str) -> str:
     """`name` as a double-quoted DuckDB identifier, embedded quotes doubled.
 
     The only safe way to interpolate a name the record door did not itself
@@ -133,25 +133,25 @@ def _registry_kind(dtype: Any) -> Literal["numeric", "categorical"]:
 
 
 @dataclass(frozen=True)
-class _RegistryAttr:
+class RegistryAttr:
     unit: str | None
     default: Any
     varying: bool
 
 
-def _numeric_registry_outputs(component: str) -> dict[str, _RegistryAttr]:
+def numeric_registry_outputs(component: str) -> dict[str, RegistryAttr]:
     """`component`'s numeric Output attributes, straight from the pypsa registry.
 
     Metadata only (`pypsa.components.types.get`) - no network, no data.
     """
     defaults = pypsa.components.types.get(component).defaults
     outputs = defaults[defaults["status"] == _OUTPUT_STATUS]
-    result: dict[str, _RegistryAttr] = {}
+    result: dict[str, RegistryAttr] = {}
     for name, row in outputs.iterrows():
         if _registry_kind(row["dtype"]) != "numeric":
             continue
         unit = row["unit"]
-        result[str(name)] = _RegistryAttr(
+        result[str(name)] = RegistryAttr(
             unit=unit if isinstance(unit, str) and unit else None,
             default=row["default"],
             varying=bool(row["varying"]),
@@ -177,7 +177,7 @@ def resolve_source(sql: RecordSQL, component: str, source: str) -> ResolvedSourc
         specs = sql.attribute_specs(component)
         spec = specs.get(source)
         if spec is not None:
-            kind = _duckdb_kind(spec["dtype"])
+            kind = duckdb_kind(spec["dtype"])
             # Defensive: `attribute_specs` reports every varying attribute as
             # `DOUBLE` (its long view always casts `value` to DOUBLE), so a
             # non-numeric time-varying spec never actually reaches here today.
@@ -200,14 +200,14 @@ def resolve_source(sql: RecordSQL, component: str, source: str) -> ResolvedSourc
         if source in static_columns:
             return ResolvedSource(
                 location="static",
-                dtype=_duckdb_kind(static_columns[source]),
+                dtype=duckdb_kind(static_columns[source]),
                 unit=None,
                 default=None,
                 time_varying=False,
                 connection=False,
             )
 
-        outputs = _numeric_registry_outputs(component)
+        outputs = numeric_registry_outputs(component)
         attr = outputs.get(source)
         if attr is not None and source in sql.outputs:
             return ResolvedSource(
@@ -252,19 +252,19 @@ def canonical_port_bus(sql: RecordSQL, component: str) -> dict[str, str]:
 
 
 def member_rows(
-    sql: RecordSQL, component: str, resolved: ResolvedSource, members: list[str]
+    sql: RecordSQL, component: str, resolved: ResolvedSource, member_names: list[str]
 ) -> list[dict[str, object]]:
     """The member row set backing every long-view CTE, scanned once per request.
 
     Keyed by each member's canonical port bus when `resolved.connection` is
-    set (one `connections_of` scan), by `members` alone otherwise - `members`
-    is `network_source_values`'s own already-fetched static-frame read, never
-    a second scan of it.
+    set (one `connections_of` scan), by `member_names` alone otherwise -
+    `member_names` is `network_source_values`'s own already-fetched
+    static-frame read, never a second scan of it.
     """
     if resolved.connection:
         canonical = canonical_port_bus(sql, component)
         return [{"name": name, "bus": bus} for name, bus in canonical.items()]
-    return [{"name": name} for name in members]
+    return [{"name": name} for name in member_names]
 
 
 def _member_rows_cte(
@@ -341,10 +341,10 @@ def static_values(
     component: str,
     source: str,
     resolved: ResolvedSource,
-    members: list[str],
-    member_rows: list[dict[str, object]],
+    member_names: list[str],
+    rows: list[dict[str, object]],
 ) -> list[float | str | None]:
-    """Every member's value of a non-varying `source`, aligned with `members`.
+    """Every member's value of a non-varying `source`, aligned with `member_names`.
 
     A static column reads straight from the wide frame. A manifest attribute
     the frame never materialised (every member holds its default) reads the
@@ -355,7 +355,7 @@ def static_values(
         static_columns = sql.static_columns(component)
         if source in static_columns:
             view = sql.static(component)
-            quoted = _quote_identifier(source)
+            quoted = quote_identifier(source)
             frame = sql.query(
                 f"SELECT name, {quoted} AS value FROM {view} ORDER BY name"  # noqa: S608
             )
@@ -364,9 +364,9 @@ def static_values(
             by_name = {}
     else:
         view = sql.output(source)
-        by_name = broadcast_values(sql, view, member_rows, resolved).to_dict()
+        by_name = broadcast_values(sql, view, rows, resolved).to_dict()
 
-    raw = [by_name.get(member, resolved.default) for member in members]
+    raw = [by_name.get(member, resolved.default) for member in member_names]
     if resolved.dtype == "numeric":
         return [clean_float(v) for v in raw]
     return [None if pd.isna(v) else str(v) for v in raw]
@@ -376,8 +376,8 @@ def time_varying_values(
     sql: RecordSQL,
     source: str,
     resolved: ResolvedSource,
-    members: list[str],
-    member_rows: list[dict[str, object]],
+    member_names: list[str],
+    rows: list[dict[str, object]],
     window: Window,
 ) -> tuple[MapFrameSteps, list[list[float | str | None]]]:
     """Per-member, per-step values of a time-varying `source`.
@@ -400,24 +400,24 @@ def time_varying_values(
     steps = steps_meta["start"]
     if not steps:
         return steps_meta, []
-    if not members:
+    if not member_names:
         return steps_meta, [[] for _ in steps]
 
-    broadcast = broadcast_values(sql, view, member_rows, resolved)
-    fallback = broadcast.reindex(members)
+    broadcast = broadcast_values(sql, view, rows, resolved)
+    fallback = broadcast.reindex(member_names)
     fallback = fallback.where(fallback.notna(), resolved.default)
 
-    grouped = covered_grouped(sql, view, member_rows, resolved, window)
+    grouped = covered_grouped(sql, view, rows, resolved, window)
     if grouped.empty:
-        sums = pd.DataFrame(0.0, index=members, columns=steps)
-        counts = pd.DataFrame(0.0, index=members, columns=steps)
+        sums = pd.DataFrame(0.0, index=member_names, columns=steps)
+        counts = pd.DataFrame(0.0, index=member_names, columns=steps)
     else:
         labelled = grouped.assign(
             step_label=grouped["step_start"].map(step_start_to_label)
         ).dropna(subset=["step_label"])
         if labelled.empty:
-            sums = pd.DataFrame(0.0, index=members, columns=steps)
-            counts = pd.DataFrame(0.0, index=members, columns=steps)
+            sums = pd.DataFrame(0.0, index=member_names, columns=steps)
+            counts = pd.DataFrame(0.0, index=member_names, columns=steps)
         else:
             sums = (
                 labelled.pivot_table(
@@ -426,14 +426,14 @@ def time_varying_values(
                     values="sum_value",
                     aggfunc="sum",
                 )
-                .reindex(index=members, columns=steps, fill_value=0.0)
+                .reindex(index=member_names, columns=steps, fill_value=0.0)
                 .fillna(0.0)
             )
             counts = (
                 labelled.pivot_table(
                     index="name", columns="step_label", values="cnt", aggfunc="sum"
                 )
-                .reindex(index=members, columns=steps, fill_value=0.0)
+                .reindex(index=member_names, columns=steps, fill_value=0.0)
                 .fillna(0.0)
             )
 

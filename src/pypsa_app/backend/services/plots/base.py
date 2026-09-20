@@ -13,7 +13,7 @@ heterogeneously as `PlotKind[Any]`.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING, Any, Literal, TypedDict
+from typing import TYPE_CHECKING, Any, Literal, NotRequired, TypedDict
 
 from pydantic import BaseModel
 
@@ -26,6 +26,8 @@ if TYPE_CHECKING:
     from pypsa_app.backend.services.record import RecordSQL
 
 __all__ = [
+    "BatchErrorPayload",
+    "BatchItemResult",
     "ChartType",
     "FrameDefaults",
     "PlotFrame",
@@ -64,6 +66,25 @@ class RenderResult(TypedDict):
     option: dict[str, Any]
     frame: PlotFrame
     frame_defaults: FrameDefaults
+
+
+class BatchErrorPayload(TypedDict):
+    """One `render_batch` failure: an HTTP-shaped status/detail pair."""
+
+    status: int
+    detail: str
+
+
+class BatchItemResult(TypedDict):
+    """One `services.plots.service.render_batch` entry - exactly one key set.
+
+    A plain `dict[str, Any]` let a typo in either key (`"ok"`/`"error"`) slip
+    past both the producer and `routes.plots._to_batch_item`; this TypedDict
+    makes mypy check both sides instead.
+    """
+
+    ok: NotRequired[RenderResult]
+    error: NotRequired[BatchErrorPayload]
 
 
 class UnknownPlotKindError(DomainError):

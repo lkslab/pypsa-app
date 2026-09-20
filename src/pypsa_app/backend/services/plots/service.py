@@ -23,6 +23,8 @@ from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.services.map_metrics import RESULT_OUTPUTS
 from pypsa_app.backend.services.plots import all_kinds, get_kind
 from pypsa_app.backend.services.plots.base import (
+    BatchErrorPayload,
+    BatchItemResult,
     PlotFrame,
     PlotParameterError,
     RecordMissingError,
@@ -121,7 +123,7 @@ def render_plot(
     return cached_render(record_path, kind_name, normalized_params, compute=_compute)
 
 
-def render_batch(specs: list[ResolvedBatchSpec]) -> dict[str, dict[str, Any]]:
+def render_batch(specs: list[ResolvedBatchSpec]) -> dict[str, BatchItemResult]:
     """Render every spec, isolating each one's failure into its own entry.
 
     An unseen network (`record_path` is `None`) reports 404 without calling
@@ -131,12 +133,12 @@ def render_batch(specs: list[ResolvedBatchSpec]) -> dict[str, dict[str, Any]]:
     fault-isolation site: each swallow is logged at WARNING with the spec's
     key and the traceback.
     """
-    results: dict[str, dict[str, Any]] = {}
+    results: dict[str, BatchItemResult] = {}
     for spec in specs:
         if spec["record_path"] is None:
-            results[spec["key"]] = {
-                "error": {"status": 404, "detail": "Network not found"}
-            }
+            results[spec["key"]] = BatchItemResult(
+                error=BatchErrorPayload(status=404, detail="Network not found")
+            )
             continue
         try:
             result = render_plot(spec["record_path"], spec["kind"], spec["params"])
@@ -146,11 +148,11 @@ def render_batch(specs: list[ResolvedBatchSpec]) -> dict[str, dict[str, Any]]:
                 exc_info=True,
                 extra={"spec_key": spec["key"], "kind": spec["kind"]},
             )
-            results[spec["key"]] = {
-                "error": {"status": exc.status_code, "detail": exc.detail}
-            }
+            results[spec["key"]] = BatchItemResult(
+                error=BatchErrorPayload(status=exc.status_code, detail=exc.detail)
+            )
             continue
-        results[spec["key"]] = {"ok": result}
+        results[spec["key"]] = BatchItemResult(ok=result)
     return results
 
 

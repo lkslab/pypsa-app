@@ -29,17 +29,18 @@ from pypsa_app.backend.services.map_metrics import RESULT_OUTPUTS, UNITS
 from pypsa_app.backend.services.map_time import MapFrameSteps, MapHorizon, Step, Window
 from pypsa_app.backend.services.record import ComponentNotFoundError, record_sql
 from pypsa_app.backend.services.record_sources import (
-    _duckdb_kind,
-    _numeric_registry_outputs,
-    _quote_identifier,
-    _RegistryAttr,
+    _TOPOLOGY_ATTRIBUTE,
+    RegistryAttr,
+    duckdb_kind,
+    member_rows,
+    members,
+    numeric_registry_outputs,
+    quote_identifier,
     resolve_source,
     source_aggregation,
     static_values,
     time_varying_values,
 )
-from pypsa_app.backend.services.record_sources import member_rows as record_member_rows
-from pypsa_app.backend.services.record_sources import members as record_members
 from pypsa_app.backend.utils.serializers import clean_float
 
 if TYPE_CHECKING:
@@ -51,12 +52,6 @@ if TYPE_CHECKING:
 # The map's node type and its three branch types, the only ones the map lens
 # renders.
 MAP_COMPONENTS = ("Bus", "Line", "Link", "Transformer")
-
-# The manifest's own name for a component's port-topology column (`bus0`/
-# `bus1`/... folded into one `bus` column by the record's connection schema).
-# It identifies where a member connects, never a source of data to size or
-# color by.
-_TOPOLOGY_ATTRIBUTE = "bus"
 
 
 class SourceEntry(TypedDict):
@@ -104,7 +99,7 @@ def _static_mins(
     if not columns:
         return {}
     view = sql.static(component)
-    quoted = {column: _quote_identifier(column) for column in columns}
+    quoted = {column: quote_identifier(column) for column in columns}
     select = ", ".join(f"MIN({quoted[c]}) AS {quoted[c]}" for c in columns)
     frame = sql.query(f"SELECT {select} FROM {view}")  # noqa: S608
     # An ungrouped aggregate always returns exactly one row, even over zero
@@ -275,7 +270,7 @@ def _input_entry(name: str, spec: SourceSpec, min_value: float | None) -> Source
 
 
 def _output_entry(
-    name: str, attr: _RegistryAttr, min_value: float | None
+    name: str, attr: RegistryAttr, min_value: float | None
 ) -> SourceEntry:
     signed = _is_negative(attr.default) or _is_negative(min_value)
     return SourceEntry(
@@ -310,7 +305,7 @@ def _component_columns(sql: RecordSQL, component: str) -> list[SourceEntry]:
     for name, spec in specs.items():
         if name == _TOPOLOGY_ATTRIBUTE:
             continue
-        kind = _duckdb_kind(spec["dtype"])
+        kind = duckdb_kind(spec["dtype"])
         if spec["time_varying"]:
             if kind == "numeric":
                 input_specs[name] = spec
@@ -325,16 +320,16 @@ def _component_columns(sql: RecordSQL, component: str) -> list[SourceEntry]:
     static_numeric = [
         name
         for name, spec in static_specs.items()
-        if _duckdb_kind(spec["dtype"]) == "numeric" and name in static_columns
+        if duckdb_kind(spec["dtype"]) == "numeric" and name in static_columns
     ]
     static_numeric += [
-        name for name in frame_only if _duckdb_kind(static_columns[name]) == "numeric"
+        name for name in frame_only if duckdb_kind(static_columns[name]) == "numeric"
     ]
     mins = _static_mins(sql, component, static_numeric)
 
     entries: dict[str, SourceEntry] = {}
     for name, spec in static_specs.items():
-        kind = _duckdb_kind(spec["dtype"])
+        kind = duckdb_kind(spec["dtype"])
         entries[name] = _static_entry(
             name,
             kind=kind,
@@ -343,7 +338,7 @@ def _component_columns(sql: RecordSQL, component: str) -> list[SourceEntry]:
             min_value=mins.get(name),
         )
     for name in frame_only:
-        kind = _duckdb_kind(static_columns[name])
+        kind = duckdb_kind(static_columns[name])
         entries[name] = _static_entry(
             name, kind=kind, unit=None, default=None, min_value=mins.get(name)
         )
@@ -353,7 +348,7 @@ def _component_columns(sql: RecordSQL, component: str) -> list[SourceEntry]:
         min_value = _long_min(sql, sql.attribute(name), static_view)
         entries[name] = _input_entry(name, spec, min_value)
 
-    for name, attr in _numeric_registry_outputs(component).items():
+    for name, attr in numeric_registry_outputs(component).items():
         if name not in sql.outputs or name in entries:
             continue
         min_value = _long_min(sql, sql.output(name), static_view)
@@ -436,8 +431,8 @@ def network_source_values(
             raise ComponentNotFoundError(msg)
 
         resolved = resolve_source(sql, component, source)
-        member_names = record_members(sql, component)
-        rows = record_member_rows(sql, component, resolved, member_names)
+        member_names = members(sql, component)
+        rows = member_rows(sql, component, resolved, member_names)
 
         is_datetime = sql.snapshot_is_timestamp
         axis = map_time.axis(sql)

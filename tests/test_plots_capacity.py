@@ -162,6 +162,47 @@ def test_the_options_series_data_equals_the_frame_values(sited: Sited) -> None:
     assert "title" not in body["option"]
 
 
+# --- A2: a transmission member whose port 0 sits off the resolved carrier ----
+
+
+def _exotic_multiport_network() -> pypsa.Network:
+    """`sited_network` plus `swap3`, a link whose *first* port isn't AC at all.
+
+    `swap3` is bus0=h1 (H2), bus1=a0 (AC), bus2=a2 (AC): two of its ports sit
+    on AC (`x_ports > 1` for AC, so it counts as an AC transmission member),
+    but its first port (order_key 0, by connection order) is on H2, not AC -
+    the exotic shape A2 guards against. pypsa's own `at_port="bus0"` +
+    `bus_carrier="AC"` reference drops such a port's value to `NaN` and
+    excludes the member from the AC total entirely, since bus0 is never on
+    AC; the buggy code instead attributed it to `h1`, leaking a wrong-carrier
+    bus into `group_by="bus"`.
+    """
+    n = sited_network()
+    n.add("Carrier", "swap")
+    n.add("Link", "swap3", bus0="h1", bus1="a0", bus2="a2", carrier="swap", p_nom=7.0)
+    return n
+
+
+def test_a_transmission_members_off_carrier_port0_is_dropped_like_pypsa(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    network = _exotic_multiport_network()
+    network_id = write_record_network(network, tmp_path)
+    plots = PlotsClient(TestClient(app), network_id)
+
+    by_carrier = plots.render("installed_capacity", bus_carrier="AC")
+    actual_by_carrier = dict(by_carrier["frame"]["rows"])
+    expected = _reference(network, "AC", "installed_capacity")
+    _assert_parity(actual_by_carrier, expected)
+    # `swap3`'s own carrier never contributes to the AC total at all - not
+    # attributed to `h1` (the buggy behavior), not to any other bus either.
+    assert "swap" not in actual_by_carrier
+
+    by_bus = plots.render("installed_capacity", bus_carrier="AC", group_by="bus")
+    actual_by_bus = dict(by_bus["frame"]["rows"])
+    assert "h1" not in actual_by_bus
+
+
 # --- results kinds, on a solved extendable network ---------------------------
 
 

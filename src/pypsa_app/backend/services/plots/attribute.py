@@ -10,11 +10,14 @@ gate; that restriction is the map lens' own, not this kind's).
 the whole horizon, ranks members by absolute value and keeps the top `limit`.
 `over="time"` buckets by the resolved step: `line`/`area` aggregate across
 every member per step with the same sum/mean rule, `heatmap` keeps the top
-`limit` members (by the same horizon-wide ranking) per step. The sparse-row
-coalesce (a member's own broadcast value, else the source's default, filling
-in for snapshots a per-snapshot row doesn't cover) lives entirely inside
-`record_sources.time_varying_values` - this module never reimplements it,
-only reduces its per-step, per-member output further.
+`limit` members (by the same horizon-wide ranking) per step. `over="time"`'s
+sparse-row coalesce (a member's own broadcast value, else the source's
+default, filling in for snapshots a per-snapshot row doesn't cover) reuses
+`record_sources.time_varying_values` unchanged, only reducing its per-step,
+per-member output further. `over="member"`'s own `_member_time_varying_values`
+below reimplements that same coalesce exactly, over the whole horizon at
+once - see its own docstring for why it deliberately bypasses
+`time_varying_values` rather than reusing it.
 """
 
 from __future__ import annotations
@@ -55,13 +58,13 @@ from pypsa_app.backend.services.record_sources import (
     ResolvedSource,
     broadcast_values,
     covered_grouped,
+    member_rows,
+    members,
     resolve_source,
     source_aggregation,
     static_values,
     time_varying_values,
 )
-from pypsa_app.backend.services.record_sources import member_rows as source_member_rows
-from pypsa_app.backend.services.record_sources import members as source_members
 from pypsa_app.backend.utils.serializers import clean_float
 
 if TYPE_CHECKING:
@@ -115,7 +118,12 @@ class AttributeParams(BaseModel):
     @field_validator("chart")
     @classmethod
     def _check_chart_matches_over(cls, chart: str, info: ValidationInfo) -> str:
-        over = info.data.get("over", "member")
+        if "over" not in info.data:
+            # `over` itself failed validation - skip the cross-check rather
+            # than judge `chart` against a guessed default and pile a
+            # spurious second error onto the real one.
+            return chart
+        over = info.data["over"]
         allowed = _MEMBER_CHARTS if over == "member" else _TIME_CHARTS
         if chart not in allowed:
             msg = f"chart='{chart}' is incompatible with over='{over}'"
@@ -208,7 +216,12 @@ def _member_time_varying_values(
     # snapshots it would otherwise have covered - never `uncovered * NaN`,
     # which is NaN even when there is nothing uncovered to poison with.
     extra = uncovered_count.mul(fallback).where(fallback.notna(), 0.0)
-    total = covered_sum.add(extra)
+    # A member with nothing covered at all and a NaN fallback has genuinely
+    # nothing to sum - mask it to `None` rather than let `covered_sum`'s own
+    # `fill_value=0.0` read back as a real zero (a `"mean"` source already
+    # divides by a zero `covered_count` into NaN below; `"sum"` never
+    # divides at all, so it needs this mask to match).
+    total = covered_sum.add(extra).where(fallback.notna() | (covered_count > 0))
 
     if source_aggregation(resolved.unit) == "mean":
         # Divide by the full horizon once the fallback is real (an
@@ -222,6 +235,12 @@ def _member_time_varying_values(
     return [clean_float(v) for v in total]
 
 
+def _top_members(series: pd.Series, limit: int) -> pd.Series:
+    """`series` reordered by absolute value (descending, NaN last), top `limit` kept."""
+    order = series.abs().sort_values(ascending=False, na_position="last").index
+    return series.reindex(order).head(limit)
+
+
 def _ranked_member_frame(
     member_names: list[str], values: list[float | None], *, limit: int
 ) -> pd.DataFrame:
@@ -229,8 +248,7 @@ def _ranked_member_frame(
     if not member_names:
         return pd.DataFrame(columns=_MEMBER_COLUMNS)
     series = pd.Series(values, index=member_names, dtype="float64")
-    order = series.abs().sort_values(ascending=False, na_position="last").index
-    top = series.reindex(order).head(limit)
+    top = _top_members(series, limit)
     return pd.DataFrame({"member": list(top.index), "value": top.to_numpy()})
 
 
@@ -286,9 +304,7 @@ def _heatmap_frame(
     """`["step", "member", "value"]`, top `limit` members by absolute aggregate."""
     aggregate = _reduce_over_horizon(step_values, weights, how=how)
     ranking = pd.Series(aggregate, index=member_names, dtype="float64")
-    kept = list(
-        ranking.abs().sort_values(ascending=False, na_position="last").index[:limit]
-    )
+    kept = list(_top_members(ranking, limit).index)
     column_of = {name: i for i, name in enumerate(member_names)}
     records = [
         {"step": step, "member": member, "value": clean_float(row[column_of[member]])}
@@ -359,8 +375,8 @@ def _attribute_frame(sql: RecordSQL, params: AttributeParams) -> pd.DataFrame:
     if resolved.location == "output" and not (sql.outputs & RESULT_OUTPUTS):
         raise ResultsRequiredError
 
-    member_names = source_members(sql, params.component)
-    rows = source_member_rows(sql, params.component, resolved, member_names)
+    member_names = members(sql, params.component)
+    rows = member_rows(sql, params.component, resolved, member_names)
 
     if params.over == "member":
         frame = _member_frame(sql, params, resolved, member_names, rows)

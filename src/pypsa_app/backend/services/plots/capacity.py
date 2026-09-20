@@ -102,7 +102,7 @@ def _capacity_frame(
     bus_side = _bus_side(
         sql, carrier_of_bus, ports, resolved, transmission_carriers, nyears, metric
     )
-    branch_side = _branch_side(ports, member_ports, metric)
+    branch_side = _branch_side(ports, member_ports, resolved, metric)
 
     combined = pd.concat([bus_side, branch_side], ignore_index=True)
     if combined.empty:
@@ -156,20 +156,31 @@ def _bus_side(
 
 
 def _branch_side(
-    ports: pd.DataFrame, member_ports: pd.DataFrame, metric: _Metric
+    ports: pd.DataFrame, member_ports: pd.DataFrame, resolved: str, metric: _Metric
 ) -> pd.DataFrame:
     """Transmission contributions, one row per member: its own carrier, unsigned.
 
     Attributed to its first port's bus (mirroring `at_port="bus0"`), so the
-    grand total is the same whether the caller groups by bus or by carrier.
+    grand total is the same whether the caller groups by bus or by carrier -
+    except for the exotic case of a multi-port member whose first port isn't
+    even on `resolved` (it counts as transmission on `x_ports` alone, two or
+    more of its *other* ports on `resolved`). pypsa's own reference
+    (`n.statistics.*(at_port="bus0", bus_carrier=resolved, ...)`) reads a
+    `NaN` for such a port and drops it entirely; dropped here the same way,
+    rather than attributed to a bus of the wrong carrier.
     """
     active = member_ports["active"].astype(bool)
     transmission = member_ports[(member_ports["x_ports"] > 1) & active].copy()
     if transmission.empty:
         return pd.DataFrame(columns=["bus", "carrier", "value"])
 
-    first_ports = ports[ports["port"] == 0][["component", "name", "bus", "capex"]]
+    first_ports = ports[ports["port"] == 0][
+        ["component", "name", "bus", "bus_carrier", "capex"]
+    ]
     transmission = transmission.merge(first_ports, on=["component", "name"], how="left")
+    transmission = transmission[transmission["bus_carrier"] == resolved]
+    if transmission.empty:
+        return pd.DataFrame(columns=["bus", "carrier", "value"])
 
     if metric == "installed":
         value = transmission["nom"]

@@ -4,7 +4,6 @@ Both HTTP-only concerns - the registry lookup, param validation and the
 actual compute all live in `services.plots`.
 """
 
-import logging
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Annotated, Any
@@ -28,6 +27,7 @@ from pypsa_app.backend.schemas.plots import (
     PlotRenderRequest,
     PlotRenderResponse,
 )
+from pypsa_app.backend.services.plots.base import BatchItemResult
 from pypsa_app.backend.services.plots.service import (
     ResolvedBatchSpec,
     kind_infos,
@@ -36,7 +36,6 @@ from pypsa_app.backend.services.plots.service import (
 )
 
 router = APIRouter()
-logger = logging.getLogger(__name__)
 
 
 @router.get("/kinds")
@@ -118,7 +117,7 @@ def _to_render_response(
     )
 
 
-def _to_batch_item(raw: dict[str, Any], network_id: UUID) -> PlotBatchItem:
+def _to_batch_item(raw: BatchItemResult, network_id: UUID) -> PlotBatchItem:
     if "error" in raw:
         return PlotBatchItem(error=PlotBatchError(**raw["error"]))
     return PlotBatchItem(ok=_to_render_response(raw["ok"], network_id))

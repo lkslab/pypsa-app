@@ -91,7 +91,12 @@ class EnergyBalanceParams(BaseModel):
     @field_validator("chart")
     @classmethod
     def _check_chart_matches_per(cls, chart: str, info: ValidationInfo) -> str:
-        per = info.data.get("per", "step")
+        if "per" not in info.data:
+            # `per` itself failed validation - skip the cross-check rather
+            # than judge `chart` against a guessed default and pile a
+            # spurious second error onto the real one.
+            return chart
+        per = info.data["per"]
         allowed = _STEP_CHARTS if per == "step" else _TOTAL_CHARTS
         if chart not in allowed:
             msg = f"chart='{chart}' is incompatible with per='{per}'"

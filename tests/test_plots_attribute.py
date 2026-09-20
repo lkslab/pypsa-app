@@ -499,9 +499,11 @@ def test_a_member_missing_its_output_row_falls_back_to_the_registry_default(
     sparse_output_record: PlotsClient,
 ) -> None:
     """`Link.mu_upper`'s registry default is NaN, never 0 - the stripped
-    member must come back `None`, proving the fallback (owned by
-    `record_sources.time_varying_values`) is actually reused, not
-    reimplemented, by this kind's `over="member"` reduction.
+    member must come back `None`. `over="member"`'s own
+    `_member_time_varying_values` reimplements the sparse-row coalesce over
+    the whole horizon rather than reusing `record_sources.time_varying_values`
+    (see its own docstring for why); this proves it applies the same
+    NaN-default fallback rule, not a different one.
     """
     body = sparse_output_record.render(
         "attribute", component="Link", source="mu_upper", over="member"
@@ -544,6 +546,61 @@ def test_heatmap_option_omits_missing_cells_and_keeps_visualmap_finite(
     assert isinstance(visual_map["max"], int | float)
     assert not math.isnan(visual_map["min"])
     assert not math.isnan(visual_map["max"])
+
+
+# --- A3: an all-uncovered NaN-default SUM member reads None, not 0.0 -------
+
+
+def _sparse_storage_network() -> pypsa.Network:
+    """Two StorageUnits so dropping `su0`'s `state_of_charge` rows still
+    leaves the output attribute itself present in the record (`su1` keeps
+    its rows) - only `su0` is the all-uncovered case A3 guards against.
+    `state_of_charge` is a `"sum"`-aggregated (`MWh`) source with a NaN
+    registry default.
+    """
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2024-01-01", periods=2, freq="h"))
+    n.add("Carrier", ["AC", "gas", "battery"])
+    n.add("Bus", "b0", carrier="AC")
+    n.add("Generator", "g0", bus="b0", p_nom=50.0, marginal_cost=1.0, carrier="gas")
+    n.add("StorageUnit", ["su0", "su1"], bus="b0", carrier="battery", p_nom=10.0)
+    n.add("Load", "load0", bus="b0", p_set=20.0)
+    return n
+
+
+@pytest.fixture
+def sparse_storage_record(app: FastAPI, tmp_path: Path) -> PlotsClient:
+    n = _sparse_storage_network()
+    _status, condition = n.optimize(solver_name="highs", assign_all_duals=True)
+    assert condition == "optimal", condition
+    if "obj" in n.sub_networks.columns:
+        n.sub_networks = n.sub_networks.drop(columns=["obj"])
+    network_id = write_record_network(n, tmp_path)
+    with new_session() as db:
+        row = db.get(Network, network_id)
+        record_path = Path(row.record_path)
+    _drop_output_rows(record_path, "state_of_charge", "su0")
+    return PlotsClient(TestClient(app), network_id)
+
+
+def test_an_all_uncovered_nan_default_sum_member_reads_none_not_zero(
+    sparse_storage_record: PlotsClient,
+) -> None:
+    """A3: `state_of_charge` sums (unit `MWh`, an extensive `"sum"` source)
+    and its registry default is NaN. `su0` has every row dropped - nothing
+    covered, nothing to fall back to - so it must read `None`, matching how
+    the heatmap ranking already treats a member with nothing to rank. The
+    buggy version read a spurious `0.0` instead: `covered_sum`'s own
+    `fill_value=0.0` survived unmasked because the `"sum"` path never
+    divides (unlike `"mean"`, which happens to land on `NaN` via a `0/0`
+    division on this very same input).
+    """
+    body = sparse_storage_record.render(
+        "attribute", component="StorageUnit", source="state_of_charge", over="member"
+    )
+
+    actual = dict(body["frame"]["rows"])
+    assert actual["su0"] is None
 
 
 # --- validation and error propagation ---------------------------------------
