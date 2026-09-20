@@ -1050,9 +1050,7 @@ export interface paths {
          *     own turn in the background.
          *
          *     Dispatch spends budget and grants may write, matching the runs back
-         *     channel's own EDITOR requirement. The name is not validated against the
-         *     agent-side registry here: an unknown name settles through the child
-         *     turn's own refusal, keeping the backend agnostic of that registry.
+         *     channel's own EDITOR requirement.
          */
         post: operations["create_subagent_dispatch_api_v1_agent_subagents_post"];
         delete?: never;
@@ -4675,7 +4673,7 @@ export interface components {
         };
         /**
          * SubagentRefPart
-         * @description A dispatched subagent call as the parent session sees it: a link to
+         * @description A dispatched subagent call as the parent session sees it, a link to
          *     the child session plus the envelope it resumed with.
          */
         SubagentRefPart: {

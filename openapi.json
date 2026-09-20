@@ -6188,7 +6188,7 @@
     "type": "object"
    },
    "SubagentRefPart": {
-    "description": "A dispatched subagent call as the parent session sees it: a link to\nthe child session plus the envelope it resumed with.",
+    "description": "A dispatched subagent call as the parent session sees it, a link to\nthe child session plus the envelope it resumed with.",
     "properties": {
      "envelope": {
       "additionalProperties": true,
@@ -9848,7 +9848,7 @@
   },
   "/api/v1/agent/subagents": {
    "post": {
-    "description": "Spawn ``body.name``'s child session off the calling turn and start its\nown turn in the background.\n\nDispatch spends budget and grants may write, matching the runs back\nchannel's own EDITOR requirement. The name is not validated against the\nagent-side registry here: an unknown name settles through the child\nturn's own refusal, keeping the backend agnostic of that registry.",
+    "description": "Spawn ``body.name``'s child session off the calling turn and start its\nown turn in the background.\n\nDispatch spends budget and grants may write, matching the runs back\nchannel's own EDITOR requirement.",
     "operationId": "create_subagent_dispatch_api_v1_agent_subagents_post",
     "parameters": [
      {
