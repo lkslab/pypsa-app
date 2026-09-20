@@ -12,6 +12,7 @@ shape.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -119,6 +120,55 @@ def test_time_varying_member_values_aggregate_over_the_whole_horizon(
     actual = dict(body["frame"]["rows"])
     for member, value in actual.items():
         assert value == pytest.approx(float(n.links_t.p0[member].mean()), abs=1e-6)
+
+
+def test_time_varying_member_mean_is_exact_across_several_uneven_weekly_buckets(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    """Snapshots 3 days apart span three ISO weeks with different snapshot
+    counts each (3, 2, 1) - proving the coarsest-bucket-then-weighted-mean
+    reduction (`_reduce_over_horizon`) still recovers the exact whole-horizon
+    mean once there is more than the one trivial bucket every other fixture
+    here collapses to (the whole point of bucketing coarser than a snapshot
+    at a time is that it must never change the answer).
+    """
+    n = solved(
+        dispatch_network(snapshots=pd.date_range("2024-01-01", periods=6, freq="3D"))
+    )
+    network_id = write_record_network(n, tmp_path)
+    plots = PlotsClient(TestClient(app), network_id)
+
+    body = plots.render("attribute", component="Link", source="p0", over="member")
+
+    actual = dict(body["frame"]["rows"])
+    for member, value in actual.items():
+        assert value == pytest.approx(float(n.links_t.p0[member].mean()), abs=1e-6)
+
+
+def test_time_varying_member_sum_is_exact_across_several_uneven_weekly_buckets(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2024-01-01", periods=6, freq="3D"))
+    n.add("Carrier", ["AC", "hydrogen storage"])
+    n.add("Bus", "b0", carrier="AC")
+    n.add(
+        "Store",
+        "store_a",
+        bus="b0",
+        carrier="hydrogen storage",
+        e_nom=100.0,
+        e_set=pd.Series([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], index=n.snapshots),
+    )
+    network_id = write_record_network(n, tmp_path)
+    plots = PlotsClient(TestClient(app), network_id)
+
+    body = plots.render("attribute", component="Store", source="e_set", over="member")
+
+    actual = dict(body["frame"]["rows"])
+    assert actual["store_a"] == pytest.approx(
+        float(n.stores_t.e_set["store_a"].sum()), abs=1e-6
+    )
 
 
 # --- over=time, a time-varying input source --------------------------------
@@ -303,6 +353,40 @@ def test_a_member_missing_its_output_row_falls_back_to_the_registry_default(
     assert actual["lk_ext"] is not None
 
 
+def test_heatmap_option_omits_missing_cells_and_keeps_visualmap_finite(
+    sparse_output_record: PlotsClient,
+) -> None:
+    """`lk_plain` has no `mu_upper` row at all and a NaN registry default, so
+    every one of its heatmap cells is missing. `pd.DataFrame(records)`
+    upcasts that column's `None`s to NaN - `options.heatmap`'s own `is not
+    None` filter does not catch a NaN, so an unguarded pivot would leak NaN
+    into the ECharts series data and into the `visualMap` min/max scan.
+    """
+    body = sparse_output_record.render(
+        "attribute",
+        component="Link",
+        source="mu_upper",
+        over="time",
+        chart="heatmap",
+        limit=2,
+    )
+
+    series_data = body["option"]["series"][0]["data"]
+    steps = body["option"]["xAxis"]["data"]
+    members = body["option"]["yAxis"]["data"]
+    assert "lk_plain" in members
+    assert "lk_ext" in members
+    # Every `lk_plain` cell is missing - only `lk_ext`'s steps ever appear.
+    assert len(series_data) == len(steps)
+    assert all(value is not None for _, _, value in series_data)
+
+    visual_map = body["option"]["visualMap"]
+    assert isinstance(visual_map["min"], int | float)
+    assert isinstance(visual_map["max"], int | float)
+    assert not math.isnan(visual_map["min"])
+    assert not math.isnan(visual_map["max"])
+
+
 # --- validation and error propagation ---------------------------------------
 
 
@@ -381,6 +465,58 @@ def test_an_output_source_absent_from_an_unsolved_record_is_404(
     res = plots.get("attribute", component="Link", source="p0")
 
     assert res.status_code == 404, res.text
+
+
+def test_discovery_reports_component_and_source_as_required(app: FastAPI) -> None:
+    res = TestClient(app).get("/plots/kinds")
+
+    assert res.status_code == 200, res.text
+    attribute = next(k for k in res.json()["kinds"] if k["name"] == "attribute")
+    fields = {field["name"]: field for field in attribute["params"]}
+    assert fields["component"]["required"] is True
+    assert fields["source"]["required"] is True
+
+
+def test_discovery_still_reports_frame_defaults_for_attribute(app: FastAPI) -> None:
+    """`component`/`source` have no default at all, so discovery's own
+    no-argument probe (`service._discovery_probe`) cannot build a real
+    `AttributeParams` - it must fall back without crashing the whole
+    `/plots/kinds` response.
+    """
+    res = TestClient(app).get("/plots/kinds")
+
+    assert res.status_code == 200, res.text
+    attribute = next(k for k in res.json()["kinds"] if k["name"] == "attribute")
+    assert attribute["frame_defaults"]["title"] == "Attribute"
+
+
+def test_empty_params_is_422_naming_component_and_source(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    network_id = write_record_network(dispatch_network(), tmp_path)
+    client = TestClient(app)
+
+    res = client.post(
+        "/plots/render",
+        json={"kind": "attribute", "network_id": str(network_id), "params": {}},
+    )
+
+    assert res.status_code == 422, res.text
+    detail = res.json()["detail"]
+    assert "component" in detail
+    assert "source" in detail
+
+
+def test_an_explicitly_blank_component_is_422_not_404(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    network_id = write_record_network(dispatch_network(), tmp_path)
+    plots = PlotsClient(TestClient(app), network_id)
+
+    res = plots.get("attribute", component="", source="p_nom")
+
+    assert res.status_code == 422, res.text
+    assert "component" in res.json()["detail"]
 
 
 def test_incompatible_chart_and_over_is_422(app: FastAPI, tmp_path: Path) -> None:

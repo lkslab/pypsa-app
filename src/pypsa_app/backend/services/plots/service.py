@@ -9,7 +9,7 @@ than a hand-maintained manifest, so a new kind only has to define its model.
 from __future__ import annotations
 
 import types
-from typing import TYPE_CHECKING, Any, Literal, get_args, get_origin
+from typing import TYPE_CHECKING, Any, Literal, cast, get_args, get_origin
 
 import pydantic
 
@@ -100,7 +100,7 @@ def kind_infos() -> list[dict[str, Any]]:
 
 
 def _kind_info(kind: PlotKind[Any]) -> dict[str, Any]:
-    default_params = kind.params_model()
+    default_params = _discovery_probe(kind)
     return {
         "name": kind.name,
         "title": kind.title,
@@ -113,6 +113,23 @@ def _kind_info(kind: PlotKind[Any]) -> dict[str, Any]:
         ],
         "frame_defaults": kind.frame_defaults(default_params),
     }
+
+
+def _discovery_probe(kind: PlotKind[Any]) -> pydantic.BaseModel:
+    """A `params_model` instance good enough for discovery's `frame_defaults` read.
+
+    Most kinds' models are constructible with no arguments at all. A model
+    carrying a genuinely required field with no meaningful default (e.g.
+    `attribute`'s `component`/`source`, which must 404 through the record's
+    own resolver rather than accept a placeholder name) cannot be - discovery
+    never renders with this instance, so `model_construct` (no validation,
+    leaving such a field unset) stands in instead. `frame_defaults` is the
+    one place that must tolerate reading a field this probe left unset.
+    """
+    try:
+        return cast("pydantic.BaseModel", kind.params_model())
+    except pydantic.ValidationError:
+        return cast("pydantic.BaseModel", kind.params_model.model_construct())
 
 
 def _field_info(name: str, info: pydantic.fields.FieldInfo) -> dict[str, Any]:

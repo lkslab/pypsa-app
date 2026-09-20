@@ -90,11 +90,11 @@ def test_discovery_bus_carrier_param_carries_its_role(
     res = TestClient(app).get("/plots/kinds")
 
     for kind in res.json()["kinds"]:
+        if kind["name"] == "attribute":
+            # Component-agnostic, not bus-scoped - carries no `bus_carrier`.
+            continue
         fields = {field["name"]: field for field in kind["params"]}
-        # `attribute` is component-agnostic and carries no `bus_carrier` -
-        # every bus-scoped kind still must.
-        if "bus_carrier" in fields:
-            assert fields["bus_carrier"]["role"] == "bus_carrier"
+        assert fields["bus_carrier"]["role"] == "bus_carrier"
 
 
 # --- render guard rails --------------------------------------------------

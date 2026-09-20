@@ -81,16 +81,20 @@ class AttributeParams(BaseModel):
 
     `chart` defaults per `over` when the caller omits it: an explicit value
     outside the allowed set for `over` is rejected, scoped to the `chart`
-    field itself so the 422 detail names it. `component`/`source` default to
-    the empty string only so the model stays constructible with no arguments
-    for discovery (`kind_infos`); an empty or unresolvable pair 404s through
-    `resolve_source` the moment `compute` actually opens the record.
+    field itself so the 422 detail names it. `component`/`source` carry no
+    default at all (`min_length=1` rejects an explicitly empty string too),
+    so a missing or blank name 422s through the model itself - never a 404
+    from `resolve_source` on a name the client never actually chose. That
+    means `params_model()` (discovery's own no-argument probe, `service.py`)
+    cannot construct this model; `service._discovery_probe` falls back to
+    `model_construct()` for it, and `frame_defaults` below is the one place
+    that must tolerate reading a field a construct like that leaves unset.
     """
 
     model_config = ConfigDict(extra="forbid")
 
-    component: str = Field(default="", json_schema_extra={"role": "component"})
-    source: str = Field(default="", json_schema_extra={"role": "source"})
+    component: str = Field(min_length=1, json_schema_extra={"role": "component"})
+    source: str = Field(min_length=1, json_schema_extra={"role": "source"})
     over: Literal["member", "time"] = "member"
     step: Step | None = Field(default=None, json_schema_extra={"role": "step"})
     limit: int = Field(default=30, ge=1, le=200)
@@ -117,21 +121,34 @@ class AttributeParams(BaseModel):
         return chart
 
 
-def _aggregate_over_horizon(
-    step_values: list[list[float | str | None]], *, how: Literal["sum", "mean"]
+def _reduce_over_horizon(
+    step_values: list[list[float | str | None]],
+    weights: list[float],
+    *,
+    how: Literal["sum", "mean"],
 ) -> list[float | None]:
-    """One value per column of `step_values`, `sum`/`mean` skipping `None`s.
+    """One value per column of `step_values`, exact regardless of how coarsely
+    the caller bucketed it.
 
-    `None` for a column that carries no non-null value at all (never a silent
-    0), matching `clean_float`'s own null convention.
+    `sum` is the sum of the buckets' own sums - exact for any bucketing,
+    since `time_varying_values`'s `"sum"` rule never divides a bucket by its
+    weight. `mean` is the buckets' own weighted mean (`weights`, each
+    bucket's snapshot count from `steps_meta["weight"]`), skipping a bucket
+    with no value at all (never treating it as 0) - the same formula a
+    `step="snapshot"` bucketing (every weight 1) used to compute one row at a
+    time; bucketing coarser only cuts how much `time_varying_values` ever
+    has to materialise; it never changes the result.
     """
     if not step_values:
         return []
     frame = pd.DataFrame(step_values, dtype="float64")
-    aggregated = (
-        frame.sum(skipna=True, min_count=1) if how == "sum" else frame.mean(skipna=True)
-    )
-    return [clean_float(v) for v in aggregated]
+    if how == "sum":
+        return [clean_float(v) for v in frame.sum(skipna=True, min_count=1)]
+
+    weight = pd.Series(weights, index=frame.index, dtype="float64")
+    covered_weight = frame.notna().mul(weight, axis=0).sum()
+    weighted_sum = frame.mul(weight, axis=0).sum(skipna=True, min_count=1)
+    return [clean_float(v) for v in weighted_sum / covered_weight]
 
 
 def _ranked_member_frame(
@@ -161,14 +178,19 @@ def _member_frame(
             ),
         )
     else:
-        window = Window(
-            is_datetime=sql.snapshot_is_timestamp, step="snapshot", start=None, end=None
-        )
-        _steps_meta, step_values = time_varying_values(
+        # The coarsest available bucket, never the per-snapshot grid: the
+        # horizon reduction below is exact at any bucket size (sum-of-sums,
+        # or the buckets' own weighted mean), so there is no reason to ever
+        # materialise a member x snapshot table just to collapse it again.
+        # Non-timestamp axes support only `"snapshot"` in the first place.
+        is_datetime = sql.snapshot_is_timestamp
+        step: Step = "W" if is_datetime else "snapshot"
+        window = Window(is_datetime=is_datetime, step=step, start=None, end=None)
+        steps_meta, step_values = time_varying_values(
             sql, params.source, resolved, member_names, rows, window
         )
-        raw = _aggregate_over_horizon(
-            step_values, how=source_aggregation(resolved.unit)
+        raw = _reduce_over_horizon(
+            step_values, steps_meta["weight"], how=source_aggregation(resolved.unit)
         )
     return _ranked_member_frame(member_names, raw, limit=params.limit)
 
@@ -196,12 +218,13 @@ def _heatmap_frame(
     steps: list[str],
     member_names: list[str],
     step_values: list[list[float | str | None]],
+    weights: list[float],
     *,
     how: Literal["sum", "mean"],
     limit: int,
 ) -> pd.DataFrame:
     """`["step", "member", "value"]`, top `limit` members by absolute aggregate."""
-    aggregate = _aggregate_over_horizon(step_values, how=how)
+    aggregate = _reduce_over_horizon(step_values, weights, how=how)
     ranking = pd.Series(aggregate, index=member_names, dtype="float64")
     kept = list(
         ranking.abs().sort_values(ascending=False, na_position="last").index[:limit]
@@ -255,12 +278,33 @@ def _time_frame(
 
     if params.chart == "heatmap":
         frame = _heatmap_frame(
-            steps, member_names, step_values, how=how, limit=params.limit
+            steps,
+            member_names,
+            step_values,
+            steps_meta["weight"],
+            how=how,
+            limit=params.limit,
         )
     else:
         frame = _line_frame(steps, step_values, how=how)
     frame.attrs["datetime_axis"] = is_datetime
     return frame
+
+
+def _probed_field(params: BaseModel, name: str) -> str:
+    """`params`'s own `name` field, `""` when a discovery probe left it unset.
+
+    `service._discovery_probe` hands `frame_defaults` a `model_construct()`
+    instance for a model carrying a required field with no meaningful
+    default - `component`/`source` here - which leaves such a field
+    genuinely unset rather than `None`. A real `compute`/`option` call never
+    sees that: `render_plot` always validates first, so both fields are
+    always present there.
+    """
+    try:
+        return str(getattr(params, name))
+    except AttributeError:
+        return ""
 
 
 def _attribute_frame(sql: RecordSQL, params: AttributeParams) -> pd.DataFrame:
@@ -287,8 +331,16 @@ def _heatmap_option(frame: pd.DataFrame, *, unit: str | None) -> dict[str, Any]:
         return heatmap([], [], [], unit=unit)
     steps = list(dict.fromkeys(frame["step"]))
     members = list(dict.fromkeys(frame["member"]))
+    # `pd.DataFrame(records)` upcasts a column mixing `None` with floats to
+    # `float64`, turning every `None` cell back into NaN - re-clean here so a
+    # genuinely missing cell reads as `None` (omitted by `options.heatmap`'s
+    # own filter) rather than a NaN that filter doesn't catch, which would
+    # otherwise reach the ECharts series data and `visualMap`'s min/max scan.
     keys = zip(frame["step"], frame["member"], strict=True)
-    value_of = dict(zip(keys, frame["value"], strict=True))
+    value_of = {
+        key: (None if pd.isna(value) else float(value))
+        for key, value in zip(keys, frame["value"], strict=True)
+    }
     grid = [[value_of.get((step, member)) for member in members] for step in steps]
     return heatmap(steps, members, grid, unit=unit)
 
@@ -334,9 +386,10 @@ class AttributeKind(PlotKind[AttributeParams]):
     params_model = AttributeParams
 
     def frame_defaults(self, params: AttributeParams) -> FrameDefaults:
-        return FrameDefaults(
-            title=f"{params.component} {params.source}", subtitle=None, unit=None
-        )
+        component = _probed_field(params, "component")
+        source = _probed_field(params, "source")
+        title = f"{component} {source}".strip()
+        return FrameDefaults(title=title or self.title, subtitle=None, unit=None)
 
     def compute(self, sql: RecordSQL, params: AttributeParams) -> pd.DataFrame:
         return _attribute_frame(sql, params)
