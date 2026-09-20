@@ -41,7 +41,7 @@ def _clear_plot_lru() -> None:
     deterministic (record paths are unique per test anyway, but this keeps
     the LRU's size bound from ever mattering to the suite)."""
     _get_plot_lru.cache_clear()
-    yield
+    return
 
 
 def _write_network(db: Session, tmp_path: Path) -> Network:
@@ -146,9 +146,7 @@ def test_batch_of_one_is_byte_identical_to_the_single_render(
     single = client.post("/plots/render", json=spec)
     assert single.status_code == 200, single.text
 
-    batch = client.post(
-        "/plots/batch", json={"specs": [{"key": "a", **spec}]}
-    )
+    batch = client.post("/plots/batch", json={"specs": [{"key": "a", **spec}]})
 
     assert batch.status_code == 200, batch.text
     assert batch.json()["results"]["a"]["ok"] == single.json()
@@ -190,7 +188,11 @@ def test_batch_isolates_an_unknown_kind_and_an_unseen_network(
     specs = [
         {"key": "good", "kind": "installed_capacity", "network_id": str(network.id)},
         {"key": "bad_kind", "kind": "no_such_kind", "network_id": str(network.id)},
-        {"key": "bad_network", "kind": "installed_capacity", "network_id": str(uuid.uuid4())},
+        {
+            "key": "bad_network",
+            "kind": "installed_capacity",
+            "network_id": str(uuid.uuid4()),
+        },
     ]
 
     res = client.post("/plots/batch", json={"specs": specs})
