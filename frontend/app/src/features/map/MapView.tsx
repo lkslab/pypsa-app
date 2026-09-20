@@ -556,6 +556,9 @@ export default function MapView({ networkId }: { networkId: string }) {
             split: splitActive,
             flowValues: flowVals,
             mono,
+            busColorRgb: null,
+            edgeColorRgb: null,
+            pathGeometry: false,
           })
         : [],
     [geo, glyphs, branchVals, maxTotal, scale, zoom, selection, selectedBranch, hidden, mode, colorFor, isDark, splitActive, flowVals, mono],
