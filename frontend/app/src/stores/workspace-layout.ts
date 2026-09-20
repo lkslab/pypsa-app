@@ -27,6 +27,8 @@ export interface WorkspaceLayoutState {
   currentProjectId: string
   /** Per project id, the chat session last on screen there. */
   activeSessions: Record<string, string>
+  /** Per project id, the open child (subagent) session, if any. Absent means the normal chat is on screen. */
+  subagentSessions: Record<string, string>
   /** Per resizable surface id, its react-resizable-panels layout. Opaque to this store. */
   sizes: Record<string, unknown>
   toggle: (panel: LayoutPanel) => void
@@ -35,15 +37,26 @@ export interface WorkspaceLayoutState {
   visitProject: (projectId: string) => void
   /** Fold or unfold an explorer category (Networks/Runs/Reports/Chats) for every project. */
   toggleCategory: (category: string) => void
-  /** null forgets the project's session. */
+  /** null forgets the project's session. Also clears the project's open child pointer. */
   setActiveSession: (projectId: string, sessionId: string | null) => void
+  /** Open a child session, overwriting any pointer already there. */
+  openSubagent: (projectId: string, sessionId: string) => void
+  /** Return to the normal chat for the project. */
+  closeSubagent: (projectId: string) => void
   setSizes: (surface: string, layout: unknown) => void
 }
 
 /** The persisted half. Actions never reach storage. */
 type LayoutData = Pick<
   WorkspaceLayoutState,
-  "sidebar" | "chat" | "recentProjects" | "foldedCategories" | "currentProjectId" | "activeSessions" | "sizes"
+  | "sidebar"
+  | "chat"
+  | "recentProjects"
+  | "foldedCategories"
+  | "currentProjectId"
+  | "activeSessions"
+  | "subagentSessions"
+  | "sizes"
 >
 
 const DEFAULTS: LayoutData = {
@@ -53,6 +66,7 @@ const DEFAULTS: LayoutData = {
   foldedCategories: [],
   currentProjectId: "",
   activeSessions: {},
+  subagentSessions: {},
   sizes: {},
 }
 
@@ -75,6 +89,12 @@ export function mergePersistedLayout(persisted: unknown): LayoutData {
       if (typeof sessionId === "string" && sessionId) activeSessions[projectId] = sessionId
     }
   }
+  const subagentSessions: Record<string, string> = {}
+  if (isRecord(p.subagentSessions)) {
+    for (const [projectId, sessionId] of Object.entries(p.subagentSessions)) {
+      if (typeof sessionId === "string" && sessionId) subagentSessions[projectId] = sessionId
+    }
+  }
   return {
     sidebar: typeof p.sidebar === "boolean" ? p.sidebar : DEFAULTS.sidebar,
     chat: typeof p.chat === "boolean" ? p.chat : DEFAULTS.chat,
@@ -82,6 +102,7 @@ export function mergePersistedLayout(persisted: unknown): LayoutData {
     foldedCategories: cleanIds(p.foldedCategories),
     currentProjectId: typeof p.currentProjectId === "string" ? p.currentProjectId : "",
     activeSessions,
+    subagentSessions,
     sizes: isRecord(p.sizes) ? p.sizes : {},
   }
 }
@@ -116,23 +137,44 @@ export const useWorkspaceLayout = create<WorkspaceLayoutState>()(
 
       setActiveSession: (projectId, sessionId) =>
         set((s) => {
-          if (sessionId) return { activeSessions: { ...s.activeSessions, [projectId]: sessionId } }
-          if (!(projectId in s.activeSessions)) return s
+          const { [projectId]: _closed, ...subagentSessions } = s.subagentSessions
+          if (sessionId) return { activeSessions: { ...s.activeSessions, [projectId]: sessionId }, subagentSessions }
+          if (!(projectId in s.activeSessions)) return { subagentSessions }
           const { [projectId]: _gone, ...activeSessions } = s.activeSessions
-          return { activeSessions }
+          return { activeSessions, subagentSessions }
+        }),
+
+      openSubagent: (projectId, sessionId) =>
+        set((s) => ({ subagentSessions: { ...s.subagentSessions, [projectId]: sessionId } })),
+
+      closeSubagent: (projectId) =>
+        set((s) => {
+          if (!(projectId in s.subagentSessions)) return s
+          const { [projectId]: _gone, ...subagentSessions } = s.subagentSessions
+          return { subagentSessions }
         }),
 
       setSizes: (surface, layout) => set((s) => ({ sizes: { ...s.sizes, [surface]: layout } })),
     }),
     {
       name: "pypsa-workspace-layout",
-      partialize: ({ sidebar, chat, recentProjects, foldedCategories, currentProjectId, activeSessions, sizes }) => ({
+      partialize: ({
         sidebar,
         chat,
         recentProjects,
         foldedCategories,
         currentProjectId,
         activeSessions,
+        subagentSessions,
+        sizes,
+      }) => ({
+        sidebar,
+        chat,
+        recentProjects,
+        foldedCategories,
+        currentProjectId,
+        activeSessions,
+        subagentSessions,
         sizes,
       }),
       merge: (persisted, current) => ({ ...current, ...mergePersistedLayout(persisted) }),

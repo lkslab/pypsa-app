@@ -137,6 +137,38 @@ describe("active chat session per project", () => {
   })
 })
 
+describe("open child pointer per project", () => {
+  const store = () => useWorkspaceLayout.getState()
+
+  beforeEach(() => {
+    useWorkspaceLayout.setState({ activeSessions: {}, subagentSessions: {} })
+  })
+
+  it("starts with nothing remembered", () => {
+    expect(useWorkspaceLayout.getInitialState().subagentSessions).toEqual({})
+  })
+
+  it("open/close round-trips per project", () => {
+    store().openSubagent("p1", "child1")
+    expect(store().subagentSessions).toEqual({ p1: "child1" })
+
+    store().closeSubagent("p1")
+    expect(store().subagentSessions).toEqual({})
+  })
+
+  it("openSubagent overwrites the pointer, depth two replacing depth one", () => {
+    store().openSubagent("p1", "child1")
+    store().openSubagent("p1", "child2")
+    expect(store().subagentSessions).toEqual({ p1: "child2" })
+  })
+
+  it("setActiveSession clears the project's subagent pointer", () => {
+    store().openSubagent("p1", "child1")
+    store().setActiveSession("p1", "s1")
+    expect(store().subagentSessions).toEqual({})
+  })
+})
+
 describe("panel sizes per surface", () => {
   const store = () => useWorkspaceLayout.getState()
 
@@ -180,6 +212,7 @@ describe("persistence", () => {
       sidebar: true,
       chat: false,
       activeSessions: {},
+      subagentSessions: {},
       sizes: {},
       recentProjects: [],
       foldedCategories: [],
@@ -279,6 +312,23 @@ describe("persistence", () => {
     await rehydrateWith(JSON.stringify({ state: { activeSessions: { p1: "s1", p2: 7 } }, version: 0 }))
 
     expect(store().activeSessions).toEqual({ p1: "s1" })
+  })
+
+  it("comes back with the subagent pointer intact", async () => {
+    store().openSubagent("p1", "child1")
+    const written = localStorage.getItem("pypsa-workspace-layout")!
+
+    await rehydrateWith(written)
+
+    expect(store().subagentSessions).toEqual({ p1: "child1" })
+  })
+
+  it("keeps valid subagent entries and drops junk on merge", async () => {
+    await rehydrateWith(
+      JSON.stringify({ state: { subagentSessions: { p1: "child1", p2: 7, p3: "" } }, version: 0 }),
+    )
+
+    expect(store().subagentSessions).toEqual({ p1: "child1" })
   })
 
   it("rebuilds malformed project arrays, dropping non-strings and dupes", async () => {
