@@ -160,13 +160,20 @@ def test_reading_metrics_never_builds_the_network(
     sited: Sited, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The metrics route reads the record through the SQL door, never through
-    a full `pypsa.Network` build."""
+    a full `pypsa.Network` build.
 
-    def _boom(path: Path) -> pypsa.Network:
-        msg = f"build_network should never be called, got {path}"
+    Patches the deepest build seam, `PyPSA.build` itself, rather than
+    `record_module.build_network`: `network_load.load_network` imports
+    `build_network` by name, so a patch on the module attribute never reaches
+    that already-bound reference. `PyPSA` is a shared singleton, so patching
+    its `build` method catches every path that ends up calling it.
+    """
+
+    def _boom(record: object) -> pypsa.Network:
+        msg = f"PyPSA.build should never be called, got {record}"
         raise AssertionError(msg)
 
-    monkeypatch.setattr(record_module, "build_network", _boom)
+    monkeypatch.setattr(record_module.PyPSA, "build", _boom)
 
     sited.client.fetch()
 
