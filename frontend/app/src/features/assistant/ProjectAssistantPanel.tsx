@@ -10,7 +10,7 @@
  * directly, and the session is created on the first message. `requestNewChat`
  * lets an outside trigger open that composer directly. When the project's
  * subagent pointer is set, the whole header/chat block is swapped for
- * SubagentView; the session list and write-back effects underneath keep
+ * SubagentView, and the session list and write-back effects underneath keep
  * naming the parent, so closing the child lands back on it.
  */
 import { useCallback, useEffect, useState } from "react"

@@ -134,12 +134,10 @@ export function ChatMessage({
   )
 }
 
-/** A system event (e.g. a finished run resuming the chat). Compact and centered,
- * distinct from a user or assistant turn. Only the first line shows. Logs live
- * on the run page. A subagent dispatch renders as a chip instead of text; the
- * text line is dropped entirely when the event is subagent-only, since the
- * chip already says what happened - a run alongside one keeps its line since
- * the run still needs the wording. */
+/** A system event, e.g. a finished run resuming the chat. Only the first line
+ * renders here, full logs live on the run page. The text line drops when the
+ * event is subagent-only since the dispatch chip already covers it, but
+ * stays when a run ref is present too. */
 function EventMessage({ view }: { view: TurnView }) {
   const textPart = view.parts.find((p) => p.type === "text")
   const firstLine = textPart?.text.split("\n")[0] ?? ""

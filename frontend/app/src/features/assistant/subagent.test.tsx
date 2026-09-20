@@ -1,5 +1,5 @@
 /**
- * dispatchTarget and parseEnvelope are pure parsing helpers; useSubagentTurn
+ * dispatchTarget and parseEnvelope are pure parsing helpers. useSubagentTurn
  * mirrors ChatPane's live/persisted handover for a child session, so its tests
  * drive the same ScriptedEventSource rig against a session's own message list.
  */
@@ -144,7 +144,7 @@ describe("useSubagentTurn", () => {
     await waitFor(() => expect(onSettledA).toHaveBeenCalledTimes(1))
 
     // A fresh onSettled identity forces the settle effect to re-run for the
-    // same already-settled message id; the settledRef guard must still
+    // same already-settled message id. The settledRef guard must still
     // swallow it rather than calling the new callback.
     const onSettledB = vi.fn()
     rerender({ onSettled: onSettledB })

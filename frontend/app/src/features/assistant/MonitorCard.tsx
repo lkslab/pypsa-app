@@ -131,10 +131,10 @@ function MonitorTaskRow({ monitor }: { monitor: MonitorResponse }) {
 }
 
 /**
- * A watched subagent: name, the child's current tool once the stream reports
- * one, elapsed, and a chevron. The whole row opens the child transcript; inert
- * without a project or a child session to point at. No status badge - the tool
- * name carries what the child is doing, and clears once it settles.
+ * A watched subagent row: name, the child's current tool once the stream
+ * reports one, elapsed time, and a chevron. Disabled without a project or a
+ * child session to open. No status badge - the tool name carries what the
+ * child is doing, and clears once it settles.
  */
 function MonitorSubagentRow({
   monitor,
