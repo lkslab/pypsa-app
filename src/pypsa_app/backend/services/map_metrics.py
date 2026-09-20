@@ -47,9 +47,12 @@ __all__ = [
     "MapBusMetrics",
     "MapMetrics",
     "UnknownBusCarrierError",
+    "branch_contributions",
     "branch_ports",
+    "expanded_gate",
     "member_port_counts",
     "network_map_metrics",
+    "one_port_contributions",
 ]
 
 # Own nominal-capacity attribute per one-port component. `Load` has none and
@@ -154,8 +157,8 @@ def network_map_metrics(record_path: Path, bus_carrier: str | None) -> MapMetric
         transmitting = member_ports.loc[member_ports["x_ports"] > 1, "own_carrier"]
         transmission_carriers = sorted(transmitting.dropna().unique())
 
-        one_port = _one_port_contributions(sql, carrier_of_bus, resolved, nyears)
-        branch_contrib = _branch_contributions(sql, ports, resolved)
+        one_port = one_port_contributions(sql, carrier_of_bus, resolved, nyears)
+        branch_contrib = branch_contributions(sql, ports, resolved)
         bus_metrics = _bus_metrics(
             one_port, branch_contrib, transmission_carriers, has_results=has_results
         )
@@ -336,7 +339,7 @@ def _link_output_factors(sql: RecordSQL) -> dict[tuple[str, str], float]:
     return dict(zip(keys, frame["value"], strict=True))
 
 
-def _one_port_contributions(
+def one_port_contributions(
     sql: RecordSQL, carrier_of_bus: dict[str, str], resolved: str, nyears: float
 ) -> pd.DataFrame:
     """`(bus, carrier, active, value, opt_value, capex)` rows, one per `X`-bus port.
@@ -395,7 +398,7 @@ def _one_port_contributions(
     return pd.concat(frames, ignore_index=True)
 
 
-def _branch_contributions(
+def branch_contributions(
     sql: RecordSQL, ports: pd.DataFrame, resolved: str
 ) -> pd.DataFrame:
     """`(bus, carrier, active, value, opt_value, capex)` rows, one per branch port on X.
@@ -436,7 +439,7 @@ def _branch_contributions(
     ]
 
 
-def _expanded_per_bus_carrier(kept: pd.DataFrame) -> pd.DataFrame:
+def expanded_gate(kept: pd.DataFrame) -> pd.DataFrame:
     """`(bus, carrier, expanded)`, the abs gate applied per component first.
 
     Mirrors `n.statistics.expanded_capacity`, which computes
@@ -484,9 +487,7 @@ def _bus_metrics(
         .reset_index()
         .sort_values(["bus", "carrier"])
     )
-    grouped = grouped.merge(
-        _expanded_per_bus_carrier(kept), on=["bus", "carrier"], how="left"
-    )
+    grouped = grouped.merge(expanded_gate(kept), on=["bus", "carrier"], how="left")
     nonzero = (
         (grouped["value"] != 0)
         | (grouped["opt_value"] != 0)

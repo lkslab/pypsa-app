@@ -1,0 +1,128 @@
+"""The plot registry's abstract contract: what every registered kind implements.
+
+A `PlotKind` is stateless and reused across requests (the registry holds one
+instance per kind, `services.plots.all_kinds`). It never touches
+`pypsa.Network` or `datarecord` directly - `compute` takes the record's SQL
+door (`services.record.RecordSQL`) and returns a tidy `pd.DataFrame`, `option`
+turns that frame into an ECharts option. Generic over its own pydantic params
+model (`ParamsT`) so a concrete kind's `compute`/`option`/`frame_defaults`
+see their own fields typed, while the registry itself stores kinds
+heterogeneously as `PlotKind[Any]`.
+"""
+
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from typing import TYPE_CHECKING, Any, Literal, TypedDict
+
+from pydantic import BaseModel
+
+from pypsa_app.backend.errors import DomainError
+
+if TYPE_CHECKING:
+    import pandas as pd
+    from pydantic import ValidationError
+
+    from pypsa_app.backend.services.record import RecordSQL
+
+__all__ = [
+    "ChartType",
+    "FrameDefaults",
+    "PlotFrame",
+    "PlotKind",
+    "PlotParameterError",
+    "RenderResult",
+    "ResultsRequiredError",
+    "UnknownPlotKindError",
+]
+
+ChartType = Literal["bar", "horizontal_bar", "stacked_bar", "line", "area", "heatmap"]
+
+
+class FrameDefaults(TypedDict):
+    """A kind's own wording for the frame it renders, before any override."""
+
+    title: str
+    subtitle: str | None
+    unit: str | None
+
+
+class PlotFrame(TypedDict):
+    """The rendered chart's data, column-oriented, JSON-safe values only."""
+
+    columns: list[str]
+    rows: list[list[float | str | None]]
+
+
+class RenderResult(TypedDict):
+    """`services.plots.service.render_plot`'s whole return value."""
+
+    kind: str
+    params: dict[str, Any]
+    chart: ChartType
+    option: dict[str, Any]
+    frame: PlotFrame
+    frame_defaults: FrameDefaults
+
+
+class UnknownPlotKindError(DomainError):
+    """No registered plot kind carries this name."""
+
+    status_code = 404
+
+
+class PlotParameterError(DomainError):
+    """`params` failed the kind's own pydantic model.
+
+    The detail names the offending fields, never pydantic's raw error
+    payload, since it reaches the client verbatim.
+    """
+
+    status_code = 422
+
+    def __init__(self, kind: str, exc: ValidationError) -> None:
+        fields = sorted(
+            {".".join(str(part) for part in e["loc"]) for e in exc.errors()}
+        )
+        detail = f"Invalid parameters for plot '{kind}': {', '.join(fields)}"
+        super().__init__(detail)
+
+
+class ResultsRequiredError(DomainError):
+    """A `needs_results` kind was asked for against a record with no results."""
+
+    status_code = 422
+
+    def __init__(self) -> None:
+        super().__init__("The network has no optimization results")
+
+
+class PlotKind[ParamsT: BaseModel](ABC):
+    """One registered chart: its identity, its params, how to compute and draw it.
+
+    `params_model` is a pydantic model, `extra="forbid"`, always constructible
+    with no arguments (every field carries a default, `chart` defaulting to
+    `default_chart`) so discovery (`services.plots.service.kind_infos`) can
+    build one to read `frame_defaults` off. Cross-field chart validity (a
+    kind whose `chart_types` don't all make sense with every other param
+    combination) belongs in the model's own validators, not here.
+    """
+
+    name: str
+    title: str
+    needs_results: bool
+    chart_types: tuple[ChartType, ...]
+    default_chart: ChartType
+    params_model: type[ParamsT]
+
+    @abstractmethod
+    def frame_defaults(self, params: ParamsT) -> FrameDefaults:
+        """This kind's title/subtitle/unit for `params`, before any client override."""
+
+    @abstractmethod
+    def compute(self, sql: RecordSQL, params: ParamsT) -> pd.DataFrame:
+        """The chart's data, read through `sql`. Never builds a `pypsa.Network`."""
+
+    @abstractmethod
+    def option(self, frame: pd.DataFrame, params: ParamsT) -> dict[str, Any]:
+        """`frame` as an ECharts option. Never carries a `title` key."""
