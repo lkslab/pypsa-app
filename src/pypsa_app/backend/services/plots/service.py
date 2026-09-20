@@ -58,7 +58,7 @@ def render_plot(
     try:
         parsed = kind.params_model.model_validate(dict(params))
     except pydantic.ValidationError as exc:
-        raise PlotParameterError(kind_name, exc) from exc
+        raise PlotParameterError.from_validation(kind_name, exc) from exc
 
     with record_sql(record_path) as sql:
         if kind.needs_results and not (sql.outputs & RESULT_OUTPUTS):

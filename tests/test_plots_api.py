@@ -64,6 +64,7 @@ def test_discovery_lists_every_registered_kind(app: FastAPI, db: Session) -> Non
         "energy_balance",
         "transmission",
         "marginal_price",
+        "attribute",
     }
 
 
@@ -90,7 +91,10 @@ def test_discovery_bus_carrier_param_carries_its_role(
 
     for kind in res.json()["kinds"]:
         fields = {field["name"]: field for field in kind["params"]}
-        assert fields["bus_carrier"]["role"] == "bus_carrier"
+        # `attribute` is component-agnostic and carries no `bus_carrier` -
+        # every bus-scoped kind still must.
+        if "bus_carrier" in fields:
+            assert fields["bus_carrier"]["role"] == "bus_carrier"
 
 
 # --- render guard rails --------------------------------------------------

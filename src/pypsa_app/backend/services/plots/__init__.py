@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from pypsa_app.backend.services.plots.attribute import AttributeKind
 from pypsa_app.backend.services.plots.base import PlotKind, UnknownPlotKindError
 from pypsa_app.backend.services.plots.capacity import (
     CapexKind,
@@ -33,6 +34,7 @@ _REGISTRY: tuple[PlotKind[Any], ...] = (
     EnergyBalanceKind(),
     TransmissionKind(),
     MarginalPriceKind(),
+    AttributeKind(),
 )
 
 _BY_NAME: dict[str, PlotKind[Any]] = {kind.name: kind for kind in _REGISTRY}

@@ -1,0 +1,404 @@
+"""Parity for the generic `attribute` kind against pandas on the in-memory
+network, HTTP through the render route, in the style of
+`tests/test_plots_timeseries.py`.
+
+`resolve_source`/`time_varying_values`'s own behavior (sparse-row fallback,
+categorical detection, connection scoping) is already covered by
+`tests/test_map_sources.py`; this file only exercises this kind's own
+reduction on top of that machinery - member ranking/`limit`, the
+member/time-varying-across-the-horizon aggregation, and the heatmap frame
+shape.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import duckdb
+import pandas as pd
+import pypsa
+import pytest
+from fastapi.testclient import TestClient
+
+from pypsa_app.backend.api.routes.plots import router as plots_router
+from pypsa_app.backend.database import new_session
+from pypsa_app.backend.models import Network
+from tests.helpers.networks import dispatch_network, solved, write_record_network
+
+if TYPE_CHECKING:
+    import uuid
+
+    import httpx
+    from fastapi import FastAPI
+
+
+@pytest.fixture
+def app(app_factory) -> FastAPI:
+    return app_factory((plots_router, "/plots"))
+
+
+@dataclass(frozen=True)
+class PlotsClient:
+    client: TestClient
+    network_id: uuid.UUID
+
+    def get(self, kind: str, **params: Any) -> httpx.Response:
+        return self.client.post(
+            "/plots/render",
+            json={
+                "kind": kind,
+                "network_id": str(self.network_id),
+                "params": params,
+            },
+        )
+
+    def render(self, kind: str, **params: Any) -> dict[str, Any]:
+        res = self.get(kind, **params)
+        assert res.status_code == 200, res.text
+        return res.json()
+
+
+# --- over=member, a static source ------------------------------------------
+
+
+def test_static_member_values_match_the_component_frame(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    n = dispatch_network()
+    network_id = write_record_network(n, tmp_path)
+    plots = PlotsClient(TestClient(app), network_id)
+
+    body = plots.render("attribute", component="Link", source="p_nom", over="member")
+
+    assert body["frame"]["columns"] == ["member", "value"]
+    actual = dict(body["frame"]["rows"])
+    expected = n.links["p_nom"].to_dict()
+    assert actual == pytest.approx(expected)
+    # Ranked by absolute value, largest first.
+    ranked = sorted(expected, key=lambda m: abs(expected[m]), reverse=True)
+    assert list(actual) == ranked
+
+
+def test_member_limit_truncates_to_the_top_members(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    n = dispatch_network()
+    network_id = write_record_network(n, tmp_path)
+    plots = PlotsClient(TestClient(app), network_id)
+
+    body = plots.render(
+        "attribute", component="Link", source="p_nom", over="member", limit=2
+    )
+
+    rows = body["frame"]["rows"]
+    assert len(rows) == 2
+    expected_top = (
+        n.links["p_nom"].abs().sort_values(ascending=False).index[:2].tolist()
+    )
+    assert [name for name, _ in rows] == expected_top
+
+
+# --- over=member, a time-varying source aggregates over the whole horizon --
+
+
+def test_time_varying_member_values_aggregate_over_the_whole_horizon(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    """`Link.p0`'s unit is `MW` (intensive), so the aggregation rule is
+    `mean` - each member's value must equal its own whole-horizon mean, not a
+    per-step value.
+    """
+    n = solved(dispatch_network())
+    network_id = write_record_network(n, tmp_path)
+    plots = PlotsClient(TestClient(app), network_id)
+
+    body = plots.render("attribute", component="Link", source="p0", over="member")
+
+    actual = dict(body["frame"]["rows"])
+    for member, value in actual.items():
+        assert value == pytest.approx(float(n.links_t.p0[member].mean()), abs=1e-6)
+
+
+# --- over=time, a time-varying input source --------------------------------
+
+
+def test_time_series_of_a_mean_rule_input_matches_the_switchable_frame(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    """`Load.p_set` is `MW` (mean rule): the per-step value is the average,
+    across every load, of each load's own per-step mean - matching
+    `get_switchable_as_dense` (which broadcasts a scalar override like
+    `load1`'s the same way the record's own coalesce does).
+    """
+    n = dispatch_network()
+    network_id = write_record_network(n, tmp_path)
+    plots = PlotsClient(TestClient(app), network_id)
+
+    body = plots.render(
+        "attribute", component="Load", source="p_set", over="time", step="h"
+    )
+
+    assert body["frame"]["columns"] == ["step", "value"]
+    dense = n.get_switchable_as_dense("Load", "p_set")
+    reference = dense.mean(axis=1)
+    reference.index = [ts.isoformat() for ts in reference.index]
+
+    actual = dict(body["frame"]["rows"])
+    for step, value in reference.items():
+        assert actual[step] == pytest.approx(float(value), abs=1e-6)
+
+
+def _store_network() -> pypsa.Network:
+    """Two stores sharing `e_set`, an `MWh` (sum-rule) time-varying input."""
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2024-01-01", periods=4, freq="h"))
+    n.add("Carrier", ["AC", "hydrogen storage"])
+    n.add("Bus", "b0", carrier="AC")
+    n.add(
+        "Store",
+        "store_a",
+        bus="b0",
+        carrier="hydrogen storage",
+        e_nom=100.0,
+        e_set=pd.Series([1.0, 2.0, 3.0, 4.0], index=n.snapshots),
+    )
+    n.add(
+        "Store",
+        "store_b",
+        bus="b0",
+        carrier="hydrogen storage",
+        e_nom=50.0,
+        e_set=pd.Series([5.0, 5.0, 5.0, 5.0], index=n.snapshots),
+    )
+    return n
+
+
+def test_time_series_of_a_sum_rule_input_matches_the_switchable_frame(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    n = _store_network()
+    network_id = write_record_network(n, tmp_path)
+    plots = PlotsClient(TestClient(app), network_id)
+
+    body = plots.render(
+        "attribute", component="Store", source="e_set", over="time", step="h"
+    )
+
+    dense = n.get_switchable_as_dense("Store", "e_set")
+    reference = dense.sum(axis=1)
+    reference.index = [ts.isoformat() for ts in reference.index]
+
+    actual = dict(body["frame"]["rows"])
+    for step, value in reference.items():
+        assert actual[step] == pytest.approx(float(value), abs=1e-6)
+
+
+def test_heatmap_frame_carries_every_kept_member_at_every_step(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    n = _store_network()
+    network_id = write_record_network(n, tmp_path)
+    plots = PlotsClient(TestClient(app), network_id)
+
+    body = plots.render(
+        "attribute",
+        component="Store",
+        source="e_set",
+        over="time",
+        chart="heatmap",
+        step="h",
+        limit=2,
+    )
+
+    assert body["frame"]["columns"] == ["step", "member", "value"]
+    rows = body["frame"]["rows"]
+    steps = sorted({r[0] for r in rows})
+    members = sorted({r[1] for r in rows})
+    assert len(steps) == 4
+    assert members == ["store_a", "store_b"]
+    assert len(rows) == len(steps) * len(members)
+
+    dense = n.get_switchable_as_dense("Store", "e_set")
+    by_step_member = {
+        (ts.isoformat(), member): float(dense.loc[ts, member])
+        for ts in dense.index
+        for member in dense.columns
+    }
+    for step, member, value in rows:
+        assert value == pytest.approx(by_step_member[(step, member)], abs=1e-6)
+
+
+# --- an output source with dropped rows falls back to the registry default -
+
+
+def _sparse_output_network() -> pypsa.Network:
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2024-01-01", periods=2, freq="h"))
+    n.add("Carrier", ["AC", "gas"])
+    n.add("Bus", ["b0", "b1"], carrier="AC")
+    n.add(
+        "Link",
+        "lk_ext",
+        bus0="b0",
+        bus1="b1",
+        p_nom=5.0,
+        p_nom_extendable=True,
+        p_nom_max=5.0,
+        capital_cost=1.0,
+    )
+    n.add("Link", "lk_plain", bus0="b0", bus1="b1", p_nom=100.0)
+    n.add("Generator", "g0", bus="b0", p_nom=50.0, marginal_cost=1.0, carrier="gas")
+    n.add("Load", "load0", bus="b1", p_set=20.0)
+    return n
+
+
+def _drop_output_rows(record_path: Path, attribute: str, name: str) -> None:
+    """Delete every `name` row from `record_path`'s `outputs/<attribute>.parquet`.
+
+    Mirrors `test_map_sources._drop_output_rows`: pypsa's own dense result
+    frames always carry a row for every member, so a genuinely row-less
+    member can only be produced by editing the record directly.
+    """
+    con = duckdb.connect()
+    file = record_path / "outputs" / f"{attribute}.parquet"
+    frame = con.execute(
+        f"SELECT * FROM read_parquet('{file}') WHERE name != ?", [name]
+    ).fetchdf()
+    con.register("_tmp", frame)
+    con.execute(f"COPY _tmp TO '{file}' (FORMAT PARQUET)")
+    con.unregister("_tmp")
+
+
+@pytest.fixture
+def sparse_output_record(app: FastAPI, tmp_path: Path) -> PlotsClient:
+    n = _sparse_output_network()
+    _status, condition = n.optimize(solver_name="highs", assign_all_duals=True)
+    assert condition == "optimal", condition
+    if "obj" in n.sub_networks.columns:
+        n.sub_networks = n.sub_networks.drop(columns=["obj"])
+    network_id = write_record_network(n, tmp_path)
+    with new_session() as db:
+        row = db.get(Network, network_id)
+        record_path = Path(row.record_path)
+    _drop_output_rows(record_path, "mu_upper", "lk_plain")
+    return PlotsClient(TestClient(app), network_id)
+
+
+def test_a_member_missing_its_output_row_falls_back_to_the_registry_default(
+    sparse_output_record: PlotsClient,
+) -> None:
+    """`Link.mu_upper`'s registry default is NaN, never 0 - the stripped
+    member must come back `None`, proving the fallback (owned by
+    `record_sources.time_varying_values`) is actually reused, not
+    reimplemented, by this kind's `over="member"` reduction.
+    """
+    body = sparse_output_record.render(
+        "attribute", component="Link", source="mu_upper", over="member"
+    )
+
+    actual = dict(body["frame"]["rows"])
+    assert actual["lk_plain"] is None
+    assert actual["lk_ext"] is not None
+
+
+# --- validation and error propagation ---------------------------------------
+
+
+def test_a_categorical_source_is_422(app: FastAPI, tmp_path: Path) -> None:
+    network_id = write_record_network(dispatch_network(), tmp_path)
+    plots = PlotsClient(TestClient(app), network_id)
+
+    res = plots.get("attribute", component="Generator", source="carrier")
+
+    assert res.status_code == 422, res.text
+    assert res.json()["detail"] == "categorical source 'carrier' cannot be plotted"
+
+
+def test_an_unknown_source_is_404(app: FastAPI, tmp_path: Path) -> None:
+    network_id = write_record_network(dispatch_network(), tmp_path)
+    plots = PlotsClient(TestClient(app), network_id)
+
+    res = plots.get("attribute", component="Bus", source="nonesuch")
+
+    assert res.status_code == 404, res.text
+
+
+def test_an_unknown_component_is_404(app: FastAPI, tmp_path: Path) -> None:
+    network_id = write_record_network(dispatch_network(), tmp_path)
+    plots = PlotsClient(TestClient(app), network_id)
+
+    res = plots.get("attribute", component="NoSuchType", source="p_nom")
+
+    assert res.status_code == 404, res.text
+
+
+def _remove_output_files(record_path: Path, attributes: list[str]) -> None:
+    """Delete `outputs/<attribute>.parquet` for every name in `attributes`.
+
+    `RecordSQL.outputs` reads straight off which files are present under
+    `outputs/`, so dropping the `RESULT_OUTPUTS` ones (while leaving a
+    genuinely present, non-`RESULT_OUTPUTS` numeric output, `mu_upper`,
+    behind) reproduces the "record holds output data but reads as unsolved"
+    shape `ResultsRequiredError` guards against - without inventing a record
+    state pypsa itself could never actually produce.
+    """
+    for attribute in attributes:
+        (record_path / "outputs" / f"{attribute}.parquet").unlink(missing_ok=True)
+
+
+def test_an_output_source_unsolved_by_the_records_own_definition_is_422(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    n = _sparse_output_network()
+    _status, condition = n.optimize(solver_name="highs", assign_all_duals=True)
+    assert condition == "optimal", condition
+    if "obj" in n.sub_networks.columns:
+        n.sub_networks = n.sub_networks.drop(columns=["obj"])
+    network_id = write_record_network(n, tmp_path)
+    with new_session() as db:
+        row = db.get(Network, network_id)
+        record_path = Path(row.record_path)
+    _remove_output_files(
+        record_path, ["p", "p0", "p_nom_opt", "s_nom_opt", "e_nom_opt"]
+    )
+    plots = PlotsClient(TestClient(app), network_id)
+
+    res = plots.get("attribute", component="Link", source="mu_upper", over="member")
+
+    assert res.status_code == 422, res.text
+    assert res.json()["detail"] == "The network has no optimization results"
+
+
+def test_an_output_source_absent_from_an_unsolved_record_is_404(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    n = _sparse_output_network()
+    network_id = write_record_network(n, tmp_path)
+    plots = PlotsClient(TestClient(app), network_id)
+
+    res = plots.get("attribute", component="Link", source="p0")
+
+    assert res.status_code == 404, res.text
+
+
+def test_incompatible_chart_and_over_is_422(app: FastAPI, tmp_path: Path) -> None:
+    network_id = write_record_network(dispatch_network(), tmp_path)
+    plots = PlotsClient(TestClient(app), network_id)
+
+    res = plots.get(
+        "attribute", component="Link", source="p_nom", over="member", chart="line"
+    )
+
+    assert res.status_code == 422, res.text
+    assert res.json()["detail"] == "Invalid parameters for plot 'attribute': chart"
+
+
+def test_option_has_no_title(app: FastAPI, tmp_path: Path) -> None:
+    network_id = write_record_network(dispatch_network(), tmp_path)
+    plots = PlotsClient(TestClient(app), network_id)
+
+    body = plots.render("attribute", component="Link", source="p_nom", over="member")
+
+    assert "title" not in body["option"]

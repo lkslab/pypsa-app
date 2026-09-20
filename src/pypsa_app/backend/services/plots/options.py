@@ -77,3 +77,42 @@ def time_series(
         "yAxis": y_axis,
         "series": echarts_series,
     }
+
+
+def heatmap(
+    steps: list[str],
+    members: list[str],
+    values: list[list[float | None]],
+    *,
+    unit: str | None,
+) -> dict[str, Any]:
+    """One heatmap series over a step x member grid, `values[step_index][member_index]`.
+
+    `visualMap`'s `min`/`max` come from the data itself - no explicit colors,
+    the client themes the gradient. A `None` cell (a member with no value at
+    that step) is simply omitted from the series data, matching an ECharts
+    heatmap's own sparse-data convention.
+    """
+    data = [
+        [step_index, member_index, value]
+        for step_index, row in enumerate(values)
+        for member_index, value in enumerate(row)
+        if value is not None
+    ]
+    present = [value for _, _, value in data]
+    visual_map: dict[str, Any] = {
+        "min": min(present) if present else 0.0,
+        "max": max(present) if present else 0.0,
+        "calculable": True,
+        "orient": "horizontal",
+    }
+    if unit:
+        visual_map["text"] = [unit, ""]
+
+    return {
+        "tooltip": {"trigger": "item"},
+        "xAxis": {"type": "category", "data": steps},
+        "yAxis": {"type": "category", "data": members},
+        "visualMap": visual_map,
+        "series": [{"type": "heatmap", "data": data}],
+    }

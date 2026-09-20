@@ -72,20 +72,23 @@ class UnknownPlotKindError(DomainError):
 
 
 class PlotParameterError(DomainError):
-    """`params` failed the kind's own pydantic model.
+    """`params` failed validation - the model's own, or a kind's runtime check.
 
-    The detail names the offending fields, never pydantic's raw error
-    payload, since it reaches the client verbatim.
+    `detail` reaches the client verbatim, never pydantic's raw error payload.
+    `from_validation` builds the message for a failed `params_model` parse;
+    a kind's `compute` raises the plain constructor directly for a check
+    validation alone cannot make (e.g. a `source` name that only resolves to
+    a categorical column once the record is open).
     """
 
     status_code = 422
 
-    def __init__(self, kind: str, exc: ValidationError) -> None:
+    @classmethod
+    def from_validation(cls, kind: str, exc: ValidationError) -> PlotParameterError:
         fields = sorted(
             {".".join(str(part) for part in e["loc"]) for e in exc.errors()}
         )
-        detail = f"Invalid parameters for plot '{kind}': {', '.join(fields)}"
-        super().__init__(detail)
+        return cls(f"Invalid parameters for plot '{kind}': {', '.join(fields)}")
 
 
 class ResultsRequiredError(DomainError):
