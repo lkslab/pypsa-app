@@ -33,9 +33,13 @@ export type AddressableField =
   | "carrier"
   | "section"
   | "job"
-  | "preset"
-  | "buses"
-  | "branches"
+  | "size"
+  | "buscolor"
+  | "width"
+  | "branchcolor"
+  | "flow"
+  | "pie"
+  | "split"
   | "scale"
   | "t"
 
@@ -79,7 +83,7 @@ export const tabKey = (d: TabDescriptor): string =>
  * as opposed to a refinement of the current one (like selecting a row).
  */
 const PUSH_FIELDS: Record<TabDescriptor["kind"], AddressableField[]> = {
-  network: ["view", "carrier", "preset", "buses", "branches", "scale"],
+  network: ["view", "carrier", "size", "buscolor", "width", "branchcolor", "flow", "pie", "split", "scale"],
   report: ["mode"],
   changes: [],
   run: [],
@@ -121,18 +125,26 @@ export function tabPath(projectId: string, entry: TabEntry): string {
   const row = str(state.row)
   const view = str(state.view)
   const carrier = str(state.carrier)
-  const preset = str(state.preset)
-  const buses = str(state.buses)
-  const branches = str(state.branches)
+  const size = str(state.size)
+  const buscolor = str(state.buscolor)
+  const width = str(state.width)
+  const branchcolor = str(state.branchcolor)
+  const flow = str(state.flow)
+  const pie = str(state.pie)
+  const split = str(state.split)
   const scale = str(state.scale)
   const t = str(state.t)
   if (component) params.set("component", component)
   if (row) params.set("row", row)
   if (view && view !== "map") params.set("view", view)
   if (carrier) params.set("carrier", carrier)
-  if (preset && preset !== "capacity") params.set("preset", preset)
-  if (buses && buses !== "optimal_capacity") params.set("buses", buses)
-  if (branches && branches !== "optimal_capacity") params.set("branches", branches)
+  if (size) params.set("size", size)
+  if (buscolor) params.set("buscolor", buscolor)
+  if (width) params.set("width", width)
+  if (branchcolor) params.set("branchcolor", branchcolor)
+  if (flow) params.set("flow", flow)
+  if (pie === "0") params.set("pie", "0")
+  if (split === "1") params.set("split", "1")
   if (scale && scale !== "1") params.set("scale", scale)
   if (t) params.set("t", t)
   const query = params.toString()
@@ -181,9 +193,13 @@ export function resolveTab(pathname: string, search = ""): ResolvedTab | null {
         row: q.get("row"),
         view: q.get("view"),
         carrier: q.get("carrier"),
-        preset: q.get("preset"),
-        buses: q.get("buses"),
-        branches: q.get("branches"),
+        size: q.get("size"),
+        buscolor: q.get("buscolor"),
+        width: q.get("width"),
+        branchcolor: q.get("branchcolor"),
+        flow: q.get("flow"),
+        pie: q.get("pie"),
+        split: q.get("split"),
         scale: q.get("scale"),
         t: q.get("t"),
       },

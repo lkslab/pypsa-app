@@ -23,6 +23,9 @@ export interface LegendReferences {
   line: { value: number; widthPx: number } | null
 }
 
+/** Entries beyond this many render as a single muted, non-interactive "+N more" row instead of another swatch button. */
+const LEGEND_CAP = 12
+
 /** Stroke padding around the reference cell, so a 1px circle stroke never clips. */
 const PAD = 1
 /** Gap between the reference cell and its labels, and between leader line and text. */
@@ -85,7 +88,10 @@ export function MapLegend(props: {
   maxRadiusPx: number
 }) {
   const { title, unit, lineUnit, entries, onToggle, references, split, maxRadiusPx } = props
-  if (entries.length === 0) return null
+  if (entries.length === 0 && references.circles.length === 0 && !references.line) return null
+
+  const visibleEntries = entries.slice(0, LEGEND_CAP)
+  const overflow = entries.length - visibleEntries.length
 
   return (
     <div className="absolute bottom-4 left-4 flex max-h-[50%] w-48 flex-col gap-1.5 rounded-lg border border-border bg-popover p-2.5 text-popover-foreground shadow-sm ring-1 ring-foreground/10">
@@ -95,7 +101,7 @@ export function MapLegend(props: {
       </div>
 
       <div className="flex min-h-0 flex-col overflow-y-auto">
-        {entries.map((entry) => (
+        {visibleEntries.map((entry) => (
           <button
             key={entry.carrier}
             type="button"
@@ -109,6 +115,7 @@ export function MapLegend(props: {
             {entry.name}
           </button>
         ))}
+        {overflow > 0 && <div className="shrink-0 px-1 py-0.5 text-xs text-muted-foreground">+{overflow} more</div>}
       </div>
 
       {(references.circles.length > 0 || references.line) && (

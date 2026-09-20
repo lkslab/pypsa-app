@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest"
-import type { MapFramesResponse, MapHorizon } from "@/lib/api/client"
+import type { MapFramesResponse, MapHorizon, SourceValuesResponse } from "@/lib/api/client"
 import {
   advance,
   aggregateFrames,
+  aggregateValues,
   describeStep,
   formatRange,
   horizonSpan,
@@ -274,6 +275,104 @@ describe("aggregateFrames", () => {
     }
     const { branches } = aggregateFrames(zeroWeightFrames, [0])
     expect(branches.value).toEqual([null])
+  })
+})
+
+describe("aggregateValues", () => {
+  it("passes a static (non-time-varying) payload's single row through, coerced to numbers", () => {
+    const values: SourceValuesResponse = {
+      aggregation: null,
+      component: "Bus",
+      datetime: true,
+      dtype: "numeric",
+      horizon: datetimeHorizon,
+      name: ["b1", "b2", "b3"],
+      source: "installed_capacity",
+      step: "h",
+      steps: null,
+      time_varying: false,
+      unit: "MW",
+      values: [[10, null, 30]],
+    }
+    expect(aggregateValues(values, [0])).toEqual([10, null, 30])
+  })
+
+  it("treats a string cell as null defensively, since pickers are numeric-only", () => {
+    const values: SourceValuesResponse = {
+      aggregation: null,
+      component: "Bus",
+      datetime: true,
+      dtype: "numeric",
+      horizon: datetimeHorizon,
+      name: ["b1"],
+      source: "installed_capacity",
+      step: "h",
+      steps: null,
+      time_varying: false,
+      unit: "MW",
+      values: [["not-a-number"]],
+    }
+    expect(aggregateValues(values, [0])).toEqual([null])
+  })
+
+  it("sums an energy row over the selected steps, matching aggregateFrames' hand-computed sum", () => {
+    // same fixture as aggregateFrames' "sums energy per row" case, b1 = 1+2+3 = 6, b2 = null+10+20 = 30
+    const values: SourceValuesResponse = {
+      aggregation: "sum",
+      component: "Bus",
+      datetime: true,
+      dtype: "numeric",
+      horizon: datetimeHorizon,
+      name: ["b1", "b2"],
+      source: "energy_balance",
+      step: "h",
+      steps: { start: ["s0", "s1", "s2"], weight: [1, 2, 3] },
+      time_varying: true,
+      unit: "MWh",
+      values: [
+        [1, null],
+        [2, 10],
+        [3, 20],
+      ],
+    }
+    expect(aggregateValues(values, [0, 1, 2])).toEqual([6, 30])
+  })
+
+  it("weight-averages a mean row over the selected steps, matching aggregateFrames' hand-computed mean", () => {
+    // same fixture as aggregateFrames' "weights the flow mean" case, (10*1 + 30*3) / (1+3) = 25
+    const values: SourceValuesResponse = {
+      aggregation: "mean",
+      component: "Line",
+      datetime: true,
+      dtype: "numeric",
+      horizon: datetimeHorizon,
+      name: ["l1"],
+      source: "flow",
+      step: "h",
+      steps: { start: ["s0", "s1", "s2"], weight: [1, 2, 3] },
+      time_varying: true,
+      unit: "MW",
+      values: [[10], [null], [30]],
+    }
+    expect(aggregateValues(values, [0, 1, 2])).toEqual([25])
+  })
+
+  it("is null for a member whose every selected step is null", () => {
+    const values: SourceValuesResponse = {
+      aggregation: "sum",
+      component: "Bus",
+      datetime: true,
+      dtype: "numeric",
+      horizon: datetimeHorizon,
+      name: ["b1"],
+      source: "energy_balance",
+      step: "h",
+      steps: { start: ["s0", "s1"], weight: [1, 1] },
+      time_varying: true,
+      unit: "MWh",
+      values: [[null], [null]],
+    }
+    expect(aggregateValues(values, [0, 1])).toEqual([null])
   })
 })
 

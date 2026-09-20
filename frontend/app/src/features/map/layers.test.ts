@@ -62,7 +62,8 @@ const baseInputs: LayerInputs = {
   colorFor,
   isDark: false,
   split: false,
-  flows: false,
+  flowValues: null,
+  mono: false,
 }
 
 describe("branchKeys", () => {
@@ -185,6 +186,17 @@ describe("buildLayers", () => {
     expect(hidden).toEqual(new Set(["Line:"]))
   })
 
+  it("fills every bus glyph with the theme foreground colour, ignoring carriers, when mono", () => {
+    const windGlyph = glyph({ index: 0, total: 10, wedges: [{ carrier: "wind", value: 10 }] })
+    const solarGlyph = glyph({ index: 1, total: 10, wedges: [{ carrier: "solar", value: 10 }] })
+    const [, pies] = buildLayers({ ...baseInputs, glyphs: [windGlyph, solarGlyph], maxTotal: 10, mono: true })
+    const rows = pies.props.data as { i: number; carrier: string }[]
+    const getFillColor = props(pies).getFillColor as (d: { i: number; carrier: string }) => number[]
+    // FOREGROUND_LIGHT (isDark: false), regardless of each glyph's own carrier colour
+    expect(getFillColor(rows.find((r) => r.carrier === "wind")!).slice(0, 3)).toEqual([10, 10, 10])
+    expect(getFillColor(rows.find((r) => r.carrier === "solar")!).slice(0, 3)).toEqual([10, 10, 10])
+  })
+
   it("widths edges by sqrt of value over the max, min 1px, scaled by `scale`", () => {
     const [edges] = buildLayers(baseInputs)
     const rows = edges.props.data as { i: number; value: number | null }[]
@@ -267,19 +279,19 @@ describe("buildLayers", () => {
     expect((pies.props.data as unknown[]).length).toBe(1)
   })
 
-  it("adds no flows layer when inputs.flows is false", () => {
-    const layers = buildLayers({ ...baseInputs, flows: false })
+  it("adds no flows layer when flowValues is null", () => {
+    const layers = buildLayers({ ...baseInputs, flowValues: null })
     expect(layers.map((l) => l.id)).not.toContain("flows")
   })
 
-  it("inserts the flows layer between edges and pies when inputs.flows is true", () => {
-    const layers = buildLayers({ ...baseInputs, flows: true })
+  it("inserts the flows layer between edges and pies when flowValues is set", () => {
+    const layers = buildLayers({ ...baseInputs, flowValues: geo.edges.capacity })
     expect(layers.map((l) => l.id)).toEqual(["edges", "flows", "pies", "dots", "selected"])
   })
 
   it("adds a pickable triangle per nonzero edge, tip toward loc1 for positive and loc0 for negative", () => {
     const flowValues = [5, -5, 0, null] // aligned with geo.edges: L_AB, T_BC, K_CD_h2, K_DA_dc
-    const layers = buildLayers({ ...baseInputs, branchValues: flowValues, flows: true })
+    const layers = buildLayers({ ...baseInputs, flowValues })
     const flowsLayer = layers.find((l) => l.id === "flows")!
     const rows = flowsLayer.props.data as { i: number; polygon: [number, number][] }[]
     // only the two nonzero edges (L_AB positive, T_BC negative) produce a triangle
@@ -295,12 +307,34 @@ describe("buildLayers", () => {
     expect((flowsLayer.props as { pickable: boolean }).pickable).toBe(true)
   })
 
-  it("widths edges by the absolute value when flows, scaled against the max absolute value", () => {
-    const flowValues = [5, -8, null, 3]
-    const [edges] = buildLayers({ ...baseInputs, branchValues: flowValues, flows: true })
+  it("widths edges by the absolute value unconditionally, scaled against the max absolute branch value", () => {
+    const values = [5, -8, null, 3]
+    const [edges] = buildLayers({ ...baseInputs, branchValues: values })
     const rows = edges.props.data as { i: number; value: number | null }[]
     const getWidth = props(edges).getWidth as (d: { i: number; value: number | null }) => number
     const row = rows.find((r) => geo.edges.name[r.i] === "T_BC")! // value -8, max |value| is 8
     expect(getWidth(row)).toBeCloseTo(MAX_WIDTH_PX) // MAX_WIDTH_PX * sqrt(8/8)
+  })
+
+  it("drops the flow arrow of a hidden branch key too, same filter as the edges layer", () => {
+    const hidden = new Set(["Line:"])
+    const flowValues = [5, -5, 3, 2] // L_AB (hidden), T_BC, K_CD_h2, K_DA_dc, all nonzero
+    const [, flowsLayer] = buildLayers({ ...baseInputs, hidden, flowValues }) as [Layer, Layer]
+    const rows = flowsLayer.props.data as { i: number }[]
+    expect(rows.some((r) => geo.edges.name[r.i] === "L_AB")).toBe(false)
+    expect(rows).toHaveLength(3)
+  })
+
+  it("scales the flow arrows against flowValues' own max, independent of the branchValues width scale", () => {
+    // branchValues' max magnitude is 3 (unrelated small width scale), flowValues' max magnitude is 20
+    const [, flowsLayer] = buildLayers({
+      ...baseInputs,
+      branchValues: [3, null, 1, 2],
+      flowValues: [10, -20, null, 0],
+    }) as [Layer, Layer]
+    expect(flowsLayer.id).toBe("flows")
+    const rows = flowsLayer.props.data as { i: number; polygon: [number, number][] }[]
+    // only two nonzero flow entries produce triangles (L_AB=10, T_BC=-20), K_DA_dc's flow is 0
+    expect(rows).toHaveLength(2)
   })
 })

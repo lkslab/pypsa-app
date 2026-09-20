@@ -113,9 +113,43 @@ describe("MapLegend", () => {
     expect(container.querySelector("svg[data-slot=line-reference]")).toBeNull()
   })
 
-  it("renders nothing when entries is empty", () => {
-    const { container } = renderLegend({ entries: [] })
+  it("renders no card content when nothing is encoded (no entries, no references)", () => {
+    const { container } = renderLegend({ entries: [], references: { circles: [], line: null } })
     expect(container.firstChild).toBeNull()
+  })
+
+  it("keeps a circle reference visible even with no carrier entries (mono size)", () => {
+    const { container } = renderLegend({ entries: [] })
+    expect(container.firstChild).not.toBeNull()
+    expect(container.querySelectorAll("circle")).toHaveLength(2)
+  })
+
+  it("caps entries at 12 and renders a muted, non-interactive +N more row for the rest", () => {
+    const many = Array.from({ length: 13 }, (_, i) => ({
+      carrier: `c${i}`,
+      name: `Carrier ${i}`,
+      color: "#000000",
+      hidden: false,
+    }))
+    renderLegend({ entries: many })
+    expect(screen.getByText("Carrier 0")).toBeInTheDocument()
+    expect(screen.getByText("Carrier 11")).toBeInTheDocument()
+    expect(screen.queryByText("Carrier 12")).not.toBeInTheDocument()
+    expect(screen.getByText("+1 more")).toBeInTheDocument()
+    expect(screen.getByText("+1 more").closest("button")).toBeNull()
+  })
+
+  it("keeps visible entries interactive when the list is capped", () => {
+    const many = Array.from({ length: 13 }, (_, i) => ({
+      carrier: `c${i}`,
+      name: `Carrier ${i}`,
+      color: "#000000",
+      hidden: false,
+    }))
+    const onToggle = vi.fn()
+    renderLegend({ entries: many, onToggle })
+    screen.getByText("Carrier 0").closest("button")!.click()
+    expect(onToggle).toHaveBeenCalledWith("c0")
   })
 
   it("split false renders circles, not paths, for the size references", () => {

@@ -65,7 +65,7 @@ export function TimeStrip(props: {
     return (
       <div className="flex shrink-0 items-center gap-2 border-t bg-background px-3 py-2 text-xs text-muted-foreground">
         <Lock className="size-3.5 shrink-0" />
-        <span>Time needs a solve. The Balance preset draws dispatch results.</span>
+        <span>Time needs a solve. The chosen source draws dispatch results.</span>
       </div>
     )
   }

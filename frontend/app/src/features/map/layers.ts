@@ -76,8 +76,10 @@ export interface LayerInputs {
   isDark: boolean
   /** Draw bus glyphs as split circles: positive carriers on top, negative (as absolute values) below. */
   split: boolean
-  /** `branchValues` are signed flows: edge widths use their absolute value and a flow-arrow layer is drawn. */
-  flows: boolean
+  /** Signed flow values aligned with `geo.edges`, drawing a flow-arrow layer scaled to their own max magnitude - null when the flow channel is off. `branchValues` still drives edge width independently. */
+  flowValues: (number | null)[] | null
+  /** Fill every bus glyph wedge with the theme foreground colour instead of its carrier's colour. */
+  mono: boolean
 }
 
 interface EdgeRow {
@@ -126,6 +128,11 @@ function hslToRgb(h: number, s: number, l: number): [number, number, number] {
   return [Math.round(f(0) * 255), Math.round(f(8) * 255), Math.round(f(4) * 255)]
 }
 
+/** The largest absolute value in a signed-or-null column, 0 when every entry is null. */
+export function maxAbs(values: (number | null)[]): number {
+  return values.reduce((max: number, v) => (v !== null && Math.abs(v) > max ? Math.abs(v) : max), 0)
+}
+
 /** A CSS colour string (named, hex or hsl, the shapes `colorFor` and `branchColor` produce) as RGB bytes. */
 function cssColor(input: string): [number, number, number] {
   const value = input.trim().toLowerCase()
@@ -162,7 +169,8 @@ export function buildLayers(inputs: LayerInputs): Layer[] {
     colorFor,
     isDark,
     split,
-    flows,
+    flowValues,
+    mono,
   } = inputs
   const dimOthers = dim || selection.size > 0
   const foreground = isDark ? FOREGROUND_DARK : FOREGROUND_LIGHT
@@ -191,10 +199,9 @@ export function buildLayers(inputs: LayerInputs): Layer[] {
     if (hidden.has(key)) continue
     edgeRows.push({ i, value: branchValues[i] })
   }
-  // Under flows, values are signed - both the edge width scale and each
-  // triangle's head size scale against the largest magnitude, not the max value.
-  const scaleValues = flows ? branchValues.map((v) => (v === null ? null : Math.abs(v))) : branchValues
-  const maxBranchValue = scaleValues.reduce((max: number, v) => (v !== null && v > max ? v : max), 0)
+  // Edge width is a magnitude source - a signed value's width uses |value|
+  // unconditionally, scaled against the largest magnitude, not the max value.
+  const maxBranchValue = maxAbs(branchValues)
 
   const edges = new LineLayer<EdgeRow>({
     id: "edges",
@@ -203,7 +210,7 @@ export function buildLayers(inputs: LayerInputs): Layer[] {
     getTargetPosition: (d) => [geo.edges.x1[d.i], geo.edges.y1[d.i]],
     getColor: (d) => [...edgeRgb(d.i), edgeAlpha(d.i)],
     getWidth: (d) => {
-      const value = flows && d.value !== null ? Math.abs(d.value) : d.value
+      const value = d.value === null ? null : Math.abs(d.value)
       const width = branchWidth(value, maxBranchValue, maxWidthPx)
       return isSelectedBranch(d.i) ? width + 2 : width
     },
@@ -212,12 +219,16 @@ export function buildLayers(inputs: LayerInputs): Layer[] {
   })
 
   const flowRows: FlowRow[] = []
-  if (flows) {
-    for (const { i, value } of edgeRows) {
+  if (flowValues) {
+    const maxFlowValue = maxAbs(flowValues)
+    // Iterates the already hidden-filtered edgeRows rather than recomputing
+    // BranchKey + hidden.has for every edge a second time.
+    for (const { i } of edgeRows) {
+      const value = flowValues[i]
       if (value === null || value === 0) continue
       const midY = (geo.edges.y0[i] + geo.edges.y1[i]) / 2
       const dpp = degPerPx(zoom, midY)
-      const headPx = arrowHead(value, maxBranchValue, maxArrowPx)
+      const headPx = arrowHead(value, maxFlowValue, maxArrowPx)
       const p0: [number, number] = [geo.edges.x0[i], geo.edges.y0[i]]
       const p1: [number, number] = [geo.edges.x1[i], geo.edges.y1[i]]
       const [from, to] = value > 0 ? [p0, p1] : [p1, p0]
@@ -227,7 +238,7 @@ export function buildLayers(inputs: LayerInputs): Layer[] {
     }
   }
 
-  const flowsLayer = flows
+  const flowsLayer = flowValues
     ? new SolidPolygonLayer<FlowRow>({
         id: "flows",
         data: flowRows,
@@ -281,7 +292,7 @@ export function buildLayers(inputs: LayerInputs): Layer[] {
     getFillColor: (d) => {
       const selected = selection.has(glyphs[d.i]!.location)
       const alpha = dimOthers && !selected ? ALPHA_DIM : ALPHA_FULL
-      const [r, g, b] = cssColor(colorFor(d.carrier))
+      const [r, g, b] = mono ? foreground : cssColor(colorFor(d.carrier))
       return [r, g, b, alpha]
     },
     pickable: true,

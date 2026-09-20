@@ -51,8 +51,10 @@ describe("MapHoverCard", () => {
         geo={geo}
         busTable={busTable}
         branchVals={[42]}
-        flows={false}
-        unit="MW"
+        flowVals={null}
+        busUnit="MW"
+        branchUnit="MW"
+        flowUnit="MW"
         colorFor={colorFor}
         nameFor={nameFor}
       />,
@@ -65,15 +67,17 @@ describe("MapHoverCard", () => {
     expect(screen.queryByText("OIL")).not.toBeInTheDocument()
   })
 
-  it("renders an edge target's name, endpoints and metric value", () => {
+  it("renders an edge target's name, endpoints and width value", () => {
     render(
       <MapHoverCard
         target={{ kind: "edge", index: 0 }}
         geo={geo}
         busTable={busTable}
         branchVals={[42]}
-        flows={false}
-        unit="MW"
+        flowVals={null}
+        busUnit="MW"
+        branchUnit="MW"
+        flowUnit="MW"
         colorFor={colorFor}
         nameFor={nameFor}
       />,
@@ -90,8 +94,10 @@ describe("MapHoverCard", () => {
         geo={geo}
         busTable={busTable}
         branchVals={[null]}
-        flows={false}
-        unit="MW"
+        flowVals={null}
+        busUnit="MW"
+        branchUnit="MW"
+        flowUnit="MW"
         colorFor={colorFor}
         nameFor={nameFor}
       />,
@@ -99,20 +105,64 @@ describe("MapHoverCard", () => {
     expect(screen.getByText("–")).toBeInTheDocument()
   })
 
-  it("shows loc0 -> loc1 and the raw value for a positive flow", () => {
+  it("omits the width line entirely when branchVals is null (width channel off), unlike a present-but-null value", () => {
     render(
       <MapHoverCard
         target={{ kind: "edge", index: 0 }}
         geo={geo}
         busTable={busTable}
-        branchVals={[7]}
-        flows={true}
-        unit="MW"
+        branchVals={null}
+        flowVals={null}
+        busUnit="MW"
+        branchUnit="MW"
+        flowUnit="MW"
         colorFor={colorFor}
         nameFor={nameFor}
       />,
     )
     expect(screen.getByText("Bus A → Bus B")).toBeInTheDocument()
+    expect(screen.queryByText("–")).not.toBeInTheDocument()
+    expect(screen.queryByText(/MW$/)).not.toBeInTheDocument()
+  })
+
+  it("shows the width value without a flow line when flowVals is null", () => {
+    render(
+      <MapHoverCard
+        target={{ kind: "edge", index: 0 }}
+        geo={geo}
+        busTable={busTable}
+        branchVals={[42]}
+        flowVals={null}
+        busUnit="MW"
+        branchUnit="MW"
+        flowUnit="MW"
+        colorFor={colorFor}
+        nameFor={nameFor}
+      />,
+    )
+    expect(screen.getByText("Bus A → Bus B")).toBeInTheDocument()
+    expect(screen.getByText("42 MW")).toBeInTheDocument()
+    // Only the width value renders - no separate flow line.
+    expect(screen.getAllByText(/MW$/)).toHaveLength(1)
+  })
+
+  it("shows loc0 -> loc1 and a flow line for a positive flow", () => {
+    render(
+      <MapHoverCard
+        target={{ kind: "edge", index: 0 }}
+        geo={geo}
+        busTable={busTable}
+        branchVals={[42]}
+        flowVals={[7]}
+        busUnit="MW"
+        branchUnit="MW"
+        flowUnit="MW"
+        colorFor={colorFor}
+        nameFor={nameFor}
+      />,
+    )
+    expect(screen.getByText("Bus A → Bus B")).toBeInTheDocument()
+    expect(screen.getByText("42 MW")).toBeInTheDocument()
     expect(screen.getByText("7 MW")).toBeInTheDocument()
   })
 
@@ -122,9 +172,11 @@ describe("MapHoverCard", () => {
         target={{ kind: "edge", index: 0 }}
         geo={geo}
         busTable={busTable}
-        branchVals={[-7]}
-        flows={true}
-        unit="MW"
+        branchVals={[42]}
+        flowVals={[-7]}
+        busUnit="MW"
+        branchUnit="MW"
+        flowUnit="MW"
         colorFor={colorFor}
         nameFor={nameFor}
       />,

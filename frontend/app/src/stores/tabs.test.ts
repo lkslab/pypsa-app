@@ -68,9 +68,13 @@ describe("tabPath / resolveTab round trip", () => {
       row: "coal 1",
       view: null,
       carrier: null,
-      preset: null,
-      buses: null,
-      branches: null,
+      size: null,
+      buscolor: null,
+      width: null,
+      branchcolor: null,
+      flow: null,
+      pie: null,
+      split: null,
       scale: null,
       t: null,
     })
@@ -83,9 +87,13 @@ describe("tabPath / resolveTab round trip", () => {
       row: null,
       view: null,
       carrier: null,
-      preset: null,
-      buses: null,
-      branches: null,
+      size: null,
+      buscolor: null,
+      width: null,
+      branchcolor: null,
+      flow: null,
+      pie: null,
+      split: null,
       scale: null,
       t: null,
     })
@@ -102,9 +110,13 @@ describe("tabPath / resolveTab round trip", () => {
       row: null,
       view: "tables",
       carrier: "H2",
-      preset: null,
-      buses: null,
-      branches: null,
+      size: null,
+      buscolor: null,
+      width: null,
+      branchcolor: null,
+      flow: null,
+      pie: null,
+      split: null,
       scale: null,
       t: null,
     })
@@ -119,14 +131,17 @@ describe("tabPath / resolveTab round trip", () => {
     )
   })
 
-  it("network keeps preset, buses, branches and scale", () => {
-    const e = entry(
-      { kind: "network", networkId: "n1" },
-      { preset: "expansion", buses: "expanded_capacity", branches: "expanded_capacity", scale: "2" },
-    )
-    expect(tabPath("p1", e)).toBe(
-      "/projects/p1/networks/n1?preset=expansion&buses=expanded_capacity&branches=expanded_capacity&scale=2",
-    )
+  it("network keeps the channel params and scale", () => {
+    const channels = {
+      size: "s:optimal_capacity",
+      buscolor: "s:marginal_price",
+      width: "c:Line.s_nom",
+      branchcolor: "c:Line.carrier",
+      flow: "s:p0",
+    }
+    const e = entry({ kind: "network", networkId: "n1" }, { ...channels, scale: "2" })
+    const expectedParams = new URLSearchParams({ ...channels, scale: "2" })
+    expect(tabPath("p1", e)).toBe(`/projects/p1/networks/n1?${expectedParams.toString()}`)
     const r = roundTrip(e)
     expect(r.desc).toEqual({ kind: "network", networkId: "n1" })
     expect(r.addressable).toEqual({
@@ -134,20 +149,38 @@ describe("tabPath / resolveTab round trip", () => {
       row: null,
       view: null,
       carrier: null,
-      preset: "expansion",
-      buses: "expanded_capacity",
-      branches: "expanded_capacity",
+      ...channels,
+      pie: null,
+      split: null,
       scale: "2",
       t: null,
     })
   })
 
-  it("network omits preset, buses, branches and scale at their defaults", () => {
+  it("network omits the channel params, pie, split and scale at their defaults", () => {
     const e = entry(
       { kind: "network", networkId: "n1" },
-      { preset: "capacity", buses: "optimal_capacity", branches: "optimal_capacity", scale: "1" },
+      { size: "", buscolor: "", width: "", branchcolor: "", flow: "", pie: "1", split: "0", scale: "1" },
     )
     expect(tabPath("p1", e)).toBe("/projects/p1/networks/n1")
+  })
+
+  it("pie=0 and split=1 round trip", () => {
+    const e = entry({ kind: "network", networkId: "n1" }, { pie: "0", split: "1" })
+    expect(tabPath("p1", e)).toBe("/projects/p1/networks/n1?pie=0&split=1")
+    const r = roundTrip(e)
+    expect(r.addressable.pie).toBe("0")
+    expect(r.addressable.split).toBe("1")
+  })
+
+  it("an old preset/buses/branches URL resolves with no residue", () => {
+    const r = resolveTab("/projects/p1/networks/n1", "?preset=cost&buses=capex&branches=capex")
+    expect(r).not.toBeNull()
+    expect(r!.addressable).not.toHaveProperty("preset")
+    expect(r!.addressable).not.toHaveProperty("buses")
+    expect(r!.addressable).not.toHaveProperty("branches")
+    const resolvedEntry: TabEntry = { key: tabKey(r!.desc), desc: r!.desc, state: r!.addressable }
+    expect(tabPath("p1", resolvedEntry)).toBe("/projects/p1/networks/n1")
   })
 
   it("network keeps t and omits it when empty", () => {
@@ -212,9 +245,13 @@ describe("resolveTab", () => {
       row: null,
       view: "map",
       carrier: null,
-      preset: null,
-      buses: null,
-      branches: null,
+      size: null,
+      buscolor: null,
+      width: null,
+      branchcolor: null,
+      flow: null,
+      pie: null,
+      split: null,
       scale: null,
       t: null,
     })
@@ -248,8 +285,17 @@ describe("view and carrier history semantics", () => {
     expect(historyKey(store())).not.toBe(before)
   })
 
-  it("switching preset, buses, branches or scale each produces a push history key", () => {
-    for (const patch of [{ preset: "expansion" }, { buses: "capex" }, { branches: "expanded_capacity" }, { scale: "2" }]) {
+  it("switching a channel param, pie, split or scale each produces a push history key", () => {
+    for (const patch of [
+      { size: "s:optimal_capacity" },
+      { buscolor: "s:marginal_price" },
+      { width: "c:Line.s_nom" },
+      { branchcolor: "c:Line.carrier" },
+      { flow: "s:p0" },
+      { pie: "0" },
+      { split: "1" },
+      { scale: "2" },
+    ]) {
       const before = historyKey(store())
       store().setTabState("g1", "network:n0", patch)
       expect(historyKey(store())).not.toBe(before)
@@ -262,11 +308,11 @@ describe("view and carrier history semantics", () => {
     expect(historyKey(store())).toBe(before)
   })
 
-  it("changing t alone leaves the history key unchanged, unlike preset", () => {
+  it("changing t alone leaves the history key unchanged, unlike a channel param", () => {
     const before = historyKey(store())
     store().setTabState("g1", "network:n0", { t: "10/20" })
     expect(historyKey(store())).toBe(before)
-    store().setTabState("g1", "network:n0", { preset: "expansion" })
+    store().setTabState("g1", "network:n0", { size: "s:optimal_capacity" })
     expect(historyKey(store())).not.toBe(before)
   })
 })
