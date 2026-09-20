@@ -5,8 +5,9 @@
  */
 
 import type { Layer } from "@deck.gl/core"
-import { LineLayer, ScatterplotLayer, SolidPolygonLayer } from "@deck.gl/layers"
+import { LineLayer, PathLayer, ScatterplotLayer, SolidPolygonLayer } from "@deck.gl/layers"
 import type { MapGeoResponse } from "@/lib/api/client"
+import { NULL_RGB } from "./color-scale"
 import { CSS_NAMED_COLORS } from "./css-colors"
 import {
   arrowHead,
@@ -80,6 +81,12 @@ export interface LayerInputs {
   flowValues: (number | null)[] | null
   /** Fill every bus glyph wedge with the theme foreground colour instead of its carrier's colour. */
   mono: boolean
+  /** Per-bus by-value fill, aligned with glyph index. A null entry falls back to `NULL_RGB`, a null array leaves mono wedges and dots on the theme foreground. */
+  busColorRgb: ([number, number, number] | null)[] | null
+  /** Per-edge by-value colour, aligned with `geo.edges`. A null entry falls back to `NULL_RGB`, a null array leaves edges and flow arrows on `branchColor`. */
+  edgeColorRgb: ([number, number, number] | null)[] | null
+  /** Draw edges along `geo.edges.geometry` as a PathLayer instead of a straight LineLayer. A null geometry entry still falls back to the edge's two endpoints. */
+  pathGeometry: boolean
 }
 
 interface EdgeRow {
@@ -171,6 +178,9 @@ export function buildLayers(inputs: LayerInputs): Layer[] {
     split,
     flowValues,
     mono,
+    busColorRgb,
+    edgeColorRgb,
+    pathGeometry,
   } = inputs
   const dimOthers = dim || selection.size > 0
   const foreground = isDark ? FOREGROUND_DARK : FOREGROUND_LIGHT
@@ -191,7 +201,9 @@ export function buildLayers(inputs: LayerInputs): Layer[] {
     return dimmed ? ALPHA_DIM : ALPHA_FULL
   }
   const edgeRgb = (i: number): [number, number, number] =>
-    cssColor(branchColor(geo.edges.component[i], geo.edges.carrier[i], colorFor))
+    edgeColorRgb
+      ? edgeColorRgb[i] ?? NULL_RGB
+      : cssColor(branchColor(geo.edges.component[i], geo.edges.carrier[i], colorFor))
 
   const edgeRows: EdgeRow[] = []
   for (let i = 0; i < geo.edges.name.length; i++) {
@@ -203,20 +215,40 @@ export function buildLayers(inputs: LayerInputs): Layer[] {
   // unconditionally, scaled against the largest magnitude, not the max value.
   const maxBranchValue = maxAbs(branchValues)
 
-  const edges = new LineLayer<EdgeRow>({
-    id: "edges",
-    data: edgeRows,
-    getSourcePosition: (d) => [geo.edges.x0[d.i], geo.edges.y0[d.i]],
-    getTargetPosition: (d) => [geo.edges.x1[d.i], geo.edges.y1[d.i]],
-    getColor: (d) => [...edgeRgb(d.i), edgeAlpha(d.i)],
-    getWidth: (d) => {
-      const value = d.value === null ? null : Math.abs(d.value)
-      const width = branchWidth(value, maxBranchValue, maxWidthPx)
-      return isSelectedBranch(d.i) ? width + 2 : width
-    },
-    widthUnits: "pixels",
-    pickable: true,
-  })
+  const edgeColor = (d: EdgeRow): [number, number, number, number] => [...edgeRgb(d.i), edgeAlpha(d.i)]
+  const edgeWidth = (d: EdgeRow): number => {
+    const value = d.value === null ? null : Math.abs(d.value)
+    const width = branchWidth(value, maxBranchValue, maxWidthPx)
+    return isSelectedBranch(d.i) ? width + 2 : width
+  }
+  // geo.edges.geometry's contract is a list of [x, y] vertex pairs per edge
+  // (or null), looser than deck.gl's own fixed-length Position tuple.
+  const edgePath = (i: number): [number, number][] =>
+    (geo.edges.geometry[i] as [number, number][] | null) ?? [
+      [geo.edges.x0[i], geo.edges.y0[i]],
+      [geo.edges.x1[i], geo.edges.y1[i]],
+    ]
+
+  const edges = pathGeometry
+    ? new PathLayer<EdgeRow>({
+        id: "edges",
+        data: edgeRows,
+        getPath: (d) => edgePath(d.i),
+        getColor: edgeColor,
+        getWidth: edgeWidth,
+        widthUnits: "pixels",
+        pickable: true,
+      })
+    : new LineLayer<EdgeRow>({
+        id: "edges",
+        data: edgeRows,
+        getSourcePosition: (d) => [geo.edges.x0[d.i], geo.edges.y0[d.i]],
+        getTargetPosition: (d) => [geo.edges.x1[d.i], geo.edges.y1[d.i]],
+        getColor: edgeColor,
+        getWidth: edgeWidth,
+        widthUnits: "pixels",
+        pickable: true,
+      })
 
   const flowRows: FlowRow[] = []
   if (flowValues) {
@@ -292,7 +324,7 @@ export function buildLayers(inputs: LayerInputs): Layer[] {
     getFillColor: (d) => {
       const selected = selection.has(glyphs[d.i]!.location)
       const alpha = dimOthers && !selected ? ALPHA_DIM : ALPHA_FULL
-      const [r, g, b] = mono ? foreground : cssColor(colorFor(d.carrier))
+      const [r, g, b] = mono ? (busColorRgb ? busColorRgb[d.i] ?? NULL_RGB : foreground) : cssColor(colorFor(d.carrier))
       return [r, g, b, alpha]
     },
     pickable: true,
@@ -302,13 +334,14 @@ export function buildLayers(inputs: LayerInputs): Layer[] {
     id: "dots",
     data: dotRows,
     getPosition: (d) => [d.x, d.y],
-    getRadius: 2,
+    getRadius: busColorRgb ? 5 : 2,
     radiusUnits: "pixels",
     filled: true,
     getFillColor: (d) => {
       const selected = selection.has(glyphs[d.i]!.location)
       const alpha = dimOthers && !selected ? ALPHA_DIM : ALPHA_FULL
-      return [foreground[0], foreground[1], foreground[2], alpha]
+      const [r, g, b] = busColorRgb ? busColorRgb[d.i] ?? NULL_RGB : foreground
+      return [r, g, b, alpha]
     },
     pickable: true,
   })

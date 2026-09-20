@@ -220,6 +220,25 @@ export function branchValues(geo: MapGeoResponse, table: BranchTable | undefined
   })
 }
 
+/**
+ * Per-bus color values aligned with `geo.locations`, the net signed sum of
+ * every table row whose bus matches, a null cell counting as 0. Unlike
+ * `busGlyphs`, this ignores `hiddenCarriers` - color is a per-bus quantity,
+ * not a per-carrier breakdown. A location whose bus has no matching row at
+ * all is null. `table` undefined maps every location to null.
+ */
+export function busColorValues(geo: MapGeoResponse, table: BusTable | undefined): (number | null)[] {
+  if (!table) return geo.locations.bus.map(() => null)
+
+  const sums = new Map<string, number>()
+  const { bus, value } = table
+  for (let j = 0; j < bus.length; j++) {
+    sums.set(bus[j], (sums.get(bus[j]) ?? 0) + (value[j] ?? 0))
+  }
+
+  return geo.locations.bus.map((busId) => (sums.has(busId) ? sums.get(busId)! : null))
+}
+
 /** Distinct carriers with a nonzero value of either sign anywhere in the table, payload order. */
 export function glyphCarriers(table: BusTable | undefined): string[] {
   if (!table) return []

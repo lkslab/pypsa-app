@@ -24,6 +24,7 @@ import {
 import { useCarrierColors } from "@/lib/registry/carriers"
 import { useIsDark } from "@/stores/theme"
 import { useSetTabState, useTabField, useTabState } from "@/stores/tab-context"
+import { colorScale, parseColormap, type Colormap } from "./color-scale"
 import {
   channelLabel,
   channelUnit,
@@ -41,9 +42,10 @@ import { bounds, lassoHits, type LngLat } from "./geometry"
 import { branchKeys, buildLayers, maxAbs, type BranchKey } from "./layers"
 import { MapHoverCard, type HoverTarget } from "./hover"
 import { MapInspector, type InspectorTarget } from "./inspector"
-import { MapLegend } from "./legend"
+import { MapLegend, type LegendColorbar } from "./legend"
 import {
   branchValues,
+  busColorValues,
   busGlyphs,
   glyphCarriers,
   glyphSize,
@@ -164,11 +166,14 @@ export default function MapView({ networkId }: { networkId: string }) {
     basemap: "" as Basemap | "",
     branch: "",
     hiddenCarriers: [] as string[],
+    geometry: false,
   })
   const [sizeField] = useTabField("size", "")
   const [buscolorField] = useTabField("buscolor", "")
   const [widthField] = useTabField("width", "")
   const [branchcolorField] = useTabField("branchcolor", "")
+  const [buscmapField, setBuscmapField] = useTabField("buscmap", "")
+  const [branchcmapField, setBranchcmapField] = useTabField("branchcmap", "")
   const [flowField] = useTabField("flow", "")
   const [pieField] = useTabField("pie", "")
   const [splitField] = useTabField("split", "")
@@ -204,17 +209,23 @@ export default function MapView({ networkId }: { networkId: string }) {
   const onPie = useCallback((v: boolean) => setTabState({ pie: v ? "" : "0" }), [setTabState])
   const onSplit = useCallback((v: boolean) => setTabState({ split: v ? "1" : "" }), [setTabState])
 
+  const busColormap = parseColormap(buscmapField)
+  const branchColormap = parseColormap(branchcmapField)
+  const onBusColormap = useCallback((c: Colormap) => setBuscmapField(c), [setBuscmapField])
+  const onBranchColormap = useCallback((c: Colormap) => setBranchcmapField(c), [setBranchcmapField])
+
   const hasResults = metrics?.has_results ?? false
 
-  // Size/width/flow are the three channels this phase fetches and renders.
-  // buscolor/branchcolor are resolved (for the toolbar's picker and the time
-  // strip's dock condition below) but never fetched or drawn until phase 3.
+  // All five channels - size, buscolor, width, branchcolor, flow - are
+  // resolved, fetched and drawn.
   const grouped = pieApplicable(resolutions.size) && pie
   const mono = resolutions.size.state === "active" && !grouped
   const splitActive = split && splitApplicable(resolutions.size)
 
   const sizeColumn = columnRefOf(resolutions.size)
+  const buscolorColumn = columnRefOf(resolutions.buscolor)
   const widthColumn = columnRefOf(resolutions.width)
+  const branchcolorColumn = columnRefOf(resolutions.branchcolor)
   const flowColumn = columnRefOf(resolutions.flow)
 
   // The frames endpoint serves the only two time-varying statistics this
@@ -224,7 +235,11 @@ export default function MapView({ networkId }: { networkId: string }) {
   const statisticTimeVarying = (res: ChannelResolution): boolean =>
     res.state === "active" && res.ref.kind === "statistic" && res.entry.time_varying
   const framesEnabled =
-    (statisticTimeVarying(resolutions.size) || statisticTimeVarying(resolutions.width) || statisticTimeVarying(resolutions.flow)) &&
+    (statisticTimeVarying(resolutions.size) ||
+      statisticTimeVarying(resolutions.buscolor) ||
+      statisticTimeVarying(resolutions.width) ||
+      statisticTimeVarying(resolutions.branchcolor) ||
+      statisticTimeVarying(resolutions.flow)) &&
     hasResults
 
   // An active column's own time-varying flag, distinct from the statistic
@@ -260,6 +275,20 @@ export default function MapView({ networkId }: { networkId: string }) {
     error: sizeValuesError,
     isFetching: sizeValuesFetching,
   } = useMapValues(networkId, sizeColumn?.component, sizeColumn?.name, sizeValuesStep, sizeValuesWindow, !!sizeColumn)
+  const buscolorValuesStep = columnTimeVarying(resolutions.buscolor) ? timeStep : undefined
+  const buscolorValuesWindow = columnTimeVarying(resolutions.buscolor) ? timeWindow : null
+  const {
+    data: buscolorValuesData,
+    error: buscolorValuesError,
+    isFetching: buscolorValuesFetching,
+  } = useMapValues(
+    networkId,
+    buscolorColumn?.component,
+    buscolorColumn?.name,
+    buscolorValuesStep,
+    buscolorValuesWindow,
+    !!buscolorColumn,
+  )
   const widthValuesStep = columnTimeVarying(resolutions.width) ? timeStep : undefined
   const widthValuesWindow = columnTimeVarying(resolutions.width) ? timeWindow : null
   const {
@@ -267,6 +296,20 @@ export default function MapView({ networkId }: { networkId: string }) {
     error: widthValuesError,
     isFetching: widthValuesFetching,
   } = useMapValues(networkId, widthColumn?.component, widthColumn?.name, widthValuesStep, widthValuesWindow, !!widthColumn)
+  const branchcolorValuesStep = columnTimeVarying(resolutions.branchcolor) ? timeStep : undefined
+  const branchcolorValuesWindow = columnTimeVarying(resolutions.branchcolor) ? timeWindow : null
+  const {
+    data: branchcolorValuesData,
+    error: branchcolorValuesError,
+    isFetching: branchcolorValuesFetching,
+  } = useMapValues(
+    networkId,
+    branchcolorColumn?.component,
+    branchcolorColumn?.name,
+    branchcolorValuesStep,
+    branchcolorValuesWindow,
+    !!branchcolorColumn,
+  )
   const flowValuesStep = columnTimeVarying(resolutions.flow) ? timeStep : undefined
   const flowValuesWindow = columnTimeVarying(resolutions.flow) ? timeWindow : null
   const {
@@ -282,11 +325,15 @@ export default function MapView({ networkId }: { networkId: string }) {
   const horizonSource: HorizonSource | null = useMemo(() => {
     if (framesEnabled && frames?.horizon) return { horizon: frames.horizon, datetime: frames.datetime, step: frames.step }
     if (sizeValuesData?.horizon) return { horizon: sizeValuesData.horizon, datetime: sizeValuesData.datetime, step: sizeValuesData.step }
+    if (buscolorValuesData?.horizon)
+      return { horizon: buscolorValuesData.horizon, datetime: buscolorValuesData.datetime, step: buscolorValuesData.step }
     if (widthValuesData?.horizon)
       return { horizon: widthValuesData.horizon, datetime: widthValuesData.datetime, step: widthValuesData.step }
+    if (branchcolorValuesData?.horizon)
+      return { horizon: branchcolorValuesData.horizon, datetime: branchcolorValuesData.datetime, step: branchcolorValuesData.step }
     if (flowValuesData?.horizon) return { horizon: flowValuesData.horizon, datetime: flowValuesData.datetime, step: flowValuesData.step }
     return null
-  }, [framesEnabled, frames, sizeValuesData, widthValuesData, flowValuesData])
+  }, [framesEnabled, frames, sizeValuesData, buscolorValuesData, widthValuesData, branchcolorValuesData, flowValuesData])
 
   const timeQuery = useMemo(
     () => (horizonSource ? deriveTimeQuery(t, horizonSource.horizon, horizonSource.datetime) : null),
@@ -323,12 +370,26 @@ export default function MapView({ networkId }: { networkId: string }) {
         : [],
     [sizeValuesData, range],
   )
+  const buscolorValueIndices = useMemo(
+    () =>
+      buscolorValuesData?.horizon && buscolorValuesData.steps && range
+        ? stepIndices(buscolorValuesData.steps, range, buscolorValuesData.horizon, buscolorValuesData.datetime)
+        : [],
+    [buscolorValuesData, range],
+  )
   const widthValueIndices = useMemo(
     () =>
       widthValuesData?.horizon && widthValuesData.steps && range
         ? stepIndices(widthValuesData.steps, range, widthValuesData.horizon, widthValuesData.datetime)
         : [],
     [widthValuesData, range],
+  )
+  const branchcolorValueIndices = useMemo(
+    () =>
+      branchcolorValuesData?.horizon && branchcolorValuesData.steps && range
+        ? stepIndices(branchcolorValuesData.steps, range, branchcolorValuesData.horizon, branchcolorValuesData.datetime)
+        : [],
+    [branchcolorValuesData, range],
   )
   const flowValueIndices = useMemo(
     () =>
@@ -370,6 +431,18 @@ export default function MapView({ networkId }: { networkId: string }) {
     return valuesBusTable(sizeValuesData.name, aggregateValues(sizeValuesData, sizeValueIndices), geo.carrier ?? "")
   }, [resolutions.size, metrics, aggregated, sizeValuesData, sizeValueIndices, geo])
 
+  const busColorTable = useMemo(() => {
+    const res = resolutions.buscolor
+    if (res.state !== "active") return undefined
+    if (res.ref.kind === "statistic") {
+      if (res.entry.time_varying) return res.ref.name === "energy_balance" ? aggregated?.buses : undefined
+      if (!metrics) return undefined
+      return metricsBusTable(metrics, res.ref.name)
+    }
+    if (!buscolorValuesData || !geo) return undefined
+    return valuesBusTable(buscolorValuesData.name, aggregateValues(buscolorValuesData, buscolorValueIndices), geo.carrier ?? "")
+  }, [resolutions.buscolor, metrics, aggregated, buscolorValuesData, buscolorValueIndices, geo])
+
   const branchTable = useMemo(() => {
     const res = resolutions.width
     if (res.state !== "active") return undefined
@@ -381,6 +454,22 @@ export default function MapView({ networkId }: { networkId: string }) {
     if (!widthValuesData) return undefined
     return valuesBranchTable(widthValuesData.component, widthValuesData.name, aggregateValues(widthValuesData, widthValueIndices))
   }, [resolutions.width, metrics, aggregated, widthValuesData, widthValueIndices])
+
+  const branchColorTable = useMemo(() => {
+    const res = resolutions.branchcolor
+    if (res.state !== "active") return undefined
+    if (res.ref.kind === "statistic") {
+      if (res.entry.time_varying) return res.ref.name === "flow" ? aggregated?.branches : undefined
+      if (!metrics) return undefined
+      return metricsBranchTable(metrics, res.ref.name)
+    }
+    if (!branchcolorValuesData) return undefined
+    return valuesBranchTable(
+      branchcolorValuesData.component,
+      branchcolorValuesData.name,
+      aggregateValues(branchcolorValuesData, branchcolorValueIndices),
+    )
+  }, [resolutions.branchcolor, metrics, aggregated, branchcolorValuesData, branchcolorValueIndices])
 
   const flowTable = useMemo(() => {
     const res = resolutions.flow
@@ -415,7 +504,38 @@ export default function MapView({ networkId }: { networkId: string }) {
     [resolutions.width, branchVals],
   )
 
+  // By-value color, null-when-off like flowVals above - a bus's net signed
+  // sum, an edge's own value, each run through its own colormap's domain.
+  const busColorVals = useMemo(
+    () => (resolutions.buscolor.state === "active" && geo ? busColorValues(geo, busColorTable) : null),
+    [resolutions.buscolor, geo, busColorTable],
+  )
+  const branchColorVals = useMemo(
+    () => (resolutions.branchcolor.state === "active" && geo ? branchValues(geo, branchColorTable) : null),
+    [resolutions.branchcolor, geo, branchColorTable],
+  )
+  const busColorScale = useMemo(
+    () => (busColorVals ? colorScale(busColorVals, busColormap) : null),
+    [busColorVals, busColormap],
+  )
+  const branchColorScale = useMemo(
+    () => (branchColorVals ? colorScale(branchColorVals, branchColormap) : null),
+    [branchColorVals, branchColormap],
+  )
+  const busColorRgb = useMemo(
+    () => (busColorVals && busColorScale ? busColorVals.map((v) => (v === null ? null : busColorScale.rgb(v))) : null),
+    [busColorVals, busColorScale],
+  )
+  const edgeColorRgb = useMemo(
+    () =>
+      branchColorVals && branchColorScale
+        ? branchColorVals.map((v) => (v === null ? null : branchColorScale.rgb(v)))
+        : null,
+    [branchColorVals, branchColorScale],
+  )
+
   const noCoords = !!geo && geo.carriers.length > 0 && geo.locations.name.length === 0
+  const hasGeometry = !!geo && geo.edges.geometry.some((g) => g !== null)
 
   const basemap: Basemap = mapState.basemap || (isDark ? "dark" : "light")
   const setBasemap = useCallback((b: Basemap) => setMapState({ basemap: b }), [setMapState])
@@ -556,9 +676,31 @@ export default function MapView({ networkId }: { networkId: string }) {
             split: splitActive,
             flowValues: flowVals,
             mono,
+            busColorRgb,
+            edgeColorRgb,
+            pathGeometry: mapState.geometry,
           })
         : [],
-    [geo, glyphs, branchVals, maxTotal, scale, zoom, selection, selectedBranch, hidden, mode, colorFor, isDark, splitActive, flowVals, mono],
+    [
+      geo,
+      glyphs,
+      branchVals,
+      maxTotal,
+      scale,
+      zoom,
+      selection,
+      selectedBranch,
+      hidden,
+      mode,
+      colorFor,
+      isDark,
+      splitActive,
+      flowVals,
+      mono,
+      busColorRgb,
+      edgeColorRgb,
+      mapState.geometry,
+    ],
   )
 
   const onMapHover = useCallback<HoverHandler>((info) => {
@@ -763,7 +905,31 @@ export default function MapView({ networkId }: { networkId: string }) {
       line: resolutions.width.state === "active" ? refs.line : null,
     }
   }, [maxTotal, maxBranchValue, legendCap, legendScale, resolutions.size, resolutions.width])
-  const hasLegendContent = legendEntries.length > 0 || legendRefs.circles.length > 0 || legendRefs.line !== null
+
+  const colorbars = useMemo(() => {
+    const bars: LegendColorbar[] = []
+    if (resolutions.buscolor.state === "active" && busColorScale) {
+      bars.push({
+        label: channelLabel(resolutions.buscolor) ?? "",
+        unit: channelUnit(resolutions.buscolor),
+        min: busColorScale.min,
+        max: busColorScale.max,
+        gradient: busColorScale.gradient,
+      })
+    }
+    if (resolutions.branchcolor.state === "active" && branchColorScale) {
+      bars.push({
+        label: channelLabel(resolutions.branchcolor) ?? "",
+        unit: channelUnit(resolutions.branchcolor),
+        min: branchColorScale.min,
+        max: branchColorScale.max,
+        gradient: branchColorScale.gradient,
+      })
+    }
+    return bars
+  }, [resolutions.buscolor, busColorScale, resolutions.branchcolor, branchColorScale])
+  const hasLegendContent =
+    legendEntries.length > 0 || legendRefs.circles.length > 0 || legendRefs.line !== null || colorbars.length > 0
 
   // A single location resolves to its bus, several to a set, an edge (only
   // once no location is selected - see the selectionCount comment above) to
@@ -803,7 +969,16 @@ export default function MapView({ networkId }: { networkId: string }) {
   const timeVarying = anyTimeVarying(allResolutions)
   const locked = allResolutions.some((res) => res.state === "locked" && res.entry.time_varying)
 
-  const firstError = error ?? metricsError ?? sourcesError ?? framesError ?? sizeValuesError ?? widthValuesError ?? flowValuesError
+  const firstError =
+    error ??
+    metricsError ??
+    sourcesError ??
+    framesError ??
+    sizeValuesError ??
+    buscolorValuesError ??
+    widthValuesError ??
+    branchcolorValuesError ??
+    flowValuesError
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden">
@@ -820,6 +995,10 @@ export default function MapView({ networkId }: { networkId: string }) {
         onSplit={onSplit}
         scale={scale}
         onScale={(s) => setScaleField(String(s))}
+        busColormap={busColormap}
+        onBusColormap={onBusColormap}
+        branchColormap={branchColormap}
+        onBranchColormap={onBranchColormap}
         selectionCount={selectionCount}
         onClearSelection={clearSelection}
       />
@@ -913,6 +1092,9 @@ export default function MapView({ networkId }: { networkId: string }) {
                   keys: branchKeys(geo),
                   hidden,
                   onToggle: toggleHiddenLayer,
+                  hasGeometry,
+                  geometry: mapState.geometry,
+                  onGeometry: (v) => setMapState({ geometry: v }),
                   basemap,
                   onBasemap: setBasemap,
                 }}
@@ -931,6 +1113,7 @@ export default function MapView({ networkId }: { networkId: string }) {
                 references={legendRefs}
                 split={splitActive}
                 maxRadiusPx={MAX_RADIUS_PX * legendScale}
+                colorbars={colorbars}
               />
             </div>
           )}
@@ -963,7 +1146,14 @@ export default function MapView({ networkId }: { networkId: string }) {
           range={range}
           onRange={onTimeRange}
           locked={locked}
-          loading={framesFetching || sizeValuesFetching || widthValuesFetching || flowValuesFetching}
+          loading={
+            framesFetching ||
+            sizeValuesFetching ||
+            buscolorValuesFetching ||
+            widthValuesFetching ||
+            branchcolorValuesFetching ||
+            flowValuesFetching
+          }
         />
       )}
     </div>

@@ -54,6 +54,10 @@ function moreProps(overrides: Partial<EncodingProps> = {}): EncodingProps {
     onSplit: vi.fn(),
     scale: 1,
     onScale: vi.fn(),
+    busColormap: "viridis",
+    onBusColormap: vi.fn(),
+    branchColormap: "viridis",
+    onBranchColormap: vi.fn(),
     ...overrides,
   }
 }
@@ -178,10 +182,73 @@ describe("MoreEditor", () => {
     expect(screen.getByRole("switch", { name: /Split/ })).not.toHaveAttribute("data-disabled")
   })
 
-  it("shows the disabled bus color and branch color rows with the by-value-coloring hint", async () => {
+  it("no longer shows a disabled by-value-coloring placeholder", async () => {
     render(<MoreEditor {...moreProps()} />)
     await openMore()
-    expect(screen.getAllByText(/Arrives with by-value coloring/)).toHaveLength(2)
+    expect(screen.queryByText(/Arrives with by-value coloring/)).not.toBeInTheDocument()
+  })
+
+  it("picking a source for the Bus color row calls onChannel", async () => {
+    const onChannel = vi.fn()
+    render(<MoreEditor {...moreProps({ onChannel })} />)
+    await openMore()
+    await userEvent.click(screen.getByRole("button", { name: "Bus color" }))
+    await userEvent.click(await screen.findByRole("option", { name: /Optimal Capacity/ }))
+    expect(onChannel).toHaveBeenCalledWith("buscolor", { kind: "statistic", name: "optimal_capacity" })
+  })
+
+  it("picking a source for the Branch color row calls onChannel", async () => {
+    const onChannel = vi.fn()
+    render(<MoreEditor {...moreProps({ onChannel })} />)
+    await openMore()
+    await userEvent.click(screen.getByRole("button", { name: "Branch color" }))
+    await userEvent.click(await screen.findByRole("option", { name: /Flow/ }))
+    expect(onChannel).toHaveBeenCalledWith("branchcolor", { kind: "statistic", name: "flow" })
+  })
+
+  it("shows no colormap select when the bus color channel is off", async () => {
+    render(<MoreEditor {...moreProps({ resolutions: OFF })} />)
+    await openMore()
+    expect(screen.queryByRole("combobox", { name: /colormap/i })).not.toBeInTheDocument()
+  })
+
+  it("shows no colormap select when the bus color channel is locked", async () => {
+    const lockedSources: MapSourcesResponse = {
+      ...SOURCES,
+      has_results: false,
+      statistics: { ...SOURCES.statistics, bus: [entry({ name: "optimal_capacity", needs_results: true })] },
+    }
+    const res = resolveChannel(lockedSources, "buscolor", { kind: "statistic", name: "optimal_capacity" })
+    render(<MoreEditor {...moreProps({ sources: lockedSources, resolutions: { ...OFF, buscolor: res } })} />)
+    await openMore()
+    expect(screen.queryByRole("combobox", { name: /colormap/i })).not.toBeInTheDocument()
+  })
+
+  it("shows a colormap select once the bus color channel is active, defaulting to its prop", async () => {
+    const res = resolveChannel(SOURCES, "buscolor", { kind: "statistic", name: "optimal_capacity" })
+    render(<MoreEditor {...moreProps({ resolutions: { ...OFF, buscolor: res }, busColormap: "magma" })} />)
+    await openMore()
+    expect(screen.getByRole("combobox", { name: /bus color colormap/i })).toHaveTextContent("Magma")
+  })
+
+  it("picking a bus colormap calls onBusColormap", async () => {
+    const onBusColormap = vi.fn()
+    const res = resolveChannel(SOURCES, "buscolor", { kind: "statistic", name: "optimal_capacity" })
+    render(<MoreEditor {...moreProps({ resolutions: { ...OFF, buscolor: res }, onBusColormap })} />)
+    await openMore()
+    await userEvent.click(screen.getByRole("combobox", { name: /bus color colormap/i }))
+    await userEvent.click(await screen.findByRole("option", { name: "Plasma" }))
+    expect(onBusColormap).toHaveBeenCalledWith("plasma")
+  })
+
+  it("shows a colormap select once the branch color channel is active and picking one calls onBranchColormap", async () => {
+    const onBranchColormap = vi.fn()
+    const res = resolveChannel(SOURCES, "branchcolor", { kind: "statistic", name: "flow" })
+    render(<MoreEditor {...moreProps({ resolutions: { ...OFF, branchcolor: res }, onBranchColormap })} />)
+    await openMore()
+    await userEvent.click(screen.getByRole("combobox", { name: /branch color colormap/i }))
+    await userEvent.click(await screen.findByRole("option", { name: "Cividis" }))
+    expect(onBranchColormap).toHaveBeenCalledWith("cividis")
   })
 
   it("toggling the pie switch calls onPie", async () => {

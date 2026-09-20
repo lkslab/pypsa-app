@@ -4,6 +4,7 @@ import {
   aggregate,
   branchValues,
   breakdown,
+  busColorValues,
   busGlyphs,
   formatValue,
   glyphCarriers,
@@ -256,6 +257,27 @@ describe("branchValues", () => {
 
   it("resolves to all-null when table is undefined", () => {
     expect(branchValues(geo, undefined)).toEqual([null])
+  })
+})
+
+describe("busColorValues", () => {
+  const table = metricsBusTable(metrics, "optimal_capacity")
+
+  it("sums the signed value of every row for a bus, aligned with geo.locations, null for a bus with no row", () => {
+    // A: 100 (wind) + 50 (solar) - 20 (H2) = 130. B has no row at all -> null. C's row never reaches a location.
+    expect(busColorValues(geo, table)).toEqual([130, null])
+  })
+
+  it("treats a null cell as 0 but still counts the bus as having a row", () => {
+    const nulled = metricsBusTable(
+      { ...metrics, buses: { ...metrics.buses, optimal_capacity: [null, 50, -20, 999] } },
+      "optimal_capacity",
+    )
+    expect(busColorValues(geo, nulled)).toEqual([30, null])
+  })
+
+  it("resolves to all-null when table is undefined", () => {
+    expect(busColorValues(geo, undefined)).toEqual([null, null])
   })
 })
 

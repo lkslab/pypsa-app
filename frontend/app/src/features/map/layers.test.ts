@@ -1,6 +1,8 @@
 import type { Layer } from "@deck.gl/core"
+import { LineLayer, PathLayer } from "@deck.gl/layers"
 import { describe, expect, it } from "vitest"
 import type { MapGeoResponse } from "@/lib/api/client"
+import { NULL_RGB } from "./color-scale"
 import { MAX_RADIUS_PX, MAX_WIDTH_PX, radiusFor } from "./glyphs"
 import { branchColor, branchKeys, buildLayers, type LayerInputs } from "./layers"
 import type { BusGlyph } from "./model"
@@ -64,6 +66,9 @@ const baseInputs: LayerInputs = {
   split: false,
   flowValues: null,
   mono: false,
+  busColorRgb: null,
+  edgeColorRgb: null,
+  pathGeometry: false,
 }
 
 describe("branchKeys", () => {
@@ -336,5 +341,111 @@ describe("buildLayers", () => {
     const rows = flowsLayer.props.data as { i: number; polygon: [number, number][] }[]
     // only two nonzero flow entries produce triangles (L_AB=10, T_BC=-20), K_DA_dc's flow is 0
     expect(rows).toHaveLength(2)
+  })
+
+  it("keeps the edges layer a LineLayer when pathGeometry is false", () => {
+    const [edges] = buildLayers({ ...baseInputs, pathGeometry: false })
+    expect(edges).toBeInstanceOf(LineLayer)
+  })
+
+  it("draws edges as a PathLayer along geo.edges.geometry, straight fallback per null entry, when pathGeometry is true", () => {
+    const geoWithGeometry: MapGeoResponse = {
+      ...geo,
+      edges: {
+        ...geo.edges,
+        geometry: [
+          [
+            [0, 0],
+            [5, 3],
+            [10, 0],
+          ],
+          null,
+          null,
+          null,
+        ],
+      },
+    }
+    const [edges] = buildLayers({ ...baseInputs, geo: geoWithGeometry, pathGeometry: true })
+    expect(edges).toBeInstanceOf(PathLayer)
+    const rows = edges.props.data as { i: number }[]
+    const getPath = props(edges).getPath as (d: { i: number }) => number[][]
+    const withGeometry = rows.find((r) => geoWithGeometry.edges.name[r.i] === "L_AB")!
+    expect(getPath(withGeometry)).toEqual([
+      [0, 0],
+      [5, 3],
+      [10, 0],
+    ])
+    const withoutGeometry = rows.find((r) => geoWithGeometry.edges.name[r.i] === "T_BC")!
+    // straight fallback, the edge's own two endpoints
+    expect(getPath(withoutGeometry)).toEqual([
+      [geoWithGeometry.edges.x0[withoutGeometry.i], geoWithGeometry.edges.y0[withoutGeometry.i]],
+      [geoWithGeometry.edges.x1[withoutGeometry.i], geoWithGeometry.edges.y1[withoutGeometry.i]],
+    ])
+  })
+
+  it("colors edges and flow arrows from edgeColorRgb, NULL_RGB for a null entry, instead of branchColor", () => {
+    const edgeColorRgb: ([number, number, number] | null)[] = [[10, 20, 30], null, [40, 50, 60], [70, 80, 90]]
+    const flowValues = [5, 5, 5, 5]
+    const [edges, flowsLayer] = buildLayers({ ...baseInputs, edgeColorRgb, flowValues }) as [Layer, Layer]
+    const rows = edges.props.data as { i: number }[]
+    const getEdgeColor = props(edges).getColor as (d: { i: number }) => number[]
+    const flowRows = flowsLayer.props.data as { i: number }[]
+    const getFlowColor = props(flowsLayer).getFillColor as (d: { i: number }) => number[]
+
+    const lAB = rows.find((r) => geo.edges.name[r.i] === "L_AB")!
+    const tBC = rows.find((r) => geo.edges.name[r.i] === "T_BC")!
+    expect(getEdgeColor(lAB).slice(0, 3)).toEqual([10, 20, 30])
+    expect(getEdgeColor(tBC).slice(0, 3)).toEqual(NULL_RGB)
+
+    const flowLAB = flowRows.find((r) => geo.edges.name[r.i] === "L_AB")!
+    expect(getFlowColor(flowLAB).slice(0, 3)).toEqual([10, 20, 30])
+  })
+
+  it("reverts edges to branchColor when edgeColorRgb is null", () => {
+    const [edges] = buildLayers({ ...baseInputs, edgeColorRgb: null })
+    const rows = edges.props.data as { i: number }[]
+    const getColor = props(edges).getColor as (d: { i: number }) => number[]
+    const lAB = rows.find((r) => geo.edges.name[r.i] === "L_AB")! // Line -> rosybrown
+    expect(getColor(lAB).slice(0, 3)).toEqual([188, 143, 143])
+  })
+
+  it("fills mono wedges and zero-total dots from busColorRgb, NULL_RGB for a null entry, instead of the theme foreground", () => {
+    const withColor = glyph({ index: 0, total: 10, wedges: [{ carrier: "wind", value: 10 }] })
+    const withoutColor = glyph({ index: 1, total: 10, wedges: [{ carrier: "solar", value: 10 }] })
+    const dotGlyph = glyph({ index: 2, total: 0, wedges: [] })
+    const busColorRgb: ([number, number, number] | null)[] = [[10, 20, 30], null, [40, 50, 60]]
+    const [, pies, dots] = buildLayers({
+      ...baseInputs,
+      glyphs: [withColor, withoutColor, dotGlyph],
+      maxTotal: 10,
+      mono: true,
+      busColorRgb,
+    })
+    const pieRows = pies.props.data as { i: number; carrier: string }[]
+    const getPieColor = props(pies).getFillColor as (d: { i: number; carrier: string }) => number[]
+    expect(getPieColor(pieRows.find((r) => r.carrier === "wind")!).slice(0, 3)).toEqual([10, 20, 30])
+    expect(getPieColor(pieRows.find((r) => r.carrier === "solar")!).slice(0, 3)).toEqual(NULL_RGB)
+
+    const dotRows = dots.props.data as { i: number }[]
+    const getDotColor = props(dots).getFillColor as (d: { i: number }) => number[]
+    expect(getDotColor(dotRows[0]!).slice(0, 3)).toEqual([40, 50, 60])
+  })
+
+  it("leaves carrier-colored (grouped) wedges untouched by busColorRgb", () => {
+    const busColorRgb: ([number, number, number] | null)[] = [[10, 20, 30]]
+    const windGlyph = glyph({ index: 0, total: 10, wedges: [{ carrier: "wind", value: 10 }] })
+    const [, pies] = buildLayers({ ...baseInputs, glyphs: [windGlyph], maxTotal: 10, mono: false, busColorRgb })
+    const rows = pies.props.data as { i: number; carrier: string }[]
+    const getFillColor = props(pies).getFillColor as (d: { i: number; carrier: string }) => number[]
+    expect(getFillColor(rows.find((r) => r.carrier === "wind")!).slice(0, 3)).toEqual([0x11, 0x22, 0x33])
+  })
+
+  it("draws dots at radius 5 while busColorRgb is active and 2 otherwise", () => {
+    const dotGlyph = glyph({ index: 0, total: 0, wedges: [] })
+    const [, , coloredDots] = buildLayers({ ...baseInputs, glyphs: [dotGlyph], busColorRgb: [[10, 20, 30]] })
+    expect(props(coloredDots).getRadius).toBe(5)
+
+    const [, , plainDots] = buildLayers({ ...baseInputs, glyphs: [dotGlyph], busColorRgb: null })
+    expect(props(plainDots).getRadius).toBe(2)
   })
 })

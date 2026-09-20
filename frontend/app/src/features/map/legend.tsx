@@ -23,6 +23,14 @@ export interface LegendReferences {
   line: { value: number; widthPx: number } | null
 }
 
+export interface LegendColorbar {
+  label: string
+  unit: string
+  min: number
+  max: number
+  gradient: string
+}
+
 /** Entries beyond this many render as a single muted, non-interactive "+N more" row instead of another swatch button. */
 const LEGEND_CAP = 12
 
@@ -76,6 +84,27 @@ function CircleReferences({
   )
 }
 
+/** A compact by-value color-scale row, label above a gradient bar, min/max beneath its ends. */
+function Colorbar({ bar }: { bar: LegendColorbar }) {
+  return (
+    <div className="flex flex-col gap-0.5">
+      <div className="flex items-baseline gap-1 text-2xs text-muted-foreground">
+        <span>{bar.label}</span>
+        <span>{bar.unit}</span>
+      </div>
+      <div
+        data-slot="colorbar-gradient"
+        className="h-2 w-full rounded-full border border-border"
+        style={{ background: bar.gradient }}
+      />
+      <div className="flex justify-between text-2xs text-muted-foreground">
+        <span>{formatValue(bar.min, bar.unit)}</span>
+        <span>{formatValue(bar.max, bar.unit)}</span>
+      </div>
+    </div>
+  )
+}
+
 export function MapLegend(props: {
   title: string
   unit: string
@@ -86,9 +115,11 @@ export function MapLegend(props: {
   split: boolean
   /** The reserved reference-cell radius, the largest the map can draw, independent of the current ladder values. */
   maxRadiusPx: number
+  colorbars: LegendColorbar[]
 }) {
-  const { title, unit, lineUnit, entries, onToggle, references, split, maxRadiusPx } = props
-  if (entries.length === 0 && references.circles.length === 0 && !references.line) return null
+  const { title, unit, lineUnit, entries, onToggle, references, split, maxRadiusPx, colorbars } = props
+  if (entries.length === 0 && references.circles.length === 0 && !references.line && colorbars.length === 0)
+    return null
 
   const visibleEntries = entries.slice(0, LEGEND_CAP)
   const overflow = entries.length - visibleEntries.length
@@ -118,8 +149,11 @@ export function MapLegend(props: {
         {overflow > 0 && <div className="shrink-0 px-1 py-0.5 text-xs text-muted-foreground">+{overflow} more</div>}
       </div>
 
-      {(references.circles.length > 0 || references.line) && (
+      {(references.circles.length > 0 || references.line || colorbars.length > 0) && (
         <div className="flex shrink-0 flex-col gap-1 border-t border-border pt-1.5">
+          {colorbars.map((bar, i) => (
+            <Colorbar key={i} bar={bar} />
+          ))}
           {references.circles.length > 0 && (
             <CircleReferences circles={references.circles} split={split} unit={unit} maxRadiusPx={maxRadiusPx} />
           )}
