@@ -403,9 +403,7 @@ def _heatmap_option(frame: pd.DataFrame, *, unit: str | None) -> dict[str, Any]:
         key: (None if pd.isna(value) else float(value))
         for key, value in zip(keys, frame["value"], strict=True)
     }
-    grid = [
-        [value_of.get((step, member)) for member in member_names] for step in steps
-    ]
+    grid = [[value_of.get((step, member)) for member in member_names] for step in steps]
     return heatmap(steps, member_names, grid, unit=unit)
 
 
