@@ -26,7 +26,6 @@ from pypsa_app.backend.api.routes.networks import router as networks_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Network
 from pypsa_app.backend.services.map_sources import (
-    UnknownSourceError,
     _static_entry,
     network_map_sources,
     network_source_values,
@@ -37,6 +36,7 @@ from pypsa_app.backend.services.record import (
     record_sql,
     write_network_record,
 )
+from pypsa_app.backend.services.record_sources import UnknownSourceError
 from tests.helpers.networks import solved, write_record_network
 
 if TYPE_CHECKING:
