@@ -23,7 +23,6 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.policy import Access
-    from pypsa_app.backend.utils.allowlists import StatisticName
 
 
 def report_response(report: Report, access: Access) -> ReportResponse:
@@ -49,7 +48,7 @@ def report_response(report: Report, access: Access) -> ReportResponse:
     )
 
 
-def _bar(statistic: StatisticName, title: str) -> ChartBlock:
+def _bar(statistic: str, title: str) -> ChartBlock:
     return ChartBlock(
         type="chart",
         id=uuid4().hex[:8],

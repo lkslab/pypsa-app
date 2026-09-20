@@ -3,7 +3,7 @@
 The state mapping is pinned per Prefect state type against stub flow runs, so
 a Prefect rename cannot silently change what the client polls back. One test
 drives the real local path end-to-end: `LocalPrefect().start()` serving the
-deployments, a POST through the API, and the status poll to SUCCESS.
+deployments, a network upload through the API, and the status poll to SUCCESS.
 """
 
 import asyncio
@@ -14,6 +14,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import pypsa
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -26,14 +27,16 @@ from prefect.settings import (
 )
 from sqlalchemy import select
 
-from pypsa_app.backend.api.routes.statistics import router as statistics_router
+from pypsa_app.backend.api.routes.network_ingest import router as ingest_router
+from pypsa_app.backend.api.routes.networks import router as networks_router
 from pypsa_app.backend.api.routes.tasks import router as tasks_router
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import Network, Project, TaskOwner, User
+from pypsa_app.backend.models import TaskOwner, User
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks import dispatch
-from pypsa_app.backend.tasks.flows import get_statistics_flow
+from pypsa_app.backend.tasks.flows import import_network_from_file_flow
 from pypsa_app.backend.tasks.serving import DEPLOYMENT_NAME, LocalPrefect
+from tests.helpers.networks import upload
 
 pytestmark = pytest.mark.prefect
 
@@ -41,8 +44,9 @@ pytestmark = pytest.mark.prefect
 @pytest.fixture
 def app(app_factory) -> FastAPI:
     return app_factory(
-        (statistics_router, "/api/v1/statistics"),
-        (tasks_router, "/api/v1/tasks"),
+        (ingest_router, "/networks"),
+        (networks_router, "/networks"),
+        (tasks_router, "/tasks"),
     )
 
 
@@ -153,13 +157,14 @@ async def test_queue_task_records_ownership_and_prunes_expired_rows(
         stale_id = stale.task_id
 
         queued = await dispatch.queue_task(
-            get_statistics_flow,
+            import_network_from_file_flow,
             owner=owner,
             db=db,
-            label="Statistics: capex",
-            record_paths=["/nowhere"],
-            statistic="capex",
-            parameters={},
+            label="Network import: grid.nc",
+            tmp_path="/nowhere.nc",
+            original_filename="grid.nc",
+            user_id=str(owner.id),
+            project_id=str(uuid.uuid4()),
         )
 
         owners = db.scalars(select(TaskOwner)).all()
@@ -167,7 +172,7 @@ async def test_queue_task_records_ownership_and_prunes_expired_rows(
         assert stale_id not in {o.task_id for o in owners}
         assert queued.status_url.endswith(f"/tasks/status/{queued.task_id}")
         queued_owner = db.get(TaskOwner, queued.task_id)
-        assert queued_owner.label == "Statistics: capex"
+        assert queued_owner.label == "Network import: grid.nc"
 
 
 async def test_queue_task_truncates_an_overlong_label(app: FastAPI) -> None:
@@ -179,13 +184,14 @@ async def test_queue_task_truncates_an_overlong_label(app: FastAPI) -> None:
         owner = db.scalar(select(User).where(User.username == "system"))
 
         queued = await dispatch.queue_task(
-            get_statistics_flow,
+            import_network_from_file_flow,
             owner=owner,
             db=db,
             label=overlong,
-            record_paths=["/nowhere"],
-            statistic="capex",
-            parameters={},
+            tmp_path="/nowhere.nc",
+            original_filename="grid.nc",
+            user_id=str(owner.id),
+            project_id=str(uuid.uuid4()),
         )
 
         queued_owner = db.get(TaskOwner, queued.task_id)
@@ -211,31 +217,17 @@ async def test_queue_task_is_503_while_the_prefect_api_is_unreachable(
         owner = db.scalar(select(User).where(User.username == "system"))
         with pytest.raises(TaskBackendUnavailableError) as excinfo:
             await dispatch.queue_task(
-                get_statistics_flow,
+                import_network_from_file_flow,
                 owner=owner,
                 db=db,
-                label="Statistics: capex",
-                file_paths=["/nowhere.nc"],
-                statistic="capex",
-                parameters={},
+                label="Network import: grid.nc",
+                tmp_path="/nowhere.nc",
+                original_filename="grid.nc",
+                user_id=str(owner.id),
+                project_id=str(uuid.uuid4()),
             )
 
     assert excinfo.value.status_code == 503
-
-
-def _stored_network(record: Path) -> None:
-    with new_session() as db:
-        project = Project(name="p")
-        db.add(project)
-        db.flush()
-        db.add(
-            Network(
-                project_id=project.id,
-                filename="sample.nc",
-                record_path=str(record),
-            )
-        )
-        db.commit()
 
 
 def _wait_for_deployment(name: str, timeout: float = 60) -> None:
@@ -258,8 +250,11 @@ def _wait_for_deployment(name: str, timeout: float = 60) -> None:
 
 
 @pytest.mark.prefect_serve
-def test_statistics_task_end_to_end_through_the_serve_loop(
-    app: FastAPI, make_record, monkeypatch: pytest.MonkeyPatch
+def test_network_import_task_end_to_end_through_the_serve_loop(
+    app: FastAPI,
+    sample_network: pypsa.Network,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The real local path: serve loop, run_deployment, subprocess, status poll."""
     # The flow subprocess resolves settings from the environment, not from the
@@ -274,33 +269,23 @@ def test_statistics_task_end_to_end_through_the_serve_loop(
     )
     monkeypatch.setenv("DATA_DIR", settings.data_dir)
 
-    _stored_network(make_record(settings.networks_path / "sample"))
     LocalPrefect().start()
-    _wait_for_deployment(f"get-statistics-flow/{DEPLOYMENT_NAME}")
+    _wait_for_deployment(f"import-network-from-file-flow/{DEPLOYMENT_NAME}")
 
+    grid = tmp_path / "grid.nc"
+    sample_network.export_to_netcdf(grid)
     client = TestClient(app)
-    with new_session() as db:
-        network_id = str(db.scalar(select(Network)).id)
 
     # The flow subprocess persists its result where LocalPrefect.start pointed
     # the environment. The status poll reads in this thread, where the session
     # harness's settings context would win, so align it explicitly.
     storage = os.environ["PREFECT_LOCAL_STORAGE_PATH"]
     with temporary_settings(updates={PREFECT_LOCAL_STORAGE_PATH: storage}):
-        r = client.post(
-            "/api/v1/statistics/",
-            json={
-                "network_ids": [network_id],
-                "statistic": "installed_capacity",
-                "parameters": {},
-            },
-        )
-        assert r.status_code == 200, r.text
-        task_id = r.json()["task_id"]
+        task_id = upload(client, grid)
 
         deadline = time.monotonic() + 120
         while time.monotonic() < deadline:
-            status = client.get(f"/api/v1/tasks/status/{task_id}")
+            status = client.get(f"/tasks/status/{task_id}")
             assert status.status_code == 200, status.text
             body = status.json()
             assert body["state"] in {"PENDING", "PROGRESS", "SUCCESS"}, (
@@ -309,7 +294,7 @@ def test_statistics_task_end_to_end_through_the_serve_loop(
             )
             if body["state"] == "SUCCESS":
                 assert body["result"]["status"] == "success"
-                assert body["result"]["data"]
+                assert body["result"]["data"]["filename"] == "grid.nc"
                 return
             time.sleep(1)
-        raise AssertionError("statistics task never reached SUCCESS")
+        raise AssertionError("network import task never reached SUCCESS")

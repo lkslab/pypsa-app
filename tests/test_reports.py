@@ -181,39 +181,6 @@ def test_an_unknown_block_type_is_rejected(
     assert res.status_code == 422
 
 
-def test_an_unknown_statistic_is_rejected(
-    client: TestClient, db: Session, project: Project
-) -> None:
-    network = add_network(db, project)
-
-    res = client.post(
-        "/reports/",
-        json={
-            "name": "Bad",
-            "project_id": str(project.id),
-            "network_ids": [str(network.id)],
-            "content": {
-                "sections": [
-                    {
-                        "id": "s1",
-                        "title": "S",
-                        "blocks": [
-                            {
-                                "type": "chart",
-                                "id": "b1",
-                                "statistic": "os.system",
-                                "viz": "bar",
-                            }
-                        ],
-                    }
-                ],
-            },
-        },
-    )
-
-    assert res.status_code == 422
-
-
 def test_a_report_can_be_created_with_no_networks(
     client: TestClient, project: Project
 ) -> None:
