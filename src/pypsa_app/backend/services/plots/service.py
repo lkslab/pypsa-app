@@ -120,16 +120,18 @@ def _discovery_probe(kind: PlotKind[Any]) -> pydantic.BaseModel:
 
     Most kinds' models are constructible with no arguments at all. A model
     carrying a genuinely required field with no meaningful default (e.g.
-    `attribute`'s `component`/`source`, which must 404 through the record's
-    own resolver rather than accept a placeholder name) cannot be - discovery
+    `attribute`'s `component`/`source`, which must 422 through the model
+    itself rather than accept a placeholder name) cannot be - discovery
     never renders with this instance, so `model_construct` (no validation,
-    leaving such a field unset) stands in instead. `frame_defaults` is the
-    one place that must tolerate reading a field this probe left unset.
+    leaving such a field unset) stands in instead. Gated on `is_required()`
+    rather than catching the model's own `ValidationError`, so a model whose
+    *defaults* happen to fail a validator surfaces that as a real bug in the
+    kind, not a false "needs model_construct" signal. `frame_defaults` is
+    the one place that must tolerate reading a field this probe left unset.
     """
-    try:
-        return cast("pydantic.BaseModel", kind.params_model())
-    except pydantic.ValidationError:
+    if any(f.is_required() for f in kind.params_model.model_fields.values()):
         return cast("pydantic.BaseModel", kind.params_model.model_construct())
+    return cast("pydantic.BaseModel", kind.params_model())
 
 
 def _field_info(name: str, info: pydantic.fields.FieldInfo) -> dict[str, Any]:

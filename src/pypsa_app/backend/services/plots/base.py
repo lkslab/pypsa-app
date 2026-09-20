@@ -103,12 +103,19 @@ class ResultsRequiredError(DomainError):
 class PlotKind[ParamsT: BaseModel](ABC):
     """One registered chart: its identity, its params, how to compute and draw it.
 
-    `params_model` is a pydantic model, `extra="forbid"`, always constructible
-    with no arguments (every field carries a default, `chart` defaulting to
-    `default_chart`) so discovery (`services.plots.service.kind_infos`) can
-    build one to read `frame_defaults` off. Cross-field chart validity (a
-    kind whose `chart_types` don't all make sense with every other param
-    combination) belongs in the model's own validators, not here.
+    `params_model` is a pydantic model, `extra="forbid"`, normally
+    constructible with no arguments at all (every field carries a default,
+    `chart` defaulting to `default_chart`) so discovery
+    (`services.plots.service.kind_infos`) can build one to read
+    `frame_defaults` off. A kind may instead give a field no default at all
+    when the client must always name it (e.g. `attribute`'s `component`/
+    `source`, which must 422 through the model rather than 404 through the
+    record on a name the client never sent); `kind_infos`'s own probe
+    (`service._discovery_probe`) falls back to `model_construct` for such a
+    model, and that kind's `frame_defaults` must tolerate reading a field
+    left unset that way. Cross-field chart validity (a kind whose
+    `chart_types` don't all make sense with every other param combination)
+    belongs in the model's own validators, not here.
     """
 
     name: str

@@ -53,6 +53,8 @@ from pypsa_app.backend.services.plots.options import (
 )
 from pypsa_app.backend.services.record_sources import (
     ResolvedSource,
+    broadcast_values,
+    covered_grouped,
     resolve_source,
     source_aggregation,
     static_values,
@@ -151,6 +153,75 @@ def _reduce_over_horizon(
     return [clean_float(v) for v in weighted_sum / covered_weight]
 
 
+def _member_time_varying_values(
+    sql: RecordSQL,
+    source: str,
+    resolved: ResolvedSource,
+    member_names: list[str],
+    rows: list[dict[str, object]],
+) -> list[float | None]:
+    """One value per member, exact over the WHOLE horizon, at any bucket size.
+
+    Deliberately bypasses `time_varying_values`: its per-bucket coalesce
+    (`covered_sum + (weight - covered_count) * fallback`) fills in a NaN
+    fallback for an uncovered snapshot too, which poisons that ENTIRE
+    bucket's otherwise-genuine covered sum the moment even one snapshot in
+    it is uncovered - wrong the instant a NaN-default source (`mu_upper`,
+    `marginal_price`, ...) has just one unassigned snapshot in an otherwise
+    fully-covered bucket. `covered_grouped` gives the covered sum/count with
+    no such fill mixed in; summing it across buckets is exact for any
+    bucket size (a bucket boundary never changes what a plain SUM/COUNT
+    would report), so bucketing coarse (`"W"`) here is purely a query-size
+    knob, never a source of the fallback-poisoning bug above.
+
+    A member's own fallback (its broadcast override, else the source's
+    registry default) is folded in once, over the whole horizon, exactly
+    the way `time_varying_values` folds it in per bucket - except a NaN
+    fallback here contributes nothing at all rather than poisoning
+    anything, matching `pandas.sum`/`.mean`'s own `skipna=True` default over
+    the member's raw per-snapshot series.
+    """
+    is_datetime = sql.snapshot_is_timestamp
+    step: Step = "W" if is_datetime else "snapshot"
+    window = Window(is_datetime=is_datetime, step=step, start=None, end=None)
+    view = (
+        sql.output(source) if resolved.location == "output" else sql.attribute(source)
+    )
+
+    grouped = covered_grouped(sql, view, rows, resolved, window)
+    if grouped.empty:
+        covered_sum = pd.Series(0.0, index=member_names)
+        covered_count = pd.Series(0.0, index=member_names)
+    else:
+        totals = grouped.groupby("name")[["sum_value", "cnt"]].sum()
+        totals = totals.reindex(member_names, fill_value=0.0)
+        covered_sum = totals["sum_value"]
+        covered_count = totals["cnt"]
+
+    broadcast = broadcast_values(sql, view, rows, resolved)
+    fallback = broadcast.reindex(member_names)
+    fallback = fallback.where(fallback.notna(), resolved.default)
+
+    total_weight = float(sql.snapshot_count)
+    uncovered_count = pd.Series(total_weight, index=member_names).sub(covered_count)
+    # A NaN fallback contributes nothing at all, regardless of how many
+    # snapshots it would otherwise have covered - never `uncovered * NaN`,
+    # which is NaN even when there is nothing uncovered to poison with.
+    extra = uncovered_count.mul(fallback).where(fallback.notna(), 0.0)
+    total = covered_sum.add(extra)
+
+    if source_aggregation(resolved.unit) == "mean":
+        # Divide by the full horizon once the fallback is real (an
+        # uncovered snapshot counts as that value); by the covered count
+        # alone once it's NaN (skipna - an uncovered snapshot with nothing
+        # to fall back to was never really "there" to average in).
+        denominator = pd.Series(total_weight, index=member_names).where(
+            fallback.notna(), covered_count
+        )
+        total = total.div(denominator)
+    return [clean_float(v) for v in total]
+
+
 def _ranked_member_frame(
     member_names: list[str], values: list[float | None], *, limit: int
 ) -> pd.DataFrame:
@@ -178,19 +249,8 @@ def _member_frame(
             ),
         )
     else:
-        # The coarsest available bucket, never the per-snapshot grid: the
-        # horizon reduction below is exact at any bucket size (sum-of-sums,
-        # or the buckets' own weighted mean), so there is no reason to ever
-        # materialise a member x snapshot table just to collapse it again.
-        # Non-timestamp axes support only `"snapshot"` in the first place.
-        is_datetime = sql.snapshot_is_timestamp
-        step: Step = "W" if is_datetime else "snapshot"
-        window = Window(is_datetime=is_datetime, step=step, start=None, end=None)
-        steps_meta, step_values = time_varying_values(
-            sql, params.source, resolved, member_names, rows, window
-        )
-        raw = _reduce_over_horizon(
-            step_values, steps_meta["weight"], how=source_aggregation(resolved.unit)
+        raw = _member_time_varying_values(
+            sql, params.source, resolved, member_names, rows
         )
     return _ranked_member_frame(member_names, raw, limit=params.limit)
 
@@ -291,22 +351,6 @@ def _time_frame(
     return frame
 
 
-def _probed_field(params: BaseModel, name: str) -> str:
-    """`params`'s own `name` field, `""` when a discovery probe left it unset.
-
-    `service._discovery_probe` hands `frame_defaults` a `model_construct()`
-    instance for a model carrying a required field with no meaningful
-    default - `component`/`source` here - which leaves such a field
-    genuinely unset rather than `None`. A real `compute`/`option` call never
-    sees that: `render_plot` always validates first, so both fields are
-    always present there.
-    """
-    try:
-        return str(getattr(params, name))
-    except AttributeError:
-        return ""
-
-
 def _attribute_frame(sql: RecordSQL, params: AttributeParams) -> pd.DataFrame:
     resolved = resolve_source(sql, params.component, params.source)
     if resolved.dtype == "categorical":
@@ -386,8 +430,12 @@ class AttributeKind(PlotKind[AttributeParams]):
     params_model = AttributeParams
 
     def frame_defaults(self, params: AttributeParams) -> FrameDefaults:
-        component = _probed_field(params, "component")
-        source = _probed_field(params, "source")
+        # `component`/`source` carry no default (`AttributeParams`), so
+        # discovery's own probe (`service._discovery_probe`) can leave them
+        # genuinely unset via `model_construct` - the `getattr` default
+        # covers that case; a real `compute`/`option` call always has both.
+        component = getattr(params, "component", "")
+        source = getattr(params, "source", "")
         title = f"{component} {source}".strip()
         return FrameDefaults(title=title or self.title, subtitle=None, unit=None)
 

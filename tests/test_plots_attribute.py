@@ -126,11 +126,13 @@ def test_time_varying_member_mean_is_exact_across_several_uneven_weekly_buckets(
     app: FastAPI, tmp_path: Path
 ) -> None:
     """Snapshots 3 days apart span three ISO weeks with different snapshot
-    counts each (3, 2, 1) - proving the coarsest-bucket-then-weighted-mean
-    reduction (`_reduce_over_horizon`) still recovers the exact whole-horizon
+    counts each (3, 2, 1) - proving the coarse-bucket reduction
+    (`_member_time_varying_values`) still recovers the exact whole-horizon
     mean once there is more than the one trivial bucket every other fixture
-    here collapses to (the whole point of bucketing coarser than a snapshot
-    at a time is that it must never change the answer).
+    here collapses to (bucketing coarser than a snapshot at a time is only
+    ever a query-size knob; it must never change the answer). Every
+    snapshot is genuinely covered here - `test_time_varying_member_mean_and
+    _sum_skip_a_single_null_snapshot` below is the partially-covered case.
     """
     n = solved(
         dispatch_network(snapshots=pd.date_range("2024-01-01", periods=6, freq="3D"))
@@ -169,6 +171,163 @@ def test_time_varying_member_sum_is_exact_across_several_uneven_weekly_buckets(
     assert actual["store_a"] == pytest.approx(
         float(n.stores_t.e_set["store_a"].sum()), abs=1e-6
     )
+
+
+def _null_row(
+    record_path: Path, kind_dir: str, attribute: str, name: str, snapshot: object
+) -> None:
+    """Delete `record_path`'s `<kind_dir>/<attribute>.parquet` row for
+    `(name, snapshot)` - `kind_dir` is `"inputs"` or `"outputs"`.
+
+    Scoped to exactly one snapshot, unlike `_drop_output_rows` (which drops
+    every row for a member): this produces a genuinely PARTIAL gap - some
+    snapshots covered, one not - inside an otherwise fully-covered bucket,
+    the shape `_member_time_varying_values`'s per-bucket-poisoning
+    regression needed and the whole-member `_drop_output_rows` fixtures
+    elsewhere in this file never exercise.
+    """
+    con = duckdb.connect()
+    file = record_path / kind_dir / f"{attribute}.parquet"
+    frame = con.execute(f"SELECT * FROM read_parquet('{file}')").fetchdf()
+    mask = (frame["name"] == name) & (frame["snapshot"] == snapshot)
+    kept = frame[~mask]
+    con.register("_tmp", kept)
+    con.execute(f"COPY _tmp TO '{file}' (FORMAT PARQUET)")
+    con.unregister("_tmp")
+
+
+def test_time_varying_member_mean_skips_a_single_null_snapshot(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    """`Link.mu_upper` is the shadow price of the link's own per-snapshot
+    flow bound - genuinely time-varying and NaN-default, nonzero exactly at
+    a snapshot where the link's flow saturates its `p_nom` (an expensive
+    generator at `b1` picks up the rest). Nulling that one binding snapshot
+    must still average the OTHER covered (mostly zero, one binding)
+    snapshots (`pandas.mean`'s own `skipna=True`), not have the whole week
+    it falls in wiped out by the fallback-fill regression this guards
+    against: bucketing through `time_varying_values` would coalesce that
+    one uncovered snapshot to the NaN default and poison the week's
+    otherwise-genuine covered sum too - reproduced directly against this
+    exact fixture at -33.0 (wrong) vs -19.8 (correct, matching
+    `n.links_t.mu_upper["lk_ext"].drop(index=gap_snapshot).mean()`) before
+    this fix.
+    """
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2024-01-01", periods=6, freq="3D"))
+    n.add("Carrier", ["AC", "gas", "expensive"])
+    n.add("Bus", ["b0", "b1"], carrier="AC")
+    n.add("Link", "lk_ext", bus0="b0", bus1="b1", p_nom=5.0, carrier="gas")
+    n.add("Generator", "g0", bus="b0", p_nom=50.0, marginal_cost=1.0, carrier="gas")
+    n.add(
+        "Generator",
+        "g1",
+        bus="b1",
+        p_nom=50.0,
+        marginal_cost=100.0,
+        carrier="expensive",
+    )
+    n.add(
+        "Load",
+        "load0",
+        bus="b1",
+        p_set=pd.Series([1.0, 8.0, 3.0, 9.0, 1.0, 2.0], index=n.snapshots),
+    )
+    _status, condition = n.optimize(solver_name="highs", assign_all_duals=True)
+    assert condition == "optimal", condition
+    if "obj" in n.sub_networks.columns:
+        n.sub_networks = n.sub_networks.drop(columns=["obj"])
+    network_id = write_record_network(n, tmp_path)
+    with new_session() as db:
+        row = db.get(Network, network_id)
+        record_path = Path(row.record_path)
+    # The first binding snapshot (flow == p_nom, mu_upper != 0) - nulling a
+    # genuinely nonzero covered value is what actually distinguishes the
+    # buggy per-bucket fill from the fix; every other snapshot here reads
+    # 0.0, which the bug happens to get right by accident.
+    gap_snapshot = n.snapshots[1]
+    _null_row(record_path, "outputs", "mu_upper", "lk_ext", gap_snapshot)
+    plots = PlotsClient(TestClient(app), network_id)
+
+    body = plots.render("attribute", component="Link", source="mu_upper", over="member")
+
+    reference = n.links_t.mu_upper["lk_ext"].drop(index=gap_snapshot)
+    actual = dict(body["frame"]["rows"])["lk_ext"]
+    assert actual == pytest.approx(float(reference.mean()), abs=1e-6)
+
+
+def test_time_varying_member_sum_skips_a_single_null_snapshot(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    """`Store.e_set` is `MWh` (sum-rule) and also NaN-default - the sum-rule
+    counterpart of the mean-rule regression test above, against the same
+    kind of genuinely-covered-but-for-one-gap series.
+    """
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2024-01-01", periods=6, freq="3D"))
+    n.add("Carrier", ["AC", "hydrogen storage"])
+    n.add("Bus", "b0", carrier="AC")
+    n.add(
+        "Store",
+        "store_a",
+        bus="b0",
+        carrier="hydrogen storage",
+        e_nom=100.0,
+        e_set=pd.Series([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], index=n.snapshots),
+    )
+    network_id = write_record_network(n, tmp_path)
+    with new_session() as db:
+        row = db.get(Network, network_id)
+        record_path = Path(row.record_path)
+    gap_snapshot = n.snapshots[2]
+    _null_row(record_path, "inputs", "e_set", "store_a", gap_snapshot)
+    plots = PlotsClient(TestClient(app), network_id)
+
+    body = plots.render("attribute", component="Store", source="e_set", over="member")
+
+    reference = n.get_switchable_as_dense("Store", "e_set")["store_a"].drop(
+        index=gap_snapshot
+    )
+    actual = dict(body["frame"]["rows"])["store_a"]
+    assert actual == pytest.approx(float(reference.sum()), abs=1e-6)
+
+
+def test_time_varying_member_mean_uses_the_default_for_a_single_null_snapshot(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    """`Link.p_max_pu`'s registry default is finite (1.0) - the nulled
+    snapshot must fall back to that default and count toward both the sum
+    and the averaging count, unlike a NaN-default source's gap (which is
+    skipped instead). Proves the fix's two branches (skip vs default-fill)
+    are actually chosen per the fallback's own value, not a source-level
+    assumption.
+    """
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2024-01-01", periods=6, freq="3D"))
+    n.add("Carrier", ["AC"])
+    n.add("Bus", ["b0", "b1"], carrier="AC")
+    n.add(
+        "Link",
+        "lk_series",
+        bus0="b0",
+        bus1="b1",
+        p_nom=20.0,
+        p_max_pu=pd.Series([1.0, 0.4, 0.7, 0.6, 0.9, 0.3], index=n.snapshots),
+    )
+    network_id = write_record_network(n, tmp_path)
+    with new_session() as db:
+        row = db.get(Network, network_id)
+        record_path = Path(row.record_path)
+    gap_snapshot = n.snapshots[2]
+    _null_row(record_path, "inputs", "p_max_pu", "lk_series", gap_snapshot)
+    plots = PlotsClient(TestClient(app), network_id)
+
+    body = plots.render("attribute", component="Link", source="p_max_pu", over="member")
+
+    reference = n.get_switchable_as_dense("Link", "p_max_pu")["lk_series"].copy()
+    reference.loc[gap_snapshot] = 1.0  # Link.p_max_pu's own registry default
+    actual = dict(body["frame"]["rows"])["lk_series"]
+    assert actual == pytest.approx(float(reference.mean()), abs=1e-6)
 
 
 # --- over=time, a time-varying input source --------------------------------
