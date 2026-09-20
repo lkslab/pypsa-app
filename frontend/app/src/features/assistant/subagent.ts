@@ -59,6 +59,8 @@ export function formatFieldValue(value: unknown): string {
 
 export interface SubagentTurnState {
   messages: AgentMessageResponse[] | undefined
+  /** The child's messages query failed - the view has no transcript to show. */
+  messagesError: boolean
   liveMessageId: string | null
   liveParts: MessagePart[]
   /** The armed turn's own stream status, for the live message's status/error passthrough. */
@@ -79,7 +81,7 @@ export interface SubagentTurnState {
  * never observed), so a caller's awaitingResume still gets poked.
  */
 export function useSubagentTurn(sessionId: string | null, onSettled?: () => void): SubagentTurnState {
-  const { data: messages, refetch } = useAgentMessages(sessionId ?? undefined)
+  const { data: messages, refetch, isError: messagesError } = useAgentMessages(sessionId ?? undefined)
   const streamingMessage = messages?.findLast((m) => m.status === "streaming")
   const liveMessageId = streamingMessage?.id ?? null
   const turn = useAgentTurn(sessionId, liveMessageId)
@@ -136,6 +138,7 @@ export function useSubagentTurn(sessionId: string | null, onSettled?: () => void
 
   return {
     messages,
+    messagesError,
     liveMessageId,
     liveParts: turn.parts,
     status: turn.status,

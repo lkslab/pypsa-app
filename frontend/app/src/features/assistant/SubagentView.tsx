@@ -27,11 +27,12 @@ export function SubagentView({ sessionId, projectId }: { sessionId: string; proj
 
   // The parent may have been deleted (cascading the child with it) between
   // opening the pointer and this session's own fetch resolving - a 404. Any
-  // other failure closes the pointer too, rather than leaving a blank panel
-  // with no Back button once retries are exhausted.
+  // other failure of either the session or the messages fetch closes the
+  // pointer too, rather than leaving a blank panel with no Back button once
+  // retries are exhausted.
   useEffect(() => {
-    if (child.isError) closeSubagent(projectId)
-  }, [child.isError, projectId, closeSubagent])
+    if (child.isError || turn.messagesError) closeSubagent(projectId)
+  }, [child.isError, turn.messagesError, projectId, closeSubagent])
 
   // Gate on both fetches: between the session resolving and the messages
   // fetch answering, phase would read "finished" with no messages yet and
