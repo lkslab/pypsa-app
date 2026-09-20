@@ -12,9 +12,9 @@ into a `["group", "value"]` frame, chart is a `categorical_bar`. `per="step"`
 buckets by the resolved step into a `["step", "carrier", "value"]` frame,
 chart is a `time_series` line/area. The record's true unit (the X buses'
 `unit` column, else "MWh") only exists once `compute` has read the record, so
-it rides along on the returned frame's own `attrs` for `option` to pick back
-up - `frame_defaults` (params only, no record access) keeps the generic
-"MWh" hint.
+it rides along on the returned frame's own `attrs`: `option` reads it back for
+the axis, and `service.render_plot` reads it back too, to override
+`frame_defaults`'s generic "MWh" hint so the two never disagree.
 """
 
 from __future__ import annotations
@@ -22,7 +22,14 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 import pandas as pd
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 from pypsa_app.backend.services import map_time
 from pypsa_app.backend.services.map_frames import (
@@ -58,7 +65,8 @@ class EnergyBalanceParams(BaseModel):
     """`per="step"` allows `area`/`line`, `per="total"` allows `bar`/`horizontal_bar`.
 
     `chart` defaults per `per` when the caller omits it; an explicit value
-    outside the allowed set for `per` is rejected.
+    outside the allowed set for `per` is rejected, scoped to the `chart`
+    field itself so the 422 detail names it.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -80,13 +88,15 @@ class EnergyBalanceParams(BaseModel):
             data = {**data, "chart": "area" if per == "step" else "bar"}
         return data
 
-    @model_validator(mode="after")
-    def _check_chart_matches_per(self) -> EnergyBalanceParams:
-        allowed = _STEP_CHARTS if self.per == "step" else _TOTAL_CHARTS
-        if self.chart not in allowed:
-            msg = f"chart='{self.chart}' is incompatible with per='{self.per}'"
+    @field_validator("chart")
+    @classmethod
+    def _check_chart_matches_per(cls, chart: str, info: ValidationInfo) -> str:
+        per = info.data.get("per", "step")
+        allowed = _STEP_CHARTS if per == "step" else _TOTAL_CHARTS
+        if chart not in allowed:
+            msg = f"chart='{chart}' is incompatible with per='{per}'"
             raise ValueError(msg)
-        return self
+        return chart
 
 
 def _empty_frame(columns: list[str], unit: str) -> pd.DataFrame:

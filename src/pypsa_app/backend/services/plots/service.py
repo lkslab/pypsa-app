@@ -65,13 +65,23 @@ def render_plot(
             raise ResultsRequiredError
         frame = kind.compute(sql, parsed)
 
+    # `frame_defaults(params)` never sees the record, so it can only report a
+    # kind-generic unit hint. A kind whose real unit depends on the record
+    # (e.g. energy_balance's bus `unit` column) stashes it on the frame it
+    # already computed; when present, it overrides that generic hint so the
+    # response's heading and its option's axis never disagree.
+    frame_defaults = kind.frame_defaults(parsed)
+    computed_unit = frame.attrs.get("unit")
+    if isinstance(computed_unit, str):
+        frame_defaults["unit"] = computed_unit
+
     return RenderResult(
         kind=kind_name,
         params=parsed.model_dump(mode="json"),
         chart=parsed.chart,
         option=kind.option(frame, parsed),
         frame=_serialize_frame(frame),
-        frame_defaults=kind.frame_defaults(parsed),
+        frame_defaults=frame_defaults,
     )
 
 

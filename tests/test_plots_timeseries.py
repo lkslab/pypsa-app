@@ -174,6 +174,7 @@ def test_energy_balance_incompatible_chart_and_per_is_422(
 ) -> None:
     res = dispatched.solved.get("energy_balance", per="total", chart="area")
     assert res.status_code == 422, res.text
+    assert res.json()["detail"] == "Invalid parameters for plot 'energy_balance': chart"
 
 
 def test_energy_balance_option_has_no_title(dispatched: Dispatched) -> None:
@@ -183,6 +184,24 @@ def test_energy_balance_option_has_no_title(dispatched: Dispatched) -> None:
         "energy_balance", bus_carrier="AC", per="total"
     )
     assert "title" not in body_total["option"]
+
+
+def test_energy_balance_frame_defaults_unit_matches_the_option_axis(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    """A non-MWh bus carrier: the response's heading and its own chart axis
+    must agree on the unit, not the generic "MWh" `frame_defaults` falls back
+    to when it cannot see the record.
+    """
+    n = dispatch_network()
+    n.buses.loc[["a0", "a1", "a2"], "unit"] = "MW_th"
+    network_id = write_record_network(solved(n), tmp_path)
+    plots = PlotsClient(TestClient(app), network_id)
+
+    body = plots.render("energy_balance", bus_carrier="AC", per="step")
+
+    assert body["frame_defaults"]["unit"] == "MW_th"
+    assert body["option"]["yAxis"]["name"] == "MW_th"
 
 
 # --- transmission ---------------------------------------------------------
@@ -295,6 +314,7 @@ def test_transmission_incompatible_chart_and_value_is_422(
 ) -> None:
     res = dispatched.solved.get("transmission", value="flow", chart="bar")
     assert res.status_code == 422, res.text
+    assert res.json()["detail"] == "Invalid parameters for plot 'transmission': chart"
 
 
 # --- marginal_price ---------------------------------------------------------
@@ -362,6 +382,70 @@ def test_marginal_price_option_has_no_title(dispatched: Dispatched) -> None:
     body = dispatched.solved.render("marginal_price", bus_carrier="AC")
     assert "title" not in body["option"]
     assert body["option"]["series"][0]["name"] == "AC"
+
+
+def _inject_marginal_price_coverage_gap(
+    record_path: Path, network: pypsa.Network
+) -> None:
+    """Rewrite `outputs/marginal_price.parquet` with uneven per-snapshot coverage.
+
+    `a0`=10, `a2`=90 at every snapshot, `a1`=20 at every snapshot except the
+    first, where its row is dropped entirely - the record's own encoding of
+    an unassigned dual (see `map_frames`'s module docstring and
+    `record_sources.covered_grouped`). Asymmetric prices so dropping `a1`
+    actually shifts the per-snapshot mean, not just its row count.
+    """
+    path = record_path / "outputs" / "marginal_price.parquet"
+    con = duckdb.connect()
+    frame = con.execute(f"SELECT * FROM read_parquet('{path}')").fetchdf()
+    template = frame.iloc[0]
+    prices = {"a0": 10.0, "a1": 20.0, "a2": 90.0}
+    rows = []
+    for bus, price in prices.items():
+        for position, snapshot in enumerate(network.snapshots):
+            if bus == "a1" and position == 0:
+                continue
+            row = template.copy()
+            row["name"] = bus
+            row["snapshot"] = snapshot
+            row["value"] = price
+            rows.append(row)
+    kept = frame[~frame["name"].isin(prices)]
+    replaced = pd.concat([kept, pd.DataFrame(rows)], ignore_index=True)
+    con.register("_tmp", replaced)
+    con.execute(f"COPY _tmp TO '{path}' (FORMAT PARQUET)")
+    con.unregister("_tmp")
+
+
+def test_marginal_price_averages_per_snapshot_before_bucketing(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    """A flat `AVG` over every `(bus, snapshot)` row over-weights the five
+    snapshots where all three AC buses have a row against the one snapshot
+    where `a1` is missing (an unassigned dual): `n.buses_t.marginal_price`'s
+    own `.mean(axis=1)` skips a missing bus per snapshot before ever
+    averaging across time, so the per-step aggregation must too, or the two
+    diverge - the rectangular fixture used everywhere else never exercises
+    this gap since every bus has a row at every snapshot there.
+    """
+    network = solved(dispatch_network())
+    network_id = write_record_network(network, tmp_path)
+    with new_session() as db:
+        row = db.get(Network, network_id)
+        record_path = Path(row.record_path)
+    _inject_marginal_price_coverage_gap(record_path, network)
+
+    plots = PlotsClient(TestClient(app), network_id)
+    body = plots.render("marginal_price", bus_carrier="AC", step="D")
+
+    assert len(body["frame"]["rows"]) == 1
+    actual = body["frame"]["rows"][0][1]
+
+    per_snapshot_means = [50.0, 40.0, 40.0, 40.0, 40.0, 40.0]
+    correct = sum(per_snapshot_means) / len(per_snapshot_means)
+    flat_avg = (10.0 + 90.0 + 5 * (10.0 + 20.0 + 90.0)) / (2 + 5 * 3)
+    assert correct != pytest.approx(flat_avg, abs=1e-3)  # sanity: they diverge
+    assert actual == pytest.approx(correct, abs=1e-6)
 
 
 # --- a non-timestamp snapshot axis --------------------------------------

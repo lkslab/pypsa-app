@@ -1,10 +1,19 @@
 """The `marginal_price` plot kind: mean marginal price of the X buses, per step.
 
-One series, named after the resolved bus carrier: `AVG(o.value)` over
-`output_marginal_price` joined to the X-bus member rows, bucketed by step -
-the same UNNEST-CTE member-rows pattern `record_sources._member_rows_cte`
-uses for a source's per-step values, specialised to Bus's own long output
-view (no connection join, `o.name` is already the bus name).
+One series, named after the resolved bus carrier, over
+`output_marginal_price` joined to the X-bus member rows - the same
+UNNEST-CTE member-rows pattern `record_sources._member_rows_cte` uses for a
+source's per-step values, specialised to Bus's own long output view (no
+connection join, `o.name` is already the bus name).
+
+Averaged in two stages, never a single flat `AVG` over every (bus, snapshot)
+row: a bus with no row for a given snapshot (an unassigned dual) would
+otherwise change how many rows a snapshot contributes to the bucket average,
+silently reweighting it. `per_snapshot` first averages across the X buses
+that do have a row at each snapshot, then the outer query averages those
+per-snapshot means across the bucket - matching
+`n.buses_t.marginal_price[X].mean(axis=1).resample(step).mean()`, which
+skips a missing bus the same way.
 """
 
 from __future__ import annotations
@@ -79,15 +88,17 @@ def _marginal_price_frame(sql: RecordSQL, params: MarginalPriceParams) -> pd.Dat
 
     view = sql.output("marginal_price")
     rows = [{"name": name} for name in x_buses]
-    step_expr = map_time.step_expr("o.snapshot", window)
+    outer_step_expr = map_time.step_expr("snapshot", window)
     where, bind = map_time.window_conditions("o.snapshot", window)
     null_guard = "o.snapshot IS NOT NULL"
     condition = f"{where} AND {null_guard}" if where else f"WHERE {null_guard}"
     query = (
-        "WITH members AS (SELECT r.name AS name FROM (SELECT UNNEST($rows) AS r)) "  # noqa: S608
-        f"SELECT {step_expr} AS step_start, AVG(o.value) AS value "
+        "WITH members AS (SELECT r.name AS name FROM (SELECT UNNEST($rows) AS r)), "  # noqa: S608
+        f"per_snapshot AS (SELECT o.snapshot AS snapshot, AVG(o.value) AS value "
         f"FROM {view} o JOIN members m ON o.name = m.name {condition} "
-        "GROUP BY step_start"
+        "GROUP BY o.snapshot) "
+        f"SELECT {outer_step_expr} AS step_start, AVG(value) AS value "
+        "FROM per_snapshot GROUP BY step_start"
     )
     bind["rows"] = rows
     grouped = sql.query(query, bind)

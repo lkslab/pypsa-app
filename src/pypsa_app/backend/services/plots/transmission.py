@@ -14,7 +14,14 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 import pandas as pd
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 from pypsa_app.backend.services import map_time
 from pypsa_app.backend.services.map_frames import grouped_output_sum
@@ -55,7 +62,8 @@ class TransmissionParams(BaseModel):
     """`value="capacity"` allows `bar`/`horizontal_bar`, `"flow"` allows `line`/`area`.
 
     `chart` defaults per `value` when the caller omits it; an explicit value
-    outside the allowed set for `value` is rejected.
+    outside the allowed set for `value` is rejected, scoped to the `chart`
+    field itself so the 422 detail names it.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -77,13 +85,15 @@ class TransmissionParams(BaseModel):
             data = {**data, "chart": "bar" if value == "capacity" else "line"}
         return data
 
-    @model_validator(mode="after")
-    def _check_chart_matches_value(self) -> TransmissionParams:
-        allowed = _CAPACITY_CHARTS if self.value == "capacity" else _FLOW_CHARTS
-        if self.chart not in allowed:
-            msg = f"chart='{self.chart}' is incompatible with value='{self.value}'"
+    @field_validator("chart")
+    @classmethod
+    def _check_chart_matches_value(cls, chart: str, info: ValidationInfo) -> str:
+        value = info.data.get("value", "capacity")
+        allowed = _CAPACITY_CHARTS if value == "capacity" else _FLOW_CHARTS
+        if chart not in allowed:
+            msg = f"chart='{chart}' is incompatible with value='{value}'"
             raise ValueError(msg)
-        return self
+        return chart
 
 
 def _member_ports(sql: RecordSQL, bus_carrier: str | None) -> tuple[pd.DataFrame, bool]:
