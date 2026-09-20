@@ -50,6 +50,16 @@ export function dispatchTarget(summary: string): string | null {
   }
 }
 
+/** A field value as the right side of a `key: value` line: strings render bare, everything else as JSON. */
+export function formatFieldValue(value: unknown): string {
+  if (typeof value === "string") return value
+  try {
+    return JSON.stringify(value) ?? String(value)
+  } catch {
+    return String(value)
+  }
+}
+
 export interface SubagentTurnState {
   messages: AgentMessageResponse[] | undefined
   liveMessageId: string | null

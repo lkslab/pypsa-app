@@ -1,5 +1,5 @@
 import { format } from "date-fns"
-import { Check, CircleStop, Copy, Info, RotateCw, TriangleAlert, Unplug } from "lucide-react"
+import { Check, CircleStop, Copy, Info, RotateCw, TriangleAlert, Unplug, Workflow } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { Link } from "react-router"
 import { Message, MessageContent } from "@/components/ai-elements/message"
@@ -17,7 +17,11 @@ import { projectPath } from "@/lib/open"
 import { ChangeCard } from "@/features/changes"
 import { RunChip } from "@/features/runs"
 import { useTabStore } from "@/stores/tabs"
+import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { FigureCard } from "./FigureCard"
+import { OutputCard } from "./OutputCard"
+import { SubagentChip } from "./SubagentChip"
+import { dispatchTarget, formatFieldValue, parseEnvelope } from "./subagent"
 import { partsText, type ExtendedPart, type TurnView } from "./turn"
 
 /** Compact token count, e.g. 175,983 -> 175k. Under 1000 stays exact. */
@@ -39,11 +43,17 @@ export function ChatMessage({
   view,
   onRetry,
   isLast,
+  label,
 }: {
   view: TurnView
   onRetry?: () => void
   isLast?: boolean
+  /** When set, the header shows the subagent mark and this label instead of favicon + "Assistant". */
+  label?: string
 }) {
+  const activeProjectId = useTabStore((s) => s.activeProjectId)
+  const openSubagent = useWorkspaceLayout((s) => s.openSubagent)
+
   if (view.role === "event") return <EventMessage view={view} />
 
   if (view.role === "user") {
@@ -58,14 +68,23 @@ export function ChatMessage({
     )
   }
 
-  const tools = toolCalls(view)
+  const tools = toolCalls(view, activeProjectId, openSubagent)
 
   return (
     <Message from="assistant">
       <MessageContent className="group flex flex-col gap-1">
         <div className="flex items-center gap-2">
-          <img src="/favicon.svg" alt="" className="size-5 shrink-0" />
-          <span className="text-xs font-medium">Assistant</span>
+          {label ? (
+            <>
+              <Workflow className="size-4 shrink-0 text-muted-foreground" />
+              <span className="text-xs font-medium">{label}</span>
+            </>
+          ) : (
+            <>
+              <img src="/favicon.svg" alt="" className="size-5 shrink-0" />
+              <span className="text-xs font-medium">Assistant</span>
+            </>
+          )}
         </div>
         {(view.parts as ExtendedPart[]).map((part, i) => {
           if (part.type === "tool-call" || part.type === "tool-approval") return null
@@ -117,31 +136,67 @@ export function ChatMessage({
 
 /** A system event (e.g. a finished run resuming the chat). Compact and centered,
  * distinct from a user or assistant turn. Only the first line shows. Logs live
- * on the run page. */
+ * on the run page. A subagent dispatch renders as a chip instead of text; the
+ * text line is dropped entirely when the event is subagent-only, since the
+ * chip already says what happened - a run alongside one keeps its line since
+ * the run still needs the wording. */
 function EventMessage({ view }: { view: TurnView }) {
   const textPart = view.parts.find((p) => p.type === "text")
   const firstLine = textPart?.text.split("\n")[0] ?? ""
   const runRefs = view.parts.filter((p) => p.type === "run-ref")
+  const subagentRefs = view.parts.filter((p) => p.type === "subagent-ref")
+  const subagentInputs = view.parts.filter((p) => p.type === "subagent-input")
+  const showText = firstLine && !(subagentRefs.length > 0 && runRefs.length === 0)
+
   return (
     <div className="mx-auto flex w-fit max-w-[80%] flex-col items-center gap-1.5 py-1 text-xs text-muted-foreground">
-      {firstLine && <span>{firstLine}</span>}
+      {showText && <span>{firstLine}</span>}
       {runRefs.map((p, i) => (
         <RunChip key={`${p.run_id}-${i}`} runId={p.run_id} name={p.name} />
+      ))}
+      {subagentRefs.map((p, i) => (
+        <SubagentChip key={`${p.session_id}-${i}`} part={p} />
+      ))}
+      {subagentInputs.map((p, i) => (
+        <div key={i} className="flex flex-col items-center gap-0.5">
+          {Object.entries(p.input).map(([key, value]) => (
+            <span key={key}>
+              {key}: {formatFieldValue(value)}
+            </span>
+          ))}
+        </div>
       ))}
     </div>
   )
 }
 
-/** Every tool call of the turn, in the order the agent made them. */
-function toolCalls(view: TurnView): ToolCallView[] {
+/** Every tool call of the turn, in the order the agent made them. A dispatch
+ * call's summary points at the child session it opened, and renders with the
+ * subagent mark as a link instead of the ordinary foldable entry. */
+function toolCalls(
+  view: TurnView,
+  activeProjectId: string | null,
+  openSubagent: (projectId: string, sessionId: string) => void,
+): ToolCallView[] {
   return view.parts
     .filter((p) => p.type === "tool-call")
-    .map((p) => ({
-      name: p.name,
-      args: p.args,
-      summary: p.summary,
-      state: toolState(p.summary, view.status),
-    }))
+    .map((p) => {
+      const target = dispatchTarget(p.summary)
+      return {
+        name: p.name,
+        args: p.args,
+        summary: p.summary,
+        state: toolState(p.summary, view.status),
+        ...(target
+          ? {
+              icon: Workflow,
+              onOpen: () => {
+                if (activeProjectId) openSubagent(activeProjectId, target)
+              },
+            }
+          : {}),
+      }
+    })
 }
 
 /** Per-turn footer with copy, token counts and time. Always shown on the last
@@ -227,6 +282,8 @@ function PartView({
       return <ChangeCard part={part} />
     case "figure":
       return <FigureView sessionId={sessionId} part={part} />
+    case "output":
+      return <OutputCard envelope={parseEnvelope(part.envelope)} />
     case "report-ref":
       if (!projectId) return <span className="w-fit text-sm">{part.name}</span>
       return (
