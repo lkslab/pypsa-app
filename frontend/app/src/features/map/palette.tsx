@@ -45,6 +45,9 @@ export function MapPalette(props: {
     keys: ReturnType<typeof branchKeys>
     hidden: ReadonlySet<BranchKey>
     onToggle: (k: BranchKey) => void
+    hasGeometry: boolean
+    geometry: boolean
+    onGeometry: (v: boolean) => void
     basemap: Basemap
     onBasemap: (b: Basemap) => void
   }
@@ -123,6 +126,18 @@ export function MapPalette(props: {
               {k.carrier ? ` · ${k.carrier}` : ""}
             </DropdownMenuCheckboxItem>
           ))}
+          {layers.hasGeometry && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuCheckboxItem
+                checked={layers.geometry}
+                onCheckedChange={() => layers.onGeometry(!layers.geometry)}
+                closeOnClick={false}
+              >
+                Real line paths
+              </DropdownMenuCheckboxItem>
+            </>
+          )}
           <DropdownMenuSeparator />
           {/* GroupLabel must sit inside a Group or Base UI throws (error #31). */}
           <DropdownMenuGroup>

@@ -920,6 +920,9 @@ export default function MapView({ networkId }: { networkId: string }) {
                   keys: branchKeys(geo),
                   hidden,
                   onToggle: toggleHiddenLayer,
+                  hasGeometry: false,
+                  geometry: false,
+                  onGeometry: () => {},
                   basemap,
                   onBasemap: setBasemap,
                 }}
