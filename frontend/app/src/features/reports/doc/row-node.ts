@@ -12,44 +12,69 @@ import { UNKNOWN_NAME } from "./unknown-directive"
 
 export const ROW_NAME = "rowContainer"
 
-const CONTAINER_OPEN = /^:::([A-Za-z][\w-]*)(?:\{[^\n]*\})?[ \t]*\n/
-const CONTAINER_MARKER = /^:::([A-Za-z][\w-]*)?[^\n]*$/gm
+const CONTAINER_OPEN = /^:::([A-Za-z][\w-]*)(\{[^\n]*\})?[ \t]*\n/
+// A nested open is exactly `:::name` (optional attrs), a close is exactly
+// `:::` alone - both as the *whole* line. Anything else starting with `:::`
+// (stray junk, a four-colon fence) is not a marker at all and is skipped
+// while scanning, so it can neither open nor close a level.
+const NESTED_OPEN = /^:::([A-Za-z][\w-]*)(?:\{[^\n]*\})?[ \t]*$/
+const CONTAINER_CLOSE = /^:::[ \t]*$/
+const FENCE_LINE = /^```/
 
-type ContainerMatch = { name: string; raw: string; inner: string }
+type ContainerMatch = { name: string; attrsText?: string; raw: string; inner: string }
 
-/** Find the `:::name ... :::` construct at the start of `src`, tracking nesting. */
+/**
+ * Find the `:::name ... :::` construct at the start of `src`, tracking
+ * nesting depth line by line. Lines inside a fenced code block never count
+ * as markers, so a fence that happens to contain literal `:::` text can't
+ * close (or open) a container early.
+ */
 function findContainer(src: string): ContainerMatch | undefined {
   const open = CONTAINER_OPEN.exec(src)
   if (!open) {
     return undefined
   }
   const name = open[1]
+  const attrsText = open[2]
   const bodyStart = open[0].length
 
-  CONTAINER_MARKER.lastIndex = bodyStart
   let depth = 1
-  let marker: RegExpExecArray | null
-  // oxlint-disable-next-line no-cond-assign
-  while ((marker = CONTAINER_MARKER.exec(src))) {
-    if (marker[1]) {
-      depth += 1
-      continue
-    }
-    depth -= 1
-    if (depth === 0) {
-      const inner = src.slice(bodyStart, marker.index).replace(/\n$/, "")
-      let end = marker.index + marker[0].length
-      if (src[end] === "\n") {
-        end += 1
+  let inFence = false
+  let pos = bodyStart
+
+  while (pos <= src.length) {
+    const newlineIndex = src.indexOf("\n", pos)
+    const lineEnd = newlineIndex === -1 ? src.length : newlineIndex
+    const line = src.slice(pos, lineEnd)
+
+    if (FENCE_LINE.test(line)) {
+      inFence = !inFence
+    } else if (!inFence) {
+      if (CONTAINER_CLOSE.test(line)) {
+        depth -= 1
+        if (depth === 0) {
+          const inner = src.slice(bodyStart, pos).replace(/\n$/, "")
+          let end = lineEnd
+          if (src[end] === "\n") {
+            end += 1
+          }
+          return { name, attrsText, raw: src.slice(0, end), inner }
+        }
+      } else if (NESTED_OPEN.test(line)) {
+        depth += 1
       }
-      return { name, raw: src.slice(0, end), inner }
     }
+
+    if (newlineIndex === -1) {
+      break
+    }
+    pos = newlineIndex + 1
   }
   return undefined
 }
 
 export const containerDirectiveTokenizer: MarkdownTokenizer = {
-  name: UNKNOWN_NAME,
+  name: "containerDirective",
   level: "block",
 
   start(src: string) {
@@ -63,7 +88,10 @@ export const containerDirectiveTokenizer: MarkdownTokenizer = {
       return undefined
     }
 
-    if (found.name !== "row") {
+    // A row never carries attrs (there are no rowContainer attrs to hold
+    // them) - fall through to the verbatim unknownDirective instead of
+    // silently dropping them.
+    if (found.name !== "row" || found.attrsText) {
       return { type: UNKNOWN_NAME, raw: found.raw, attributes: { raw: found.raw.replace(/\n$/, "") } }
     }
 
@@ -95,7 +123,11 @@ export const RowContainer = Node.create({
   },
 
   renderMarkdown: (node, h) => {
-    const rendered = h.renderChildren(node.content ?? [], "\n\n")
+    // A child (a table, in particular) may render with its own leading and
+    // trailing blank line; joined with the container's own spacing that
+    // would otherwise grow by one blank line on every save. Collapsing runs
+    // of 3+ newlines to a single blank line keeps the container idempotent.
+    const rendered = h.renderChildren(node.content ?? [], "\n\n").trim().replace(/\n{3,}/g, "\n\n")
     return `:::row\n\n${rendered}\n\n:::`
   },
 })

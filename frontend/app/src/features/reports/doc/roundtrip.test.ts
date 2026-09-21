@@ -140,4 +140,123 @@ describe("unknown directives", () => {
     const md = ":::note\n\nSome nested content.\n\n:::"
     expect(roundtrip(md)).toBe(md)
   })
+
+  it("a row with attrs falls through to unknownDirective instead of dropping them", () => {
+    const md = ':::row{width="1/2"}\n\nprose\n\n:::'
+    expect(roundtrip(md)).toBe(md)
+  })
+})
+
+describe("heading levels beyond H2/H3", () => {
+  it("round trips an H1", () => {
+    const md = "# Title"
+    expect(roundtrip(md)).toBe(md)
+  })
+
+  it("round trips an H4", () => {
+    const md = "#### Detail"
+    expect(roundtrip(md)).toBe(md)
+  })
+})
+
+describe("raw HTML", () => {
+  it("never survives or executes verbatim", () => {
+    const md = "<script>window.__pwned = true</script>"
+    const out = roundtrip(md)
+    expect(out).not.toContain("<script>")
+    expect(out).not.toContain("__pwned")
+  })
+})
+
+describe("fidelity regressions (review findings)", () => {
+  it("a table inside a row does not grow on repeated saves", () => {
+    const md = ':::row\n\n| A   | B   |\n| --- | --- |\n| 1   | 2   |\n\n:::'
+    const once = roundtrip(md)
+    expect(once).toBe(md)
+    expect(roundtrip(once)).toBe(once)
+  })
+
+  it("a table mid-document reaches a fixed point after one save", () => {
+    const md = "Above.\n\n| A   | B   |\n| --- | --- |\n| 1   | 2   |\n\nBelow."
+    const once = roundtrip(md)
+    expect(roundtrip(once)).toBe(once)
+  })
+
+  it("a fenced code block containing ::: inside a row is not treated as the closing marker", () => {
+    const md = ':::row\n\n```text\n:::\n```\n\nAfter the fence.\n\n:::'
+    expect(roundtrip(md)).toBe(md)
+  })
+
+  it("a stray '::: junk' line inside a row does not close it early", () => {
+    const md = ":::row\n\n::: junk not a real close\n\nprose\n\n:::"
+    expect(roundtrip(md)).toBe(md)
+  })
+
+  it("a line with four colons does not corrupt container scanning", () => {
+    const md = ":::row\n\n:::: not a real marker\n\nprose\n\n:::"
+    expect(roundtrip(md)).toBe(md)
+  })
+
+  it("a directive attr value with an escaped newline round trips with the real newline in the node", () => {
+    const md = '::plot{kind="capacity" network="base" title="line1\\nline2"}'
+    const editor = newReportEditor({ content: md, editable: true })
+    const plotNode = editor.getJSON().content?.[0]
+    expect(plotNode?.attrs?.title).toBe("line1\nline2")
+    expect(editorMarkdown(editor)).toBe(md)
+    editor.destroy()
+  })
+
+  it("attr values with quotes and backslashes round trip through the editor", () => {
+    const md = '::figure{id="fig-1" title="say \\"hi\\"" caption="a\\\\b"}'
+    expect(roundtrip(md)).toBe(md)
+  })
+
+  it("a row nested inside a row round trips", () => {
+    const md = ":::row\n\n:::row\n\nInner prose.\n\n:::\n\nOuter prose.\n\n:::"
+    expect(roundtrip(md)).toBe(md)
+  })
+
+  it("CRLF input round trips as LF", () => {
+    const md = "## Heading\r\n\r\nParagraph one.\r\n\r\nParagraph two."
+    const expected = "## Heading\n\nParagraph one.\n\nParagraph two."
+    expect(roundtrip(md)).toBe(expected)
+  })
+
+  it("an empty row reaches a fixed point", () => {
+    const md = ":::row\n\n:::"
+    const once = roundtrip(md)
+    expect(roundtrip(once)).toBe(once)
+  })
+
+  it("an empty callout reaches a fixed point", () => {
+    const md = "> [!NOTE]"
+    const once = roundtrip(md)
+    expect(roundtrip(once)).toBe(once)
+  })
+
+  it("a mixed document is idempotent across repeated saves", () => {
+    const md = [
+      "## Report",
+      "",
+      "Intro paragraph.",
+      "",
+      "> [!WARNING]",
+      "> Careful.",
+      "",
+      ":::row",
+      "",
+      '::plot{kind="capacity" network="base" width="1/2"}',
+      "",
+      '::figure{id="fig-1" width="1/2"}',
+      "",
+      ":::",
+      "",
+      "| A   | B   |",
+      "| --- | --- |",
+      "| 1   | 2   |",
+    ].join("\n")
+    const once = roundtrip(md)
+    const twice = roundtrip(once)
+    expect(twice).toBe(once)
+  })
 })

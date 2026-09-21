@@ -25,7 +25,7 @@ function leafTypeFor(name: string): string {
 }
 
 export const leafDirectiveTokenizer: MarkdownTokenizer = {
-  name: UNKNOWN_NAME,
+  name: "leafDirective",
   level: "block",
 
   start(src: string) {

@@ -38,6 +38,14 @@ describe("parseAttrs", () => {
     expect(parseAttrs("   ")).toEqual({})
   })
 
+  it("unescapes an escaped newline inside a quoted value", () => {
+    expect(parseAttrs('title="line1\\nline2"')).toEqual({ title: "line1\nline2" })
+  })
+
+  it("leaves an unrecognized escape sequence untouched (backslash kept)", () => {
+    expect(parseAttrs('title="a\\tb"')).toEqual({ title: "a\\tb" })
+  })
+
   it("parses an empty quoted value", () => {
     expect(parseAttrs('title=""')).toEqual({ title: "" })
   })
@@ -66,6 +74,10 @@ describe("formatAttrs", () => {
 
   it("serializes an empty record as an empty string", () => {
     expect(formatAttrs({})).toBe("")
+  })
+
+  it("escapes a real newline as a backslash-n escape", () => {
+    expect(formatAttrs({ title: "line1\nline2" })).toBe('title="line1\\nline2"')
   })
 })
 

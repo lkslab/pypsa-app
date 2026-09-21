@@ -4,19 +4,27 @@
  * and the unknown-directive fallback, so a value with a literal quote or
  * backslash survives a parse/serialize round trip byte-for-byte.
  *
- * Values are double-quoted with `\"`/`\\` escapes on the way out; bare
+ * Values are double-quoted with `\"`/`\\`/`\n` escapes on the way out; bare
  * (unquoted) tokens are accepted on the way in but are never produced on
  * serialize. Key order is insertion order throughout.
+ *
+ * Escaping is symmetric over exactly `\`, `"` and newline - the only three
+ * characters that would otherwise break out of the quoted value or the
+ * single-line directive it lives on. Any other `\X` sequence a value happens
+ * to contain (e.g. a hand-typed `\t`) is left alone on both sides, so a
+ * literal backslash a user typed is never silently eaten.
  */
 
 const ATTR_PATTERN = /([A-Za-z_][\w-]*)=(?:"((?:\\.|[^"\\])*)"|(\S*))/g
+const ESCAPE_TARGET = /[\\"\n]/g
+const UNESCAPE_TARGET = /\\([\\"n])/g
 
 function unescapeValue(raw: string): string {
-  return raw.replace(/\\(.)/g, "$1")
+  return raw.replace(UNESCAPE_TARGET, (_match, char: string) => (char === "n" ? "\n" : char))
 }
 
 function escapeValue(raw: string): string {
-  return raw.replace(/\\/g, "\\\\").replace(/"/g, '\\"')
+  return raw.replace(ESCAPE_TARGET, char => (char === "\n" ? "\\n" : `\\${char}`))
 }
 
 /** Parse `{...}` brace content (without the braces) into an attrs record. */
