@@ -108,4 +108,15 @@ describe("bindPlotOption", () => {
     const bound = bindPlotOption({ series: [{ type: "bar", data: [5, 8] }] }, () => "#111111")
     expect((bound.series as { data: unknown[] }[])[0].data).toEqual([5, 8])
   })
+
+  it("sets a tighter default grid when the option carries none", () => {
+    const bound = bindPlotOption({ series: [] }, () => "#000000")
+    expect(bound.grid).toEqual({ top: 28, right: 16, bottom: 28, left: 40, containLabel: true })
+  })
+
+  it("leaves an option's own grid untouched", () => {
+    const grid = { top: 4 }
+    const bound = bindPlotOption({ series: [], grid }, () => "#000000")
+    expect(bound.grid).toEqual(grid)
+  })
 })

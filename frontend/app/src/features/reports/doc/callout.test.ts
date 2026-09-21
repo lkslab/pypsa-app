@@ -18,6 +18,15 @@ describe("calloutNode rendering", () => {
     editor.destroy()
   })
 
+  it("renders the icon in the SVG namespace, not as an inert HTML element", () => {
+    const editor = newReportEditor({ content: "> [!WARNING]\n> Careful now.", editable: true })
+    const svg = editor.view.dom.querySelector('[data-type="calloutNode"] .report-callout-label svg')
+    expect(svg?.namespaceURI).toBe("http://www.w3.org/2000/svg")
+    const path = svg?.querySelector("path")
+    expect(path?.namespaceURI).toBe("http://www.w3.org/2000/svg")
+    editor.destroy()
+  })
+
   it.each(CALLOUT_KINDS)("labels a %s callout and keeps the body inside the content wrapper", kind => {
     const editor = newReportEditor({
       content: `> [!${kind.toUpperCase()}]\n> Body text.`,

@@ -80,6 +80,14 @@ function colorBarSeriesByCategory(
   }
 }
 
+/** ECharts' own default grid leaves large margins inside a fixed-height
+ *  chart box when an option carries no `grid` at all — ~80px of dead space
+ *  between the x-axis and the frame's "Source: …" caption below it. Applied
+ *  only when the option is silent on `grid`; one that sets its own (however
+ *  minimal) is left untouched. `top` stays tall enough for a `yAxis.name`
+ *  label like "MW" sitting above the plot area. */
+const DEFAULT_GRID = { top: 28, right: 16, bottom: 28, left: 40, containLabel: true }
+
 export function bindPlotOption(
   option: Record<string, unknown>,
   colorFor: (name: string) => string,
@@ -87,5 +95,6 @@ export function bindPlotOption(
   const { title: _title, ...rest } = structuredClone(option)
   colorSeriesByName(rest.series, colorFor)
   colorBarSeriesByCategory(rest, colorFor)
+  if (rest.grid === undefined) rest.grid = DEFAULT_GRID
   return rest as unknown as EChartsOption
 }
