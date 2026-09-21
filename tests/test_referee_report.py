@@ -10,6 +10,9 @@ from pypsa_app.backend.referee.report import (
     repair_report,
     report_scaffold,
 )
+from tests.helpers.report import figure_file as _figure_file
+from tests.helpers.report import fill_todo as _fill_todo
+from tests.helpers.report import filled_bullets as _filled_bullets
 
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 _VALID_RECORD_ID = "DE-coal-phaseout-2038-kvbg"
@@ -18,26 +21,6 @@ _TODO_ID_RE = re.compile(r"^\*TODO \(([a-z0-9-]+)\):", re.MULTILINE)
 
 def _write(sdir: Path, text: str) -> None:
     (sdir / "report.md").write_text(text)
-
-
-def _fill_todo(text: str, slot_id: str, replacement: str) -> str:
-    """Delete slot_id's TODO line, splicing replacement in its place."""
-    pattern = re.compile(rf"^\*TODO \({re.escape(slot_id)}\): .*\*$", re.MULTILINE)
-    new_text, n = pattern.subn(lambda _m: replacement, text, count=1)
-    assert n == 1, f"no TODO line for slot {slot_id!r}"
-    return new_text
-
-
-def _filled_bullets(n: int, prefix: str) -> str:
-    return "\n".join(f"- {prefix} agreement {i}" for i in range(n))
-
-
-def _figure_file(sdir: Path, name: str) -> str:
-    """Write an empty figure file under sdir/figures/<name>/figure.png."""
-    fig_dir = sdir / "figures" / name
-    fig_dir.mkdir(parents=True)
-    (fig_dir / "figure.png").write_bytes(b"")
-    return f"figures/{name}/figure.png"
 
 
 def _fill_all_text_slots() -> str:
@@ -246,6 +229,59 @@ def test_directive_line_does_not_trip_bullets_only(tmp_path: Path) -> None:
     assert "bullets-only" not in fail_codes
 
 
+def test_free_floating_italic_paragraph_in_bullets_section_still_fails_bullets_only(
+    tmp_path: Path,
+) -> None:
+    """A caption is exempt only directly after the embed/directive it
+    captions -- an italic paragraph anywhere else is still prose where
+    bullets belong."""
+    replacement = _filled_bullets(3, "problem") + "\n*just a stray italic note*"
+    text = _fill_todo(report_scaffold(), "problem-statement", replacement)
+    _write(tmp_path, text)
+
+    verdict = check_report(tmp_path, "pre-bundle")
+
+    fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
+    assert "bullets-only" in fail_codes
+
+
+def test_caption_directly_after_embed_still_does_not_trip_bullets_only(
+    tmp_path: Path,
+) -> None:
+    """The scaffold's own convention -- one italic caption line right after
+    an embed -- stays exempt."""
+    text = _pre_bundle_report(tmp_path)
+    text = text.replace(
+        "![assumptions](figures/1-assumptions/figure.png)",
+        "![assumptions](figures/1-assumptions/figure.png)\n*house assumptions*",
+    )
+    _write(tmp_path, text)
+
+    verdict = check_report(tmp_path, "pre-bundle")
+
+    fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
+    assert "bullets-only" not in fail_codes
+
+
+def test_stray_prose_in_figure_only_section_does_not_trip_bullets_only(
+    tmp_path: Path,
+) -> None:
+    """Validation has no prose slot of its own -- a plain descriptive line
+    among its figures is not a bullets-format violation."""
+    text = _pre_bundle_report(tmp_path)
+    text = text.replace(
+        "![assumptions](figures/1-assumptions/figure.png)",
+        "![assumptions](figures/1-assumptions/figure.png)\n"
+        "Note: baseline uses 2025 costs.",
+    )
+    _write(tmp_path, text)
+
+    verdict = check_report(tmp_path, "pre-bundle")
+
+    fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
+    assert "bullets-only" not in fail_codes
+
+
 # --- figures -------------------------------------------------------------------
 
 
@@ -291,7 +327,12 @@ def test_embed_in_the_todo_instructed_form_satisfies_the_figure_slot(
 
 
 def test_missing_figure_embeds_fails_figures_validation(tmp_path: Path) -> None:
-    """Required figures with no embed at all fail `figures-<section>`."""
+    """Required figures with no embed at all fail `figures-<section>`.
+
+    The scaffold's own figure TODO literally contains
+    `![<what it shows>](figures/<figure_id>)` as instructional text, so this
+    also guards against that template text being miscounted as a hit.
+    """
     text = _fill_all_text_slots()
     _write(tmp_path, text)
 
@@ -299,6 +340,28 @@ def test_missing_figure_embeds_fails_figures_validation(tmp_path: Path) -> None:
 
     fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
     assert "figures-validation" in fail_codes
+    fails = [f for f in verdict.findings if f.code == "figures-validation"]
+    assert "found 0" in fails[0].msg
+
+
+def test_todo_lines_own_example_path_existing_is_still_not_counted_as_a_hit(
+    tmp_path: Path,
+) -> None:
+    """Even when a file happens to exist at the TODO's literal example path
+    (`figures/<figure_id>`), the TODO line itself must not be scanned for
+    embeds -- it is instructional text, not the model's own writing."""
+    text = _fill_all_text_slots()
+    literal_dir = tmp_path / "figures" / "<figure_id>"
+    literal_dir.parent.mkdir(parents=True, exist_ok=True)
+    literal_dir.write_bytes(b"")
+    _write(tmp_path, text)
+
+    verdict = check_report(tmp_path, "pre-bundle")
+
+    fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
+    ok_codes = [f.code for f in verdict.findings if f.level == "pass"]
+    assert "figures-validation" in fail_codes
+    assert "figures-validation" not in ok_codes
 
 
 def test_embed_pointing_at_a_nonexistent_file_fails(tmp_path: Path) -> None:
@@ -384,6 +447,64 @@ def test_external_url_embed_does_not_satisfy_a_due_figure(tmp_path: Path) -> Non
     assert "figures-validation" not in ok_codes
 
 
+def test_leftover_figure_todo_with_embeds_present_still_fails_figures_validation(
+    tmp_path: Path,
+) -> None:
+    """A figure slot's TODO line left in place still counts as unfilled,
+    even when a valid embed is appended right after it -- per-slot identity
+    is gone, but a forgotten TODO line still blocks that slot."""
+    text = _fill_all_text_slots()
+    for slot_id, name in (
+        ("assumptions", "1-assumptions"),
+        ("fleet", "2-fleet"),
+        ("grid", "3-grid"),
+        ("demand", "4-demand"),
+    ):
+        src = _figure_file(tmp_path, name)
+        todo_line = next(
+            ln for ln in text.split("\n") if ln.startswith(f"*TODO ({slot_id}):")
+        )
+        text = text.replace(todo_line, f"{todo_line}\n![{slot_id}]({src})")
+    _write(tmp_path, text)
+
+    verdict = check_report(tmp_path, "pre-bundle")
+
+    fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
+    assert "figures-validation" in fail_codes
+
+
+def test_duplicate_embed_repeated_counts_once_not_per_due_figure(
+    tmp_path: Path,
+) -> None:
+    """The same attached figure embedded four times must not satisfy all
+    four due figures -- only distinct figures count."""
+    text = _fill_all_text_slots()
+    src = _figure_file(tmp_path, "1-assumptions")
+    for slot_id in ("assumptions", "fleet", "grid", "demand"):
+        text = _fill_todo(text, slot_id, f"![{slot_id}]({src})")
+    _write(tmp_path, text)
+
+    verdict = check_report(tmp_path, "pre-bundle")
+
+    fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
+    assert "figures-validation" in fail_codes
+
+
+def test_duplicate_directive_repeated_counts_once_not_per_due_figure(
+    tmp_path: Path,
+) -> None:
+    """The same directive line repeated must not satisfy every due figure."""
+    text = _fill_all_text_slots()
+    for slot_id in ("assumptions", "fleet", "grid", "demand"):
+        text = _fill_todo(text, slot_id, '::plot{src="demand.json"}')
+    _write(tmp_path, text)
+
+    verdict = check_report(tmp_path, "pre-bundle")
+
+    fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
+    assert "figures-validation" in fail_codes
+
+
 def test_embed_escaping_session_dir_is_unsatisfied_and_leaks_no_path(
     tmp_path: Path,
 ) -> None:
@@ -404,6 +525,30 @@ def test_embed_escaping_session_dir_is_unsatisfied_and_leaks_no_path(
     for finding in verdict.findings:
         assert str(tmp_path) not in finding.msg
         assert str(outside) not in finding.msg
+
+
+# --- closing paragraph -----------------------------------------------------------
+
+
+def test_leftover_figure_todo_after_closing_paragraph_does_not_warn_policy_read_last(
+    tmp_path: Path,
+) -> None:
+    """A figure TODO line's own instructional text names an embed pattern,
+    but it is not a real figure embed -- even parked after the closing
+    paragraph, it must not trigger the policy-read-last warning."""
+    text = report_scaffold()
+    text = _fill_todo(text, "policy-read", _filled_bullets(3, "policy read"))
+    todo_line = next(
+        ln for ln in text.split("\n") if ln.startswith("*TODO (dispatch-weeks):")
+    )
+    # park the still-open dispatch-weeks TODO after the closing paragraph
+    text = text.replace(f"{todo_line}\n", "", 1) + f"\n{todo_line}\n"
+    _write(tmp_path, text)
+
+    verdict = check_report(tmp_path, "post-oracle")
+
+    warn_codes = [f.code for f in verdict.findings if f.level == "warn"]
+    assert "policy-read-last" not in warn_codes
 
 
 # --- fill order ----------------------------------------------------------------

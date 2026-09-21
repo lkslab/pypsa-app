@@ -54,8 +54,9 @@ _EXTRA_RE = re.compile(r'<!--\s*z:extra\s+reason\s*=\s*"([^"]*)"\s*-->')
 _TODO_RE = re.compile(r"^\*TODO \(([a-z0-9-]+)\): .*\*$")
 _DIRECTIVE_RE = re.compile(r"^::(plot|figure)\{.*\}\s*$")
 # A figure's own italic caption line, e.g. `*the run's solved network*`. The
-# scaffold's figure TODO asks for exactly one of these after each embed, so
-# it carries no bullet content to check.
+# scaffold's figure TODO asks for exactly one of these directly after each
+# embed/directive, so -- only in that position -- it carries no bullet
+# content to check.
 _CAPTION_RE = re.compile(r"^\*[^*].*\*$")
 _STAGE_ORDER: tuple[Stage, ...] = ("scoping", "pre-bundle", "post-oracle")
 _H2_LEVEL = 2
@@ -352,54 +353,69 @@ def _section_bullets(
     """(per-bullet word counts, offending lines) for a section's whole body.
 
     TODO lines and directive lines are transparent to this scan, exactly as
-    an image embed already was: they carry no prose to check.
+    an image embed already was: they carry no prose to check. An italic
+    caption line is transparent too, but only directly after the embed or
+    directive line it captions -- a free-floating italic paragraph is still
+    prose where bullets belong.
     """
     bullets: list[int] = []
     bad: list[str] = []
     fenced = False
+    prev = ""
     for line in _strip_comments(lines[span[0] + 1 : span[1]]):
         if _FENCE_RE.match(line):
             fenced = not fenced
+            prev = line
             continue
-        if fenced or _HEADING_RE.match(line):
-            continue
-        if _TODO_RE.match(line) or _DIRECTIVE_RE.match(line) or _CAPTION_RE.match(line):
-            continue
-        text = _EMBED_RE.sub(" ", line)
-        if not text.strip():
-            continue
-        if _BULLET_RE.match(line):
-            bullets.append(len(text.strip()[1:].split()))
-        elif line[:1] in (" ", "\t") and bullets:
-            bullets[-1] += len(text.split())
-        else:
-            bad.append(line.strip())
+        is_caption = _CAPTION_RE.match(line) and (
+            _EMBED_RE.search(prev) or _DIRECTIVE_RE.match(prev)
+        )
+        skip = (
+            fenced
+            or _HEADING_RE.match(line)
+            or _TODO_RE.match(line)
+            or _DIRECTIVE_RE.match(line)
+            or is_caption
+        )
+        if not skip:
+            text = _EMBED_RE.sub(" ", line)
+            if text.strip():
+                if _BULLET_RE.match(line):
+                    bullets.append(len(text.strip()[1:].split()))
+                elif line[:1] in (" ", "\t") and bullets:
+                    bullets[-1] += len(text.split())
+                else:
+                    bad.append(line.strip())
+        prev = line
     return bullets, bad
 
 
 # ── figure checks ────────────────────────────────────────────────────────────
 def _figure_satisfactions(body: list[str], sdir: Path) -> tuple[int, list[str]]:
-    """(distinct satisfying lines, reasons a candidate embed fell short).
+    """(distinct satisfying figures, reasons a candidate embed fell short).
 
     A line satisfies a due figure either as a `::plot{...}`/`::figure{...}`
     directive, or as a markdown embed resolving under sdir/figures/ (today's
     attach_figure flow). A src that resolves outside sdir/figures (`../`
     traversal, an absolute path, or another session file such as
-    report.md) never counts -- only an attached figure does. Reasons may
-    echo the model-authored src verbatim, and no server-side path is ever
-    included.
+    report.md) never counts -- only an attached figure does. A TODO line is
+    never scanned: its own instructional text names the embed pattern
+    (`![<what it shows>](figures/<figure_id>)`) as an example, not a real
+    embed. Two identical embeds or directive lines count once, not twice --
+    dedup is on the resolved figure path / the directive text, not the
+    line. Reasons may echo the model-authored src verbatim, and no
+    server-side path is ever included.
     """
     figures_root = (sdir / "figures").resolve()
-    hits = 0
+    satisfied: set[str] = set()
     reasons: list[str] = []
     for line in _strip_comments(body):
+        if _TODO_RE.match(line):
+            continue
         if _DIRECTIVE_RE.match(line):
-            hits += 1
+            satisfied.add(line.strip())
             continue
         embeds = _EMBED_RE.findall(line)
-        if not embeds:
-            continue
-        line_ok = False
         for src in embeds:
             if src.startswith(("http://", "https://")):
                 reasons.append(f"{src} is an external link, not an attached figure")
@@ -411,11 +427,9 @@ def _figure_satisfactions(body: list[str], sdir: Path) -> tuple[int, list[str]]:
             if not path.is_file():
                 reasons.append(f"{src} has no file there")
                 continue
-            line_ok = True
+            satisfied.add(str(path))
             break
-        if line_ok:
-            hits += 1
-    return hits, reasons
+    return len(satisfied), reasons
 
 
 # ── the survey: per-section facts, computed once ────────────────────────────
@@ -483,7 +497,13 @@ def _survey_sections(
         entry.bullets, entry.bad = _section_bullets(lines, span)
         if sec.figures:
             body = lines[span[0] + 1 : span[1]]
-            entry.fig_hits, entry.fig_reasons = _figure_satisfactions(body, sdir)
+            hits, entry.fig_reasons = _figure_satisfactions(body, sdir)
+            open_figs = sum(1 for fig in sec.figures if fig.id in entry.open_todos)
+            # each figure slot whose TODO line is still there is guaranteed
+            # unfilled, whatever embeds/directives happen to sit elsewhere in
+            # the section -- per-figure identity is gone, but a forgotten
+            # TODO line still blocks that one slot.
+            entry.fig_hits = min(hits, len(sec.figures) - open_figs)
     return out
 
 
@@ -605,9 +625,13 @@ def _check_stray_headings(
 
 
 def _check_format(survey: list[_SectionEntry], verdict: Verdict) -> None:
-    """Bullets only, capped -- holds wherever content exists, at every stage."""
+    """Bullets only, capped -- holds wherever content exists, at every stage.
+
+    A section with no text slot of its own (Validation) carries no bullet
+    contract at all: its figures and captions are never scanned here.
+    """
     for entry in survey:
-        if entry.span is None:
+        if entry.span is None or not _section_text_slots(entry.sec):
             continue
         heading = entry.sec.heading
         _total_min, total_max, cap = _bullets_needed(entry.sec)
@@ -702,9 +726,17 @@ def _check_due_figures(
         verdict.ok(f"figures-{sec.id}", f"{entry.fig_hits}/{due} figures embedded")
         return
     shows = "; ".join(fig.shows or fig.id for fig in sec.figures)
+    open_fig_ids = sorted(fig.id for fig in sec.figures if fig.id in entry.open_todos)
+    parts = []
+    if entry.fig_reasons:
+        parts.append("; ".join(dict.fromkeys(entry.fig_reasons)))
+    if open_fig_ids:
+        parts.append(
+            f"{len(open_fig_ids)} TODO line(s) still there: {', '.join(open_fig_ids)}"
+        )
     detail = (
-        "; ".join(dict.fromkeys(entry.fig_reasons))
-        if entry.fig_reasons
+        "; ".join(parts)
+        if parts
         else "no image embedded and no ::plot/::figure directive line found"
     )
     verdict.fail(
@@ -737,7 +769,8 @@ def _check_closing_paragraph(
             (
                 span[0] + 1 + k
                 for k, ln in enumerate(body)
-                if _EMBED_RE.search(ln) or _DIRECTIVE_RE.match(ln)
+                if not _TODO_RE.match(ln)
+                and (_EMBED_RE.search(ln) or _DIRECTIVE_RE.match(ln))
             ),
             default=-1,
         )

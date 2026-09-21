@@ -10,7 +10,6 @@ completes, same as `tests/test_agent_baseline.py`.
 import asyncio
 import json
 import os
-import re
 import shutil
 import subprocess
 import uuid
@@ -62,6 +61,9 @@ from pypsa_app.backend.services.project_workdir import (
 )
 from pypsa_app.backend.settings import API_V1_PREFIX, settings
 from pypsa_app.backend.utils.agent_token import mint_turn_token
+from tests.helpers.report import figure_file as _figure_file
+from tests.helpers.report import fill_todo as _fill_todo
+from tests.helpers.report import filled_bullets as _filled_bullets
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
@@ -148,25 +150,6 @@ def _bundle_text(**kwargs: object) -> str:
 
 
 # --- session artifact fixtures ------------------------------------------------
-
-
-def _fill_todo(text: str, slot_id: str, replacement: str) -> str:
-    """Delete slot_id's TODO line, splicing replacement in its place."""
-    pattern = re.compile(rf"^\*TODO \({re.escape(slot_id)}\): .*\*$", re.MULTILINE)
-    new_text, n = pattern.subn(lambda _m: replacement, text, count=1)
-    assert n == 1, f"no TODO line for slot {slot_id!r}"
-    return new_text
-
-
-def _filled_bullets(n: int, prefix: str) -> str:
-    return "\n".join(f"- {prefix} agreement {i}" for i in range(n))
-
-
-def _figure_file(sdir: Path, name: str) -> str:
-    fig_dir = sdir / "figures" / name
-    fig_dir.mkdir(parents=True)
-    (fig_dir / "figure.png").write_bytes(b"")
-    return f"figures/{name}/figure.png"
 
 
 def _passing_report(sdir: Path) -> str:

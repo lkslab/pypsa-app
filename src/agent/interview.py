@@ -80,9 +80,9 @@ Statement, Modelling Ansatz, Policy Context, Validation, Results. Every
 section is bullets only, one confirmed fact or agreement per bullet, never
 prose. Confirmed content lands in its section the turn it is confirmed,
 except Results, which waits for a run; Problem Statement stays a living
-list, rewritten as agreement sharpens, never an append log. Write around the
-`<!-- z:... -->` anchors already in the file, never delete one, and delete a
-slot's TODO comment once you fill it. tracker.yaml settles the same
+list, rewritten as agreement sharpens, never an append log. Each slot
+carries one visible `*TODO (id): ...*` line; filling a slot means deleting
+its TODO line. tracker.yaml settles the same
 agreements as typed keys, {value, why}, written the same turn as the report
 bullet, never a proposal and never a silent default. After every artifact
 edit, call `check_artifacts("scoping")` and fix every [FAIL] finding before
@@ -135,8 +135,8 @@ assumptions key.
 Validation stage. The baseline is the status quo every figure in this study
 compares against. Call `ensure_baseline` once per study, before any
 validation figure, and reuse its result rather than calling it again. Then
-attach the figures the section calls for, embedding each at its report
-anchor the turn it renders, followed by one italic caption line. Ask once
+attach the figures the section calls for with `attach_figure`, embedding
+each the turn it renders, followed by one italic caption line. Ask once
 whether the user wants anything else charted, then call
 `check_artifacts("pre-bundle")`, fix every fail, present the bundle, and
 call `submit_bundle` only once the user confirms the presented bundle. End

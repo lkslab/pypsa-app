@@ -15,7 +15,6 @@ settle "pass" when the picked network is the prepared one.
 """
 
 import os
-import re
 import subprocess
 import time
 import uuid
@@ -55,6 +54,9 @@ from pypsa_app.backend.services.project_workdir import create_session_dir
 from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.utils.agent_token import mint_turn_token
+from tests.helpers.report import figure_file as _figure
+from tests.helpers.report import fill_todo as _fill_todo
+from tests.helpers.report import filled_bullets as _filled_bullets
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
@@ -228,26 +230,6 @@ def _wait_for_terminal(run_id: uuid.UUID, timeout: float = 20.0) -> Run:
         time.sleep(0.05)
     msg = f"run {run_id} never reached a terminal status"
     raise AssertionError(msg)
-
-
-def _fill_todo(text: str, slot_id: str, replacement: str) -> str:
-    """Delete slot_id's TODO line, splicing replacement in its place."""
-    pattern = re.compile(rf"^\*TODO \({re.escape(slot_id)}\): .*\*$", re.MULTILINE)
-    new_text, n = pattern.subn(lambda _m: replacement, text, count=1)
-    assert n == 1, f"no TODO line for slot {slot_id!r}"
-    return new_text
-
-
-def _filled_bullets(n: int, prefix: str) -> str:
-    return "\n".join(f"- {prefix} agreement {i}" for i in range(n))
-
-
-def _figure(sdir: Path, name: str) -> str:
-    """Fabricate one attached figure file, without actually rendering anything."""
-    fig_dir = sdir / "figures" / name
-    fig_dir.mkdir(parents=True)
-    (fig_dir / "figure.png").write_bytes(b"")
-    return f"figures/{name}/figure.png"
 
 
 @pytest.mark.prefect

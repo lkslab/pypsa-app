@@ -1,6 +1,5 @@
 """Artifact back-channel: report.md, tracker.yaml, bundle.yaml over turn tokens."""
 
-import re
 import uuid
 from pathlib import Path
 
@@ -29,6 +28,7 @@ from pypsa_app.backend.services.project_workdir import (
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 from tests.helpers.agent import mint_turn
+from tests.helpers.report import fill_todo as _fill_todo
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
@@ -59,14 +59,6 @@ iterations:
 def materialize(project: Project) -> None:
     """What a clone leaves behind, as far as the store cares, a .git marker."""
     (project_dir(project) / ".git").mkdir(parents=True, exist_ok=True)
-
-
-def _fill_todo(text: str, slot_id: str, replacement: str) -> str:
-    """Delete slot_id's TODO line, splicing replacement in its place."""
-    pattern = re.compile(rf"^\*TODO \({re.escape(slot_id)}\): .*\*$", re.MULTILINE)
-    new_text, n = pattern.subn(lambda _m: replacement, text, count=1)
-    assert n == 1, f"no TODO line for slot {slot_id!r}"
-    return new_text
 
 
 @pytest.fixture
