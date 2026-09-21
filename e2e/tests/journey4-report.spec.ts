@@ -164,13 +164,19 @@ test("a report's paragraph and plot render, an edit saves, and the parameters po
   await expect(plotNode.locator("canvas")).toBeVisible()
 
   // Selecting the node reveals the pill; its Parameters popover changes the
-  // chart type, and a new render lands through the batch endpoint every plot
-  // node view fetches through.
+  // chart type, and a new render lands. The node's first fetch went through
+  // the batch endpoint every plot node view joins on mount, but a spec that
+  // changes afterwards (this param edit) is no longer part of that window -
+  // `usePlotRender` (plot-render.ts) resolves it through the single-render
+  // endpoint instead, so accept either.
   await plotNode.click()
   await page.getByRole("button", { name: "Parameters" }).click()
 
   const redrawn = page.waitForResponse(
-    (res) => res.request().method() === "POST" && res.url().includes("/api/v1/plots/batch") && res.ok(),
+    (res) =>
+      res.request().method() === "POST" &&
+      (res.url().includes("/api/v1/plots/render") || res.url().includes("/api/v1/plots/batch")) &&
+      res.ok(),
   )
   await page.getByRole("combobox", { name: "chart" }).click()
   await page.getByRole("option", { name: otherChart }).click()
