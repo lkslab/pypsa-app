@@ -15,6 +15,7 @@ settle "pass" when the picked network is the prepared one.
 """
 
 import os
+import re
 import subprocess
 import time
 import uuid
@@ -229,9 +230,16 @@ def _wait_for_terminal(run_id: uuid.UUID, timeout: float = 20.0) -> Run:
     raise AssertionError(msg)
 
 
-def _filled_bullets(anchor: str, n: int, prefix: str) -> str:
-    bullets = "\n".join(f"- {prefix} agreement {i}" for i in range(n))
-    return f"{anchor}\n{bullets}\n"
+def _fill_todo(text: str, slot_id: str, replacement: str) -> str:
+    """Delete slot_id's TODO line, splicing replacement in its place."""
+    pattern = re.compile(rf"^\*TODO \({re.escape(slot_id)}\): .*\*$", re.MULTILINE)
+    new_text, n = pattern.subn(lambda _m: replacement, text, count=1)
+    assert n == 1, f"no TODO line for slot {slot_id!r}"
+    return new_text
+
+
+def _filled_bullets(n: int, prefix: str) -> str:
+    return "\n".join(f"- {prefix} agreement {i}" for i in range(n))
 
 
 def _figure(sdir: Path, name: str) -> str:
@@ -291,32 +299,29 @@ async def test_interview_loop_walks_policy_to_post_oracle(
             "# <what the study is about>",
             "# Coal phase-out cost impact for DE by 2040",
         )
-        report_text = report_text.replace(
-            "<!-- z:problem-statement -->\n",
-            _filled_bullets("<!-- z:problem-statement -->", 3, "problem"),
+        report_text = _fill_todo(
+            report_text, "problem-statement", _filled_bullets(3, "problem")
         )
-        report_text = report_text.replace(
-            "<!-- z:modelling-ansatz -->\n",
-            _filled_bullets("<!-- z:modelling-ansatz -->", 4, "ansatz"),
+        report_text = _fill_todo(
+            report_text, "modelling-ansatz", _filled_bullets(4, "ansatz")
         )
         policy_block = (
-            "<!-- z:policy-context -->\n"
             f"<!-- refs: regulation.csv {COAL_RECORD_ID} -->\n"
             f"- Coal generation exits by 2038 under "
             f"[{coal_row['source']}]({coal_row['source_url']})\n"
             "- No subsidy programme is recorded for coal in this slice\n"
-            "- The exit date, not a carbon price, is the binding constraint\n"
+            "- The exit date, not a carbon price, is the binding constraint"
         )
-        report_text = report_text.replace("<!-- z:policy-context -->\n", policy_block)
-        for name, anchor in (
-            ("1-assumptions", "<!-- z:fig-assumptions -->"),
-            ("2-fleet", "<!-- z:fig-fleet -->"),
-            ("3-grid", "<!-- z:fig-grid -->"),
-            ("4-demand", "<!-- z:fig-demand -->"),
+        report_text = _fill_todo(report_text, "policy-context", policy_block)
+        for slot_id, name in (
+            ("assumptions", "1-assumptions"),
+            ("fleet", "2-fleet"),
+            ("grid", "3-grid"),
+            ("demand", "4-demand"),
         ):
             src = _figure(sdir, name)
-            report_text = report_text.replace(
-                f"{anchor}\n", f"{anchor}\n![fig]({src})\n*validation figure*\n"
+            report_text = _fill_todo(
+                report_text, slot_id, f"![fig]({src})\n*validation figure*"
             )
         write_result = await write_artifact_impl(deps, "report.md", report_text)
         assert not any(
@@ -369,7 +374,7 @@ async def test_interview_loop_walks_policy_to_post_oracle(
         report_fails = [
             f["code"] for f in pre_results["report"]["findings"] if f["level"] == "fail"
         ]
-        assert "figure-result" in report_fails
+        assert "figures-results" in report_fails
         tracker_fails = [
             f["code"]
             for f in pre_results["tracker"]["findings"]
@@ -385,39 +390,24 @@ async def test_interview_loop_walks_policy_to_post_oracle(
             "- The solved network still clears coal past the 2038 exit\n"
             "- Capacity shifts toward cheaper firm alternatives once it exits\n",
         )
-        result_src = _figure(sdir, "5-result")
-        report_text = report_text.replace(
-            "<!-- z:fig-result -->\n",
-            f"<!-- z:fig-result -->\n![result]({result_src})\n*result figure*\n",
-        )
-        capacity_src = _figure(sdir, "6-capacity-map")
-        report_text = report_text.replace(
-            "<!-- z:fig-capacity-map -->\n",
-            f"<!-- z:fig-capacity-map -->\n![capacity]({capacity_src})\n"
-            "*capacity map*\n",
-        )
-        flows_src = _figure(sdir, "7-energy-flows")
-        report_text = report_text.replace(
-            "<!-- z:fig-energy-flows -->\n",
-            f"<!-- z:fig-energy-flows -->\n![flows]({flows_src})\n*energy flows*\n",
-        )
-        dispatch_src = _figure(sdir, "8-dispatch-weeks")
-        report_text = report_text.replace(
-            "<!-- z:fig-dispatch-weeks -->\n",
-            f"<!-- z:fig-dispatch-weeks -->\n![dispatch]({dispatch_src})\n"
-            "*dispatch weeks*\n",
-        )
+        for slot_id, name, caption in (
+            ("result", "5-result", "result figure"),
+            ("capacity-map", "6-capacity-map", "capacity map"),
+            ("energy-flows", "7-energy-flows", "energy flows"),
+            ("dispatch-weeks", "8-dispatch-weeks", "dispatch weeks"),
+        ):
+            src = _figure(sdir, name)
+            report_text = _fill_todo(
+                report_text, slot_id, f"![{slot_id}]({src})\n*{caption}*"
+            )
         policy_read = (
-            "<!-- z:results-policy-read -->\n"
             f"<!-- refs: regulation.csv {COAL_RECORD_ID} -->\n"
             "- The run still clears coal capacity past the agreed 2038 exit\n"
             "- Directional only, this bundle iteration is not a compliance check\n"
             f"- Cost, not carbon price, drives this solve "
-            f"[{coal_row['source']}]({coal_row['source_url']})\n"
+            f"[{coal_row['source']}]({coal_row['source_url']})"
         )
-        report_text = report_text.replace(
-            "<!-- z:results-policy-read -->\n", policy_read
-        )
+        report_text = _fill_todo(report_text, "policy-read", policy_read)
         await write_artifact_impl(deps, "report.md", report_text)
 
         post_oracle = await check_artifacts_impl(deps, "post-oracle")

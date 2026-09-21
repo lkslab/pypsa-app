@@ -1,5 +1,6 @@
 """Artifact back-channel: report.md, tracker.yaml, bundle.yaml over turn tokens."""
 
+import re
 import uuid
 from pathlib import Path
 
@@ -58,6 +59,14 @@ iterations:
 def materialize(project: Project) -> None:
     """What a clone leaves behind, as far as the store cares, a .git marker."""
     (project_dir(project) / ".git").mkdir(parents=True, exist_ok=True)
+
+
+def _fill_todo(text: str, slot_id: str, replacement: str) -> str:
+    """Delete slot_id's TODO line, splicing replacement in its place."""
+    pattern = re.compile(rf"^\*TODO \({re.escape(slot_id)}\): .*\*$", re.MULTILINE)
+    new_text, n = pattern.subn(lambda _m: replacement, text, count=1)
+    assert n == 1, f"no TODO line for slot {slot_id!r}"
+    return new_text
 
 
 @pytest.fixture
@@ -390,12 +399,12 @@ def test_check_post_oracle_populates_run_prefix_when_a_bundle_run_completed(
     figdir = sdir / "figures" / "1-result"
     figdir.mkdir(parents=True)
     (figdir / "figure.png").write_bytes(b"fake")
-    # A full scaffold keeps every other figure's anchor in place, so only
-    # "result" (embedded below) is anchored to a real file. The other three
-    # required figures stay unanchored and fail on their own.
-    report_text = report_scaffold(title="Study").replace(
-        "<!-- z:fig-result -->\n",
-        "<!-- z:fig-result -->\n![result](figures/1-result/figure.png)\n",
+    # Only "result" (embedded below) is satisfied. The other three required
+    # Results figures stay as unfilled TODO lines and fail the section.
+    report_text = _fill_todo(
+        report_scaffold(title="Study"),
+        "result",
+        "![result](figures/1-result/figure.png)",
     )
     (sdir / "report.md").write_text(report_text)
 
@@ -407,10 +416,9 @@ def test_check_post_oracle_populates_run_prefix_when_a_bundle_run_completed(
     report_fail_codes = {
         f["code"] for f in body["report"]["findings"] if f["level"] == "fail"
     }
-    # The embedded file exists, so "result" itself passes. Results still
-    # fails overall because its other three required figures are missing.
-    assert "figure-result" not in report_fail_codes
-    assert "figure-capacity-map" in report_fail_codes
+    # Results carries only one satisfied figure out of its four due, so the
+    # section-level figure check still fails.
+    assert "figures-results" in report_fail_codes
     assert body["passed"] is False
 
 
