@@ -247,6 +247,7 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
       content: source.markdown,
       editable: canEdit(source.effective_role),
       placeholder: PLACEHOLDER,
+      slashMenu: true,
       onUpdate: () => schedule(),
     })
     editorRef.current = created

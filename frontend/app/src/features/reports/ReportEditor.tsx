@@ -5,9 +5,11 @@
  * source view. `ReportTab` supplies the id and what to render when the
  * report is gone; everything else is this component's own.
  */
-import { useEffect, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
+import type { Editor } from "@tiptap/core"
 import { EditorContent } from "@tiptap/react"
-import { Check, CloudOff, Loader2, MoreHorizontal, Trash2 } from "lucide-react"
+import { DragHandle } from "@tiptap/extension-drag-handle-react"
+import { Check, CloudOff, GripVertical, Loader2, MoreHorizontal, Trash2 } from "lucide-react"
 import { DetailSkeleton } from "@/components/skeletons"
 import { IconButton } from "@/components/icon-button"
 import { IdentityBar } from "@/components/shell/IdentityBar"
@@ -22,7 +24,46 @@ import { useProject } from "@/lib/api/queries"
 import { formatRelative } from "@/lib/format"
 import { canEdit } from "@/lib/roles"
 import { showDialog } from "@/stores/dialogs"
+import { Toc } from "./Toc"
 import { useReportDoc } from "./use-report-doc"
+
+/** The per-block hover handle: drag to reorder, or open its menu for the one
+ * action it carries today, Delete. `onNodeChange` is the plugin's own way of
+ * telling us which node the handle is currently sitting over; the delete
+ * action reads that ref rather than the editor's selection, since hovering
+ * a block never selects it. */
+function ReportDragHandle({ editor }: { editor: Editor }) {
+  const target = useRef<{ pos: number; size: number } | null>(null)
+
+  return (
+    <DragHandle
+      editor={editor}
+      className="report-drag-handle"
+      onNodeChange={({ node, pos }) => {
+        target.current = node ? { pos, size: node.nodeSize } : null
+      }}
+    >
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<IconButton label="Drag or open block menu" size="icon-sm" />}>
+          <GripVertical className="size-4" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start">
+          <DropdownMenuItem
+            variant="destructive"
+            onClick={() => {
+              const block = target.current
+              if (!block) return
+              editor.chain().focus().deleteRange({ from: block.pos, to: block.pos + block.size }).run()
+            }}
+          >
+            <Trash2 className="size-4" />
+            Delete
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </DragHandle>
+  )
+}
 
 export default function ReportEditor({
   reportId,
@@ -130,8 +171,10 @@ export default function ReportEditor({
             {project ? project.name : "…"} · Updated {formatRelative(report.updated_at)}
           </div>
           <EditorContent editor={editor} />
+          {editable && <ReportDragHandle editor={editor} />}
         </div>
       </div>
+      <Toc editor={editor} />
     </div>
   )
 }

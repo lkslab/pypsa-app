@@ -1,0 +1,100 @@
+/**
+ * The seven blocks the slash menu can insert (and the one action it can run).
+ * Each item transforms the current — empty, by the menu's own `shouldShow`
+ * gate — block in place, except "row", which has no native command and is
+ * built from an explicit replace, and "assistant", which touches no editor
+ * content at all.
+ */
+import type { Editor } from "@tiptap/core"
+import {
+  Columns2,
+  Heading2,
+  Heading3,
+  List,
+  MessageSquare,
+  Minus,
+  StickyNote,
+  type LucideIcon,
+} from "lucide-react"
+import { useWorkspaceLayout } from "@/stores/workspace-layout"
+import { CALLOUT_NAME } from "./doc/callout"
+import { ROW_NAME } from "./doc/row-node"
+
+export interface SlashItem {
+  id: string
+  label: string
+  icon: LucideIcon
+  run: (editor: Editor) => void
+}
+
+/** Replaces the block the selection sits in with `content`, rather than
+ *  inserting alongside it — `insertContent` at a cursor inside an empty
+ *  paragraph would leave that paragraph behind as a stray empty sibling. */
+function replaceCurrentBlock(editor: Editor, content: Record<string, unknown>): void {
+  const { $from } = editor.state.selection
+  const from = $from.before()
+  const to = $from.after()
+  editor.chain().focus().insertContentAt({ from, to }, content).run()
+}
+
+export const SLASH_ITEMS: SlashItem[] = [
+  {
+    id: "heading",
+    label: "Heading",
+    icon: Heading2,
+    run: (editor) => {
+      editor.chain().focus().setNode("heading", { level: 2 }).run()
+    },
+  },
+  {
+    id: "subheading",
+    label: "Subheading",
+    icon: Heading3,
+    run: (editor) => {
+      editor.chain().focus().setNode("heading", { level: 3 }).run()
+    },
+  },
+  {
+    id: "list",
+    label: "List",
+    icon: List,
+    run: (editor) => {
+      editor.chain().focus().toggleBulletList().run()
+    },
+  },
+  {
+    id: "callout",
+    label: "Callout",
+    icon: StickyNote,
+    run: (editor) => {
+      editor.chain().focus().wrapIn(CALLOUT_NAME, { kind: "note" }).run()
+    },
+  },
+  {
+    id: "divider",
+    label: "Divider",
+    icon: Minus,
+    run: (editor) => {
+      editor.chain().focus().setHorizontalRule().run()
+    },
+  },
+  {
+    id: "row",
+    label: "Row",
+    icon: Columns2,
+    run: (editor) => {
+      replaceCurrentBlock(editor, {
+        type: ROW_NAME,
+        content: [{ type: "paragraph" }, { type: "paragraph" }],
+      })
+    },
+  },
+  {
+    id: "assistant",
+    label: "Ask the assistant",
+    icon: MessageSquare,
+    run: () => {
+      useWorkspaceLayout.getState().show("chat")
+    },
+  },
+]

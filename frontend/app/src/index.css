@@ -495,3 +495,15 @@ html:not(.dark) [data-slot="input-group"] [data-slot="input-group-control"] {
     flex-direction: column;
   }
 }
+
+/* The drag handle's own portal element - `@tiptap/extension-drag-handle-react`
+   positions it absolutely and toggles `visibility` itself on block hover, so
+   this only sizes and styles the grip button it wraps. */
+.report-drag-handle {
+  display: flex;
+  align-items: center;
+  cursor: grab;
+}
+.report-drag-handle[data-dragging="true"] {
+  cursor: grabbing;
+}

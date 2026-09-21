@@ -12,10 +12,13 @@ export function newReportEditor(opts: {
   editable: boolean
   onUpdate?: (editor: Editor) => void
   placeholder?: string
+  /** Opts into the `/` block menu — see `reportExtensions` for why this
+   *  isn't on by default. */
+  slashMenu?: boolean
 }): Editor {
-  const { content, editable, onUpdate, placeholder } = opts
+  const { content, editable, onUpdate, placeholder, slashMenu } = opts
   return new Editor({
-    extensions: reportExtensions({ placeholder }),
+    extensions: reportExtensions({ placeholder, slashMenu }),
     content,
     contentType: "markdown",
     editable,
