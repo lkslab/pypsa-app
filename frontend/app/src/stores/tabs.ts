@@ -23,6 +23,7 @@ export type TabDescriptor =
   | { kind: "report"; reportId: string }
   | { kind: "changes" }
   | { kind: "run"; runId: string }
+  | { kind: "file"; path: string }
 
 /** Per-tab state keys that mirror the URL, as opposed to the store-only rest. */
 export type AddressableField =
@@ -78,7 +79,9 @@ export const tabKey = (d: TabDescriptor): string =>
       ? `report:${d.reportId}`
       : d.kind === "run"
         ? `run:${d.runId}`
-        : "changes"
+        : d.kind === "file"
+          ? `file:${d.path}`
+          : "changes"
 
 /**
  * Addressable fields whose change is a history entry (like switching a page),
@@ -102,6 +105,7 @@ const PUSH_FIELDS: Record<TabDescriptor["kind"], AddressableField[]> = {
   report: ["mode"],
   changes: [],
   run: [],
+  file: [],
 }
 
 /** Derived, so a new kind missed here cannot silently drop its persisted tabs. */
@@ -114,11 +118,19 @@ const isEntry = (e: unknown): e is TabEntry =>
 
 const str = (v: unknown) => (typeof v === "string" && v ? v : null)
 
+/** Percent-encode a workdir-relative path segment by segment, keeping the slashes
+ * literal — `resolveTab`'s splat match hands the encoded form back unchanged
+ * (react-router does not decode it), so decoding there is this function's exact
+ * inverse. Shared with `lib/open.ts`'s `projectPath`, the other place a file
+ * descriptor becomes a URL. */
+export const encodeFilePath = (path: string): string => path.split("/").map(encodeURIComponent).join("/")
+
 /** Serialize a tab's stored addressable state back into a URL. Inverse of resolveTab. */
 export function tabPath(projectId: string, entry: TabEntry): string {
   const { desc, state } = entry
   const base = `/projects/${projectId}`
   if (desc.kind === "changes") return `${base}/changes`
+  if (desc.kind === "file") return `${base}/files/${encodeFilePath(desc.path)}`
   if (desc.kind === "report") {
     const mode = str(state.mode)
     const params = new URLSearchParams()
@@ -200,6 +212,17 @@ export function resolveTab(pathname: string, search = ""): ResolvedTab | null {
       projectId: run.params.projectId,
       desc: { kind: "run", runId: run.params.id },
       addressable: { section: q.get("section"), job: q.get("job") },
+    }
+  }
+  // A splat, not a single `:id` segment — a project file's path is its own
+  // identity and may be nested (react-router does not decode it for us, so
+  // this is the one place that undoes `encodeFilePath`).
+  const file = matchPath("/projects/:projectId/files/*", pathname)
+  if (file?.params.projectId && file.params["*"]) {
+    return {
+      projectId: file.params.projectId,
+      desc: { kind: "file", path: decodeURIComponent(file.params["*"]) },
+      addressable: {},
     }
   }
   const network = matchPath("/projects/:projectId/networks/:id", pathname)

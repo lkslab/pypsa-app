@@ -69,6 +69,13 @@ export const keys = {
   projectWorkdir: (projectId: string | undefined, path: string) => ["project", projectId, "workdir", path],
   /** The whole workdir tree of one project, every directory at once. */
   projectWorkdirRoot: (projectId: string) => ["project", projectId, "workdir"],
+  /** One workdir file's own inline content, distinct from a directory listing. */
+  projectWorkdirFile: (projectId: string | undefined, path: string | undefined) => [
+    "project",
+    projectId,
+    "workdir-file",
+    path,
+  ],
   projectDiff: (projectId: string | undefined) => ["project", projectId, "diff"],
   projectDiffFile: (
     projectId: string | undefined,

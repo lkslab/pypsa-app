@@ -236,6 +236,23 @@ describe("tabPath / resolveTab round trip", () => {
     const e = entry({ kind: "run", runId: "r1" }, { job: "3" })
     expect(tabPath("p1", e)).toBe("/projects/p1/runs/r1?job=3")
   })
+
+  it("file round trip preserves a nested path", () => {
+    const e = entry({ kind: "file", path: "docs/sub/deep.md" })
+    expect(tabPath("p1", e)).toBe("/projects/p1/files/docs/sub/deep.md")
+    const r = roundTrip(e)
+    expect(r.projectId).toBe("p1")
+    expect(r.desc).toEqual({ kind: "file", path: "docs/sub/deep.md" })
+    expect(r.addressable).toEqual({})
+    expect(tabKey({ kind: "file", path: "docs/sub/deep.md" })).toBe("file:docs/sub/deep.md")
+  })
+
+  it("file path segments are percent-encoded, not the slashes between them", () => {
+    const e = entry({ kind: "file", path: "my notes/a b.md" })
+    expect(tabPath("p1", e)).toBe("/projects/p1/files/my%20notes/a%20b.md")
+    const r = roundTrip(e)
+    expect(r.desc).toEqual({ kind: "file", path: "my notes/a b.md" })
+  })
 })
 
 describe("resolveTab", () => {

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react"
-import { FileText, GitCompareArrows, Play, X } from "lucide-react"
+import { File, FileText, GitCompareArrows, Play, X } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import { PypsaIcon } from "@/components/PypsaIcon"
 import {
@@ -85,6 +85,13 @@ function TabLabel({ desc }: { desc: TabDescriptor }) {
       </>
     )
   if (desc.kind === "run") return <RunLabel runId={desc.runId} />
+  if (desc.kind === "file")
+    return (
+      <>
+        <File className="size-3.5 shrink-0 opacity-60" />
+        <span className="truncate">{desc.path.split("/").pop() || desc.path}</span>
+      </>
+    )
   return (
     <>
       <GitCompareArrows className="size-3.5 shrink-0 opacity-60" />

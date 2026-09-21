@@ -100,6 +100,38 @@ export function useWorkdirDir(projectId: string | undefined, path: string, live 
 }
 
 /**
+ * A workdir file's own content, `?format=text` inline — the same route
+ * `WorkdirTree.tsx`'s download link points at, read here instead of downloaded.
+ * `{path}` can itself hold slashes (a nested file), which openapi-fetch's
+ * default path serializer would otherwise percent-encode into `%2F`; the
+ * override below encodes each segment on its own instead, the same
+ * per-segment convention that link's `downloadHref` uses. The schema types
+ * the 200 body as a bare `unknown` (FastAPI/OpenAPI has no vocabulary for a
+ * `StreamingResponse`'s real `text/plain` content), so the cast is unchecked
+ * the same way `useProjectFigure`'s passthrough is.
+ */
+export function useWorkdirFile(projectId: string | undefined, path: string | undefined) {
+  return useQuery({
+    queryKey: keys.projectWorkdirFile(projectId, path),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/projects/{project_id}/workdir/{path}", {
+          params: {
+            path: { project_id: projectId!, path: path! },
+            query: { format: "text" },
+          },
+          parseAs: "text",
+          pathSerializer: (pathname, pathParams) =>
+            pathname
+              .replace("{project_id}", encodeURIComponent(String(pathParams.project_id)))
+              .replace("{path}", String(pathParams.path).split("/").map(encodeURIComponent).join("/")),
+        }),
+      ) as string,
+    enabled: !!projectId && !!path,
+  })
+}
+
+/**
  * Promote a produced workdir file into a project-owned network. The new network
  * joins the lists and the project contents, both on screen already, so there is
  * nothing left for a toast to say.
