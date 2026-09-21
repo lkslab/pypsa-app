@@ -318,14 +318,11 @@ def load_networks(
 
 
 def load_report(db: Session, report_id: UUID) -> Report | None:
-    """A report with its project's membership rows and its networks."""
+    """A report with its project's membership rows."""
     return (
         db.scalars(
             select(Report)
-            .options(
-                joinedload(Report.project).selectinload(Project.members),
-                joinedload(Report.networks),
-            )
+            .options(joinedload(Report.project).selectinload(Project.members))
             .where(Report.id == report_id)
         )
         .unique()

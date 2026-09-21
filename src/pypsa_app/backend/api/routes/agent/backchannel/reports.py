@@ -16,7 +16,7 @@ from pypsa_app.backend.schemas.agent import (
     AgentReportCreate,
     AgentReportCreatedResponse,
 )
-from pypsa_app.backend.services.agent.report import markdown_to_report_content
+from pypsa_app.backend.services.project_workdir import write_report_file
 
 logger = logging.getLogger(__name__)
 
@@ -32,19 +32,18 @@ def create_agent_report(
     """Save agent markdown as a regular report, filed where the session is.
 
     A report the agent writes belongs to the same project as the chat that
-    asked for it, so it reads like the rest of the project's work.
+    asked for it, so it reads like the rest of the project's work. The
+    markdown is stored verbatim, headings and directives untouched.
     """
     user = context.user
     project = context.project
-    content = markdown_to_report_content(body.markdown)
-    report = Report(
-        project_id=project.id,
-        name=body.name,
-        content=content.model_dump(mode="json"),
-    )
+    report = Report(project_id=project.id, name=body.name)
     db.add(report)
     db.commit()
     db.refresh(report)
+
+    write_report_file(project, report.id, body.markdown)
+
     logger.info(
         "Agent report created",
         extra={"report_id": str(report.id), "created_by": user.username},

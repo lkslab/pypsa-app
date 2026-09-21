@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0014
+Revision ID: 0015
 Revises:
-Create Date: 2026-09-20 09:53:39.865748
+Create Date: 2026-09-21 09:38:15.668745
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0014"
+revision: str = "0015"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -220,7 +220,6 @@ def upgrade() -> None:
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("project_id", sa.Uuid(), nullable=False),
         sa.Column("name", sa.String(length=255), nullable=False),
-        sa.Column("content", sa.JSON(), nullable=False),
         sa.Column(
             "created_at",
             sa.TIMESTAMP(),
@@ -473,21 +472,6 @@ def upgrade() -> None:
     )
     op.create_index(op.f("ix_run_jobs_rule"), "run_jobs", ["rule"], unique=False)
     op.create_index(op.f("ix_run_jobs_run_id"), "run_jobs", ["run_id"], unique=False)
-    op.create_table(
-        "report_networks",
-        sa.Column("report_id", sa.Uuid(), nullable=False),
-        sa.Column("network_id", sa.Uuid(), nullable=False),
-        sa.Column("position", sa.Integer(), nullable=False),
-        sa.ForeignKeyConstraint(["network_id"], ["networks.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["report_id"], ["reports.id"], ondelete="CASCADE"),
-        sa.PrimaryKeyConstraint("report_id", "network_id"),
-    )
-    op.create_index(
-        op.f("ix_report_networks_network_id"),
-        "report_networks",
-        ["network_id"],
-        unique=False,
-    )
 
 
 def downgrade() -> None:

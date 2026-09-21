@@ -1,76 +1,21 @@
-"""Report schemas: the block model, and the CRUD envelopes around it.
+"""Report schemas: metadata in the row, the markdown body in a workdir file.
 
-A report is a document: sections of blocks, each block a fraction of a row wide. Blocks
-are a discriminated union so the union reaches OpenAPI and the frontend gets
-typed blocks instead of an untyped bag, and so an unknown ``type`` is rejected
-at the boundary rather than crashing a renderer later.
+The row (id, name, project_id, timestamps) is the concurrency-tracked handle;
+the body lives at ``project_workdir.report_file_path`` and is read into
+``markdown`` only where a caller actually needs the text, never on a list.
 """
 
 from datetime import datetime
-from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from pypsa_app.backend.models import ProjectRole
 
-BlockWidth = Annotated[float, Field(gt=0, le=1)]
 
-
-class ChartBlock(BaseModel):
-    """A statistic drawn as a chart. The engine is chosen from ``viz``, not here."""
-
-    type: Literal["chart"]
-    id: str
-    title: str = ""
-    statistic: str
-    viz: str
-    parameters: dict[str, Any] = Field(default_factory=dict)
-    width: BlockWidth = 1.0
-
-
-class KpiBlock(BaseModel):
-    """One number, aggregated client-side from a statistic."""
-
-    type: Literal["kpi"]
-    id: str
-    title: str
-    statistic: str
-    parameters: dict[str, Any] = Field(default_factory=dict)
-    agg: Literal["sum", "mean", "max", "min"] = "sum"
-    unit: str = ""
-    width: BlockWidth = 1.0
-
-
-class TextBlock(BaseModel):
-    """Narration between the charts."""
-
-    type: Literal["text"]
-    id: str
-    text: str = ""
-    width: BlockWidth = 1.0
-
-
-Block = Annotated[ChartBlock | KpiBlock | TextBlock, Field(discriminator="type")]
-
-
-class Section(BaseModel):
-    id: str
-    title: str
-    blocks: list[Block] = Field(default_factory=list)
-
-
-class ReportContent(BaseModel):
-    """The whole document."""
-
-    sections: list[Section] = Field(default_factory=list)
-
-
-class ReportResponse(BaseModel):
+class ReportListItem(BaseModel):
     id: UUID
     name: str
-    network_ids: list[UUID]
-    content: ReportContent
     project_id: UUID
     # The caller's role on the report's project, stamped by the route that
     # resolved it.
@@ -81,14 +26,15 @@ class ReportResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class ReportResponse(ReportListItem):
+    markdown: str
+
+
 class ReportCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=255)
     # Required. A report is an artifact of a project, never loose.
     project_id: UUID
-    # Empty is allowed: a report can be authored before it has a network.
-    network_ids: list[UUID] = Field(default_factory=list)
-    # None asks the server for the default template.
-    content: ReportContent | None = None
+    markdown: str = Field(default="", max_length=200_000)
 
 
 class ReportUpdate(BaseModel):
@@ -100,6 +46,4 @@ class ReportUpdate(BaseModel):
 
     updated_at: datetime
     name: str | None = None
-    content: ReportContent | None = None
-    # None leaves the attachments alone, a list replaces them in that order.
-    network_ids: list[UUID] | None = None
+    markdown: str | None = Field(default=None, max_length=200_000)

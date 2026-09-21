@@ -258,6 +258,43 @@ def read_baseline_config(project: Project, variant: str) -> str:
     return (app_dir(project) / BASELINES_DIR / variant).read_text()
 
 
+REPORTS_DIR = "reports"
+
+
+def report_file_path(project: Project, report_id: uuid.UUID) -> Path:
+    """The markdown file a report's body lives in. Pure path math, no I/O."""
+    return app_dir(project) / REPORTS_DIR / f"{report_id}.md"
+
+
+def write_report_file(project: Project, report_id: uuid.UUID, text: str) -> None:
+    """Write a report's markdown body, creating the reports dir if needed."""
+    ensure_app_dir(project)
+    path = report_file_path(project, report_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+
+
+def read_report_file(project: Project, report_id: uuid.UUID) -> str:
+    """Read a report's markdown body back. A missing file self-heals to "".
+
+    Greenfield: a row whose file went missing (a manual deletion, a restored
+    database without its workdir) reads as an empty document rather than
+    500ing the caller.
+    """
+    path = report_file_path(project, report_id)
+    if not path.is_file():
+        logger.warning(
+            "Report file missing, reading as empty", extra={"report_id": str(report_id)}
+        )
+        return ""
+    return path.read_text()
+
+
+def delete_report_file(project: Project, report_id: uuid.UUID) -> None:
+    """Remove a report's markdown file, tolerating one that never existed."""
+    report_file_path(project, report_id).unlink(missing_ok=True)
+
+
 def delete_project_dir(project: Project) -> None:
     """Remove the workdir tree, tolerating one that never existed.
 

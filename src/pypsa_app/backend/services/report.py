@@ -1,152 +1,56 @@
-"""Reports: their default content, and the network associations behind them.
+"""Report response assembly.
 
-Server-side rather than in the frontend, so every client — and every future one —
-opens the same document, and so a report created by the API is complete.
+The row carries metadata and the concurrency token; the markdown body lives in
+a workdir file (`project_workdir.report_file_path`), read only where a caller
+actually needs the text.
 """
 
 from __future__ import annotations
 
-import uuid
 from typing import TYPE_CHECKING
-from uuid import uuid4
 
-from pypsa_app.backend.models import Report, report_networks
-from pypsa_app.backend.schemas.report import (
-    ChartBlock,
-    KpiBlock,
-    ReportContent,
-    ReportResponse,
-    Section,
-)
+from pypsa_app.backend.schemas.report import ReportListItem, ReportResponse
+from pypsa_app.backend.services.project_workdir import read_report_file
 
 if TYPE_CHECKING:
-    from sqlalchemy.orm import Session
-
+    from pypsa_app.backend.models import ProjectRole, Report
     from pypsa_app.backend.policy import Access
 
 
-def report_response(report: Report, access: Access) -> ReportResponse:
-    """A report's response, stamped with the access it was resolved under.
-
-    ``access.role`` is only ``None`` before any access check runs, which
+def _role(access: Access) -> ProjectRole:
+    """``access.role`` is only ``None`` before any access check runs, which
     never happens here because every caller already resolved the access
     that reached this report.
     """
     role = access.role
     if role is None:  # pragma: no cover, access is always resolved by this point
-        msg = "report_response called without a resolved role"
+        msg = "report response built without a resolved role"
         raise AssertionError(msg)
-    return ReportResponse(
+    return role
+
+
+def report_list_item(report: Report, access: Access) -> ReportListItem:
+    """A report's list entry, stamped with the access it was resolved under.
+    No file read: a list never needs the markdown body.
+    """
+    return ReportListItem(
         id=report.id,
         name=report.name,
-        network_ids=report.network_ids,
-        content=ReportContent.model_validate(report.content),
         project_id=report.project_id,
-        effective_role=role,
+        effective_role=_role(access),
         created_at=report.created_at,
         updated_at=report.updated_at,
     )
 
 
-def _bar(statistic: str, title: str) -> ChartBlock:
-    return ChartBlock(
-        type="chart",
-        id=uuid4().hex[:8],
-        title=title,
-        statistic=statistic,
-        viz="bar",
-        parameters={"groupby": ["carrier"], "nice_names": True},
-        width=0.5,
+def report_response(report: Report, access: Access) -> ReportResponse:
+    """A report's full response, its markdown read from the workdir file."""
+    return ReportResponse(
+        id=report.id,
+        name=report.name,
+        project_id=report.project_id,
+        markdown=read_report_file(report.project, report.id),
+        effective_role=_role(access),
+        created_at=report.created_at,
+        updated_at=report.updated_at,
     )
-
-
-def default_report_content() -> ReportContent:
-    """Capacity, then dispatch, then costs, the order the story is told in."""
-    return ReportContent(
-        sections=[
-            Section(
-                id=uuid4().hex[:8],
-                title="Headlines",
-                blocks=[
-                    KpiBlock(
-                        type="kpi",
-                        id=uuid4().hex[:8],
-                        title="Optimal Capacity",
-                        statistic="optimal_capacity",
-                        unit="MW",
-                        width=0.33,
-                    ),
-                    KpiBlock(
-                        type="kpi",
-                        id=uuid4().hex[:8],
-                        title="System Cost",
-                        statistic="system_cost",
-                        unit="EUR",
-                        width=0.33,
-                    ),
-                    KpiBlock(
-                        type="kpi",
-                        id=uuid4().hex[:8],
-                        title="Curtailment",
-                        statistic="curtailment",
-                        unit="MWh",
-                        width=0.33,
-                    ),
-                ],
-            ),
-            Section(
-                id=uuid4().hex[:8],
-                title="Capacity",
-                blocks=[
-                    _bar("optimal_capacity", "Optimal capacity by carrier"),
-                    _bar("installed_capacity", "Installed capacity by carrier"),
-                ],
-            ),
-            Section(
-                id=uuid4().hex[:8],
-                title="Dispatch",
-                blocks=[
-                    ChartBlock(
-                        type="chart",
-                        id=uuid4().hex[:8],
-                        title="Energy balance over time",
-                        statistic="energy_balance",
-                        viz="area",
-                        parameters={
-                            "groupby": ["carrier"],
-                            "aggregate_time": False,
-                            "nice_names": True,
-                        },
-                        width=1.0,
-                    )
-                ],
-            ),
-            Section(
-                id=uuid4().hex[:8],
-                title="Costs",
-                blocks=[
-                    _bar("capex", "Capital expenditure by carrier"),
-                    _bar("opex", "Operational expenditure by carrier"),
-                ],
-            ),
-        ],
-    )
-
-
-def set_report_networks(
-    db: Session, report: Report, network_ids: list[uuid.UUID]
-) -> None:
-    """Replace a report's association rows, keeping the caller's order as position.
-
-    A plain secondary relationship cannot fill ``position``, so the rows are
-    written by hand.
-    """
-    db.execute(report_networks.delete().where(report_networks.c.report_id == report.id))
-    if network_ids:
-        db.execute(
-            report_networks.insert(),
-            [
-                {"report_id": report.id, "network_id": nid, "position": i}
-                for i, nid in enumerate(network_ids)
-            ],
-        )

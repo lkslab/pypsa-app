@@ -51,6 +51,7 @@ from pypsa_app.backend.services.project import ensure_personal_project
 from pypsa_app.backend.services.project_workdir import (
     create_session_dir,
     project_dir,
+    read_report_file,
     session_dir,
 )
 from pypsa_app.backend.settings import API_V1_PREFIX, settings
@@ -146,7 +147,7 @@ def test_backchannel_creates_report(agent_client: TestClient, db: Session) -> No
     report = db.get(Report, uuid.UUID(body["report_id"]))
     assert report is not None
     assert report.project_id == personal.id
-    assert report.content["sections"][0]["title"] == "Findings"
+    assert read_report_file(personal, report.id) == "## Findings\nWind dominates."
 
 
 def test_backchannel_report_joins_the_sessions_project(

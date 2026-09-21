@@ -1,14 +1,13 @@
 """Report CRUD.
 
-Reports are their own resource rather than a field on a network: one may span
-several networks, and the list a viewer sees is "the reports about network X",
-which needs an index rather than a scan of blobs.
+The row is metadata plus a concurrency token; the markdown body lives in a
+workdir file the caller only pays for when it's actually asked for
+(`GET /{id}`, the 409 conflict body, and a save that touches the body).
 """
 
 import logging
 from datetime import UTC
 from typing import Annotated
-from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import select
@@ -18,31 +17,25 @@ from pypsa_app.backend.api.deps import (
     Authorized,
     get_active_user,
     get_db,
-    load_networks,
     load_project,
     require_report,
     resolve_access,
 )
 from pypsa_app.backend.filters import FieldSpec, apply_filter_to_query, project_coercer
-from pypsa_app.backend.models import (
-    Project,
-    ProjectRole,
-    Report,
-    User,
-    report_networks,
-)
+from pypsa_app.backend.models import Project, ProjectRole, Report, User, utcnow
 from pypsa_app.backend.policy import effective_role, visible_projects_clause
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.report import (
     ReportCreate,
+    ReportListItem,
     ReportResponse,
     ReportUpdate,
 )
-from pypsa_app.backend.services.report import (
-    default_report_content,
-    report_response,
-    set_report_networks,
+from pypsa_app.backend.services.project_workdir import (
+    delete_report_file,
+    write_report_file,
 )
+from pypsa_app.backend.services.report import report_list_item, report_response
 from pypsa_app.backend.settings import settings
 
 router = APIRouter()
@@ -53,36 +46,24 @@ logger = logging.getLogger(__name__)
 def list_reports(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
-    network_id: Annotated[
-        UUID | None, Query(description="Network the reports are about")
-    ] = None,
     filter_q: Annotated[str | None, Query(description="JSON filter AST")] = None,
-) -> list[ReportResponse]:
-    """Reports visible to the caller, newest first. Scoped to a network if given.
-
-    Visibility follows only the report's own project, not the networks it
-    references.
+) -> list[ReportListItem]:
+    """Reports visible to the caller, newest first. No file reads: a list
+    never carries the markdown body.
     """
     visible_enabled = settings.sharing_instance_visible_enabled
     query = (
         select(Report)
         .join(Project, Report.project_id == Project.id)
-        .options(
-            joinedload(Report.project).selectinload(Project.members),
-            joinedload(Report.networks),
-        )
+        .options(joinedload(Report.project).selectinload(Project.members))
         .where(visible_projects_clause(user, instance_visible_enabled=visible_enabled))
     )
-    if network_id is not None:
-        query = query.join(
-            report_networks, report_networks.c.report_id == Report.id
-        ).where(report_networks.c.network_id == network_id)
     query = apply_filter_to_query(
         query, filter_q, {"project": FieldSpec(Report.project_id, project_coercer)}
     )
     reports = db.scalars(query.order_by(Report.updated_at.desc())).unique().all()
     return [
-        report_response(
+        report_list_item(
             r,
             effective_role(user, r.project, instance_visible_enabled=visible_enabled),
         )
@@ -97,13 +78,7 @@ def create_report(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
 ) -> ReportResponse:
-    """Create a report in a project the caller can edit, over networks they can view.
-
-    Omitting ``content`` asks for the default template — this endpoint is the
-    template mechanism, so there is nothing else to keep in step with it.
-    """
-    load_networks(db, [str(nid) for nid in body.network_ids], user)
-
+    """Create a report in a project the caller can edit."""
     project = load_project(db, body.project_id)
     access = resolve_access(
         user,
@@ -113,18 +88,12 @@ def create_report(
         request=request,
     )
 
-    content = body.content if body.content is not None else default_report_content()
-    report = Report(
-        project_id=body.project_id,
-        name=body.name,
-        content=content.model_dump(mode="json"),
-    )
+    report = Report(project_id=body.project_id, name=body.name)
     db.add(report)
-    db.flush()
-
-    set_report_networks(db, report, body.network_ids)
     db.commit()
     db.refresh(report)
+
+    write_report_file(report.project, report.id, body.markdown)
 
     logger.info(
         "Report created",
@@ -170,11 +139,11 @@ def save_report(
 
     if body.name is not None:
         report.name = body.name
-    if body.content is not None:
-        report.content = body.content.model_dump(mode="json")
-    if body.network_ids is not None:
-        load_networks(db, [str(nid) for nid in body.network_ids], auth.user)
-        set_report_networks(db, report, body.network_ids)
+    if body.markdown is not None:
+        write_report_file(report.project, report.id, body.markdown)
+    # Stamped by hand rather than relying on the ORM's onupdate: a markdown-only
+    # save touches no mapped column, so no UPDATE (and no onupdate) would fire.
+    report.updated_at = utcnow()
 
     db.commit()
     db.refresh(report)
@@ -186,6 +155,8 @@ def delete_report(
     auth: Annotated[Authorized[Report], Depends(require_report(ProjectRole.EDITOR))],
     db: Annotated[Session, Depends(get_db)],
 ) -> MessageResponse:
-    db.delete(auth.model)
+    report = auth.model
+    delete_report_file(report.project, report.id)
+    db.delete(report)
     db.commit()
     return MessageResponse(message="Report deleted")

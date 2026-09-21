@@ -317,32 +317,11 @@ class ProjectMember(Base):
     user: Mapped["User"] = relationship(foreign_keys=[user_id])
 
 
-report_networks = Table(
-    "report_networks",
-    Base.metadata,
-    Column(
-        "report_id",
-        Uuid,
-        ForeignKey("reports.id", ondelete="CASCADE"),
-        primary_key=True,
-    ),
-    Column(
-        "network_id",
-        Uuid,
-        ForeignKey("networks.id", ondelete="CASCADE"),
-        primary_key=True,
-        index=True,
-    ),
-    # Order the report presents its networks in, for multi-network comparison.
-    Column("position", Integer, nullable=False, default=0),
-)
-
-
 class Report(Base):
-    """A narrated document over one or more networks.
+    """A document's metadata; the markdown body lives in a workdir file.
 
-    Its own table rather than a blob on the network, because a report may span
-    several networks and "the reports for network X" is the primary read path.
+    Its own table rather than a blob on the network: a report is a project-level
+    artifact, and ``updated_at`` doubles as the save endpoint's concurrency token.
     """
 
     __tablename__ = "reports"
@@ -357,8 +336,6 @@ class Report(Base):
     project: Mapped["Project"] = relationship(foreign_keys=[project_id])
 
     name: Mapped[str] = mapped_column(String(255))
-    # Validated as ReportContent at the API boundary, stored opaque.
-    content: Mapped[Any] = mapped_column(JSON, default=dict)
 
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False
@@ -370,14 +347,6 @@ class Report(Base):
         server_default=func.now(),
         nullable=False,
     )
-
-    networks: Mapped[list["Network"]] = relationship(
-        secondary=report_networks, order_by=report_networks.c.position
-    )
-
-    @property
-    def network_ids(self) -> list[uuid.UUID]:
-        return [n.id for n in self.networks]
 
 
 DEFAULT_SESSION_NAME = "New session"
