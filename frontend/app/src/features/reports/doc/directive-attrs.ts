@@ -10,9 +10,13 @@
  *
  * Escaping is symmetric over exactly `\`, `"` and newline - the only three
  * characters that would otherwise break out of the quoted value or the
- * single-line directive it lives on. Any other `\X` sequence a value happens
- * to contain (e.g. a hand-typed `\t`) is left alone on both sides, so a
- * literal backslash a user typed is never silently eaten.
+ * single-line directive it lives on. Parsing leaves any other `\X` sequence
+ * a value happens to contain (e.g. a hand-typed `\t`) intact rather than
+ * stripping the backslash. The *value* survives that round trip, but its
+ * serialized *bytes* do not stay put: a bare backslash is still a backslash,
+ * so formatAttrs re-escapes it like any other on the next save (`\t`
+ * becomes `\\t`) - the text reads the same, it just normalizes its own
+ * escaping the first time it's written back out.
  */
 
 const ATTR_PATTERN = /([A-Za-z_][\w-]*)=(?:"((?:\\.|[^"\\])*)"|(\S*))/g

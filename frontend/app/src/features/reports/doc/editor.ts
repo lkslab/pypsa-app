@@ -27,6 +27,15 @@ export function newReportEditor(opts: {
 // so it can be skipped by the blank-line collapse below - a code block can
 // legitimately contain several blank lines in a row, and blindly collapsing
 // runs of newlines there would corrupt its content.
+//
+// Known limit: this operates on the final markdown string, not the AST, so
+// it can't tell "stray inter-block spacing" apart from "blank lines that are
+// meaningful content inside an unknownDirective's raw, verbatim-preserved
+// body" the way the fence check above can. A blank-line run of 3+ inside an
+// unrecognized `::name{...}`/`:::name ... :::` construct's own body gets
+// collapsed same as anywhere else, which is a real (if narrow) crack in that
+// node's byte-identical contract - fenced regions are the one case protected
+// here because they're both common and easy to delimit.
 const FENCE_BLOCK = /^```[^\n]*\n[\s\S]*?\n```[ \t]*$/gm
 
 function collapseBlankLines(text: string): string {

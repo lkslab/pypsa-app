@@ -4,12 +4,13 @@
  * nodes that carry the report's own grammar. `@tiptap/markdown` turns that
  * schema into the markdown round trip every node above configures itself for
  * (`markdownTokenName` / `parseMarkdown` / `renderMarkdown` /
- * `markdownTokenizer`). Heading levels are widened to 1-4 even though the
- * report scaffold (and the slash menu, later) only ever inserts H2/H3: the
- * markdown parser stores whatever level a heading token carries regardless of
- * `levels`, and a level missing from that list makes the editor draw the
- * heading one size wrong, so a schema of just [2, 3] would misrender content
- * it still parses and re-serializes correctly.
+ * `markdownTokenizer`). Heading levels are widened to the full 1-6 even
+ * though the report scaffold (and the slash menu, later) only ever inserts
+ * H2/H3: the markdown parser stores whatever level a heading token carries
+ * regardless of `levels`, and `renderHTML` draws any level missing from that
+ * list as `levels[0]` instead (an H5 with only [1, 2, 3, 4] configured drew
+ * as an h1), so anything less than the full range would misrender content it
+ * still parses and re-serializes correctly.
  *
  * Raw HTML stays off - nothing here adds an HTML node or a pass-through parse
  * rule. That does not mean unrecognized HTML survives as literal text: the
@@ -21,7 +22,7 @@
  */
 import type { Extensions } from "@tiptap/core"
 import { Markdown } from "@tiptap/markdown"
-import { Placeholder } from "@tiptap/extension-placeholder"
+import { Placeholder } from "@tiptap/extensions"
 import { Image } from "@tiptap/extension-image"
 import { TableKit } from "@tiptap/extension-table"
 import { StarterKit } from "@tiptap/starter-kit"
@@ -34,7 +35,7 @@ import { UnknownDirective } from "./unknown-directive"
 export function reportExtensions(opts: { placeholder?: string } = {}): Extensions {
   return [
     StarterKit.configure({
-      heading: { levels: [1, 2, 3, 4] },
+      heading: { levels: [1, 2, 3, 4, 5, 6] },
     }),
     TableKit,
     Image,

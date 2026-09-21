@@ -19,7 +19,7 @@ const CONTAINER_OPEN = /^:::([A-Za-z][\w-]*)(\{[^\n]*\})?[ \t]*\n/
 // while scanning, so it can neither open nor close a level.
 const NESTED_OPEN = /^:::([A-Za-z][\w-]*)(?:\{[^\n]*\})?[ \t]*$/
 const CONTAINER_CLOSE = /^:::[ \t]*$/
-const FENCE_LINE = /^```/
+const FENCE_LINE = /^(?:```|~~~)/
 
 type ContainerMatch = { name: string; attrsText?: string; raw: string; inner: string }
 
@@ -123,11 +123,14 @@ export const RowContainer = Node.create({
   },
 
   renderMarkdown: (node, h) => {
-    // A child (a table, in particular) may render with its own leading and
-    // trailing blank line; joined with the container's own spacing that
-    // would otherwise grow by one blank line on every save. Collapsing runs
-    // of 3+ newlines to a single blank line keeps the container idempotent.
-    const rendered = h.renderChildren(node.content ?? [], "\n\n").trim().replace(/\n{3,}/g, "\n\n")
+    // Trim only - do NOT collapse blank-line runs here. A child can be a
+    // fenced code block carrying its own intentional multiple-blank-line
+    // content, and a blind `\n{3,}` replace here has no way to tell that
+    // apart from stray inter-block spacing. `editorMarkdown`'s document-wide
+    // collapse already fixes the one case that needs it (a table's own
+    // leading/trailing newline growing the gap around it) and does so
+    // fence-aware, so nothing is lost by leaving this join alone.
+    const rendered = h.renderChildren(node.content ?? [], "\n\n").trim()
     return `:::row\n\n${rendered}\n\n:::`
   },
 })

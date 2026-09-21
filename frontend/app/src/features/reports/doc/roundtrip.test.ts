@@ -157,6 +157,12 @@ describe("heading levels beyond H2/H3", () => {
     const md = "#### Detail"
     expect(roundtrip(md)).toBe(md)
   })
+
+  it("renders an H5 heading as an actual h5, not h1", () => {
+    const editor = newReportEditor({ content: "##### five", editable: true })
+    expect(editor.getHTML()).toContain("<h5")
+    editor.destroy()
+  })
 })
 
 describe("raw HTML", () => {
@@ -185,6 +191,22 @@ describe("fidelity regressions (review findings)", () => {
   it("a fenced code block containing ::: inside a row is not treated as the closing marker", () => {
     const md = ':::row\n\n```text\n:::\n```\n\nAfter the fence.\n\n:::'
     expect(roundtrip(md)).toBe(md)
+  })
+
+  it("a fenced code block with two consecutive blank lines inside a row round trips byte-stable", () => {
+    const md = ':::row\n\n```text\nline1\n\n\nline2\n```\n\n:::'
+    expect(roundtrip(md)).toBe(md)
+  })
+
+  it("a ~~~ fence containing ::: inside a row survives", () => {
+    const md = ':::row\n\n~~~text\n:::\n~~~\n\nAfter the fence.\n\n:::'
+    const editor = newReportEditor({ content: md, editable: true })
+    const row = editor.getJSON().content?.[0]
+    expect(row?.type).toBe("rowContainer")
+    const types = (row?.content ?? []).map(child => child.type)
+    expect(types).toContain("codeBlock")
+    expect(types).toContain("paragraph")
+    editor.destroy()
   })
 
   it("a stray '::: junk' line inside a row does not close it early", () => {
