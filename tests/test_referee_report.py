@@ -245,22 +245,59 @@ def test_free_floating_italic_paragraph_in_bullets_section_still_fails_bullets_o
     assert "bullets-only" in fail_codes
 
 
-def test_caption_directly_after_embed_still_does_not_trip_bullets_only(
+def test_caption_directly_after_embed_in_results_does_not_trip_bullets_only(
     tmp_path: Path,
 ) -> None:
     """The scaffold's own convention -- one italic caption line right after
-    an embed -- stays exempt."""
-    text = _pre_bundle_report(tmp_path)
-    text = text.replace(
-        "![assumptions](figures/1-assumptions/figure.png)",
-        "![assumptions](figures/1-assumptions/figure.png)\n*house assumptions*",
-    )
+    an embed -- stays exempt. Exercised in Results, not Validation: Results
+    also carries the policy-read paragraph, so `_check_format` actually
+    scans this section's bullets (Validation has no text slot to check at
+    all, so a caption test there never touches `is_caption`)."""
+    text = report_scaffold()
+    text = _fill_todo(text, "policy-read", _filled_bullets(3, "policy read"))
+    src = _figure_file(tmp_path, "1-result")
+    text = _fill_todo(text, "result", f"![result]({src})\n*the run's solved network*")
     _write(tmp_path, text)
 
-    verdict = check_report(tmp_path, "pre-bundle")
+    verdict = check_report(tmp_path, "post-oracle")
 
     fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
     assert "bullets-only" not in fail_codes
+
+
+def test_caption_after_blank_line_following_embed_in_results_still_exempt(
+    tmp_path: Path,
+) -> None:
+    """The idiomatic form -- a blank line between the embed and its italic
+    caption -- must stay exempt too: `prev` tracks the last non-blank line,
+    not the literal previous line."""
+    text = report_scaffold()
+    text = _fill_todo(text, "policy-read", _filled_bullets(3, "policy read"))
+    src = _figure_file(tmp_path, "1-result")
+    text = _fill_todo(text, "result", f"![result]({src})\n\n*the run's solved network*")
+    _write(tmp_path, text)
+
+    verdict = check_report(tmp_path, "post-oracle")
+
+    fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
+    assert "bullets-only" not in fail_codes
+
+
+def test_free_floating_italic_in_results_still_fails_bullets_only(
+    tmp_path: Path,
+) -> None:
+    """A caption exemption never covers an italic paragraph that follows a
+    bullet, not an embed/directive -- exercised in Results, which (unlike
+    Validation) has bullets of its own to check."""
+    text = report_scaffold()
+    replacement = _filled_bullets(3, "policy read") + "\n*a stray italic note*"
+    text = _fill_todo(text, "policy-read", replacement)
+    _write(tmp_path, text)
+
+    verdict = check_report(tmp_path, "post-oracle")
+
+    fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
+    assert "bullets-only" in fail_codes
 
 
 def test_stray_prose_in_figure_only_section_does_not_trip_bullets_only(

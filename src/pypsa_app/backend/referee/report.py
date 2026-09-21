@@ -355,8 +355,11 @@ def _section_bullets(
     TODO lines and directive lines are transparent to this scan, exactly as
     an image embed already was: they carry no prose to check. An italic
     caption line is transparent too, but only directly after the embed or
-    directive line it captions -- a free-floating italic paragraph is still
-    prose where bullets belong.
+    directive line it captions -- a blank line between the two is still
+    "directly after" (the idiomatic `![...]`, blank line, `*caption*`
+    form), so `prev` tracks the last non-blank line, not the literal
+    previous one. A free-floating italic paragraph elsewhere is still prose
+    where bullets belong.
     """
     bullets: list[int] = []
     bad: list[str] = []
@@ -365,7 +368,8 @@ def _section_bullets(
     for line in _strip_comments(lines[span[0] + 1 : span[1]]):
         if _FENCE_RE.match(line):
             fenced = not fenced
-            prev = line
+            if line.strip():
+                prev = line
             continue
         is_caption = _CAPTION_RE.match(line) and (
             _EMBED_RE.search(prev) or _DIRECTIVE_RE.match(prev)
@@ -386,7 +390,8 @@ def _section_bullets(
                     bullets[-1] += len(text.split())
                 else:
                     bad.append(line.strip())
-        prev = line
+        if line.strip():
+            prev = line
     return bullets, bad
 
 

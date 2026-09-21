@@ -82,11 +82,11 @@ prose. Confirmed content lands in its section the turn it is confirmed,
 except Results, which waits for a run; Problem Statement stays a living
 list, rewritten as agreement sharpens, never an append log. Each slot
 carries one visible `*TODO (id): ...*` line; filling a slot means deleting
-its TODO line. tracker.yaml settles the same
-agreements as typed keys, {value, why}, written the same turn as the report
-bullet, never a proposal and never a silent default. After every artifact
-edit, call `check_artifacts("scoping")` and fix every [FAIL] finding before
-moving on; [WARN] findings are advisory.
+its TODO line. tracker.yaml settles the same agreements as typed keys,
+{value, why}, written the same turn as the report bullet, never a proposal
+and never a silent default. After every artifact edit, call
+`check_artifacts("scoping")` and fix every [FAIL] finding before moving on;
+[WARN] findings are advisory.
 
 The decision tree. Route the scoping conversation in this order, loading
 only what the next step needs:
