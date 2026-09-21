@@ -507,3 +507,16 @@ html:not(.dark) [data-slot="input-group"] [data-slot="input-group-control"] {
 .report-drag-handle[data-dragging="true"] {
   cursor: grabbing;
 }
+
+/* The floating table of contents only has room from 1,280px per the report
+   page's global constraints, but design-lint bans Tailwind's sm/xl/2xl
+   breakpoint variants outright - hence a plain class with its own explicit
+   media query here instead of `hidden xl:block` in the component. */
+.report-toc {
+  display: none;
+}
+@media (min-width: 1280px) {
+  .report-toc {
+    display: block;
+  }
+}
