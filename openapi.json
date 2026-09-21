@@ -1434,34 +1434,6 @@
     "title": "BackendResponse",
     "type": "object"
    },
-   "BatchStatisticsParams": {
-    "description": "Several statistics over one load of the same networks.",
-    "properties": {
-     "network_ids": {
-      "items": {
-       "type": "string"
-      },
-      "minItems": 1,
-      "title": "Network Ids",
-      "type": "array"
-     },
-     "specs": {
-      "items": {
-       "$ref": "#/components/schemas/StatisticSpec"
-      },
-      "maxItems": 30,
-      "minItems": 1,
-      "title": "Specs",
-      "type": "array"
-     }
-    },
-    "required": [
-     "network_ids",
-     "specs"
-    ],
-    "title": "BatchStatisticsParams",
-    "type": "object"
-   },
    "Body_create_agent_figure_api_v1_agent_figures_post": {
     "properties": {
      "caption": {
@@ -1574,24 +1546,6 @@
     "title": "Body_upload_project_workdir_file_api_v1_projects__project_id__workdir_files_post",
     "type": "object"
    },
-   "CachedNetworkEntry": {
-    "properties": {
-     "cached_at": {
-      "title": "Cached At",
-      "type": "string"
-     },
-     "record_path": {
-      "title": "Record Path",
-      "type": "string"
-     }
-    },
-    "required": [
-     "record_path",
-     "cached_at"
-    ],
-    "title": "CachedNetworkEntry",
-    "type": "object"
-   },
    "ChangeCardPart": {
     "description": "The files a turn changed in the workflow tree, with the two tree SHAs.",
     "properties": {
@@ -1681,27 +1635,6 @@
       "type": "object"
      },
      "statistic": {
-      "enum": [
-       "capacity_factor",
-       "capex",
-       "curtailment",
-       "energy_balance",
-       "expanded_capacity",
-       "expanded_capex",
-       "fom",
-       "installed_capacity",
-       "installed_capex",
-       "market_value",
-       "opex",
-       "optimal_capacity",
-       "overnight_cost",
-       "prices",
-       "revenue",
-       "supply",
-       "system_cost",
-       "transmission",
-       "withdrawal"
-      ],
       "title": "Statistic",
       "type": "string"
      },
@@ -1716,16 +1649,6 @@
       "type": "string"
      },
      "viz": {
-      "enum": [
-       "area",
-       "bar",
-       "box",
-       "histogram",
-       "line",
-       "map",
-       "scatter",
-       "violin"
-      ],
       "title": "Viz",
       "type": "string"
      },
@@ -2232,27 +2155,6 @@
       "type": "object"
      },
      "statistic": {
-      "enum": [
-       "capacity_factor",
-       "capex",
-       "curtailment",
-       "energy_balance",
-       "expanded_capacity",
-       "expanded_capex",
-       "fom",
-       "installed_capacity",
-       "installed_capex",
-       "market_value",
-       "opex",
-       "optimal_capacity",
-       "overnight_cost",
-       "prices",
-       "revenue",
-       "supply",
-       "system_cost",
-       "transmission",
-       "withdrawal"
-      ],
       "title": "Statistic",
       "type": "string"
      },
@@ -3337,52 +3239,6 @@
     "title": "MonitorResponse",
     "type": "object"
    },
-   "NetworkCacheStatsResponse": {
-    "properties": {
-     "cached_networks": {
-      "items": {
-       "$ref": "#/components/schemas/CachedNetworkEntry"
-      },
-      "title": "Cached Networks",
-      "type": "array"
-     },
-     "hit_rate_percent": {
-      "title": "Hit Rate Percent",
-      "type": "number"
-     },
-     "hits": {
-      "title": "Hits",
-      "type": "integer"
-     },
-     "max_size": {
-      "title": "Max Size",
-      "type": "integer"
-     },
-     "misses": {
-      "title": "Misses",
-      "type": "integer"
-     },
-     "size": {
-      "title": "Size",
-      "type": "integer"
-     },
-     "ttl_seconds": {
-      "title": "Ttl Seconds",
-      "type": "integer"
-     }
-    },
-    "required": [
-     "size",
-     "max_size",
-     "ttl_seconds",
-     "hits",
-     "misses",
-     "hit_rate_percent",
-     "cached_networks"
-    ],
-    "title": "NetworkCacheStatsResponse",
-    "type": "object"
-   },
    "NetworkListMeta": {
     "description": "Extended pagination meta with network-specific fields",
     "properties": {
@@ -3711,72 +3567,409 @@
     "title": "PermissionsResponse",
     "type": "object"
    },
-   "PlotParams": {
-    "description": "Request schema for plot generation (extends StatisticsParams with plot_type)",
+   "PlotBatchError": {
     "properties": {
-     "network_ids": {
-      "description": "List of network UUIDs (single or multiple)",
+     "detail": {
+      "title": "Detail",
+      "type": "string"
+     },
+     "status": {
+      "title": "Status",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "status",
+     "detail"
+    ],
+    "title": "PlotBatchError",
+    "type": "object"
+   },
+   "PlotBatchItem": {
+    "properties": {
+     "error": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PlotBatchError"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "ok": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PlotRenderResponse"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "title": "PlotBatchItem",
+    "type": "object"
+   },
+   "PlotBatchRequest": {
+    "additionalProperties": false,
+    "properties": {
+     "specs": {
+      "items": {
+       "$ref": "#/components/schemas/PlotBatchSpec"
+      },
+      "maxItems": 30,
+      "minItems": 1,
+      "title": "Specs",
+      "type": "array"
+     }
+    },
+    "required": [
+     "specs"
+    ],
+    "title": "PlotBatchRequest",
+    "type": "object"
+   },
+   "PlotBatchResponse": {
+    "properties": {
+     "results": {
+      "additionalProperties": {
+       "$ref": "#/components/schemas/PlotBatchItem"
+      },
+      "title": "Results",
+      "type": "object"
+     }
+    },
+    "required": [
+     "results"
+    ],
+    "title": "PlotBatchResponse",
+    "type": "object"
+   },
+   "PlotBatchSpec": {
+    "additionalProperties": false,
+    "properties": {
+     "key": {
+      "title": "Key",
+      "type": "string"
+     },
+     "kind": {
+      "title": "Kind",
+      "type": "string"
+     },
+     "network_id": {
+      "format": "uuid",
+      "title": "Network Id",
+      "type": "string"
+     },
+     "params": {
+      "additionalProperties": true,
+      "title": "Params",
+      "type": "object"
+     }
+    },
+    "required": [
+     "key",
+     "kind",
+     "network_id"
+    ],
+    "title": "PlotBatchSpec",
+    "type": "object"
+   },
+   "PlotFrameDefaults": {
+    "description": "A kind's own wording for the frame it renders, before any client override.",
+    "properties": {
+     "subtitle": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Subtitle"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "unit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Unit"
+     }
+    },
+    "required": [
+     "title"
+    ],
+    "title": "PlotFrameDefaults",
+    "type": "object"
+   },
+   "PlotFramePayload": {
+    "properties": {
+     "columns": {
       "items": {
        "type": "string"
       },
-      "minItems": 1,
-      "title": "Network Ids",
+      "title": "Columns",
       "type": "array"
      },
-     "parameters": {
-      "additionalProperties": true,
-      "description": "Parameters for the statistics method",
-      "title": "Parameters",
-      "type": "object"
+     "rows": {
+      "items": {
+       "items": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "type": "array"
+      },
+      "title": "Rows",
+      "type": "array"
+     }
+    },
+    "required": [
+     "columns",
+     "rows"
+    ],
+    "title": "PlotFramePayload",
+    "type": "object"
+   },
+   "PlotKindInfo": {
+    "description": "One registered kind, as `GET /plots/kinds` lists it.",
+    "properties": {
+     "chart_types": {
+      "items": {
+       "enum": [
+        "bar",
+        "horizontal_bar",
+        "stacked_bar",
+        "line",
+        "area",
+        "heatmap"
+       ],
+       "type": "string"
+      },
+      "title": "Chart Types",
+      "type": "array"
      },
-     "plot_type": {
-      "description": "Plot method (e.g., 'bar', 'area', 'line')",
+     "default_chart": {
       "enum": [
-       "area",
        "bar",
-       "box",
-       "histogram",
+       "horizontal_bar",
+       "stacked_bar",
        "line",
-       "map",
-       "scatter",
-       "violin"
+       "area",
+       "heatmap"
       ],
-      "title": "Plot Type",
+      "title": "Default Chart",
       "type": "string"
      },
-     "statistic": {
-      "description": "Statistics method to call",
-      "enum": [
-       "capacity_factor",
-       "capex",
-       "curtailment",
-       "energy_balance",
-       "expanded_capacity",
-       "expanded_capex",
-       "fom",
-       "installed_capacity",
-       "installed_capex",
-       "market_value",
-       "opex",
-       "optimal_capacity",
-       "overnight_cost",
-       "prices",
-       "revenue",
-       "supply",
-       "system_cost",
-       "transmission",
-       "withdrawal"
-      ],
-      "title": "Statistic",
+     "frame_defaults": {
+      "$ref": "#/components/schemas/PlotFrameDefaults"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "needs_results": {
+      "title": "Needs Results",
+      "type": "boolean"
+     },
+     "params": {
+      "items": {
+       "$ref": "#/components/schemas/PlotParamFieldInfo"
+      },
+      "title": "Params",
+      "type": "array"
+     },
+     "title": {
+      "title": "Title",
       "type": "string"
      }
     },
     "required": [
-     "network_ids",
-     "statistic",
-     "plot_type"
+     "name",
+     "title",
+     "needs_results",
+     "chart_types",
+     "default_chart",
+     "params",
+     "frame_defaults"
     ],
-    "title": "PlotParams",
+    "title": "PlotKindInfo",
+    "type": "object"
+   },
+   "PlotKindsResponse": {
+    "properties": {
+     "kinds": {
+      "items": {
+       "$ref": "#/components/schemas/PlotKindInfo"
+      },
+      "title": "Kinds",
+      "type": "array"
+     }
+    },
+    "required": [
+     "kinds"
+    ],
+    "title": "PlotKindsResponse",
+    "type": "object"
+   },
+   "PlotParamFieldInfo": {
+    "description": "One `params_model` field, as the client needs to build a control for it.",
+    "properties": {
+     "choices": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Choices"
+     },
+     "default": {
+      "title": "Default"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "required": {
+      "title": "Required",
+      "type": "boolean"
+     },
+     "role": {
+      "anyOf": [
+       {
+        "enum": [
+         "bus_carrier",
+         "component",
+         "source",
+         "step",
+         "chart"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Role"
+     },
+     "type": {
+      "enum": [
+       "string",
+       "number",
+       "boolean",
+       "enum"
+      ],
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "type",
+     "required"
+    ],
+    "title": "PlotParamFieldInfo",
+    "type": "object"
+   },
+   "PlotRenderRequest": {
+    "additionalProperties": false,
+    "properties": {
+     "kind": {
+      "title": "Kind",
+      "type": "string"
+     },
+     "network_id": {
+      "format": "uuid",
+      "title": "Network Id",
+      "type": "string"
+     },
+     "params": {
+      "additionalProperties": true,
+      "title": "Params",
+      "type": "object"
+     }
+    },
+    "required": [
+     "kind",
+     "network_id"
+    ],
+    "title": "PlotRenderRequest",
+    "type": "object"
+   },
+   "PlotRenderResponse": {
+    "properties": {
+     "chart": {
+      "enum": [
+       "bar",
+       "horizontal_bar",
+       "stacked_bar",
+       "line",
+       "area",
+       "heatmap"
+      ],
+      "title": "Chart",
+      "type": "string"
+     },
+     "frame": {
+      "$ref": "#/components/schemas/PlotFramePayload"
+     },
+     "frame_defaults": {
+      "$ref": "#/components/schemas/PlotFrameDefaults"
+     },
+     "kind": {
+      "title": "Kind",
+      "type": "string"
+     },
+     "network_id": {
+      "format": "uuid",
+      "title": "Network Id",
+      "type": "string"
+     },
+     "option": {
+      "additionalProperties": true,
+      "title": "Option",
+      "type": "object"
+     },
+     "params": {
+      "additionalProperties": true,
+      "title": "Params",
+      "type": "object"
+     }
+    },
+    "required": [
+     "kind",
+     "network_id",
+     "chart",
+     "params",
+     "option",
+     "frame",
+     "frame_defaults"
+    ],
+    "title": "PlotRenderResponse",
     "type": "object"
    },
    "ProjectContentsResponse": {
@@ -5982,104 +6175,6 @@
     "title": "SourceValuesResponse",
     "type": "object"
    },
-   "StatisticSpec": {
-    "description": "One statistic in a batch, tagged with the key its result comes back under.",
-    "properties": {
-     "key": {
-      "description": "Caller's id for this spec",
-      "title": "Key",
-      "type": "string"
-     },
-     "parameters": {
-      "additionalProperties": true,
-      "title": "Parameters",
-      "type": "object"
-     },
-     "statistic": {
-      "enum": [
-       "capacity_factor",
-       "capex",
-       "curtailment",
-       "energy_balance",
-       "expanded_capacity",
-       "expanded_capex",
-       "fom",
-       "installed_capacity",
-       "installed_capex",
-       "market_value",
-       "opex",
-       "optimal_capacity",
-       "overnight_cost",
-       "prices",
-       "revenue",
-       "supply",
-       "system_cost",
-       "transmission",
-       "withdrawal"
-      ],
-      "title": "Statistic",
-      "type": "string"
-     }
-    },
-    "required": [
-     "key",
-     "statistic"
-    ],
-    "title": "StatisticSpec",
-    "type": "object"
-   },
-   "StatisticsParams": {
-    "description": "Request for statistics data\n\nFor single network: Maps to Network.statistics.<statistic>(<parameters>)\nFor multiple networks:\n    Maps to NetworkCollection.statistics.<statistic>(<parameters>)",
-    "properties": {
-     "network_ids": {
-      "description": "List of network UUIDs (single or multiple)",
-      "items": {
-       "type": "string"
-      },
-      "minItems": 1,
-      "title": "Network Ids",
-      "type": "array"
-     },
-     "parameters": {
-      "additionalProperties": true,
-      "description": "Parameters for the statistics method",
-      "title": "Parameters",
-      "type": "object"
-     },
-     "statistic": {
-      "description": "Statistics method to call",
-      "enum": [
-       "capacity_factor",
-       "capex",
-       "curtailment",
-       "energy_balance",
-       "expanded_capacity",
-       "expanded_capex",
-       "fom",
-       "installed_capacity",
-       "installed_capex",
-       "market_value",
-       "opex",
-       "optimal_capacity",
-       "overnight_cost",
-       "prices",
-       "revenue",
-       "supply",
-       "system_cost",
-       "transmission",
-       "withdrawal"
-      ],
-      "title": "Statistic",
-      "type": "string"
-     }
-    },
-    "required": [
-     "network_ids",
-     "statistic"
-    ],
-    "title": "StatisticsParams",
-    "type": "object"
-   },
    "SubagentDispatchRequest": {
     "description": "A parent turn's dispatch call, relayed to the back channel to spawn\nthe child session.",
     "properties": {
@@ -7133,50 +7228,6 @@
      }
     },
     "summary": "Set Backend Allowlist",
-    "tags": [
-     "admin"
-    ]
-   }
-  },
-  "/api/v1/admin/cache/networks": {
-   "delete": {
-    "description": "Clear this worker's in-memory PyPSA network cache.",
-    "operationId": "clear_network_cache_api_v1_admin_cache_networks_delete",
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/MessageResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     }
-    },
-    "summary": "Clear Network Cache",
-    "tags": [
-     "admin"
-    ]
-   }
-  },
-  "/api/v1/admin/cache/networks/stats": {
-   "get": {
-    "description": "Get in-memory PyPSA network cache statistics",
-    "operationId": "get_network_cache_stats_api_v1_admin_cache_networks_stats_get",
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/NetworkCacheStatsResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     }
-    },
-    "summary": "Get Network Cache Stats",
     "tags": [
      "admin"
     ]
@@ -10761,7 +10812,7 @@
   },
   "/api/v1/networks/{network_id}/export": {
    "get": {
-    "description": "Build the network on demand and hand it back as netCDF.\n\nGenerated fresh into a temp file per request and unlinked once the\nresponse has streamed. The LRU behind `load_network` caches the built\n`pypsa.Network`, never these bytes, so nothing netcdf is stored.",
+    "description": "Build the network on demand and hand it back as netCDF.\n\n`load_network` builds fresh on every call - records are immutable, so\nthere is nothing to invalidate, and the route sits behind the expensive\nrate limit. Generated into a temp file per request and unlinked once the\nresponse has streamed; nothing netcdf is stored.",
     "operationId": "export_network_api_v1_networks__network_id__export_get",
     "parameters": [
      {
@@ -11211,15 +11262,15 @@
     ]
    }
   },
-  "/api/v1/plots/generate": {
+  "/api/v1/plots/batch": {
    "post": {
-    "description": "Generate plot from PyPSA network or NetworkCollection statistics",
-    "operationId": "generate_plot_api_v1_plots_generate_post",
+    "description": "Render every spec in one request, each spec's failure kept to itself.",
+    "operationId": "post_plot_batch_api_v1_plots_batch_post",
     "requestBody": {
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/PlotParams"
+        "$ref": "#/components/schemas/PlotBatchRequest"
        }
       }
      },
@@ -11230,7 +11281,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/TaskQueuedResponse"
+         "$ref": "#/components/schemas/PlotBatchResponse"
         }
        }
       },
@@ -11247,7 +11298,71 @@
       "description": "Validation Error"
      }
     },
-    "summary": "Generate Plot",
+    "summary": "Post Plot Batch",
+    "tags": [
+     "plots"
+    ]
+   }
+  },
+  "/api/v1/plots/kinds": {
+   "get": {
+    "description": "Every registered plot kind, with its own param fields.",
+    "operationId": "get_plot_kinds_api_v1_plots_kinds_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PlotKindsResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Get Plot Kinds",
+    "tags": [
+     "plots"
+    ]
+   }
+  },
+  "/api/v1/plots/render": {
+   "post": {
+    "description": "Render one chart for one network, computed fresh from its record.\n\nDeliberately does not pre-check `network.record_missing` the way the\nother network routes do: that stat would run on every call, including a\ncache hit, defeating the cache's own guarantee that a hit never touches\nthe record. `render_plot`'s compute closure checks it instead, so the\ncheck only happens on a miss - see `RecordMissingError`.",
+    "operationId": "post_plot_render_api_v1_plots_render_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PlotRenderRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PlotRenderResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Post Plot Render",
     "tags": [
      "plots"
     ]
@@ -13425,90 +13540,6 @@
     "summary": "Update Agent Llm Settings",
     "tags": [
      "settings"
-    ]
-   }
-  },
-  "/api/v1/statistics/": {
-   "post": {
-    "description": "Get raw statistics data without plotting",
-    "operationId": "get_statistics_api_v1_statistics__post",
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/StatisticsParams"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/TaskQueuedResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get Statistics",
-    "tags": [
-     "statistics"
-    ]
-   }
-  },
-  "/api/v1/statistics/batch": {
-   "post": {
-    "description": "Get several statistics in one task, keyed by the caller's spec keys.\n\nA report mounts a dozen blocks at once; this is what keeps that one task\nand one network load instead of a dozen of each.",
-    "operationId": "get_statistics_batch_api_v1_statistics_batch_post",
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/BatchStatisticsParams"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/TaskQueuedResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get Statistics Batch",
-    "tags": [
-     "statistics"
     ]
    }
   },

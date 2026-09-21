@@ -1,8 +1,8 @@
 """The map lens' payload, one bus carrier's locations, branches, units and conversions.
 
 Pure pandas over the two frame readers `services.record` exposes
-(`static_table`, `connection_table`). Never builds a `pypsa.Network` and never
-touches the network cache, so a map read stays cheap next to the component
+(`static_table`, `connection_table`). Reads the record directly, never
+building a `pypsa.Network`, so a map read stays cheap next to the component
 table endpoints it sits beside.
 
 An attached bus, such as a hydrogen bus riding on an electricity bus' site,

@@ -11,7 +11,6 @@ import httpx
 from prefect import flow
 from prefect.context import FlowRunContext, get_run_context
 
-from pypsa_app.backend.cache import cache
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.observability.correlation import bound
 from pypsa_app.backend.observability.logging import configure_logging
@@ -22,13 +21,6 @@ from pypsa_app.backend.services.network_import import (
     import_network_file,
 )
 from pypsa_app.backend.services.project_registry import clone_and_register
-from pypsa_app.backend.services.statistics import get_plot as get_plot_service
-from pypsa_app.backend.services.statistics import (
-    get_statistics as get_statistics_service,
-)
-from pypsa_app.backend.services.statistics import (
-    get_statistics_batch as get_statistics_batch_service,
-)
 from pypsa_app.backend.services.uploads import make_temp_path, stream_to_file_with_limit
 from pypsa_app.backend.services.workspace import (
     clone_workspace,
@@ -90,58 +82,6 @@ def _execute(name: str, func: Callable[..., Any], **kwargs: Any) -> TaskResult:
                     status="error", task_id=task_id, error=sanitize_task_error(e)
                 ).model_dump(mode="json"),
             )
-
-
-@flow(persist_result=True)
-def get_statistics_flow(
-    *, record_paths: list[str], statistic: str, parameters: dict[str, Any]
-) -> TaskResult:
-    """Background flow for statistics generation"""
-    func = cache("statistics", ttl=settings.plot_cache_ttl)(get_statistics_service)
-    return _execute(
-        "Statistics generation",
-        func,
-        record_paths=record_paths,
-        statistic=statistic,
-        parameters=parameters,
-    )
-
-
-@flow(persist_result=True)
-def get_statistics_batch_flow(
-    *, record_paths: list[str], specs: list[dict[str, Any]]
-) -> TaskResult:
-    """Background flow for several statistics over one network load.
-
-    Uncached as a whole. The service caches each spec individually, so a batch
-    that differs by one block still reuses the rest.
-    """
-    return _execute(
-        "Statistics batch",
-        get_statistics_batch_service,
-        record_paths=record_paths,
-        specs=specs,
-    )
-
-
-@flow(persist_result=True)
-def get_plot_flow(
-    *,
-    record_paths: list[str],
-    statistic: str,
-    plot_type: str,
-    parameters: dict[str, Any],
-) -> TaskResult:
-    """Background flow for plot generation"""
-    func = cache("plot", ttl=settings.plot_cache_ttl)(get_plot_service)
-    return _execute(
-        "Plot generation",
-        func,
-        record_paths=record_paths,
-        statistic=statistic,
-        plot_type=plot_type,
-        parameters=parameters,
-    )
 
 
 def _import_from_file(

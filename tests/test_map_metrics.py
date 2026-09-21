@@ -19,11 +19,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.networks import router as networks_router
-from pypsa_app.backend.cache import get_network_cache
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Network
+from pypsa_app.backend.services import record as record_module
 from pypsa_app.backend.services.record import RecordError, record_sql
-from tests.helpers.networks import solved, write_record_network
+from tests.helpers.networks import sited_network, solved, write_record_network
 
 if TYPE_CHECKING:
     import uuid
@@ -35,69 +35,6 @@ if TYPE_CHECKING:
 @pytest.fixture
 def app(app_factory) -> FastAPI:
     return app_factory((networks_router, "/networks"))
-
-
-def _sited_network() -> pypsa.Network:
-    """AC buses a0..a2, H2 buses h0/h1, one of each branch shape.
-
-    `line1` and `tr1` are plain AC transmission. `dc1` is a transmission link
-    with its own carrier. `electro1` is a conversion link (one AC port, one H2
-    port). `conv3` is a three-port link transmitting AC (bus0/bus1) while also
-    converting to H2 at bus2, so it counts `p_nom * efficiency2` there.
-    `pipeline1` is H2-H2 transmission. Every carrier is registered and no
-    member shares a name with one, which a record refuses.
-    """
-    n = pypsa.Network()
-    n.set_snapshots(pd.date_range("2024-01-01", periods=2, freq="h"))
-    n.add(
-        "Carrier",
-        [
-            "AC",
-            "H2",
-            "AC line",
-            "DC",
-            "electrolysis",
-            "threeport",
-            "wind",
-            "solar",
-            "battery",
-            "hydrogen storage",
-            "H2 pipeline",
-        ],
-    )
-    n.add("Bus", ["a0", "a1", "a2"], carrier="AC")
-    n.add("Bus", ["h0", "h1"], carrier="H2")
-
-    n.add("Line", "line1", bus0="a0", bus1="a1", s_nom=100.0, carrier="AC line")
-    n.add("Transformer", "tr1", bus0="a1", bus1="a2", s_nom=50.0)
-    n.add("Link", "dc1", bus0="a0", bus1="a2", carrier="DC", p_nom=20.0)
-    n.add(
-        "Link",
-        "electro1",
-        bus0="a0",
-        bus1="h0",
-        carrier="electrolysis",
-        p_nom=10.0,
-        efficiency=0.7,
-    )
-    n.add(
-        "Link",
-        "conv3",
-        bus0="a0",
-        bus1="a1",
-        bus2="h0",
-        carrier="threeport",
-        p_nom=5.0,
-        efficiency=0.5,
-        efficiency2=0.3,
-    )
-    n.add("Link", "pipeline1", bus0="h0", bus1="h1", carrier="H2 pipeline", p_nom=12.0)
-    n.add("Generator", "wind1", bus="a0", carrier="wind", p_nom=10.0)
-    n.add("Generator", "solarX", bus="a1", carrier="solar", p_nom=5.0, active=False)
-    n.add("StorageUnit", "batt1", bus="a2", carrier="battery", p_nom=15.0)
-    n.add("Store", "store1", bus="h0", carrier="hydrogen storage", e_nom=8.0)
-    n.add("Load", "load1", bus="a1")
-    return n
 
 
 @dataclass(frozen=True)
@@ -123,7 +60,7 @@ class Sited:
 
 @pytest.fixture
 def sited(app: FastAPI, tmp_path: Path) -> Sited:
-    network = _sited_network()
+    network = sited_network()
     network_id = write_record_network(network, tmp_path)
     return Sited(MetricsClient(TestClient(app), network_id), network)
 
@@ -219,14 +156,26 @@ def test_a_missing_record_reads_as_gone(sited: Sited) -> None:
     assert res.json()["detail"] == "Network record not found"
 
 
-def test_reading_metrics_never_builds_the_network(sited: Sited) -> None:
-    cache = get_network_cache()
-    cache.clear()
+def test_reading_metrics_never_builds_the_network(
+    sited: Sited, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The metrics route reads the record through the SQL door, never through
+    a full `pypsa.Network` build.
+
+    Patches the deepest build seam, `PyPSA.build` itself, rather than
+    `record_module.build_network`: `network_load.load_network` imports
+    `build_network` by name, so a patch on the module attribute never reaches
+    that already-bound reference. `PyPSA` is a shared singleton, so patching
+    its `build` method catches every path that ends up calling it.
+    """
+
+    def _boom(record: object) -> pypsa.Network:
+        msg = f"PyPSA.build should never be called, got {record}"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr(record_module.PyPSA, "build", _boom)
 
     sited.client.fetch()
-
-    assert cache.stats()["size"] == 0
-    assert cache.stats()["misses"] == 0
 
 
 def test_an_unsolved_record_reports_no_results(sited: Sited) -> None:

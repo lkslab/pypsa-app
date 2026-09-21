@@ -329,8 +329,9 @@ class Settings(BaseSettings):
         default=2,
         ge=1,
         description=(
-            "How many background task flows (imports, plots, statistics, "
-            "workspace setup) one serve loop executes at once."
+            "How many background task flows (imports, workspace setup) one "
+            "serve loop executes at once. Plots are served synchronously, "
+            "not queued as flows."
         ),
         json_schema_extra={"category": "Tasks"},
     )
@@ -644,25 +645,10 @@ class Settings(BaseSettings):
     )
     plot_cache_ttl: int = Field(
         default=86400,
-        description="Time-to-live in seconds for plot cache entries",
-        json_schema_extra={
-            "server_only": True,
-            "category": "Redis",
-            "depends_on": "redis_url",
-        },
-    )
-    network_cache_ttl: int = Field(
-        default=7200,
-        description="Time-to-live in seconds for network cache entries",
-        json_schema_extra={
-            "server_only": True,
-            "category": "Redis",
-            "depends_on": "redis_url",
-        },
-    )
-    max_cache_size_mb: int = Field(
-        default=50,
-        description="Maximum cache size in megabytes",
+        description=(
+            "Time-to-live in seconds for the plot registry's Redis cache "
+            "entries, keyed by record, plot kind and params."
+        ),
         json_schema_extra={
             "server_only": True,
             "category": "Redis",
@@ -688,7 +674,10 @@ class Settings(BaseSettings):
     )
     ratelimit_expensive: str = Field(
         default="60/minute;600/hour",
-        description="Rate limit for task queueing routes (plots, statistics).",
+        description=(
+            "Rate limit for the app's expensive synchronous routes "
+            "(network export, plot render and batch)."
+        ),
         json_schema_extra={"server_only": True, "category": "Rate limiting"},
     )
     trust_cloudflare_ip: bool = Field(

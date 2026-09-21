@@ -19,9 +19,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.networks import router as networks_router
-from pypsa_app.backend.cache import get_network_cache
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Network, Project
+from pypsa_app.backend.services import record as record_module
 from pypsa_app.backend.services.record import write_network_record
 
 if TYPE_CHECKING:
@@ -223,15 +223,26 @@ def test_name_eq_on_a_name_no_component_has_is_an_empty_page(tables: Tables) -> 
     assert body["total"] == 0
 
 
-def test_reading_a_page_never_builds_the_network(tables: Tables) -> None:
-    cache = get_network_cache()
-    cache.clear()
+def test_reading_a_page_never_builds_the_network(
+    tables: Tables, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The table route reads the record through the SQL door, never through a
+    full `pypsa.Network` build.
+
+    Patches the deepest build seam, `PyPSA.build` itself, rather than
+    `record_module.build_network`: `network_load.load_network` imports
+    `build_network` by name, so a patch on the module attribute never reaches
+    that already-bound reference. `PyPSA` is a shared singleton, so patching
+    its `build` method catches every path that ends up calling it.
+    """
+
+    def _boom(record: object) -> pypsa.Network:
+        msg = f"PyPSA.build should never be called, got {record}"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr(record_module.PyPSA, "build", _boom)
 
     tables.page("Bus")
-
-    # A built network would have been looked for here, hit or miss.
-    assert cache.stats()["size"] == 0
-    assert cache.stats()["misses"] == 0
 
 
 def test_an_unknown_component_is_a_404(tables: Tables) -> None:

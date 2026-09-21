@@ -1,68 +1,39 @@
-"""The statistics wire format.
+"""JSON-safety helpers shared by the plot registry.
 
-The client draws from these three keys alone, so the shape is the contract: a
-MultiIndex arrives as lists of levels (not a stringified Python tuple to be
-regex-parsed back apart), and columns say whether they are snapshots.
+Neither NaN nor inf survives a JSON round trip, so both collapse to ``None``
+before a payload leaves the process.
 """
 
 import numpy as np
-import pandas as pd
 
-from pypsa_app.backend.utils.serializers import serialize_df
-
-
-def test_a_flat_frame_keeps_one_level_per_label() -> None:
-    df = pd.DataFrame({"a": [1.0, 2.0]}, index=["coal", "wind"])
-
-    payload = serialize_df(df)
-
-    assert payload["index"] == [["coal"], ["wind"]]
-    assert payload["columns"] == [["a"]]
-    assert payload["data"] == [[1.0], [2.0]]
-    assert payload["columns_kind"] == "category"
+from pypsa_app.backend.utils.serializers import clean_float, is_nonfinite_float
 
 
-def test_a_multiindex_arrives_as_its_levels() -> None:
-    index = pd.MultiIndex.from_tuples([("Generator", "coal"), ("Generator", "wind")])
-    df = pd.DataFrame({"value": [3.0, 4.0]}, index=index)
-
-    payload = serialize_df(df)
-
-    assert payload["index"] == [["Generator", "coal"], ["Generator", "wind"]]
+def test_is_nonfinite_float_is_true_for_nan_and_inf() -> None:
+    assert is_nonfinite_float(float("nan"))
+    assert is_nonfinite_float(float("inf"))
+    assert is_nonfinite_float(float("-inf"))
 
 
-def test_datetime_columns_are_iso_and_declared_as_such() -> None:
-    columns = pd.DatetimeIndex(["2026-01-01 00:00", "2026-01-01 01:00"])
-    df = pd.DataFrame([[1.0, 2.0]], index=["coal"], columns=columns)
-
-    payload = serialize_df(df)
-
-    assert payload["columns_kind"] == "datetime"
-    assert payload["columns"] == [["2026-01-01T00:00:00"], ["2026-01-01T01:00:00"]]
+def test_is_nonfinite_float_is_false_for_finite_values_and_non_floats() -> None:
+    assert not is_nonfinite_float(1.0)
+    assert not is_nonfinite_float(0)
+    assert not is_nonfinite_float("nan")
+    assert not is_nonfinite_float(None)
 
 
-def test_a_series_becomes_a_one_column_frame() -> None:
-    series = pd.Series([1.5, 2.5], index=["coal", "wind"])
-
-    payload = serialize_df(series)
-
-    assert payload["columns"] == [["value"]]
-    assert payload["index"] == [["coal"], ["wind"]]
-    assert payload["data"] == [[1.5], [2.5]]
+def test_clean_float_passes_finite_numbers_through() -> None:
+    assert clean_float(1) == 1.0
+    assert clean_float(1.5) == 1.5
 
 
-def test_nan_and_inf_become_null_since_json_has_neither() -> None:
-    df = pd.DataFrame({"a": [np.nan, np.inf, 1.0]})
+def test_clean_float_maps_none_and_nonfinite_to_none() -> None:
+    assert clean_float(None) is None
+    assert clean_float(np.nan) is None
+    assert clean_float(float("inf")) is None
+    assert clean_float(float("-inf")) is None
 
-    payload = serialize_df(df)
 
-    assert payload["data"] == [[None], [None], [1.0]]
-
-
-def test_a_multiindex_series_keeps_both_levels() -> None:
-    index = pd.MultiIndex.from_tuples([("Generator", "coal"), ("Link", "H2")])
-    series = pd.Series([1.0, 2.0], index=index)
-
-    payload = serialize_df(series)
-
-    assert payload["index"] == [["Generator", "coal"], ["Link", "H2"]]
+def test_clean_float_maps_unconvertible_values_to_none() -> None:
+    assert clean_float("not-a-number") is None
+    assert clean_float(object()) is None

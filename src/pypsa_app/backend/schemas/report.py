@@ -13,7 +13,6 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from pypsa_app.backend.models import ProjectRole
-from pypsa_app.backend.utils.allowlists import StatisticName, VizType
 
 BlockWidth = Annotated[float, Field(gt=0, le=1)]
 
@@ -24,8 +23,8 @@ class ChartBlock(BaseModel):
     type: Literal["chart"]
     id: str
     title: str = ""
-    statistic: StatisticName
-    viz: VizType
+    statistic: str
+    viz: str
     parameters: dict[str, Any] = Field(default_factory=dict)
     width: BlockWidth = 1.0
 
@@ -36,7 +35,7 @@ class KpiBlock(BaseModel):
     type: Literal["kpi"]
     id: str
     title: str
-    statistic: StatisticName
+    statistic: str
     parameters: dict[str, Any] = Field(default_factory=dict)
     agg: Literal["sum", "mean", "max", "min"] = "sum"
     unit: str = ""

@@ -1,0 +1,176 @@
+"""The plot registry's abstract contract: what every registered kind implements.
+
+A `PlotKind` is stateless and reused across requests (the registry holds one
+instance per kind, `services.plots.all_kinds`). It never touches
+`pypsa.Network` or `datarecord` directly - `compute` takes the record's SQL
+door (`services.record.RecordSQL`) and returns a tidy `pd.DataFrame`, `option`
+turns that frame into an ECharts option. Generic over its own pydantic params
+model (`ParamsT`) so a concrete kind's `compute`/`option`/`frame_defaults`
+see their own fields typed, while the registry itself stores kinds
+heterogeneously as `PlotKind[Any]`.
+"""
+
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from typing import TYPE_CHECKING, Any, Literal, NotRequired, TypedDict
+
+from pydantic import BaseModel
+
+from pypsa_app.backend.errors import DomainError
+
+if TYPE_CHECKING:
+    import pandas as pd
+    from pydantic import ValidationError
+
+    from pypsa_app.backend.services.record import RecordSQL
+
+__all__ = [
+    "BatchErrorPayload",
+    "BatchItemResult",
+    "ChartType",
+    "FrameDefaults",
+    "PlotFrame",
+    "PlotKind",
+    "PlotParameterError",
+    "RecordMissingError",
+    "RenderResult",
+    "ResultsRequiredError",
+    "UnknownPlotKindError",
+]
+
+ChartType = Literal["bar", "horizontal_bar", "stacked_bar", "line", "area", "heatmap"]
+
+
+class FrameDefaults(TypedDict):
+    """A kind's own wording for the frame it renders, before any override."""
+
+    title: str
+    subtitle: str | None
+    unit: str | None
+
+
+class PlotFrame(TypedDict):
+    """The rendered chart's data, column-oriented, JSON-safe values only."""
+
+    columns: list[str]
+    rows: list[list[float | str | None]]
+
+
+class RenderResult(TypedDict):
+    """`services.plots.service.render_plot`'s whole return value."""
+
+    kind: str
+    params: dict[str, Any]
+    chart: ChartType
+    option: dict[str, Any]
+    frame: PlotFrame
+    frame_defaults: FrameDefaults
+
+
+class BatchErrorPayload(TypedDict):
+    """One `render_batch` failure: an HTTP-shaped status/detail pair."""
+
+    status: int
+    detail: str
+
+
+class BatchItemResult(TypedDict):
+    """One `services.plots.service.render_batch` entry - exactly one key set.
+
+    A plain `dict[str, Any]` let a typo in either key (`"ok"`/`"error"`) slip
+    past both the producer and `routes.plots._to_batch_item`; this TypedDict
+    makes mypy check both sides instead.
+    """
+
+    ok: NotRequired[RenderResult]
+    error: NotRequired[BatchErrorPayload]
+
+
+class UnknownPlotKindError(DomainError):
+    """No registered plot kind carries this name."""
+
+    status_code = 404
+
+
+class PlotParameterError(DomainError):
+    """`params` failed validation - the model's own, or a kind's runtime check.
+
+    `detail` reaches the client verbatim, never pydantic's raw error payload.
+    `from_validation` builds the message for a failed `params_model` parse;
+    a kind's `compute` raises the plain constructor directly for a check
+    validation alone cannot make (e.g. a `source` name that only resolves to
+    a categorical column once the record is open).
+    """
+
+    status_code = 422
+
+    @classmethod
+    def from_validation(cls, kind: str, exc: ValidationError) -> PlotParameterError:
+        fields = sorted(
+            {".".join(str(part) for part in e["loc"]) for e in exc.errors()}
+        )
+        return cls(f"Invalid parameters for plot '{kind}': {', '.join(fields)}")
+
+
+class RecordMissingError(DomainError):
+    """The network row's record directory is gone from disk.
+
+    Checked from inside `render_plot`'s compute closure rather than by the
+    route, so the check - like the record open it guards - only happens on a
+    cache miss; a cache hit must answer from the cache even after the record
+    directory is deleted, which the route can't tell apart from a live one
+    without asking the cache first.
+    """
+
+    status_code = 404
+
+    def __init__(self) -> None:
+        super().__init__("Network record not found")
+
+
+class ResultsRequiredError(DomainError):
+    """A `needs_results` kind was asked for against a record with no results."""
+
+    status_code = 422
+
+    def __init__(self) -> None:
+        super().__init__("The network has no optimization results")
+
+
+class PlotKind[ParamsT: BaseModel](ABC):
+    """One registered chart: its identity, its params, how to compute and draw it.
+
+    `params_model` is a pydantic model, `extra="forbid"`, normally
+    constructible with no arguments at all (every field carries a default,
+    `chart` defaulting to `default_chart`) so discovery
+    (`services.plots.service.kind_infos`) can build one to read
+    `frame_defaults` off. A kind may instead give a field no default at all
+    when the client must always name it (e.g. `attribute`'s `component`/
+    `source`, which must 422 through the model rather than 404 through the
+    record on a name the client never sent); `kind_infos`'s own probe
+    (`service._discovery_probe`) falls back to `model_construct` for such a
+    model, and that kind's `frame_defaults` must tolerate reading a field
+    left unset that way. Cross-field chart validity (a kind whose
+    `chart_types` don't all make sense with every other param combination)
+    belongs in the model's own validators, not here.
+    """
+
+    name: str
+    title: str
+    needs_results: bool
+    chart_types: tuple[ChartType, ...]
+    default_chart: ChartType
+    params_model: type[ParamsT]
+
+    @abstractmethod
+    def frame_defaults(self, params: ParamsT) -> FrameDefaults:
+        """This kind's title/subtitle/unit for `params`, before any client override."""
+
+    @abstractmethod
+    def compute(self, sql: RecordSQL, params: ParamsT) -> pd.DataFrame:
+        """The chart's data, read through `sql`. Never builds a `pypsa.Network`."""
+
+    @abstractmethod
+    def option(self, frame: pd.DataFrame, params: ParamsT) -> dict[str, Any]:
+        """`frame` as an ECharts option. Never carries a `title` key."""

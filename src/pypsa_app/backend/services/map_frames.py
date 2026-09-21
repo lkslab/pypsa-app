@@ -54,6 +54,7 @@ if TYPE_CHECKING:
     from pypsa_app.backend.services.record import RecordSQL
 
 __all__ = [
+    "FLOW_OUTPUTS",
     "MapFrameBranches",
     "MapFrameBuses",
     "MapFrameSteps",
@@ -61,12 +62,18 @@ __all__ = [
     "MapHorizon",
     "Step",
     "UnknownBusCarrierError",
+    "contributions",
+    "energy_unit",
+    "grouped_output_sum",
     "network_map_frames",
 ]
 
 # A record holding either output means it was solved: `p` for one-port
-# members, `p0` for branch ports.
-_RESULT_OUTPUTS = frozenset({"p", "p0"})
+# members, `p0` for branch ports. Deliberately narrower than
+# `map_metrics.RESULT_OUTPUTS` (which also covers `*_nom_opt`) - never merge
+# the two, they answer different questions ("was it solved at all" here vs.
+# "does it carry an optimized nominal value" there).
+FLOW_OUTPUTS = frozenset({"p", "p0"})
 
 # `map_metrics.ONE_PORT_COMPONENTS` omits Load, which has no nominal-capacity
 # attribute, but energy balance needs it, with its own `sign` of -1.
@@ -123,7 +130,7 @@ def network_map_frames(
     snapshots exist.
     """
     with record_sql(record_path) as sql:
-        has_results = bool(sql.outputs & _RESULT_OUTPUTS)
+        has_results = bool(sql.outputs & FLOW_OUTPUTS)
         is_datetime = sql.snapshot_is_timestamp
         axis = map_time.axis(sql)
         horizon, span_hours = map_time.horizon(axis, is_datetime=is_datetime)
@@ -151,7 +158,7 @@ def network_map_frames(
             )
         resolved = resolve_bus_carrier(names, bus_carrier)
         carrier_of_bus = dict(zip(buses["name"], buses["carrier"], strict=True))
-        units = {"energy_balance": _energy_unit(buses, resolved), "flow": "MW"}
+        units = {"energy_balance": energy_unit(buses, resolved), "flow": "MW"}
 
         ports = branch_ports(sql, carrier_of_bus, nyears=1.0)
         member_ports = member_port_counts(ports, resolved)
@@ -177,11 +184,11 @@ def network_map_frames(
             bucketed, is_datetime=is_datetime
         )
 
-        contributions = _contributions(
+        contributions_ = contributions(
             sql, carrier_of_bus, resolved, transmission_carriers, ports
         )
         buses_frame = _bus_energy(
-            sql, contributions, steps_meta, step_start_to_label, window
+            sql, contributions_, steps_meta, step_start_to_label, window
         )
         branches_frame = _branch_flow(
             sql, member_ports, steps_meta, step_start_to_label, window
@@ -225,14 +232,14 @@ def _empty_frames(
     )
 
 
-def _energy_unit(buses: pd.DataFrame, resolved: str) -> str:
+def energy_unit(buses: pd.DataFrame, resolved: str) -> str:
     """The single distinct non-empty `unit` of the `X` buses, else `"MWh"`."""
     on_x = buses.loc[buses["carrier"] == resolved, "unit"]
     units = sorted({value for value in on_x if isinstance(value, str) and value})
     return units[0] if len(units) == 1 else "MWh"
 
 
-def _grouped_output_sum(
+def grouped_output_sum(
     sql: RecordSQL,
     output_view: str,
     members: pd.DataFrame,
@@ -317,7 +324,7 @@ def _branch_rows(ports: pd.DataFrame, resolved: str) -> pd.DataFrame:
     ]
 
 
-def _contributions(
+def contributions(
     sql: RecordSQL,
     carrier_of_bus: dict[str, str],
     resolved: str,
@@ -391,7 +398,7 @@ def _bus_energy(
     )
     index = pd.MultiIndex.from_tuples(groups, names=["bus", "carrier"])
     parts = [
-        _grouped_output_sum(sql, str(view_name), rows, ["bus", "carrier"], window)
+        grouped_output_sum(sql, str(view_name), rows, ["bus", "carrier"], window)
         for view_name, rows in contributions.groupby("output_view")
     ]
     grouped = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=[])
@@ -436,7 +443,7 @@ def _branch_flow(
     index = pd.MultiIndex.from_tuples(members, names=["component", "name"])
 
     rows = transmission[["component", "name"]].assign(sign=1.0)
-    grouped = _grouped_output_sum(sql, "p0", rows, ["component", "name"], window)
+    grouped = grouped_output_sum(sql, "p0", rows, ["component", "name"], window)
     sums = _pivot_grouped(
         grouped,
         step_start_to_label,
