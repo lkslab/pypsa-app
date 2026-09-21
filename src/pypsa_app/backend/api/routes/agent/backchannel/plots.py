@@ -19,11 +19,10 @@ from pypsa_app.backend.api.routes.agent.backchannel.auth import (
     TurnContext,
     get_turn_context,
 )
+from pypsa_app.backend.api.utils.plots import to_render_response
 from pypsa_app.backend.models import Network
 from pypsa_app.backend.schemas.plots import (
     AgentPlotRenderResponse,
-    PlotFrameDefaults,
-    PlotFramePayload,
     PlotKindInfo,
     PlotKindsResponse,
     PlotRenderRequest,
@@ -64,13 +63,8 @@ def render_agent_plot(
         raise HTTPException(404, "Network not found")
 
     result = render_plot(Path(network.record_path), body.kind, body.params)
+    base = to_render_response(result, body.network_id)
     return AgentPlotRenderResponse(
-        kind=result["kind"],
-        network_id=body.network_id,
-        chart=result["chart"],
-        params=result["params"],
-        option=result["option"],
-        frame=PlotFramePayload(**result["frame"]),
-        frame_defaults=PlotFrameDefaults(**result["frame_defaults"]),
+        **base.model_dump(),
         directive=plot_directive(result["kind"], body.network_id, result["params"]),
     )

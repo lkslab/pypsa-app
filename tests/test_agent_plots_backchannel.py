@@ -174,6 +174,10 @@ def test_render_installed_capacity_returns_frame_and_directive(
     assert attrs["network"] == str(network.id)
     assert attrs["group_by"] == body["params"]["group_by"]
     assert attrs["chart"] == body["params"]["chart"]
+    # `bus_carrier` defaults to `None` - dropped rather than rendered as the
+    # literal string "None", which would 404 as an unknown carrier if the
+    # model pasted the directive back verbatim.
+    assert "bus_carrier" not in attrs
 
 
 def test_plot_directive_escapes_a_quote_in_a_param() -> None:

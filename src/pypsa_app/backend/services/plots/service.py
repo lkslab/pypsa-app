@@ -173,9 +173,23 @@ def plot_directive(kind: str, network_id: UUID, params: Mapping[str, Any]) -> st
     rendered in the order the caller passes them - `render_plot`'s own
     `normalized_params` already carries the kind's model field order, so
     passing that mapping through unchanged is what keeps a round trip stable.
+
+    A `None`-valued param (e.g. `bus_carrier`'s or `attribute`'s `step`'s own
+    default) is dropped rather than rendered as the literal string `"None"`:
+    the frontend forwards a directive's params verbatim, and an absent key is
+    its convention for "use the kind's own default", while `bus_carrier="None"`
+    would 404 as an unknown carrier the moment the model pasted it back.
+
+    One param name cannot round-trip regardless: `attribute`'s required
+    `source` collides with the frontend's own named frame attribute of the
+    same name (`NAMED_ATTRS` in `plot-node.ts`, which routes `source` to the
+    figure's caption rather than into `params`). Left as-is - renaming the
+    kind's own param would be the wrong fix for a frontend naming clash.
     """
     attrs = {"kind": kind, "network": str(network_id)}
-    attrs.update({key: _stringify(value) for key, value in params.items()})
+    attrs.update(
+        {key: _stringify(value) for key, value in params.items() if value is not None}
+    )
     body = " ".join(f'{key}="{_escape(value)}"' for key, value in attrs.items())
     return f"::plot{{{body}}}"
 
