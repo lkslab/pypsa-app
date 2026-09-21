@@ -45,6 +45,12 @@ interface QueuedSpec {
 
 export type BatchPlot = (spec: PlotSpecInput) => Promise<PlotRenderResponse>
 
+// Loose on purpose — any UUID version, case-insensitive — this only needs to
+// keep a plainly-not-a-UUID value (a hand-typed network name, a stray label)
+// out of the batch, not validate one the way the backend's own pydantic
+// field does.
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
 function toRenderRequest(spec: PlotSpecInput) {
   return { kind: spec.kind, network_id: spec.networkId, params: spec.params }
 }
@@ -118,12 +124,13 @@ export const PlotBatchContext = createContext<BatchPlot | null>(null)
  * provider's batch and any later one (this instance re-rendering with a
  * different spec) calls `renderPlot` directly.
  *
- * A spec missing `kind` or `networkId` (a directive still being authored, or
- * one hand-edited into something invalid) never reaches the network at all —
- * `network_id: ""` would fail Postgres UUID validation and 422 the *entire*
- * batch request it rode in on, erroring every other chart sharing that tick's
- * batch along with it. The query stays disabled and a directed message comes
- * back synchronously instead.
+ * A spec missing `kind` or `networkId`, or carrying a `networkId` that isn't
+ * even shaped like one (a directive still being authored, or one hand-edited
+ * into something invalid), never reaches the network at all —
+ * `PlotBatchSpec.network_id` is a pydantic `UUID` field, so a bad value 422s
+ * the whole request body, not just this one spec, erroring every other chart
+ * sharing that tick's batch along with it. The query stays disabled and a
+ * directed message comes back synchronously instead.
  */
 export function usePlotRender(spec: PlotSpecInput): PlotRenderState {
   const batchPlot = useContext(PlotBatchContext)
@@ -132,9 +139,10 @@ export function usePlotRender(spec: PlotSpecInput): PlotRenderState {
   }
 
   const resolvedOnce = useRef(false)
-  const missingNetwork = !spec.networkId
   const missingKind = !spec.kind
-  const valid = !missingNetwork && !missingKind
+  const missingNetwork = !spec.networkId
+  const invalidNetwork = !missingNetwork && !UUID_PATTERN.test(spec.networkId)
+  const valid = !missingKind && !missingNetwork && !invalidNetwork
 
   const query = useQuery({
     queryKey: keys.plot(spec.kind, spec.networkId, spec.params),
@@ -147,7 +155,16 @@ export function usePlotRender(spec: PlotSpecInput): PlotRenderState {
   })
 
   if (!valid) {
-    return { status: "error", error: missingNetwork ? "This plot names no network" : "This plot names no kind" }
+    // Kind leads when both are missing — a plot naming neither is still
+    // being authored, and "no kind" is the more actionable first thing to
+    // fix (network alone, with a known kind, can still resolve to something
+    // sensible; a kind alone cannot).
+    const error = missingKind
+      ? "This plot names no kind"
+      : missingNetwork
+        ? "This plot names no network"
+        : "This plot's network is not a network id"
+    return { status: "error", error }
   }
   if (query.isError) return { status: "error", error: errorMessage(query.error) }
   if (!query.data) return { status: "loading" }

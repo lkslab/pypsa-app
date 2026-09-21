@@ -73,8 +73,8 @@ describe("PlotDataProvider / usePlotRender", () => {
 
     setup(
       <>
-        <Probe spec={{ kind: "capacity", networkId: "n1", params: {} }} onState={(s) => (states.a = s)} />
-        <Probe spec={{ kind: "energy", networkId: "n2", params: {} }} onState={(s) => (states.b = s)} />
+        <Probe spec={{ kind: "capacity", networkId: "11111111-1111-1111-1111-111111111111", params: {} }} onState={(s) => (states.a = s)} />
+        <Probe spec={{ kind: "energy", networkId: "22222222-2222-2222-2222-222222222222", params: {} }} onState={(s) => (states.b = s)} />
       </>,
     )
 
@@ -97,7 +97,7 @@ describe("PlotDataProvider / usePlotRender", () => {
         {Array.from({ length: 31 }, (_, i) => (
           <Probe
             key={i}
-            spec={{ kind: "capacity", networkId: `n${i}`, params: {} }}
+            spec={{ kind: "capacity", networkId: `33333333-3333-3333-3333-${String(i).padStart(12, "0")}`, params: {} }}
             onState={(s) => (states[i] = s)}
           />
         ))}
@@ -124,7 +124,7 @@ describe("PlotDataProvider / usePlotRender", () => {
     const setSpecRef: { current: (spec: PlotSpecInput) => void } = { current: () => {} }
 
     function Host() {
-      const [spec, setter] = useState<PlotSpecInput>({ kind: "capacity", networkId: "n1", params: {} })
+      const [spec, setter] = useState<PlotSpecInput>({ kind: "capacity", networkId: "11111111-1111-1111-1111-111111111111", params: {} })
       useEffect(() => {
         setSpecRef.current = setter
       }, [setter])
@@ -140,7 +140,7 @@ describe("PlotDataProvider / usePlotRender", () => {
     expect(http.requests.filter((r) => r.path === "/api/v1/plots/batch")).toHaveLength(1)
     expect(http.requests.filter((r) => r.path === "/api/v1/plots/render")).toHaveLength(0)
 
-    setSpecRef.current({ kind: "energy", networkId: "n2", params: {} })
+    setSpecRef.current({ kind: "energy", networkId: "22222222-2222-2222-2222-222222222222", params: {} })
 
     await waitFor(() => expect(state.data?.kind).toBe("energy"))
     // The change went through the single-spec route, not a second batch call.
@@ -152,7 +152,7 @@ describe("PlotDataProvider / usePlotRender", () => {
     http.route("/api/v1/plots/batch", { results: { "0": { error: { status: 422, detail: "bad params" } } } })
     let state: PlotRenderState = { status: "loading" }
 
-    setup(<Probe spec={{ kind: "capacity", networkId: "n1", params: {} }} onState={(s) => (state = s)} />)
+    setup(<Probe spec={{ kind: "capacity", networkId: "11111111-1111-1111-1111-111111111111", params: {} }} onState={(s) => (state = s)} />)
 
     await waitFor(() => expect(state.status).toBe("error"))
     expect(state.error).toBe("bad params")

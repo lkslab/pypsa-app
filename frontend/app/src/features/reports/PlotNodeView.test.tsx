@@ -101,8 +101,8 @@ afterEach(() => {
 
 describe("PlotNodeView", () => {
   it("issues exactly one batch request with two specs for two plot nodes", async () => {
-    routeNetwork("n1", "Base case")
-    routeNetwork("n2", "Alt case")
+    routeNetwork("11111111-1111-1111-1111-111111111111", "Base case")
+    routeNetwork("22222222-2222-2222-2222-222222222222", "Alt case")
     http.route("/api/v1/plots/batch", (request: RecordedRequest) => {
       const body = request.body as { specs: { key: string; kind: string; network_id: string }[] }
       const results: Record<string, { ok: PlotRenderResponse }> = {}
@@ -110,7 +110,7 @@ describe("PlotNodeView", () => {
       return { results }
     })
 
-    mount('::plot{kind="capacity" network="n1"}\n\n::plot{kind="energy" network="n2"}')
+    mount('::plot{kind="capacity" network="11111111-1111-1111-1111-111111111111"}\n\n::plot{kind="energy" network="22222222-2222-2222-2222-222222222222"}')
 
     await waitFor(() => expect(init).toHaveBeenCalledTimes(2))
 
@@ -120,12 +120,12 @@ describe("PlotNodeView", () => {
   })
 
   it("renders the option bound through bindPlotOption (title dropped, series coloured)", async () => {
-    routeNetwork("n1", "Base case")
+    routeNetwork("11111111-1111-1111-1111-111111111111", "Base case")
     http.route("/api/v1/plots/batch", {
-      results: { "0": { ok: renderResponse("capacity", "n1") } },
+      results: { "0": { ok: renderResponse("capacity", "11111111-1111-1111-1111-111111111111") } },
     })
 
-    mount('::plot{kind="capacity" network="n1"}')
+    mount('::plot{kind="capacity" network="11111111-1111-1111-1111-111111111111"}')
 
     await waitFor(() => expect(setOption).toHaveBeenCalled())
     const [option] = setOption.mock.calls.at(-1) as [Record<string, unknown>]
@@ -134,10 +134,33 @@ describe("PlotNodeView", () => {
     expect(series[0].itemStyle.color).toEqual(expect.any(String))
   })
 
-  it("beats a kind default with a frame attr override", async () => {
-    routeNetwork("n1", "Base case")
+  it("does not re-bind the option on an unrelated edit elsewhere in the document", async () => {
+    routeNetwork("11111111-1111-1111-1111-111111111111", "Base case")
     http.route("/api/v1/plots/batch", {
-      results: { "0": { ok: renderResponse("capacity", "n1") } },
+      results: { "0": { ok: renderResponse("capacity", "11111111-1111-1111-1111-111111111111") } },
+    })
+
+    const { editor } = mount(
+      'Overview.\n\n::plot{kind="capacity" network="11111111-1111-1111-1111-111111111111"}',
+    )
+    await waitFor(() => expect(setOption).toHaveBeenCalled())
+    const callsAfterInitialRender = setOption.mock.calls.length
+
+    // Tiptap re-renders every position-tracked node view on each editor
+    // update, not just the one that changed — typing in the leading
+    // paragraph re-renders the plot node view too, on every keystroke.
+    for (let i = 0; i < 5; i++) {
+      editor.chain().focus(1).insertContent("x").run()
+    }
+    await waitFor(() => expect(editor.getText()).toContain("xxxxx"))
+
+    expect(setOption).toHaveBeenCalledTimes(callsAfterInitialRender)
+  })
+
+  it("beats a kind default with a frame attr override", async () => {
+    routeNetwork("11111111-1111-1111-1111-111111111111", "Base case")
+    http.route("/api/v1/plots/batch", {
+      results: { "0": { ok: renderResponse("capacity", "11111111-1111-1111-1111-111111111111") } },
     })
 
     // A leading paragraph keeps ProseMirror's initial selection off the sole
@@ -145,19 +168,19 @@ describe("PlotNodeView", () => {
     // first selection onto the node itself, which would render this field as
     // an editable input (a `value`, not text `findByText` can match) instead
     // of the static text this test means to check.
-    mount('Overview.\n\n::plot{kind="capacity" network="n1" title="My custom title"}')
+    mount('Overview.\n\n::plot{kind="capacity" network="11111111-1111-1111-1111-111111111111" title="My custom title"}')
 
     expect(await screen.findByText("My custom title")).toBeInTheDocument()
     expect(screen.queryByText("capacity default title")).not.toBeInTheDocument()
   })
 
   it("shows a ghost prompt for a blank field only while the node is selected", async () => {
-    routeNetwork("n1", "Base case")
+    routeNetwork("11111111-1111-1111-1111-111111111111", "Base case")
     http.route("/api/v1/plots/batch", {
-      results: { "0": { ok: renderResponse("capacity", "n1") } },
+      results: { "0": { ok: renderResponse("capacity", "11111111-1111-1111-1111-111111111111") } },
     })
 
-    const { editor } = mount('Overview.\n\n::plot{kind="capacity" network="n1"}')
+    const { editor } = mount('Overview.\n\n::plot{kind="capacity" network="11111111-1111-1111-1111-111111111111"}')
     await waitFor(() => expect(init).toHaveBeenCalled())
 
     // Caption has no kind-level default, so unselected it renders nothing.
@@ -170,12 +193,12 @@ describe("PlotNodeView", () => {
   })
 
   it("never offers an editing surface in a read-only document, even selected", async () => {
-    routeNetwork("n1", "Base case")
+    routeNetwork("11111111-1111-1111-1111-111111111111", "Base case")
     http.route("/api/v1/plots/batch", {
-      results: { "0": { ok: renderResponse("capacity", "n1") } },
+      results: { "0": { ok: renderResponse("capacity", "11111111-1111-1111-1111-111111111111") } },
     })
 
-    const { editor } = mount('::plot{kind="capacity" network="n1"}', false)
+    const { editor } = mount('::plot{kind="capacity" network="11111111-1111-1111-1111-111111111111"}', false)
     await waitFor(() => expect(init).toHaveBeenCalled())
 
     editor.commands.setNodeSelection(plotPos(editor))
@@ -185,23 +208,23 @@ describe("PlotNodeView", () => {
   })
 
   it("shows a batch item's error in the frame slot instead of a chart", async () => {
-    routeNetwork("n1", "Base case")
+    routeNetwork("11111111-1111-1111-1111-111111111111", "Base case")
     http.route("/api/v1/plots/batch", {
       results: { "0": { error: { status: 422, detail: "unknown carrier" } } },
     })
 
-    mount('::plot{kind="capacity" network="n1"}')
+    mount('::plot{kind="capacity" network="11111111-1111-1111-1111-111111111111"}')
 
     expect(await screen.findByText("unknown carrier")).toBeInTheDocument()
     expect(init).not.toHaveBeenCalled()
   })
 
   it("shows the same error on every node when the whole batch request fails", async () => {
-    routeNetwork("n1", "Base case")
-    routeNetwork("n2", "Alt case")
+    routeNetwork("11111111-1111-1111-1111-111111111111", "Base case")
+    routeNetwork("22222222-2222-2222-2222-222222222222", "Alt case")
     http.route("/api/v1/plots/batch", { detail: "boom" }, 500)
 
-    mount('::plot{kind="capacity" network="n1"}\n\n::plot{kind="energy" network="n2"}')
+    mount('::plot{kind="capacity" network="11111111-1111-1111-1111-111111111111"}\n\n::plot{kind="energy" network="22222222-2222-2222-2222-222222222222"}')
 
     // The two queries' error states can commit in separate React passes, so
     // `findAllByText` resolving on its first successful poll can catch the
@@ -212,7 +235,7 @@ describe("PlotNodeView", () => {
   })
 
   it("excludes an invalid spec from the batch and shows it a directed message, without breaking its sibling", async () => {
-    routeNetwork("n1", "Base case")
+    routeNetwork("11111111-1111-1111-1111-111111111111", "Base case")
     http.route("/api/v1/plots/batch", (request: RecordedRequest) => {
       const body = request.body as { specs: { key: string; kind: string; network_id: string }[] }
       const results: Record<string, { ok: PlotRenderResponse }> = {}
@@ -221,7 +244,7 @@ describe("PlotNodeView", () => {
     })
 
     // The second plot names no network at all.
-    mount('::plot{kind="capacity" network="n1"}\n\n::plot{kind="energy"}')
+    mount('::plot{kind="capacity" network="11111111-1111-1111-1111-111111111111"}\n\n::plot{kind="energy"}')
 
     expect(await screen.findByText("This plot names no network")).toBeInTheDocument()
     await waitFor(() => expect(init).toHaveBeenCalledTimes(1))
@@ -230,49 +253,88 @@ describe("PlotNodeView", () => {
     expect(batchRequests).toHaveLength(1)
     const specs = (batchRequests[0].body as { specs: { network_id: string }[] }).specs
     expect(specs).toHaveLength(1)
-    expect(specs[0].network_id).toBe("n1")
+    expect(specs[0].network_id).toBe("11111111-1111-1111-1111-111111111111")
+  })
+
+  it("excludes a spec whose network isn't shaped like a network id, without breaking its sibling", async () => {
+    routeNetwork("11111111-1111-1111-1111-111111111111", "Base case")
+    // Routed too, even though it's invalid as a network id: the node view's
+    // carrier-colour lookup still fires on whatever string sits in the
+    // attr, and this pins that this test's failure mode is the directed
+    // message, not an unrelated crash from an unstubbed fetch.
+    routeNetwork("base-case", "Not really a network")
+    http.route("/api/v1/plots/batch", (request: RecordedRequest) => {
+      const body = request.body as { specs: { key: string; kind: string; network_id: string }[] }
+      const results: Record<string, { ok: PlotRenderResponse }> = {}
+      for (const spec of body.specs) results[spec.key] = { ok: renderResponse(spec.kind, spec.network_id) }
+      return { results }
+    })
+
+    // The second plot names a network by a human label, not an id — the
+    // request body's `network_id` is a pydantic UUID field, so this would
+    // 422 the whole batch (including the first, valid, spec) if it were let
+    // through.
+    mount(
+      '::plot{kind="capacity" network="11111111-1111-1111-1111-111111111111"}\n\n::plot{kind="energy" network="base-case"}',
+    )
+
+    expect(await screen.findByText("This plot's network is not a network id")).toBeInTheDocument()
+    await waitFor(() => expect(init).toHaveBeenCalledTimes(1))
+
+    const batchRequests = http.requests.filter((r) => r.path === "/api/v1/plots/batch")
+    expect(batchRequests).toHaveLength(1)
+    const specs = (batchRequests[0].body as { specs: { network_id: string }[] }).specs
+    expect(specs).toHaveLength(1)
+    expect(specs[0].network_id).toBe("11111111-1111-1111-1111-111111111111")
   })
 
   it("shows a directed message for a plot naming no kind", async () => {
-    routeNetwork("n1", "Base case")
+    routeNetwork("11111111-1111-1111-1111-111111111111", "Base case")
 
-    mount('::plot{network="n1"}')
+    mount('::plot{network="11111111-1111-1111-1111-111111111111"}')
 
     expect(await screen.findByText("This plot names no kind")).toBeInTheDocument()
     expect(http.requests.some((r) => r.path === "/api/v1/plots/batch")).toBe(false)
   })
 
-  it("keeps the full height for a top-level width attr outside a row", async () => {
-    routeNetwork("n1", "Base case")
+  it("leads with the kind message when both kind and network are missing", async () => {
+    mount("::plot{}")
+
+    expect(await screen.findByText("This plot names no kind")).toBeInTheDocument()
+    expect(screen.queryByText("This plot names no network")).not.toBeInTheDocument()
+  })
+
+  it("keeps the full height for a top-level width attr outside a row", () => {
+    routeNetwork("11111111-1111-1111-1111-111111111111", "Base case")
     http.route("/api/v1/plots/batch", {
-      results: { "0": { ok: renderResponse("capacity", "n1") } },
+      results: { "0": { ok: renderResponse("capacity", "11111111-1111-1111-1111-111111111111") } },
     })
 
-    const { container } = mount('::plot{kind="capacity" network="n1" width="1/2"}')
+    const { container } = mount('::plot{kind="capacity" network="11111111-1111-1111-1111-111111111111" width="1/2"}')
 
     const skeleton = container.querySelector(".animate-pulse") as HTMLElement
     expect(skeleton.style.height).toBe("420px")
   })
 
-  it("honors a width attr on a plot inside a row", async () => {
-    routeNetwork("n1", "Base case")
+  it("honors a width attr on a plot inside a row", () => {
+    routeNetwork("11111111-1111-1111-1111-111111111111", "Base case")
     http.route("/api/v1/plots/batch", {
-      results: { "0": { ok: renderResponse("capacity", "n1") } },
+      results: { "0": { ok: renderResponse("capacity", "11111111-1111-1111-1111-111111111111") } },
     })
 
-    const { container } = mount(':::row\n\n::plot{kind="capacity" network="n1" width="1/2"}\n\n:::')
+    const { container } = mount(':::row\n\n::plot{kind="capacity" network="11111111-1111-1111-1111-111111111111" width="1/2"}\n\n:::')
 
     const skeleton = container.querySelector(".animate-pulse") as HTMLElement
     expect(skeleton.style.height).toBe("340px")
   })
 
   it("writes a typed ghost field into node attrs and round trips through editorMarkdown", async () => {
-    routeNetwork("n1", "Base case")
+    routeNetwork("11111111-1111-1111-1111-111111111111", "Base case")
     http.route("/api/v1/plots/batch", {
-      results: { "0": { ok: renderResponse("capacity", "n1") } },
+      results: { "0": { ok: renderResponse("capacity", "11111111-1111-1111-1111-111111111111") } },
     })
 
-    const { editor } = mount('Overview.\n\n::plot{kind="capacity" network="n1"}')
+    const { editor } = mount('Overview.\n\n::plot{kind="capacity" network="11111111-1111-1111-1111-111111111111"}')
     await waitFor(() => expect(init).toHaveBeenCalled())
 
     editor.commands.setNodeSelection(plotPos(editor))
