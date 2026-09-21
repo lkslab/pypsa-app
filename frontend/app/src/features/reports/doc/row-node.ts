@@ -102,32 +102,47 @@ export const containerDirectiveTokenizer: MarkdownTokenizer = {
 
 // Markdown has no way to represent an empty block on its own - a blank line
 // is just inter-block spacing, never content - so a row holding a genuinely
-// empty paragraph column (what the slash menu's "Row" item inserts) has
-// nothing to write there. Left alone, `lexer.blockTokens` sees nothing but
-// blank-ish lines between `:::row` and `:::` and folds every column into one
-// (or, with only one column filled, drops the empty one outright). A
-// zero-width space is a real, non-blank character `String.prototype.trim`
-// does not strip, so a placeholder-only paragraph survives block splitting
-// on the way out and is recognized and unwrapped back to a true empty
-// paragraph on the way in - unlike `&nbsp;`/U+00A0, which JS (and this
+// empty textblock column (a bare paragraph, what the slash menu's "Row" item
+// inserts, but just as easily an empty heading) has nothing to write there.
+// Left alone, `lexer.blockTokens` sees nothing but blank-ish lines between
+// `:::row` and `:::` and folds every column into one (or, with only one
+// column filled, drops the empty one outright). A zero-width space is a
+// real, non-blank character `String.prototype.trim` does not strip, so a
+// placeholder-only textblock survives block splitting on the way out and is
+// recognized and unwrapped back to a true empty textblock of the same type
+// (and attrs - an empty heading column stays a heading, at its own level, not
+// a paragraph) on the way in - unlike `&nbsp;`/U+00A0, which JS (and this
 // editor's markdown parser) already treats as whitespace and collapses the
 // same as a real blank line.
 const EMPTY_COLUMN_PLACEHOLDER = "​"
 
-function isEmptyParagraph(child: JSONContent): boolean {
-  return child.type === "paragraph" && (!child.content || child.content.length === 0)
+// Every node type in this schema whose content is inline text, i.e. that can
+// be genuinely empty the way a bare `<p></p>` is - a table, an atom
+// directive, or a nested row/callout either can't be content-empty in this
+// sense or was never rendered as a blank line the parser could confuse with
+// real inter-block spacing in the first place, so only these need the
+// placeholder trick.
+const TEXTBLOCK_TYPES = new Set(["paragraph", "heading", "codeBlock"])
+
+function isEmptyTextblock(child: JSONContent): boolean {
+  return !!child.type && TEXTBLOCK_TYPES.has(child.type) && (!child.content || child.content.length === 0)
 }
 
-function placeholderParagraph(child: JSONContent): JSONContent {
-  return isEmptyParagraph(child)
-    ? { type: "paragraph", content: [{ type: "text", text: EMPTY_COLUMN_PLACEHOLDER }] }
+function placeholderTextblock(child: JSONContent): JSONContent {
+  return isEmptyTextblock(child)
+    ? { type: child.type, attrs: child.attrs, content: [{ type: "text", text: EMPTY_COLUMN_PLACEHOLDER }] }
     : child
 }
 
 function stripPlaceholder(child: JSONContent): JSONContent {
   const onlyChild = child.content?.length === 1 ? child.content[0] : undefined
-  if (child.type === "paragraph" && onlyChild?.type === "text" && onlyChild.text === EMPTY_COLUMN_PLACEHOLDER) {
-    return { type: "paragraph" }
+  if (
+    !!child.type &&
+    TEXTBLOCK_TYPES.has(child.type) &&
+    onlyChild?.type === "text" &&
+    onlyChild.text === EMPTY_COLUMN_PLACEHOLDER
+  ) {
+    return child.attrs ? { type: child.type, attrs: child.attrs } : { type: child.type }
   }
   return child
 }
@@ -162,7 +177,7 @@ export const RowContainer = Node.create({
     // collapse already fixes the one case that needs it (a table's own
     // leading/trailing newline growing the gap around it) and does so
     // fence-aware, so nothing is lost by leaving this join alone.
-    const children = (node.content ?? []).map(placeholderParagraph)
+    const children = (node.content ?? []).map(placeholderTextblock)
     const rendered = h.renderChildren(children, "\n\n").trim()
     return `:::row\n\n${rendered}\n\n:::`
   },

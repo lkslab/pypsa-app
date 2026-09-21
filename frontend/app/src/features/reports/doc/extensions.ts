@@ -98,9 +98,15 @@ function renderSlashSuggestion() {
   /** Keeps `selectedIndex` in range when the filtered list shrinks under it
    *  (typing narrows "Callout" and "List" down to just "Callout" while row 1,
    *  "List", was highlighted) - otherwise it points past the end of
-   *  `currentItems` until the next arrow key happens to pull it back in. */
+   *  `currentItems` until the next arrow key happens to pull it back in.
+   *  A momentarily empty list - the suggestion view's own intermediate
+   *  "loading" `onUpdate`, dispatched with `items: []` before the real,
+   *  filtered list resolves - leaves `selectedIndex` untouched rather than
+   *  zeroing it: every keystroke would otherwise reset the highlight back to
+   *  the top the instant the real items land. */
   const clampSelection = () => {
-    selectedIndex = currentItems.length === 0 ? 0 : Math.min(selectedIndex, currentItems.length - 1)
+    if (currentItems.length === 0) return
+    selectedIndex = Math.min(selectedIndex, currentItems.length - 1)
   }
 
   const teardown = () => {
@@ -147,7 +153,11 @@ function renderSlashSuggestion() {
       }
       if (event.key === "Enter") {
         const item = currentItems[selectedIndex]
-        if (item) select(item)
+        // Nothing to select (the momentarily empty intermediate list, or a
+        // query matching zero items) - let Enter through rather than
+        // swallowing a keystroke that does nothing here.
+        if (!item) return false
+        select(item)
         return true
       }
       return false

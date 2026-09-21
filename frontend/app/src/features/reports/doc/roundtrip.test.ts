@@ -158,6 +158,15 @@ describe("row container", () => {
     expect(content).toHaveLength(2)
     expect(content?.[1]).toEqual({ type: "paragraph" })
   })
+
+  it("keeps both columns when the empty one is a heading, not a paragraph", () => {
+    const content = rowColumnsAfterSaveReload([
+      { type: "heading", attrs: { level: 2 } },
+      { type: "paragraph", content: [{ type: "text", text: "a" }] },
+    ])
+    expect(content).toHaveLength(2)
+    expect(content?.[0]).toEqual({ type: "heading", attrs: { level: 2 } })
+  })
 })
 
 describe("unknown directives", () => {

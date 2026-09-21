@@ -13,7 +13,7 @@
  * which jumps the editor's scroll position to that heading.
  */
 import { useEffect, useState } from "react"
-import type { Editor } from "@tiptap/core"
+import type { Editor, EditorEvents } from "@tiptap/core"
 import { cn } from "@/lib/utils"
 
 interface TocHeading {
@@ -40,11 +40,17 @@ export function Toc({ editor }: { editor: Editor }) {
   const [expanded, setExpanded] = useState(false)
 
   useEffect(() => {
-    const sync = () => setHeadings(collectHeadings(editor))
-    sync()
-    editor.on("transaction", sync)
+    const resync = () => setHeadings(collectHeadings(editor))
+    // Gated on docChanged, not just any dispatch — a caret move or a
+    // selection drag fires "transaction" too, and re-walking the whole doc
+    // for those would be pure waste on every such event.
+    const onTransaction = ({ transaction }: EditorEvents["transaction"]) => {
+      if (transaction.docChanged) resync()
+    }
+    resync()
+    editor.on("transaction", onTransaction)
     return () => {
-      editor.off("transaction", sync)
+      editor.off("transaction", onTransaction)
     }
   }, [editor])
 
