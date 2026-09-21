@@ -1,0 +1,173 @@
+"""Read-only serving of a bundle's figure.json, ahead of phase 3's write path.
+
+The bundle layout lives under the app-owned tree at
+`.pypsa-app/figures/<id>/figure.json`. This route only reads what phase 3's
+write path will later place there, so these tests hand-place the file
+directly rather than going through any upload.
+"""
+
+import uuid
+from pathlib import Path
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+from pypsa_app.backend.api.routes.projects import router as projects_router
+from pypsa_app.backend.models import Project, ProjectRole, User
+from pypsa_app.backend.services.project_workdir import (
+    PROJECT_FIGURES_DIR,
+    ensure_app_dir,
+    project_figure_json_path,
+)
+from pypsa_app.backend.utils.validation import InvalidPathError
+from tests.helpers.users import (
+    add_member,
+    add_project,
+    add_user,
+    admin_user,
+    authenticate_as,
+)
+
+VALID_ID = "0123456789abcdef0123456789abcdef"
+FIGURE_JSON = b'{"version": 1, "option": {}, "datasets": {}}'
+
+
+@pytest.fixture
+def app(app_factory) -> FastAPI:
+    return app_factory((projects_router, "/projects"))
+
+
+@pytest.fixture
+def client(app: FastAPI) -> TestClient:
+    return TestClient(app)
+
+
+def caller(db: Session) -> User:
+    """The admin the app fixture authenticates as."""
+    return admin_user(db)
+
+
+@pytest.fixture
+def project(db: Session) -> Project:
+    """A project owned by the caller the app fixture authenticates as."""
+    return add_project(db, caller(db))
+
+
+def place_figure(
+    project: Project, figure_id: str = VALID_ID, body: bytes = FIGURE_JSON
+) -> Path:
+    """Hand-place a bundle's figure.json, as phase 3's write path eventually will."""
+    path = ensure_app_dir(project) / PROJECT_FIGURES_DIR / figure_id / "figure.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(body)
+    return path
+
+
+def url(project: Project, figure_id: str) -> str:
+    return f"/projects/{project.id}/figures/{figure_id}/figure.json"
+
+
+# ---------------------------------------------------------------------------
+# Serving
+# ---------------------------------------------------------------------------
+
+
+def test_hand_placed_figure_is_served_verbatim_with_security_headers(
+    client: TestClient, project: Project
+) -> None:
+    place_figure(project)
+
+    res = client.get(url(project, VALID_ID))
+
+    assert res.status_code == 200
+    assert res.content == FIGURE_JSON
+    assert res.headers["content-type"].startswith("application/json")
+    assert res.headers["content-disposition"] == "inline"
+    assert res.headers["x-content-type-options"] == "nosniff"
+
+
+def test_absent_bundle_is_404(client: TestClient, project: Project) -> None:
+    res = client.get(url(project, VALID_ID))
+
+    assert res.status_code == 404
+
+
+def test_a_viewer_can_read(app: FastAPI, client: TestClient, db: Session) -> None:
+    owner = add_user(db)
+    project = add_project(db, owner)
+    place_figure(project)
+    viewer = add_user(db)
+    add_member(db, project, viewer, ProjectRole.VIEWER)
+
+    authenticate_as(app, viewer)
+    res = client.get(url(project, VALID_ID))
+
+    assert res.status_code == 200
+    assert res.content == FIGURE_JSON
+
+
+def test_a_stranger_is_404(app: FastAPI, client: TestClient, db: Session) -> None:
+    owner = add_user(db)
+    project = add_project(db, owner)
+    place_figure(project)
+
+    authenticate_as(app, add_user(db))
+    res = client.get(url(project, VALID_ID))
+
+    assert res.status_code == 404
+
+
+def test_an_unknown_project_is_404(client: TestClient) -> None:
+    res = client.get(f"/projects/{uuid.uuid4()}/figures/{VALID_ID}/figure.json")
+
+    assert res.status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# Malformed ids: 404 without ever touching the filesystem
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "figure_id",
+    [
+        "0123456789ABCDEF0123456789ABCDEF",  # uppercase
+        "0123456789abcdef0123456789abcde",  # 31 chars, one short
+        "0123456789abcdef0123456789abcdef0",  # 33 chars, one long
+        f"{VALID_ID}.json",  # suffixed, the session-figure grammar instead
+        "..",
+        "not-hex-at-all-not-hex-at-all-x",
+    ],
+)
+def test_malformed_id_404s_without_touching_the_filesystem(
+    project: Project, figure_id: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def _boom(self: Path) -> bool:
+        msg = "filesystem touched during id validation"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr(Path, "is_file", _boom)
+    monkeypatch.setattr(Path, "exists", _boom)
+    monkeypatch.setattr(Path, "stat", _boom)
+
+    with pytest.raises(InvalidPathError, match="Figure not found"):
+        project_figure_json_path(project, figure_id)
+
+
+@pytest.mark.parametrize(
+    "figure_id",
+    [
+        "0123456789ABCDEF0123456789ABCDEF",  # uppercase
+        "0123456789abcdef0123456789abcde",  # 31 chars, one short
+        "0123456789abcdef0123456789abcdef0",  # 33 chars, one long
+        f"{VALID_ID}.json",  # suffixed, the session-figure grammar instead
+    ],
+)
+def test_malformed_id_is_404_over_http(
+    client: TestClient, project: Project, figure_id: str
+) -> None:
+    res = client.get(url(project, figure_id))
+
+    assert res.status_code == 404

@@ -295,6 +295,26 @@ def delete_report_file(project: Project, report_id: uuid.UUID) -> None:
     report_file_path(project, report_id).unlink(missing_ok=True)
 
 
+PROJECT_FIGURES_DIR = "figures"
+
+# 32 lowercase hex chars, no suffix - distinct from the session-figure
+# grammar in `services/agent/figures.py`, which carries a media-type suffix.
+_PROJECT_FIGURE_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+
+
+def project_figure_json_path(project: Project, figure_id: str) -> Path:
+    """The bundle figure.json path a `figure_id` names, validated but not
+    checked for existence.
+
+    Read-only ahead of phase 3's write path: the id's grammar is the only
+    check made here, a bundle's contents are validated on write instead.
+    """
+    if not _PROJECT_FIGURE_ID_RE.fullmatch(figure_id):
+        msg = "Figure not found"
+        raise InvalidPathError(404, msg)
+    return app_dir(project) / PROJECT_FIGURES_DIR / figure_id / "figure.json"
+
+
 def delete_project_dir(project: Project) -> None:
     """Remove the workdir tree, tolerating one that never existed.
 
