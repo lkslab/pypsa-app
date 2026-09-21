@@ -8,7 +8,7 @@ import { api, unwrap, unwrapVoid, type AgentSessionCreate, type AgentSessionResp
 import { keys } from "./keys"
 import { showApiError } from "./shared"
 
-/** One session artifact (report.md, tracker.yaml, …) as it is on disk. */
+/** One session artifact (report.md, specs.yaml, …) as it is on disk. */
 export function useAgentArtifact(sessionId: string | undefined, name: string) {
   return useQuery({
     queryKey: keys.agentArtifact(sessionId, name),

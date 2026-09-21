@@ -58,7 +58,7 @@ def test_every_variant_the_gallery_marks_validated_passes_the_validator() -> Non
                     validate_figure(payload, max_bytes=1 << 24)
 
 
-def test_refused_variants_are_the_negative_cost_the_cycle_and_the_hourly_year() -> None:
+def test_refused_variants_are_the_cycle_and_the_hourly_year() -> None:
     refused = [
         (row["name"], variant["label"], variant["error"])
         for row in figure_gallery.gallery()
@@ -67,14 +67,11 @@ def test_refused_variants_are_the_negative_cost_the_cycle_and_the_hourly_year() 
     ]
 
     assert [(r[0], r[1]) for r in refused] == [
-        ("fig-cost-treemap", "A negative component"),
         ("fig-energy-flows", "A cycle"),
         ("fig-dispatch-weeks", "An hourly year"),
     ]
-    assert "'co2 sequestered' below zero" in refused[0][2]
-    assert "cost_breakdown" in refused[0][2]
-    assert "electricity -> battery -> electricity" in refused[1][2]
-    assert "8760 snapshots" in refused[2][2]
+    assert "electricity -> battery -> electricity" in refused[0][2]
+    assert "8760 snapshots" in refused[1][2]
 
 
 def _row(name: str) -> dict:
@@ -116,11 +113,12 @@ def test_cost_treemap_variants_nest_by_sector_and_flatten_one_sector() -> None:
         "Sector-coupled, by sector",
         "One sector",
         "Sixty carriers",
-        "A negative component",
+        "Costs and revenues",
     ]
     by_carrier, by_sector, one, sixty = (
         v["spec"]["option"]["series"][0] for v in row["variants"][:4]
     )
+    split = row["variants"][4]["spec"]["option"]
     sectors = ["Power", "Heat", "Hydrogen", "Fuels", "Industry", "Transport", "Carbon"]
 
     assert [d["name"] for d in by_carrier["data"]] == sectors
@@ -145,6 +143,17 @@ def test_cost_treemap_variants_nest_by_sector_and_flatten_one_sector() -> None:
     assert len(one["data"]) == 11
 
     assert sum(len(d["children"]) for d in sixty["data"]) == 60
+
+    assert [t["text"] for t in split["title"]] == ["Cost · base", "Revenues · base"]
+    cost, revenue = split["series"]
+    assert (cost["name"], revenue["name"]) == ("Cost", "Revenues")
+    assert revenue["top"] > cost["top"] + cost["height"]
+    assert sorted(c["name"] for d in revenue["data"] for c in d["children"]) == [
+        "H2 Store",
+        "V2G",
+        "co2 sequestered",
+    ]
+    assert sum(len(d["children"]) for d in cost["data"]) == 43
 
 
 def test_energy_flows_curtailment_leaves_the_renewables_and_the_subsets_draw() -> None:

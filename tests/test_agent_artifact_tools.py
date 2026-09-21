@@ -68,7 +68,7 @@ async def test_artifact_tools_exposed_without_exec_config(deps: TurnDeps) -> Non
     assert ARTIFACT_TOOLS <= await tool_names(deps)
 
 
-async def test_the_consultant_writes_the_tracker_only(deps: TurnDeps) -> None:
+async def test_the_consultant_writes_the_specs_only(deps: TurnDeps) -> None:
     """bundle.yaml is the Runner's and report.md the report writer's: the
     write tools' schema refuses both."""
     model = TestModel(call_tools=[], custom_output_text="ok")
@@ -78,7 +78,7 @@ async def test_the_consultant_writes_the_tracker_only(deps: TurnDeps) -> None:
     for name in ("write_artifact", "edit_artifact"):
         schema = by_name[name].parameters_json_schema["properties"]["name"]
         # A one-value Literal renders as a const, not an enum.
-        assert schema.get("const") == "tracker.yaml", (name, schema)
+        assert schema.get("const") == "specs.yaml", (name, schema)
         assert "enum" not in schema
     assert (
         "enum"
@@ -168,13 +168,13 @@ async def test_read_artifact_surfaces_transport_error_as_retry(
 async def test_write_artifact_posts_content_and_returns_verdict(
     deps: TurnDeps,
 ) -> None:
-    route = respx.put(f"{ARTIFACTS_BACKCHANNEL}/tracker.yaml").mock(
+    route = respx.put(f"{ARTIFACTS_BACKCHANNEL}/specs.yaml").mock(
         return_value=httpx.Response(
             200,
             json={
-                "name": "tracker.yaml",
+                "name": "specs.yaml",
                 "verdict": {
-                    "checker": "tracker",
+                    "checker": "specs",
                     "findings": [{"level": "pass", "code": "ok", "msg": "fine"}],
                 },
             },
@@ -182,26 +182,26 @@ async def test_write_artifact_posts_content_and_returns_verdict(
     )
 
     result = await artifact_tools.write_artifact_impl(
-        deps, "tracker.yaml", "phases: []\n"
+        deps, "specs.yaml", "phases: []\n"
     )
 
     assert route.called
     body = json.loads(route.calls[0].request.content)
     assert body == {"content": "phases: []\n"}
-    assert result["name"] == "tracker.yaml"
-    assert result["verdict"]["checker"] == "tracker"
+    assert result["name"] == "specs.yaml"
+    assert result["verdict"]["checker"] == "specs"
 
 
 @respx.mock
 async def test_write_artifact_422_raises_model_retry_with_detail(
     deps: TurnDeps,
 ) -> None:
-    respx.put(f"{ARTIFACTS_BACKCHANNEL}/tracker.yaml").mock(
+    respx.put(f"{ARTIFACTS_BACKCHANNEL}/specs.yaml").mock(
         return_value=httpx.Response(422, json={"detail": "unknown artifact: nope"})
     )
 
     with pytest.raises(ModelRetry, match="unknown artifact: nope"):
-        await artifact_tools.write_artifact_impl(deps, "tracker.yaml", "x")
+        await artifact_tools.write_artifact_impl(deps, "specs.yaml", "x")
 
 
 @respx.mock
@@ -253,16 +253,16 @@ async def test_edit_artifact_posts_old_and_new_string(deps: TurnDeps) -> None:
 async def test_edit_artifact_422_raises_model_retry_with_detail(
     deps: TurnDeps,
 ) -> None:
-    respx.post(f"{ARTIFACTS_BACKCHANNEL}/tracker.yaml/edit").mock(
+    respx.post(f"{ARTIFACTS_BACKCHANNEL}/specs.yaml/edit").mock(
         return_value=httpx.Response(
-            422, json={"detail": "old_string not found in tracker.yaml"}
+            422, json={"detail": "old_string not found in specs.yaml"}
         )
     )
 
     with pytest.raises(
-        ModelRetry, match=re.escape("old_string not found in tracker.yaml")
+        ModelRetry, match=re.escape("old_string not found in specs.yaml")
     ):
-        await artifact_tools.edit_artifact_impl(deps, "tracker.yaml", "missing", "x")
+        await artifact_tools.edit_artifact_impl(deps, "specs.yaml", "missing", "x")
 
 
 @respx.mock

@@ -1142,14 +1142,14 @@ def test_draw_reads_regions_from_the_charts_dir_only(
     assert "could not read" in missing.json()["detail"]
 
 
-def _write_tracker(project: Project, session_id: uuid.UUID, **keys: object) -> None:
+def _write_specs(project: Project, session_id: uuid.UUID, **keys: object) -> None:
     sdir = session_dir(project, session_id)
     sdir.mkdir(parents=True, exist_ok=True)
     doc = {
         "schema_version": "1",
         "keys": {k: {"value": v, "why": "agreed"} for k, v in keys.items()},
     }
-    (sdir / "tracker.yaml").write_text(yaml.safe_dump(doc))
+    (sdir / "specs.yaml").write_text(yaml.safe_dump(doc))
 
 
 def test_assumptions_catalogue_lists_the_rows_and_the_default_plan(
@@ -1159,7 +1159,7 @@ def test_assumptions_catalogue_lists_the_rows_and_the_default_plan(
     project = _add_project(db, owner)
     materialize_with_costs(project)
     token, session = mint_turn(db, owner, project)
-    _write_tracker(project, session.id, sectors=["heating"])
+    _write_specs(project, session.id, sectors=["heating"])
 
     response = agent_client.get(
         f"{AGENT_PREFIX}/figures/assumptions/catalogue",
@@ -1261,14 +1261,14 @@ def test_assumptions_figure_ignores_the_plan_when_technologies_are_explicit(
     assert body["notes"] == []
 
 
-def test_assumptions_figure_follows_the_trackers_sectors_and_changed_values(
+def test_assumptions_figure_follows_the_specs_sectors_and_changed_values(
     agent_client: TestClient, db: Session
 ) -> None:
     owner = add_user(db)
     project = _add_project(db, owner)
     materialize_with_costs(project)
     token, session = mint_turn(db, owner, project)
-    _write_tracker(
+    _write_specs(
         project,
         session.id,
         sectors=["heating"],

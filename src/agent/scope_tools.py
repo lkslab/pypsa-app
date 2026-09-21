@@ -107,7 +107,7 @@ async def research_policy(
     subsidies and phase-outs.
 
     A nested researcher reads the registry once and judges its rows against
-    the tracker's settled framing. For a list of countries it reads each
+    the specs' settled framing. For a list of countries it reads each
     country's rows; for "all" it reads the EU-level rows and summarises how
     many of the model's countries have national rows collected, so a
     national instrument needs a narrowed follow-up. Returns a brief: the

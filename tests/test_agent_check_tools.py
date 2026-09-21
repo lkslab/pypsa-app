@@ -1,4 +1,4 @@
-"""The check_tracker tool, a read-only self-check over the artifact back-channel.
+"""The check_specs tool, a read-only self-check over the artifact back-channel.
 
 Thin wrapper over the artifacts/check route. Visibility is gated on a study
 being active, same as the artifact and bundle tools.
@@ -25,8 +25,8 @@ PASSING_BODY = {
         "checker": "report",
         "findings": [{"level": "pass", "code": "title", "msg": "ok"}],
     },
-    "tracker": {
-        "checker": "tracker",
+    "specs": {
+        "checker": "specs",
         "findings": [{"level": "pass", "code": "ok", "msg": "fine"}],
     },
     "passed": True,
@@ -45,8 +45,8 @@ FAILING_BODY = {
             },
         ],
     },
-    "tracker": {
-        "checker": "tracker",
+    "specs": {
+        "checker": "specs",
         "findings": [
             {
                 "level": "fail",
@@ -89,16 +89,16 @@ async def _tool_names(deps: TurnDeps) -> set[str]:
     return {t.name for t in model.last_model_request_parameters.function_tools}
 
 
-async def test_check_tracker_exposed_with_a_project(deps: TurnDeps) -> None:
-    assert "check_tracker" in await _tool_names(deps)
+async def test_check_specs_exposed_with_a_project(deps: TurnDeps) -> None:
+    assert "check_specs" in await _tool_names(deps)
 
 
-async def test_check_tracker_hidden_without_a_project(deps: TurnDeps) -> None:
+async def test_check_specs_hidden_without_a_project(deps: TurnDeps) -> None:
     deps.project = None
 
     names = await _tool_names(deps)
 
-    assert "check_tracker" not in names
+    assert "check_specs" not in names
     assert {"list_networks", "save_report"} <= names
 
 
@@ -120,7 +120,7 @@ async def test_check_artifacts_passes_stage_as_a_query_param(deps: TurnDeps) -> 
 
 
 @respx.mock
-async def test_check_tracker_defaults_to_the_projects_stage(deps: TurnDeps) -> None:
+async def test_check_specs_defaults_to_the_projects_stage(deps: TurnDeps) -> None:
     route = respx.get(CHECK_BACKCHANNEL).mock(
         return_value=httpx.Response(200, json=PASSING_BODY | {"stage": "pre-bundle"})
     )
@@ -129,9 +129,7 @@ async def test_check_tracker_defaults_to_the_projects_stage(deps: TurnDeps) -> N
 
     def model_fn(messages, info: AgentInfo) -> ModelResponse:
         if len(messages) == 1:
-            return ModelResponse(
-                parts=[ToolCallPart(tool_name="check_tracker", args={})]
-            )
+            return ModelResponse(parts=[ToolCallPart(tool_name="check_specs", args={})])
         return ModelResponse(parts=[TextPart(content="checked")])
 
     with tools.agent.override(model=FunctionModel(model_fn)):
@@ -157,7 +155,7 @@ async def test_check_artifacts_result_carries_fix_lines_from_both_verdicts(
 
 
 @respx.mock
-async def test_check_tracker_hands_the_consultant_the_tracker_verdict_alone(
+async def test_check_specs_hands_the_consultant_the_specs_verdict_alone(
     deps: TurnDeps,
 ) -> None:
     """report.md findings are the report writer's, not the consultant's to fix."""
@@ -165,22 +163,22 @@ async def test_check_tracker_hands_the_consultant_the_tracker_verdict_alone(
         return_value=httpx.Response(200, json=FAILING_BODY)
     )
 
-    result = await check_tools.check_tracker_impl(deps, "pre-bundle")
+    result = await check_tools.check_specs_impl(deps, "pre-bundle")
 
-    assert set(result) == {"stage", "tracker", "fix"}
-    assert result["tracker"] == FAILING_BODY["tracker"]
+    assert set(result) == {"stage", "specs", "fix"}
+    assert result["specs"] == FAILING_BODY["specs"]
     assert result["fix"] == ["[FAIL] key-missing: 'question' is not settled"]
 
 
 @respx.mock
-async def test_check_tracker_passes_a_back_channel_error_through(
+async def test_check_specs_passes_a_back_channel_error_through(
     deps: TurnDeps,
 ) -> None:
     respx.get(CHECK_BACKCHANNEL).mock(
         return_value=httpx.Response(409, json={"detail": "Session has no project"})
     )
 
-    result = await check_tools.check_tracker_impl(deps, "scoping")
+    result = await check_tools.check_specs_impl(deps, "scoping")
 
     assert result == {"error": "Session has no project"}
 
@@ -216,7 +214,7 @@ async def test_check_artifacts_surfaces_transport_error(deps: TurnDeps) -> None:
     assert "error" in result
 
 
-async def test_check_tracker_hidden_without_active_skill(deps: TurnDeps) -> None:
+async def test_check_specs_hidden_without_active_skill(deps: TurnDeps) -> None:
     deps.active_skill = None
 
-    assert "check_tracker" not in await _tool_names(deps)
+    assert "check_specs" not in await _tool_names(deps)

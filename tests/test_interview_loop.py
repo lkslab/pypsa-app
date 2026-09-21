@@ -55,7 +55,7 @@ from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 from tests.test_agent_bundle import (
     FIXTURE_NETWORK,
-    GOOD_TRACKER,
+    GOOD_SPECS,
     KNOWLEDGE_ROOT,
     _bundle_doc,
     _local_git_repo,
@@ -63,7 +63,7 @@ from tests.test_agent_bundle import (
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 # The profile's prepared target for the study's single scenario: run.name
-# "study", planning horizon 2040 from the tracker. The solved half matches
+# "study", planning horizon 2040 from the specs. The solved half matches
 # RENDERED_TARGET in test_agent_bundle.py.
 PREPARED_PATH = "resources/study/networks/composed_2040.nc"
 COAL_RECORD_ID = "DE-coal-phaseout-2038-kvbg"
@@ -201,7 +201,7 @@ async def test_interview_loop_walks_policy_to_post_oracle(
         )
         assert coal_row["source_url"]
 
-        # 2. report.md and tracker.yaml, filled to pre-bundle content. No
+        # 2. report.md and specs.yaml, filled to pre-bundle content. No
         # figure exists before the run: the report's prose sections only.
         report_text = await read_artifact_impl(deps, "report.md")
         report_text = report_text.replace(
@@ -230,16 +230,14 @@ async def test_interview_loop_walks_policy_to_post_oracle(
             f["level"] == "fail" for f in write_result["verdict"]["findings"]
         )
 
-        tracker_write = await write_artifact_impl(deps, "tracker.yaml", GOOD_TRACKER)
-        assert not any(
-            f["level"] == "fail" for f in tracker_write["verdict"]["findings"]
-        )
+        specs_write = await write_artifact_impl(deps, "specs.yaml", GOOD_SPECS)
+        assert not any(f["level"] == "fail" for f in specs_write["verdict"]["findings"])
 
         # 3. pre-bundle passes.
         pre_bundle = await check_artifacts_impl(deps, "pre-bundle")
         assert pre_bundle["passed"] is True, pre_bundle["fix"]
 
-        # 4. a config-only bundle: the frame cited to the tracker plus one
+        # 4. a config-only bundle: the frame cited to the specs plus one
         # lever citing the fixture wind carrier card at L1. The write's
         # verdict already carries the frame check.
         bundle_write = await write_artifact_impl(deps, "bundle.yaml", _bundle_text())
@@ -276,20 +274,18 @@ async def test_interview_loop_walks_policy_to_post_oracle(
         assert status["verdict"] == "pass"
 
         # negative branch: Results has no content yet, so post-oracle fails
-        # on the missing result figure. The tracker's absent "runs" key is
-        # not required at any stage, so the tracker check still passes.
+        # on the missing result figure. The specs' absent "runs" key is
+        # not required at any stage, so the specs check still passes.
         pre_results = await check_artifacts_impl(deps, "post-oracle")
         assert pre_results["passed"] is False
         report_fails = [
             f["code"] for f in pre_results["report"]["findings"] if f["level"] == "fail"
         ]
         assert "figure-result" in report_fails
-        tracker_fails = [
-            f["code"]
-            for f in pre_results["tracker"]["findings"]
-            if f["level"] == "fail"
+        specs_fails = [
+            f["code"] for f in pre_results["specs"]["findings"] if f["level"] == "fail"
         ]
-        assert tracker_fails == []
+        assert specs_fails == []
 
         # 7. Results: lead bullets, the four results figures, and a closing
         # policy-read paragraph.

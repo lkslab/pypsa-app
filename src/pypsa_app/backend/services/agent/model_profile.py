@@ -4,7 +4,7 @@ way its Snakefile does, and the config layering the fold reproduces.
 A profile is app-owned: the target templates the run builds, the verify
 templates the post-run checks read, and the one deployment overlay every
 study starts from (the solver, a fact of this installation rather than of
-any study, so no card or tracker key could honestly justify it). Templates
+any study, so no card or specs key could honestly justify it). Templates
 render against the effective config (`config.default.yaml` <- the workdir's
 own `config.yaml` when present <- the study's overlay), so a study that
 moves `run.name` or `planning_horizons` retargets correctly.

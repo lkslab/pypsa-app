@@ -263,8 +263,8 @@ def _planner_model(outcome: dict, kind: str = "AssumptionsPlan") -> FunctionMode
 
 
 def _mock_draw() -> respx.Route:
-    respx.get(f"{ARTIFACTS_BACKCHANNEL}/tracker.yaml").mock(
-        return_value=httpx.Response(404, json={"detail": "no tracker"})
+    respx.get(f"{ARTIFACTS_BACKCHANNEL}/specs.yaml").mock(
+        return_value=httpx.Response(404, json={"detail": "no specs"})
     )
     return respx.post(ASSUMPTIONS).mock(return_value=httpx.Response(201, json=DRAWN))
 

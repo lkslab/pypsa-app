@@ -1,4 +1,4 @@
-"""Schemas for the agent artifact back-channel: report.md, tracker.yaml,
+"""Schemas for the agent artifact back-channel: report.md, specs.yaml,
 bundle.yaml, and the session's authored files."""
 
 from pydantic import BaseModel, Field

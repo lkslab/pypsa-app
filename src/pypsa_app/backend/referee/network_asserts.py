@@ -177,7 +177,7 @@ def check_network_asserts(
     )
 
     # One asserts run per distinct carrier citation, not per change. Only
-    # carrier cards carry asserts: a study-frame change cites the tracker and
+    # carrier cards carry asserts: a study-frame change cites the specs and
     # a method-driven change cites a method card, neither of which asserts
     # anything about the network.
     cited: dict[CitationKey, tuple[str, Change]] = {}

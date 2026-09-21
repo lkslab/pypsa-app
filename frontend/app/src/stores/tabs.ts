@@ -19,7 +19,7 @@ import { matchPath } from "react-router"
 /**
  * The artifacts the workspace can hold as tabs. A file tab is a read-only view
  * of one workdir file, or, with `sessionId`, of one assistant session artifact
- * (`report.md`, `tracker.yaml`, …), which lives outside the listed workdir.
+ * (`report.md`, `specs.yaml`, …), which lives outside the listed workdir.
  */
 export type TabDescriptor =
   | { kind: "network"; networkId: string }

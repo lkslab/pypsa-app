@@ -223,7 +223,7 @@ private members.
 - **`backend/schemas/`** — Pydantic request/response schemas
 - **`backend/auth/`** — Session and password auth plus OIDC SSO (server mode). `oidc.py` wraps Authlib (discovery, PKCE code flow, ID-token validation; per-login flow state in Redis) and never touches DB or FastAPI; `federation.py` maps `(issuer, subject)` to users via the `federated_identities` table and JIT-provisions into PENDING — never link by email. Login stays session-based: the OIDC callback mints the same Redis session cookie, no per-request JWTs. Authlib is capped `<1.8` (1.8 transport-swaps to `httpx2` when importable, which respx can't intercept). `OIDC_ONLY=true` 403s the password routes; `python -m pypsa_app.manage enable-password-login` is the runtime escape hatch (no restart needed). The integration stack runs a real Dex IdP (`tests/integration/fixtures/dex/`); unit tests fake the IdP at the httpx transport with `tests/helpers/oidc.py`
 - **`backend/observability/`** — owns correlation contextvars, log formatting, the deep `/health` checks, `/metrics`, and Sentry init; `main.py` only wires them
-- **`backend/referee/`** — Pure contracts and checks for the assistant's session artifacts (`report.md`, `tracker.yaml`, `bundle.yaml`), ported from zygon (github.com/lkslab/zygon is the porting reference for later phases). Path/text in → `Verdict` out, no app machinery. The artifact service (`services/agent/artifacts.py`) and the agent's artifact tools run the matching check on every write and hand the model the verdict; findings are model- and client-facing (session-relative paths only). Exception to layering: four sanctioned backend→agent imports exist. `referee/citations.py` imports `agent.knowledge` loaders, so citations resolve through the same code as retrieval; `services/agent/client.py` imports `agent.loop` as the local-mode in-process transport that iterates the turn generator directly (never the FastAPI app over an ASGI transport, which buffers the whole stream); `services/agent/knowledge_docs.py` imports the knowledge loaders, the policy registry, `agent.interview`'s text and `agent.inventory` so the Context tab's `GET /agent/sessions/{id}/knowledge/{path}` and `/tools` show a reader the very card, registry answer, instruction text or tool definitions a turn consumed, without ever fetching the knowledge base; `services/agent/session.py` imports `agent.skills.is_known_skill` for skill activation, so the session route and the back channel share one validation identity
+- **`backend/referee/`** — Pure contracts and checks for the assistant's session artifacts (`report.md`, `specs.yaml`, `bundle.yaml`), ported from zygon (github.com/lkslab/zygon is the porting reference for later phases). Path/text in → `Verdict` out, no app machinery. The artifact service (`services/agent/artifacts.py`) and the agent's artifact tools run the matching check on every write and hand the model the verdict; findings are model- and client-facing (session-relative paths only). Exception to layering: a handful of sanctioned backend→agent imports exist. `referee/citations.py` imports `agent.knowledge` loaders, so citations resolve through the same code as retrieval; `services/agent/client.py` imports `agent.loop` as the local-mode in-process transport that iterates the turn generator directly (never the FastAPI app over an ASGI transport, which buffers the whole stream); `services/agent/knowledge_docs.py` imports the knowledge loaders, the policy registry, `agent.interview`'s and `agent.bob`'s text, `agent.skills` and `agent.inventory` so the Context tab's `GET /agent/sessions/{id}/knowledge/{path}` and `/tools` show a reader the very card, registry answer, instruction text or tool definitions a turn consumed, without ever fetching the knowledge base; `services/agent/session.py` imports `agent.skills.is_known_skill` for skill activation and `services/agent/handover.py` `agent.skills.STUDY_SKILL` for the study's end, so the session route, the back channel and the handover share one skill identity
 
 The assistant's knowledge base is the `src/pypsa_app/knowledge` submodule (private
 `lkslab/zygon-knowledge`), shipped as `pypsa_app` package data and read in place at
@@ -243,21 +243,35 @@ wired to topics: the scoper lists them on demand), `methods/`, `data_quality/<mo
 marker: a topic is listed for a model when it has a section for it, and everything outside
 `archive/` is usable.
 
-The study is an opt-in skill: a session starts as the light consultant (grounded answers, a
-workflow clone, `list_workflow_configs`), and the study interview and its toolsets load only once
-the session's persisted `active_skill` is `study`, set through the `/study` composer menu
-(`POST /agent/sessions/{id}/activate-skill`) or the model-called `activate_skill` tool after the
-user confirms; `src/agent/skills.py` is the registry (`study_active`, `is_known_skill`,
-`skill_descriptions` for the always-on floor). Activation is one-way and takes effect from the
-next turn. `src/agent/interview.py` holds the assistant's whole instruction text as plain string constants,
-`CONSULTANT` always on, `CHAT` the block of a session without a project (the only place
-`save_report` shows), `STUDY_CORE` the artifact contract of a project session, and `STUDY_STAGES`
-one block per referee stage, so the wording that drives every turn lives in one place and a turn
-reads only the block for its stage. The backend computes the stage (`services/agent/stage.py`:
-post-oracle once a bundle run completed, pre-bundle once the tracker's pre-bundle keys are settled,
-scoping otherwise) and passes it as `ProjectDirInfo.stage`; the toolsets' `prepare` hooks gate on it
-(`submit_bundle` from pre-bundle; `promote_network`, `attach_figure` and the
-post-oracle dispatches from post-oracle), and the artifact writes are checked at it.
+A session runs one of two agents, picked per turn by its persisted `active_skill`
+(`src/agent/bob.py`'s `agent_for`, the one selection point, used by `agent.loop` and the Context
+tab's inventory alike). With no skill it is Bob's, the main agent that will manage the app from
+the landing state both paths share: a network in the project, a `specs.yaml` as context (filled
+by the interview, or the empty scaffold `ensure_specs` writes at session creation) and the
+project's workdir. Bob is a stub for now (one instruction, "I am Bob, I have not been configured
+yet.", plus `activate_skill` and the session's own instructions); every consultant subagent and
+tool module stays in the codebase for him. The study is the opt-in skill: the consultant, its
+interview and its toolsets load only while `active_skill` is `study`, set through the `/study`
+composer menu (`POST /agent/sessions/{id}/activate-skill`) or the model-called `activate_skill`
+tool after the user confirms; `src/agent/skills.py` is the registry (`STUDY_SKILL`,
+`study_active`, `is_known_skill`, `skill_descriptions`). Activation is one-way for the user and
+takes effect from the next turn; the study ends itself: when a bundle submission settles with
+every scenario passed and a solved network, `services/agent/handover.py` (`complete_study`, run
+from the resume path) promotes each solved network into the project (`Network.source_run_id`),
+clears `active_skill`, and appends its handover line to the resume event, so the resumed turn is
+already Bob's. A pass on a `prepared` network only, or a promotion failure, leaves the study
+active with a line saying so. The stage stays post-oracle after a handover, so a re-run `/study`
+lands the consultant in its failure-only post-oracle block. `src/agent/interview.py` holds the
+consultant's whole instruction text as plain string constants, `CONSULTANT` its identity, `CHAT`
+the block of a session without a project (the only place `save_report` shows), `STUDY_CORE` the
+artifact contract of a project session, and `STUDY_STAGES` one block per referee stage (post-oracle
+is the failure path only: a passed submission never reaches the consultant), so the wording that
+drives every turn lives in one place and a turn reads only the block for its stage. The backend
+computes the stage (`services/agent/stage.py`: post-oracle once a bundle run completed, pre-bundle
+once the specs' pre-bundle keys are settled, scoping otherwise) and passes it as
+`ProjectDirInfo.stage`; the toolsets' `prepare` hooks gate on it (`submit_bundle` from pre-bundle;
+`promote_network`, `attach_figure` and the post-oracle dispatches from post-oracle), and the
+artifact writes are checked at it.
 
 The consultant never reads a card, queries a table, debugs a run or picks a results figure itself:
 it dispatches a nested agent as a tool and relays the typed brief. `src/agent/subagent.py`
@@ -270,30 +284,30 @@ limitations, the carrier cards the question or its `carriers` argument names, th
 over `knowledge_tools.py`'s impls; every topic can be modelled, the approach is what the
 consultant affirms the study with, the trade-offs (where the study spends resolution, compute and
 scenarios) it raises at the scoping question each bears on, the limitations
-what it states once the tracker is complete, a data-quality flag is only an absent family the
-answer rests on, and a brief with `carriers_needed` tells it to settle the tracker's `carriers`
+what it states once specs.yaml is complete, a data-quality flag is only an absent family the
+answer rests on, and a brief with `carriers_needed` tells it to settle the specs' `carriers`
 key: which technology, dispatching again with it, or none in particular, null), `policy_researcher.py` (`research_policy`: coverage then rows, over
 `policy_tools.py`'s impls, each item carrying the name, source URL, table and record id a Policy
-Context bullet needs; dispatched in pre-bundle from the tracker's `policy` key, the last scoping
+Context bullet needs; dispatched in pre-bundle from the specs' `policy` key, the last scoping
 key, and at scoping only when the user raises a policy), `diagnostician.py` (`diagnose_run`: log tail, inspection, a dry-run-validated
 config fix, over `workdir.py`'s impls; never dispatches), `results_analyst.py` (`analyse_results`:
 reads the set's solved networks with pypsa through `workdir.py`'s `run_python`, writes each of the
 four Results charts as a `figure.json` and attaches it under its report anchor name, returning the
 numbers) and `report_writer.py` (`compile_report`: the only writer of `report.md`,
-dispatched when, and only when, the user asks for the report; it reads `tracker.yaml` and the
+dispatched when, and only when, the user asks for the report; it reads `specs.yaml` and the
 session's attached figures over `GET /agent/figures`, writes through the artifact back-channel
 and works down the referee's verdict, so the report contract lives in its instructions and
 nowhere the consultant reads) and `runner.py` (`compile_bundle`: the only writer of `bundle.yaml`,
 iteration 1 at pre-bundle and every later iteration, a diagnostician fix or a user's refinement or
-sensitivity; it reads `tracker.yaml`, the topic, carrier and method cards the tracker names, writes
+sensitivity; it reads `specs.yaml`, the topic, carrier and method cards the specs names, writes
 through the artifact back-channel, works down the referee's verdict and previews the fold through
 `GET /agent/bundle/preview`, so the bundle contract lives in its instructions and nowhere the
-consultant reads). The consultant's own artifact writes are `tracker.yaml` only (its free-form
+consultant reads). The consultant's own artifact writes are `specs.yaml` only (its free-form
 `notes` key carries confirmed facts the runs must respect that no typed key holds), its self-check
-is `check_tracker`, and `submit_bundle` gates on the tracker and bundle checks, never on the report.
+is `check_specs`, and `submit_bundle` gates on the specs and bundle checks, never on the report.
 A submission executes as one run in upstream pypsa-eur's `run.scenarios` form
 (`services/agent/bundle.py`): one folded base config, one scenarios file of per-scenario partial
-configs, `run.name` the tracker's scenario list, and `run.shared_resources.policy` decided by the
+configs, `run.name` the specs' scenario list, and `run.shared_resources.policy` decided by the
 harness (`model_profile.sharing_decision`: `base` unless a scenario changes a key a horizon-free
 rule reads, then `false`); the referee refuses `run.*` in bundles and method cards and refuses
 per-scenario `foresight`, `planning_horizons` and `data.*`, which pypsa-eur fixes for the whole
@@ -328,7 +342,7 @@ deleted before the new one is created). App-owned
 state lives in a git-excluded `.pypsa-app/` inside it (`project.json`, promoted networks, the run
 control files snakedispatch writes). For a provisioned project the `.pypsa-app/` container is created
 eagerly at project creation (and the session dir at session creation), so the assistant's artifacts
-(report.md, tracker.yaml) work before any workflow clone; the workflow checkout is cloned lazily
+(report.md, specs.yaml) work before any workflow clone; the workflow checkout is cloned lazily
 (`create_workspace`, an init+fetch into the pre-existing container) and only runs and config writes
 gate on it via `has_workflow_clone`, never artifact or figure ops. Listings and file resolution hide
 every dot-prefixed segment, so `.pypsa-app/`, `.git/` and `.snakemake/` never surface through the API.

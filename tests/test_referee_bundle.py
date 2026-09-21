@@ -449,7 +449,7 @@ TWO_SCENARIOS = """
             key: "co2_budget.upper.2040"
             value: 0.2
           justified_by:
-            book: tracker
+            book: specs
             card: emissions_target
             rung: L0
         - kind: config
@@ -457,7 +457,7 @@ TWO_SCENARIOS = """
             key: "co2_budget.upper.2040"
             value: 0.1
           justified_by:
-            book: tracker
+            book: specs
             card: emissions_target
             rung: L0
 """
@@ -564,7 +564,7 @@ def test_a_scenario_change_cannot_supersede() -> None:
             key: "co2_budget.upper.2040"
             value: 0.2
           justified_by:
-            book: tracker
+            book: specs
             card: emissions_target
             rung: L0
           supersedes: "1/0"
@@ -592,7 +592,7 @@ iterations:
           key: "run.name"
           value: "mine"
         justified_by:
-          book: tracker
+          book: specs
           card: question
           rung: L0
     scenarios:
@@ -603,7 +603,7 @@ iterations:
             key: "run.prefix"
             value: "x"
           justified_by:
-            book: tracker
+            book: specs
             card: question
             rung: L0
 """
@@ -628,7 +628,7 @@ def test_scenario_changes_may_not_set_keys_fixed_for_the_submission() -> None:
             key: "planning_horizons"
             value: [2050]
           justified_by:
-            book: tracker
+            book: specs
             card: planning_horizons
             rung: L0
         - kind: config
@@ -636,7 +636,7 @@ def test_scenario_changes_may_not_set_keys_fixed_for_the_submission() -> None:
             key: "foresight"
             value: myopic
           justified_by:
-            book: tracker
+            book: specs
             card: foresight
             rung: L0
         - kind: config
@@ -644,7 +644,7 @@ def test_scenario_changes_may_not_set_keys_fixed_for_the_submission() -> None:
             key: "data.osm_network_release"
             value: "v1"
           justified_by:
-            book: tracker
+            book: specs
             card: question
             rung: L0
         - kind: config
@@ -652,7 +652,7 @@ def test_scenario_changes_may_not_set_keys_fixed_for_the_submission() -> None:
             key: "co2_budget.upper"
             value: {2040: 0.1}
           justified_by:
-            book: tracker
+            book: specs
             card: emissions_target
             rung: L0
 """

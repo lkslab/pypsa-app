@@ -3,7 +3,7 @@
 The chart's inputs beyond the cost tables (which rows, their sector blocks,
 which efficiencies are coefficients of performance, which side products to
 draw) are a plan. The default plan is deterministic: the electricity config's
-carriers, extended by curated rows for every sector the tracker settles,
+carriers, extended by curated rows for every sector the specs settles,
 grouped and kinded by static tables, side products read off the raw rows.
 A planner may post a refinement, which `validate_plan` checks against the
 tables before anything is drawn, so the template never sees an id the cost
@@ -15,7 +15,7 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING, Any
 
-from pypsa_app.backend.referee.tracker import SECTORS, is_all
+from pypsa_app.backend.referee.specs import SECTORS, is_all
 from pypsa_app.backend.schemas.agent import (
     MAX_CHART_TECHNOLOGIES,
     MAX_PLAN_TECHNOLOGIES,

@@ -5,7 +5,7 @@ its checks; this module is the one place that derives which of them a
 session is in, so the turn payload, the artifact routes and the observer
 views all agree. Nothing here is a judgment the model makes: a study is
 post-oracle once a whole bundle submission has settled, pre-bundle once
-every key the pre-bundle tracker check requires is settled, and scoping
+every key the pre-bundle specs check requires is settled, and scoping
 until then.
 """
 
@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from pypsa_app.backend.referee.tracker import check_tracker
+from pypsa_app.backend.referee.specs import check_specs
 from pypsa_app.backend.services.agent.bundle import latest_settled_submission
 from pypsa_app.backend.services.project_workdir import session_dir
 
@@ -32,15 +32,15 @@ def study_stage(db: Session, project: Project, session_id: uuid.UUID) -> Stage:
     A session is post-oracle once every run of a bundle submission reached a
     terminal status, pass or fail: a failed scenario is diagnosed there, and
     a submission still running neither advances the stage nor hides an
-    earlier settled one. The tracker check is the referee's
-    own, so a missing or unparsable tracker, and its rule that an explicit
+    earlier settled one. The specs check is the referee's
+    own, so a missing or unparsable specs, and its rule that an explicit
     null emissions target counts as settled, read the same way here as in
     the checks. `session_dir` is pure path math, so an unmaterialized
     project simply reads as scoping.
     """
     if latest_settled_submission(db, session_id) is not None:
         return "post-oracle"
-    if not check_tracker(session_dir(project, session_id), "pre-bundle").failed:
+    if not check_specs(session_dir(project, session_id), "pre-bundle").failed:
         return "pre-bundle"
     return "scoping"
 

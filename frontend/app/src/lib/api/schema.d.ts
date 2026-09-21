@@ -554,7 +554,7 @@ export interface paths {
         };
         /**
          * Check Agent Artifacts
-         * @description Run the report and tracker checks at stage. Read-only, scaffolds on first read.
+         * @description Run the report and specs checks at stage. Read-only, scaffolds on first read.
          *
          *     Registered ahead of ``/artifacts/{name}`` so "check" is never swallowed as
          *     an artifact name. ``run_prefixes`` is only looked up for stage
@@ -579,7 +579,7 @@ export interface paths {
         };
         /**
          * Get Agent Artifact
-         * @description Read a session artifact, scaffolding report.md/tracker.yaml on first read.
+         * @description Read a session artifact, scaffolding report.md/specs.yaml on first read.
          */
         get: operations["get_agent_artifact_api_v1_agent_artifacts__name__get"];
         /**
@@ -1016,7 +1016,7 @@ export interface paths {
         };
         /**
          * Check Session Artifacts
-         * @description Run the report and tracker checks at stage, owner only.
+         * @description Run the report and specs checks at stage, owner only.
          *
          *     Registered ahead of ``/artifacts/{name}`` so check is never swallowed as
          *     an artifact name.
@@ -1042,7 +1042,7 @@ export interface paths {
          * @description Peek a session artifact, owner only, never scaffolding it.
          *
          *     Unlike the model's own back-channel read, an observer leaves no trace.
-         *     A fresh report.md/tracker.yaml stay unwritten.
+         *     A fresh report.md/specs.yaml stay unwritten.
          */
         get: operations["get_session_artifact_api_v1_agent_sessions__session_id__artifacts__name__get"];
         put?: never;
@@ -2354,7 +2354,7 @@ export interface components {
     schemas: {
         /**
          * AgentArtifactCheckResponse
-         * @description The report and tracker checks' verdicts at one stage of the harness.
+         * @description The report and specs checks' verdicts at one stage of the harness.
          */
         AgentArtifactCheckResponse: {
             /** Passed */
@@ -2362,12 +2362,12 @@ export interface components {
             report: components["schemas"]["Verdict"];
             /** Run Prefixes */
             run_prefixes: string[];
+            specs: components["schemas"]["Verdict"];
             /**
              * Stage
              * @enum {string}
              */
             stage: "scoping" | "pre-bundle" | "post-oracle";
-            tracker: components["schemas"]["Verdict"];
         };
         /**
          * AgentAssumptionsCatalogueResponse

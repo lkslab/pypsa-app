@@ -4,8 +4,8 @@ chart shows for this study.
 The consultant's `show_assumptions` draws the techno-economic sign-off chart
 from the workflow's cost data. Which rows it shows, how they are grouped and
 how their efficiencies read is a plan. The app computes a default plan from
-the config and the tracker's sectors; this agent refines it from the study
-framing: the tracker, the topic card and the carrier cards the tracker
+the config and the specs' sectors; this agent refines it from the study
+framing: the specs, the topic card and the carrier cards the specs
 names, against the catalogue of rows the cost data actually holds. It
 returns typed data, never a chart; the app validates the plan against the
 tables and the template draws it, so a plan can only ever change content.
@@ -26,10 +26,10 @@ from pydantic import BaseModel, Field
 from pydantic_ai import Agent, ModelRetry
 
 from agent.artifact_tools import (
-    TRACKER_HEADING,
-    render_tracker,
+    SPECS_HEADING,
+    render_specs,
     settled_keys,
-    tracker_text,
+    specs_text,
 )
 from agent.knowledge import (
     KnowledgeError,
@@ -121,9 +121,9 @@ class PlannerDeps:
     catalogue: list[dict[str, Any]]
     # The plan the app draws without a planner.
     default_plan: dict[str, Any]
-    # The settled tracker keys rendered for the prompt; None without a
+    # The settled specs keys rendered for the prompt; None without a
     # project (a chat session) or when the back-channel read failed.
-    tracker: str | None = None
+    specs: str | None = None
     topic: dict[str, Any] | None = None
     carriers: list[dict[str, Any]] = field(default_factory=list)
 
@@ -223,11 +223,11 @@ def render_plan(plan: dict[str, Any]) -> str:
 
 def _dispatch_prompt(deps: PlannerDeps) -> str:
     lines = [f"Horizons: {', '.join(str(h) for h in deps.horizons) or '-'}", ""]
-    lines.append(TRACKER_HEADING)
+    lines.append(SPECS_HEADING)
     lines.append(
-        deps.tracker
-        if deps.tracker is not None
-        else "no tracker (no project in this session); refine from the catalogue alone"
+        deps.specs
+        if deps.specs is not None
+        else "no specs (no project in this session); refine from the catalogue alone"
     )
     lines.append("")
     lines.append("Topic card:")
@@ -252,7 +252,7 @@ def _dispatch_prompt(deps: PlannerDeps) -> str:
 def _study_cards(
     deps: TurnDeps, keys: dict[str, Any]
 ) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
-    """The topic and carrier cards the tracker names, trimmed; a card that
+    """The topic and carrier cards the specs names, trimmed; a card that
     cannot be read is skipped."""
     if deps.knowledge is None:
         return None, []
@@ -292,10 +292,10 @@ async def run_assumptions_planner(
 ) -> AssumptionsPlan | PlanFailure:
     """Plan the chart for this study, or say why not.
 
-    The tracker and the cards it names are read here, before the model
+    The specs and the cards it names are read here, before the model
     runs; the planner itself has no tools.
     """
-    text = await tracker_text(deps, reader="assumptions planner")
+    text = await specs_text(deps, reader="assumptions planner")
     keys = settled_keys(text) if text is not None else {}
     topic, carriers = _study_cards(deps, keys)
     planner_deps = PlannerDeps(
@@ -303,7 +303,7 @@ async def run_assumptions_planner(
         horizons=horizons,
         catalogue=catalogue,
         default_plan=default_plan,
-        tracker=None if text is None else render_tracker(text),
+        specs=None if text is None else render_specs(text),
         topic=topic,
         carriers=carriers,
     )

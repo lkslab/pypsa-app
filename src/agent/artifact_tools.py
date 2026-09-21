@@ -1,11 +1,11 @@
-"""Tools over the artifact back-channel: the consultant's tracker.yaml.
+"""Tools over the artifact back-channel: the consultant's specs.yaml.
 
 Thin wrappers over the three artifact routes. A write or edit call returns
 the referee's verdict for the file the model just changed, a list of
 pass/warn/fail/skip findings. Any finding at level fail ([FAIL]) must be
 fixed before the artifact is considered done. Warn findings are advisory.
 
-The consultant reads all three artifacts but writes only tracker.yaml:
+The consultant reads all three artifacts but writes only specs.yaml:
 bundle.yaml belongs to the Runner (`agent.runner`) and report.md to the
 report writer (`agent.report_writer`), each reusing the `*_impl` functions
 here on its one file. Visible whenever the turn has a project with the
@@ -31,12 +31,12 @@ log = logging.getLogger(__name__)
 
 artifact_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 
-# The heading a nested agent's dispatch prompt puts over the rendered tracker.
-TRACKER_HEADING = "Study framing (tracker.yaml):"
+# The heading a nested agent's dispatch prompt puts over the rendered specs.
+SPECS_HEADING = "Study framing (specs.yaml):"
 
 # The one artifact the consultant writes; bundle.yaml is the Runner's and
 # report.md the report writer's.
-WritableArtifact = Literal["tracker.yaml"]
+WritableArtifact = Literal["specs.yaml"]
 
 
 async def _artifacts_enabled(
@@ -100,12 +100,12 @@ async def read_artifact_impl(deps: TurnDeps, name: str) -> str:
         raise
 
 
-def render_tracker(text: str) -> str:
-    """The settled tracker keys as `key: value (why)` lines for a prompt."""
+def render_specs(text: str) -> str:
+    """The settled specs keys as `key: value (why)` lines for a prompt."""
     try:
         doc = yaml.safe_load(text)
     except yaml.YAMLError:
-        return "tracker.yaml could not be parsed"
+        return "specs.yaml could not be parsed"
     keys = doc.get("keys") if isinstance(doc, dict) else None
     if not isinstance(keys, dict) or not keys:
         return "no keys settled yet"
@@ -140,20 +140,20 @@ def settled_keys(text: str) -> dict[str, Any]:
     }
 
 
-async def tracker_text(deps: TurnDeps, *, reader: str) -> str | None:
-    """The tracker's raw text for a dispatch, or None without one.
+async def specs_text(deps: TurnDeps, *, reader: str) -> str | None:
+    """The specs' raw text for a dispatch, or None without one.
 
-    None when the session has no project or the tracker cannot be read;
+    None when the session has no project or the specs cannot be read;
     the dispatch says so in the prompt instead of failing, since the study
     framing is context, not an input the agent cannot work without.
     """
     if deps.project is None:
         return None
     try:
-        return await fetch_artifact(deps, "tracker.yaml")
+        return await fetch_artifact(deps, "specs.yaml")
     except ModelRetry as e:
         log.warning(
-            "%s could not read tracker.yaml: %s",
+            "%s could not read specs.yaml: %s",
             reader,
             e,
             extra={"project_id": deps.project.project_id},
@@ -161,15 +161,15 @@ async def tracker_text(deps: TurnDeps, *, reader: str) -> str | None:
         return None
 
 
-async def read_tracker(deps: TurnDeps, *, reader: str) -> str | None:
-    """The tracker rendered for a nested agent's prompt, or None without one.
+async def read_specs(deps: TurnDeps, *, reader: str) -> str | None:
+    """The specs rendered for a nested agent's prompt, or None without one.
 
-    None when the session has no project or the tracker cannot be read;
+    None when the session has no project or the specs cannot be read;
     the dispatch says so in the prompt instead of failing, since the study
     framing is context, not an input the agent cannot work without.
     """
-    text = await tracker_text(deps, reader=reader)
-    return None if text is None else render_tracker(text)
+    text = await specs_text(deps, reader=reader)
+    return None if text is None else render_specs(text)
 
 
 async def write_artifact_impl(
@@ -212,9 +212,9 @@ async def edit_artifact_impl(
 
 @artifact_toolset.tool(prepare=_artifacts_enabled)
 async def read_artifact(ctx: RunContext[TurnDeps], name: str) -> str:
-    """Read a tracked artifact: tracker.yaml, bundle.yaml or report.md.
+    """Read a tracked artifact: specs.yaml, bundle.yaml or report.md.
 
-    tracker.yaml and report.md scaffold themselves on first read. bundle.yaml
+    specs.yaml and report.md scaffold themselves on first read. bundle.yaml
     does not exist until the Runner's first compile_bundle.
     """
     return await read_artifact_impl(ctx.deps, name)
@@ -224,7 +224,7 @@ async def read_artifact(ctx: RunContext[TurnDeps], name: str) -> str:
 async def write_artifact(
     ctx: RunContext[TurnDeps], name: WritableArtifact, content: str
 ) -> dict[str, Any]:
-    """Write tracker.yaml and run its referee check.
+    """Write specs.yaml and run its referee check.
 
     Returns a verdict of pass/warn/fail/skip findings. Any finding at level
     fail ([FAIL]) must be fixed before moving on. The write persists even
@@ -242,7 +242,7 @@ async def edit_artifact(
     old_string: str,
     new_string: str,
 ) -> dict[str, Any]:
-    """Replace the single occurrence of old_string in tracker.yaml.
+    """Replace the single occurrence of old_string in specs.yaml.
 
     Runs the same referee check as write_artifact. Any finding at level fail
     ([FAIL]) in the returned verdict must be fixed before moving on.

@@ -82,7 +82,7 @@ def test_service_refuses_escapes_dot_segments_and_oversize(
     session_id = uuid.uuid4()
     create_session_dir(project, session_id)
 
-    for bad in ("../tracker.yaml", "/etc/passwd", ".hidden", "x/../../y"):
+    for bad in ("../specs.yaml", "/etc/passwd", ".hidden", "x/../../y"):
         with pytest.raises(InvalidPathError):
             write_session_file(project, session_id, bad, "x")
     with pytest.raises(SessionFileError, match="no session file"):

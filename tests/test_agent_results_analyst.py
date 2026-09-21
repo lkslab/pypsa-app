@@ -22,7 +22,7 @@ from pydantic_ai.messages import (
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.usage import RunUsage
 
-from agent.artifact_tools import TRACKER_HEADING
+from agent.artifact_tools import SPECS_HEADING
 from agent.deps import TurnDeps
 from agent.executor import ExecResult
 from agent.results_analyst import (
@@ -40,7 +40,7 @@ RUN_ID = "8a3a2e6e-0000-0000-0000-000000000000"
 BASE = "http://app:8000/api/v1/agent"
 RUNS_URL = f"{BASE}/runs/"
 CHART_ID = "0123456789abcdef0123456789abcdef.json"
-TRACKER = """\
+SPECS = """\
 schema_version: "1"
 keys:
   question:
@@ -58,10 +58,10 @@ keys:
 """
 
 
-def _mock_tracker(status: int = 200) -> respx.Route:
+def _mock_specs(status: int = 200) -> respx.Route:
     ok = status == HTTPStatus.OK
-    body = {"name": "tracker.yaml", "content": TRACKER} if ok else {"detail": "no"}
-    return respx.get(f"{BASE}/artifacts/tracker.yaml").mock(
+    body = {"name": "specs.yaml", "content": SPECS} if ok else {"detail": "no"}
+    return respx.get(f"{BASE}/artifacts/specs.yaml").mock(
         return_value=httpx.Response(status, json=body)
     )
 
@@ -185,7 +185,7 @@ def _mock_figures() -> respx.Route:
 async def test_finds_the_networks_charts_and_returns_the_brief(
     deps: TurnDeps, workdir: Path
 ) -> None:
-    _mock_tracker()
+    _mock_specs()
     respx.get(RUNS_URL + RUN_ID).mock(
         return_value=httpx.Response(
             200, json=_status(RUN_ID, [("reference", True), ("tight-cap", True)])
@@ -292,7 +292,7 @@ async def test_finds_the_networks_charts_and_returns_the_brief(
 
 @respx.mock
 async def test_run_python_before_get_scenarios_is_refused(deps: TurnDeps) -> None:
-    _mock_tracker()
+    _mock_specs()
     respx.get(RUNS_URL + RUN_ID).mock(
         return_value=httpx.Response(200, json=_status(RUN_ID, [("study", True)]))
     )
@@ -316,7 +316,7 @@ async def test_run_python_before_get_scenarios_is_refused(deps: TurnDeps) -> Non
 
 @respx.mock
 async def test_a_scenario_without_a_network_is_reported(deps: TurnDeps) -> None:
-    _mock_tracker()
+    _mock_specs()
     respx.get(RUNS_URL + RUN_ID).mock(
         return_value=httpx.Response(
             200, json=_status(RUN_ID, [("reference", True), ("tight-cap", False)])
@@ -345,7 +345,7 @@ async def test_a_scenario_without_a_network_is_reported(deps: TurnDeps) -> None:
 
 @respx.mock
 async def test_an_unreadable_run_is_reported_as_an_error(deps: TurnDeps) -> None:
-    _mock_tracker()
+    _mock_specs()
     respx.get(RUNS_URL + RUN_ID).mock(
         return_value=httpx.Response(404, json={"detail": "Run not found"})
     )
@@ -370,7 +370,7 @@ async def test_an_unreadable_run_is_reported_as_an_error(deps: TurnDeps) -> None
 async def test_a_rejected_chart_is_retried_with_the_findings(deps: TurnDeps) -> None:
     """A 422 from the figure back-channel is a ModelRetry carrying the
     validator's findings, so the analyst rewrites and attaches again."""
-    _mock_tracker()
+    _mock_specs()
     respx.get(RUNS_URL + RUN_ID).mock(
         return_value=httpx.Response(200, json=_status(RUN_ID, [("study", True)]))
     )
@@ -448,8 +448,8 @@ def _prompt_capture(seen: dict[str, str]):
 
 
 @respx.mock
-async def test_the_request_and_the_tracker_frame_the_analyst(deps: TurnDeps) -> None:
-    _mock_tracker()
+async def test_the_request_and_the_specs_frame_the_analyst(deps: TurnDeps) -> None:
+    _mock_specs()
     seen: dict[str, str] = {}
 
     with results_agent.override(model=_prompt_capture(seen)):
@@ -464,32 +464,32 @@ async def test_the_request_and_the_tracker_frame_the_analyst(deps: TurnDeps) -> 
     assert "Request: battery cycling over the year" in prompt
     assert f"Settled set: run {RUN_ID}" in prompt
     assert "Primary scenario: the reference" in prompt
-    assert TRACKER_HEADING in prompt
+    assert SPECS_HEADING in prompt
     assert "extraction: optimised offshore wind capacity by scenario" in prompt
     assert "carriers: ['offwind-ac', 'offwind-dc']" in prompt
-    assert "no tracker" not in prompt
+    assert "no specs" not in prompt
 
 
 @respx.mock
-async def test_an_unreadable_tracker_leaves_the_framing_out(deps: TurnDeps) -> None:
-    _mock_tracker(404)
+async def test_an_unreadable_specs_leaves_the_framing_out(deps: TurnDeps) -> None:
+    _mock_specs(404)
     seen: dict[str, str] = {}
 
     with results_agent.override(model=_prompt_capture(seen)):
         await run_results_analyst(deps, run_id=RUN_ID, usage=RunUsage())
 
-    assert TRACKER_HEADING in seen["prompt"]
-    assert "no tracker readable" in seen["prompt"]
+    assert SPECS_HEADING in seen["prompt"]
+    assert "no specs readable" in seen["prompt"]
 
 
-async def test_a_session_without_a_project_gets_no_tracker(deps: TurnDeps) -> None:
+async def test_a_session_without_a_project_gets_no_specs(deps: TurnDeps) -> None:
     deps.project = None
     seen: dict[str, str] = {}
 
     with results_agent.override(model=_prompt_capture(seen)):
         await run_results_analyst(deps, run_id=RUN_ID, usage=RunUsage())
 
-    assert "no tracker readable" in seen["prompt"]
+    assert "no specs readable" in seen["prompt"]
 
 
 def test_the_analyst_is_registered_for_the_context_tab() -> None:
@@ -536,7 +536,7 @@ def _mock_draw() -> respx.Route:
 async def test_draw_figure_posts_the_numbers_and_announces_the_chip(
     deps: TurnDeps,
 ) -> None:
-    _mock_tracker()
+    _mock_specs()
     respx.get(RUNS_URL + RUN_ID).mock(
         return_value=httpx.Response(200, json=_status(RUN_ID, [("study", True)]))
     )

@@ -20,8 +20,8 @@ referee.citations: the cited card's `levers` must cover the changed key
 sit on the card's `boundary` ladder for this model (FAIL if the ladder omits
 it, WARN if the card carries no ladder at all). The `methods` book resolves
 the method card and requires the bundle to list it under `methods`, so its
-own entries are folded in. The `tracker` book is a study-frame citation,
-checked against the tracker by referee.frame, not here.
+own entries are folded in. The `specs` book is a study-frame citation,
+checked against the specs by referee.frame, not here.
 
 The config surface is the checkout plus the `overlay`: the staged files a
 submission stitches onto the checkout (method payloads, the bundle's own
@@ -59,7 +59,7 @@ from pypsa_app.backend.referee.bundle import (
 )
 from pypsa_app.backend.referee.citations import (
     METHODS_BOOK,
-    TRACKER_BOOK,
+    SPECS_BOOK,
     knowledge_available,
     resolve_carrier_section,
     resolve_method_section,
@@ -371,8 +371,8 @@ def _check_citation(
 ) -> None:
     key = change.payload.key
     jb = change.justified_by
-    if jb.book == TRACKER_BOOK:
-        verdict.ok("frame-citation", f"{addr}: '{key}' cites tracker key '{jb.card}'")
+    if jb.book == SPECS_BOOK:
+        verdict.ok("frame-citation", f"{addr}: '{key}' cites specs key '{jb.card}'")
         return
 
     if not knowledge_available(knowledge_root):

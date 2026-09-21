@@ -48,6 +48,7 @@ from pypsa_app.backend.schemas.artifacts import ArtifactContent
 from pypsa_app.backend.services.agent.artifacts import (
     ArtifactError,
     check_artifacts,
+    ensure_specs,
     peek_artifact,
 )
 from pypsa_app.backend.services.agent.bundle import oracle_run_ids
@@ -169,6 +170,7 @@ def create_session(
     db.commit()
     db.refresh(session)
     create_session_dir(project, session.id)
+    ensure_specs(project, session.id)
     return session
 
 
@@ -302,7 +304,7 @@ def check_session_artifacts(
     user: Annotated[User, Depends(get_active_user)],
     stage: Stage = "scoping",
 ) -> AgentArtifactCheckResponse:
-    """Run the report and tracker checks at stage, owner only.
+    """Run the report and specs checks at stage, owner only.
 
     Registered ahead of ``/artifacts/{name}`` so check is never swallowed as
     an artifact name.
@@ -314,13 +316,13 @@ def check_session_artifacts(
     except ArtifactError as exc:
         raise HTTPException(422, str(exc)) from exc
     report = verdicts["report.md"]
-    tracker = verdicts["tracker.yaml"]
+    specs = verdicts["specs.yaml"]
     return AgentArtifactCheckResponse(
         stage=stage,
         run_prefixes=run_prefixes,
         report=report,
-        tracker=tracker,
-        passed=not report.failed and not tracker.failed,
+        specs=specs,
+        passed=not report.failed and not specs.failed,
     )
 
 
@@ -334,7 +336,7 @@ def get_session_artifact(
     """Peek a session artifact, owner only, never scaffolding it.
 
     Unlike the model's own back-channel read, an observer leaves no trace.
-    A fresh report.md/tracker.yaml stay unwritten.
+    A fresh report.md/specs.yaml stay unwritten.
     """
     session = _own_session(db, user, session_id)
     try:

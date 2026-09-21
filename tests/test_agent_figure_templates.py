@@ -868,20 +868,14 @@ def test_cost_treemap_with_one_sector_is_flat() -> None:
     assert all("children" not in d for d in no_sector["option"]["series"][0]["data"])
 
 
-def test_cost_treemap_drops_zeros_and_refuses_negatives_and_duplicates() -> None:
+def test_cost_treemap_drops_zeros_and_refuses_duplicates() -> None:
     figure = ft.draw(
         "cost_treemap",
         {"items": _items(("onwind", "Power", 5.0), ("coal", "Power", 0.0))},
     )
     assert [d["name"] for d in figure["option"]["series"][0]["data"]] == ["onwind"]
+    assert "title" not in figure["option"]
 
-    with pytest.raises(
-        ft.FigureTemplateError, match=r"'exports' below zero.*cost_breakdown"
-    ):
-        ft.draw(
-            "cost_treemap",
-            {"items": _items(("onwind", "Power", 5.0), ("exports", "Power", -1.0))},
-        )
     with pytest.raises(ft.FigureTemplateError, match="nothing to draw"):
         ft.draw("cost_treemap", {"items": _items(("onwind", "Power", 0.0))})
     with pytest.raises(ft.FigureTemplateError, match="'onwind' is listed twice"):
@@ -889,6 +883,52 @@ def test_cost_treemap_drops_zeros_and_refuses_negatives_and_duplicates() -> None
             "cost_treemap",
             {"items": _items(("onwind", "Power", 5.0), ("onwind", "Heat", 1.0))},
         )
+
+
+def test_cost_treemap_puts_revenues_in_a_second_titled_panel_below() -> None:
+    figure = ft.draw(
+        "cost_treemap",
+        {
+            "items": _items(
+                ("onwind", "Power", 5.0),
+                ("air heat pump", "Heat", 2.0),
+                ("co2 sequestered", "Carbon", -1.5),
+                ("V2G", "Transport", -0.4),
+            ),
+            "scenario": "base",
+            "colour_by": "sector",
+        },
+    )
+
+    _valid(figure)
+    option = figure["option"]
+    assert [t["text"] for t in option["title"]] == ["Cost · base", "Revenues · base"]
+    assert option["tooltip"]["formatter"] == "{a} · {b}: {c} bn EUR/a"
+    cost, revenue = option["series"]
+    assert (cost["name"], revenue["name"]) == ("Cost", "Revenues")
+    assert [d["name"] for d in cost["data"]] == ["Power", "Heat"]
+    assert [d["name"] for d in revenue["data"]] == ["Carbon", "Transport"]
+    # Magnitudes: a treemap cell cannot be negative.
+    assert [c["value"] for d in revenue["data"] for c in d["children"]] == [1.5, 0.4]
+    # Stacked geometry: title, breadcrumb, tree, gap, title, breadcrumb, tree.
+    assert option["title"][0]["top"] == 0
+    assert cost["breadcrumb"]["top"] == ft._TREEMAP_TITLE
+    assert cost["top"] > cost["breadcrumb"]["top"]
+    assert (
+        option["title"][1]["top"]
+        == cost["top"] + cost["height"] + ft._TREEMAP_PANEL_GAP
+    )
+    assert revenue["top"] + revenue["height"] == figure["height"]
+    # One palette over both panels: the four sectors take four colours.
+    colours = [d["itemStyle"]["color"] for s in (cost, revenue) for d in s["data"]]
+    assert colours == list(ft.SCENARIO_PALETTE[:4])
+
+    only_revenue = ft.draw(
+        "cost_treemap", {"items": _items(("co2 sequestered", "Carbon", -1.5))}
+    )
+    assert [t["text"] for t in only_revenue["option"]["title"]] == ["Revenues"]
+    assert only_revenue["option"]["series"][0]["name"] == "Revenues"
+    assert only_revenue["option"]["series"][0]["upperLabel"]["show"] is False
 
 
 # --- dispatch ------------------------------------------------------------------

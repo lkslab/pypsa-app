@@ -107,15 +107,15 @@ describe("ContextPanel", () => {
 
   it("opens a workdir file as a file tab, and an artifact with its session", async () => {
     setup([
-      assistant("m1", [call("read_file", { path: "Snakefile" }), call("write_artifact", { name: "tracker.yaml" })]),
+      assistant("m1", [call("read_file", { path: "Snakefile" }), call("write_artifact", { name: "specs.yaml" })]),
     ])
     const user = userEvent.setup()
     await user.click((await screen.findAllByTitle("Open Snakefile"))[0])
     expect(openTabs()).toEqual([{ kind: "file", path: "Snakefile" }])
-    await user.click(screen.getAllByTitle("Open tracker.yaml")[0])
+    await user.click(screen.getAllByTitle("Open specs.yaml")[0])
     expect(openTabs()).toEqual([
       { kind: "file", path: "Snakefile" },
-      { kind: "file", path: "tracker.yaml", sessionId: "s1" },
+      { kind: "file", path: "specs.yaml", sessionId: "s1" },
     ])
   })
 

@@ -1,7 +1,7 @@
 """The report writer: a nested agent that writes report.md on request.
 
 The consultant never writes the report. The interview settles a study in
-tracker.yaml alone, and report.md stays a scaffold until the user asks for
+specs.yaml alone, and report.md stays a scaffold until the user asks for
 the write-up; then the consultant dispatches this agent with a brief of what
 the user wants and what the conversation settled, and relays the typed
 summary it returns. The report contract (the five sections, the anchors,
@@ -9,7 +9,7 @@ the citation and figure rules) lives here and nowhere the consultant reads.
 
 Runs through `subagent.run_nested`: the outer turn's model and usage, every
 artifact call forwarded to the outer stream tagged "report_writer". The
-writer reads the tracker and the figures the session has attached, may
+writer reads the specs and the figures the session has attached, may
 dispatch the policy researcher for a citation the brief only names, writes
 the report through the artifact back-channel and works down the referee's
 verdict before it answers.
@@ -38,10 +38,10 @@ REPORT_WRITER_INSTRUCTIONS = """\
 You write report.md for one study session and return a typed brief. You
 never talk to the user; the consultant relays what you wrote and what is
 still missing. Write only what the session has settled: the brief the
-consultant hands you, tracker.yaml and the figures the session attached.
+consultant hands you, specs.yaml and the figures the session attached.
 Never invent a fact, a number or a citation.
 
-Start by reading tracker.yaml and report.md with read_artifact, then
+Start by reading specs.yaml and report.md with read_artifact, then
 list_figures. The report has an H1 title (replace the scaffold placeholder
 with what the study is about) and four `## ` sections, always in this
 order: Problem Statement, Modelling Ansatz, Policy Context, Results. Every
@@ -52,16 +52,16 @@ its slot; a slot the session has not settled keeps its TODO.
 
 Problem Statement: the user's question in their words, the decision behind
 it, what counts as an answer, no modelling vocabulary. Modelling Ansatz:
-one bullet per tracker agreement (model, countries, topic, foresight and
+one bullet per specs agreement (model, countries, topic, foresight and
 horizons, spatial and temporal resolution, the scenarios compared and what
 each changes, the CO2 cap per horizon or the explicit uncapped run, the
 techno-economic defaults as facts with their technology-data source and any
 changed assumption, methods cited). Policy Context: start from the
-tracker's policy key and the agreed items in the brief; every bullet is
+specs' policy key and the agreed items in the brief; every bullet is
 plain language plus a markdown link, [name](source_url), with its table and
 record_id in an HTML `<!-- refs: table record_id -->` comment right after
 the bullet, never in the visible text; call research_policy when the brief
-names a fact without its source. Results, only once the tracker's runs key
+names a fact without its source. Results, only once the specs' runs key
 holds the settled set: the headline numbers lead as bullets, scenario
 against scenario, the four results figures sit at their anchors
 (fig-result, fig-capacity-map, fig-energy-flows, fig-dispatch-weeks), the
@@ -86,7 +86,7 @@ the findings still open and a plain summary for the consultant to relay.
 # brief, with a retry to spare.
 REPORT_REQUEST_LIMIT = 14
 
-ArtifactName = Literal["report.md", "tracker.yaml"]
+ArtifactName = Literal["report.md", "specs.yaml"]
 
 
 class ReportBrief(BaseModel):
@@ -133,7 +133,7 @@ async def list_figures_impl(deps: TurnDeps) -> list[dict[str, Any]] | dict[str, 
 
 @report_agent.tool
 async def read_artifact(ctx: RunContext[ReportWriterDeps], name: ArtifactName) -> str:
-    """Read report.md or tracker.yaml as it stands. Read both before writing."""
+    """Read report.md or specs.yaml as it stands. Read both before writing."""
     return await read_artifact_impl(ctx.deps.turn, name)
 
 
@@ -180,7 +180,7 @@ async def research_policy(
 ) -> dict[str, Any]:
     """Look up the source a policy fact needs: name, source_url, table, record_id.
 
-    `countries` is the tracker's countries key: "all", or the ISO-2 list.
+    `countries` is the specs' countries key: "all", or the ISO-2 list.
 
     Only for a fact the brief names without its citation; a fact the
     registry does not hold is a gap, never a bullet. The brief's items are

@@ -140,6 +140,12 @@ _TREEMAP_BREADCRUMB = 22
 _TREEMAP_HEADER = 22
 _TREEMAP_VISIBLE_MIN = 120
 _TREEMAP_ROOT = "Total"
+# With revenues the tree splits into two titled panels, each with its own
+# breadcrumb and scale: the title band, the gap between them, the titles.
+_TREEMAP_TITLE = 22
+_TREEMAP_PANEL_GAP = 16
+_TREEMAP_COST_TITLE = "Cost"
+_TREEMAP_REVENUE_TITLE = "Revenues"
 _MAX_SNAPSHOTS = 4000
 _BASEMAP_RESOURCE = "basemaps/europe_countries.json"
 _COORD_DECIMALS = 3
@@ -1460,55 +1466,26 @@ def _treemap_sectors(items: list[CostItem]) -> list[str]:
     return order
 
 
-def cost_treemap(data: CostTreemapData) -> dict[str, Any]:
-    """One scenario's cost as a treemap: sectors outside, carriers inside.
+def _treemap_panel(
+    items: list[CostItem],
+    colour: dict[str, str],
+    *,
+    by_sector: bool,
+    name: str,
+    top: int,
+    height: int,
+) -> dict[str, Any]:
+    """One treemap series over `items`, the sectors known to `colour`.
 
-    A treemap has no room for a negative (ECharts would clamp it to zero
-    unseen), so a revenue is refused with a pointer to `cost_breakdown`; a
-    zero component is dropped. One sector, or none, draws the carriers
-    flat. `colour_by="carrier"` leaves the leaves uncoloured for the client
-    and fills the sector headers neutral, which the client skips;
-    `colour_by="sector"` writes the sector colour on header and leaves
-    alike, so the client leaves the whole tree alone. ECharts paints a
-    parent's visible area, its header band and the gaps between its
-    children, with the node's `borderColor`, not its `color`, so a sector
-    carries the header colour as both. ECharts lays the cells out by size
-    (its default sort); the sector order decides the palette and the data
-    listing, not the position. `levels[k]` styles the nodes at depth k (0
-    the invisible root, whose own header band is switched off and whose
-    gaps show the page; 1 sectors; 2 carriers); a level's colour ranges
-    would map onto its children, so none are set.
+    Nested when the items span more than one sector, flat otherwise; a flat
+    panel ignores `by_sector` (one sector has nothing to distinguish).
     """
-    negative = [i.name for i in data.items if i.value < 0]
-    if negative:
-        msg = (
-            f"{', '.join(repr(n) for n in negative)} below zero: a treemap has "
-            "no room for a revenue; draw cost_breakdown, which stacks it below zero"
-        )
-        raise FigureTemplateError(msg)
-    items = [i for i in data.items if i.value > 0]
-    if not items:
-        msg = "every component is zero; nothing to draw"
-        raise FigureTemplateError(msg)
-    seen: set[str] = set()
-    for item in items:
-        if item.name in seen:
-            msg = f"component {item.name!r} is listed twice"
-            raise FigureTemplateError(msg)
-        seen.add(item.name)
     order = _treemap_sectors(items)
     nested = len(order) > 1
-    by_sector = data.colour_by == "sector" and nested
-    palette = [c for c in SCENARIO_PALETTE if c != _GRAPH_OTHER_COLOR]
-    colour = {
-        sector: _GRAPH_OTHER_COLOR
-        if sector == _GRAPH_OTHER_SECTOR
-        else palette[i % len(palette)]
-        for i, sector in enumerate(order)
-    }
+    by_sector = by_sector and nested
 
     def leaf(item: CostItem, sector: str) -> dict[str, Any]:
-        node: dict[str, Any] = {"name": item.name, "value": item.value}
+        node: dict[str, Any] = {"name": item.name, "value": abs(item.value)}
         if by_sector:
             node["itemStyle"] = {"color": colour[sector]}
         return node
@@ -1554,47 +1531,145 @@ def cost_treemap(data: CostTreemapData) -> dict[str, Any]:
         ]
     # Label colours are pinned: ECharts 6 label defaults follow theme tokens
     # and flip in the dark theme, while every fill here is a mid-tone.
-    option: dict[str, Any] = {
-        "tooltip": {"trigger": "item", "formatter": "{b}: {c} " + data.unit},
-        "series": [
-            {
-                "type": "treemap",
-                "name": data.scenario or _TREEMAP_ROOT,
-                "colorBy": "data",
-                "left": 0,
-                "right": 0,
-                "top": _TREEMAP_BREADCRUMB + 8,
-                "bottom": 0,
-                "roam": False,
-                "nodeClick": "zoomToNode",
-                "breadcrumb": {
-                    "show": True,
-                    "left": 0,
-                    "top": 0,
-                    "height": _TREEMAP_BREADCRUMB,
-                },
-                "visibleMin": _TREEMAP_VISIBLE_MIN,
-                "label": {
-                    "show": True,
-                    "fontSize": 11,
-                    "color": "#ffffff",
-                    "overflow": "truncate",
-                    "padding": 4,
-                },
-                "upperLabel": {
-                    "show": nested,
-                    "height": _TREEMAP_HEADER,
-                    "fontSize": 11,
-                    "fontWeight": "bold",
-                    "color": "#ffffff",
-                    "overflow": "truncate",
-                },
-                "levels": levels,
-                "data": tree,
-            }
-        ],
+    return {
+        "type": "treemap",
+        # The breadcrumb's root crumb is the series name.
+        "name": name,
+        "colorBy": "data",
+        "left": 0,
+        "right": 0,
+        "top": top + _TREEMAP_BREADCRUMB + 8,
+        "height": height - _TREEMAP_BREADCRUMB - 8,
+        "roam": False,
+        "nodeClick": "zoomToNode",
+        "breadcrumb": {
+            "show": True,
+            "left": 0,
+            "top": top,
+            "height": _TREEMAP_BREADCRUMB,
+        },
+        "visibleMin": _TREEMAP_VISIBLE_MIN,
+        "label": {
+            "show": True,
+            "fontSize": 11,
+            "color": "#ffffff",
+            "overflow": "truncate",
+            "padding": 4,
+        },
+        "upperLabel": {
+            "show": nested,
+            "height": _TREEMAP_HEADER,
+            "fontSize": 11,
+            "fontWeight": "bold",
+            "color": "#ffffff",
+            "overflow": "truncate",
+        },
+        "levels": levels,
+        "data": tree,
     }
-    return _finish(option, {}, height=_height(340 + 3 * len(items)))
+
+
+def cost_treemap(data: CostTreemapData) -> dict[str, Any]:
+    """One scenario's cost as a treemap: sectors outside, carriers inside.
+
+    A negative component is a revenue, and a treemap has no room for it
+    beside the costs (ECharts would clamp it to zero unseen), so the
+    revenues get a second treemap of their own below the first, each
+    panel titled and sized on its own scale: a small revenue still reads.
+    A zero component is dropped. One sector, or none, draws a panel flat.
+    `colour_by="carrier"` leaves the leaves uncoloured for the client and
+    fills the sector headers neutral, which the client skips;
+    `colour_by="sector"` writes the sector colour on header and leaves
+    alike, so the client leaves the whole tree alone; the sector palette is
+    assigned over both panels, so a sector keeps its colour across them.
+    ECharts paints a parent's visible area, its header band and the gaps
+    between its children, with the node's `borderColor`, not its `color`,
+    so a sector carries the header colour as both. ECharts lays the cells
+    out by size (its default sort); the sector order decides the palette
+    and the data listing, not the position. `levels[k]` styles the nodes at
+    depth k (0 the invisible root, whose own header band is switched off
+    and whose gaps show the page; 1 sectors; 2 carriers); a level's colour
+    ranges would map onto its children, so none are set.
+    """
+    items = [i for i in data.items if i.value != 0]
+    if not items:
+        msg = "every component is zero; nothing to draw"
+        raise FigureTemplateError(msg)
+    seen: set[str] = set()
+    for item in items:
+        if item.name in seen:
+            msg = f"component {item.name!r} is listed twice"
+            raise FigureTemplateError(msg)
+        seen.add(item.name)
+    order = _treemap_sectors(items)
+    palette = [c for c in SCENARIO_PALETTE if c != _GRAPH_OTHER_COLOR]
+    colour = {
+        sector: _GRAPH_OTHER_COLOR
+        if sector == _GRAPH_OTHER_SECTOR
+        else palette[i % len(palette)]
+        for i, sector in enumerate(order)
+    }
+    by_sector = data.colour_by == "sector"
+    costs = [i for i in items if i.value > 0]
+    revenues = [i for i in items if i.value < 0]
+    root = data.scenario or _TREEMAP_ROOT
+
+    if not revenues:
+        height = _height(340 + 3 * len(costs))
+        series = [
+            _treemap_panel(
+                costs, colour, by_sector=by_sector, name=root, top=0, height=height
+            )
+        ]
+        option: dict[str, Any] = {
+            "tooltip": {"trigger": "item", "formatter": "{b}: {c} " + data.unit},
+            "series": series,
+        }
+        return _finish(option, {}, height=height)
+
+    # Two panels, each titled, the revenue one on its own scale. The wanted
+    # heights are scaled down together when the card would exceed the cap.
+    panels = [
+        (_TREEMAP_COST_TITLE, costs, 340 + 3 * len(costs)),
+        (_TREEMAP_REVENUE_TITLE, revenues, 200 + 3 * len(revenues)),
+    ]
+    panels = [p for p in panels if p[1]]
+    wanted = sum(h for _, _, h in panels) + len(panels) * _TREEMAP_TITLE
+    wanted += (len(panels) - 1) * _TREEMAP_PANEL_GAP
+    height = _height(wanted)
+    scale = height / wanted
+    titles: list[dict[str, Any]] = []
+    series = []
+    top = 0
+    for title, panel_items, panel_height in panels:
+        titles.append(
+            {
+                "text": f"{title} · {data.scenario}" if data.scenario else title,
+                "left": 0,
+                "top": top,
+                "textStyle": _PANEL_TITLE_STYLE,
+            }
+        )
+        top += _TREEMAP_TITLE
+        scaled = round(panel_height * scale)
+        series.append(
+            _treemap_panel(
+                panel_items,
+                colour,
+                by_sector=by_sector,
+                name=title,
+                top=top,
+                height=scaled,
+            )
+        )
+        top += scaled + _TREEMAP_PANEL_GAP
+    option = {
+        "title": titles,
+        # {a} is the panel: a revenue hover says so next to its magnitude.
+        "tooltip": {"trigger": "item", "formatter": "{a} · {b}: {c} " + data.unit},
+        "series": series,
+    }
+    return _finish(option, {}, height=height)
 
 
 # ── line charts ───────────────────────────────────────────────────────────

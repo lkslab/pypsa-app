@@ -21,13 +21,16 @@ class Skill:
     instructions: str
 
 
+STUDY_SKILL = "study"
+
 SKILLS: dict[str, Skill] = {
-    "study": Skill(
-        name="study",
+    STUDY_SKILL: Skill(
+        name=STUDY_SKILL,
         description=(
             "study: a structured interview that scopes an energy question "
-            "into a runnable PyPSA study and a report, ending in a submitted "
-            "run. The user activates it with /study."
+            "into a runnable PyPSA study, ending in a submitted run; once the "
+            "run passes, its networks are imported and the main agent takes "
+            "over. The user activates it with /study."
         ),
         instructions=STUDY,
     ),
@@ -46,4 +49,4 @@ def is_known_skill(name: str) -> bool:
 
 def study_active(deps: TurnDeps) -> bool:
     """Whether the turn has the study skill active."""
-    return deps.active_skill == "study"
+    return deps.active_skill == STUDY_SKILL

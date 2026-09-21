@@ -1,4 +1,4 @@
-"""Artifact back-channel: report.md, tracker.yaml, bundle.yaml over turn tokens."""
+"""Artifact back-channel: report.md, specs.yaml, bundle.yaml over turn tokens."""
 
 import uuid
 from pathlib import Path
@@ -138,7 +138,7 @@ def test_get_report_scaffolds_and_creates_session_dir(
     assert (session_dir(project, session.id) / "report.md").is_file()
 
 
-def test_get_tracker_scaffolds_and_creates_session_dir(
+def test_get_specs_scaffolds_and_creates_session_dir(
     agent_client: TestClient, db: Session
 ) -> None:
     user = add_user(db)
@@ -146,11 +146,11 @@ def test_get_tracker_scaffolds_and_creates_session_dir(
     materialize(project)
     token, session = mint_turn(db, user, project)
 
-    r = _get(agent_client, token, "tracker.yaml")
+    r = _get(agent_client, token, "specs.yaml")
 
     assert r.status_code == 200, r.text
     assert 'schema_version: "1"' in r.json()["content"]
-    assert (session_dir(project, session.id) / "tracker.yaml").is_file()
+    assert (session_dir(project, session.id) / "specs.yaml").is_file()
 
 
 def test_get_missing_bundle_is_422(agent_client: TestClient, db: Session) -> None:
@@ -198,7 +198,7 @@ def test_put_corrupted_report_returns_failing_verdict_but_persists(
     ).read_text() == "not a valid report at all"
 
 
-def test_put_valid_tracker_returns_zero_fails(
+def test_put_valid_specs_returns_zero_fails(
     agent_client: TestClient, db: Session
 ) -> None:
     user = add_user(db)
@@ -206,7 +206,7 @@ def test_put_valid_tracker_returns_zero_fails(
     materialize(project)
     token, _session = mint_turn(db, user, project)
 
-    r = _put(agent_client, token, "tracker.yaml", 'schema_version: "1"\nkeys: {}\n')
+    r = _put(agent_client, token, "specs.yaml", 'schema_version: "1"\nkeys: {}\n')
 
     assert r.status_code == 200, r.text
     findings = r.json()["verdict"]["findings"]
@@ -283,7 +283,7 @@ def test_report_is_readable_and_writable_on_an_unmaterialized_provisioned_projec
     agent_client: TestClient, db: Session
 ) -> None:
     """No clone has ever been materialized, but the session dir (created at
-    session-create) is all report.md/tracker.yaml need."""
+    session-create) is all report.md/specs.yaml need."""
     user = add_user(db)
     project = _add_project(db, user)
     token, session = mint_turn(db, user, project)
@@ -340,9 +340,9 @@ def test_check_at_scoping_scaffolds_both_files_and_passes(
     assert body["run_prefixes"] == []
     assert body["passed"] is True
     assert not any(f["level"] == "fail" for f in body["report"]["findings"])
-    assert not any(f["level"] == "fail" for f in body["tracker"]["findings"])
+    assert not any(f["level"] == "fail" for f in body["specs"]["findings"])
     assert (session_dir(project, session.id) / "report.md").is_file()
-    assert (session_dir(project, session.id) / "tracker.yaml").is_file()
+    assert (session_dir(project, session.id) / "specs.yaml").is_file()
 
 
 def test_check_at_pre_bundle_on_scaffold_fails_missing_slots(
@@ -361,11 +361,11 @@ def test_check_at_pre_bundle_on_scaffold_fails_missing_slots(
     report_fail_codes = {
         f["code"] for f in body["report"]["findings"] if f["level"] == "fail"
     }
-    tracker_fail_codes = {
-        f["code"] for f in body["tracker"]["findings"] if f["level"] == "fail"
+    specs_fail_codes = {
+        f["code"] for f in body["specs"]["findings"] if f["level"] == "fail"
     }
     assert report_fail_codes
-    assert "key-missing" in tracker_fail_codes
+    assert "key-missing" in specs_fail_codes
 
 
 def test_check_post_oracle_uses_the_settled_runs_and_fails_uncited_figure(
@@ -456,12 +456,12 @@ def test_foreign_turn_token_is_rejected(agent_client: TestClient, db: Session) -
     assert r.status_code == 401
 
 
-def test_put_report_is_judged_at_pre_bundle_once_the_tracker_is_settled(
+def test_put_report_is_judged_at_pre_bundle_once_the_specs_is_settled(
     agent_client: TestClient, db: Session
 ) -> None:
-    """A settled tracker moves the session on: the scaffold now fails its slots."""
+    """A settled specs moves the session on: the scaffold now fails its slots."""
     from pypsa_app.backend.referee.report import report_scaffold
-    from tests.test_referee_tracker import GOOD_TRACKER
+    from tests.test_referee_specs import GOOD_SPECS
 
     user = add_user(db)
     project = _add_project(db, user)
@@ -469,7 +469,7 @@ def test_put_report_is_judged_at_pre_bundle_once_the_tracker_is_settled(
     token, _session = mint_turn(db, user, project)
 
     before = _put(agent_client, token, "report.md", report_scaffold())
-    _put(agent_client, token, "tracker.yaml", GOOD_TRACKER)
+    _put(agent_client, token, "specs.yaml", GOOD_SPECS)
     after = _put(agent_client, token, "report.md", report_scaffold())
 
     assert not any(f["level"] == "fail" for f in before.json()["verdict"]["findings"])

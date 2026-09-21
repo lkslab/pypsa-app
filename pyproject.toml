@@ -48,7 +48,7 @@ dependencies = [
     # Already installed transitively via Prefect, declared directly since
     # observability/metrics.py imports it.
     "prometheus-client>=0.21,<1",
-    # referee parses tracker/bundle YAML in backend core.
+    # referee parses specs/bundle YAML in backend core.
     "pyyaml>=6,<7",
     "pydantic-ai-slim[anthropic,openai]>=2,<3",
     "sse-starlette>=3.4.5,<4",

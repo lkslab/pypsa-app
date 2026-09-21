@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field
 from pydantic_ai import Agent, RunContext
 from pydantic_ai.usage import RunUsage
 
-from agent.artifact_tools import TRACKER_HEADING, read_tracker
+from agent.artifact_tools import SPECS_HEADING, read_specs
 from agent.deps import TurnDeps
 from agent.figure_guide import FIGURE_GUIDE
 from agent.subagent import run_nested
@@ -56,7 +56,7 @@ longer than a few hundred rows. Key everything by carrier id (n.carriers'
 index, e.g. onwind, CCGT), never by nice name: the app colours and labels
 carriers from the id.
 
-The prompt ends with the study framing, the tracker's settled keys:
+The prompt ends with the study framing, the specs' settled keys:
 question (the user's words), extraction (which numbers answer it),
 carriers (the technology the question is about, if one), scenarios (what
 each case changes), emissions_target, sectors. It decides what the charts
@@ -166,7 +166,8 @@ scenario's split, data {"items": [{"name": carrier, "sector": sector,
 "sector", "scenario": id}; the sector is the bus carrier the component
 serves (n.buses.carrier of a generator's or store's bus, a link's first
 output bus) grouped as Power, Heat, Hydrogen, Fuels, Industry, Transport
-or Carbon, omitted when unsure; no negatives, draw cost_breakdown for those.
+or Carbon, omitted when unsure; a negative value is a revenue and draws as
+a second treemap titled Revenues below the cost one, on its own scale.
 A chart that is rejected twice or whose numbers cannot be computed is
 reported in gaps, not faked.
 
@@ -374,13 +375,13 @@ async def run_results_analyst(
     ]
     if request:
         lines.append(f"Request: {request.strip()}")
-    tracker = await read_tracker(deps, reader="results analyst")
+    specs = await read_specs(deps, reader="results analyst")
     lines.append("")
-    lines.append(TRACKER_HEADING)
+    lines.append(SPECS_HEADING)
     lines.append(
-        tracker
-        if tracker is not None
-        else "no tracker readable; chart optimised capacity and say so in gaps"
+        specs
+        if specs is not None
+        else "no specs readable; chart optimised capacity and say so in gaps"
     )
     return await run_nested(
         results_agent,

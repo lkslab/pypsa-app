@@ -307,7 +307,7 @@ def test_no_config_or_method_changes_is_a_skip(model_root: Path) -> None:
     assert "no-config-changes" in skip_codes
 
 
-# --- scenarios, methods, the tracker book, the schema -----------------------
+# --- scenarios, methods, the specs book, the schema -----------------------
 
 
 def test_scenario_changes_are_checked_too(model_root: Path) -> None:
@@ -329,7 +329,7 @@ def test_a_schema_branch_admits_a_string_over_a_false_default(
     change = _config_change(
         "clustering.temporal.averaging",
         "24h",
-        book="tracker",
+        book="specs",
         card="temporal_resolution",
         rung="L0",
     )
@@ -346,7 +346,7 @@ def test_without_a_schema_the_false_default_rejects_a_string(
     change = _config_change(
         "clustering.temporal.averaging",
         "24h",
-        book="tracker",
+        book="specs",
         card="temporal_resolution",
         rung="L0",
     )
@@ -356,9 +356,9 @@ def test_without_a_schema_the_false_default_rejects_a_string(
     assert "type-mismatch" in _fail_codes(verdict)
 
 
-def test_a_tracker_citation_is_not_resolved_against_a_card(model_root: Path) -> None:
+def test_a_specs_citation_is_not_resolved_against_a_card(model_root: Path) -> None:
     change = _config_change(
-        "countries", ["DE"], book="tracker", card="countries", rung="L0"
+        "countries", ["DE"], book="specs", card="countries", rung="L0"
     )
 
     verdict = check_config_static(_bundle([change]), model_root, KNOWLEDGE_ROOT)

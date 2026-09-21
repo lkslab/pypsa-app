@@ -108,7 +108,7 @@ def test_a_turns_instruction_text_is_under_the_line_budget(stage: Stage) -> None
         + STUDY_CORE.count("\n")
         + STUDY_STAGES[stage].count("\n")
     )
-    # The scoping block enumerates the fourteen tracker keys, one item each,
+    # The scoping block enumerates the fourteen specs keys, one item each,
     # and the assumptions sign-off step.
     assert per_turn < 140
 
@@ -131,7 +131,7 @@ def test_each_stage_block_names_its_stage(stage: Stage) -> None:
 
 @pytest.mark.parametrize("stage", STAGES)
 def test_the_interview_carries_no_report_contract(stage: Stage) -> None:
-    """The consultant settles tracker.yaml; the report writer owns report.md."""
+    """The consultant settles specs.yaml; the report writer owns report.md."""
     text = STUDY_CORE + STUDY_STAGES[stage]
     for phrase in (
         "Problem Statement",

@@ -32,7 +32,7 @@ async def _report_enabled(
 async def compile_report(ctx: RunContext[TurnDeps], brief: str) -> dict[str, Any]:
     """Have the report writer write or update report.md. Only when the user asks.
 
-    A nested writer reads tracker.yaml and the session's attached figures,
+    A nested writer reads specs.yaml and the session's attached figures,
     writes the report from them and from your brief, works down the
     referee's verdict, and returns sections_written, figures_embedded, gaps,
     open_findings and a plain_summary to relay. Never dispatch it on your
@@ -40,7 +40,7 @@ async def compile_report(ctx: RunContext[TurnDeps], brief: str) -> dict[str, Any
 
     Args:
         brief: What the user wants in the report and what the conversation
-            settled that the tracker does not hold: the question in their
+            settled that the specs does not hold: the question in their
             words, the decision behind it, agreed policy facts (with the
             item's name, source_url, table and record_id when you have
             them), the headline numbers of a settled run.

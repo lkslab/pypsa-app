@@ -390,7 +390,7 @@ def _assumptions_row() -> dict[str, Any]:
             ),
             _variant(
                 "A heating study",
-                "The default plan for a study whose tracker settles the "
+                "The default plan for a study whose specs settles the "
                 "heating sector: power and heat blocks split by a dashed line "
                 "in every panel they share; heat pumps' efficiencies are "
                 "coefficients of performance.",
@@ -686,8 +686,9 @@ def _cost_treemap_row() -> dict[str, Any]:
     coupled = _cost_items(rng, _COST_SECTORS)
     power = [item for item in coupled if item["sector"] == "Power"]
     sixty = _cost_items(rng, {**_COST_SECTORS, **_COST_SECTORS_MORE})
-    credit = [
-        {**item, "value": -item["value"]} if item["name"] == "co2 sequestered" else item
+    revenues = {"co2 sequestered", "V2G", "H2 Store"}
+    with_revenues = [
+        {**item, "value": -item["value"]} if item["name"] in revenues else item
         for item in coupled
     ]
     unit = "bn EUR/a"
@@ -724,11 +725,12 @@ def _cost_treemap_row() -> dict[str, Any]:
                 {"items": sixty, "unit": unit},
             ),
             _drawn(
-                "A negative component",
-                "A sequestration credit below zero: a treemap cannot show "
-                "it, so the analyst is pointed at cost_breakdown.",
+                "Costs and revenues",
+                "Three components below zero: the revenues get a second "
+                "treemap titled below the cost one, on its own scale, and "
+                "the tooltip names the panel.",
                 "cost_treemap",
-                {"items": credit, "unit": unit},
+                {"items": with_revenues, "unit": unit, "scenario": "base"},
             ),
         ],
     )

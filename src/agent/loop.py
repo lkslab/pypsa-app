@@ -30,12 +30,12 @@ from pydantic_ai.messages import (
 )
 
 from agent import telemetry
+from agent.bob import agent_for
 from agent.deps import TurnDeps
 from agent.events import TurnEvent, tool_call_data, tool_result_data
 from agent.executor import Executor, LocalExecutor
 from agent.llm import build_model
 from agent.schemas import HistoryEntry, RecordedEntry, TextEntry, TurnRequest
-from agent.tools import agent
 
 logger = logging.getLogger(__name__)
 
@@ -161,7 +161,7 @@ async def turn_events(
                 model = build_model(request.model)
                 deps.model = model
                 history = _to_history(request.history)
-                async with agent.iter(
+                async with agent_for(request.active_skill).iter(
                     request.prompt, deps=deps, model=model, message_history=history
                 ) as run:
                     async for node in run:

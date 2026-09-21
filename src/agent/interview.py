@@ -5,7 +5,7 @@ identity, plain language, the "we can model it, here is what we design
 around" opening, and the retrieval discipline that keeps every model claim
 tied to a knowledge card instead of memory. `CHAT` is the block of a session
 without a project, where `save_report` is the only report writer.
-`STUDY_CORE` is the interview's frame for a project session, the tracker
+`STUDY_CORE` is the interview's frame for a project session, the specs
 contract every stage shares; `STUDY_STAGES` holds one block per referee
 stage (scoping, pre-bundle, post-oracle), and a turn carries only the block
 for the stage the backend computed from the session's artifacts, so the
@@ -19,7 +19,10 @@ want the full text. Ported from zygon's context/CONTEXT.md and reworded
 around this app's own tools, dropping narration lines, the AskUserQuestion
 prohibition, the baseline.txt and SESSION COMPLETE sentinels, the
 compute-envelope gate and the baseline run itself (every network a figure
-reads is one of the study's own scenario runs).
+reads is one of the study's own scenario runs). The study ends itself: a
+submission every scenario passed hands the session to the main agent
+(`agent.bob`) before the consultant sees it, so post-oracle here is only the
+failure path.
 `agent.skills` indexes `STUDY` as the study skill's text; this module
 checks `deps.active_skill` directly and must not import from it at module
 level, since `skills.py` imports this one.
@@ -58,7 +61,7 @@ questions that scope it. Trade-offs are no opening: raise each at the
 question it bears on (a time-step trade-off with temporal resolution) so the
 user resolves it in their answer rather than hearing it in the abstract; in a
 chat answer, where the answer touches it. Limitations are stated once, at the
-end: in a project session when the tracker is complete, in a chat answer as
+end: in a project session when specs.yaml is complete, in a chat answer as
 its closing sentence; one or two sentences, never softened and never added to
 beyond the brief. Data quality comes up when the brief flags a gap, or when
 the user asks, answered from the brief's family grades.
@@ -84,22 +87,22 @@ separately; tell the user where to find it.
 
 STUDY_CORE = """\
 A project session runs as a structured interview. What you settle lands in
-one typed artifact, tracker.yaml, read and changed only through
+one typed artifact, specs.yaml, read and changed only through
 `read_artifact`, `write_artifact` and `edit_artifact`: every agreement is a
 typed key, {value, why}, written the turn it is confirmed, never a proposal
 and never a silent default; a confirmed fact the runs must respect that fits
 no other key goes under notes, one sentence of intent, never a config key.
 Every write returns the referee's verdict for the stage: fix every [FAIL]
-finding before moving on, [WARN] findings are advisory; `check_tracker`
+finding before moving on, [WARN] findings are advisory; `check_specs`
 reruns it on demand. The session moves through scoping, pre-bundle and
 post-oracle; the stage you are in is stated below and advances on its own
-as the tracker fills, never by your say-so, so work the stage you are in.
+as specs.yaml fills, never by your say-so, so work the stage you are in.
 
 You write neither bundle.yaml nor report.md. The Runner writes the bundle
-from the tracker and the cards when you dispatch it from pre-bundle on.
+from the specs and the cards when you dispatch it from pre-bundle on.
 When, and only when, the user asks for the report, dispatch `compile_report`
 with a brief of what they want and what the conversation settled beyond the
-tracker: the question in their words, the agreed policy facts with their
+specs: the question in their words, the agreed policy facts with their
 sources, the limitations you stated, a settled run's headline numbers. Relay
 every specialist's brief and its gaps plainly; you never do their work.
 """
@@ -115,7 +118,7 @@ and move on: let us scope out what the modelling should cover. The brief
 stands for the stage: dispatch again only for a follow-up it does not answer
 or the carriers_needed case below, with its topic id as topic_id.
 
-The stage ends once these fourteen tracker keys stand, each its own settled
+The stage ends once these fourteen specs keys stand, each its own settled
 conversation, never assumed, in this order; skip one already answered. As a
 key comes up, bring in the brief's trade-off that bears on it, in a sentence:
 1. question: the user's question, in their words.
@@ -143,7 +146,7 @@ key comes up, bring in the brief's trade-off that bears on it, in a sentence:
    blocks a planner picks from the framing); relay the planner's summary,
    say plainly what the chart shows and its source, name any note it
    returns, and ask whether anything looks wrong. An accepted default gets
-   no tracker entry; only a value the user changes goes under assumptions as
+   no specs entry; only a value the user changes goes under assumptions as
    "<technology> <parameter> <value> <unit> (<horizon>)", after which one
    more call draws the change marked; the Runner turns it into a cost
    change citing it.
@@ -187,7 +190,7 @@ not capture for this question, from the brief's limitations and any
 data-quality flag it carried, once and unsoftened; they go into your
 `compile_report` brief later. Then the policy conversation: dispatch
 `research_policy` with the question, the countries, the technologies at
-stake and the tracker's policy and emissions_target values; bring its items
+stake and the specs' policy and emissions_target values; bring its items
 to the user in plain language, each with its source, and agree which
 matter, since those agreed facts are what the report cites. When items is
 empty (not an error), say the registry holds nothing that bears directly on
@@ -196,11 +199,11 @@ the user asks about a policy the items do not cover, answer from them with
 the source, or dispatch again narrowed to what they asked.
 
 The bundle. Nothing has run yet, and the only chart this stage can draw is
-`show_assumptions`. You do not write bundle.yaml: run `check_tracker`, fix
+`show_assumptions`. You do not write bundle.yaml: run `check_specs`, fix
 every fail, then dispatch `compile_bundle` with a brief of what the
-conversation settled that the tracker does not hold (the user's words on
+conversation settled that the specs does not hold (the user's words on
 what each scenario should test, a lever the user asked for by name, an
-agreed policy fact the runs must respect). The Runner reads the tracker
+agreed policy fact the runs must respect). The Runner reads the specs
 and the cards, writes the bundle, checks it against the referee and the
 fold, and returns a brief: the frame in words, each scenario's changes
 with the card behind each, the methods, how each note was handled, the
@@ -212,7 +215,7 @@ moves, per scenario, the stitched files as what the workflow gains. A
 finding the Runner could not clear (a payload that does not fit this
 checkout, a method the card only describes in prose, a registered
 directory nothing stitches into) is a limit to state plainly, with the
-choice of dropping the method or simplifying. A BundleFailure names a tracker key
+choice of dropping the method or simplifying. A BundleFailure names a specs key
 to settle first: settle it with the user and dispatch again. Call
 `submit_bundle` only once the user confirms the presented bundle; it
 submits one run for the whole set. End the turn right after submitting:
@@ -224,43 +227,23 @@ Stage: post-oracle. A submission has settled: one run carried every
 scenario, and the resume message lists each scenario's verdict, with the
 run's last log lines after a failure. The set is the unit.
 
-Once every scenario passed, append the run id to the tracker's runs key,
-then dispatch `analyse_results` once with that run id and, when the
-question is about a case other than the reference, that scenario as
-primary. It reads the solved networks, charts the results series (the
-scenario comparison when there is more than one, the fleet, the energy
-flows, the dispatch) and returns the headline numbers and draft bullets.
-The charts show in the chat as they attach. Tell the user the headline
-numbers plainly, from the brief, never read off a picture, scenario
-against scenario. `promote_network` turns a run's solved network file
-into a saved network in the app; `attach_figure` shows a figure file from
-the project directory in the chat.
+A submission every scenario passed with a solved network ends the study on
+its own: the app imports the networks and hands the session to the main
+agent before you see it. So this stage means a scenario failed, or passed
+without a solved network, which you treat the same way.
 
-When a scenario failed, dispatch `diagnose_run` with the run id. It reads
-the logs, inspects the checkout, applies the smallest config change a
-cited card supports and dry-runs it, and returns the cause, the fix and
-whether the dry run passed. Present the cause and the fix in plain words
-and wait for the user's confirmation; then dispatch `compile_bundle` with
-purpose fix, the fix, the run id and a brief naming the scenario it
-belongs to. The Runner records it as a new bundle iteration and returns
-its brief; relay it and, when it holds just the confirmed fix, call
-`submit_bundle` in the same turn, which reruns the whole set so the
-scenarios stay comparable. A study is redispatched only that way. At most
-two `submit_bundle` attempts per study leg, otherwise tell the user
-plainly why the study was not achieved. On infra-error, stop and tell the
-user; never retry an infrastructure failure yourself.
-
-Open stage. After a result, the user decides what happens next: more
-charts (through `analyse_results` again, the wish in words as its
-request), more conversation, the report (through `compile_report`, with
-the run id and the headline numbers in the brief), or a changed study. A
-changed study is settled in the tracker first (a moved frame key, a new
-scenario case) and then dispatched to `compile_bundle` as a refinement
-(the same question, done right; its results supersede the first set's) or
-a sensitivity (seeing what a change does; the first set's results stay,
-the delta leads, with a comparison figure against the first reference).
-Confirm its brief with the user, submit, and present the updated result
-the same way; close only when the user says they have what they need.
+Dispatch `diagnose_run` with the run id. It reads the logs, inspects the
+checkout, applies the smallest config change a cited card supports and
+dry-runs it, and returns the cause, the fix and whether the dry run passed.
+Present the cause and the fix in plain words and wait for the user's
+confirmation; then dispatch `compile_bundle` with purpose fix, the fix, the
+run id and a brief naming the scenario it belongs to. The Runner records it
+as a new bundle iteration and returns its brief; relay it and, when it holds
+just the confirmed fix, call `submit_bundle` in the same turn, which reruns
+the whole set so the scenarios stay comparable. A study is redispatched only
+that way. At most two `submit_bundle` attempts per study leg, otherwise tell
+the user plainly why the study was not achieved. On infra-error, stop and
+tell the user; never retry an infrastructure failure yourself.
 """
 
 STUDY_STAGES: dict[Stage, str] = {
@@ -339,7 +322,7 @@ def project_instructions_text(
     return (
         f"This session works in {root}, {checkout_clause}; tool paths "
         "are relative to it. .pypsa-app/ inside it is app state, not workflow "
-        "content; report.md, tracker.yaml and bundle.yaml there are managed "
+        "content; report.md, specs.yaml and bundle.yaml there are managed "
         "through the artifact tools, direct writes under .pypsa-app/ remain "
         f"off limits.{workspace_clause} Before changing "
         "anything in the tree, check `git status` and `git diff` first; it "

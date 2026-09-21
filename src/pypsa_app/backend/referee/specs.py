@@ -1,10 +1,10 @@
-"""The tracker contract: typed Python spec for zygon's contracts/TRACKER.schema.yaml.
+"""The specs contract: typed Python spec for zygon's contracts/TRACKER.schema.yaml.
 
-tracker.yaml is the interview's settled study framing as typed, confirmed-only
+specs.yaml is the interview's settled study framing as typed, confirmed-only
 keys: value plus a one-line why per entry. `KEYS` transcribes the schema's key
 vocabulary (order, type, stage requiredness) so it exists exactly once,
-`tracker_scaffold` renders the skeleton a fresh session starts from, and
-`check_tracker` is the pure oracle (session dir plus stage in, `Verdict` out).
+`specs_scaffold` renders the skeleton a fresh session starts from, and
+`check_specs` is the pure oracle (session dir plus stage in, `Verdict` out).
 
 Ported from zygon's referee/check_tracker.py, replacing the loaded YAML dict
 schema with the KEYS spec below and the print-based Report with Verdict.
@@ -14,7 +14,7 @@ conventions), everything about zygon's baseline run and its baseline.txt
 sentinel (this app runs no reference config: the study frame is settled
 here as spatial_resolution and temporal_resolution and goes into the bundle
 like every other key), and the --init/--repair CLI (callers own writing
-tracker_scaffold()'s output to disk).
+specs_scaffold()'s output to disk).
 """
 
 import re
@@ -79,7 +79,7 @@ def is_all(value: Any) -> bool:
     return bool(value == ALL)
 
 
-class TrackerEntry(BaseModel):
+class SpecsEntry(BaseModel):
     """One settled key: the agreed value and the one-line reason for it."""
 
     model_config = ConfigDict(extra="forbid")
@@ -88,17 +88,17 @@ class TrackerEntry(BaseModel):
     why: str = ""
 
 
-class Tracker(BaseModel):
-    """The tracker's top-level shape: schema version plus the settled keys."""
+class Specs(BaseModel):
+    """The specs' top-level shape: schema version plus the settled keys."""
 
     model_config = ConfigDict(extra="forbid")
 
     schema_version: str
-    keys: dict[str, TrackerEntry] = Field(default_factory=dict)
+    keys: dict[str, SpecsEntry] = Field(default_factory=dict)
 
 
 class KeySpec(BaseModel):
-    """One entry in the tracker's key vocabulary."""
+    """One entry in the specs' key vocabulary."""
 
     id: str
     required_from: Stage | None
@@ -442,8 +442,8 @@ def _is_empty(value: Any, spec: KeySpec) -> bool:
 
 
 # ── scaffold ─────────────────────────────────────────────────────────────────
-def tracker_scaffold() -> str:
-    """Render the empty skeleton a fresh session's tracker.yaml starts from."""
+def specs_scaffold() -> str:
+    """Render the empty skeleton a fresh session's specs.yaml starts from."""
     lines = ["# " + ln for ln in textwrap.wrap(_SCAFFOLD_NOTE, width=74)]
     lines += [
         "#",
@@ -468,14 +468,14 @@ def _parse_top_level(doc: dict[Any, Any], verdict: Verdict) -> dict[Any, Any] | 
     stray = set(doc) - {"schema_version", "keys"}
     if stray:
         verdict.fail(
-            "tracker-shape",
+            "specs-shape",
             "unknown top-level field(s): "
             + ", ".join(sorted(stray))
             + " -- only schema_version and keys belong here",
         )
     if str(doc.get("schema_version")) != _SCHEMA_VERSION:
         verdict.warn(
-            "tracker-version",
+            "specs-version",
             f"schema_version {doc.get('schema_version')!r}, contract is "
             f"{_SCHEMA_VERSION!r}",
         )
@@ -484,7 +484,7 @@ def _parse_top_level(doc: dict[Any, Any], verdict: Verdict) -> dict[Any, Any] | 
     if raw_keys is None:
         raw_keys = {}
     if not isinstance(raw_keys, dict):
-        verdict.fail("tracker-shape", "keys: must be a mapping of <id>: {value, why}")
+        verdict.fail("specs-shape", "keys: must be a mapping of <id>: {value, why}")
         return None
     return raw_keys
 
@@ -536,7 +536,7 @@ def _check_entries(
             continue
         if not isinstance(entry, dict) or set(entry) - {"value", "why"}:
             verdict.fail(
-                "tracker-shape",
+                "specs-shape",
                 f"{kid}: each entry is a mapping with exactly value and why",
             )
             continue
@@ -572,7 +572,7 @@ def _check_cross_keys(entries: dict[str, Any], verdict: Verdict) -> None:
     scenarios, or a cited pathway method). The node count against the
     countries: pypsa-eur refuses to cluster below one node per country per
     synchronous area, so a study of N countries needs at least N nodes, and
-    the full default set needs 40; a tracker that settles less would fail
+    the full default set needs 40; a specs file that settles less would fail
     in cluster_network after the build pipeline has run.
     """
     horizons = entries.get("planning_horizons")
@@ -617,7 +617,7 @@ def _check_cross_keys(entries: dict[str, Any], verdict: Verdict) -> None:
 def settled_entries(text: str) -> dict[str, Any]:
     """Every settled key's value by id, empty when unparsable.
 
-    Lenient by design. The strict shape check is `check_tracker`'s job.
+    Lenient by design. The strict shape check is `check_specs`'s job.
     This is a plain lookup for callers that just need the values.
     """
     try:
@@ -641,26 +641,25 @@ def settled_value(text: str, key_id: str) -> Any | None:
     return settled_entries(text).get(key_id)
 
 
-def check_tracker(sdir: Path, stage: Stage) -> Verdict:
-    """Validate sdir/tracker.yaml against KEYS for the given stage. Pure."""
-    verdict = Verdict(checker="tracker")
-    tracker_path = sdir / "tracker.yaml"
-    if not tracker_path.is_file():
+def check_specs(sdir: Path, stage: Stage) -> Verdict:
+    """Validate sdir/specs.yaml against KEYS for the given stage. Pure."""
+    verdict = Verdict(checker="specs")
+    specs_path = sdir / "specs.yaml"
+    if not specs_path.is_file():
         verdict.fail(
-            "tracker-missing",
-            "tracker.yaml does not exist -- write tracker_scaffold()'s "
-            "output there first",
+            "specs-missing",
+            "specs.yaml does not exist -- write specs_scaffold()'s output there first",
         )
         return verdict
 
     try:
-        doc = yaml.safe_load(tracker_path.read_text())
+        doc = yaml.safe_load(specs_path.read_text())
     except yaml.YAMLError as e:
-        verdict.fail("tracker-unparseable", f"tracker.yaml does not parse: {e}")
+        verdict.fail("specs-unparseable", f"specs.yaml does not parse: {e}")
         return verdict
     if not isinstance(doc, dict):
         verdict.fail(
-            "tracker-shape", "top level must be a mapping (schema_version + keys)"
+            "specs-shape", "top level must be a mapping (schema_version + keys)"
         )
         return verdict
 

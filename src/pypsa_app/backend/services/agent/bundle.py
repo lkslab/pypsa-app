@@ -3,8 +3,8 @@
 `submit_bundle` gates a session's `bundle.yaml` against every static check
 the harness can run before dispatch (structure, the overlay staged against
 the pinned commit, config-static with the cited method cards' entries
-folded in, the frame against the tracker, extraction-static, the
-pre-bundle tracker gate; report.md is the report writer's, never a gate),
+folded in, the frame against the specs, extraction-static, the
+pre-bundle specs gate; report.md is the report writer's, never a gate),
 folds it the way upstream pypsa-eur runs several scenarios, stitches the
 overlay onto the checkout (`services/agent/overlay.py`: the cited methods'
 payload trees and the bundle's code, rule and data changes, the previous
@@ -66,7 +66,7 @@ from pypsa_app.backend.referee.network_asserts import (
     NetworkStage,
     check_network_asserts,
 )
-from pypsa_app.backend.referee.tracker import check_tracker, settled_entries
+from pypsa_app.backend.referee.specs import check_specs, settled_entries
 from pypsa_app.backend.referee.verdict import Finding, Verdict
 from pypsa_app.backend.services.agent.artifacts import peek_artifact, read_artifact
 from pypsa_app.backend.services.agent.model_profile import (
@@ -142,11 +142,11 @@ class BundleError(DomainError):
 
 @dataclass(frozen=True)
 class GatedBundle:
-    """A bundle that passed every static gate, with the tracker it agrees
+    """A bundle that passed every static gate, with the specs it agrees
     with and the overlay staged for it."""
 
     bundle: Bundle
-    tracker: dict[str, Any]
+    specs: dict[str, Any]
     overlay: Overlay
 
 
@@ -172,7 +172,7 @@ class BundleSubmission:
     index: int
     config: dict[str, Any]
     config_text: str
-    # In run.name order: the tracker's order, the reference first.
+    # In run.name order: the specs' order, the reference first.
     scenarios: list[ScenarioSpec]
     scenarios_text: str
     sharing: SharingDecision
@@ -223,22 +223,22 @@ def _gate(
 ) -> tuple[Bundle | None, Verdict, str | None, Overlay]:
     """Every static check a bundle must pass before it can be submitted, as
     a verdict: the parsed bundle (None when it does not parse), the merged
-    findings, the tracker text and the staged overlay. Nothing is written
+    findings, the specs text and the staged overlay. Nothing is written
     or dispatched here. report.md is not gated: the interview settles a
-    study in tracker.yaml alone, the report is written on request.
+    study in specs.yaml alone, the report is written on request.
     """
     sdir = session_dir(project, session_id)
     text = read_artifact(project, session_id, "bundle.yaml")
-    tracker_text = peek_artifact(project, session_id, "tracker.yaml")
+    specs_text = peek_artifact(project, session_id, "specs.yaml")
 
     parsed, parse_verdict = check_bundle(text)
     if parsed is None:
-        return None, parse_verdict, tracker_text, empty_overlay("")
+        return None, parse_verdict, specs_text, empty_overlay("")
     overlay, overlay_verdict = stage_for(project, session_id, parsed)
 
     bundle, verdict = check_bundle_static(
         text,
-        tracker_text,
+        specs_text,
         project_dir(project),
         settings.knowledge_path,
         project.workflow_sha,
@@ -246,7 +246,7 @@ def _gate(
     )
     verdict.merge(overlay_verdict)
     if bundle is None:
-        return None, verdict, tracker_text, overlay
+        return None, verdict, specs_text, overlay
 
     if _extraction_declared(bundle) and not settings.agent_exec_active:
         verdict.fail(
@@ -256,17 +256,17 @@ def _gate(
         )
     verdict.merge(check_extraction_static(bundle, project_dir(project)))
 
-    verdict.merge(check_tracker(sdir, "pre-bundle"))
-    return bundle, verdict, tracker_text, overlay
+    verdict.merge(check_specs(sdir, "pre-bundle"))
+    return bundle, verdict, specs_text, overlay
 
 
 def gate_bundle(project: Project, session_id: uuid.UUID) -> GatedBundle:
     """`_gate`, raising `BundleError` with every failing check's fail lines."""
-    bundle, verdict, tracker_text, overlay = _gate(project, session_id)
+    bundle, verdict, specs_text, overlay = _gate(project, session_id)
     if bundle is None or verdict.failed:
         raise BundleError(verdict.fail_lines())
     return GatedBundle(
-        bundle=bundle, tracker=settled_entries(tracker_text or ""), overlay=overlay
+        bundle=bundle, specs=settled_entries(specs_text or ""), overlay=overlay
     )
 
 
@@ -443,7 +443,7 @@ def preview_submission(
     """What the next `submit_bundle` would dispatch, as a verdict plus the
     folded submission when nothing fails. Writes nothing, creates no
     directory: `next_submission_index` is pure path math."""
-    bundle, verdict, _tracker_text, overlay = _gate(project, session_id)
+    bundle, verdict, _specs_text, overlay = _gate(project, session_id)
     if bundle is None or verdict.failed:
         return BundlePreview(verdict=verdict, submission=None)
     index = next_submission_index(project, session_id)
@@ -706,6 +706,8 @@ class ScenarioResult:
     verdict: BundleVerdict | None
     network_path: str | None
     findings: list[Finding]
+    # The stage of the picked network, `solved` or `prepared`; None without one.
+    network_stage: NetworkStage | None = None
 
 
 def _pick_network(
@@ -752,9 +754,11 @@ def _settle_scenario(
     name = str(entry.get("name") or DEFAULT_SCENARIO)
     checks, picked = _pick_network(workdir, entry.get("verify") or [])
     network_path: str | None = None
+    network_stage: NetworkStage | None = None
     if picked is not None:
         stage, relpath = picked
         network_path = relpath
+        network_stage = stage
         network = workdir / relpath
         checks.merge(
             check_network_asserts(bundle, network, stage, settings.knowledge_path)
@@ -774,6 +778,7 @@ def _settle_scenario(
         verdict="fail" if checks.failed else "pass",
         network_path=network_path,
         findings=list(checks.findings),
+        network_stage=network_stage,
     )
 
 
@@ -865,6 +870,7 @@ def _write_settlement(
         entry["verdict"] = result.verdict
         entry["findings"] = [finding.model_dump() for finding in result.findings]
         entry["network_path"] = result.network_path
+        entry["network_stage"] = result.network_stage
     manifest["verdict"] = settlement.verdict
     manifest["findings"] = [f.model_dump() for f in settlement.checks.findings]
     manifest["failed_scenarios"] = settlement.failed_scenarios
@@ -941,13 +947,23 @@ def _resolve_manifest(
     return project, session_id, manifest
 
 
+@dataclass(frozen=True)
+class SettledBundleRun:
+    """What settling a bundle run produced: the resume text block, and the
+    settlement behind it when the run resolved to one (None on the
+    infra-error paths where no manifest or project could be read)."""
+
+    text: str
+    settlement: Settlement | None
+
+
 def _settle_resolved(
     run: Run,
     project: Project,
     session_id: uuid.UUID,
     submission: int,
     manifest: dict[str, Any],
-) -> str:
+) -> SettledBundleRun:
     """Determine the verdicts, rewrite the manifest, and render the text
     block, once the run's project/session/manifest are all in hand."""
     try:
@@ -970,13 +986,14 @@ def _settle_resolved(
     except Exception:  # the verdict still reaches the chat
         logger.warning("Manifest rewrite failed for run %s", run.id, exc_info=True)
 
-    return _verdict_block(
+    text = _verdict_block(
         settlement.verdict,
         settlement.checks,
         submission,
         settlement.results,
         settlement.failed_scenarios,
     )
+    return SettledBundleRun(text, settlement)
 
 
 @dataclass(frozen=True)
@@ -1012,6 +1029,7 @@ def _manifest_scenarios(
                 name=str(entry.get("name") or DEFAULT_SCENARIO),
                 verdict=verdict if verdict in ("pass", "fail", "infra-error") else None,
                 network_path=picked[1] if picked is not None else None,
+                network_stage=picked[0] if picked is not None else None,
                 findings=[
                     Finding.model_validate(f)
                     for f in entry.get("findings") or []
@@ -1059,20 +1077,22 @@ def bundle_run_submission(db: Session, run: Run) -> BundleRunSubmission | None:
     )
 
 
-def settle_bundle_run(db: Session, run: Run) -> str:
+def settle_bundle_run(db: Session, run: Run) -> SettledBundleRun:
     """Post-run settlement for a bundle run: per-scenario checks, manifest
     rewrite, and the resume text block reporting the submission's verdict
-    with every scenario's own.
+    with every scenario's own, plus the settlement itself for the handover
+    (`services/agent/handover.py`) to read.
 
     Genuinely total. Any internal error anywhere in the settlement settles
     as "infra-error" with a one-line reason instead of raising, so a
-    settlement bug never breaks the resume sweep.
+    settlement bug never breaks the resume sweep; those paths carry no
+    settlement.
     """
     key = bundle_run_key(run.configfile or "")
     submission = key.submission if key is not None else None
     try:
         if submission is None:
-            return _verdict_block(
+            text = _verdict_block(
                 "infra-error",
                 _one_fail(
                     "bundle-run-unlinked", "run's configfile is not a bundle run"
@@ -1080,16 +1100,18 @@ def settle_bundle_run(db: Session, run: Run) -> str:
                 None,
                 [],
             )
+            return SettledBundleRun(text, None)
 
         resolved = _resolve_manifest(db, run, submission)
         if isinstance(resolved, Verdict):
-            return _verdict_block("infra-error", resolved, submission, [])
+            text = _verdict_block("infra-error", resolved, submission, [])
+            return SettledBundleRun(text, None)
         project, session_id, manifest = resolved
 
         return _settle_resolved(run, project, session_id, submission, manifest)
     except Exception:  # the whole settlement body is guarded
         logger.warning("Bundle settlement crashed for run %s", run.id, exc_info=True)
-        return _verdict_block(
+        text = _verdict_block(
             "infra-error",
             _one_fail(
                 "settlement-error", "internal error while settling the bundle run"
@@ -1097,6 +1119,7 @@ def settle_bundle_run(db: Session, run: Run) -> str:
             submission,
             [],
         )
+        return SettledBundleRun(text, None)
 
 
 __all__ = [
@@ -1110,6 +1133,8 @@ __all__ = [
     "BundleVerdict",
     "ScenarioResult",
     "ScenarioSpec",
+    "SettledBundleRun",
+    "Settlement",
     "SubmittedBundle",
     "build_submission",
     "bundle_run_key",

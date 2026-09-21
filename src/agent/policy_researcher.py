@@ -4,7 +4,7 @@ The consultant never queries a registry table itself. It hands the question,
 the countries the study covers and the technologies at stake to the
 researcher. The dispatch
 reads the registry once before the model runs (`policy_tools.prefetch_policy`)
-and the session's tracker.yaml, and the researcher's job is judgement: which
+and the session's specs.yaml, and the researcher's job is judgement: which
 of those rows would change a number or a setting in the study as framed,
 returned as typed items, each carrying the name and source URL a Policy
 Context bullet shows and the table and record id its refs comment tracks, so
@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 from pydantic_ai import Agent, RunContext
 from pydantic_ai.usage import RunUsage
 
-from agent.artifact_tools import TRACKER_HEADING, read_tracker
+from agent.artifact_tools import SPECS_HEADING, read_specs
 from agent.deps import TurnDeps
 from agent.knowledge import Countries, Model
 from agent.knowledge_tools import DEFAULT_MODEL, normalize_countries, render_countries
@@ -131,9 +131,9 @@ class PolicyDeps:
     technologies: list[str] = field(default_factory=list)
     topic_id: str | None = None
     prefetch: PolicyPrefetch | None = None
-    # The settled tracker keys rendered for the prompt; None without a
+    # The settled specs keys rendered for the prompt; None without a
     # project (a chat session) or when the back-channel read failed.
-    tracker: str | None = None
+    specs: str | None = None
 
 
 policy_agent: Agent[PolicyDeps, PolicyBrief | PolicyFailure] = Agent(
@@ -179,11 +179,11 @@ def _dispatch_prompt(deps: PolicyDeps) -> str:
     if deps.topic_id:
         lines.append(f"Topic: {deps.topic_id}")
     lines.append("")
-    lines.append(TRACKER_HEADING)
+    lines.append(SPECS_HEADING)
     lines.append(
-        deps.tracker
-        if deps.tracker is not None
-        else "no tracker (no project in this session); judge against the question"
+        deps.specs
+        if deps.specs is not None
+        else "no specs (no project in this session); judge against the question"
     )
     if deps.prefetch is not None:
         lines.append("")
@@ -221,7 +221,7 @@ async def run_policy_researcher(  # noqa: PLR0913 the dispatch's full framing, k
         technologies=wanted,
         topic_id=topic_id,
         prefetch=prefetch,
-        tracker=await read_tracker(deps, reader="policy researcher"),
+        specs=await read_specs(deps, reader="policy researcher"),
     )
     return await run_nested(
         policy_agent,

@@ -351,7 +351,7 @@ def test_technology_numbers_are_json_friendly() -> None:
 # --- the user's changes -----------------------------------------------------------
 
 
-def test_parse_overrides_reads_the_tracker_entry_form() -> None:
+def test_parse_overrides_reads_the_specs_entry_form() -> None:
     parsed, ignored = af.parse_overrides(
         [
             "onwind investment 1200 EUR/kW (2030)",

@@ -9,6 +9,7 @@ from pydantic_ai.messages import ModelResponse, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.models.test import TestModel
 
+from agent.bob import BOB, bob_agent
 from agent.diagnostician import diagnostician_agent
 from agent.executor import ExecResult
 from agent.interview import STUDY_CORE, STUDY_STAGES
@@ -43,8 +44,10 @@ def _request(
     prompt: str = "list my networks",
     history: list | None = None,
     instructions: str | None = None,
-    active_skill: str | None = None,
+    active_skill: str | None = "study",
 ) -> TurnRequest:
+    """A consultant turn by default: outside the study the turn is Bob's,
+    whose stub answers nothing these tests exercise."""
     return TurnRequest(
         session_id="s1",
         message_id="m1",
@@ -65,9 +68,10 @@ def _request(
 def _exec_request(
     project: ProjectDirInfo | None = None,
     stage: Stage = "post-oracle",
-    active_skill: str | None = None,
+    active_skill: str | None = "study",
 ) -> TurnRequest:
-    """A turn with exec and a project; post-oracle, where the exec tools show."""
+    """A consultant turn with exec and a project; post-oracle, where the exec
+    tools show."""
     return TurnRequest(
         session_id="s1",
         message_id="m1",
@@ -410,21 +414,28 @@ async def test_a_pre_bundle_turn_reads_the_pre_bundle_block() -> None:
 
 
 @respx.mock
-async def test_study_instructions_absent_in_light_mode() -> None:
-    """STUDY stays off without the active_skill flag, even with a project."""
+async def test_a_turn_outside_the_study_is_bobs() -> None:
+    """Without the study skill the turn runs Bob, not the consultant: Bob's
+    stub instructions, the session's own, and none of the interview."""
     received: list[list] = []
 
     async def stream_model(messages, info: AgentInfo):
         received.append(list(messages))
         yield "ok"
 
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        [e async for e in turn_events(_exec_request())]
+    request = _exec_request(active_skill=None)
+    request.instructions = "Answer in German."
+    with bob_agent.override(model=FunctionModel(stream_function=stream_model)):
+        events = [e async for e in turn_events(request)]
 
     assert received
     instructions = received[0][-1].instructions
-    assert "check_tracker" not in instructions
+    assert BOB.strip("\n") in instructions
+    assert instructions.endswith("Answer in German.")
+    assert "PyPSA study consultant" not in instructions
+    assert "check_specs" not in instructions
     assert "submit_bundle" not in instructions
+    assert events[-1][0] == "done"
 
 
 @respx.mock
@@ -640,6 +651,7 @@ async def test_attach_figure_emits_figure_event(tmp_path: Path) -> None:
         message_id="m1",
         user_id="u1",
         prompt="attach the chart",
+        active_skill="study",
         model=ModelConfig(
             model="claude-sonnet-4-5",
             api_key="k",
@@ -707,6 +719,7 @@ async def test_show_assumptions_emits_figure_event(tmp_path: Path) -> None:
         message_id="m1",
         user_id="u1",
         prompt="show me the assumptions",
+        active_skill="study",
         model=ModelConfig(
             model="claude-sonnet-4-5",
             api_key="k",

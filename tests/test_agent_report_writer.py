@@ -1,4 +1,4 @@
-"""The report writer: reads the tracker and the figures, writes report.md on request.
+"""The report writer: reads the specs and the figures, writes report.md on request.
 
 The writer's model is scripted; the artifact and figure back-channels are
 stubbed by respx. The consultant's `compile_report` tool is exercised through
@@ -102,9 +102,9 @@ def _drain(deps: TurnDeps) -> list[tuple[str, dict]]:
 
 def _stub_backchannel() -> dict[str, respx.Route]:
     return {
-        "tracker": respx.get(f"{BASE}/artifacts/tracker.yaml").mock(
+        "specs": respx.get(f"{BASE}/artifacts/specs.yaml").mock(
             return_value=httpx.Response(
-                200, json={"name": "tracker.yaml", "content": "question:\n  value: q\n"}
+                200, json={"name": "specs.yaml", "content": "question:\n  value: q\n"}
             )
         ),
         "report": respx.get(f"{BASE}/artifacts/report.md").mock(
@@ -141,7 +141,7 @@ async def test_reads_the_session_writes_the_report_and_works_down_the_verdict(
         calls["n"] += 1
         if calls["n"] == 1:
             assert "Brief from the consultant" in str(messages[0].parts[-1].content)
-            return _call("read_artifact", name="tracker.yaml")
+            return _call("read_artifact", name="specs.yaml")
         if calls["n"] == 2:
             return _call("read_artifact", name="report.md")
         if calls["n"] == 3:

@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from agent.bob import BOB
 from agent.interview import CHAT, CONSULTANT, STUDY, STUDY_CORE, STUDY_STAGES
 from agent.results_analyst import RESULTS_INSTRUCTIONS
 from pypsa_app.backend import settings as settings_module
@@ -32,7 +33,10 @@ def _fixture_knowledge(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _doc(path: str, **filters: object):
-    return asyncio.run(session_document(AgentSession(), path, PolicyFilters(**filters)))
+    """A document of a study session without a project; outside the study a
+    session's instructions and tools are Bob's."""
+    session = AgentSession(active_skill="study")
+    return asyncio.run(session_document(session, path, PolicyFilters(**filters)))
 
 
 def test_topic_card_renders_as_yaml_with_its_title() -> None:
@@ -155,6 +159,30 @@ def test_instructions_without_a_project_are_the_consultant_and_chat_text() -> No
     assert STUDY.strip("\n") not in doc.content
 
 
+def test_instructions_outside_the_study_are_bobs() -> None:
+    """A session with no active skill, or one whose study ended, is Bob's."""
+    doc = asyncio.run(
+        session_document(
+            AgentSession(instructions="Answer in German."),
+            "instructions",
+            PolicyFilters(),
+        )
+    )
+
+    assert doc.kind == "instructions"
+    assert doc.source == "src/agent/bob.py"
+    assert doc.content.startswith(BOB.strip("\n"))
+    assert doc.content.endswith("Answer in German.\n")
+    assert CONSULTANT.strip("\n") not in doc.content
+    assert CHAT.strip("\n") not in doc.content
+
+
+def test_tools_outside_the_study_are_bobs() -> None:
+    names = [t.name for t in asyncio.run(session_tools(AgentSession()))]
+
+    assert names == ["activate_skill"]
+
+
 def test_instructions_end_with_the_sessions_own() -> None:
     doc = asyncio.run(
         session_document(
@@ -168,7 +196,8 @@ def test_instructions_end_with_the_sessions_own() -> None:
 
 
 def test_tools_of_a_session_without_a_project_skip_the_project_bound_ones() -> None:
-    names = [t.name for t in asyncio.run(session_tools(AgentSession()))]
+    session = AgentSession(active_skill="study")
+    names = [t.name for t in asyncio.run(session_tools(session))]
 
     assert {"list_networks", "save_report", "scope_question", "research_policy"} <= set(
         names
@@ -300,7 +329,7 @@ def test_instructions_of_a_project_session_follow_its_stage(
     from pypsa_app.backend.models import Project
 
     project = Project(name="p", path=str(tmp_path))
-    session = AgentSession(project=project)
+    session = AgentSession(project=project, active_skill="study")
 
     doc = asyncio.run(
         session_document(session, "instructions", PolicyFilters(), stage="pre-bundle")

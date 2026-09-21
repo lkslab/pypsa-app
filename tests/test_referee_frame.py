@@ -1,4 +1,4 @@
-"""check_frame: a bundle's study-frame changes held to the tracker."""
+"""check_frame: a bundle's study-frame changes held to the specs."""
 
 from typing import Any
 
@@ -6,7 +6,7 @@ from pypsa_app.backend.referee.bundle import Bundle
 from pypsa_app.backend.referee.frame import check_frame, governing_spec
 from pypsa_app.backend.referee.verdict import Verdict
 
-TRACKER: dict[str, Any] = {
+SPECS: dict[str, Any] = {
     "question": "q",
     "model": "pypsa-eur",
     "countries": ["DE", "AT"],
@@ -28,8 +28,8 @@ def _change(key: str, value: Any, book: str, card: str, rung: str = "L1") -> dic
     }
 
 
-def _frame(key: str, value: Any, tracker_key: str) -> dict:
-    return _change(key, value, "tracker", tracker_key, "L0")
+def _frame(key: str, value: Any, specs_key: str) -> dict:
+    return _change(key, value, "specs", specs_key, "L0")
 
 
 FRAME = [
@@ -75,14 +75,14 @@ def _codes(verdict: Verdict, level: str = "fail") -> list[str]:
 
 
 def test_a_complete_frame_passes() -> None:
-    verdict = check_frame(_bundle([*FRAME, LEVER]), TRACKER)
+    verdict = check_frame(_bundle([*FRAME, LEVER]), SPECS)
 
     assert not verdict.failed
     assert _codes(verdict, "pass").count("frame-ok") == 6
 
 
-def test_frame_missing_names_the_tracker_key() -> None:
-    verdict = check_frame(_bundle([LEVER]), TRACKER)
+def test_frame_missing_names_the_specs_key() -> None:
+    verdict = check_frame(_bundle([LEVER]), SPECS)
 
     fails = [f for f in verdict.findings if f.code == "frame-missing"]
     assert len(fails) == 6
@@ -98,30 +98,30 @@ def _cap(value: Any, key: str = "co2_budget.upper") -> dict:
 
 
 def test_an_uncapped_run_sets_co2_budget_upper_null_itself() -> None:
-    missing = check_frame(_bundle(_without_cap()), TRACKER)
-    capped = check_frame(_bundle([*_without_cap(), _cap({2040: 0.2})]), TRACKER)
+    missing = check_frame(_bundle(_without_cap()), SPECS)
+    capped = check_frame(_bundle([*_without_cap(), _cap({2040: 0.2})]), SPECS)
 
     fails = [f for f in missing.findings if f.code == "frame-missing"]
     assert [f for f in fails if "co2_budget.upper" in f.msg]
     assert "frame-mismatch" in _codes(capped)
-    assert not check_frame(_bundle(FRAME), TRACKER).failed
+    assert not check_frame(_bundle(FRAME), SPECS).failed
 
 
 def test_a_settled_cap_must_match_the_bundles_mapping() -> None:
-    tracker = {**TRACKER, "emissions_target": {2040: 0.2}}
+    specs = {**SPECS, "emissions_target": {2040: 0.2}}
 
-    missing = check_frame(_bundle(_without_cap()), tracker)
-    null = check_frame(_bundle(FRAME), tracker)
-    same = check_frame(_bundle([*_without_cap(), _cap({"2040": 0.2})]), tracker)
-    other = check_frame(_bundle([*_without_cap(), _cap({2040: 0.1})]), tracker)
+    missing = check_frame(_bundle(_without_cap()), specs)
+    null = check_frame(_bundle(FRAME), specs)
+    same = check_frame(_bundle([*_without_cap(), _cap({"2040": 0.2})]), specs)
+    other = check_frame(_bundle([*_without_cap(), _cap({2040: 0.1})]), specs)
     leaf = check_frame(
-        _bundle([*_without_cap(), _cap(0.2, "co2_budget.upper.2040")]), tracker
+        _bundle([*_without_cap(), _cap(0.2, "co2_budget.upper.2040")]), specs
     )
     wrong_leaf = check_frame(
-        _bundle([*_without_cap(), _cap(0.2, "co2_budget.upper.2050")]), tracker
+        _bundle([*_without_cap(), _cap(0.2, "co2_budget.upper.2050")]), specs
     )
     relative = _cap(value=True, key="co2_budget.relative")
-    flag = check_frame(_bundle([*_without_cap(), _cap({2040: 0.2}), relative]), tracker)
+    flag = check_frame(_bundle([*_without_cap(), _cap({2040: 0.2}), relative]), specs)
 
     assert "frame-missing" in _codes(missing)
     assert "frame-mismatch" in _codes(null)
@@ -142,11 +142,11 @@ def test_frame_mismatch_names_both_values() -> None:
         for c in FRAME
     ]
 
-    verdict = check_frame(_bundle(changes), TRACKER)
+    verdict = check_frame(_bundle(changes), SPECS)
 
     fails = [f for f in verdict.findings if f.code == "frame-mismatch"]
     assert len(fails) == 1
-    assert "is 10 but the tracker settles spatial_resolution = 5" in fails[0].msg
+    assert "is 10 but the specs settles spatial_resolution = 5" in fails[0].msg
 
 
 def test_countries_must_equal_the_settled_set() -> None:
@@ -157,18 +157,18 @@ def test_countries_must_equal_the_settled_set() -> None:
         for c in FRAME
     ]
 
-    verdict = check_frame(_bundle(changes), TRACKER)
+    verdict = check_frame(_bundle(changes), SPECS)
 
     assert "frame-mismatch" in _codes(verdict)
 
 
 def test_all_countries_needs_no_change_and_forbids_one() -> None:
-    tracker = {**TRACKER, "countries": "all"}
+    specs = {**SPECS, "countries": "all"}
     without = [c for c in FRAME if c["payload"]["key"] != "countries"]
 
-    assert not check_frame(_bundle(without), tracker).failed
+    assert not check_frame(_bundle(without), specs).failed
 
-    verdict = check_frame(_bundle(FRAME), tracker)
+    verdict = check_frame(_bundle(FRAME), specs)
 
     fails = [f for f in verdict.findings if f.code == "frame-mismatch"]
     assert len(fails) == 1
@@ -180,11 +180,11 @@ def _toggles(**flags: bool) -> list[dict]:
 
 
 def test_electricity_only_needs_sector_enabled_off() -> None:
-    tracker = {**TRACKER, "sectors": ["electricity"]}
+    specs = {**SPECS, "sectors": ["electricity"]}
 
-    missing = check_frame(_bundle(FRAME), tracker)
-    off = check_frame(_bundle([*FRAME, *_toggles(enabled=False)]), tracker)
-    on = check_frame(_bundle([*FRAME, *_toggles(enabled=True)]), tracker)
+    missing = check_frame(_bundle(FRAME), specs)
+    off = check_frame(_bundle([*FRAME, *_toggles(enabled=False)]), specs)
+    on = check_frame(_bundle([*FRAME, *_toggles(enabled=True)]), specs)
 
     fails = [f for f in missing.findings if f.code == "frame-missing"]
     assert [f for f in fails if "sector.enabled" in f.msg]
@@ -193,7 +193,7 @@ def test_electricity_only_needs_sector_enabled_off() -> None:
 
 
 def test_a_sector_subset_sets_every_toggle() -> None:
-    tracker = {**TRACKER, "sectors": ["heating"]}
+    specs = {**SPECS, "sectors": ["heating"]}
     toggles = _toggles(
         enabled=True,
         transport=False,
@@ -206,11 +206,11 @@ def test_a_sector_subset_sets_every_toggle() -> None:
         fossil_fuels=False,
     )
 
-    full = check_frame(_bundle([*FRAME, *toggles]), tracker)
-    partial = check_frame(_bundle([*FRAME, *toggles[:-1]]), tracker)
+    full = check_frame(_bundle([*FRAME, *toggles]), specs)
+    partial = check_frame(_bundle([*FRAME, *toggles[:-1]]), specs)
     wrong = check_frame(
         _bundle([*FRAME, *toggles[:1], *_toggles(transport=True), *toggles[2:]]),
-        tracker,
+        specs,
     )
 
     assert not full.failed
@@ -222,26 +222,26 @@ def test_a_sector_subset_sets_every_toggle() -> None:
 
 
 def test_all_sectors_needs_no_toggle_and_forbids_one() -> None:
-    assert not check_frame(_bundle(FRAME), TRACKER).failed
+    assert not check_frame(_bundle(FRAME), SPECS).failed
 
-    verdict = check_frame(_bundle([*FRAME, *_toggles(heating=False)]), TRACKER)
+    verdict = check_frame(_bundle([*FRAME, *_toggles(heating=False)]), SPECS)
 
     fails = [f for f in verdict.findings if f.code == "frame-mismatch"]
     assert len(fails) == 1
     assert "model default" in fails[0].msg
 
 
-def test_a_changed_assumption_is_a_costs_change_citing_the_tracker() -> None:
-    tracker = {**TRACKER, "assumptions": ["onwind investment 1200 EUR/kW (2040)"]}
+def test_a_changed_assumption_is_a_costs_change_citing_the_specs() -> None:
+    specs = {**SPECS, "assumptions": ["onwind investment 1200 EUR/kW (2040)"]}
     change = _frame("costs.overwrites", {"investment": {"onwind": 1200}}, "assumptions")
 
-    accepted_defaults = check_frame(_bundle(FRAME), tracker)
-    changed = check_frame(_bundle([*FRAME, change]), tracker)
+    accepted_defaults = check_frame(_bundle(FRAME), specs)
+    changed = check_frame(_bundle([*FRAME, change]), specs)
     misfiled = check_frame(
         _bundle(
             [*FRAME, _frame("renewable.onwind.capacity_per_sqkm", 4.0, "assumptions")]
         ),
-        tracker,
+        specs,
     )
 
     assert not accepted_defaults.failed  # accepted defaults need no change
@@ -250,7 +250,7 @@ def test_a_changed_assumption_is_a_costs_change_citing_the_tracker() -> None:
 
 
 def test_hourly_means_averaging_false() -> None:
-    tracker = {**TRACKER, "temporal_resolution": "hourly"}
+    specs = {**SPECS, "temporal_resolution": "hourly"}
     ok = [
         c
         if c["payload"]["key"] != "clustering.temporal.averaging"
@@ -258,8 +258,8 @@ def test_hourly_means_averaging_false() -> None:
         for c in FRAME
     ]
 
-    assert not check_frame(_bundle(ok), tracker).failed
-    assert "frame-mismatch" in _codes(check_frame(_bundle(FRAME), tracker))
+    assert not check_frame(_bundle(ok), specs).failed
+    assert "frame-mismatch" in _codes(check_frame(_bundle(FRAME), specs))
 
 
 def test_a_scalar_horizon_agrees_with_a_one_element_list() -> None:
@@ -270,7 +270,7 @@ def test_a_scalar_horizon_agrees_with_a_one_element_list() -> None:
         for c in FRAME
     ]
 
-    assert not check_frame(_bundle(changes), TRACKER).failed
+    assert not check_frame(_bundle(changes), SPECS).failed
 
 
 def test_a_frame_key_cited_to_a_card_fails() -> None:
@@ -281,38 +281,38 @@ def test_a_frame_key_cited_to_a_card_fails() -> None:
         for c in FRAME
     ]
 
-    verdict = check_frame(_bundle(changes), TRACKER)
+    verdict = check_frame(_bundle(changes), SPECS)
 
-    fails = [f for f in verdict.findings if f.code == "frame-not-tracker"]
+    fails = [f for f in verdict.findings if f.code == "frame-not-specs"]
     assert len(fails) == 1
     assert "card: countries" in fails[0].msg
 
 
-def test_a_tracker_citation_must_govern_the_key() -> None:
+def test_a_specs_citation_must_govern_the_key() -> None:
     changes = [
         *FRAME,
         _frame("renewable.onwind.capacity_per_sqkm", 4.0, "spatial_resolution"),
     ]
 
-    verdict = check_frame(_bundle(changes), TRACKER)
+    verdict = check_frame(_bundle(changes), SPECS)
 
     assert "frame-key-mismatch" in _codes(verdict)
 
 
-def test_an_unknown_tracker_key_is_a_frame_key_mismatch() -> None:
+def test_an_unknown_specs_key_is_a_frame_key_mismatch() -> None:
     changes = [*FRAME, _frame("renewable.onwind.capacity_per_sqkm", 4.0, "question")]
 
-    verdict = check_frame(_bundle(changes), TRACKER)
+    verdict = check_frame(_bundle(changes), SPECS)
 
     assert "frame-key-mismatch" in _codes(verdict)
 
 
-def test_an_unsettled_tracker_key_fails() -> None:
-    tracker = {k: v for k, v in TRACKER.items() if k != "spatial_resolution"}
+def test_an_unsettled_specs_key_fails() -> None:
+    specs = {k: v for k, v in SPECS.items() if k != "spatial_resolution"}
 
-    verdict = check_frame(_bundle(FRAME), tracker)
+    verdict = check_frame(_bundle(FRAME), specs)
 
-    assert "tracker-key-unsettled" in _codes(verdict)
+    assert "specs-key-unsettled" in _codes(verdict)
 
 
 def test_scenario_changes_may_vary_a_frame_value() -> None:
@@ -325,15 +325,15 @@ def test_scenario_changes_may_vary_a_frame_value() -> None:
             ],
         },
     ]
-    tracker = {
-        **TRACKER,
+    specs = {
+        **SPECS,
         "scenarios": [
             {"name": "reference", "varies": "reference case"},
             {"name": "coarse", "varies": "coarse case"},
         ],
     }
 
-    verdict = check_frame(_bundle(FRAME, scenarios=scenarios), tracker)
+    verdict = check_frame(_bundle(FRAME, scenarios=scenarios), specs)
 
     assert not verdict.failed
     assert any("varies in this scenario" in f.msg for f in verdict.findings)
@@ -343,31 +343,31 @@ def test_scenario_changes_still_need_a_governing_citation() -> None:
     scenarios = [
         {"name": "a", "changes": [_change("countries", ["FR"], "demand", "load")]},
     ]
-    tracker = {**TRACKER, "scenarios": [{"name": "a", "varies": "a case"}]}
+    specs = {**SPECS, "scenarios": [{"name": "a", "varies": "a case"}]}
 
-    verdict = check_frame(_bundle(FRAME, scenarios=scenarios), tracker)
+    verdict = check_frame(_bundle(FRAME, scenarios=scenarios), specs)
 
-    assert "frame-not-tracker" in _codes(verdict)
+    assert "frame-not-specs" in _codes(verdict)
 
 
-def test_scenarios_must_match_the_tracker_in_order() -> None:
+def test_scenarios_must_match_the_specs_in_order() -> None:
     scenarios = [{"name": "a", "changes": []}, {"name": "b", "changes": []}]
 
     reversed_order = check_frame(
         _bundle(FRAME, scenarios=scenarios),
         {
-            **TRACKER,
+            **SPECS,
             "scenarios": [
                 {"name": "b", "varies": "b case"},
                 {"name": "a", "varies": "a case"},
             ],
         },
     )
-    undeclared = check_frame(_bundle(FRAME, scenarios=scenarios), TRACKER)
+    undeclared = check_frame(_bundle(FRAME, scenarios=scenarios), SPECS)
     matching = check_frame(
         _bundle(FRAME, scenarios=scenarios),
         {
-            **TRACKER,
+            **SPECS,
             "scenarios": [
                 {"name": "a", "varies": "a case"},
                 {"name": "b", "varies": "b case"},
@@ -380,10 +380,10 @@ def test_scenarios_must_match_the_tracker_in_order() -> None:
     assert "scenarios-ok" in _codes(matching, "pass")
 
 
-def test_methods_must_match_the_tracker() -> None:
-    undeclared = check_frame(_bundle(FRAME, methods=["pathway"]), TRACKER)
+def test_methods_must_match_the_specs() -> None:
+    undeclared = check_frame(_bundle(FRAME, methods=["pathway"]), SPECS)
     matching = check_frame(
-        _bundle(FRAME, methods=["pathway"]), {**TRACKER, "methods": ["pathway"]}
+        _bundle(FRAME, methods=["pathway"]), {**SPECS, "methods": ["pathway"]}
     )
 
     assert "methods-mismatch" in _codes(undeclared)
@@ -391,10 +391,10 @@ def test_methods_must_match_the_tracker() -> None:
 
 
 def test_governing_spec_covers_prefixes_and_exact_keys() -> None:
-    assert governing_spec("co2_budget.upper.2040").tracker_key == "emissions_target"
-    assert governing_spec("countries").tracker_key == "countries"
-    assert governing_spec("sector.heating").tracker_key == "sectors"
-    assert governing_spec("costs.overwrites").tracker_key == "assumptions"
+    assert governing_spec("co2_budget.upper.2040").specs_key == "emissions_target"
+    assert governing_spec("countries").specs_key == "countries"
+    assert governing_spec("sector.heating").specs_key == "sectors"
+    assert governing_spec("costs.overwrites").specs_key == "assumptions"
     assert governing_spec("costs.year") is None
     assert governing_spec("sector.district_heating.potential") is None
     assert governing_spec("renewable.onwind.capacity_per_sqkm") is None
@@ -404,7 +404,7 @@ def test_a_note_is_intent_and_never_governs_a_change() -> None:
     changes = [*FRAME, _frame("renewable.onwind.capacity_per_sqkm", 4.0, "notes")]
 
     verdict = check_frame(
-        _bundle(changes), {**TRACKER, "notes": ["keep the wind density default"]}
+        _bundle(changes), {**SPECS, "notes": ["keep the wind density default"]}
     )
 
     assert "frame-key-mismatch" in _codes(verdict)

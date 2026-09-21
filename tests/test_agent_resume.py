@@ -29,6 +29,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services import run_storage
 from pypsa_app.backend.services.agent import history as build_history_module
 from pypsa_app.backend.services.agent import resume as resume_module
+from pypsa_app.backend.services.agent.bundle import SettledBundleRun
 from tests.helpers.networks import add_network as _add_network_row
 
 
@@ -462,9 +463,12 @@ def test_bundle_run_resume_text_includes_settlement_block(
     # assertion runs.
     settle_calls: list[uuid.UUID] = []
 
-    def _fake_settle(_db: Session, run: Run) -> str:
+    def _fake_settle(_db: Session, run: Run) -> SettledBundleRun:
         settle_calls.append(run.id)
-        return "Bundle verdict: pass\nManifest: runs/1/manifest.json (session artifact)"
+        return SettledBundleRun(
+            "Bundle verdict: pass\nManifest: runs/1/manifest.json (session artifact)",
+            None,
+        )
 
     monkeypatch.setattr(resume_module, "settle_bundle_run", _fake_settle)
     user = add_user(db)

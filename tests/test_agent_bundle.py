@@ -76,7 +76,7 @@ RENDERED_TARGET = "results/study/networks/solved_2040.nc"
 STUDY = BundleRunKey(submission=1)
 FLAGS = PROFILES["pypsa-eur"].flags
 
-GOOD_TRACKER = """
+GOOD_SPECS = """
 schema_version: "1"
 keys:
   question:
@@ -124,8 +124,8 @@ keys:
 """
 
 
-def _tracker(**extra: Any) -> str:
-    doc = yaml.safe_load(GOOD_TRACKER)
+def _specs(**extra: Any) -> str:
+    doc = yaml.safe_load(GOOD_SPECS)
     for key, value in extra.items():
         doc["keys"][key] = {"value": value, "why": f"{key} agreed"}
     return yaml.safe_dump(doc)
@@ -139,8 +139,8 @@ def _change(key: str, value: Any, book: str, card: str, rung: str = "L1") -> dic
     }
 
 
-def _frame(key: str, value: Any, tracker_key: str) -> dict:
-    return _change(key, value, "tracker", tracker_key, "L0")
+def _frame(key: str, value: Any, specs_key: str) -> dict:
+    return _change(key, value, "specs", specs_key, "L0")
 
 
 FRAME_CHANGES = [
@@ -215,11 +215,11 @@ def _passing_report() -> str:
 
 
 def _write_passing_session(
-    sdir: Path, bundle_text: str | None = None, tracker_text: str = GOOD_TRACKER
+    sdir: Path, bundle_text: str | None = None, specs_text: str = GOOD_SPECS
 ) -> None:
     sdir.mkdir(parents=True, exist_ok=True)
     (sdir / "report.md").write_text(_passing_report())
-    (sdir / "tracker.yaml").write_text(tracker_text)
+    (sdir / "specs.yaml").write_text(specs_text)
     if bundle_text is not None:
         (sdir / "bundle.yaml").write_text(bundle_text)
 
@@ -410,7 +410,7 @@ def test_gate_bundle_passes_with_the_frame_in_the_bundle(
     gated = gate_bundle(project, session.id)
 
     assert gated.bundle.problem == "test bundle"
-    assert gated.tracker["spatial_resolution"] == 5
+    assert gated.specs["spatial_resolution"] == 5
 
 
 def test_gate_bundle_missing_bundle_yaml_raises_artifact_error(
@@ -486,7 +486,7 @@ def test_gate_bundle_frame_missing_fails(
         gate_bundle(project, session.id)
 
 
-def test_gate_bundle_frame_disagreeing_with_tracker_fails(
+def test_gate_bundle_frame_disagreeing_with_specs_fails(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     _user, project, session = _system_session(db, tmp_path)
@@ -557,15 +557,15 @@ def test_gate_bundle_ignores_the_report(
     assert gated.bundle is not None
 
 
-def test_gate_bundle_failing_tracker_gate_fails(
+def test_gate_bundle_failing_specs_gate_fails(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     _user, project, session = _system_session(db, tmp_path)
     sdir = create_session_dir(project, session.id)
     _write_passing_session(sdir, _bundle_text())
-    doc = yaml.safe_load(GOOD_TRACKER)
+    doc = yaml.safe_load(GOOD_SPECS)
     del doc["keys"]["extraction"]
-    (sdir / "tracker.yaml").write_text(yaml.safe_dump(doc))
+    (sdir / "specs.yaml").write_text(yaml.safe_dump(doc))
 
     with pytest.raises(BundleError, match="key-missing"):
         gate_bundle(project, session.id)
@@ -629,7 +629,7 @@ def test_build_submission_writes_only_the_differences_per_scenario(
     _write_passing_session(
         sdir,
         _bundle_text(scenarios=scenarios),
-        _tracker(
+        _specs(
             scenarios=[
                 {"name": "reference", "varies": "reference case"},
                 {"name": "more-wind", "varies": "more-wind case"},
@@ -674,7 +674,7 @@ def test_build_submission_shares_the_stack_when_scenarios_differ_after_clusterin
     _write_passing_session(
         sdir,
         _bundle_text(scenarios=scenarios),
-        _tracker(
+        _specs(
             scenarios=[
                 {"name": "reference", "varies": "reference case"},
                 {"name": "tight", "varies": "a tight cap"},
@@ -748,7 +748,7 @@ def test_preview_submission_returns_the_gate_verdict_without_writing(
     assert not (sdir / "runs").exists()
 
 
-def test_gate_bundle_scenarios_disagreeing_with_tracker_fails(
+def test_gate_bundle_scenarios_disagreeing_with_specs_fails(
     app: FastAPI, db: Session, tmp_path: Path
 ) -> None:
     _user, project, session = _system_session(db, tmp_path)
@@ -768,7 +768,7 @@ def test_build_submission_folds_method_entries_under_the_bundle(
     _write_passing_session(
         sdir,
         _bundle_text(methods=["load-shedding"]),
-        _tracker(methods=["load-shedding"]),
+        _specs(methods=["load-shedding"]),
     )
 
     submission = build_submission(project, session.id, KNOWLEDGE_ROOT, index=1)
@@ -785,7 +785,7 @@ def test_build_submission_stages_a_method_payload(
     _user, project, session = _provisioned_session(db, tmp_path)
     sdir = create_session_dir(project, session.id)
     _write_passing_session(
-        sdir, _bundle_text(methods=["patched"]), _tracker(methods=["patched"])
+        sdir, _bundle_text(methods=["patched"]), _specs(methods=["patched"])
     )
 
     submission = build_submission(project, session.id, KNOWLEDGE_ROOT, index=1)
@@ -809,9 +809,7 @@ def test_build_submission_applies_a_shared_payload_once(
     _user, project, session = _provisioned_session(db, tmp_path)
     sdir = create_session_dir(project, session.id)
     methods = ["patched", "shared"]
-    _write_passing_session(
-        sdir, _bundle_text(methods=methods), _tracker(methods=methods)
-    )
+    _write_passing_session(sdir, _bundle_text(methods=methods), _specs(methods=methods))
 
     submission = build_submission(project, session.id, KNOWLEDGE_ROOT, index=1)
 
@@ -824,7 +822,7 @@ def test_gate_bundle_method_with_a_prose_code_entry_fails(
     _user, project, session = _provisioned_session(db, tmp_path)
     sdir = create_session_dir(project, session.id)
     _write_passing_session(
-        sdir, _bundle_text(methods=["prose-code"]), _tracker(methods=["prose-code"])
+        sdir, _bundle_text(methods=["prose-code"]), _specs(methods=["prose-code"])
     )
 
     with pytest.raises(BundleError, match="method-not-executable"):
@@ -837,7 +835,7 @@ def test_gate_bundle_method_without_a_payload_tree_fails(
     _user, project, session = _provisioned_session(db, tmp_path)
     sdir = create_session_dir(project, session.id)
     _write_passing_session(
-        sdir, _bundle_text(methods=["no-tree"]), _tracker(methods=["no-tree"])
+        sdir, _bundle_text(methods=["no-tree"]), _specs(methods=["no-tree"])
     )
 
     with pytest.raises(BundleError, match="payload-missing"):
@@ -896,7 +894,7 @@ async def test_submit_bundle_dispatches_one_run_for_the_whole_set(
     _write_passing_session(
         sdir,
         _bundle_text(scenarios=scenarios),
-        _tracker(
+        _specs(
             scenarios=[
                 {"name": "reference", "varies": "reference case"},
                 {"name": "tight", "varies": "tight case"},
@@ -970,7 +968,7 @@ async def test_submit_bundle_stitches_the_overlay_and_a_later_one_replaces_it(
     user, project, session = _provisioned_session(db, tmp_path)
     sdir = create_session_dir(project, session.id)
     _write_passing_session(
-        sdir, _bundle_text(methods=["patched"]), _tracker(methods=["patched"])
+        sdir, _bundle_text(methods=["patched"]), _specs(methods=["patched"])
     )
     _add_backend(db)
     workdir = project_dir(project)
@@ -1020,7 +1018,7 @@ async def test_submit_bundle_refuses_to_revert_a_hand_edited_stitched_file(
     user, project, session = _provisioned_session(db, tmp_path)
     sdir = create_session_dir(project, session.id)
     _write_passing_session(
-        sdir, _bundle_text(methods=["patched"]), _tracker(methods=["patched"])
+        sdir, _bundle_text(methods=["patched"]), _specs(methods=["patched"])
     )
     _add_backend(db)
     submitted = await submit_bundle(db, user=user, session=session, project=project)
@@ -1128,7 +1126,7 @@ def test_preview_route_lists_the_overlay_files(
     token, session = _mint_turn(db, user, project)
     sdir = create_session_dir(project, session.id)
     _write_passing_session(
-        sdir, _bundle_text(methods=["patched"]), _tracker(methods=["patched"])
+        sdir, _bundle_text(methods=["patched"]), _specs(methods=["patched"])
     )
 
     r = client.get(
@@ -1341,7 +1339,7 @@ def test_settle_bundle_run_pass_updates_manifest_and_resume_prompt(
         verify=[{"stage": "prepared", "path": "results/networks/prepared.nc"}],
     )
 
-    text = settle_bundle_run(db, run)
+    text = settle_bundle_run(db, run).text
 
     assert "Bundle verdict: pass (submission 1)" in text
     assert "Scenarios: study pass (results/networks/prepared.nc)" in text
@@ -1393,7 +1391,7 @@ def test_settle_bundle_run_reports_every_scenario(
         },
     )
 
-    text = settle_bundle_run(db, run)
+    text = settle_bundle_run(db, run).text
 
     assert text.startswith("Bundle verdict: fail (submission 1)\n")
     assert "[FAIL] no-network: tight: no verify network exists in the workdir" in text
@@ -1482,7 +1480,7 @@ def test_settle_bundle_run_failing_assert_settles_fail(
         verify=[{"stage": "solved", "path": "results/networks/solved.nc"}],
     )
 
-    text = settle_bundle_run(db, run)
+    text = settle_bundle_run(db, run).text
 
     assert "Bundle verdict: fail" in text
     assert "offshore DC wind generators should appear" in text
@@ -1512,10 +1510,14 @@ def test_settle_bundle_run_missing_solved_falls_back_to_prepared(
         ],
     )
 
-    settle_bundle_run(db, run)
+    settled = settle_bundle_run(db, run)
 
+    assert settled.settlement is not None
+    assert settled.settlement.results[0].network_stage == "prepared"
     manifest = read_manifest(project, session.id, 1)
-    findings = manifest["scenarios"][0]["findings"]
+    study = manifest["scenarios"][0]
+    assert study["network_stage"] == "prepared"
+    findings = study["findings"]
     assert any(
         f["level"] == "warn"
         and f["code"] == "artifact-missing"
@@ -1540,7 +1542,7 @@ def test_settle_bundle_run_no_network_at_all_fails(
         verify=[{"stage": "solved", "path": "results/networks/solved.nc"}],
     )
 
-    text = settle_bundle_run(db, run)
+    text = settle_bundle_run(db, run).text
 
     assert "Bundle verdict: fail" in text
     assert "no-network" in text
@@ -1579,7 +1581,7 @@ def test_settle_bundle_run_failed_status_names_the_failed_scenario(
         },
     )
 
-    text = settle_bundle_run(db, run)
+    text = settle_bundle_run(db, run).text
 
     assert text.startswith("Bundle verdict: fail (submission 1)\n")
     assert (
@@ -1605,7 +1607,7 @@ def test_settle_bundle_run_crashed_status_settles_infra_error_and_writes_manifes
     )
     _write_manifest(project, session.id, run, verify=[])
 
-    text = settle_bundle_run(db, run)
+    text = settle_bundle_run(db, run).text
 
     assert text.startswith("Bundle verdict: infra-error (submission 1)\n")
     assert text.endswith("Manifest: runs/1/manifest.json (session artifact)")
@@ -1622,7 +1624,7 @@ def test_settle_bundle_run_missing_manifest_settles_infra_error(
     user, project, session = _system_session(db, tmp_path)
     run = _bundle_run(db, user=user, project=project, session_id=session.id)
 
-    text = settle_bundle_run(db, run)
+    text = settle_bundle_run(db, run).text
 
     assert "Bundle verdict: infra-error" in text
     assert "runs/1/manifest.json" in text
@@ -1640,7 +1642,7 @@ def test_settle_bundle_run_corrupt_manifest_settles_infra_error(
         b"\xff\xfe not valid json or utf-8"
     )
 
-    text = settle_bundle_run(db, run)
+    text = settle_bundle_run(db, run).text
 
     assert "Bundle verdict: infra-error" in text
     assert "runs/1/manifest.json" in text
@@ -1664,7 +1666,7 @@ def test_settle_bundle_run_project_gone_settles_infra_error(
     db.add(run)
     db.commit()
 
-    text = settle_bundle_run(db, run)
+    text = settle_bundle_run(db, run).text
 
     assert "Bundle verdict: infra-error (submission 1)" in text
     assert "runs/1/manifest.json" in text
@@ -1687,7 +1689,7 @@ def test_settle_bundle_run_collected_only_verify_path_does_not_fail_no_network(
         verify=[{"stage": "collected", "path": "results/summary.csv"}],
     )
 
-    text = settle_bundle_run(db, run)
+    text = settle_bundle_run(db, run).text
 
     assert "no-network" not in text
     manifest = read_manifest(project, session.id, 1)

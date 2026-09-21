@@ -3,6 +3,9 @@
 A run created by an agent turn links back to its chat (`Run.agent_session_id`).
 Once such a run truly settles (after output import), the reconcile loop injects a
 compact result payload as a fresh user turn so the agent continues on its own.
+A bundle run is settled first (`settle_bundle_run`) and, when it passed, ends
+the study (`handover.complete_study`): its solved networks are imported and the
+session's skill cleared, so the resumed turn already runs as the main agent.
 """
 
 from __future__ import annotations
@@ -31,6 +34,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services import run_storage
 from pypsa_app.backend.services.agent.bundle import settle_bundle_run
+from pypsa_app.backend.services.agent.handover import complete_study
 from pypsa_app.backend.services.agent.history import build_history
 from pypsa_app.backend.services.project_workdir import project_dir
 
@@ -128,7 +132,19 @@ def log_tail(run: Run) -> str:
 
 def _build_message_text(db: Session, run: Run) -> str:
     """The injected user turn with status, imported networks, an optional
-    bundle verdict, and a failure log tail."""
+    bundle verdict with its handover line, and a failure log tail.
+
+    A bundle run settles, and may hand the study over, before the imported
+    networks are read: the handover promotes them, and `run.networks` is a
+    view over `Network.source_run_id` that reloads after its commit.
+    """
+    bundle_lines: list[str] = []
+    if run.kind == "bundle":
+        settled = settle_bundle_run(db, run)
+        bundle_lines = ["", settled.text]
+        handover = complete_study(db, run, settled)
+        if handover is not None:
+            bundle_lines.append(handover)
     networks = run.networks
     listed = ", ".join(f"{n.name} ({n.id})" for n in networks) if networks else "none"
     status_line = f"Run {run.id} finished with status {run.status.value}"
@@ -137,9 +153,8 @@ def _build_message_text(db: Session, run: Run) -> str:
     lines = [
         f"{status_line}.",
         f"Imported networks: {listed}",
+        *bundle_lines,
     ]
-    if run.kind == "bundle":
-        lines += ["", settle_bundle_run(db, run)]
     if run.status in FAILURE_STATUSES:
         lines += ["", "Recent logs:", log_tail(run)]
     return "\n".join(lines)

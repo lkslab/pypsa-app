@@ -26,6 +26,7 @@ import yaml
 from pydantic import BaseModel
 
 from agent import knowledge
+from agent.bob import BOB
 from agent.deps import TurnDeps
 from agent.interview import CHAT, CONSULTANT, project_instructions_text, study_text
 from agent.inventory import ToolSpec, subagent_tools, visible_tools
@@ -39,6 +40,7 @@ from agent.registry import (
     registry_dir,
 )
 from agent.schemas import ExecConfig, KnowledgeConfig, ProjectDirInfo
+from agent.skills import STUDY_SKILL
 from agent.subagents import SUBAGENTS, SubagentSpec
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import AgentSession
@@ -64,6 +66,8 @@ TOOLS_SOURCE = "src/agent/tools.py"
 # Where the instruction text lives in this repo, for the reader who wants to
 # see or change the words themselves.
 INSTRUCTIONS_SOURCE = "src/agent/interview.py"
+# Where the main agent's instructions live, the text of a turn outside the study.
+BOB_SOURCE = "src/agent/bob.py"
 
 Kind = Literal["instructions", "knowledge", "policy", "tools"]
 
@@ -142,7 +146,7 @@ async def session_document(
             kind="instructions",
             title="Instructions",
             content=instructions_text(session, stage),
-            source=INSTRUCTIONS_SOURCE,
+            source=INSTRUCTIONS_SOURCE if study_active(session) else BOB_SOURCE,
         )
     if parts and parts[0] == TOOLS_PREFIX:
         return _tools_document(await session_tools(session, stage), parts[1:])
@@ -154,14 +158,26 @@ async def session_document(
     return _knowledge_document(root, parts)
 
 
+def study_active(session: AgentSession) -> bool:
+    """Whether the session's turns run the study consultant rather than Bob."""
+    return session.active_skill == STUDY_SKILL
+
+
 def instructions_text(session: AgentSession, stage: Stage = "scoping") -> str:
     """The instruction text a turn of this session is prompted with.
 
-    Assembled the way the agent's instruction hooks do: the consultant
-    identity always, then the chat block for a session without a project or
-    the project sentence and the interview method at the study's stage for
-    one with a project, then the session's own instructions.
+    Assembled the way the agents' instruction hooks do. Outside the study
+    (no active skill, or a study that ended) it is Bob's text; in the study
+    it is the consultant identity, then the chat block for a session without
+    a project or the project sentence and the interview method at the
+    study's stage for one with a project. The session's own instructions
+    close both.
     """
+    if not study_active(session):
+        blocks = [BOB]
+        if session.instructions:
+            blocks.append(session.instructions)
+        return "\n\n".join(block.strip("\n") for block in blocks) + "\n"
     blocks = [CONSULTANT]
     project = session.project
     if project is None:

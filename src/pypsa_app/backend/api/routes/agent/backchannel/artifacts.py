@@ -37,7 +37,7 @@ def check_agent_artifacts(
     context: Annotated[TurnContext, Depends(get_turn_context)],
     stage: Stage = "scoping",
 ) -> AgentArtifactCheckResponse:
-    """Run the report and tracker checks at stage. Read-only, scaffolds on first read.
+    """Run the report and specs checks at stage. Read-only, scaffolds on first read.
 
     Registered ahead of ``/artifacts/{name}`` so "check" is never swallowed as
     an artifact name. ``run_prefixes`` is only looked up for stage
@@ -49,13 +49,13 @@ def check_agent_artifacts(
     run_prefixes = oracle_run_ids(db, session.id) if stage == "post-oracle" else []
     verdicts = check_artifacts(project, session.id, stage)
     report = verdicts["report.md"]
-    tracker = verdicts["tracker.yaml"]
+    specs = verdicts["specs.yaml"]
     return AgentArtifactCheckResponse(
         stage=stage,
         run_prefixes=run_prefixes,
         report=report,
-        tracker=tracker,
-        passed=not report.failed and not tracker.failed,
+        specs=specs,
+        passed=not report.failed and not specs.failed,
     )
 
 
@@ -64,7 +64,7 @@ def get_agent_artifact(
     name: str,
     context: Annotated[TurnContext, Depends(get_turn_context)],
 ) -> ArtifactContent:
-    """Read a session artifact, scaffolding report.md/tracker.yaml on first read."""
+    """Read a session artifact, scaffolding report.md/specs.yaml on first read."""
     content = read_artifact(context.project, context.turn.session.id, name)
     return ArtifactContent(name=name, content=content)
 

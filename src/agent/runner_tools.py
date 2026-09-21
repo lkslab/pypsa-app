@@ -2,7 +2,7 @@
 
 Dispatches the nested Runner (`agent.runner`) with a brief and hands the
 outer model its typed brief. Visible from pre-bundle on, the same gate as
-`submit_bundle`: nothing about a bundle exists before the tracker's
+`submit_bundle`: nothing about a bundle exists before the specs'
 pre-bundle keys stand. The consultant itself never writes bundle.yaml;
 `submit_bundle` stays its own call, after the user confirms the relayed
 brief.
@@ -43,25 +43,25 @@ async def compile_bundle(
 
     Never write bundle.yaml yourself.
 
-    A nested Runner reads tracker.yaml and the cards it names, writes the
+    A nested Runner reads specs.yaml and the cards it names, writes the
     bundle (iteration 1 at pre-bundle, a new iteration afterwards), works
     down the referee's verdict, previews the fold and returns BundleBrief:
     frame, common_changes, scenarios (each case's changes with their
     citations), methods, notes_handled, targets, sharing_policy with
     sharing_reason, open_findings and a plain_summary. Relay it in plain
     words, get the user's confirmation, then call submit_bundle. A
-    BundleFailure names a tracker key to settle first: settle it with the
+    BundleFailure names a specs key to settle first: settle it with the
     user and dispatch again.
 
     Args:
-        brief: What the conversation settled that the tracker does not
+        brief: What the conversation settled that the specs does not
             hold: the user's words on what each scenario tests, a lever
             asked for by name, an agreed fact the runs must respect, and
             for a later iteration what changed and why.
         purpose: initial for the first bundle; fix to record a confirmed
             diagnostician fix; refinement (the same question, done right)
             or sensitivity (a new case beside the settled set) for a user
-            request, once the tracker holds the change.
+            request, once the specs holds the change.
         fix: The diagnostician's fix, verbatim, when purpose is fix.
         source_run_id: The failed run's id, when purpose is fix.
     """

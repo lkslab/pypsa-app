@@ -161,7 +161,7 @@ class ScopingBrief(BaseModel):
     topic: TopicVerdict
     carriers: list[CarrierNote] = Field(default_factory=list)
     # True when neither the dispatch nor the question named a carrier, so the
-    # consultant settles the tracker's carriers key: which one (and dispatches
+    # consultant settles the specs' carriers key: which one (and dispatches
     # again with it) or none in particular (null, no second dispatch).
     carriers_needed: bool = False
     # Titles from list_carriers that fit the topic, for the consultant to offer
@@ -325,7 +325,7 @@ def render_sectors(sectors: Sectors) -> str:
 
 
 def normalize_sectors(sectors: Sectors) -> Sectors:
-    """`all`, or the sector names lower-cased; the tracker holds the vocabulary."""
+    """`all`, or the sector names lower-cased; the specs holds the vocabulary."""
     if isinstance(sectors, str):
         return ALL_SECTORS
     names = [name.strip().lower() for name in sectors if name.strip()]

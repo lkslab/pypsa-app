@@ -279,7 +279,7 @@ def test_stage_refuses_diffs_missing_rules_bad_paths_and_missing_sources(
         _code(".pypsa-app/x.py", "x = 1\n"),
         {
             "kind": "data",
-            "payload": {"target": "data/minmax.csv", "source": "../../tracker.yaml"},
+            "payload": {"target": "data/minmax.csv", "source": "../../specs.yaml"},
             "justified_by": {
                 "book": "generation_conversion",
                 "card": "wind",

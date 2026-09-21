@@ -1,4 +1,4 @@
-"""The study stage a session is in, read off its tracker and its bundle runs."""
+"""The study stage a session is in, read off its specs and its bundle runs."""
 
 import uuid
 from pathlib import Path
@@ -17,7 +17,7 @@ from pypsa_app.backend.models import (
     User,
     UserRole,
 )
-from pypsa_app.backend.referee.tracker import tracker_scaffold
+from pypsa_app.backend.referee.specs import specs_scaffold
 from pypsa_app.backend.services.agent import turns
 from pypsa_app.backend.services.agent.stage import session_stage, study_stage
 from pypsa_app.backend.services.project_workdir import (
@@ -25,7 +25,7 @@ from pypsa_app.backend.services.project_workdir import (
     project_dir,
     submission_file_relpath,
 )
-from tests.test_referee_tracker import GOOD_TRACKER
+from tests.test_referee_specs import GOOD_SPECS
 
 
 @pytest.fixture
@@ -56,10 +56,10 @@ def _materialize(project: Project) -> None:
     (project_dir(project) / ".git").mkdir(parents=True, exist_ok=True)
 
 
-def _write_tracker(project: Project, session: AgentSession, text: str) -> None:
+def _write_specs(project: Project, session: AgentSession, text: str) -> None:
     _materialize(project)
     sdir = create_session_dir(project, session.id)
-    (sdir / "tracker.yaml").write_text(text)
+    (sdir / "specs.yaml").write_text(text)
 
 
 def _run(
@@ -90,30 +90,30 @@ def _run(
     return run
 
 
-def test_no_tracker_is_scoping(db: Session) -> None:
+def test_no_specs_is_scoping(db: Session) -> None:
     project, session = _session(db, _user(db))
 
     assert study_stage(db, project, session.id) == "scoping"
 
 
-def test_the_scaffold_tracker_is_scoping(db: Session) -> None:
+def test_the_scaffold_specs_is_scoping(db: Session) -> None:
     project, session = _session(db, _user(db))
-    _write_tracker(project, session, tracker_scaffold())
+    _write_specs(project, session, specs_scaffold())
 
     assert study_stage(db, project, session.id) == "scoping"
 
 
-def test_an_unparsable_tracker_is_scoping(db: Session) -> None:
+def test_an_unparsable_specs_is_scoping(db: Session) -> None:
     project, session = _session(db, _user(db))
-    _write_tracker(project, session, "keys: [not: valid")
+    _write_specs(project, session, "keys: [not: valid")
 
     assert study_stage(db, project, session.id) == "scoping"
 
 
 def test_every_pre_bundle_key_settled_is_pre_bundle(db: Session) -> None:
-    """GOOD_TRACKER's null emissions target counts as settled, as the referee says."""
+    """GOOD_SPECS's null emissions target counts as settled, as the referee says."""
     project, session = _session(db, _user(db))
-    _write_tracker(project, session, GOOD_TRACKER)
+    _write_specs(project, session, GOOD_SPECS)
 
     assert study_stage(db, project, session.id) == "pre-bundle"
 
@@ -123,7 +123,7 @@ def test_a_running_submission_leaves_the_session_at_pre_bundle(
 ) -> None:
     user = _user(db)
     project, session = _session(db, user)
-    _write_tracker(project, session, GOOD_TRACKER)
+    _write_specs(project, session, GOOD_SPECS)
     _run(db, user, project, session, status=RunStatus.RUNNING)
 
     assert study_stage(db, project, session.id) == "pre-bundle"
@@ -134,7 +134,7 @@ def test_a_settled_submission_is_post_oracle_even_with_a_failure(
 ) -> None:
     user = _user(db)
     project, session = _session(db, user)
-    _write_tracker(project, session, GOOD_TRACKER)
+    _write_specs(project, session, GOOD_SPECS)
     _run(db, user, project, session, status=RunStatus.FAILED)
 
     assert study_stage(db, project, session.id) == "post-oracle"
@@ -143,7 +143,7 @@ def test_a_settled_submission_is_post_oracle_even_with_a_failure(
 def test_a_completed_bundle_run_is_post_oracle(db: Session) -> None:
     user = _user(db)
     project, session = _session(db, user)
-    _write_tracker(project, session, GOOD_TRACKER)
+    _write_specs(project, session, GOOD_SPECS)
     _run(db, user, project, session)
 
     assert study_stage(db, project, session.id) == "post-oracle"
@@ -152,7 +152,7 @@ def test_a_completed_bundle_run_is_post_oracle(db: Session) -> None:
 def test_a_running_resubmission_keeps_the_earlier_settled_set(db: Session) -> None:
     user = _user(db)
     project, session = _session(db, user)
-    _write_tracker(project, session, GOOD_TRACKER)
+    _write_specs(project, session, GOOD_SPECS)
     _run(db, user, project, session, submission=1)
     _run(db, user, project, session, submission=2, status=RunStatus.RUNNING)
 
@@ -172,7 +172,7 @@ def test_a_completed_run_of_another_kind_does_not_advance_the_stage(
 def test_session_stage_reads_the_sessions_project(db: Session) -> None:
     user = _user(db)
     project, session = _session(db, user)
-    _write_tracker(project, session, GOOD_TRACKER)
+    _write_specs(project, session, GOOD_SPECS)
 
     assert session_stage(db, session) == "pre-bundle"
 

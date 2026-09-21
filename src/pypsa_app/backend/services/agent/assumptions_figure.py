@@ -13,8 +13,8 @@ fetched from the URL the workflow's `data/versions.csv` names.
 
 What the chart shows for a study (which rows, their sector blocks, how
 their efficiencies read) is a plan from `assumptions_plan`: the default one
-from the config and the tracker's sectors, or a planner's refinement
-validated against the tables. The tracker's `assumptions` entries (values
+from the config and the specs' sectors, or a planner's refinement
+validated against the tables. The specs' `assumptions` entries (values
 the user changed) are applied on top and marked in the hover; capacity
 factor ranges come from the checkout's renewable profiles when a run has
 built them (`renewable_profiles`).
@@ -36,7 +36,7 @@ import httpx
 import pandas as pd
 
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.referee.tracker import settled_entries
+from pypsa_app.backend.referee.specs import settled_entries
 from pypsa_app.backend.services.agent import figure_templates
 from pypsa_app.backend.services.agent.assumptions_plan import (
     RAW_ATTRS,
@@ -274,7 +274,7 @@ def _derive_costs(table: pd.DataFrame) -> None:
 
 # ── the user's changes ────────────────────────────────────────────────────
 
-# A tracker `assumptions` entry: "<technology> <parameter> <value> <unit>
+# A specs `assumptions` entry: "<technology> <parameter> <value> <unit>
 # (<horizon>)", the horizon optional (every horizon then).
 _OVERRIDE_RE = re.compile(
     r"^\s*(?P<tech>.+?)\s+(?P<attr>investment|efficiency|lifetime|FOM|VOM|fuel)\s+"
@@ -284,7 +284,7 @@ _OVERRIDE_RE = re.compile(
 
 @dataclass(frozen=True)
 class Override:
-    """One value the user changed, as the tracker records it."""
+    """One value the user changed, as the specs records it."""
 
     entry: str
     technology: str
@@ -295,7 +295,7 @@ class Override:
 
 
 def parse_overrides(entries: Any) -> tuple[list[Override], list[str]]:
-    """The tracker's assumptions entries, parsed; the rest named as ignored."""
+    """The specs' assumptions entries, parsed; the rest named as ignored."""
     parsed: list[Override] = []
     ignored: list[str] = []
     for raw in entries if isinstance(entries, list) else []:
@@ -473,13 +473,13 @@ class _Study:
     source: str
 
 
-def _tracker_entries(project: Project, session_id: uuid.UUID) -> dict[str, Any]:
-    tracker = session_dir(project, session_id) / "tracker.yaml"
-    return settled_entries(tracker.read_text()) if tracker.is_file() else {}
+def _specs_entries(project: Project, session_id: uuid.UUID) -> dict[str, Any]:
+    specs = session_dir(project, session_id) / "specs.yaml"
+    return settled_entries(specs.read_text()) if specs.is_file() else {}
 
 
 def _study_horizons(entries: dict[str, Any], cfg: dict[str, Any]) -> list[int]:
-    """The tracker's settled planning_horizons, else the config's."""
+    """The specs' settled planning_horizons, else the config's."""
     settled = entries.get("planning_horizons")
     horizons = settled if isinstance(settled, list) else cfg.get("planning_horizons")
     if isinstance(horizons, int):
@@ -499,7 +499,7 @@ def _load_study(
     workdir = project_dir(project)
     cfg = effective_config(workdir, "")
     entry = dataset_entry(workdir, cfg)
-    entries = _tracker_entries(project, session_id)
+    entries = _specs_entries(project, session_id)
     years = horizons or _study_horizons(entries, cfg)
     cache_dir = ensure_app_dir(project) / "cache"
     tables: dict[int, pd.DataFrame] = {}
@@ -549,10 +549,10 @@ def show_assumptions(
 
     Returns the stored figure's reference (the keys a `figure` event carries)
     plus the source, the horizons, the technologies, the plan drawn, the
-    notes (what a posted plan lost, which tracker assumptions were ignored)
+    notes (what a posted plan lost, which specs assumptions were ignored)
     and the numbers per horizon and technology, so the consultant speaks
     numbers, not a picture. A consultant-given technology list wins over a
-    plan; without either, the default plan for the tracker's sectors.
+    plan; without either, the default plan for the specs' sectors.
     """
     study = _load_study(project, session_id, horizons, fetch)
     tables = study.tables

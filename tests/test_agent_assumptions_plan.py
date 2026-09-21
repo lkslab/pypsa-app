@@ -1,4 +1,4 @@
-"""The assumptions plan: the default from config and tracker, a posted plan
+"""The assumptions plan: the default from config and specs, a posted plan
 validated against the cost data, and the template's inputs from a plan."""
 
 from pathlib import Path

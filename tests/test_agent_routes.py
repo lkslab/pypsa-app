@@ -408,14 +408,23 @@ def test_create_session_creates_its_dir_eagerly(
     agent_client: TestClient, db: Session
 ) -> None:
     """A session with a project gets its `sessions/{id}/` dir at create time,
-    with no clone gate. report.md/tracker.yaml are usable from turn one."""
+    with no clone gate, and an empty specs.yaml scaffold, the context a
+    session outside the study carries; report.md stays unwritten."""
     r = agent_client.post(f"{AGENT_PREFIX}/sessions/", json={"name": "chat"})
     assert r.status_code == 201, r.text
     session_id = uuid.UUID(r.json()["id"])
     admin = db.scalars(select(User).where(User.username == "system")).one()
     project = ensure_personal_project(db, admin)
 
-    assert session_dir(project, session_id).is_dir()
+    sdir = session_dir(project, session_id)
+    assert sdir.is_dir()
+    assert (sdir / "specs.yaml").is_file()
+    assert not (sdir / "report.md").exists()
+    specs = agent_client.get(
+        f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/specs.yaml"
+    )
+    assert specs.status_code == 200, specs.text
+    assert "schema_version" in specs.json()["content"]
 
 
 def test_session_crud(agent_client) -> None:
@@ -1890,7 +1899,7 @@ def test_owner_artifact_check_reports_two_verdicts_and_passed(
     assert body["stage"] == "scoping"
     assert body["run_prefixes"] == []
     assert isinstance(body["passed"], bool)
-    assert set(body) >= {"report", "tracker", "passed"}
+    assert set(body) >= {"report", "specs", "passed"}
 
 
 def test_artifact_check_bad_stage_is_422(agent_client: TestClient, db: Session) -> None:
@@ -2253,6 +2262,7 @@ def test_instructions_of_a_project_session_carry_the_interview_method(
     agent_client: TestClient, db: Session
 ) -> None:
     session_id, project = _session_with_project(db, _caller(db))
+    _activate_study(db, session_id)
 
     r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/knowledge/instructions")
 
@@ -2261,6 +2271,25 @@ def test_instructions_of_a_project_session_carry_the_interview_method(
     content = r.json()["content"]
     assert f"This session works in {project_dir(project)}" in content
     assert "A project session runs as a structured interview." in content
+
+
+def test_a_session_outside_the_study_shows_bobs_instructions_and_tools(
+    agent_client: TestClient, db: Session
+) -> None:
+    """No active skill: the Context tab shows Bob's text and his one tool."""
+    session_id, _project = _session_with_project(db, _caller(db))
+
+    doc = agent_client.get(
+        f"{AGENT_PREFIX}/sessions/{session_id}/knowledge/instructions"
+    )
+    tools = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/tools")
+
+    assert doc.status_code == 200
+    assert doc.json()["source"] == "src/agent/bob.py"
+    assert "I am Bob, I have not been configured yet." in doc.json()["content"]
+    assert "structured interview" not in doc.json()["content"]
+    assert tools.status_code == 200
+    assert {t["name"] for t in tools.json()} == {"activate_skill"}
 
 
 def test_unknown_knowledge_document_is_404(agent_client: TestClient) -> None:
@@ -2295,7 +2324,7 @@ def _activate_study(db: Session, session_id: str) -> None:
 def test_a_fresh_project_session_hands_the_model_the_scoping_toolset(
     agent_client: TestClient, db: Session
 ) -> None:
-    """No tracker yet, so the session is at scoping: no plot, bundle or exec tools."""
+    """No specs yet, so the session is at scoping: no plot, bundle or exec tools."""
     session_id, _project = _session_with_project(db, _caller(db))
     _activate_study(db, session_id)
 
@@ -2307,7 +2336,7 @@ def test_a_fresh_project_session_hands_the_model_the_scoping_toolset(
         "scope_question",
         "research_policy",
         "read_artifact",
-        "check_tracker",
+        "check_specs",
         "compile_report",
     } <= names
     assert {
@@ -2319,16 +2348,16 @@ def test_a_fresh_project_session_hands_the_model_the_scoping_toolset(
     assert all(isinstance(t["parameters"], dict) for t in r.json())
 
 
-def test_a_settled_tracker_moves_the_session_to_the_pre_bundle_toolset(
+def test_a_settled_specs_moves_the_session_to_the_pre_bundle_toolset(
     agent_client: TestClient, db: Session
 ) -> None:
     from pypsa_app.backend.services.project_workdir import create_session_dir
-    from tests.test_referee_tracker import GOOD_TRACKER
+    from tests.test_referee_specs import GOOD_SPECS
 
     session_id, project = _session_with_project(db, _caller(db))
     _activate_study(db, session_id)
     sdir = create_session_dir(project, uuid.UUID(session_id))
-    (sdir / "tracker.yaml").write_text(GOOD_TRACKER)
+    (sdir / "specs.yaml").write_text(GOOD_SPECS)
 
     r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/tools")
     doc = agent_client.get(

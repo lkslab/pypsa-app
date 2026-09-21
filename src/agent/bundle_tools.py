@@ -1,7 +1,7 @@
 """The submit_bundle tool, the turn's only way to run a verified bundle.
 
 The tool takes no parameters. The model, the study frame and every scenario
-the runs need come from the session's own `bundle.yaml` and `tracker.yaml`.
+the runs need come from the session's own `bundle.yaml` and `specs.yaml`.
 Visible once an active study is past scoping, the same gate as the other
 study-scoped toolsets.
 """
@@ -53,8 +53,8 @@ async def submit_bundle(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
     """Submit the session's bundle.yaml for execution, one run carrying every scenario.
 
     No parameters: the model, the frame and every scenario come from
-    bundle.yaml and tracker.yaml, nothing to pass. The bundle must already
-    pass the tracker and bundle checks, or this call fails. A 422 lists
+    bundle.yaml and specs.yaml, nothing to pass. The bundle must already
+    pass the specs and bundle checks, or this call fails. A 422 lists
     exactly what the referee still rejects, fix the named artifacts and call
     again. On success, report the run and its scenarios to the user and end
     the turn. The session resumes automatically when the run settles, with

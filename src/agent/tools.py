@@ -262,15 +262,15 @@ async def show_assumptions(
     config applied: investment, storage, fuel cost and efficiency per
     technology and planning year, in sector blocks, shown inline in the
     conversation. Without `technologies` a nested planner picks the rows
-    and the blocks from the study framing (the tracker, its topic and
+    and the blocks from the study framing (the specs, its topic and
     carrier cards) on top of the electricity config's carriers and the
-    tracker's sectors; pass `technologies` only when the user names them.
-    Omit `horizons` for the tracker's settled planning_horizons. Returns
+    specs' sectors; pass `technologies` only when the user names them.
+    Omit `horizons` for the specs' settled planning_horizons. Returns
     the figure reference, `numbers` per horizon and technology (what to
     quote to the user), `plan` (what was drawn), `notes` (what a plan lost,
-    which tracker assumptions were ignored) and `planner` (its summary to
+    which specs assumptions were ignored) and `planner` (its summary to
     relay, or why it was skipped or failed). A default the user accepts
-    needs no tracker entry; a changed value goes under the tracker's
+    needs no specs entry; a changed value goes under the specs'
     assumptions key and the next call draws it, marked.
     """
     return await show_assumptions_planned(

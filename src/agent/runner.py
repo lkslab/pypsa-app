@@ -1,19 +1,19 @@
 """The Runner: a nested agent that writes bundle.yaml, the recipe a submission runs.
 
-The consultant never writes the bundle. Once the tracker's pre-bundle keys
+The consultant never writes the bundle. Once the specs' pre-bundle keys
 stand it dispatches this agent with a brief of what the conversation
-settled beyond the tracker, and relays the typed brief it returns; the
+settled beyond the specs, and relays the typed brief it returns; the
 user's confirmation and `submit_bundle` stay with the consultant. Later
 iterations go the same way: a diagnostician's fix, a refinement or a
 sensitivity the user asked for. So the bundle contract, which config key
-carries which tracker agreement, how a lever cites its card, how a scenario
+carries which specs agreement, how a lever cites its card, how a scenario
 is declared, what the referee's fail codes mean, lives here and nowhere
 the consultant reads. `run.*` is never the Runner's: the harness writes
 the scenario list, the scenarios file and the sharing decision itself.
 
 Runs through `subagent.run_nested`: the outer turn's model and usage, every
 call forwarded to the outer stream tagged "runner". The Runner reads the
-tracker and the cards it names (model taken from the tracker), writes the
+specs and the cards it names (model taken from the specs), writes the
 bundle through the artifact back-channel, works down the referee's verdict,
 and previews the fold (`GET /agent/bundle/preview`) before it answers.
 """
@@ -54,24 +54,24 @@ from agent.workdir import (
 
 RUNNER_INSTRUCTIONS = """\
 You write bundle.yaml, the recipe one submission runs, and return a typed
-brief. You never talk to the user and never change tracker.yaml; the
+brief. You never talk to the user and never change specs.yaml; the
 consultant relays your brief, gets the confirmation and submits. Every
-value you write is settled in the tracker, named by a card or stated in
+value you write is settled in the specs, named by a card or stated in
 the brief; never invent a key or a value.
 
-Read tracker.yaml first (your card tools take the model from it), then
+Read specs.yaml first (your card tools take the model from it), then
 bundle.yaml unless the purpose is initial. Open the topic card, every card
-under the tracker's carriers key and every method under methods: a carrier
+under the specs' carriers key and every method under methods: a carrier
 section's levers name the config keys, its boundary ladder the rungs. L0
 and L1 execute as config changes; a higher rung executes as a code, data
 or rule change (below), never as config.
 
 The bundle: schema_version "1", problem (the question), model,
-version_anchor from the topic card, methods equal to the tracker's,
+version_anchor from the topic card, methods equal to the specs',
 iterations 1..N append-only. Trigger: iteration 1 {kind: initial}; a fix
 {kind: result-observation, observed: <cause>, source: <failed run id>}; a
 refinement or sensitivity {kind: user-request}. Common changes carry the
-frame, one change per settled key citing {book: tracker, card: <key>,
+frame, one change per settled key citing {book: specs, card: <key>,
 rung: L0}: countries (a list; "all" sets nothing), foresight,
 planning_horizons, clustering.cluster_network.n_clusters,
 clustering.temporal.averaging (false for hourly), co2_budget.upper as the
@@ -91,11 +91,11 @@ a list-valued key fans out one path per element). The invocation block
 sits once at the bundle's top level beside methods, never inside an
 iteration: the referee refuses every key the contract does not declare
 where it finds it, so a misplaced block fails schema rather than silently
-dropping the method's heads from the run. Each tracker scenario becomes a scenarios
+dropping the method's heads from the run. Each specs scenario becomes a scenarios
 entry, same names and order, holding only the config changes its varies
 sentence names; a scenario never sets foresight, planning_horizons or
 data.*. Never write run.*: the harness owns it (run.name, run.scenarios,
-run.shared_resources). Every tracker note becomes a cited change, or a
+run.shared_resources). Every specs note becomes a cited change, or a
 notes_handled line saying why it needs none.
 
 Beyond config, in the common changes only, when a note or the brief needs
@@ -117,12 +117,12 @@ scenario's changes when the cause is that case's alone, else into common
 changes with supersedes "<iteration>/<index>" of the change it replaces; a
 changed scenario redeclares the whole set. A refinement supersedes the
 frame changes it moves; a sensitivity redeclares the set with the new
-case. When a request needs a tracker value the tracker lacks, return
+case. When a request needs a specs value the specs lacks, return
 BundleFailure naming the key.
 
 Write with write_bundle, then clear every [FAIL] with edit_bundle: schema,
 frame-missing (a settled key without its change), frame-mismatch (value
-differs from the tracker), frame-not-tracker (a frame key citing a card),
+differs from the specs), frame-not-specs (a frame key citing a card),
 scenarios-mismatch and methods-mismatch (names or order), run-key-reserved,
 scenario-key-global, kind-rung-mismatch (config above L1, or a code, data
 or rule change on the wrong rung), key-not-in-schema and dead-key (take
@@ -144,14 +144,14 @@ you could not clear) and a plain_summary of two to four sentences for a
 lay reader.
 """
 
-# The tracker read, the bundle read, the topic card, up to three carriers,
+# The specs read, the bundle read, the topic card, up to three carriers,
 # two methods, the write, the preview, up to three edits, the brief (16),
 # plus, for a study that replaces an input or adds a constraint file, a
 # workdir read or two, a session file write, a read-back and one more edit
 # round for the overlay fail codes, with three requests to spare.
 RUNNER_REQUEST_LIMIT = 24
 
-RunnerArtifact = Literal["tracker.yaml", "bundle.yaml"]
+RunnerArtifact = Literal["specs.yaml", "bundle.yaml"]
 Purpose = Literal["initial", "fix", "refinement", "sensitivity"]
 Trigger = Literal["initial", "result-observation", "user-request"]
 
@@ -175,7 +175,7 @@ class BundleBrief(BaseModel):
     common_changes: list[str] = Field(default_factory=list)
     scenarios: list[ScenarioChanges] = Field(default_factory=list)
     methods: list[str] = Field(default_factory=list)
-    # "<note> -> <how it was handled>", one per tracker note.
+    # "<note> -> <how it was handled>", one per specs note.
     notes_handled: list[str] = Field(default_factory=list)
     # "<path> (<origin>)" per file submit stitches onto the checkout: a
     # method payload's rule or script, the bundle's own code/data/rule change.
@@ -189,7 +189,7 @@ class BundleBrief(BaseModel):
 
 
 class BundleFailure(BaseModel):
-    """The bundle could not be written; names the tracker key to settle first
+    """The bundle could not be written; names the specs key to settle first
     when that is the reason."""
 
     error: str
@@ -202,7 +202,7 @@ class RunnerDeps:
     purpose: Purpose = "initial"
     fix: Fix | None = None
     source_run_id: str | None = None
-    # Filled from tracker.yaml by read_artifact; the card tools read it.
+    # Filled from specs.yaml by read_artifact; the card tools read it.
     model: Model = DEFAULT_MODEL
 
 
@@ -213,8 +213,8 @@ runner_agent: Agent[RunnerDeps, BundleBrief | BundleFailure] = Agent(
 )
 
 
-def _tracker_model(text: str) -> Model | None:
-    """The tracker's settled model, or None when it is not settled or the
+def _specs_model(text: str) -> Model | None:
+    """The specs' settled model, or None when it is not settled or the
     text does not parse. Lenient by design: the referee checks the shape."""
     try:
         doc = yaml.safe_load(text)
@@ -256,18 +256,18 @@ async def _cards_enabled(
     ctx: RunContext[RunnerDeps], tool_def: ToolDefinition
 ) -> ToolDefinition | None:
     """Hide the card tools when the turn carries no knowledge base: a frame-only
-    bundle is still writable from the tracker alone."""
+    bundle is still writable from the specs alone."""
     return tool_def if ctx.deps.turn.knowledge is not None else None
 
 
 @runner_agent.tool
 async def read_artifact(ctx: RunContext[RunnerDeps], name: RunnerArtifact) -> str:
-    """Read tracker.yaml or bundle.yaml as it stands. Read the tracker first:
+    """Read specs.yaml or bundle.yaml as it stands. Read the specs first:
     it settles the model your card tools read, and every frame value.
     bundle.yaml does not exist before the first write_bundle."""
     text = await read_artifact_impl(ctx.deps.turn, name)
-    if name == "tracker.yaml":
-        model = _tracker_model(text)
+    if name == "specs.yaml":
+        model = _specs_model(text)
         if model is not None:
             ctx.deps.model = model
     return text
@@ -277,7 +277,7 @@ async def read_artifact(ctx: RunContext[RunnerDeps], name: RunnerArtifact) -> st
 async def write_bundle(ctx: RunContext[RunnerDeps], content: str) -> dict[str, Any]:
     """Write the whole of bundle.yaml and run the referee's static checks:
     structure, every config key against the checkout and its cited card,
-    the frame against the tracker.
+    the frame against the specs.
 
     Returns the verdict: fix every finding at level fail with edit_bundle.
     The write persists either way.
@@ -297,11 +297,11 @@ async def edit_bundle(
 
 @runner_agent.tool(prepare=_cards_enabled)
 async def get_topic_card(ctx: RunContext[RunnerDeps], topic_id: str) -> dict[str, Any]:
-    """Open the tracker's topic card as it applies to the study's model: its
+    """Open the specs' topic card as it applies to the study's model: its
     version anchor is the bundle's, its methods and defaults name keys.
 
     Args:
-        topic_id: The tracker's topic_card value.
+        topic_id: The specs' topic_card value.
     """
     return await get_topic_card_impl(ctx.deps.turn, ctx.deps.model, topic_id)
 
@@ -309,7 +309,7 @@ async def get_topic_card(ctx: RunContext[RunnerDeps], topic_id: str) -> dict[str
 @runner_agent.tool(prepare=_cards_enabled)
 async def list_carriers(ctx: RunContext[RunnerDeps]) -> dict[str, list[dict[str, str]]]:
     """List the carrier cards with a section for the study's model, by book,
-    when a lever the brief names has no card in the tracker's carriers key."""
+    when a lever the brief names has no card in the specs' carriers key."""
     return await list_carriers_impl(ctx.deps.turn, ctx.deps.model)
 
 
@@ -322,7 +322,7 @@ async def get_carrier(
     rungs; the result names the book the citation needs.
 
     Args:
-        carrier_id: A card id from the tracker's carriers key or list_carriers.
+        carrier_id: A card id from the specs' carriers key or list_carriers.
         book: Optional; narrows the lookup when known, else both books are searched.
     """
     return await get_carrier_impl(ctx.deps.turn, ctx.deps.model, carrier_id, book)
@@ -330,11 +330,11 @@ async def get_carrier(
 
 @runner_agent.tool(prepare=_cards_enabled)
 async def get_method(ctx: RunContext[RunnerDeps], method_id: str) -> dict[str, Any]:
-    """Fetch one method the tracker cites, reduced to the study's model. Its
+    """Fetch one method the specs cites, reduced to the study's model. Its
     config entries fold in on their own; never copy them into the bundle.
 
     Args:
-        method_id: A method id from the tracker's methods key.
+        method_id: A method id from the specs' methods key.
     """
     return await get_method_impl(ctx.deps.turn, ctx.deps.model, method_id)
 
@@ -417,7 +417,7 @@ async def run_runner(
     usage: RunUsage,
     parent_id: str | None = None,
 ) -> BundleBrief | BundleFailure:
-    """Write bundle.yaml from the tracker, the cards and the brief, returning
+    """Write bundle.yaml from the specs, the cards and the brief, returning
     what landed or why not. A fix iteration without the fix never runs."""
     if purpose == "fix" and fix is None:
         return BundleFailure(error="a fix iteration needs the diagnostician's fix")

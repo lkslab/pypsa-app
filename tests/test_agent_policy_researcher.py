@@ -1,6 +1,6 @@
 """The policy researcher: one registry read up front, judgement in the model.
 
-The dispatch prefetches the registry and the tracker into the prompt, so the
+The dispatch prefetches the registry and the specs into the prompt, so the
 common brief costs no nested tool call; `query_policy` is the one follow-up.
 """
 
@@ -19,7 +19,7 @@ from pydantic_ai.messages import (
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.usage import RunUsage
 
-from agent.artifact_tools import render_tracker
+from agent.artifact_tools import render_specs
 from agent.deps import TurnDeps
 from agent.policy_researcher import (
     POLICY_REQUEST_LIMIT,
@@ -38,7 +38,7 @@ PROJECT = ProjectDirInfo(
     workdir="/nonexistent",
     stage="scoping",
 )
-TRACKER = """\
+SPECS = """\
 schema_version: "1"
 keys:
   question: {value: "What does offshore wind cost by 2030?", why: user's words}
@@ -49,13 +49,13 @@ keys:
 """
 
 
-def _tracker_transport(status: int = 200) -> httpx.MockTransport:
+def _specs_transport(status: int = 200) -> httpx.MockTransport:
     def handler(request: httpx.Request) -> httpx.Response:
-        assert request.url.path == "/api/v1/agent/artifacts/tracker.yaml"
+        assert request.url.path == "/api/v1/agent/artifacts/specs.yaml"
         assert request.headers["Authorization"] == "Bearer tok"
         if status != 200:
             return httpx.Response(status, json={"detail": "no session dir"})
-        return httpx.Response(200, json={"name": "tracker.yaml", "content": TRACKER})
+        return httpx.Response(200, json={"name": "specs.yaml", "content": SPECS})
 
     return httpx.MockTransport(handler)
 
@@ -162,7 +162,7 @@ async def test_the_brief_comes_from_the_prefetched_prompt_without_a_tool_call(
         "Question: What does the coal phase-out cost?\nCountries: DE"
     )
     assert "Technologies: coal" in prompt
-    assert "no tracker (no project in this session)" in prompt
+    assert "no specs (no project in this session)" in prompt
     assert "Registry coverage for DE:" in prompt
     assert "- regulation: complete," in prompt
     assert "record_id: DE-coal-phaseout-2038-kvbg" in prompt
@@ -205,7 +205,7 @@ async def test_a_follow_up_query_is_the_only_nested_call(deps: TurnDeps) -> None
     assert all(d["parent_id"] == "policy-2" for _, d in events)
 
 
-async def test_the_tracker_is_read_over_the_back_channel_into_the_prompt(
+async def test_the_specs_is_read_over_the_back_channel_into_the_prompt(
     deps: TurnDeps,
 ) -> None:
     seen: dict[str, str] = {}
@@ -214,7 +214,7 @@ async def test_the_tracker_is_read_over_the_back_channel_into_the_prompt(
         seen["prompt"] = _prompt(messages)
         return _brief(info, "DE-coal-phaseout-2038-kvbg")
 
-    async with httpx.AsyncClient(transport=_tracker_transport()) as http:
+    async with httpx.AsyncClient(transport=_specs_transport()) as http:
         deps.http = http
         deps.project = PROJECT
         with policy_agent.override(model=FunctionModel(model_fn)):
@@ -224,13 +224,13 @@ async def test_the_tracker_is_read_over_the_back_channel_into_the_prompt(
 
     assert isinstance(outcome, PolicyBrief)
     prompt = seen["prompt"]
-    assert "Study framing (tracker.yaml):" in prompt
+    assert "Study framing (specs.yaml):" in prompt
     assert "planning_horizons: [2030] (single year)" in prompt
     assert "emissions_target: None (none agreed yet)" in prompt
-    assert "no tracker" not in prompt
+    assert "no specs" not in prompt
 
 
-async def test_an_unreadable_tracker_leaves_the_prompt_without_one(
+async def test_an_unreadable_specs_leaves_the_prompt_without_one(
     deps: TurnDeps,
 ) -> None:
     seen: dict[str, str] = {}
@@ -239,7 +239,7 @@ async def test_an_unreadable_tracker_leaves_the_prompt_without_one(
         seen["prompt"] = _prompt(messages)
         return _brief(info, "DE-coal-phaseout-2038-kvbg")
 
-    async with httpx.AsyncClient(transport=_tracker_transport(404)) as http:
+    async with httpx.AsyncClient(transport=_specs_transport(404)) as http:
         deps.http = http
         deps.project = PROJECT
         with policy_agent.override(model=FunctionModel(model_fn)):
@@ -248,13 +248,13 @@ async def test_an_unreadable_tracker_leaves_the_prompt_without_one(
             )
 
     assert isinstance(outcome, PolicyBrief)
-    assert "no tracker" in seen["prompt"]
+    assert "no specs" in seen["prompt"]
 
 
-def test_render_tracker_handles_the_scaffold_and_bad_yaml() -> None:
-    assert render_tracker('schema_version: "1"\nkeys: {}\n') == "no keys settled yet"
-    assert render_tracker("keys: [\n") == "tracker.yaml could not be parsed"
-    assert render_tracker("keys:\n  countries: {value: all}\n") == "countries: all"
+def test_render_specs_handles_the_scaffold_and_bad_yaml() -> None:
+    assert render_specs('schema_version: "1"\nkeys: {}\n') == "no keys settled yet"
+    assert render_specs("keys: [\n") == "specs.yaml could not be parsed"
+    assert render_specs("keys:\n  countries: {value: all}\n") == "countries: all"
 
 
 async def test_a_missing_registry_fails_without_a_model_request(

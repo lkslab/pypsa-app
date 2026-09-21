@@ -1,11 +1,11 @@
-"""The frame check: a bundle's study-frame keys against the tracker.
+"""The frame check: a bundle's study-frame keys against the specs.
 
 A study's frame (countries, foresight, horizons, node count, time step, the
 emissions cap) goes into the bundle as ordinary config changes, and each of
-them cites the tracker key the user settled instead of a carrier card:
-`justified_by: {book: tracker, card: <tracker key>, rung: L0}`. This check
+them cites the specs key the user settled instead of a carrier card:
+`justified_by: {book: specs, card: <specs key>, rung: L0}`. This check
 holds the two artifacts to each other. A frame change's value must agree
-with the tracker's settled value, a settled frame key must appear in the
+with the specs' settled value, a settled frame key must appear in the
 bundle, and a frame key can never hide behind a carrier citation. Scenario
 changes are where a frame value legitimately differs (two caps compared,
 two node counts), so there the citation is checked but not the value; the
@@ -16,7 +16,7 @@ needs no change and forbids one. The emissions target is the exception to
 "an explicit absence needs no change": pypsa-eur ships a cap, so an
 uncapped run (null) has to set `co2_budget.upper: null` itself.
 
-Pure: a parsed bundle and the tracker's settled values in, a Verdict out.
+Pure: a parsed bundle and the specs' settled values in, a Verdict out.
 Findings are client-facing and path-free.
 """
 
@@ -33,8 +33,8 @@ from pypsa_app.backend.referee.bundle import (
     fold_scenario,
     scenario_iteration_id,
 )
-from pypsa_app.backend.referee.citations import TRACKER_BOOK
-from pypsa_app.backend.referee.tracker import ELECTRICITY_ONLY, SECTORS, is_all
+from pypsa_app.backend.referee.citations import SPECS_BOOK
+from pypsa_app.backend.referee.specs import ELECTRICITY_ONLY, SECTORS, is_all
 from pypsa_app.backend.referee.verdict import Verdict
 
 if TYPE_CHECKING:
@@ -61,7 +61,7 @@ def _same_countries(_key: str, settled: Any, value: Any) -> bool:
 
 
 def _horizons(_key: str, settled: Any, value: Any) -> bool:
-    """pypsa-eur accepts a scalar year where the tracker holds a list."""
+    """pypsa-eur accepts a scalar year where the specs holds a list."""
     if isinstance(value, int) and not isinstance(value, bool):
         value = [value]
     return bool(settled == value)
@@ -143,13 +143,13 @@ def _co2_needed(_settled: Any) -> tuple[str, ...]:
 
 @dataclass(frozen=True)
 class FrameSpec:
-    """One tracker key and the config keys it governs.
+    """One specs key and the config keys it governs.
 
     A `config_keys` entry ending in "." governs every key under that prefix.
     `agree(key, settled, value)` compares the settled value with a change's
     value for one governed config key; None means the key is settled-only
     (its presence is checked, its value is not comparable). `required` says
-    a settled tracker key must appear as a change in the bundle, except
+    a settled specs key must appear as a change in the bundle, except
     when `required_unless` holds for the settled value: that value is the
     model default and the key stays unset. `needed`, when set, names the
     config keys a settled value has to set one by one (every sector toggle),
@@ -158,7 +158,7 @@ class FrameSpec:
     too, where the model ships a non-null default.
     """
 
-    tracker_key: str
+    specs_key: str
     config_keys: tuple[str, ...]
     agree: Callable[[str, Any, Any], bool] | None
     required: bool
@@ -207,7 +207,7 @@ FRAME_KEYS: tuple[FrameSpec, ...] = (
         needed=_co2_needed,
         null_needs_change=True,
     ),
-    # Settled-only and never required: an accepted default gets no tracker
+    # Settled-only and never required: an accepted default gets no specs
     # entry, and only a changed value becomes a costs.* change citing it.
     FrameSpec(
         "assumptions",
@@ -225,7 +225,7 @@ FRAME_KEYS: tuple[FrameSpec, ...] = (
     ),
 )
 
-_BY_TRACKER_KEY: dict[str, FrameSpec] = {spec.tracker_key: spec for spec in FRAME_KEYS}
+_BY_SPECS_KEY: dict[str, FrameSpec] = {spec.specs_key: spec for spec in FRAME_KEYS}
 
 
 def governing_spec(key: str) -> FrameSpec | None:
@@ -239,7 +239,7 @@ def governing_spec(key: str) -> FrameSpec | None:
 def _check_change(
     addr: str,
     change: ConfigChange,
-    tracker: dict[str, Any],
+    specs: dict[str, Any],
     verdict: Verdict,
     *,
     compare: bool,
@@ -248,75 +248,75 @@ def _check_change(
     jb = change.justified_by
     governing = governing_spec(key)
 
-    if jb.book != TRACKER_BOOK:
+    if jb.book != SPECS_BOOK:
         if governing is not None:
             verdict.fail(
-                "frame-not-tracker",
+                "frame-not-specs",
                 f"{addr}: '{key}' is a study-frame key, cite "
-                f"{{book: tracker, card: {governing.tracker_key}}}",
+                f"{{book: specs, card: {governing.specs_key}}}",
             )
         return
 
-    spec = _BY_TRACKER_KEY.get(jb.card)
+    spec = _BY_SPECS_KEY.get(jb.card)
     if spec is None:
         verdict.fail(
             "frame-key-mismatch",
             f"{addr}: '{jb.card}' is not a frame key (frame keys: "
-            + ", ".join(_BY_TRACKER_KEY)
+            + ", ".join(_BY_SPECS_KEY)
             + ")",
         )
         return
     if not spec.governs(key):
         verdict.fail(
             "frame-key-mismatch",
-            f"{addr}: '{key}' is not governed by tracker key '{spec.tracker_key}' "
+            f"{addr}: '{key}' is not governed by specs key '{spec.specs_key}' "
             f"(governs: {', '.join(spec.config_keys)})",
         )
         return
-    if spec.tracker_key not in tracker:
+    if spec.specs_key not in specs:
         verdict.fail(
-            "tracker-key-unsettled",
-            f"{addr}: cites tracker key '{spec.tracker_key}' which is not settled",
+            "specs-key-unsettled",
+            f"{addr}: cites specs key '{spec.specs_key}' which is not settled",
         )
         return
 
-    settled = tracker[spec.tracker_key]
+    settled = specs[spec.specs_key]
     if spec.agree is None:
         if settled is None:
             verdict.fail(
                 "frame-mismatch",
-                f"{addr}: '{key}' is set but the tracker settles no {spec.tracker_key}",
+                f"{addr}: '{key}' is set but the specs settles no {spec.specs_key}",
             )
         else:
-            verdict.ok("frame-ok", f"{addr}: '{key}' under {spec.tracker_key}")
+            verdict.ok("frame-ok", f"{addr}: '{key}' under {spec.specs_key}")
         return
     if not compare:
         verdict.ok("frame-ok", f"{addr}: '{key}' varies in this scenario")
         return
     if spec.agree(key, settled, change.payload.value):
-        verdict.ok("frame-ok", f"{addr}: '{key}' agrees with {spec.tracker_key}")
+        verdict.ok("frame-ok", f"{addr}: '{key}' agrees with {spec.specs_key}")
     elif spec.is_default(settled):
         verdict.fail(
             "frame-mismatch",
-            f"{addr}: '{key}' is set but the tracker settles "
-            f"{spec.tracker_key} = {settled!r}, the model default -- leave "
+            f"{addr}: '{key}' is set but the specs settles "
+            f"{spec.specs_key} = {settled!r}, the model default -- leave "
             f"'{key}' unset",
         )
     else:
         verdict.fail(
             "frame-mismatch",
-            f"{addr}: '{key}' is {change.payload.value!r} but the tracker "
-            f"settles {spec.tracker_key} = {settled!r}",
+            f"{addr}: '{key}' is {change.payload.value!r} but the specs "
+            f"settles {spec.specs_key} = {settled!r}",
         )
 
 
 def _check_missing(
-    common: list[tuple[str, ConfigChange]], tracker: dict[str, Any], verdict: Verdict
+    common: list[tuple[str, ConfigChange]], specs: dict[str, Any], verdict: Verdict
 ) -> None:
     for spec in FRAME_KEYS:
-        if not spec.required or spec.tracker_key not in tracker:
+        if not spec.required or spec.specs_key not in specs:
             continue
-        settled = tracker[spec.tracker_key]
+        settled = specs[spec.specs_key]
         if settled is None and not spec.null_needs_change:
             continue  # an explicit absence needs no change
         if spec.is_default(settled):
@@ -327,16 +327,16 @@ def _check_missing(
                 if key not in set_keys:
                     verdict.fail(
                         "frame-missing",
-                        f"tracker settles {spec.tracker_key} = {settled!r} but no "
+                        f"specs settles {spec.specs_key} = {settled!r} but no "
                         f"config change sets {key} -- every key a settled "
-                        f"{spec.tracker_key} implies goes through the bundle",
+                        f"{spec.specs_key} implies goes through the bundle",
                     )
             continue
         if any(spec.governs(change.payload.key) for _addr, change in common):
             continue
         verdict.fail(
             "frame-missing",
-            f"tracker settles {spec.tracker_key} = {settled!r} but no config "
+            f"specs settles {spec.specs_key} = {settled!r} but no config "
             f"change sets {' or '.join(spec.config_keys)} -- every frame key "
             "goes through the bundle",
         )
@@ -347,7 +347,7 @@ def _as_list(value: Any) -> list[Any]:
 
 
 def _scenario_names(value: Any) -> list[str]:
-    """The tracker's scenarios key lists {name, varies} cases, reference first."""
+    """The specs' scenarios key lists {name, varies} cases, reference first."""
     if not isinstance(value, list):
         return []
     return [
@@ -355,38 +355,38 @@ def _scenario_names(value: Any) -> list[str]:
     ]
 
 
-def check_frame(bundle: Bundle, tracker: dict[str, Any]) -> Verdict:
-    """Hold the bundle's frame changes, scenarios and methods to the tracker."""
+def check_frame(bundle: Bundle, specs: dict[str, Any]) -> Verdict:
+    """Hold the bundle's frame changes, scenarios and methods to the specs."""
     verdict = Verdict(checker="frame")
 
     common = [(a, c) for a, c in fold(bundle) if isinstance(c, ConfigChange)]
     for addr, change in common:
-        _check_change(addr, change, tracker, verdict, compare=True)
-    _check_missing(common, tracker, verdict)
+        _check_change(addr, change, specs, verdict, compare=True)
+    _check_missing(common, specs, verdict)
 
     scenarios = effective_scenarios(bundle)
     iteration_id = scenario_iteration_id(bundle)
     for scenario in scenarios:
         for addr, change in fold_scenario(iteration_id, scenario):
-            _check_change(addr, change, tracker, verdict, compare=False)
+            _check_change(addr, change, specs, verdict, compare=False)
 
     declared = [scenario.name for scenario in scenarios]
-    settled_scenarios = _scenario_names(tracker.get("scenarios"))
+    settled_scenarios = _scenario_names(specs.get("scenarios"))
     if declared != settled_scenarios:
         verdict.fail(
             "scenarios-mismatch",
-            f"bundle declares scenarios {declared} but the tracker settles "
-            f"{settled_scenarios} -- the bundle names the tracker's cases in "
+            f"bundle declares scenarios {declared} but the specs settles "
+            f"{settled_scenarios} -- the bundle names the specs' cases in "
             f"its order, reference first",
         )
     elif declared:
         verdict.ok("scenarios-ok", f"scenarios {declared}")
 
-    settled_methods = _as_list(tracker.get("methods"))
+    settled_methods = _as_list(specs.get("methods"))
     if sorted(bundle.methods) != sorted(settled_methods):
         verdict.fail(
             "methods-mismatch",
-            f"bundle cites methods {bundle.methods} but the tracker settles "
+            f"bundle cites methods {bundle.methods} but the specs settles "
             f"{settled_methods}",
         )
     elif bundle.methods:

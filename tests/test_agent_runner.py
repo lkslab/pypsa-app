@@ -1,4 +1,4 @@
-"""The Runner: reads the tracker and the cards, writes bundle.yaml, previews the fold.
+"""The Runner: reads the specs and the cards, writes bundle.yaml, previews the fold.
 
 The Runner's model is scripted; the artifact and preview back-channels are
 stubbed by respx, the cards come from the fixture knowledge tree. The
@@ -39,9 +39,9 @@ RUN_ID = "8a3a2e6e-0000-0000-0000-000000000000"
 BASE = "http://app:8000/api/v1/agent"
 KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 
-# The fixture wind card carries an earth section, so a tracker settling
-# pypsa-earth proves the model flows from the tracker into the card tools.
-TRACKER = """\
+# The fixture wind card carries an earth section, so a specs settling
+# pypsa-earth proves the model flows from the specs into the card tools.
+SPECS = """\
 schema_version: "1"
 keys:
   question: {value: "How much onshore wind does Germany build?", why: "as asked"}
@@ -73,7 +73,7 @@ BUNDLE_ONE = {
                     "kind": "config",
                     "payload": {"key": "countries", "value": ["DE"]},
                     "justified_by": {
-                        "book": "tracker",
+                        "book": "specs",
                         "card": "countries",
                         "rung": "L0",
                     },
@@ -115,7 +115,7 @@ FAIL_VERDICT = {
         {
             "level": "fail",
             "code": "frame-missing",
-            "msg": "tracker key 'countries' is settled but the bundle sets none",
+            "msg": "specs key 'countries' is settled but the bundle sets none",
         }
     ],
 }
@@ -203,9 +203,9 @@ def _stub_backchannel(
         )
     )
     return {
-        "tracker": respx.get(f"{BASE}/artifacts/tracker.yaml").mock(
+        "specs": respx.get(f"{BASE}/artifacts/specs.yaml").mock(
             return_value=httpx.Response(
-                200, json={"name": "tracker.yaml", "content": TRACKER}
+                200, json={"name": "specs.yaml", "content": SPECS}
             )
         ),
         "bundle": bundle_route,
@@ -258,7 +258,7 @@ BRIEF_ONE = {
 
 
 @respx.mock
-async def test_reads_the_tracker_and_cards_writes_the_bundle_and_previews(
+async def test_reads_the_specs_and_cards_writes_the_bundle_and_previews(
     deps: TurnDeps,
 ) -> None:
     routes = _stub_backchannel()
@@ -271,7 +271,7 @@ async def test_reads_the_tracker_and_cards_writes_the_bundle_and_previews(
             prompt = str(messages[0].parts[-1].content)
             assert prompt.startswith("Purpose: initial\n")
             assert "Brief from the consultant" in prompt
-            return _call("read_artifact", name="tracker.yaml")
+            return _call("read_artifact", name="specs.yaml")
         if calls["n"] == 2:
             return _call("get_carrier", carrier_id="wind")
         if calls["n"] == 3:
@@ -302,7 +302,7 @@ async def test_reads_the_tracker_and_cards_writes_the_bundle_and_previews(
     assert outcome.iteration == 1
     assert outcome.sharing_policy == "false"
     assert outcome.notes_handled[0].startswith("keep the wind land-use density")
-    # The model came from the tracker: the earth section of the wind card.
+    # The model came from the specs: the earth section of the wind card.
     assert seen["carrier"]["book"] == "generation_conversion"
     assert seen["carrier"]["section"]["carriers"] == ["onwind", "offwind"]
     assert seen["method"]["id"] == "flat"
@@ -315,7 +315,7 @@ async def test_reads_the_tracker_and_cards_writes_the_bundle_and_previews(
     )
     assert written["iterations"][0]["trigger"] == {"kind": "initial"}
     assert written["iterations"][0]["changes"][0]["justified_by"] == {
-        "book": "tracker",
+        "book": "specs",
         "card": "countries",
         "rung": "L0",
     }
@@ -344,7 +344,7 @@ async def test_a_failing_verdict_is_worked_down_with_an_edit(deps: TurnDeps) -> 
     def model_fn(messages, info: AgentInfo) -> ModelResponse:
         calls["n"] += 1
         if calls["n"] == 1:
-            return _call("read_artifact", name="tracker.yaml")
+            return _call("read_artifact", name="specs.yaml")
         if calls["n"] == 2:
             return _call("write_bundle", content="schema_version: '1'\n")
         if calls["n"] == 3:
@@ -428,7 +428,7 @@ async def test_a_fix_iteration_appends_a_result_observation(deps: TurnDeps) -> N
         calls["n"] += 1
         if calls["n"] == 1:
             seen["prompt"] = str(messages[0].parts[-1].content)
-            return _call("read_artifact", name="tracker.yaml")
+            return _call("read_artifact", name="specs.yaml")
         if calls["n"] == 2:
             return _call("read_artifact", name="bundle.yaml")
         if calls["n"] == 3:

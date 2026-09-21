@@ -299,7 +299,7 @@ def test_build_payload_project_maps_fields(monkeypatch: pytest.MonkeyPatch) -> N
         "project_id": str(project_id),
         "workflow_url": "https://github.com/PyPSA/pypsa-eur",
         "workdir": "/data/projects/x",
-        # No db to read the tracker from, so the stage is the first one and
+        # No db to read the specs from, so the stage is the first one and
         # the workspace reads absent.
         "stage": "scoping",
         "workspace_status": "absent",

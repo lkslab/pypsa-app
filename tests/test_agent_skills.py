@@ -50,7 +50,7 @@ def test_consultant_drops_figure_guide_and_dispatch_paragraph() -> None:
 
 
 def test_study_carries_artifact_procedure() -> None:
-    assert "check_tracker" in STUDY
+    assert "check_specs" in STUDY
 
 
 def test_study_does_not_duplicate_exec_dispatch_guidance() -> None:

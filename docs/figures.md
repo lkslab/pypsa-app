@@ -8,7 +8,7 @@ first, then run the render loop below before touching anything.
 The consultant (chat model) calls `analyse_results(run_id, primary, request)`.
 That spawns a nested LLM, the results analyst (`src/agent/results_analyst.py`),
 with a fresh context: run id, primary scenario, an optional free-text request,
-and the study framing rendered from `tracker.yaml` (question, extraction,
+and the study framing rendered from `specs.yaml` (question, extraction,
 carriers, scenarios, emissions_target). The analyst writes pandas/pypsa scripts
 and runs them in the checkout with `run_python`, reads the printed JSON, and
 calls `draw_figure(kind, data, name, caption)`. That posts to
@@ -148,9 +148,14 @@ scenario and horizon series. Rules worth knowing before changing one:
   always `colorBy: "data"`, the client's per-item trigger. `levels[k]` styles
   the nodes at depth k (0 the invisible root, 1 sectors, 2 carriers); a
   level's colour ranges would map onto its children, so none are set.
-  Zeros are dropped, a negative is refused with a pointer to
-  `cost_breakdown` (ECharts would clamp it to zero unseen), duplicates are
-  refused. Click a sector to zoom (`nodeClick: "zoomToNode"`, `roam` off),
+  Zeros are dropped and duplicates refused. A negative component is a
+  revenue: ECharts would clamp it to zero unseen, so the revenues get a
+  second treemap below the cost one, each panel titled ("Cost", "Revenues",
+  with the scenario appended when given), with its own breadcrumb and its
+  own scale, so a small revenue still reads; the tooltip template carries
+  `{a}`, the panel name, and the two wanted heights scale down together
+  when the card would exceed the cap. The sector palette is assigned over
+  both panels, so a sector keeps its colour across them. Click a sector to zoom (`nodeClick: "zoomToNode"`, `roam` off),
   the breadcrumb sits top-left and its root crumb is the series name (the
   payload's `scenario`, else "Total"); `leafDepth` is never set, so every
   level shows at once. Label colours are pinned white: ECharts 6 label
@@ -201,7 +206,7 @@ Two layers produce it:
 
 - **Deterministic** (`services/agent/assumptions_plan.py`): `default_plan`
   is the electricity config's carriers (`TECH_MAP`) plus, for every sector
-  the tracker's `sectors` key settles (`all` means every one), the curated
+  the specs' `sectors` key settles (`all` means every one), the curated
   rows of `SECTOR_TECHNOLOGIES`; rows are grouped by the static `SECTOR_OF`
   (unlisted means Power), heat pumps are `cop`, and side products are the
   `efficiency-electricity` / `efficiency-heat` parameters the raw rows
@@ -215,7 +220,7 @@ Two layers produce it:
   dispatches when no technologies are given and the turn has a model. It
   GETs `/agent/figures/assumptions/catalogue` (rows the tables hold, with
   units, provided attributes and side products, plus the default plan),
-  reads the tracker and the topic and carrier cards it names (trimmed:
+  reads the specs and the topic and carrier cards it names (trimmed:
   title, summary, when to use, approach or `out_of_box.covers`), and
   returns a typed `AssumptionsPlan` in one request (`PLANNER_REQUEST_LIMIT
   = 2`). The tool POSTs it as `plan`; `validate_plan` drops unknown rows,
@@ -232,7 +237,7 @@ Two more production inputs ride along in `show_assumptions`:
 built them (per country, `p_nom_max`-weighted mean availability; lowest and
 highest country and the overall mean; nothing when the file is missing,
 unreadable or single-country; offwind-ac/dc pool into `offwind`), and the
-tracker's `assumptions` entries (`"<technology> <parameter> <value> <unit>
+specs' `assumptions` entries (`"<technology> <parameter> <value> <unit>
 (<horizon>)"`, `parse_overrides` / `apply_overrides` in
 `assumptions_figure.py`) are applied to the tables with the derived costs
 recomputed and the bar's hover reading "investment changed by you from
@@ -278,7 +283,7 @@ Rows and variants as of 2026-09-19:
 | fig-assumptions | one horizon five technologies, three horizons ten technologies, missing rows in the cost data, a heating study, an electrobiofuels study (the last two through `default_plan`) |
 | fig-result | two scenarios six carriers, six scenarios twelve carriers, one scenario, energy with negative values |
 | fig-cost-breakdown | two scenarios eight carriers, a CO2-price sweep (order kept, an export revenue below zero), eight scenarios with forty-six carriers, fourteen scenarios with long names (horizontal) |
-| fig-cost-treemap | sector-coupled by carrier, the same by sector, one sector (flat), sixty carriers, a negative component (refused) |
+| fig-cost-treemap | sector-coupled by carrier, the same by sector, one sector (flat), sixty carriers, costs and revenues (two titled panels) |
 | fig-capacity-map | six country buses, thirty country buses, regions coloured by a metric, no coordinates |
 | fig-energy-flows | nine nodes, twenty-five nodes with long names (curtailment leaving the renewables), heat supply only, aviation fuel only, a cycle (refused), one dominant link |
 | fig-dispatch-weeks | one hourly week, a three-hourly year, an hourly year (refused), supply only |
@@ -348,7 +353,7 @@ palette), not pixels. Route and schema changes need `openapi.json` and
 - `colorBy: "data"` on a treemap makes an uncoloured leaf take the theme
   palette by index, not its parent's fill; without it the leaf inherits the
   parent. A leaf's own `itemStyle.color` wins either way, and ECharts clamps
-  a negative treemap value to zero without a word.
+  a negative treemap value to zero without a word (hence the revenue panel).
 - Templates emit ids; if a name shows raw in a PNG, the id is missing from
   `pypsa-eur-style.json`'s EXTRAS, not from the template.
 - A category axis entry may be `{value, note: [ids]}` and a data item may
@@ -365,11 +370,11 @@ palette), not pixels. Route and schema changes need `openapi.json` and
 
 ## Open design item, deliberately deferred
 
-The tracker is now in the analyst's prompt, so it knows the question, the
+specs.yaml is now in the analyst's prompt, so it knows the question, the
 extraction quantity and the carriers. The next step, not yet taken, is a
 typed chart plan the analyst returns before scripting (per anchor: quantity,
 unit, carriers kept apart versus folded into "other", scenario), so the
-tracker-to-chart judgement is visible in the Context tab and testable in evals,
+specs-to-chart judgement is visible in the Context tab and testable in evals,
 and so templates can take hints like a carrier subset. `request` is also
 overloaded (both "the study's framing" and "one extra chart"); splitting it is
 part of the same change.

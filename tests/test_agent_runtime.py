@@ -136,6 +136,7 @@ def _turn_body(*, with_exec: bool = True) -> dict:
         "message_id": "m1",
         "user_id": "u1",
         "prompt": "hi",
+        "active_skill": "study",
         "model": {"model": "claude", "base_url": "http://llm"},
         "app": {"base_url": "http://app", "turn_token": "t"},
     }

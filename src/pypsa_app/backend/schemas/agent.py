@@ -371,7 +371,7 @@ class AgentAssumptionsRequest(BaseModel):
     technologies: list[str] | None = Field(
         default=None, max_length=MAX_CHART_TECHNOLOGIES
     )
-    # Planning years; None takes the tracker's settled planning_horizons.
+    # Planning years; None takes the specs' settled planning_horizons.
     horizons: list[int] | None = Field(default=None, max_length=8)
     # A planner's refinement of the default plan; ignored with `technologies`.
     plan: AgentAssumptionsPlan | None = None
@@ -386,7 +386,7 @@ class AgentAssumptionsFigureResponse(AgentFigureCreatedResponse):
     numbers: dict[str, dict[str, dict[str, float | str | None]]]
     # The plan actually drawn, after validation against the cost data.
     plan: AgentAssumptionsPlan
-    # What was dropped from the posted plan and which tracker assumptions
+    # What was dropped from the posted plan and which specs assumptions
     # were ignored, one sentence each.
     notes: list[str] = Field(default_factory=list)
 
@@ -476,12 +476,12 @@ class AgentWorkflowConfigsResponse(BaseModel):
 
 
 class AgentArtifactCheckResponse(BaseModel):
-    """The report and tracker checks' verdicts at one stage of the harness."""
+    """The report and specs checks' verdicts at one stage of the harness."""
 
     stage: Stage
     run_prefixes: list[str]
     report: Verdict
-    tracker: Verdict
+    specs: Verdict
     passed: bool
 
 

@@ -1,18 +1,18 @@
-"""check_tracker: the tracker.yaml contract, typed confirmed-only framing keys."""
+"""check_specs: the specs.yaml contract, typed confirmed-only framing keys."""
 
 from pathlib import Path
 
 import pytest
 
-from pypsa_app.backend.referee.tracker import (
-    check_tracker,
+from pypsa_app.backend.referee.specs import (
+    check_specs,
     settled_entries,
     settled_value,
-    tracker_scaffold,
+    specs_scaffold,
 )
 from pypsa_app.backend.referee.verdict import Stage, Verdict
 
-GOOD_TRACKER = """
+GOOD_SPECS = """
 schema_version: "1"
 keys:
   question:
@@ -61,7 +61,7 @@ keys:
 
 
 def _write(sdir: Path, text: str) -> None:
-    (sdir / "tracker.yaml").write_text(text)
+    (sdir / "specs.yaml").write_text(text)
 
 
 def _fail_codes(verdict: Verdict) -> list[str]:
@@ -69,17 +69,17 @@ def _fail_codes(verdict: Verdict) -> list[str]:
 
 
 def test_scaffold_passes_at_scoping(tmp_path: Path) -> None:
-    _write(tmp_path, tracker_scaffold())
+    _write(tmp_path, specs_scaffold())
 
-    verdict = check_tracker(tmp_path, "scoping")
+    verdict = check_specs(tmp_path, "scoping")
 
     assert verdict.failed is False
 
 
-def test_good_tracker_has_zero_fails_at_pre_bundle(tmp_path: Path) -> None:
-    _write(tmp_path, GOOD_TRACKER)
+def test_good_specs_has_zero_fails_at_pre_bundle(tmp_path: Path) -> None:
+    _write(tmp_path, GOOD_SPECS)
 
-    verdict = check_tracker(tmp_path, "pre-bundle")
+    verdict = check_specs(tmp_path, "pre-bundle")
 
     assert verdict.failed is False
 
@@ -87,10 +87,10 @@ def test_good_tracker_has_zero_fails_at_pre_bundle(tmp_path: Path) -> None:
 def test_fourteen_required_keys_empty_fails_at_pre_bundle_not_scoping(
     tmp_path: Path,
 ) -> None:
-    _write(tmp_path, tracker_scaffold())
+    _write(tmp_path, specs_scaffold())
 
-    scoping = check_tracker(tmp_path, "scoping")
-    pre_bundle = check_tracker(tmp_path, "pre-bundle")
+    scoping = check_specs(tmp_path, "scoping")
+    pre_bundle = check_specs(tmp_path, "pre-bundle")
 
     assert scoping.failed is False
     assert pre_bundle.failed is True
@@ -103,27 +103,27 @@ def test_fourteen_required_keys_empty_fails_at_pre_bundle_not_scoping(
 def test_sectors_are_all_electricity_or_the_coupled_sectors(
     tmp_path: Path, good: str
 ) -> None:
-    _write(tmp_path, GOOD_TRACKER.replace("value: all", good))
+    _write(tmp_path, GOOD_SPECS.replace("value: all", good))
 
-    assert check_tracker(tmp_path, "pre-bundle").failed is False
+    assert check_specs(tmp_path, "pre-bundle").failed is False
 
 
 @pytest.mark.parametrize("bad", ["value: [heat]", "value: electricity", "value: []"])
 def test_sectors_outside_the_vocabulary_fail(tmp_path: Path, bad: str) -> None:
-    _write(tmp_path, GOOD_TRACKER.replace("value: all", bad))
+    _write(tmp_path, GOOD_SPECS.replace("value: all", bad))
 
-    codes = _fail_codes(check_tracker(tmp_path, "pre-bundle"))
+    codes = _fail_codes(check_specs(tmp_path, "pre-bundle"))
 
     assert "key-shape" in codes or "value-empty" in codes
 
 
 def test_countries_all_is_the_model_default(tmp_path: Path) -> None:
-    text = GOOD_TRACKER.replace("value: [DE]", "value: all").replace(
+    text = GOOD_SPECS.replace("value: [DE]", "value: all").replace(
         "value: 5\n", "value: 40\n"
     )
     _write(tmp_path, text)
 
-    verdict = check_tracker(tmp_path, "pre-bundle")
+    verdict = check_specs(tmp_path, "pre-bundle")
 
     assert verdict.failed is False
 
@@ -132,30 +132,30 @@ def test_countries_all_is_the_model_default(tmp_path: Path) -> None:
     "bad", ["value: [de]", "value: [DEU]", "value: europe", "value: []"]
 )
 def test_countries_are_upper_case_iso2_codes_or_all(tmp_path: Path, bad: str) -> None:
-    _write(tmp_path, GOOD_TRACKER.replace("value: [DE]", bad))
+    _write(tmp_path, GOOD_SPECS.replace("value: [DE]", bad))
 
-    codes = _fail_codes(check_tracker(tmp_path, "pre-bundle"))
+    codes = _fail_codes(check_specs(tmp_path, "pre-bundle"))
 
     assert "key-shape" in codes or "value-empty" in codes
 
 
 def test_fewer_nodes_than_countries_fails(tmp_path: Path) -> None:
-    text = GOOD_TRACKER.replace("value: [DE]", "value: [DE, AT, FR, PL, NL, BE]")
+    text = GOOD_SPECS.replace("value: [DE]", "value: [DE, AT, FR, PL, NL, BE]")
     _write(tmp_path, text)
 
-    verdict = check_tracker(tmp_path, "pre-bundle")
+    verdict = check_specs(tmp_path, "pre-bundle")
 
     assert "nodes-below-countries" in _fail_codes(verdict)
     assert any("6 countries" in f.msg for f in verdict.findings)
 
 
 def test_all_countries_on_pypsa_eur_needs_forty_nodes(tmp_path: Path) -> None:
-    text = GOOD_TRACKER.replace("value: [DE]", "value: all")
+    text = GOOD_SPECS.replace("value: [DE]", "value: all")
 
     _write(tmp_path, text)
-    too_few = check_tracker(tmp_path, "pre-bundle")
+    too_few = check_specs(tmp_path, "pre-bundle")
     _write(tmp_path, text.replace("value: 5\n", "value: 40\n"))
-    enough = check_tracker(tmp_path, "pre-bundle")
+    enough = check_specs(tmp_path, "pre-bundle")
 
     assert "nodes-below-countries" in _fail_codes(too_few)
     assert "nodes-below-countries" not in _fail_codes(enough)
@@ -171,27 +171,27 @@ CARRIERS_VALUE = "value: [air-source-heat-pump]"
 def test_carriers_are_card_ids_or_an_explicit_none_in_particular(
     tmp_path: Path, good: str
 ) -> None:
-    _write(tmp_path, GOOD_TRACKER.replace(CARRIERS_VALUE, good))
+    _write(tmp_path, GOOD_SPECS.replace(CARRIERS_VALUE, good))
 
-    assert check_tracker(tmp_path, "pre-bundle").failed is False
+    assert check_specs(tmp_path, "pre-bundle").failed is False
 
 
 @pytest.mark.parametrize("bad", ["value: onshore-wind", 'value: [""]', "value: 3"])
 def test_carriers_shapes_that_are_not_a_list_fail(tmp_path: Path, bad: str) -> None:
-    _write(tmp_path, GOOD_TRACKER.replace(CARRIERS_VALUE, bad))
+    _write(tmp_path, GOOD_SPECS.replace(CARRIERS_VALUE, bad))
 
-    assert "key-shape" in _fail_codes(check_tracker(tmp_path, "pre-bundle"))
+    assert "key-shape" in _fail_codes(check_specs(tmp_path, "pre-bundle"))
 
 
 def test_an_empty_carriers_list_is_not_a_settled_key(tmp_path: Path) -> None:
     """None in particular is null with a why; [] is an unsettled entry."""
-    _write(tmp_path, GOOD_TRACKER.replace(CARRIERS_VALUE, "value: []"))
+    _write(tmp_path, GOOD_SPECS.replace(CARRIERS_VALUE, "value: []"))
 
-    assert "value-empty" in _fail_codes(check_tracker(tmp_path, "pre-bundle"))
+    assert "value-empty" in _fail_codes(check_specs(tmp_path, "pre-bundle"))
 
 
 def test_carriers_is_due_at_pre_bundle_not_scoping(tmp_path: Path) -> None:
-    without = GOOD_TRACKER.replace(
+    without = GOOD_SPECS.replace(
         "  carriers:\n    " + CARRIERS_VALUE + "\n"
         '    why: "the technology the question hinges on"\n',
         "",
@@ -199,17 +199,17 @@ def test_carriers_is_due_at_pre_bundle_not_scoping(tmp_path: Path) -> None:
     assert "carriers" not in without
     _write(tmp_path, without)
 
-    assert check_tracker(tmp_path, "scoping").failed is False
-    assert check_tracker(tmp_path, "pre-bundle").failed is True
+    assert check_specs(tmp_path, "scoping").failed is False
+    assert check_specs(tmp_path, "pre-bundle").failed is True
 
 
 @pytest.mark.parametrize("good", ['value: "the coal phase-out by 2038"', "value: null"])
 def test_policy_is_the_users_words_or_an_explicit_null(
     tmp_path: Path, good: str
 ) -> None:
-    _write(tmp_path, GOOD_TRACKER.replace(POLICY_VALUE, good))
+    _write(tmp_path, GOOD_SPECS.replace(POLICY_VALUE, good))
 
-    assert check_tracker(tmp_path, "pre-bundle").failed is False
+    assert check_specs(tmp_path, "pre-bundle").failed is False
 
 
 @pytest.mark.parametrize(
@@ -223,13 +223,13 @@ def test_policy_is_the_users_words_or_an_explicit_null(
 def test_policy_shapes_that_are_not_a_sentence_fail(
     tmp_path: Path, bad: str, code: str
 ) -> None:
-    _write(tmp_path, GOOD_TRACKER.replace(POLICY_VALUE, bad))
+    _write(tmp_path, GOOD_SPECS.replace(POLICY_VALUE, bad))
 
-    assert code in _fail_codes(check_tracker(tmp_path, "pre-bundle"))
+    assert code in _fail_codes(check_specs(tmp_path, "pre-bundle"))
 
 
 def test_policy_is_due_at_pre_bundle_not_scoping(tmp_path: Path) -> None:
-    without = GOOD_TRACKER.replace(
+    without = GOOD_SPECS.replace(
         "  policy:\n    " + POLICY_VALUE + "\n"
         '    why: "the user named the target; subsidies are out of scope"\n',
         "",
@@ -237,8 +237,8 @@ def test_policy_is_due_at_pre_bundle_not_scoping(tmp_path: Path) -> None:
     assert "policy" not in without
     _write(tmp_path, without)
 
-    assert check_tracker(tmp_path, "scoping").failed is False
-    assert "key-missing" in _fail_codes(check_tracker(tmp_path, "pre-bundle"))
+    assert check_specs(tmp_path, "scoping").failed is False
+    assert "key-missing" in _fail_codes(check_specs(tmp_path, "pre-bundle"))
 
 
 @pytest.mark.parametrize(
@@ -247,11 +247,9 @@ def test_policy_is_due_at_pre_bundle_not_scoping(tmp_path: Path) -> None:
 def test_emissions_target_is_a_year_to_fraction_mapping_or_null(
     tmp_path: Path, good: str
 ) -> None:
-    _write(
-        tmp_path, GOOD_TRACKER.replace(UNCAPPED, good + '\n    why: "the agreed cap"')
-    )
+    _write(tmp_path, GOOD_SPECS.replace(UNCAPPED, good + '\n    why: "the agreed cap"'))
 
-    assert check_tracker(tmp_path, "pre-bundle").failed is False
+    assert check_specs(tmp_path, "pre-bundle").failed is False
 
 
 @pytest.mark.parametrize(
@@ -267,20 +265,18 @@ def test_emissions_target_is_a_year_to_fraction_mapping_or_null(
 def test_emissions_target_shapes_that_no_cap_can_express_fail(
     tmp_path: Path, bad: str
 ) -> None:
-    _write(
-        tmp_path, GOOD_TRACKER.replace(UNCAPPED, bad + '\n    why: "the agreed cap"')
-    )
+    _write(tmp_path, GOOD_SPECS.replace(UNCAPPED, bad + '\n    why: "the agreed cap"'))
 
-    codes = _fail_codes(check_tracker(tmp_path, "pre-bundle"))
+    codes = _fail_codes(check_specs(tmp_path, "pre-bundle"))
 
     assert "key-shape" in codes or "value-empty" in codes
 
 
 def test_wrong_enum_value_for_foresight_fails(tmp_path: Path) -> None:
-    text = GOOD_TRACKER.replace("value: overnight", "value: bogus")
+    text = GOOD_SPECS.replace("value: overnight", "value: bogus")
     _write(tmp_path, text)
 
-    verdict = check_tracker(tmp_path, "pre-bundle")
+    verdict = check_specs(tmp_path, "pre-bundle")
 
     assert verdict.failed is True
     assert "key-shape" in _fail_codes(verdict)
@@ -288,44 +284,44 @@ def test_wrong_enum_value_for_foresight_fails(tmp_path: Path) -> None:
 
 def test_why_at_25_words_fails(tmp_path: Path) -> None:
     long_why = " ".join(f"word{i}" for i in range(25))
-    text = GOOD_TRACKER.replace(
+    text = GOOD_SPECS.replace(
         'why: "the user\'s framing, kept verbatim"',
         f'why: "{long_why}"',
     )
     _write(tmp_path, text)
 
-    verdict = check_tracker(tmp_path, "pre-bundle")
+    verdict = check_specs(tmp_path, "pre-bundle")
 
     assert verdict.failed is True
     assert "why-too-long" in _fail_codes(verdict)
 
 
 def test_extra_top_level_field_fails(tmp_path: Path) -> None:
-    text = GOOD_TRACKER + "\nnotes: not part of the contract\n"
+    text = GOOD_SPECS + "\nnotes: not part of the contract\n"
     _write(tmp_path, text)
 
-    verdict = check_tracker(tmp_path, "scoping")
+    verdict = check_specs(tmp_path, "scoping")
 
     assert verdict.failed is True
-    assert "tracker-shape" in _fail_codes(verdict)
+    assert "specs-shape" in _fail_codes(verdict)
 
 
 def test_spatial_resolution_must_be_an_integer(tmp_path: Path) -> None:
-    text = GOOD_TRACKER.replace("value: 5\n", "value: five\n")
+    text = GOOD_SPECS.replace("value: 5\n", "value: five\n")
     _write(tmp_path, text)
 
-    verdict = check_tracker(tmp_path, "pre-bundle")
+    verdict = check_specs(tmp_path, "pre-bundle")
 
     assert "key-shape" in _fail_codes(verdict)
 
 
 def test_temporal_resolution_is_hourly_or_an_offset(tmp_path: Path) -> None:
-    good = GOOD_TRACKER.replace("value: 168h", "value: hourly")
-    bad = GOOD_TRACKER.replace("value: 168h", "value: weekly")
+    good = GOOD_SPECS.replace("value: 168h", "value: hourly")
+    bad = GOOD_SPECS.replace("value: 168h", "value: weekly")
     _write(tmp_path, good)
-    assert "key-shape" not in _fail_codes(check_tracker(tmp_path, "pre-bundle"))
+    assert "key-shape" not in _fail_codes(check_specs(tmp_path, "pre-bundle"))
     _write(tmp_path, bad)
-    assert "key-shape" in _fail_codes(check_tracker(tmp_path, "pre-bundle"))
+    assert "key-shape" in _fail_codes(check_specs(tmp_path, "pre-bundle"))
 
 
 UNCAPPED = 'value: null\n    why: "the user wants an uncapped run"'
@@ -352,9 +348,9 @@ SCENARIOS_NULL = (
 def test_scenarios_are_named_cases_with_what_each_varies(
     tmp_path: Path, good: str
 ) -> None:
-    _write(tmp_path, GOOD_TRACKER.replace(SCENARIOS_NULL, good))
+    _write(tmp_path, GOOD_SPECS.replace(SCENARIOS_NULL, good))
 
-    assert check_tracker(tmp_path, "pre-bundle").failed is False
+    assert check_specs(tmp_path, "pre-bundle").failed is False
 
 
 @pytest.mark.parametrize(
@@ -371,38 +367,38 @@ def test_scenarios_are_named_cases_with_what_each_varies(
 def test_scenarios_that_are_not_a_comparison_list_fail(
     tmp_path: Path, bad: str
 ) -> None:
-    _write(tmp_path, GOOD_TRACKER.replace(SCENARIOS_NULL, bad))
+    _write(tmp_path, GOOD_SPECS.replace(SCENARIOS_NULL, bad))
 
-    assert "key-shape" in _fail_codes(check_tracker(tmp_path, "pre-bundle"))
+    assert "key-shape" in _fail_codes(check_specs(tmp_path, "pre-bundle"))
 
 
 def test_scenarios_is_due_at_pre_bundle_not_scoping(tmp_path: Path) -> None:
-    without = GOOD_TRACKER.replace("  scenarios:\n    " + SCENARIOS_NULL + "\n", "")
+    without = GOOD_SPECS.replace("  scenarios:\n    " + SCENARIOS_NULL + "\n", "")
     assert "scenarios" not in without
     _write(tmp_path, without)
 
-    assert check_tracker(tmp_path, "scoping").failed is False
-    assert "key-missing" in _fail_codes(check_tracker(tmp_path, "pre-bundle"))
+    assert check_specs(tmp_path, "scoping").failed is False
+    assert "key-missing" in _fail_codes(check_specs(tmp_path, "pre-bundle"))
 
 
-def test_non_mapping_keys_fails_tracker_shape(tmp_path: Path) -> None:
+def test_non_mapping_keys_fails_specs_shape(tmp_path: Path) -> None:
     _write(tmp_path, 'schema_version: "1"\nkeys: []\n')
 
-    verdict = check_tracker(tmp_path, "scoping")
+    verdict = check_specs(tmp_path, "scoping")
 
     assert verdict.failed is True
-    assert "tracker-shape" in _fail_codes(verdict)
+    assert "specs-shape" in _fail_codes(verdict)
 
 
 # --- settled_value ------------------------------------------------------------
 
 
 def test_settled_value_returns_a_settled_string() -> None:
-    assert settled_value(GOOD_TRACKER, "model") == "pypsa-eur"
+    assert settled_value(GOOD_SPECS, "model") == "pypsa-eur"
 
 
 def test_settled_value_returns_none_for_an_unsettled_key() -> None:
-    assert settled_value(GOOD_TRACKER, "assumptions") is None
+    assert settled_value(GOOD_SPECS, "assumptions") is None
 
 
 def test_settled_value_returns_none_on_garbage_yaml() -> None:
@@ -418,7 +414,7 @@ def test_settled_value_returns_none_when_keys_is_not_a_mapping() -> None:
 
 
 def test_settled_entries_maps_every_settled_key() -> None:
-    entries = settled_entries(GOOD_TRACKER)
+    entries = settled_entries(GOOD_SPECS)
 
     assert entries["spatial_resolution"] == 5
     assert entries["emissions_target"] is None
@@ -441,10 +437,10 @@ NOTES = (
 def test_notes_are_optional_sentences_at_every_stage(
     tmp_path: Path, stage: Stage
 ) -> None:
-    _write(tmp_path, GOOD_TRACKER)
-    without = check_tracker(tmp_path, stage)
-    _write(tmp_path, GOOD_TRACKER + NOTES)
-    with_notes = check_tracker(tmp_path, stage)
+    _write(tmp_path, GOOD_SPECS)
+    without = check_specs(tmp_path, stage)
+    _write(tmp_path, GOOD_SPECS + NOTES)
+    with_notes = check_specs(tmp_path, stage)
 
     assert "key-missing" not in _fail_codes(without)
     assert with_notes.failed is False
@@ -460,13 +456,13 @@ def test_notes_are_optional_sentences_at_every_stage(
 def test_notes_that_are_not_a_list_of_sentences_fail(
     tmp_path: Path, bad: str, code: str
 ) -> None:
-    _write(tmp_path, GOOD_TRACKER + f"  notes:\n    {bad}\n")
+    _write(tmp_path, GOOD_SPECS + f"  notes:\n    {bad}\n")
 
-    assert code in _fail_codes(check_tracker(tmp_path, "pre-bundle"))
+    assert code in _fail_codes(check_specs(tmp_path, "pre-bundle"))
 
 
 def test_scaffold_lists_notes_as_optional() -> None:
-    line = next(row for row in tracker_scaffold().splitlines() if "notes" in row)
+    line = next(row for row in specs_scaffold().splitlines() if "notes" in row)
 
     assert "optional" in line
 
@@ -475,15 +471,15 @@ def test_scaffold_lists_notes_as_optional() -> None:
 
 
 def test_overnight_foresight_needs_exactly_one_horizon(tmp_path: Path) -> None:
-    _write(tmp_path, GOOD_TRACKER.replace("value: [2040]", "value: [2030, 2040]"))
+    _write(tmp_path, GOOD_SPECS.replace("value: [2040]", "value: [2030, 2040]"))
 
-    assert "horizons-foresight" in _fail_codes(check_tracker(tmp_path, "scoping"))
+    assert "horizons-foresight" in _fail_codes(check_specs(tmp_path, "scoping"))
 
 
 def test_a_pathway_may_settle_several_horizons(tmp_path: Path) -> None:
-    text = GOOD_TRACKER.replace("value: [2040]", "value: [2030, 2040]").replace(
+    text = GOOD_SPECS.replace("value: [2040]", "value: [2030, 2040]").replace(
         "value: overnight", "value: myopic"
     )
     _write(tmp_path, text)
 
-    assert "horizons-foresight" not in _fail_codes(check_tracker(tmp_path, "scoping"))
+    assert "horizons-foresight" not in _fail_codes(check_specs(tmp_path, "scoping"))

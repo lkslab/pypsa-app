@@ -10,7 +10,7 @@ from pydantic_ai.messages import ModelResponse, ToolCallPart, UserPromptPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.usage import RunUsage
 
-from agent.artifact_tools import TRACKER_HEADING, settled_keys
+from agent.artifact_tools import SPECS_HEADING, settled_keys
 from agent.assumptions_planner import (
     PLANNER_REQUEST_LIMIT,
     AssumptionsPlan,
@@ -31,7 +31,7 @@ PROJECT = ProjectDirInfo(
     workdir="/nonexistent",
     stage="scoping",
 )
-TRACKER = """\
+SPECS = """\
 schema_version: "1"
 keys:
   question: {value: "How much onshore wind by 2030?", why: user's words}
@@ -84,20 +84,20 @@ PLAN = {
 }
 
 
-def _tracker_transport(status: int = 200) -> httpx.MockTransport:
+def _specs_transport(status: int = 200) -> httpx.MockTransport:
     def handler(request: httpx.Request) -> httpx.Response:
-        assert request.url.path == "/api/v1/agent/artifacts/tracker.yaml"
+        assert request.url.path == "/api/v1/agent/artifacts/specs.yaml"
         assert request.headers["Authorization"] == "Bearer tok"
         if status != 200:
             return httpx.Response(status, json={"detail": "no session dir"})
-        return httpx.Response(200, json={"name": "tracker.yaml", "content": TRACKER})
+        return httpx.Response(200, json={"name": "specs.yaml", "content": SPECS})
 
     return httpx.MockTransport(handler)
 
 
 @pytest.fixture
 async def deps():
-    async with httpx.AsyncClient(transport=_tracker_transport()) as http:
+    async with httpx.AsyncClient(transport=_specs_transport()) as http:
         yield TurnDeps(
             app_base_url="http://app:8000",
             turn_token="tok",
@@ -157,12 +157,12 @@ async def test_the_plan_comes_from_one_request_with_no_tool_call(
     assert _events(deps) == []
     prompt = seen["prompt"]
     assert prompt.startswith("Horizons: 2030\n")
-    assert TRACKER_HEADING in prompt
+    assert SPECS_HEADING in prompt
     assert "topic_card: alpha (the brief's pick)" in prompt
     # The topic card, trimmed to what a plan needs.
     assert "- id: alpha\n  title: Onshore wind expansion" in prompt
     assert "approach: Covered end to end." in prompt
-    # The carrier card the tracker names; the one it cannot find is skipped.
+    # The carrier card the specs names; the one it cannot find is skipped.
     assert "- id: wind\n  title: Onshore and offshore wind generators" in prompt
     assert "nope" not in prompt.split("Carrier cards:")[1].split("Default plan:")[0]
     assert (
@@ -176,7 +176,7 @@ async def test_the_plan_comes_from_one_request_with_no_tool_call(
     ) in prompt
 
 
-async def test_without_a_project_the_prompt_says_no_tracker_and_skips_cards() -> None:
+async def test_without_a_project_the_prompt_says_no_specs_and_skips_cards() -> None:
     seen: dict[str, str] = {}
 
     def model_fn(messages, info: AgentInfo) -> ModelResponse:
@@ -195,19 +195,19 @@ async def test_without_a_project_the_prompt_says_no_tracker_and_skips_cards() ->
             outcome = await _run(deps)
 
     assert isinstance(outcome, AssumptionsPlan)
-    assert "no tracker (no project in this session)" in seen["prompt"]
+    assert "no specs (no project in this session)" in seen["prompt"]
     assert "Topic card:\nnone named yet" in seen["prompt"]
     assert "Carrier cards:\nnone named yet" in seen["prompt"]
 
 
-async def test_an_unreadable_tracker_is_context_not_a_failure() -> None:
+async def test_an_unreadable_specs_is_context_not_a_failure() -> None:
     seen: dict[str, str] = {}
 
     def model_fn(messages, info: AgentInfo) -> ModelResponse:
         seen["prompt"] = _prompt(messages)
         return _final(info, "AssumptionsPlan", PLAN)
 
-    async with httpx.AsyncClient(transport=_tracker_transport(404)) as http:
+    async with httpx.AsyncClient(transport=_specs_transport(404)) as http:
         deps = TurnDeps(
             app_base_url="http://app:8000",
             turn_token="tok",
@@ -220,7 +220,7 @@ async def test_an_unreadable_tracker_is_context_not_a_failure() -> None:
             outcome = await _run(deps)
 
     assert isinstance(outcome, AssumptionsPlan)
-    assert "no tracker" in seen["prompt"]
+    assert "no specs" in seen["prompt"]
 
 
 async def test_the_request_cap_is_tight(deps: TurnDeps) -> None:
@@ -284,8 +284,8 @@ def test_rendering_the_catalogue_and_a_plan_is_one_line_per_thing() -> None:
     )
 
 
-def test_settled_keys_mirror_the_trackers_values() -> None:
-    keys = settled_keys(TRACKER)
+def test_settled_keys_mirror_the_specs_values() -> None:
+    keys = settled_keys(SPECS)
 
     assert keys["topic_card"] == "alpha"
     assert keys["carriers"] == ["wind", "nope"]

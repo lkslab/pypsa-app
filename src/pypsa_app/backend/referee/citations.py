@@ -30,9 +30,9 @@ from pypsa_app.backend.referee.bundle import Justification, ModelName
 from pypsa_app.backend.referee.verdict import Verdict
 
 METHODS_BOOK = "methods"
-# The book a study-frame change cites; the card is a tracker key. Resolved
+# The book a study-frame change cites; the card is a specs key. Resolved
 # by referee.frame, never through a knowledge card.
-TRACKER_BOOK = "tracker"
+SPECS_BOOK = "specs"
 
 REFS_RE = re.compile(r"<!--\s*refs:\s*(.*?)-->", re.S)
 # The policy registry's tables, as report.md refs comments name them.
@@ -89,7 +89,7 @@ def resolve_carrier_section(
             "book-not-citable",
             f"{addr}: book {jb.book!r} is not a carrier book (citable: "
             f"{list(CARRIER_BOOKS)}, plus {METHODS_BOOK!r} for a method card "
-            f"and {TRACKER_BOOK!r} for a study-frame key) -- cite a carrier "
+            f"and {SPECS_BOOK!r} for a study-frame key) -- cite a carrier "
             "card by its book and id",
         )
         return None
