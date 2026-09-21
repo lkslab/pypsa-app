@@ -1,0 +1,120 @@
+/**
+ * The React view `plotDirective` renders through (attached in
+ * `doc/plot-node.ts` via `ReactNodeViewRenderer`): a chart from the plot
+ * registry, framed by `ChartFrame`. Node attrs are the frame's own
+ * overrides; the plot registry's `frame_defaults` backs whatever an override
+ * leaves blank. Theme flips ride `EChart`'s own re-init — nothing here reacts
+ * to the theme itself.
+ */
+import { useEffect, useState } from "react"
+import { NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react"
+import { EChart } from "@/components/chart"
+import { useNetwork } from "@/lib/api/queries"
+import { useCarrierColors } from "@/lib/registry/carriers"
+import { bindPlotOption } from "./bind-option"
+import { chartHeight, type WidthClass } from "./chart-heights"
+import { ChartFrame, type ChartFrameAttrs, type ChartFrameDefaults } from "./ChartFrame"
+import { ROW_NAME } from "./doc/row-node"
+import { usePlotRender } from "./plot-render"
+
+/** Mirrors the row-stacking breakpoint in `index.css`
+ * (`.report-doc .ProseMirror [data-type="rowContainer"]`), the point below
+ * which a row's children stack in source order instead of splitting the
+ * width. */
+const STACK_QUERY = "(max-width: 640px)"
+
+function useStacked(): boolean {
+  const [stacked, setStacked] = useState(() => window.matchMedia(STACK_QUERY).matches)
+  useEffect(() => {
+    const mql = window.matchMedia(STACK_QUERY)
+    const onChange = () => setStacked(mql.matches)
+    onChange()
+    mql.addEventListener("change", onChange)
+    return () => mql.removeEventListener("change", onChange)
+  }, [])
+  return stacked
+}
+
+const WIDTH_CLASSES: readonly WidthClass[] = ["2/3", "1/2", "1/3"]
+
+interface PlotAttrs {
+  kind: string | null
+  network: string | null
+  width: string | null
+  title: string | null
+  subtitle: string | null
+  caption: string | null
+  source: string | null
+  params: Record<string, string>
+}
+
+export function PlotNodeView({ node, editor, getPos, updateAttributes, selected }: ReactNodeViewProps) {
+  const attrs = node.attrs as PlotAttrs
+  const networkId = attrs.network ?? undefined
+
+  const { data: network } = useNetwork(networkId)
+  const { colorFor } = useCarrierColors(networkId)
+  const stacked = useStacked()
+
+  // Width only comes from the node's own `width` attr when it sits inside a
+  // row — a bare `::plot` at the top level always reads the column's full
+  // width regardless of a stray attr left over from being moved out of one.
+  const pos = getPos()
+  const inRow = pos !== undefined && editor.state.doc.resolve(pos).parent.type.name === ROW_NAME
+  const width: WidthClass =
+    inRow && WIDTH_CLASSES.includes(attrs.width as WidthClass) ? (attrs.width as WidthClass) : "full"
+  const height = chartHeight(width, stacked)
+
+  const render = usePlotRender({
+    kind: attrs.kind ?? "",
+    networkId: networkId ?? "",
+    params: attrs.params ?? {},
+  })
+
+  const frame: ChartFrameAttrs = {
+    title: attrs.title,
+    subtitle: attrs.subtitle,
+    caption: attrs.caption,
+    source: attrs.source,
+  }
+
+  const networkName = network?.name || network?.filename || "network"
+  const frameDefaults = render.status === "ok" ? render.data?.frame_defaults : undefined
+  const defaults: ChartFrameDefaults = frameDefaults
+    ? {
+        title: frameDefaults.title,
+        subtitle: frameDefaults.subtitle,
+        unit: frameDefaults.unit,
+        source: frameDefaults.unit ? `${networkName} — ${frameDefaults.unit}` : networkName,
+      }
+    : {}
+
+  return (
+    <NodeViewWrapper data-type="plotDirective">
+      <ChartFrame
+        frame={frame}
+        defaults={defaults}
+        selected={selected}
+        editable={editor.isEditable}
+        onFrameChange={(patch) => updateAttributes(patch)}
+      >
+        {render.status === "loading" && (
+          <div className="animate-pulse rounded-md bg-muted" style={{ height }} />
+        )}
+        {render.status === "error" && (
+          <div
+            className="flex items-center justify-center rounded-md border border-destructive/30 bg-destructive/5 p-4 text-center text-sm text-destructive"
+            style={{ height }}
+          >
+            {render.error}
+          </div>
+        )}
+        {render.status === "ok" && render.data && (
+          <div style={{ height }}>
+            <EChart option={bindPlotOption(render.data.option, colorFor)} />
+          </div>
+        )}
+      </ChartFrame>
+    </NodeViewWrapper>
+  )
+}

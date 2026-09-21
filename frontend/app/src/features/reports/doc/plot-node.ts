@@ -4,9 +4,12 @@
  * further brace attribute (bucketed into `params`) are optional. The leaf
  * directive grammar itself (the `::name{...}` tokenizer, shared with
  * `figureDirective` and the `unknownDirective` fallback) lives in
- * `unknown-directive.ts`.
+ * `unknown-directive.ts`. The React view it renders through
+ * (`PlotNodeView.tsx`) lives one level up, since it needs JSX.
  */
 import { Node } from "@tiptap/core"
+import { ReactNodeViewRenderer } from "@tiptap/react"
+import { PlotNodeView } from "../PlotNodeView"
 import { formatAttrs } from "./directive-attrs"
 
 export const PLOT_NAME = "plotDirective"
@@ -39,6 +42,10 @@ export const PlotDirective = Node.create({
 
   renderHTML() {
     return ["div", { "data-type": PLOT_NAME }]
+  },
+
+  addNodeView() {
+    return ReactNodeViewRenderer(PlotNodeView, { trackNodeViewPosition: true })
   },
 
   markdownTokenName: PLOT_NAME,

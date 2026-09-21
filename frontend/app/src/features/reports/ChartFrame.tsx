@@ -1,0 +1,150 @@
+/**
+ * Shared editorial chrome around a chart's canvas: title and subtitle above,
+ * a caption and a source line below. `children` is the canvas itself (a
+ * chart, or a loading/error stand-in the same size). Shared with Task 9's
+ * figure node — nothing here is plot-specific.
+ *
+ * A frame attr overrides its kind's own default; a field that still resolves
+ * to nothing renders nothing at all while the node isn't selected (no empty
+ * line taking up space), and a ghost placeholder inviting the reader to type
+ * one once it is — editing is never on offer when the document itself is
+ * read-only (`editable` false), since there is nothing to write it back to.
+ */
+import type { ReactNode } from "react"
+import { cn } from "@/lib/utils"
+
+export interface ChartFrameAttrs {
+  title?: string | null
+  subtitle?: string | null
+  caption?: string | null
+  source?: string | null
+}
+
+export interface ChartFrameDefaults {
+  title?: string | null
+  subtitle?: string | null
+  /** The plot registry's own unit for the rendered frame — not shown by
+   * name here, kept only so a caller can pass `frame_defaults` straight
+   * through without picking it apart. */
+  unit?: string | null
+  /** The kind's own wording for the source line (e.g. `<network name> —
+   * <unit>`, composed by the caller before the "Source: " label this frame
+   * adds). ChartFrame stays agnostic of what "source" means for a given
+   * node kind — a figure node's default reads nothing like a plot's. */
+  source?: string | null
+}
+
+type FieldKey = "title" | "subtitle" | "caption" | "source"
+
+const PLACEHOLDERS: Record<FieldKey, string> = {
+  title: "Add a title…",
+  subtitle: "Add a subtitle…",
+  caption: "Add a caption…",
+  source: "Add a source…",
+}
+
+function Field({
+  field,
+  value,
+  editable,
+  selected,
+  className,
+  style,
+  prefix,
+  onChange,
+}: {
+  field: FieldKey
+  value: string | null | undefined
+  editable: boolean
+  selected: boolean
+  className: string
+  style?: React.CSSProperties
+  prefix?: string
+  onChange: (value: string) => void
+}) {
+  if (editable && selected) {
+    return (
+      <div className={cn(className, "flex items-baseline gap-1")} style={style}>
+        {prefix && <span className="shrink-0">{prefix}</span>}
+        <input
+          aria-label={field}
+          className="w-full min-w-0 border-none bg-transparent outline-none placeholder:text-muted-foreground/60"
+          value={value ?? ""}
+          placeholder={PLACEHOLDERS[field]}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      </div>
+    )
+  }
+  if (!value) return null
+  return (
+    <div className={className} style={style}>
+      {prefix}
+      {value}
+    </div>
+  )
+}
+
+export function ChartFrame({
+  frame,
+  defaults,
+  selected,
+  editable,
+  onFrameChange,
+  children,
+}: {
+  frame: ChartFrameAttrs
+  defaults: ChartFrameDefaults
+  selected: boolean
+  editable: boolean
+  onFrameChange: (patch: Partial<ChartFrameAttrs>) => void
+  children: ReactNode
+}) {
+  const title = frame.title ?? defaults.title
+  const subtitle = frame.subtitle ?? defaults.subtitle
+  const source = frame.source ?? defaults.source
+
+  const patch = (key: FieldKey) => (value: string) => onFrameChange({ [key]: value || null })
+
+  return (
+    <div className="my-3" data-selected={selected || undefined}>
+      <Field
+        field="title"
+        value={title}
+        editable={editable}
+        selected={selected}
+        className="text-sm font-semibold text-foreground"
+        onChange={patch("title")}
+      />
+      <Field
+        field="subtitle"
+        value={subtitle}
+        editable={editable}
+        selected={selected}
+        className="text-muted-foreground"
+        style={{ fontSize: "12.5px" }}
+        onChange={patch("subtitle")}
+      />
+      <div className="my-1">{children}</div>
+      <Field
+        field="caption"
+        value={frame.caption}
+        editable={editable}
+        selected={selected}
+        className="text-muted-foreground"
+        style={{ fontSize: "12.5px" }}
+        onChange={patch("caption")}
+      />
+      <Field
+        field="source"
+        value={source}
+        editable={editable}
+        selected={selected}
+        className="text-muted-foreground"
+        style={{ fontSize: "12.5px" }}
+        prefix="Source: "
+        onChange={patch("source")}
+      />
+    </div>
+  )
+}
