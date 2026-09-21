@@ -9,10 +9,11 @@
  * `EChart.test.tsx` does it, since jsdom cannot render a real chart.
  */
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { EditorContent } from "@tiptap/react"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { NetworkResponse, PlotRenderResponse } from "@/lib/api/client"
+import type { NetworkResponse, PlotKindsResponse, PlotRenderResponse } from "@/lib/api/client"
 import { stubFetch, testQueryClient, type FetchStub, type RecordedRequest } from "@/test/query-harness"
 import { editorMarkdown, newReportEditor } from "./doc/editor"
 import { PlotDataProvider } from "./plot-data"
@@ -49,6 +50,35 @@ function renderResponse(kind: string, networkId: string, overrides: Partial<Plot
     frame_defaults: { title: `${kind} default title`, subtitle: null, unit: "MW" },
     ...overrides,
   }
+}
+
+/** The discovery payload for every node view test that selects a node — the
+ * one `bus_carrier` param backs the clear-deletes-the-key test below, and
+ * the `energy` entry covers the tests that mount a second, differently-kinded
+ * node without ever selecting it. */
+const PLOT_KINDS: PlotKindsResponse = {
+  kinds: [
+    {
+      name: "capacity",
+      title: "Capacity",
+      needs_results: true,
+      chart_types: ["bar", "horizontal_bar"],
+      default_chart: "bar",
+      params: [
+        { name: "bus_carrier", type: "string", default: null, required: false, role: "bus_carrier", choices: null },
+      ],
+      frame_defaults: { title: "capacity default title", subtitle: null, unit: "MW" },
+    },
+    {
+      name: "energy",
+      title: "Energy",
+      needs_results: true,
+      chart_types: ["area", "line"],
+      default_chart: "area",
+      params: [],
+      frame_defaults: { title: "energy default title", subtitle: null, unit: "MWh" },
+    },
+  ],
 }
 
 function routeNetwork(id: string, name: string) {
@@ -93,6 +123,7 @@ function plotPos(editor: ReturnType<typeof newReportEditor>, index = 0): number 
 
 beforeEach(() => {
   http = stubFetch()
+  http.route("/api/v1/plots/kinds", PLOT_KINDS)
 })
 
 afterEach(() => {
@@ -205,6 +236,9 @@ describe("PlotNodeView", () => {
 
     expect(screen.queryByPlaceholderText("Add a caption…")).not.toBeInTheDocument()
     expect(screen.queryByLabelText("title")).not.toBeInTheDocument()
+    // The pill only mounts for `selected && editable` — selected here, but
+    // not editable, so no pill control (Delete is unique to it) shows either.
+    expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument()
   })
 
   it("shows a batch item's error in the frame slot instead of a chart", async () => {
@@ -326,6 +360,99 @@ describe("PlotNodeView", () => {
 
     const skeleton = container.querySelector(".animate-pulse") as HTMLElement
     expect(skeleton.style.height).toBe("340px")
+  })
+
+  it("carries the width class as a data-width attr for the row's flex-basis CSS when inside a row", () => {
+    routeNetwork("11111111-1111-1111-1111-111111111111", "Base case")
+    http.route("/api/v1/plots/batch", {
+      results: { "0": { ok: renderResponse("capacity", "11111111-1111-1111-1111-111111111111") } },
+    })
+
+    const { container } = mount(
+      ':::row\n\n::plot{kind="capacity" network="11111111-1111-1111-1111-111111111111" width="1/3"}\n\n:::',
+    )
+
+    const node = container.querySelector('[data-type="plotDirective"]') as HTMLElement
+    expect(node).toHaveAttribute("data-width", "1/3")
+  })
+
+  it("carries no data-width attr for a top-level node outside a row", () => {
+    routeNetwork("11111111-1111-1111-1111-111111111111", "Base case")
+    http.route("/api/v1/plots/batch", {
+      results: { "0": { ok: renderResponse("capacity", "11111111-1111-1111-1111-111111111111") } },
+    })
+
+    const { container } = mount('::plot{kind="capacity" network="11111111-1111-1111-1111-111111111111" width="1/3"}')
+
+    const node = container.querySelector('[data-type="plotDirective"]') as HTMLElement
+    expect(node).not.toHaveAttribute("data-width")
+  })
+
+  it("shows the pill only once a node is both selected and the document is editable", async () => {
+    routeNetwork("11111111-1111-1111-1111-111111111111", "Base case")
+    http.route("/api/v1/plots/batch", {
+      results: { "0": { ok: renderResponse("capacity", "11111111-1111-1111-1111-111111111111") } },
+    })
+
+    const { editor } = mount('Overview.\n\n::plot{kind="capacity" network="11111111-1111-1111-1111-111111111111"}')
+    await waitFor(() => expect(init).toHaveBeenCalled())
+    expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument()
+
+    editor.commands.setNodeSelection(plotPos(editor))
+
+    expect(await screen.findByRole("button", { name: "Delete" })).toBeInTheDocument()
+  })
+
+  it("clearing a param deletes the key instead of persisting an empty override, and re-renders without it", async () => {
+    routeNetwork("11111111-1111-1111-1111-111111111111", "Base case")
+    http.route("/api/v1/plots/batch", {
+      results: { "0": { ok: renderResponse("capacity", "11111111-1111-1111-1111-111111111111") } },
+    })
+    http.route("/api/v1/plots/render", (request: RecordedRequest) => {
+      const body = request.body as { kind: string; network_id: string }
+      return renderResponse(body.kind, body.network_id)
+    })
+
+    const { editor } = mount('::plot{kind="capacity" network="11111111-1111-1111-1111-111111111111"}')
+    await waitFor(() => expect(init).toHaveBeenCalled())
+
+    editor.commands.setNodeSelection(plotPos(editor))
+    await userEvent.click(await screen.findByRole("button", { name: "Parameters" }))
+    const busCarrier = await screen.findByLabelText("bus_carrier")
+
+    fireEvent.change(busCarrier, { target: { value: "AC" } })
+    fireEvent.blur(busCarrier)
+
+    await waitFor(() => {
+      let attrs: Record<string, unknown> | undefined
+      editor.state.doc.descendants((node) => {
+        if (node.type.name === "plotDirective") attrs = node.attrs
+      })
+      expect((attrs?.params as Record<string, string> | undefined)?.bus_carrier).toBe("AC")
+    })
+    await waitFor(() => {
+      const body = http.requests.filter((r) => r.path === "/api/v1/plots/render").at(-1)?.body as {
+        params: Record<string, string>
+      }
+      expect(body.params).toMatchObject({ bus_carrier: "AC" })
+    })
+
+    fireEvent.change(busCarrier, { target: { value: "" } })
+    fireEvent.blur(busCarrier)
+
+    await waitFor(() => {
+      let attrs: Record<string, unknown> | undefined
+      editor.state.doc.descendants((node) => {
+        if (node.type.name === "plotDirective") attrs = node.attrs
+      })
+      expect(attrs?.params).not.toHaveProperty("bus_carrier")
+    })
+    await waitFor(() => {
+      const body = http.requests.filter((r) => r.path === "/api/v1/plots/render").at(-1)?.body as {
+        params: Record<string, string>
+      }
+      expect(body.params).not.toHaveProperty("bus_carrier")
+    })
   })
 
   it("writes a typed ghost field into node attrs and round trips through editorMarkdown", async () => {

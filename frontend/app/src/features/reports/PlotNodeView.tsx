@@ -109,11 +109,23 @@ export function PlotNodeView({
       }
     : {}
 
-  const kindInfo = kindsData?.kinds?.find((k) => k.name === attrs.kind)
+  const kindInfo = kindsData?.kinds.find((k) => k.name === attrs.kind)
   const pillTitle = frame.title ?? defaults.title ?? attrs.kind ?? "chart"
 
+  // A cleared field writes "" (an input can't distinguish "clear" from "set
+  // to empty"), but persisting that would 422 forever — a blank override
+  // means something to no param — and would make the kind's own default
+  // unreachable again. Drop the key instead, the same "clearing un-sets, it
+  // never freezes at empty" convention `ChartFrame`'s fields use.
+  const onParamChange = (name: string, value: string) => {
+    const next = { ...(attrs.params ?? {}) }
+    if (value === "") delete next[name]
+    else next[name] = value
+    updateAttributes({ params: next })
+  }
+
   return (
-    <NodeViewWrapper data-type="plotDirective">
+    <NodeViewWrapper data-type="plotDirective" data-width={inRow ? width : undefined}>
       <div className="relative">
         {selected && editor.isEditable && (
           <ChartPill
@@ -123,8 +135,8 @@ export function PlotNodeView({
             actions={{
               kind: kindInfo,
               paramValues: attrs.params ?? {},
-              onParamChange: (name, value) =>
-                updateAttributes({ params: { ...(attrs.params ?? {}), [name]: value } }),
+              onParamChange,
+              effectiveChart: render.status === "ok" ? (render.data?.chart ?? null) : null,
               chart,
               option: boundOption,
               title: pillTitle,

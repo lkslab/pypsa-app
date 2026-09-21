@@ -29,6 +29,11 @@ export interface ChartPillActions {
   kind: PlotKindInfo | undefined
   paramValues: Record<string, string>
   onParamChange: (name: string, value: string) => void
+  /** The chart type the current render actually drew, from the last
+   * `PlotRenderResponse` — the backend derives this when the directive
+   * carries no `chart` override, so it can disagree with the field's own
+   * static discovery default. Null while nothing has rendered yet. */
+  effectiveChart: string | null
   /** The live instance backing the on-page render, null before it mounts or
    * while the frame shows a loading/error slot instead of a chart. */
   chart: ECharts | null
@@ -83,7 +88,12 @@ export function ChartPill({
       )}
 
       {actions.kind ? (
-        <ParamsPopover kind={actions.kind} values={actions.paramValues} onChange={actions.onParamChange} />
+        <ParamsPopover
+          kind={actions.kind}
+          values={actions.paramValues}
+          onChange={actions.onParamChange}
+          effectiveChart={actions.effectiveChart}
+        />
       ) : (
         <IconButton label="Parameters" variant="ghost" size="icon-sm" className="rounded-full" disabled>
           <SlidersHorizontal />

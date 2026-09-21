@@ -35,6 +35,7 @@ function actions(overrides: Partial<ChartPillActions> = {}): ChartPillActions {
     kind: KIND,
     paramValues: {},
     onParamChange: vi.fn(),
+    effectiveChart: null,
     chart: null,
     option: { series: [{ type: "bar", data: [1] }] },
     title: "Capacity",

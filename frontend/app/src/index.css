@@ -477,10 +477,14 @@ html:not(.dark) [data-slot="input-group"] [data-slot="input-group-control"] {
   pointer-events: none;
 }
 
-/* A row's children split the row evenly unless a node view sets its own
-   flex-basis (chart width classes arrive with their node views). Below
-   640px every row stacks in source order instead — there is no room to
-   split a 1/2 or 1/3 chart sensibly. */
+/* A row's children split the row evenly unless a node view carries its own
+   `data-width` (`PlotNodeView` sets it from the node's resolved width class,
+   only inside a row — `ChartPill`'s width control picks the class, this attr
+   just reflects it). Below 640px every row stacks in source order instead —
+   there is no room to split a 1/2 or 1/3 chart sensibly, and with the row
+   switched to `flex-direction: column` a width class's flex-basis would size
+   *height*, not width, if left in place, so the stacked rule resets it back
+   to auto. */
 .report-doc .ProseMirror [data-type="rowContainer"] {
   display: flex;
   gap: 1.5rem;
@@ -490,9 +494,21 @@ html:not(.dark) [data-slot="input-group"] [data-slot="input-group-control"] {
   flex: 1 1 0;
   min-width: 0;
 }
+.report-doc .ProseMirror [data-type="rowContainer"] > [data-width="1/3"] {
+  flex: 0 1 33.333%;
+}
+.report-doc .ProseMirror [data-type="rowContainer"] > [data-width="1/2"] {
+  flex: 0 1 50%;
+}
+.report-doc .ProseMirror [data-type="rowContainer"] > [data-width="2/3"] {
+  flex: 0 1 66.667%;
+}
 @media (max-width: 640px) {
   .report-doc .ProseMirror [data-type="rowContainer"] {
     flex-direction: column;
+  }
+  .report-doc .ProseMirror [data-type="rowContainer"] > * {
+    flex-basis: auto;
   }
 }
 

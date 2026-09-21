@@ -6,6 +6,20 @@
  * from the kind's own `chart_types` rather than the field's own `choices` —
  * a param's Literal happens to list the same values today, but `chart_types`
  * is the contract `PlotKindInfo` actually makes for what the kind can draw.
+ * Its own displayed default is `effectiveChart` (the last render's actual
+ * `PlotRenderResponse.chart`) rather than the field's static discovery
+ * default, since the backend derives the effective chart from other params
+ * (e.g. `per`) and the two can disagree.
+ *
+ * A text/number field commits on blur or Enter, not per keystroke — an
+ * intermediate typed prefix ("A" of "AC") would otherwise 422 the render and
+ * flash the frame's error slot, and spend one undo step per character. An
+ * enum/boolean field applies immediately; there is no intermediate state to
+ * debounce past. A blank enum whose kind default is genuinely `null` (no
+ * value means "let the backend decide", e.g. `step`) gets a leading
+ * "Automatic" choice that un-sets the param the same way clearing a text
+ * field does, since a plain choice list would otherwise leave no way back
+ * to unset once something else is picked.
  *
  * Same convention as the map lens' More popover (`features/map/editor.tsx`):
  * non-modal, and `onOpenChange` swallows every close reason except its own
@@ -13,7 +27,7 @@
  * dismisses it — the reader keeps tweaking while the chart re-renders live
  * underneath through `usePlotRender`.
  */
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { SlidersHorizontal, X } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import { Input } from "@/components/ui/input"
@@ -22,32 +36,80 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch"
 import type { PlotKindInfo, PlotParamFieldInfo } from "@/lib/api/client"
 
+/** Not a value any real choice list carries — `Select` needs a non-empty
+ * value for a genuinely unset field, since an empty string reads as "no
+ * selection" to the primitive rather than as a real, pickable item. */
+const AUTOMATIC_VALUE = "__automatic__"
+
 function fieldChoices(kind: PlotKindInfo, field: PlotParamFieldInfo): string[] {
   return field.role === "chart" ? kind.chart_types : (field.choices ?? [])
 }
 
-/** The field's current value, the kind's own default filled in when the
- * directive carries no override yet — directive params are always strings
- * (markdown attrs), so a boolean or number default stringifies the same way
- * a typed-in value would. */
-function fieldValue(field: PlotParamFieldInfo, values: Record<string, string>): string {
+/** The field's current value, an override folded over its own default —
+ * the chart field's "default" is `effectiveChart` (what the backend actually
+ * drew last render) rather than its static discovery default, so it reflects
+ * a chart implied by another param (e.g. `per`) instead of stale. Directive
+ * params are always strings (markdown attrs), so a boolean or number default
+ * stringifies the same way a typed-in value would. */
+function fieldValue(field: PlotParamFieldInfo, values: Record<string, string>, effectiveChart: string | null): string {
   const raw = values[field.name]
   if (raw !== undefined) return raw
+  if (field.role === "chart" && effectiveChart) return effectiveChart
   return field.default === null || field.default === undefined ? "" : String(field.default)
+}
+
+/** A text/number field's own local draft, so a keystroke never itself writes
+ * the attr — only losing focus or Enter does. Resyncs from the resolved
+ * value on every external change (an outside write, or the value the field
+ * opens with), never off local edits by itself. */
+function TextField({
+  field,
+  value,
+  onCommit,
+}: {
+  field: PlotParamFieldInfo
+  value: string
+  onCommit: (value: string) => void
+}) {
+  const [draft, setDraft] = useState(value)
+  useEffect(() => setDraft(value), [value])
+
+  const commit = () => {
+    if (draft !== value) onCommit(draft)
+  }
+
+  return (
+    <label className="flex items-center justify-between gap-2 py-0.5 text-xs text-muted-foreground">
+      {field.name}
+      <Input
+        aria-label={field.name}
+        type={field.type === "number" ? "number" : "text"}
+        value={draft}
+        className="h-6 w-28 text-xs"
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") e.currentTarget.blur()
+        }}
+      />
+    </label>
+  )
 }
 
 function ParamField({
   kind,
   field,
   values,
+  effectiveChart,
   onChange,
 }: {
   kind: PlotKindInfo
   field: PlotParamFieldInfo
   values: Record<string, string>
+  effectiveChart: string | null
   onChange: (name: string, value: string) => void
 }) {
-  const value = fieldValue(field, values)
+  const value = fieldValue(field, values, effectiveChart)
 
   if (field.type === "boolean") {
     return (
@@ -60,15 +122,27 @@ function ParamField({
 
   if (field.type === "enum") {
     const choices = fieldChoices(kind, field)
-    const items = choices.map((c) => ({ value: c, label: c }))
+    // A required field always has something to show; only an optional field
+    // whose own default is genuinely absent needs a way back to "unset".
+    const automatic = !field.required && field.default === null
+    const items = [
+      ...(automatic ? [{ value: AUTOMATIC_VALUE, label: "Automatic" }] : []),
+      ...choices.map((c) => ({ value: c, label: c })),
+    ]
+    const selected = value === "" ? AUTOMATIC_VALUE : value
     return (
       <div className="flex items-center justify-between gap-2 py-0.5 text-xs">
         <span className="text-muted-foreground">{field.name}</span>
-        <Select value={value} onValueChange={(v) => v && onChange(field.name, v)} items={items}>
+        <Select
+          value={selected}
+          onValueChange={(v) => v && onChange(field.name, v === AUTOMATIC_VALUE ? "" : v)}
+          items={items}
+        >
           <SelectTrigger aria-label={field.name} className="h-6 w-28" size="sm">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
+            {automatic && <SelectItem value={AUTOMATIC_VALUE}>Automatic</SelectItem>}
             {choices.map((c) => (
               <SelectItem key={c} value={c}>
                 {c}
@@ -80,27 +154,20 @@ function ParamField({
     )
   }
 
-  return (
-    <label className="flex items-center justify-between gap-2 py-0.5 text-xs text-muted-foreground">
-      {field.name}
-      <Input
-        aria-label={field.name}
-        type={field.type === "number" ? "number" : "text"}
-        value={value}
-        className="h-6 w-28 text-xs"
-        onChange={(e) => onChange(field.name, e.target.value)}
-      />
-    </label>
-  )
+  return <TextField field={field} value={value} onCommit={(v) => onChange(field.name, v)} />
 }
 
 export function ParamsPopover({
   kind,
   values,
+  effectiveChart,
   onChange,
 }: {
   kind: PlotKindInfo
   values: Record<string, string>
+  /** The last render's actual chart (`PlotRenderResponse.chart`), backing
+   * the chart field's displayed default. Null before anything has rendered. */
+  effectiveChart: string | null
   onChange: (name: string, value: string) => void
 }) {
   const [open, setOpen] = useState(false)
@@ -133,7 +200,14 @@ export function ParamsPopover({
         </div>
         <div className="flex flex-col gap-1">
           {kind.params.map((field) => (
-            <ParamField key={field.name} kind={kind} field={field} values={values} onChange={onChange} />
+            <ParamField
+              key={field.name}
+              kind={kind}
+              field={field}
+              values={values}
+              effectiveChart={effectiveChart}
+              onChange={onChange}
+            />
           ))}
         </div>
       </PopoverContent>
