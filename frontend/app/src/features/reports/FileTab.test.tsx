@@ -92,6 +92,14 @@ describe("FileTab", () => {
     // save/autosave indicator.
     expect(document.querySelector("input")).not.toBeInTheDocument()
     expect(screen.queryByText(/saved|saving/i)).not.toBeInTheDocument()
+    // ContentDropZone (the tab root's parent) is a plain overflow-hidden
+    // block, not a flex container, so the tab's own root has to size and
+    // scroll itself — the same classes RunTab/ChangesTab/ReportEditor carry.
+    expect(document.querySelector(".ProseMirror")!.closest(".overflow-y-auto")).toHaveClass(
+      "h-full",
+      "min-h-0",
+      "overflow-y-auto",
+    )
   })
 
   it("renders a non-markdown file as preformatted text, never through the editor", async () => {
@@ -101,13 +109,15 @@ describe("FileTab", () => {
     const pre = await screen.findByText(/co2limit: 0/)
     expect(pre.tagName).toBe("PRE")
     expect(document.querySelector(".ProseMirror")).not.toBeInTheDocument()
+    expect(pre.closest(".overflow-y-auto")).toHaveClass("h-full", "min-h-0", "overflow-y-auto")
   })
 
   it("surfaces the load error in place", async () => {
     http.route(workdirFile("docs/missing.md"), { detail: "File not found: docs/missing.md" }, 404)
     mount("docs/missing.md")
 
-    expect(await screen.findByText(/File not found: docs\/missing\.md/)).toBeInTheDocument()
+    const message = await screen.findByText(/File not found: docs\/missing\.md/)
+    expect(message.closest(".overflow-y-auto")).toHaveClass("h-full", "min-h-0", "overflow-y-auto")
   })
 
   it("requests the file inline as text, preserving a nested path raw", async () => {

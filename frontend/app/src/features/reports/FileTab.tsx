@@ -22,7 +22,7 @@ import { newReportEditor } from "./doc/editor"
 import { PlotDataProvider } from "./plot-data"
 import { ReportProjectContext } from "./report-context"
 
-const MARKDOWN_PATH = /\.mdx?$/i
+const MARKDOWN_PATH = /\.(md|markdown)$/i
 
 function MarkdownFile({ projectId, content }: { projectId: string; content: string }) {
   const [editor, setEditor] = useState<Editor | null>(null)
@@ -33,11 +33,11 @@ function MarkdownFile({ projectId, content }: { projectId: string; content: stri
     return () => created.destroy()
   }, [content])
 
-  if (!editor) return null
+  if (!editor) return <DetailSkeleton />
   return (
     <PlotDataProvider>
       <ReportProjectContext.Provider value={projectId}>
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="h-full min-h-0 overflow-y-auto">
           <div className="report-doc mx-auto px-8 py-10">
             <EditorContent editor={editor} />
           </div>
@@ -57,7 +57,7 @@ export default function FileTab() {
 
   if (error) {
     return (
-      <div className="p-6">
+      <div className="h-full min-h-0 overflow-y-auto p-6">
         <ErrorState error={error} onRetry={() => void refetch()} className="rounded-lg border p-6" />
       </div>
     )
@@ -67,7 +67,7 @@ export default function FileTab() {
   if (MARKDOWN_PATH.test(path)) return <MarkdownFile projectId={projectId} content={content} />
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto p-6">
+    <div className="h-full min-h-0 overflow-y-auto p-6">
       <pre className="whitespace-pre-wrap font-mono text-sm">{content}</pre>
     </div>
   )

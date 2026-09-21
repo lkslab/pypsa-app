@@ -1,5 +1,6 @@
 import type { RuleAggregate, RunJob, RunJobsResponse } from "@/lib/api/client"
 import { parseServerDate } from "@/lib/format"
+import { encodeUrlPath } from "@/lib/url-path"
 
 export interface Lane {
   rule: string
@@ -174,7 +175,7 @@ export function totalCpuSeconds(rules: RuleAggregate[]): number | null {
 
 /** A job's console log, served as text through the app's outputs endpoint. */
 export function jobLogHref(runId: string, logPath: string): string {
-  return `/api/v1/runs/${runId}/outputs/${logPath.split("/").map(encodeURIComponent).join("/")}?format=text`
+  return `/api/v1/runs/${runId}/outputs/${encodeUrlPath(logPath)}?format=text`
 }
 
 /** "key=value" pairs, in the order the job reported them. Null when there are none. */

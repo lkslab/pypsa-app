@@ -16,6 +16,7 @@ import { useMemo } from "react"
 import { create } from "zustand"
 import { persist } from "zustand/middleware"
 import { matchPath } from "react-router"
+import { encodeUrlPath } from "@/lib/url-path"
 
 /** The artifacts the workspace can hold as tabs. */
 export type TabDescriptor =
@@ -118,19 +119,25 @@ const isEntry = (e: unknown): e is TabEntry =>
 
 const str = (v: unknown) => (typeof v === "string" && v ? v : null)
 
-/** Percent-encode a workdir-relative path segment by segment, keeping the slashes
- * literal — `resolveTab`'s splat match hands the encoded form back unchanged
- * (react-router does not decode it), so decoding there is this function's exact
- * inverse. Shared with `lib/open.ts`'s `projectPath`, the other place a file
- * descriptor becomes a URL. */
-export const encodeFilePath = (path: string): string => path.split("/").map(encodeURIComponent).join("/")
+/** `decodeURIComponent`, falling back to the raw value on a malformed escape
+ * (a stray `%` in a filename, e.g. `50%.md`) — the same fallback convention
+ * react-router's own path decoding uses. `resolveTab` runs inside `UrlSync`,
+ * which renders above the app's only `ErrorBoundary`, so a throw here would
+ * white-screen the whole shell instead of just showing the wrong-looking path. */
+function safeDecodeURIComponent(value: string): string {
+  try {
+    return decodeURIComponent(value)
+  } catch {
+    return value
+  }
+}
 
 /** Serialize a tab's stored addressable state back into a URL. Inverse of resolveTab. */
 export function tabPath(projectId: string, entry: TabEntry): string {
   const { desc, state } = entry
   const base = `/projects/${projectId}`
   if (desc.kind === "changes") return `${base}/changes`
-  if (desc.kind === "file") return `${base}/files/${encodeFilePath(desc.path)}`
+  if (desc.kind === "file") return `${base}/files/${encodeUrlPath(desc.path)}`
   if (desc.kind === "report") {
     const mode = str(state.mode)
     const params = new URLSearchParams()
@@ -216,12 +223,12 @@ export function resolveTab(pathname: string, search = ""): ResolvedTab | null {
   }
   // A splat, not a single `:id` segment — a project file's path is its own
   // identity and may be nested (react-router does not decode it for us, so
-  // this is the one place that undoes `encodeFilePath`).
+  // this is the one place that undoes `encodeUrlPath`).
   const file = matchPath("/projects/:projectId/files/*", pathname)
   if (file?.params.projectId && file.params["*"]) {
     return {
       projectId: file.params.projectId,
-      desc: { kind: "file", path: decodeURIComponent(file.params["*"]) },
+      desc: { kind: "file", path: safeDecodeURIComponent(file.params["*"]) },
       addressable: {},
     }
   }

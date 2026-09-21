@@ -89,7 +89,9 @@ function TabLabel({ desc }: { desc: TabDescriptor }) {
     return (
       <>
         <File className="size-3.5 shrink-0 opacity-60" />
-        <span className="truncate">{desc.path.split("/").pop() || desc.path}</span>
+        <span className="truncate" title={desc.path}>
+          {desc.path.split("/").pop() || desc.path}
+        </span>
       </>
     )
   return (

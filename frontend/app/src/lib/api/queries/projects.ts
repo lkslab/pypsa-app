@@ -7,6 +7,7 @@ import { useNavigate } from "react-router"
 import { ROLE_LABEL, type ProjectRole } from "@/lib/roles"
 import { revealTasks } from "@/stores/shell"
 import { closeDeletedTab, removeProjectTabs } from "@/stores/tabs"
+import { encodeUrlPath } from "@/lib/url-path"
 import { runTask } from "../tasks"
 import {
   api,
@@ -124,7 +125,7 @@ export function useWorkdirFile(projectId: string | undefined, path: string | und
           pathSerializer: (pathname, pathParams) =>
             pathname
               .replace("{project_id}", encodeURIComponent(String(pathParams.project_id)))
-              .replace("{path}", String(pathParams.path).split("/").map(encodeURIComponent).join("/")),
+              .replace("{path}", encodeUrlPath(String(pathParams.path))),
         }),
       ) as string,
     enabled: !!projectId && !!path,
