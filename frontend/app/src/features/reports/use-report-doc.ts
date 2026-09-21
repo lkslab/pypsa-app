@@ -70,6 +70,15 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
   // The metadata as the pending save will read it, since setState is not immediate.
   const current = useRef<ReportResponse | null>(null)
   const editorRef = useRef<Editor | null>(null)
+  // Bumped every time a conflict adopts the server's copy. A save queued in
+  // `chain` behind the one that conflicted captured its markdown before that
+  // adoption, but by the time its turn comes up `current.current.updated_at`
+  // already matches the newly adopted token — so, read fresh, it would look
+  // like a legitimate save and succeed, silently overwriting the co-author's
+  // version with stale content. `flush` captures the generation a save is
+  // queued under; `send` compares it against the live one and drops the send
+  // if a conflict landed in between.
+  const conflictGen = useRef(0)
   const apply = useCallback((next: ReportResponse) => {
     current.current = next
     setMeta(next)
@@ -84,7 +93,16 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
   // cleanup in the same synchronous pass that calls `flush`, so a snapshot
   // taken here, after that destroy has already happened, would read nothing.
   const send = useCallback(
-    async (meta: ReportResponse, markdown: string) => {
+    async (meta: ReportResponse, markdown: string, generation: number) => {
+      if (generation !== conflictGen.current) {
+        // A conflict adopted the server's copy after this save was queued but
+        // before its turn came up. Drop it rather than send it: the stash and
+        // the adopted content stay exactly as the conflict left them, and the
+        // dropped edit is not a clean save, so the beat must not claim it is.
+        setSaveError("This report changed elsewhere. A later edit was not saved.")
+        markDirty(tabKey({ kind: "report", reportId: meta.id }))
+        return
+      }
       try {
         // The token, read fresh here rather than off the `meta` this save was
         // queued with: this save sat behind another one in `chain`, and by
@@ -105,6 +123,7 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
         clearDirty(tabKey({ kind: "report", reportId: meta.id }))
       } catch (thrown) {
         if (thrown instanceof ReportConflictError && thrown.current) {
+          conflictGen.current += 1
           const server = thrown.current
           const latest = current.current
           // The edit that lost the race is not thrown away — it stashes exactly
@@ -167,9 +186,10 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
     const liveEditor = editorRef.current
     if (!meta?.id || !liveEditor) return chain.current
     const markdown = editorMarkdown(liveEditor)
+    const generation = conflictGen.current
     // `send` never throws — it catches everything itself — so `chain` never
     // rejects and a second, onRejected callback here would be dead code.
-    chain.current = chain.current.then(() => send(meta, markdown))
+    chain.current = chain.current.then(() => send(meta, markdown, generation))
     return chain.current
   }, [send])
 
@@ -181,8 +201,11 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
 
   const schedule = useCallback(() => {
     if (!current.current?.id) return
+    // Only on the rising edge — every keystroke re-arms the debounce timer,
+    // but re-rendering (and rebinding the beforeunload listener) for each one
+    // would be wasted work the guard doesn't need.
+    if (!pending.current) setPendingTick((t) => t + 1)
     pending.current = true
-    setPendingTick((t) => t + 1)
     if (timer.current) clearTimeout(timer.current)
     timer.current = setTimeout(() => void flush(), SAVE_DEBOUNCE_MS)
   }, [flush])

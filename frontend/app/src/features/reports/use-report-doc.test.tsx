@@ -191,6 +191,68 @@ describe("useReportDoc", () => {
     expect(putBodies[1]).toMatchObject({ updated_at: "2026-08-04T10:00:01" })
   })
 
+  it("aborts a save queued behind a conflict instead of silently overwriting the adopted version", async () => {
+    // Same custom fetch mock as above: a first PUT that resolves on command,
+    // so a second edit's save is genuinely queued (not yet sent) when the
+    // first one's answer arrives.
+    const putBodies: unknown[] = []
+    let resolveFirstPut!: (response: Response) => void
+    const firstPutGate = new Promise<Response>((resolve) => {
+      resolveFirstPut = resolve
+    })
+    const json = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: Request | string, init?: RequestInit) => {
+        const request = typeof input === "string" ? new Request(input, init) : input
+        if (request.method !== "PUT") return json(report())
+        const text = await request.clone().text()
+        const body = text ? JSON.parse(text) : null
+        putBodies.push(body)
+        if (putBodies.length === 1) return firstPutGate
+        // Reaching the network at all is the bug: this PUT would carry the
+        // stale pre-conflict markdown, silently overwriting what the app
+        // just adopted from the co-author who saved first.
+        return json(report({ updated_at: "should-never-land" }))
+      }),
+    )
+
+    const { result } = setup()
+    await waitFor(() => expect(result.current.editor).toBeTruthy())
+
+    type(result, " First.")
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(900)
+    })
+    await waitFor(() => expect(putBodies).toHaveLength(1))
+
+    // A second edit while the first save is still in flight: its own save
+    // is queued behind the first, not sent yet.
+    type(result, " Second.")
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(900)
+    })
+    expect(putBodies).toHaveLength(1)
+
+    // The first save 409s: a co-author saved first.
+    const theirs = report({ markdown: "Theirs.", updated_at: "2026-08-04T11:00:00" })
+    await act(async () => {
+      resolveFirstPut(json({ detail: { message: "changed", report: theirs } }, 409))
+    })
+    await waitFor(() => expect(result.current.report?.markdown).toBe("Theirs."))
+
+    // The queued second save must never reach the network at all.
+    expect(putBodies).toHaveLength(1)
+    expect(result.current.editor?.getText()).toContain("Theirs.")
+    expect(result.current.editor?.getText()).not.toContain("Second.")
+    // The stash the conflict wrote must survive — a "successful" queued save
+    // would otherwise clear it along with the edit it protects.
+    expect(peekStash("r1")).toBeTruthy()
+    // Dropping a queued edit is not a clean save — the beat must say so.
+    expect(result.current.saveState).not.toBe("saved")
+  })
+
   it("flushes a pending save when the tab closes", async () => {
     http.route("/api/v1/reports/r1", report())
     const { result, unmount } = setup()
