@@ -22,6 +22,7 @@ from pypsa_app.backend.services.network_queries import (
     delete_network_and_record,
     list_all_networks_page,
 )
+from pypsa_app.backend.settings import settings
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -48,7 +49,11 @@ def delete_network_admin(
     if not network:
         raise HTTPException(404, "Network not found")
 
-    access = effective_role(admin, network.project)
+    access = effective_role(
+        admin,
+        network.project,
+        instance_visible_enabled=settings.sharing_instance_visible_enabled,
+    )
     # via_admin always resolves to OWNER, so it must be audited explicitly or
     # satisfies would silently wave it through.
     if access.via_admin or not satisfies(access, ProjectRole.EDITOR):

@@ -65,7 +65,14 @@ describe("EditProjectDialog", () => {
 
   it("offers no instance-visible switch in local mode, since there is no one to share with", async () => {
     const http = stubFetch()
-    http.route("/api/v1/version/", { ...VERSION, mode: "local", auth_enabled: false, runs_enabled: true })
+    http.route("/api/v1/version/", {
+      ...VERSION,
+      mode: "local",
+      auth_enabled: false,
+      runs_enabled: true,
+      // The real backend always answers both sharing flags false in local mode.
+      sharing: { instance_visible: false, member_lookup: false },
+    })
     http.route(`/api/v1/projects/${PROJECT_ID}`, {
       ...PROJECT,
       path: "/home/ada/wf",

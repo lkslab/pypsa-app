@@ -1,6 +1,6 @@
 import { format } from "date-fns"
 import { Bot, Check, CircleStop, Copy, Info, RotateCw, TriangleAlert, Unplug } from "lucide-react"
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Link } from "react-router"
 import { Message, MessageContent } from "@/components/ai-elements/message"
 import { Reasoning } from "@/components/ai-elements/reasoning"
@@ -227,13 +227,16 @@ function TurnActions({ view, isLast }: { view: TurnView; isLast?: boolean }) {
   const text = partsText(view.parts)
   const { usage } = view
   const [copied, setCopied] = useState(false)
+  const resetTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => () => clearTimeout(resetTimer.current), [])
 
   const empty = !text && !usage && !view.createdAt
 
   const copy = async () => {
     if (await copyToClipboard(text)) {
       setCopied(true)
-      setTimeout(() => setCopied(false), 1500)
+      clearTimeout(resetTimer.current)
+      resetTimer.current = setTimeout(() => setCopied(false), 1500)
     }
   }
 

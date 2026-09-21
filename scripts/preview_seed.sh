@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# Seed a freshly deployed preview: one project plus one snakemake run of the
-# fixture workflow's network target, then import the run's network output.
-# The app's network therefore comes from a real run with real logs.
-# Idempotent, a stack that already has a project is left alone.
+# Seed a freshly deployed preview: one "seed" project with one snakemake run of
+# the fixture workflow's network target, that run's imported network output, and
+# two bundled example networks (eur-validation-run, scigrid-de) for reviewers to
+# browse. Everything lands in the seed project. The run's network comes from a
+# real run with real logs; the examples ship in seed-networks/ so seeding never
+# depends on an external download.
+# Idempotent, a stack that already holds the seed project is left alone.
 # Run from the deployed checkout root. Usage: preview_seed.sh <base-url>
 #   <base-url>  app root, e.g. https://pr-7.dev.pypsa.org (a bare port is
 #               treated as http://127.0.0.1:<port> for local runs).
@@ -14,6 +17,9 @@ API="${BASE%/}/api/v1"
 JAR=$(mktemp)
 NC=$(mktemp)
 trap 'rm -f "$JAR" "$NC"' EXIT
+
+# Bundled example networks live next to this script in the checkout.
+SEED_NETWORKS="$(cd "$(dirname "${BASH_SOURCE[0]}")/seed-networks" && pwd)"
 
 # Pin the app host to a specific IP (local traefik) when seeding from behind the
 # ingress, so calls skip the Cloudflare edge and its IP allowlist. Set
@@ -40,7 +46,9 @@ api POST /auth/setup -H 'Content-Type: application/json' \
 api POST /auth/login -H 'Content-Type: application/json' \
   -d '{"identifier":"dev","password":"dev-preview-pw"}' -o /dev/null
 
-if [[ $(api GET "/projects/" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["data"]))') -gt 0 ]]; then
+# Look for the seed project specifically: a fresh admin already owns an
+# auto-created personal project, so a bare project count is never zero.
+if [[ $(api GET "/projects/" | python3 -c 'import json,sys; print(sum(1 for p in json.load(sys.stdin)["data"] if p["name"] == "seed"))') -gt 0 ]]; then
   echo "already seeded"
   exit 0
 fi
@@ -82,23 +90,18 @@ import json, sys
 print(next(e["path"] for e in json.load(sys.stdin)["entries"] if e["path"].endswith("results/network.nc")))')
 dl=$(api GET "/runs/$rid/outputs/$ncpath" -o "$NC" -w "%{http_code}")
 [[ "$dl" == 200 ]] || { echo "network download returned $dl" >&2; exit 1; }
-api POST /networks/ -F "file=@$NC;filename=network.nc" -o /dev/null
+api POST /networks/ -F "file=@$NC;filename=network.nc" -F "project_id=$pid" -o /dev/null
 
-# A realistic pypsa-eur network for reviewers to browse. Cached on the mbp
-# devbox once (survives the per-stack rsync --delete); delete the file to refresh.
-EUR="$HOME/dev/previews/eur-validation-run.nc"
-if [[ ! -s "$EUR" ]]; then
-  mkdir -p "$(dirname "$EUR")"
-  curl -sfL --max-time 120 -u "PWwyPZL3nGQ2q9n:" \
-    "https://tubcloud.tu-berlin.de/public.php/webdav/eur-validation-run.nc" -o "$EUR.tmp" \
-    && mv "$EUR.tmp" "$EUR" || { rm -f "$EUR.tmp"; echo "eur validation network download failed, skipping" >&2; }
-fi
-[[ -s "$EUR" ]] && api POST /networks/ -F "file=@$EUR;filename=eur-validation-run.nc" -o /dev/null
+# Two realistic example networks for reviewers to browse: a pypsa-eur validation
+# run and a solved SciGRID model of the German grid. Both ship in the checkout,
+# so seeding never depends on an external download.
+api POST /networks/ -F "file=@$SEED_NETWORKS/eur-validation-run.nc;filename=eur-validation-run.nc" -F "project_id=$pid" -o /dev/null
+api POST /networks/ -F "file=@$SEED_NETWORKS/scigrid-de.nc;filename=scigrid-de.nc" -F "project_id=$pid" -o /dev/null
 
-# The import is a queued task. Confirm it landed before calling the seed good.
-for _ in $(seq 1 12); do
-  [[ $(api GET "/networks/" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["data"]))') -gt 0 ]] && { echo "seeded project, run, and its network output"; exit 0; }
+# The imports are queued tasks. Confirm all three landed before calling it good.
+for _ in $(seq 1 24); do
+  [[ $(api GET "/networks/?project_id=$pid" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["data"]))') -ge 3 ]] && { echo "seeded project, run, run network, and two example networks"; exit 0; }
   sleep 5
 done
-echo "network import did not land" >&2
+echo "network imports did not all land" >&2
 exit 1

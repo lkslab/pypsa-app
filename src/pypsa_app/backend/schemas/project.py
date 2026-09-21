@@ -8,6 +8,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from pypsa_app.backend.models import ProjectRole, RunStatus
+from pypsa_app.backend.schemas.auth import UserPublicResponse
 from pypsa_app.backend.schemas.common import ListMeta
 
 
@@ -211,3 +212,67 @@ class ProjectListMeta(ListMeta):
 class ProjectListResponse(BaseModel):
     data: list[ProjectResponse]
     meta: ProjectListMeta
+
+
+class ProjectMemberResponse(BaseModel):
+    """One user's role on a project, as the membership list shows it."""
+
+    user: UserPublicResponse
+    role: ProjectRole
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class ProjectMemberAdd(BaseModel):
+    """Add an existing, already-known user to a project by id."""
+
+    user_id: UUID
+    role: ProjectRole = ProjectRole.VIEWER
+
+
+class ProjectMemberRoleUpdate(BaseModel):
+    """Change one member's role."""
+
+    role: ProjectRole
+
+
+class ProjectMemberListResponse(BaseModel):
+    data: list[ProjectMemberResponse]
+
+
+class MemberLookupResponse(BaseModel):
+    """Users an owner's search box can offer to add."""
+
+    data: list[UserPublicResponse]
+
+
+class AdminProjectResponse(BaseModel):
+    """A project row as the admin project list reports it.
+
+    Unlike ``ProjectResponse``, ``instance_visible`` is the raw stored value,
+    never masked by whether instance-wide visibility is currently enabled —
+    an admin auditing projects needs to see what is actually on the row.
+    Ownership and content are reported as counts plus the owner list, not the
+    caller's own role, since this list has no "caller's role" to speak of.
+    """
+
+    id: UUID
+    name: str
+    is_personal: bool
+    instance_visible: bool
+    owners: list[UserPublicResponse]
+    member_count: int
+    network_count: int
+    run_count: int
+    report_count: int
+    session_count: int
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class AdminProjectListResponse(BaseModel):
+    data: list[AdminProjectResponse]
+    meta: ListMeta

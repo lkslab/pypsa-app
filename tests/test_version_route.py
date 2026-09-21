@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.version import router as version_router
-from pypsa_app.backend.settings import Settings
+from pypsa_app.backend.settings import Settings, settings
 
 
 @pytest.fixture
@@ -31,3 +31,25 @@ def test_map_style_url_is_not_server_only() -> None:
     """Both fields must be settable in local mode, not just server mode."""
     s = Settings(mode="local", map_style_url="https://x")
     assert s.map_style_url == "https://x"
+
+
+def test_sharing_is_both_false_in_local_mode(app: FastAPI) -> None:
+    """Local mode is single-user, so neither sharing capability means anything."""
+    client = TestClient(app)
+
+    body = client.get("/version/").json()
+
+    assert body["sharing"] == {"instance_visible": False, "member_lookup": False}
+
+
+def test_sharing_mirrors_the_settings_in_server_mode(
+    app: FastAPI, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "mode", "server")
+    monkeypatch.setattr(settings, "sharing_instance_visible_enabled", False)
+    monkeypatch.setattr(settings, "sharing_member_lookup_enabled", True)
+    client = TestClient(app)
+
+    body = client.get("/version/").json()
+
+    assert body["sharing"] == {"instance_visible": False, "member_lookup": True}

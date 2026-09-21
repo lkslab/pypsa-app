@@ -42,6 +42,8 @@ export interface AuthState {
   isAdmin: boolean
   /** The administration surface is meaningful — there are other accounts to manage. */
   canAdminister: boolean
+  /** Which sharing settings are on, from `version.sharing`. Both false in local mode, where neither means anything. */
+  sharing: { instanceVisible: boolean; memberLookup: boolean }
 }
 
 export const AuthContext = createContext<AuthState>({
@@ -59,6 +61,7 @@ export const AuthContext = createContext<AuthState>({
   oidcProviderName: null,
   isAdmin: false,
   canAdminister: false,
+  sharing: { instanceVisible: false, memberLookup: false },
 })
 
 /**
