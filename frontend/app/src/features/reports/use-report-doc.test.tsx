@@ -63,6 +63,37 @@ beforeEach(() => {
 const isDirty = () => !!useDirtyStore.getState().keys["report:r1"]
 
 describe("useReportDoc", () => {
+  it("stays idle with no edits — an open tab issues no save", async () => {
+    http.route("/api/v1/reports/r1", report())
+    const { result } = setup()
+    await waitFor(() => expect(result.current.editor).toBeTruthy())
+
+    // Several debounce beats, not just one — a save that re-arms itself
+    // (e.g. from `setEditable` emitting its own update) would show up here.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000)
+    })
+
+    expect(puts()).toHaveLength(0)
+  })
+
+  it("a viewer issues no save and never marks the tab dirty", async () => {
+    http.route("/api/v1/reports/r1", report({ effective_role: "viewer" }))
+    const { result } = setup()
+    await waitFor(() => expect(result.current.editor).toBeTruthy())
+
+    // Queued only now — the initial mount's own GET must not steal a reply
+    // meant for a save. Consumed only if something spuriously saves anyway —
+    // a real server would refuse a viewer's write.
+    http.reply({ detail: "Forbidden" }, 403)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000)
+    })
+
+    expect(puts()).toHaveLength(0)
+    expect(isDirty()).toBe(false)
+  })
+
   it("debounces a burst of edits into one save", async () => {
     http.route("/api/v1/reports/r1", report())
     const { result } = setup()
@@ -107,6 +138,59 @@ describe("useReportDoc", () => {
     expect(puts()[1].body).toMatchObject({ updated_at: "2026-08-04T10:00:01" })
   })
 
+  it("keeps a queued save's token in step with the one that lands first", async () => {
+    // A custom fetch mock, not the shared stub: this needs a first PUT whose
+    // response resolves on command, so a second edit can be made — and its
+    // own save queued — while the first is still in flight.
+    const putBodies: unknown[] = []
+    let resolveFirstPut!: (response: Response) => void
+    const firstPutGate = new Promise<Response>((resolve) => {
+      resolveFirstPut = resolve
+    })
+    const json = (body: unknown) =>
+      new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } })
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: Request | string, init?: RequestInit) => {
+        const request = typeof input === "string" ? new Request(input, init) : input
+        if (request.method !== "PUT") return json(report())
+        const text = await request.clone().text()
+        const body = text ? JSON.parse(text) : null
+        putBodies.push(body)
+        if (putBodies.length === 1) return firstPutGate
+        return json(report({ updated_at: (body as { updated_at: string }).updated_at }))
+      }),
+    )
+
+    const { result } = setup()
+    await waitFor(() => expect(result.current.editor).toBeTruthy())
+
+    type(result, " First.")
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(900)
+    })
+    await waitFor(() => expect(putBodies).toHaveLength(1))
+
+    // A second edit while the first save is still in flight: its own save
+    // is queued behind the first, not sent yet.
+    type(result, " Second.")
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(900)
+    })
+    expect(putBodies).toHaveLength(1)
+
+    // The first save lands with a fresh token.
+    await act(async () => {
+      resolveFirstPut(json(report({ updated_at: "2026-08-04T10:00:01" })))
+    })
+
+    // The queued save must read that fresh token at send time, not the one
+    // it captured before the first save landed — otherwise it 409s against
+    // the app's own just-completed save and wipes the second edit.
+    await waitFor(() => expect(putBodies).toHaveLength(2))
+    expect(putBodies[1]).toMatchObject({ updated_at: "2026-08-04T10:00:01" })
+  })
+
   it("flushes a pending save when the tab closes", async () => {
     http.route("/api/v1/reports/r1", report())
     const { result, unmount } = setup()
@@ -137,6 +221,43 @@ describe("useReportDoc", () => {
     expect(result.current.saveState).toBe("saved")
     expect(toast.warning).toHaveBeenCalled()
     expect(peekStash("r1")?.report.markdown).toContain("Mine.")
+  })
+
+  it("stashes the losing edit with the server's own token, so a restored draft can actually save", async () => {
+    http.route("/api/v1/reports/r1", report())
+    const first = setup()
+    await waitFor(() => expect(first.result.current.editor).toBeTruthy())
+
+    type(first.result, " Mine.")
+    const theirs = report({ markdown: "Theirs.", updated_at: "2026-08-04T11:00:00" })
+    http.reply({ detail: { message: "changed", report: theirs } }, 409)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(900)
+    })
+    await waitFor(() => expect(first.result.current.report?.markdown).toBe("Theirs."))
+
+    // The stash must carry the server's now-current token, not the one the
+    // rejected write was based on — otherwise a save from the restored draft
+    // 409s again immediately and the edit can never land.
+    expect(peekStash("r1")?.report.updated_at).toBe("2026-08-04T11:00:00")
+
+    first.unmount()
+
+    // Reopen: the server now describes the adopted version, and the stash
+    // (still holding "Mine.") wins the seed.
+    http.route("/api/v1/reports/r1", theirs)
+    const { result } = setup()
+    await waitFor(() => expect(result.current.editor).toBeTruthy())
+    expect(result.current.editor?.getText()).toContain("Mine.")
+
+    http.reply(report({ markdown: "Mine. More.", updated_at: "2026-08-04T12:00:00" }))
+    act(() => result.current.editor!.chain().focus("end").insertContent(" More.").run())
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(900)
+    })
+
+    await waitFor(() => expect(result.current.saveState).toBe("saved"))
+    expect(result.current.report?.updated_at).toBe("2026-08-04T12:00:00")
   })
 
   it("reports a failed save rather than pretending it landed", async () => {
@@ -203,6 +324,20 @@ describe("useReportDoc", () => {
     expect(result.current.editor?.getText()).toContain("Mine.")
     expect(result.current.saveState).toBe("error")
     expect(result.current.saveError).toBe("Report not found")
+  })
+
+  it("arms the beforeunload guard while a save is merely pending, not only once one has failed", async () => {
+    http.route("/api/v1/reports/r1", report())
+    const { result } = setup()
+    await waitFor(() => expect(result.current.editor).toBeTruthy())
+
+    // Still inside the 800ms debounce window — nothing has failed, nothing
+    // has even been sent yet.
+    type(result, " Mid-debounce.")
+    const event = new Event("beforeunload", { cancelable: true })
+    window.dispatchEvent(event)
+
+    expect(event.defaultPrevented).toBe(true)
   })
 
   it("renames through the same debounced save", async () => {

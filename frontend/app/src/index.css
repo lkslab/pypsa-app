@@ -255,7 +255,10 @@
   #root *::after {
     overflow: visible !important;
   }
-  [data-block] {
+  .report-doc [data-type="rowContainer"],
+  .report-doc [data-type="plotDirective"],
+  .report-doc [data-type="figureDirective"],
+  .report-doc [data-type="calloutNode"] {
     break-inside: avoid;
   }
   h2,

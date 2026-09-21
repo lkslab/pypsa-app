@@ -5,7 +5,7 @@
  * source view. `ReportTab` supplies the id and what to render when the
  * report is gone; everything else is this component's own.
  */
-import type { ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { EditorContent } from "@tiptap/react"
 import { Check, CloudOff, Loader2, MoreHorizontal, Trash2 } from "lucide-react"
 import { DetailSkeleton } from "@/components/skeletons"
@@ -36,6 +36,18 @@ export default function ReportEditor({
     useReportDoc(reportId)
   const { data: project } = useProject(report?.project_id)
 
+  // The input's own text, decoupled from the committed name: a blank field
+  // reads as "still typing", not as a rename to nothing, so clearing the
+  // title to type a fresh one never blanks the committed name (and with it
+  // the tab label) mid-edit. Resyncs whenever the committed name itself
+  // changes — the initial load, a conflict's adoption, or this input's own
+  // committed edit landing back unchanged.
+  const reportName = report?.name
+  const [titleDraft, setTitleDraft] = useState(reportName ?? "")
+  useEffect(() => {
+    if (reportName !== undefined) setTitleDraft(reportName)
+  }, [reportName])
+
   // A surface pointing at a report that is gone (deleted elsewhere, stale deep
   // link). Without this the document sits on its spinner forever.
   if (error || (!isLoading && !report)) {
@@ -44,6 +56,14 @@ export default function ReportEditor({
   if (!report || !editor) return <DetailSkeleton />
 
   const editable = canEdit(report.effective_role)
+
+  const onTitleChange = (value: string) => {
+    setTitleDraft(value)
+    // An empty or whitespace-only title never commits — the report keeps its
+    // last real name (and the tab its last real label) until the user types
+    // one. The input itself still shows the blank field and its placeholder.
+    if (value.trim()) rename(value)
+  }
 
   return (
     <div className="flex h-full flex-col print:h-auto">
@@ -100,11 +120,11 @@ export default function ReportEditor({
         <div className="report-doc mx-auto px-8 py-10 print:max-w-none print:p-0">
           <input
             className="report-title w-full border-none bg-transparent leading-tight font-semibold text-foreground outline-none placeholder:text-muted-foreground/50"
-            value={report.name}
+            value={titleDraft}
             placeholder="Untitled report"
             readOnly={!editable}
             aria-label="Report title"
-            onChange={(e) => rename(e.target.value)}
+            onChange={(e) => onTitleChange(e.target.value)}
           />
           <div className="mt-1 mb-8 text-xs text-muted-foreground">
             {project ? project.name : "…"} · Updated {formatRelative(report.updated_at)}

@@ -186,6 +186,28 @@ describe("ReportTab", () => {
     vi.useRealTimers()
   })
 
+  it("clears the title input without ever saving a blank name", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    http.route("/api/v1/reports/r1", report())
+    setup()
+
+    const title = await screen.findByRole("textbox", { name: "Report title" })
+    fireEvent.change(title, { target: { value: "  " } })
+    expect(title).toHaveValue("  ")
+
+    await vi.advanceTimersByTimeAsync(900)
+    expect(http.requests.some((r) => r.method === "PUT")).toBe(false)
+
+    // Typing a real name afterwards still commits normally.
+    fireEvent.change(title, { target: { value: "New name" } })
+    http.reply(report({ name: "New name", updated_at: "2026-08-04T10:05:00" }))
+    await vi.advanceTimersByTimeAsync(900)
+
+    const put = http.requests.find((r) => r.method === "PUT")
+    expect(put?.body).toMatchObject({ name: "New name" })
+    vi.useRealTimers()
+  })
+
   it("shows the placeholder title and the ghost line for an empty report", async () => {
     http.route("/api/v1/reports/r1", report({ name: "", markdown: "" }))
     setup()

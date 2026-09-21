@@ -132,7 +132,10 @@ npx openapi-typescript ../../openapi.json -o src/lib/api/schema.d.ts
   and undo the code split. `features/tables` renders a network tab's component tables. `features/map`
   renders a network tab's map lens over three record-backed endpoints, `GET /networks/{id}/map` for
   geometry, `GET /networks/{id}/map/metrics` for PyPSA's capacity statistics per bus and carrier,
-  and `GET /networks/{id}/map/frames` for per-step energy balance and flow.
+  and `GET /networks/{id}/map/frames` for per-step energy balance and flow. `features/reports`
+  renders a report as one always-editable Tiptap document over a markdown body (`doc/` holds the
+  editor seam and the directive node schema), autosaved on an 800ms debounce with conflict
+  adoption and stash-and-recover on a failed save (`use-report-doc.ts`).
 - `src/components/` — cross-feature UI. `shell/` is the app chrome (`AppShell`, tab strip, URL
   sync, `AppDialogs.tsx` as the dialog host, see below); `niko-table/` is a vendored table
   subsystem exempted from some lint rules (see Lint below); `ui/` is shadcn primitives;
@@ -149,12 +152,10 @@ npx openapi-typescript ../../openapi.json -o src/lib/api/schema.d.ts
   - `lib/api/`: `client.ts` (openapi-fetch) is the HTTP boundary; `queries/` is the cached
     reads/writes — one file per domain plus `keys.ts` for cache-key factories — re-exported
     through the `queries/index.ts` barrel, which is what everything outside `lib/api/` imports
-    (`@/lib/api/queries`). Three call sites are sanctioned to bypass it with the raw `api` client:
-    `stores/auth.ts` (session bootstrap, decided before the query cache exists) and
-    `features/reports/data.ts` + `features/reports/stat-batcher.ts` (composite readers that fan
-    out and reshape several requests; `stat-batcher.ts` batches a tick's chart-block reads into
-    one `/statistics/batch` call). `lib/api/tasks.ts`, the polling transport the task-backed
-    mutations are built on, is not among the exceptions — it lives inside `lib/api/`.
+    (`@/lib/api/queries`). One call site is sanctioned to bypass it with the raw `api` client:
+    `stores/auth.ts` (session bootstrap, decided before the query cache exists). `lib/api/tasks.ts`,
+    the polling transport the task-backed mutations are built on, is not among the exceptions — it
+    lives inside `lib/api/`.
   - `lib/storage.ts` is the one sanctioned direct-`localStorage` path (`readString`/`writeString`/
     `readJson`/`writeJson`): raw `localStorage` throws in a private window or on a full quota, so
     these helpers catch that and degrade to `null` / a no-op. zustand's `persist` middleware is the
@@ -194,7 +195,7 @@ barrel); overrides exempt test files, `niko-table/**` (`only-export-components`,
 lazy-load deep feature paths for code-splitting.
 
 **Fast Refresh:** component files export only components; constants/hooks/helpers live in
-sibling `.ts` files (e.g. `ui/*-variants.ts`, `reports/widget-registry.ts`, `stores/tab-context.ts`
+sibling `.ts` files (e.g. `ui/*-variants.ts`, `reports/use-report-doc.ts`, `stores/tab-context.ts`
 vs `tab-providers.tsx`).
 
 ## Running Tests

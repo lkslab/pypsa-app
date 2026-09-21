@@ -5,12 +5,13 @@
  * document mutates through ProseMirror transactions on every keystroke, and
  * mirroring that into a rerun-on-every-edit React state would fight the
  * editor rather than host it. A save reads the editor fresh
- * (`editorMarkdown`) at send time, the same way the CodeMirror editor this
- * replaces read its own text at parse time. Metadata — name, timestamps,
- * project and role — is small and does live in React state, since renaming
- * and the saved/saving beat need to rerender.
+ * (`editorMarkdown`) at flush time — the moment the debounce fires or the
+ * tab closes — the same way the CodeMirror editor this replaces read its own
+ * text at parse time. Metadata — name, timestamps, project and role — is
+ * small and does live in React state, since renaming and the saved/saving
+ * beat need to rerender.
  *
- * Saves are serialized and read the editor at send time, so a burst of edits
+ * Saves are serialized and read the editor at flush time, so a burst of edits
  * cannot 409 against the app's own previous save. A save refused because
  * someone else saved first adopts the server's copy into both the metadata
  * and the editor's own content, so what's on screen is never behind what the
@@ -85,9 +86,16 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
   const send = useCallback(
     async (meta: ReportResponse, markdown: string) => {
       try {
+        // The token, read fresh here rather than off the `meta` this save was
+        // queued with: this save sat behind another one in `chain`, and by
+        // the time it actually runs that earlier save may have already
+        // landed and moved `current.current.updated_at` on. Sending the
+        // stale, pre-queue token would 409 this save against the app's own
+        // just-completed one and wipe whatever the user typed in between.
+        const token = current.current?.updated_at ?? meta.updated_at
         const saved = await saveRef.current.mutateAsync({
           id: meta.id,
-          body: { updated_at: meta.updated_at, name: meta.name, markdown },
+          body: { updated_at: token, name: meta.name, markdown },
         })
         // Keep the local metadata — a rename may have landed since — take the new token.
         const latest = current.current
@@ -102,10 +110,13 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
           // The edit that lost the race is not thrown away — it stashes exactly
           // like a failed save, so reopening the tab can still recover it. What
           // is on screen adopts the server's copy right away, so it never lags
-          // behind what the server actually holds.
+          // behind what the server actually holds. The stash carries the
+          // server's own token, not the one the rejected write was based on —
+          // a save from the restored draft has to land against what the
+          // server actually holds now, or it would just 409 again forever.
           if (latest) {
             stashDraft(meta.id, {
-              report: { ...latest, markdown },
+              report: { ...latest, markdown, updated_at: server.updated_at },
               error: "This report changed elsewhere. Your edit was not saved.",
             })
           }
@@ -156,16 +167,22 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
     const liveEditor = editorRef.current
     if (!meta?.id || !liveEditor) return chain.current
     const markdown = editorMarkdown(liveEditor)
-    chain.current = chain.current.then(
-      () => send(meta, markdown),
-      () => send(meta, markdown),
-    )
+    // `send` never throws — it catches everything itself — so `chain` never
+    // rejects and a second, onRejected callback here would be dead code.
+    chain.current = chain.current.then(() => send(meta, markdown))
     return chain.current
   }, [send])
+
+  // Read by the beforeunload effect below, whose own dependency array can't
+  // see `pending` (a ref) change on its own — bumping this state is what
+  // makes that effect re-evaluate and arm the moment a save is pending,
+  // rather than only once one has already failed.
+  const [pendingTick, setPendingTick] = useState(0)
 
   const schedule = useCallback(() => {
     if (!current.current?.id) return
     pending.current = true
+    setPendingTick((t) => t + 1)
     if (timer.current) clearTimeout(timer.current)
     timer.current = setTimeout(() => void flush(), SAVE_DEBOUNCE_MS)
   }, [flush])
@@ -223,8 +240,14 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
 
   // The role can only be read once the report has loaded; keep the live
   // editor in step if a stale role were ever replaced by a fresher fetch.
+  // `setEditable`'s second argument has to be false: left at its default it
+  // emits its own `update` (regardless of whether editable actually changed),
+  // which arms a save through the exact same `onUpdate` a keystroke does —
+  // and since every successful save's own `apply()` changes `meta`, that
+  // save would re-run this effect, which would emit again, forever. A viewer
+  // would 403 in the same loop, permanently stuck "dirty".
   useEffect(() => {
-    if (meta) editorRef.current?.setEditable(canEdit(meta.effective_role))
+    if (meta) editorRef.current?.setEditable(canEdit(meta.effective_role), false)
   }, [meta])
 
   // Closing the tab right after an edit must not drop the debounced save.
@@ -250,7 +273,10 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
   )
 
   // A reload or a close cannot wait for the debounce, and a failed save leaves
-  // work that exists nowhere else. Warn rather than lose it silently.
+  // work that exists nowhere else. Warn rather than lose it silently. Also
+  // arms while a save is merely pending (not yet failed, or not yet sent at
+  // all) — `pendingTick` is what makes this effect re-run for that, since
+  // `pending` itself is a ref the dependency array can't see change.
   useEffect(() => {
     if (saveState !== "error" && !pending.current) return
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -259,7 +285,7 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
     }
     window.addEventListener("beforeunload", onBeforeUnload)
     return () => window.removeEventListener("beforeunload", onBeforeUnload)
-  }, [saveState, flush])
+  }, [saveState, flush, pendingTick])
 
   const retry = useCallback(() => {
     pending.current = true
