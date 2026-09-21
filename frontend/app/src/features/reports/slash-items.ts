@@ -1,8 +1,8 @@
 /**
  * The seven blocks the slash menu can insert (and the one action it can run).
- * Each item transforms the current — empty, by the menu's own `shouldShow`
- * gate — block in place, except "row", which has no native command and is
- * built from an explicit replace, and "assistant", which touches no editor
+ * Each item transforms the current block in place (empty, by the menu's own
+ * `shouldShow` gate), except `row`, which has no native command and is
+ * built from an explicit replace, and `assistant`, which touches no editor
  * content at all.
  */
 import type { Editor } from "@tiptap/core"
@@ -28,7 +28,7 @@ export interface SlashItem {
 }
 
 /** Replaces the block the selection sits in with `content`, rather than
- *  inserting alongside it — `insertContent` at a cursor inside an empty
+ *  inserting alongside it, `insertContent` at a cursor inside an empty
  *  paragraph would leave that paragraph behind as a stray empty sibling. */
 function replaceCurrentBlock(editor: Editor, content: Record<string, unknown>): void {
   const { $from } = editor.state.selection

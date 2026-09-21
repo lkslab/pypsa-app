@@ -297,7 +297,7 @@ def delete_report_file(project: Project, report_id: uuid.UUID) -> None:
 
 PROJECT_FIGURES_DIR = "figures"
 
-# 32 lowercase hex chars, no suffix - distinct from the session-figure
+# 32 lowercase hex chars, no suffix, distinct from the session-figure
 # grammar in `services/agent/figures.py`, which carries a media-type suffix.
 _PROJECT_FIGURE_ID_RE = re.compile(r"^[0-9a-f]{32}$")
 

@@ -1,6 +1,6 @@
 """Report CRUD.
 
-The row is metadata plus a concurrency token; the markdown body lives in a
+The row is metadata plus a concurrency token. The markdown body lives in a
 workdir file the caller only pays for when it's actually asked for
 (`GET /{id}`, the 409 conflict body, and a save that touches the body).
 """

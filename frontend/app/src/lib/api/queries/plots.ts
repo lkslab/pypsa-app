@@ -1,12 +1,12 @@
 /**
  * The plot registry's render routes: one spec (`renderPlot`) or up to
- * `MAX_BATCH_SPECS` in one call (`renderPlotBatch`). Both are synchronous —
+ * `MAX_BATCH_SPECS` in one call (`renderPlotBatch`). Both are synchronous,
  * no task polling, unlike statistics. Plain async functions rather than
  * hooks: `features/reports/plot-data.tsx`'s `PlotDataProvider` calls these
  * from its own microtask-collection queue, and `usePlotRender` wraps the
  * result behind `useQuery` for the cache.
  *
- * `usePlotKinds` is the registry's discovery payload — one kind's worth of
+ * `usePlotKinds` is the registry's discovery payload, one kind's worth of
  * chart types and param fields per plot the client can build a control for
  * (`ParamsPopover`). It never changes within a running instance, so it
  * caches like other reference data (`useUserBackends`).

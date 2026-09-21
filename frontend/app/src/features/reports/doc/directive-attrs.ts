@@ -1,22 +1,9 @@
 /**
- * The `{key="value" flag=raw}` brace content every directive carries. One
- * grammar, shared by the known directives (`plotDirective`, `figureDirective`)
- * and the unknown-directive fallback, so a value with a literal quote or
- * backslash survives a parse/serialize round trip byte-for-byte.
- *
- * Values are double-quoted with `\"`/`\\`/`\n` escapes on the way out; bare
- * (unquoted) tokens are accepted on the way in but are never produced on
- * serialize. Key order is insertion order throughout.
- *
- * Escaping is symmetric over exactly `\`, `"` and newline - the only three
- * characters that would otherwise break out of the quoted value or the
- * single-line directive it lives on. Parsing leaves any other `\X` sequence
- * a value happens to contain (e.g. a hand-typed `\t`) intact rather than
- * stripping the backslash. The *value* survives that round trip, but its
- * serialized *bytes* do not stay put: a bare backslash is still a backslash,
- * so formatAttrs re-escapes it like any other on the next save (`\t`
- * becomes `\\t`) - the text reads the same, it just normalizes its own
- * escaping the first time it's written back out.
+ * Shared `{key="value" flag=raw}` attrs grammar for the known directives and the
+ * unknown-directive fallback. Escaping covers exactly `\`, `"` and newline, the only
+ * characters that could break the quoted value or the single-line directive. `parseAttrs`
+ * accepts bare unquoted tokens, but `formatAttrs` never produces them, so a round trip
+ * always re-quotes even when the value itself is unchanged.
  */
 
 const ATTR_PATTERN = /([A-Za-z_][\w-]*)=(?:"((?:\\.|[^"\\])*)"|(\S*))/g

@@ -1,9 +1,9 @@
 /**
  * `plotDirective`'s React node view, mounted through a real Tiptap editor
  * (`EditorContent`) so `ReactNodeViewRenderer`'s portal is exercised the same
- * way `ReportEditor` uses it — this is also the probe that context (here,
+ * way `ReportEditor` uses it. This is also the probe that context (here,
  * `PlotDataProvider`) actually reaches a node view portaled outside the
- * `PlotDataProvider` component's own DOM subtree: if it didn't,
+ * `PlotDataProvider` component's own DOM subtree, if it didn't,
  * `usePlotRender` would throw the moment a node mounted, and every test
  * below would fail at render time. echarts itself is mocked the same way
  * `EChart.test.tsx` does it, since jsdom cannot render a real chart.
@@ -52,7 +52,7 @@ function renderResponse(kind: string, networkId: string, overrides: Partial<Plot
   }
 }
 
-/** The discovery payload for every node view test that selects a node — the
+/** The discovery payload for every node view test that selects a node, the
  * one `bus_carrier` param backs the clear-deletes-the-key test below, and
  * the `energy` entry covers the tests that mount a second, differently-kinded
  * node without ever selecting it. */
@@ -83,7 +83,7 @@ const PLOT_KINDS: PlotKindsResponse = {
 
 function routeNetwork(id: string, name: string) {
   // The path is built from a variable, so it isn't a literal `apiPath` the
-  // harness's overload can schema-check at compile time — the explicit
+  // harness's overload can schema-check at compile time, the explicit
   // status opts out the same way a hand-typed error body would.
   http.route(`/api/v1/networks/${id}`, network(id, name), 200)
   http.route(
@@ -178,7 +178,7 @@ describe("PlotNodeView", () => {
     const callsAfterInitialRender = setOption.mock.calls.length
 
     // Tiptap re-renders every position-tracked node view on each editor
-    // update, not just the one that changed — typing in the leading
+    // update, not just the one that changed, typing in the leading
     // paragraph re-renders the plot node view too, on every keystroke.
     for (let i = 0; i < 5; i++) {
       editor.chain().focus(1).insertContent("x").run()
@@ -195,7 +195,7 @@ describe("PlotNodeView", () => {
     })
 
     // A leading paragraph keeps ProseMirror's initial selection off the sole
-    // atom node below — an atom-only document otherwise resolves its very
+    // atom node below, an atom-only document otherwise resolves its very
     // first selection onto the node itself, which would render this field as
     // an editable input (a `value`, not text `findByText` can match) instead
     // of the static text this test means to check.
@@ -236,7 +236,7 @@ describe("PlotNodeView", () => {
 
     expect(screen.queryByPlaceholderText("Add a caption…")).not.toBeInTheDocument()
     expect(screen.queryByLabelText("title")).not.toBeInTheDocument()
-    // The pill only mounts for `selected && editable` — selected here, but
+    // The pill only mounts for `selected && editable`, selected here, but
     // not editable, so no pill control (Delete is unique to it) shows either.
     expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument()
   })
@@ -262,7 +262,7 @@ describe("PlotNodeView", () => {
 
     // The two queries' error states can commit in separate React passes, so
     // `findAllByText` resolving on its first successful poll can catch the
-    // DOM between them — wait for the assertion itself to hold, not just for
+    // DOM between them, wait for the assertion itself to hold, not just for
     // the text to exist once.
     await waitFor(() => expect(screen.getAllByText("boom")).toHaveLength(2))
     expect(init).not.toHaveBeenCalled()
@@ -292,7 +292,7 @@ describe("PlotNodeView", () => {
 
   it("excludes a spec whose network isn't shaped like a network id, without breaking its sibling", async () => {
     routeNetwork("11111111-1111-1111-1111-111111111111", "Base case")
-    // Routed too, even though it's invalid as a network id: the node view's
+    // Routed too, even though it's invalid as a network id, the node view's
     // carrier-colour lookup still fires on whatever string sits in the
     // attr, and this pins that this test's failure mode is the directed
     // message, not an unrelated crash from an unstubbed fetch.
@@ -304,7 +304,7 @@ describe("PlotNodeView", () => {
       return { results }
     })
 
-    // The second plot names a network by a human label, not an id — the
+    // The second plot names a network by a human label, not an id, the
     // request body's `network_id` is a pydantic UUID field, so this would
     // 422 the whole batch (including the first, valid, spec) if it were let
     // through.

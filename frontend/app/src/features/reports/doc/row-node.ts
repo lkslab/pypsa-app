@@ -1,6 +1,6 @@
 /**
  * `:::row ... :::` - a container whose children are ordinary blocks (charts,
- * figures, prose). Also owns the container-directive marked tokenizer: it
+ * figures, prose). Also owns the container-directive marked tokenizer, it
  * scans for a matching `:::` close (tracking nesting so a container can hold
  * another container), then decides whether the match becomes `rowContainer`
  * or falls back to `unknownDirective`. The leaf form (`::name{...}`) has its
@@ -100,28 +100,18 @@ export const containerDirectiveTokenizer: MarkdownTokenizer = {
   },
 }
 
-// Markdown has no way to represent an empty block on its own - a blank line
-// is just inter-block spacing, never content - so a row holding a genuinely
-// empty textblock column (a bare paragraph, what the slash menu's "Row" item
-// inserts, but just as easily an empty heading) has nothing to write there.
-// Left alone, `lexer.blockTokens` sees nothing but blank-ish lines between
-// `:::row` and `:::` and folds every column into one (or, with only one
-// column filled, drops the empty one outright). A zero-width space is a
-// real, non-blank character `String.prototype.trim` does not strip, so a
-// placeholder-only textblock survives block splitting on the way out and is
-// recognized and unwrapped back to a true empty textblock of the same type
-// (and attrs - an empty heading column stays a heading, at its own level, not
-// a paragraph) on the way in - unlike `&nbsp;`/U+00A0, which JS (and this
-// editor's markdown parser) already treats as whitespace and collapses the
-// same as a real blank line.
+// Markdown can't represent an empty block on its own, a blank line is just inter-block
+// spacing. Left alone, `lexer.blockTokens` folds a row's empty textblock column into its
+// neighbor (or drops it, if only one column is filled). A zero-width space is real,
+// non-blank text that `String.prototype.trim` does not strip, so a placeholder-only
+// textblock survives block splitting and gets unwrapped back to a true empty textblock of
+// the same type and attrs, unlike `&nbsp;`/U+00A0, which this editor's markdown parser
+// already treats as collapsible whitespace.
 const EMPTY_COLUMN_PLACEHOLDER = "​"
 
-// Every node type in this schema whose content is inline text, i.e. that can
-// be genuinely empty the way a bare `<p></p>` is - a table, an atom
-// directive, or a nested row/callout either can't be content-empty in this
-// sense or was never rendered as a blank line the parser could confuse with
-// real inter-block spacing in the first place, so only these need the
-// placeholder trick.
+// Node types whose content is inline text and can be genuinely empty the way a bare
+// `<p></p>` is. A table, an atom directive, or a nested row/callout can't be content-empty
+// this way, so only these three need the placeholder trick.
 const TEXTBLOCK_TYPES = new Set(["paragraph", "heading", "codeBlock"])
 
 function isEmptyTextblock(child: JSONContent): boolean {
@@ -170,13 +160,10 @@ export const RowContainer = Node.create({
   },
 
   renderMarkdown: (node, h) => {
-    // Trim only - do NOT collapse blank-line runs here. A child can be a
-    // fenced code block carrying its own intentional multiple-blank-line
-    // content, and a blind `\n{3,}` replace here has no way to tell that
-    // apart from stray inter-block spacing. `editorMarkdown`'s document-wide
-    // collapse already fixes the one case that needs it (a table's own
-    // leading/trailing newline growing the gap around it) and does so
-    // fence-aware, so nothing is lost by leaving this join alone.
+    // Trim only, do not collapse blank-line runs here. A child can be a fenced code block
+    // with its own intentional multi-blank-line content that a blind `\n{3,}` replace can't
+    // tell apart from stray inter-block spacing. `editorMarkdown`'s document-wide,
+    // fence-aware collapse already covers the one case that needs it.
     const children = (node.content ?? []).map(placeholderTextblock)
     const rendered = h.renderChildren(children, "\n\n").trim()
     return `:::row\n\n${rendered}\n\n:::`

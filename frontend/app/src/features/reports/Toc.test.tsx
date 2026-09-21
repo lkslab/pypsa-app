@@ -1,7 +1,7 @@
 /**
- * The floating table of contents: built from the editor's own heading nodes,
+ * The floating table of contents, built from the editor's own heading nodes,
  * kept live across edits, absent with none. `Range` gets the same jsdom
- * stubs the other report tests carry — ProseMirror measures the DOM.
+ * stubs the other report tests carry, ProseMirror measures the DOM.
  */
 import { useEffect, useState } from "react"
 import { render, screen } from "@testing-library/react"
@@ -59,7 +59,7 @@ describe("Toc", () => {
     expect(await screen.findByRole("button", { name: "Only" })).toBeTruthy()
 
     // `use-report-doc.ts` replaces the doc this way when a save 409s and the
-    // server's copy is adopted — it deliberately does not emit "update" (so
+    // server's copy is adopted, it deliberately does not emit `update` (so
     // it doesn't arm another save), but the toc still has to notice the doc
     // underneath it changed.
     editor.commands.setContent("## Theirs", { contentType: "markdown", emitUpdate: false })

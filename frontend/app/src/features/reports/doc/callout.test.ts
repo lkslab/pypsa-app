@@ -1,7 +1,7 @@
 /**
- * The GitHub-alert DOM shape `calloutNode`'s `renderHTML` produces — markdown
- * round trip is covered separately in `roundtrip.test.ts` and is untouched by
- * this DOM change (serialization goes through `renderMarkdown`, never the DOM).
+ * The GitHub-alert DOM shape `calloutNode`'s `renderHTML` produces. Markdown round trip is
+ * covered separately in `roundtrip.test.ts`, since serialization goes through
+ * `renderMarkdown`, never the DOM.
  */
 import { describe, expect, it } from "vitest"
 import { CALLOUT_KINDS } from "./callout"

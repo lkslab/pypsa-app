@@ -4,7 +4,7 @@
  *
  * The project and its network are seeded through the API exactly like
  * journey 3 (the import is a background task the browser would only be
- * waiting on), and so is the report's own markdown - typing a directive
+ * waiting on), and so is the report's own markdown. Typing a directive
  * through the slash menu is not what this journey is about. What it drives
  * through the browser is the rendered document itself: the paragraph as a
  * block, an edit landing in a save, the plot directive drawing a chart, and
@@ -39,7 +39,7 @@ interface TaskStatus {
 
 /**
  * Upload the fixture into `projectId` and wait for the import task, returning
- * the network's id. Copied from journey 3 on purpose - see its own comment
+ * the network's id. Copied from journey 3 on purpose. See its own comment
  * for why this isn't shared through a helper.
  */
 async function importFixtureNetwork(
@@ -116,7 +116,7 @@ test("a report's paragraph and plot render, an edit saves, and the parameters po
 
   // A kind that draws without optimization results and whose params are all
   // optional, so the directive below can carry nothing but `kind`/`network`
-  // and still render - and one with more than one chart type, so the
+  // and still render, and one with more than one chart type, so the
   // parameters popover has something to switch to. `installed_capacity` is
   // exactly this today, but the kind is picked at runtime rather than
   // hardcoded, per the registry `GET /plots/kinds` actually publishes.
@@ -144,7 +144,7 @@ test("a report's paragraph and plot render, an edit saves, and the parameters po
   const paragraph = page.locator(".report-doc .ProseMirror p", { hasText: paragraphText })
   await expect(paragraph).toBeVisible()
 
-  // Typing lands in a save: the identity bar's beat goes quiet ("Saved")
+  // Typing lands in a save. The identity bar's beat goes quiet ("Saved")
   // again once the debounced PUT actually lands.
   const saved = page.waitForResponse(
     (res) =>
@@ -163,10 +163,10 @@ test("a report's paragraph and plot render, an edit saves, and the parameters po
   const plotNode = page.locator('[data-type="plotDirective"]')
   await expect(plotNode.locator("canvas")).toBeVisible()
 
-  // Selecting the node reveals the pill; its Parameters popover changes the
+  // Selecting the node reveals the pill. Its Parameters popover changes the
   // chart type, and a new render lands. The node's first fetch went through
   // the batch endpoint every plot node view joins on mount, but a spec that
-  // changes afterwards (this param edit) is no longer part of that window -
+  // changes afterwards (this param edit) is no longer part of that window.
   // `usePlotRender` (plot-render.ts) resolves it through the single-render
   // endpoint instead, so accept either.
   await plotNode.click()

@@ -1,9 +1,9 @@
 /**
- * `::figure{...}` - an atom leaf node referencing a project figure by id. The
+ * `::figure{...}`, an atom leaf node referencing a project figure by id. The
  * leaf directive grammar itself lives in `unknown-directive.ts`, shared with
  * `plotDirective` and the unknown-directive fallback. The React view it
  * renders through (`FigureNodeView.tsx`) lives one level up, since it needs
- * JSX — see `plot-node.ts`'s matching comment.
+ * JSX.
  */
 import { Node } from "@tiptap/core"
 import { ReactNodeViewRenderer } from "@tiptap/react"

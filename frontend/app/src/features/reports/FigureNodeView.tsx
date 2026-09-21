@@ -1,13 +1,12 @@
 /**
- * The React view `figureDirective` renders through (attached in
- * `doc/figure-node.ts` via `ReactNodeViewRenderer`): a project figure
- * bundle's `figure.json`, framed by the same `ChartFrame` a plot node uses.
- * Frame text comes only from the directive's own attrs — a bundle's
- * `meta.json` lands in phase 3, not yet, so there is no kind-style default to
- * fold in. The bundle names no network of its own yet either, so carrier
- * colours fall back to the hash palette (`useCarrierColors(undefined)`)
- * rather than a network's real ones. Regenerate stands in for Parameters,
- * disabled until the assistant tools that would drive it land.
+ * The React view `figureDirective` renders through (attached in `doc/figure-node.ts` via
+ * `ReactNodeViewRenderer`), a project figure bundle's `figure.json`, framed by the same
+ * `ChartFrame` a plot node uses. Frame text comes only from the directive's own attrs, a
+ * bundle's `meta.json` lands in phase 3, not yet, so there is no kind-style default to fold
+ * in. The bundle names no network of its own yet either, so carrier colours fall back to
+ * the hash palette (`useCarrierColors(undefined)`) rather than a network's real ones.
+ * Regenerate stands in for Parameters, disabled until the assistant tools that would drive
+ * it land.
  */
 import { useMemo, useState, type ReactNode } from "react"
 import { NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react"
@@ -34,7 +33,7 @@ interface FigureAttrs {
 
 const REGENERATE_HINT = "regeneration arrives with the assistant tools"
 
-/** The frame's error/empty slot, in either of its two tones: `error` for
+/** The frame's error/empty slot, in either of its two tones, `error` for
  * something actually wrong (no id, no project, load failed), `muted` for the
  * merely-not-there 404 placeholder. */
 function Placeholder({ height, tone, children }: { height: number; tone: "error" | "muted"; children: ReactNode }) {
@@ -58,7 +57,7 @@ export function FigureNodeView({ node, editor, getPos, updateAttributes, deleteN
   const figureId = attrs.id ?? undefined
   const projectId = useReportProjectId()
   const missingId = !figureId
-  // Only meaningful once an id exists — a directive with neither leads with
+  // Only meaningful once an id exists, a directive with neither leads with
   // the id message, the more actionable first thing to fix.
   const missingProject = !missingId && !projectId
   const ready = !missingId && !missingProject
@@ -67,8 +66,9 @@ export function FigureNodeView({ node, editor, getPos, updateAttributes, deleteN
   const stacked = useStacked()
   const [chart, setChart] = useState<ECharts | null>(null)
 
-  // Width only comes from the node's own `width` attr when it sits inside a
-  // row — see `PlotNodeView`'s matching comment.
+  // Width only comes from the node's own `width` attr when it sits inside a row, a bare
+  // figure at the top level always reads the column's full width regardless of a stray
+  // attr left over from being moved out of one.
   const pos = getPos()
   const inRow = pos !== undefined && editor.state.doc.resolve(pos).parent.type.name === ROW_NAME
   const width: WidthClass =
@@ -79,12 +79,11 @@ export function FigureNodeView({ node, editor, getPos, updateAttributes, deleteN
   const spec = query.data as FigureSpec | undefined
   const notFound = query.isError && query.error instanceof ApiError && query.error.status === 404
 
-  // `figure.json` is served verbatim, unvalidated until phase 3 writes (and
-  // validates) the bundle for real — `bindFigure` can throw on a shape it
-  // doesn't recognize (an unresolvable dataset id), the same failure mode
-  // `FigureCard.tsx` guards against for an assistant-authored one. Caught
-  // here rather than left to escape the bare `useMemo`, which would
-  // white-screen the whole tab instead of showing the frame's own error slot.
+  // `figure.json` is served verbatim, unvalidated until phase 3 writes (and validates) the
+  // bundle for real. `bindFigure` can throw on a shape it doesn't recognize (an
+  // unresolvable dataset id), the same failure mode `FigureCard.tsx` guards against for an
+  // assistant-authored one. Caught here rather than left to escape the bare `useMemo`,
+  // which would white-screen the whole tab instead of showing the frame's own error slot.
   const { option: boundOption, bindError } = useMemo<{ option: EChartsOption | null; bindError: string | null }>(
     () => {
       if (!spec) return { option: null, bindError: null }

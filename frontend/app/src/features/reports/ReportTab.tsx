@@ -7,7 +7,7 @@ import ReportEditor from "./ReportEditor"
 
 /** The workspace-tab surface of a report, for authoring next to a network.
  * `PlotDataProvider` mounts here rather than inside `ReportEditor` itself, so
- * every plot node view under this tab's editor — present or future — shares
+ * every plot node view under this tab's editor, present or future, shares
  * the one batching context. */
 export default function ReportTab() {
   const { entry } = useTabEntry()

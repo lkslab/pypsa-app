@@ -13,10 +13,10 @@ with the SECTIONS spec below and the print-based Report with Verdict.
 Not ported from zygon, the --init/--repair CLI (callers own writing
 report_scaffold()'s output to disk).
 
-Sections are matched by exact H2 heading text, never by an anchor: a slot's
+Sections are matched by exact H2 heading text, never by an anchor. A slot's
 only identity while unfilled is its `*TODO (<slot-id>): ...*` line (see
-`_TODO_RE`); filling it means deleting that line and writing the content in
-the section. Bullet counts and figure counts are checked at section level,
+`_TODO_RE`), and filling it means deleting that line and writing the content
+in the section. Bullet counts and figure counts are checked at section level,
 not per slot, since nothing marks where inside a section one slot ends and
 the next begins once the TODO line is gone.
 """
@@ -55,7 +55,7 @@ _TODO_RE = re.compile(r"^\*TODO \(([a-z0-9-]+)\): .*\*$")
 _DIRECTIVE_RE = re.compile(r"^::(plot|figure)\{.*\}\s*$")
 # A figure's own italic caption line, e.g. `*the run's solved network*`. The
 # scaffold's figure TODO asks for exactly one of these directly after each
-# embed/directive, so -- only in that position -- it carries no bullet
+# embed or directive, and only in that position does it carry no bullet
 # content to check.
 _CAPTION_RE = re.compile(r"^\*[^*].*\*$")
 _STAGE_ORDER: tuple[Stage, ...] = ("scoping", "pre-bundle", "post-oracle")
@@ -353,10 +353,10 @@ def _section_bullets(
     """(per-bullet word counts, offending lines) for a section's whole body.
 
     TODO lines and directive lines are transparent to this scan, exactly as
-    an image embed already was: they carry no prose to check. An italic
+    an image embed already was. They carry no prose to check. An italic
     caption line is transparent too, but only directly after the embed or
-    directive line it captions -- a blank line between the two is still
-    "directly after" (the idiomatic `![...]`, blank line, `*caption*`
+    directive line it captions. A blank line between the two still counts
+    as directly after (the idiomatic `![...]`, blank line, `*caption*`
     form), so `prev` tracks the last non-blank line, not the literal
     previous one. A free-floating italic paragraph elsewhere is still prose
     where bullets belong.
@@ -403,12 +403,12 @@ def _figure_satisfactions(body: list[str], sdir: Path) -> tuple[int, list[str]]:
     directive, or as a markdown embed resolving under sdir/figures/ (today's
     attach_figure flow). A src that resolves outside sdir/figures (`../`
     traversal, an absolute path, or another session file such as
-    report.md) never counts -- only an attached figure does. A TODO line is
-    never scanned: its own instructional text names the embed pattern
+    report.md) never counts, only an attached figure does. A TODO line is
+    never scanned, since its own instructional text names the embed pattern
     (`![<what it shows>](figures/<figure_id>)`) as an example, not a real
-    embed. Two identical embeds or directive lines count once, not twice --
-    dedup is on the resolved figure path / the directive text, not the
-    line. Reasons may echo the model-authored src verbatim, and no
+    embed. Two identical embeds or directive lines count once, not twice,
+    since dedup is on the resolved figure path or the directive text, not
+    the line. Reasons may echo the model-authored src verbatim, and no
     server-side path is ever included.
     """
     figures_root = (sdir / "figures").resolve()
@@ -506,7 +506,7 @@ def _survey_sections(
             open_figs = sum(1 for fig in sec.figures if fig.id in entry.open_todos)
             # each figure slot whose TODO line is still there is guaranteed
             # unfilled, whatever embeds/directives happen to sit elsewhere in
-            # the section -- per-figure identity is gone, but a forgotten
+            # the section. Per-figure identity is gone, but a forgotten
             # TODO line still blocks that one slot.
             entry.fig_hits = min(hits, len(sec.figures) - open_figs)
     return out
@@ -528,7 +528,7 @@ def _section_complete(entry: _SectionEntry) -> bool:
 
 
 def _section_prose_written(entry: _SectionEntry) -> bool:
-    """Any text slot's TODO deleted. Figures are exempt: they embed any turn."""
+    """Any text slot's TODO deleted. Figures are exempt, they embed any turn."""
     if entry.span is None:
         return False
     slots = _section_text_slots(entry.sec)
@@ -630,10 +630,10 @@ def _check_stray_headings(
 
 
 def _check_format(survey: list[_SectionEntry], verdict: Verdict) -> None:
-    """Bullets only, capped -- holds wherever content exists, at every stage.
+    """Bullets only, capped, holds wherever content exists, at every stage.
 
     A section with no text slot of its own (Validation) carries no bullet
-    contract at all: its figures and captions are never scanned here.
+    contract at all. Its figures and captions are never scanned here.
     """
     for entry in survey:
         if entry.span is None or not _section_text_slots(entry.sec):
@@ -765,7 +765,7 @@ def _check_closing_paragraph(
             continue
         pid = para.id or ""
         if pid in entry.open_todos:
-            continue  # not written yet -- nothing to check
+            continue  # not written yet, nothing to check
         last_content = max(
             (span[0] + 1 + k for k, ln in enumerate(body) if _BULLET_RE.match(ln)),
             default=-1,

@@ -1,5 +1,5 @@
 /**
- * The directive grammar's fallback: any `::name{...}` leaf that isn't `plot`
+ * The directive grammar's fallback, any `::name{...}` leaf that isn't `plot`
  * or `figure` round-trips byte-identical through this node, carried as one
  * opaque `raw` string. Also owns the leaf-directive marked tokenizer itself -
  * it decides, per match, whether the token becomes `plotDirective`,

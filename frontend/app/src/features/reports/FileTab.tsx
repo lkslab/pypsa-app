@@ -1,13 +1,13 @@
 /**
- * A project file, read-only — reachable by URL only
+ * A project file, read-only, reachable by URL only
  * (`/projects/:projectId/files/<path>`, see `stores/tabs.ts`), no browser UI
  * links here yet. A `.md`/`.markdown` path renders through the same Tiptap
  * renderer a report uses, at the report page's own layout, but with none of
- * `ReportEditor`'s authoring surface: no title input, no autosave, no ToC.
+ * `ReportEditor`'s authoring surface, no title input, no autosave, no ToC.
  * Anything else dumps as preformatted text. A plot or figure directive inside
- * the markdown still needs the contexts `ReportTab` supplies its node views —
+ * the markdown still needs the contexts `ReportTab` supplies its node views,
  * the project id is already in the URL, so both mount unconditionally rather
- * than degrading (`FigureNodeView`'s own "no project" placeholder is for a
+ * than degrading (`FigureNodeView`'s own no-project placeholder is for a
  * directive that names none of its own, not for this tab ever lacking one).
  */
 import { useEffect, useState } from "react"

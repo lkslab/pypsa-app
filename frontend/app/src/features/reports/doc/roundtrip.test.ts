@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { editorMarkdown, newReportEditor } from "./editor"
 import { ROW_NAME } from "./row-node"
 
-/** The seam every test in this file exercises: markdown in, markdown out. */
+/** The seam every test in this file exercises, markdown in, markdown out. */
 function roundtrip(md: string): string {
   const editor = newReportEditor({ content: md, editable: true })
   const out = editorMarkdown(editor)
@@ -32,10 +32,9 @@ describe("prose round trip", () => {
   })
 
   it("a GFM table", () => {
-    // The table extension pads every cell to a minimum column width, so the
-    // fixture is already in that canonical form - round trip is idempotent,
-    // not byte-preserving of arbitrary author spacing (no serializer does
-    // that for tables).
+    // The table extension pads every cell to a minimum column width, so the fixture is
+    // already in that canonical form, round trip is idempotent, not byte-preserving of
+    // arbitrary author spacing.
     const md = "| A   | B   |\n| --- | --- |\n| 1   | 2   |"
     expect(roundtrip(md)).toBe(md)
   })
@@ -125,12 +124,8 @@ describe("row container", () => {
     expect(roundtrip(md)).toBe(md)
   })
 
-  /** What the slash menu's "Row" item inserts: a row of two genuinely empty
-   *  paragraphs. Markdown has no way to represent an empty block on its own —
-   *  a bare blank line is just inter-block spacing — so without a
-   *  placeholder both columns collapse into one (or, with only one column
-   *  filled, the empty one is dropped outright) the moment the row is saved
-   *  and reloaded. */
+  /** A row of two genuinely empty paragraphs, what the slash menu's Row item inserts.
+   *  Checks both columns survive a save/reload round trip. */
   function rowColumnsAfterSaveReload(children: object[]): unknown[] | undefined {
     const editor = newReportEditor({ content: "", editable: true })
     editor.commands.insertContentAt(0, { type: ROW_NAME, content: children })

@@ -1,8 +1,8 @@
 /**
- * The read-only file tab: a `.md` path renders through the same Tiptap
- * renderer a report uses, with no editing surface; anything else dumps as
+ * The read-only file tab, a `.md` path renders through the same Tiptap
+ * renderer a report uses, with no editing surface. Anything else dumps as
  * preformatted text. Reachable by URL only, so `useParams` (not a fetched
- * artifact's own `project_id`) is where the project id comes from — the
+ * artifact's own `project_id`) is where the project id comes from, the
  * harness mounts a matching `<Route>` the same way `WorkspaceTitle.test.tsx`
  * does. A plot directive inside the markdown gets the same contexts a report
  * tab gives its node views, since the project id is already in the URL.
@@ -34,7 +34,7 @@ const workdirFile = (path: string) => `/api/v1/projects/${PROJECT_ID}/workdir/${
  * Bypasses the harness's `route()` for one exact path, so a raw `text/plain`
  * body comes back the way the real `StreamingResponse` does. `route()` always
  * JSON.stringifies its body before handing it to `Response`, which would turn
- * every real newline into a literal two-character `\n` escape instead —
+ * every real newline into a literal two-character `\n` escape instead,
  * fine for the diff-file endpoint's loose substring checks, not for asserting
  * this file's markdown actually split into separate blocks.
  */
@@ -88,13 +88,13 @@ describe("FileTab", () => {
     expect(await screen.findByRole("heading", { name: "Title", level: 1 })).toBeInTheDocument()
     expect(screen.getByText("Body text.")).toBeInTheDocument()
     expect(document.querySelector(".ProseMirror")).toHaveAttribute("contenteditable", "false")
-    // None of ReportEditor's authoring chrome exists here: no title input, no
+    // None of ReportEditor's authoring chrome exists here, no title input, no
     // save/autosave indicator.
     expect(document.querySelector("input")).not.toBeInTheDocument()
     expect(screen.queryByText(/saved|saving/i)).not.toBeInTheDocument()
     // ContentDropZone (the tab root's parent) is a plain overflow-hidden
     // block, not a flex container, so the tab's own root has to size and
-    // scroll itself — the same classes RunTab/ChangesTab/ReportEditor carry.
+    // scroll itself, the same classes RunTab/ChangesTab/ReportEditor carry.
     expect(document.querySelector(".ProseMirror")!.closest(".overflow-y-auto")).toHaveClass(
       "h-full",
       "min-h-0",
@@ -186,7 +186,7 @@ describe("FileTab", () => {
 
     mount("docs/report.md")
 
-    // usePlotRender throws outright without a PlotDataProvider ancestor — the
+    // usePlotRender throws outright without a PlotDataProvider ancestor, the
     // whole tree would white-screen rather than render. Reaching echarts'
     // init proves FileTab mounts one, the same way ReportTab does.
     await waitFor(() => expect(init).toHaveBeenCalled())

@@ -1,11 +1,11 @@
 /**
- * The report tab end to end: markdown in as blocks, an edit debounced out as
+ * The report tab end to end, markdown in as blocks, an edit debounced out as
  * markdown with the concurrency token, a 409 adopting the server's copy and
  * stashing the local draft, a viewer with no editing surface, a title edit
  * on the same autosave beat, the empty-report ghost line, and delete closing
  * the tab. ProseMirror measures the DOM, which jsdom does not do, so edits
  * are driven through the editor's own transaction API (exposed as
- * `__reportEditor` in test mode) rather than simulated typing — the same
+ * `__reportEditor` in test mode) rather than simulated typing, the same
  * jsdom gap the CodeMirror editor this replaces needed stubbed.
  */
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
@@ -131,7 +131,7 @@ describe("ReportTab", () => {
     await vi.waitFor(() => expect(liveEditor()).toBeTruthy())
     liveEditor().chain().focus("end").insertContent(" More.").run()
 
-    // Queued only now, right before the debounce fires the PUT — the initial
+    // Queued only now, right before the debounce fires the PUT, the initial
     // mount's own GETs must not steal a reply meant for the save.
     http.reply(report({ updated_at: "2026-08-04T10:05:00" }))
     await vi.advanceTimersByTimeAsync(900)

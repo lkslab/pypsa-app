@@ -1,9 +1,9 @@
 /**
- * The Parameters button and its non-modal popover: one field per discovery
- * param, generated from `kind.params` — enum -> select from `choices`,
+ * The Parameters button and its non-modal popover, one field per discovery
+ * param, generated from `kind.params`, enum -> select from `choices`,
  * boolean -> switch, number -> input, string -> input. Chart type is one
  * generated field like any other (`role: "chart"`), except its choices come
- * from the kind's own `chart_types` rather than the field's own `choices` —
+ * from the kind's own `chart_types` rather than the field's own `choices`,
  * a param's Literal happens to list the same values today, but `chart_types`
  * is the contract `PlotKindInfo` actually makes for what the kind can draw.
  * Its own displayed default is `effectiveChart` (the last render's actual
@@ -11,20 +11,20 @@
  * default, since the backend derives the effective chart from other params
  * (e.g. `per`) and the two can disagree.
  *
- * A text/number field commits on blur or Enter, not per keystroke — an
- * intermediate typed prefix ("A" of "AC") would otherwise 422 the render and
- * flash the frame's error slot, and spend one undo step per character. An
- * enum/boolean field applies immediately; there is no intermediate state to
- * debounce past. A blank enum whose kind default is genuinely `null` (no
- * value means "let the backend decide", e.g. `step`) gets a leading
- * "Automatic" choice that un-sets the param the same way clearing a text
- * field does, since a plain choice list would otherwise leave no way back
- * to unset once something else is picked.
+ * A text/number field commits on blur or Enter, not per keystroke. An
+ * intermediate typed prefix, like A of AC, would otherwise 422 the render
+ * and flash the frame's error slot, and spend one undo step per character.
+ * An enum/boolean field applies immediately, there is no intermediate state
+ * to debounce past. A blank enum whose kind default is genuinely `null` (no
+ * value lets the backend decide, e.g. `step`) gets a leading Automatic
+ * choice that un-sets the param the same way clearing a text field does,
+ * since a plain choice list would otherwise leave no way back to unset once
+ * something else is picked.
  *
- * Same convention as the map lens' More popover (`features/map/editor.tsx`):
+ * Same convention as the map lens' More popover (`features/map/editor.tsx`),
  * non-modal, and `onOpenChange` swallows every close reason except its own
  * header X and the trigger toggling it shut, so a param change never
- * dismisses it — the reader keeps tweaking while the chart re-renders live
+ * dismisses it, the reader keeps tweaking while the chart re-renders live
  * underneath through `usePlotRender`.
  */
 import { useEffect, useState } from "react"
@@ -36,23 +36,23 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch"
 import type { PlotKindInfo, PlotParamFieldInfo } from "@/lib/api/client"
 
-/** Not a value any real choice list carries — `Select` needs a non-empty
- * value for a genuinely unset field, since an empty string reads as "no
- * selection" to the primitive rather than as a real, pickable item. */
+/** Not a value any real choice list carries, `Select` needs a non-empty
+ * value for a genuinely unset field, since an empty string reads to the
+ * primitive as no selection rather than as a real, pickable item. */
 const AUTOMATIC_VALUE = "__automatic__"
 
 function fieldChoices(kind: PlotKindInfo, field: PlotParamFieldInfo): string[] {
   return field.role === "chart" ? kind.chart_types : (field.choices ?? [])
 }
 
-/** The field's resolved value, an override folded over its own default — the
- * chart field's "default" is `effectiveChart` (what the backend actually
+/** The field's resolved value, an override folded over its own default. The
+ * chart field's default is `effectiveChart` (what the backend actually
  * drew last render) rather than its static discovery default, so it reflects
  * a chart implied by another param (e.g. `per`) instead of stale. Directive
  * params are always strings (markdown attrs), so a boolean or number default
  * stringifies the same way a typed-in value would. This is what a boolean or
  * enum control's *value* is (they have no separate ghost state), and what a
- * text/number field only *ghosts* — see `TextField`. */
+ * text/number field only *ghosts*. */
 function fieldValue(field: PlotParamFieldInfo, values: Record<string, string>, effectiveChart: string | null): string {
   const raw = values[field.name]
   if (raw !== undefined) return raw
@@ -61,18 +61,16 @@ function fieldValue(field: PlotParamFieldInfo, values: Record<string, string>, e
 }
 
 /** A text/number field's own local draft, so a keystroke never itself writes
- * the attr — only losing focus or Enter does. Edits `rawValue` (the
+ * the attr, only losing focus or Enter does. Edits `rawValue` (the
  * directive's own override, blank when there isn't one) rather than the
- * default-filled resolved value `ParamField` computes: `ChartFrame`'s `Field`
- * hit this same bug first — editing the resolved value makes a default-backed
- * param unclearable, since deleting a key that was never in `values` to begin
- * with leaves `rawValue` right back at "", which resolves right back to the
- * same default, snapping the input back to a value that looks unedited.
- * `placeholder` ghosts what a blank override resolves to (the kind default,
- * or, for the chart field, the last render's actual chart), never fed into
- * the draft itself. Resyncs from `rawValue` on every external change (an
- * outside write, or the value the field opens with), never off local edits
- * by itself. */
+ * default-filled resolved value `ParamField` computes, editing the resolved
+ * value would make a default-backed param unclearable, since deleting a key
+ * that was never in `values` to begin with leaves `rawValue` right back at
+ * "", which resolves right back to the same default, snapping the input
+ * back to a value that looks unedited. `placeholder` ghosts what a blank
+ * override resolves to (the kind default, or, for the chart field, the last
+ * render's actual chart), never fed into the draft itself. Resyncs from
+ * `rawValue` on every external change, never off local edits by itself. */
 function TextField({
   field,
   rawValue,
@@ -136,8 +134,8 @@ function ParamField({
 
   if (field.type === "enum") {
     const choices = fieldChoices(kind, field)
-    // A required field always has something to show; only an optional field
-    // whose own default is genuinely absent needs a way back to "unset".
+    // A required field always has something to show, only an optional field
+    // whose own default is genuinely absent needs a way back to unset.
     const automatic = !field.required && field.default === null
     const items = [
       ...(automatic ? [{ value: AUTOMATIC_VALUE, label: "Automatic" }] : []),

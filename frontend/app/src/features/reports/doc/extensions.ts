@@ -1,33 +1,23 @@
 /**
- * The report document's schema: StarterKit's prose (headings, lists,
- * blockquote, code, marks, hr, link), tables, images, and the five directive
- * nodes that carry the report's own grammar. `@tiptap/markdown` turns that
- * schema into the markdown round trip every node above configures itself for
- * (`markdownTokenName` / `parseMarkdown` / `renderMarkdown` /
- * `markdownTokenizer`). Heading levels are widened to the full 1-6 even
- * though the report scaffold (and the slash menu, later) only ever inserts
- * H2/H3: the markdown parser stores whatever level a heading token carries
- * regardless of `levels`, and `renderHTML` draws any level missing from that
- * list as `levels[0]` instead (an H5 with only [1, 2, 3, 4] configured drew
- * as an h1), so anything less than the full range would misrender content it
- * still parses and re-serializes correctly.
+ * The report schema, StarterKit prose, tables, images, and the five directive nodes, all
+ * round-tripped through `@tiptap/markdown` via each node's `markdownTokenName` /
+ * `parseMarkdown` / `renderMarkdown` / `markdownTokenizer`. Heading levels are widened to
+ * the full 1-6 even though only H2/H3 ever get inserted, because the markdown parser keeps
+ * a heading's real level regardless of `levels`, and `renderHTML` draws any level missing
+ * from that list as `levels[0]`, so a narrower range would misrender content it still
+ * parses and re-serializes correctly.
  *
- * Raw HTML stays off - nothing here adds an HTML node or a pass-through parse
- * rule. That does not mean unrecognized HTML survives as literal text: the
- * markdown parser runs source HTML through the browser's own HTML parser and
- * keeps only what the schema recognizes, so an unmatched element (e.g. a
- * bare `<div>` or `<script>`) is dropped - its tag disappears, and for an
- * element whose content the schema also has no home for (`<script>`'s text)
- * the content is dropped too, never executed and never rendered.
+ * Raw HTML stays off, nothing here adds an HTML node or a pass-through parse rule. That does
+ * not mean unrecognized HTML survives as literal text, the markdown parser runs source HTML
+ * through the browser's own HTML parser and keeps only what the schema recognizes, dropping
+ * both the tag and, where the schema has no home for it either, the content of an unmatched
+ * element, never executed and never rendered.
  *
- * `slashMenu` opts into the `/`-triggered block menu - the only extension
- * gated behind an option, since it is interactive machinery (a suggestion
- * popup that reaches into `useWorkspaceLayout`) with nothing to do in the
- * read-only markdown renderer `newReportEditor({editable: false})` also
- * serves. Its own popup component (`SlashMenu.tsx`) is a `.tsx` file, so the
- * `@tiptap/suggestion` wiring that renders it through `ReactRenderer` lives
- * here rather than there - `ReactRenderer` is a plain constructor call, not
- * JSX, so this stays a `.ts` module.
+ * `slashMenu` is the only extension gated behind an option, since it's interactive machinery
+ * with nothing to do in the read-only renderer `newReportEditor({editable: false})` also
+ * serves. Its popup (`SlashMenu.tsx`) is a `.tsx` component, but the `@tiptap/suggestion`
+ * wiring that mounts it through `ReactRenderer` is a plain constructor call, not JSX, so it
+ * lives here in this `.ts` module instead.
  */
 import type { Extensions } from "@tiptap/core"
 import { Extension } from "@tiptap/core"
@@ -65,23 +55,19 @@ export function reportExtensions(opts: { placeholder?: string; slashMenu?: boole
   ]
 }
 
-/** Only fires at an empty paragraph - the block holds nothing but the
- * trigger and whatever's been typed since. Resolves the block off
- * `transaction`, not `editor.state`: `shouldShow` runs from inside the
- * suggestion plugin's own `apply`, while that transaction is still being
- * folded into a new state - `editor.state` (`view.state`) at that point is
- * still the state from *before* this transaction, so reading it here saw a
- * block that hadn't been typed into yet and the gate only ever passed
- * because a chained `.focus()` had already dispatched (and settled) a prior,
- * separate transaction. */
+/** Only fires at an empty paragraph, the block holds nothing but the trigger and whatever's
+ *  been typed since. Reads the block off `transaction`, not `editor.state`, because
+ *  `shouldShow` runs from inside the suggestion plugin's own `apply` while that transaction
+ *  is still being folded into a new state, so `editor.state` at that point is still the
+ *  state from *before* this transaction. */
 function shouldShowAtEmptyBlock({ query, transaction }: { query: string; transaction: Transaction }): boolean {
   const { $from } = transaction.selection
   return $from.parent.type.name === "paragraph" && $from.parent.textContent === `/${query}`
 }
 
-/** The suggestion's `render()` lifecycle: mounts `SlashMenu` through
- * `ReactRenderer` and keeps it in step with the plugin's own state (items,
- * the highlighted row) and keyboard navigation. */
+/** The suggestion's `render()` lifecycle, mounts `SlashMenu` through `ReactRenderer` and
+ * keeps it in step with the plugin's own state (items, the highlighted row) and keyboard
+ * navigation. */
 function renderSlashSuggestion() {
   let component: ReactRenderer<unknown, SlashMenuProps> | null = null
   let unmount: (() => void) | null = null
@@ -95,15 +81,11 @@ function renderSlashSuggestion() {
     component?.updateProps({ items: currentItems, selectedIndex, onHighlight: highlight, onSelect: select })
   }
 
-  /** Keeps `selectedIndex` in range when the filtered list shrinks under it
-   *  (typing narrows "Callout" and "List" down to just "Callout" while row 1,
-   *  "List", was highlighted) - otherwise it points past the end of
-   *  `currentItems` until the next arrow key happens to pull it back in.
-   *  A momentarily empty list - the suggestion view's own intermediate
-   *  "loading" `onUpdate`, dispatched with `items: []` before the real,
-   *  filtered list resolves - leaves `selectedIndex` untouched rather than
-   *  zeroing it: every keystroke would otherwise reset the highlight back to
-   *  the top the instant the real items land. */
+  /** Keeps `selectedIndex` in range when the filtered list shrinks under it, otherwise it
+   *  points past the end of `currentItems` until an arrow key pulls it back in. Leaves
+   *  `selectedIndex` untouched on a momentarily empty list, the suggestion view's own
+   *  intermediate update with `items: []` before the filtered list resolves, rather than
+   *  zeroing it on every keystroke. */
   const clampSelection = () => {
     if (currentItems.length === 0) return
     selectedIndex = Math.min(selectedIndex, currentItems.length - 1)
@@ -138,11 +120,10 @@ function renderSlashSuggestion() {
       component?.updateProps({ items: currentItems, selectedIndex, onHighlight: highlight, onSelect: select })
     },
     onKeyDown: ({ event }: { event: KeyboardEvent }) => {
-      // Escape isn't handled here: the suggestion plugin's own `handleKeyDown`
-      // already dispatches a metadata-only exit transaction on Escape
-      // regardless of what this returns, which reaches `onExit` (= `teardown`)
-      // through the normal started/stopped transition - a second teardown
-      // here would just be redundant.
+      // Escape isn't handled here, the suggestion plugin's own `handleKeyDown` already
+      // dispatches a metadata-only exit transaction on Escape regardless of what this
+      // returns, reaching `onExit` (= `teardown`) through the normal started/stopped
+      // transition, so a second teardown here would be redundant.
       if (event.key === "ArrowDown") {
         highlight(selectedIndex + 1)
         return true

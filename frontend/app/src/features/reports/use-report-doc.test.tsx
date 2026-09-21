@@ -1,5 +1,5 @@
 /**
- * The draft's saving policy: debounced, flushed on unmount, losing gracefully
+ * The draft's saving policy, debounced, flushed on unmount, losing gracefully
  * (with the loser stashed) to whoever saved first, and restoring a stash on
  * the next mount. None of that is visible to tsc, and all of it is what
  * stands between an edit and the edit being kept. ProseMirror measures the
@@ -68,7 +68,7 @@ describe("useReportDoc", () => {
     const { result } = setup()
     await waitFor(() => expect(result.current.editor).toBeTruthy())
 
-    // Several debounce beats, not just one — a save that re-arms itself
+    // Several debounce beats, not just one, a save that re-arms itself
     // (e.g. from `setEditable` emitting its own update) would show up here.
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5000)
@@ -82,8 +82,8 @@ describe("useReportDoc", () => {
     const { result } = setup()
     await waitFor(() => expect(result.current.editor).toBeTruthy())
 
-    // Queued only now — the initial mount's own GET must not steal a reply
-    // meant for a save. Consumed only if something spuriously saves anyway —
+    // Queued only now, the initial mount's own GET must not steal a reply
+    // meant for a save. Consumed only if something spuriously saves anyway,
     // a real server would refuse a viewer's write.
     http.reply({ detail: "Forbidden" }, 403)
     await act(async () => {
@@ -120,7 +120,7 @@ describe("useReportDoc", () => {
     await waitFor(() => expect(result.current.editor).toBeTruthy())
 
     type(result, " First.")
-    // Queued only now — the initial mount's own GET must not steal a reply
+    // Queued only now, the initial mount's own GET must not steal a reply
     // meant for the save.
     http.reply(report({ updated_at: "2026-08-04T10:00:01" }))
     await act(async () => {
@@ -139,9 +139,9 @@ describe("useReportDoc", () => {
   })
 
   it("keeps a queued save's token in step with the one that lands first", async () => {
-    // A custom fetch mock, not the shared stub: this needs a first PUT whose
-    // response resolves on command, so a second edit can be made — and its
-    // own save queued — while the first is still in flight.
+    // A custom fetch mock, not the shared stub, this needs a first PUT whose
+    // response resolves on command, so a second edit can be made, and its
+    // own save queued, while the first is still in flight.
     const putBodies: unknown[] = []
     let resolveFirstPut!: (response: Response) => void
     const firstPutGate = new Promise<Response>((resolve) => {
@@ -171,7 +171,7 @@ describe("useReportDoc", () => {
     })
     await waitFor(() => expect(putBodies).toHaveLength(1))
 
-    // A second edit while the first save is still in flight: its own save
+    // A second edit while the first save is still in flight, its own save
     // is queued behind the first, not sent yet.
     type(result, " Second.")
     await act(async () => {
@@ -185,14 +185,14 @@ describe("useReportDoc", () => {
     })
 
     // The queued save must read that fresh token at send time, not the one
-    // it captured before the first save landed — otherwise it 409s against
+    // it captured before the first save landed, otherwise it 409s against
     // the app's own just-completed save and wipes the second edit.
     await waitFor(() => expect(putBodies).toHaveLength(2))
     expect(putBodies[1]).toMatchObject({ updated_at: "2026-08-04T10:00:01" })
   })
 
   it("aborts a save queued behind a conflict instead of silently overwriting the adopted version", async () => {
-    // Same custom fetch mock as above: a first PUT that resolves on command,
+    // Same custom fetch mock as above, a first PUT that resolves on command,
     // so a second edit's save is genuinely queued (not yet sent) when the
     // first one's answer arrives.
     const putBodies: unknown[] = []
@@ -211,7 +211,7 @@ describe("useReportDoc", () => {
         const body = text ? JSON.parse(text) : null
         putBodies.push(body)
         if (putBodies.length === 1) return firstPutGate
-        // Reaching the network at all is the bug: this PUT would carry the
+        // Reaching the network at all is the bug, this PUT would carry the
         // stale pre-conflict markdown, silently overwriting what the app
         // just adopted from the co-author who saved first.
         return json(report({ updated_at: "should-never-land" }))
@@ -227,7 +227,7 @@ describe("useReportDoc", () => {
     })
     await waitFor(() => expect(putBodies).toHaveLength(1))
 
-    // A second edit while the first save is still in flight: its own save
+    // A second edit while the first save is still in flight, its own save
     // is queued behind the first, not sent yet.
     type(result, " Second.")
     await act(async () => {
@@ -235,7 +235,7 @@ describe("useReportDoc", () => {
     })
     expect(putBodies).toHaveLength(1)
 
-    // The first save 409s: a co-author saved first.
+    // The first save 409s, a co-author saved first.
     const theirs = report({ markdown: "Theirs.", updated_at: "2026-08-04T11:00:00" })
     await act(async () => {
       resolveFirstPut(json({ detail: { message: "changed", report: theirs } }, 409))
@@ -246,10 +246,10 @@ describe("useReportDoc", () => {
     expect(putBodies).toHaveLength(1)
     expect(result.current.editor?.getText()).toContain("Theirs.")
     expect(result.current.editor?.getText()).not.toContain("Second.")
-    // The stash the conflict wrote must survive — a "successful" queued save
+    // The stash the conflict wrote must survive, a successful queued save
     // would otherwise clear it along with the edit it protects.
     expect(peekStash("r1")).toBeTruthy()
-    // Dropping a queued edit is not a clean save — the beat must say so.
+    // Dropping a queued edit is not a clean save, the beat must say so.
     expect(result.current.saveState).not.toBe("saved")
   })
 
@@ -299,14 +299,14 @@ describe("useReportDoc", () => {
     await waitFor(() => expect(first.result.current.report?.markdown).toBe("Theirs."))
 
     // The stash must carry the server's now-current token, not the one the
-    // rejected write was based on — otherwise a save from the restored draft
+    // rejected write was based on, otherwise a save from the restored draft
     // 409s again immediately and the edit can never land.
     expect(peekStash("r1")?.report.updated_at).toBe("2026-08-04T11:00:00")
 
     first.unmount()
 
-    // Reopen: the server now describes the adopted version, and the stash
-    // (still holding "Mine.") wins the seed.
+    // Reopen, the server now describes the adopted version, and the stash
+    // (still holding `Mine.`) wins the seed.
     http.route("/api/v1/reports/r1", theirs)
     const { result } = setup()
     await waitFor(() => expect(result.current.editor).toBeTruthy())
@@ -334,7 +334,7 @@ describe("useReportDoc", () => {
     })
 
     await waitFor(() => expect(result.current.saveState).toBe("error"))
-    // "Not saved" with no reason leaves the user guessing, so the reason is kept.
+    // `Not saved` with no reason leaves the user guessing, so the reason is kept.
     expect(result.current.saveError).toBe("Report not found")
     expect(toast.error).toHaveBeenCalled()
     // And the tab now holds work that exists nowhere else, so closing it must ask.
@@ -393,7 +393,7 @@ describe("useReportDoc", () => {
     const { result } = setup()
     await waitFor(() => expect(result.current.editor).toBeTruthy())
 
-    // Still inside the 800ms debounce window — nothing has failed, nothing
+    // Still inside the 800ms debounce window, nothing has failed, nothing
     // has even been sent yet.
     type(result, " Mid-debounce.")
     const event = new Event("beforeunload", { cancelable: true })

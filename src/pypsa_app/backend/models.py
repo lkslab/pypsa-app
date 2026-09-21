@@ -318,7 +318,7 @@ class ProjectMember(Base):
 
 
 class Report(Base):
-    """A document's metadata; the markdown body lives in a workdir file.
+    """A document's metadata. The markdown body lives in a workdir file.
 
     Its own table rather than a blob on the network: a report is a project-level
     artifact, and ``updated_at`` doubles as the save endpoint's concurrency token.

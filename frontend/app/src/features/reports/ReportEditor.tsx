@@ -1,9 +1,9 @@
 /**
- * The report page: a 900px reading column holding the title and the Tiptap
+ * The report page, a 900px reading column holding the title and the Tiptap
  * body, with the identity bar carrying the delete action and the autosave
- * beat. One always-editable page — no read/live/source modes, no CodeMirror
+ * beat. One always-editable page, no read/live/source modes, no CodeMirror
  * source view. `ReportTab` supplies the id and what to render when the
- * report is gone; everything else is this component's own.
+ * report is gone, everything else is this component's own.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import type { Editor } from "@tiptap/core"
@@ -28,9 +28,9 @@ import { ReportProjectContext } from "./report-context"
 import { Toc } from "./Toc"
 import { useReportDoc } from "./use-report-doc"
 
-/** The per-block hover handle: drag to reorder, or open its menu for the one
+/** The per-block hover handle, drag to reorder, or open its menu for the one
  * action it carries today, Delete. `onNodeChange` is the plugin's own way of
- * telling us which node the handle is currently sitting over; the delete
+ * telling us which node the handle is currently sitting over, the delete
  * action reads that ref rather than the editor's selection, since hovering
  * a block never selects it. */
 function ReportDragHandle({ editor }: { editor: Editor }) {
@@ -71,18 +71,18 @@ export default function ReportEditor({
   unavailable,
 }: {
   reportId: string
-  /** What to render when the report is gone — close the tab, or link back to the list. */
+  /** What to render when the report is gone, close the tab, or link back to the list. */
   unavailable: (error: unknown, retry: () => void) => ReactNode
 }) {
   const { report, editor, saveState, saveError, retry, rename, isLoading, error, refetch } =
     useReportDoc(reportId)
   const { data: project } = useProject(report?.project_id)
 
-  // The input's own text, decoupled from the committed name: a blank field
-  // reads as "still typing", not as a rename to nothing, so clearing the
+  // The input's own text, decoupled from the committed name, a blank field
+  // reads as still typing, not as a rename to nothing, so clearing the
   // title to type a fresh one never blanks the committed name (and with it
   // the tab label) mid-edit. Resyncs whenever the committed name itself
-  // changes — the initial load, a conflict's adoption, or this input's own
+  // changes, the initial load, a conflict's adoption, or this input's own
   // committed edit landing back unchanged.
   const reportName = report?.name
   const [titleDraft, setTitleDraft] = useState(reportName ?? "")
@@ -90,11 +90,11 @@ export default function ReportEditor({
     if (reportName !== undefined) setTitleDraft(reportName)
   }, [reportName])
 
-  // An auto-growing textarea rather than a single-line input: a long,
+  // An auto-growing textarea rather than a single-line input, a long,
   // unbroken title clips mid-glyph in a fixed-height field at narrow
   // viewports, so the title has to wrap. Height tracks content on every
   // keystroke and on the initial/committed value landing (`titleDraft`
-  // covers both) — reset to "auto" first so a shrink (deleting a wrapped
+  // covers both), reset to `auto` first so a shrink (deleting a wrapped
   // line) is measured too, not just growth.
   const titleRef = useRef<HTMLTextAreaElement>(null)
   useLayoutEffect(() => {
@@ -115,7 +115,7 @@ export default function ReportEditor({
 
   const onTitleChange = (value: string) => {
     setTitleDraft(value)
-    // An empty or whitespace-only title never commits — the report keeps its
+    // An empty or whitespace-only title never commits, the report keeps its
     // last real name (and the tab its last real label) until the user types
     // one. The input itself still shows the blank field and its placeholder.
     if (value.trim()) rename(value)
@@ -144,8 +144,8 @@ export default function ReportEditor({
                 </DropdownMenuContent>
               </DropdownMenu>
 
-              {/* An autosaving editor needs a positive "saved" beat, or the user
-                  hunts for a save button; and a failure has to look like one.
+              {/* An autosaving editor needs a positive saved beat, or the user
+                  hunts for a save button, and a failure has to look like one.
                   Saving comes first, so a retry in flight reads as progress rather
                   than as the failure it is trying to clear. */}
               {saveState === "saving" ? (
@@ -186,7 +186,7 @@ export default function ReportEditor({
               onChange={(e) => onTitleChange(e.target.value)}
               onKeyDown={(e) => {
                 // A title is one logical line that wraps visually, not a
-                // multi-line field — Enter moves focus into the body instead
+                // multi-line field, Enter moves focus into the body instead
                 // of inserting a newline.
                 if (e.key === "Enter") e.preventDefault()
               }}

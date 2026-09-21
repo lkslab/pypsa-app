@@ -1,5 +1,5 @@
 /**
- * `ChartPill`'s own behaviour, isolated from any node view — pure props in,
+ * `ChartPill`'s own behaviour, isolated from any node view, pure props in,
  * the same seam `MoreEditor`/`MapPalette` use, so plain render tests suffice.
  * echarts is mocked the same way `EChart.test.tsx` does it, since jsdom
  * cannot render a real chart.

@@ -10,7 +10,7 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
 - Type scale, app chrome: 11 (`text-2xs`, panel caption), 12 (`text-xs`, caption), 13 (`text-panel`, panel body),
   14 (`text-sm`, body), 24 (`text-2xl`, page title). 11 and 13 are named `--text-*` tokens in `src/index.css`,
   never `text-[13px]` (`src/components/list-rows.tsx`). No `text-base`, `text-lg`, `text-xl` in chrome.
-- Type scale, report document only: 32px title, 20px H2, 16px H3, 15px body at 1.6 line-height —
+- Type scale, report document only: 32px title, 20px H2, 16px H3, 15px body at 1.6 line-height,
   set directly in CSS rather than the Tailwind scale above (`.report-title`,
   `.report-doc .ProseMirror h2`/`h3`/`p` in `src/index.css`).
 - Weights: `font-semibold` page titles, `font-medium` emphasis and headers, regular body. Hierarchy descends

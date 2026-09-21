@@ -373,7 +373,7 @@ html:not(.dark) [data-slot="input-group"] [data-slot="input-group-control"] {
 }
 
 /* The report page's 900px reading column and its title, exact px per the
-   report page contract rather than Tailwind's rem-based scale — set here
+   report page contract rather than Tailwind's rem-based scale, set here
    instead of an arbitrary-value class so design-lint's px/rem rule (which
    exists to keep spacing off the type scale, not to fight a spec'd column
    width) does not have to special-case this one feature. */
@@ -385,9 +385,9 @@ html:not(.dark) [data-slot="input-group"] [data-slot="input-group-control"] {
 }
 
 /* The report page's type scale (title lives in its own 32px input, outside
-   the editor). Node views (plot/figure/callout frames) style themselves;
-   this only sets the prose baseline ProseMirror's default schema renders
-   with — headings, paragraphs, lists, blockquote, code, hr, table. */
+   the editor). Node views (plot/figure/callout frames) style themselves.
+   This only sets the prose baseline ProseMirror's default schema renders
+   with: headings, paragraphs, lists, blockquote, code, hr, table. */
 .report-doc .ProseMirror {
   font-size: 15px;
   line-height: 1.6;
@@ -439,7 +439,7 @@ html:not(.dark) [data-slot="input-group"] [data-slot="input-group-control"] {
 }
 /* GitHub-style alert callouts (`> [!NOTE]` etc, `doc/callout.ts`): a left
    border, a light tint of the same hue, and an icon-and-label line above the
-   body. Colored per kind through the semantic status tokens; `important` has
+   body. Colored per kind through the semantic status tokens. `important` has
    no dedicated status token, so it borrows `--chart-5` (the palette's one
    purple) rather than introduce a new token for a single callout kind. */
 .report-doc .ProseMirror [data-type="calloutNode"] {
@@ -542,12 +542,12 @@ html:not(.dark) [data-slot="input-group"] [data-slot="input-group-control"] {
 
 /* A row's children split the row evenly unless a node view carries its own
    `data-width` (`PlotNodeView` sets it from the node's resolved width class,
-   only inside a row — `ChartPill`'s width control picks the class, this attr
-   just reflects it). Below 640px every row stacks in source order instead —
-   there is no room to split a 1/2 or 1/3 chart sensibly, and with the row
+   only inside a row. `ChartPill`'s width control picks the class, this attr
+   just reflects it). Below 640px every row stacks in source order instead.
+   There is no room to split a 1/2 or 1/3 chart sensibly, and with the row
    switched to `flex-direction: column` a width class's flex-basis would size
    *height*, not width, if left in place, so the stacked rule resets it back
-   to auto — targeted at the same `[data-width]` attribute (not `> *`), since
+   to auto, targeted at the same `[data-width]` attribute (not `> *`), since
    a bare universal selector there is lower specificity than the width rules
    below and would lose to them despite coming later in the cascade. */
 .report-doc .ProseMirror [data-type="rowContainer"] {
@@ -577,7 +577,7 @@ html:not(.dark) [data-slot="input-group"] [data-slot="input-group-control"] {
   }
 }
 
-/* The drag handle's own portal element - `@tiptap/extension-drag-handle-react`
+/* The drag handle's own portal element. `@tiptap/extension-drag-handle-react`
    positions it absolutely and toggles `visibility` itself on block hover, so
    this only sizes and styles the grip button it wraps. */
 .report-drag-handle {
@@ -591,7 +591,7 @@ html:not(.dark) [data-slot="input-group"] [data-slot="input-group-control"] {
 
 /* The floating table of contents only has room from 1,280px per the report
    page's global constraints, but design-lint bans Tailwind's sm/xl/2xl
-   breakpoint variants outright - hence a plain class with its own explicit
+   breakpoint variants outright, hence a plain class with its own explicit
    media query here instead of `hidden xl:block` in the component. */
 .report-toc {
   display: none;

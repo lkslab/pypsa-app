@@ -2,7 +2,7 @@
 
 A report always lives in a project, and read/write access follows the caller's
 role on it. VIEWER reads, EDITOR creates, saves, and deletes. The row is
-metadata plus a concurrency token; the markdown body lives in a workdir file.
+metadata plus a concurrency token. The markdown body lives in a workdir file.
 """
 
 import uuid

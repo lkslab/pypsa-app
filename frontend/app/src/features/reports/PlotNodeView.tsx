@@ -1,9 +1,9 @@
 /**
  * The React view `plotDirective` renders through (attached in
- * `doc/plot-node.ts` via `ReactNodeViewRenderer`): a chart from the plot
+ * `doc/plot-node.ts` via `ReactNodeViewRenderer`), a chart from the plot
  * registry, framed by `ChartFrame`. Node attrs are the frame's own
- * overrides; the plot registry's `frame_defaults` backs whatever an override
- * leaves blank. Theme flips ride `EChart`'s own re-init — nothing here reacts
+ * overrides, the plot registry's `frame_defaults` backs whatever an override
+ * leaves blank. Theme flips ride `EChart`'s own re-init, nothing here reacts
  * to the theme itself.
  */
 import { useMemo, useRef, useState } from "react"
@@ -48,7 +48,7 @@ export function PlotNodeView({
   const [chart, setChart] = useState<ECharts | null>(null)
 
   // Width only comes from the node's own `width` attr when it sits inside a
-  // row — a bare `::plot` at the top level always reads the column's full
+  // row, a bare `::plot` at the top level always reads the column's full
   // width regardless of a stray attr left over from being moved out of one.
   const pos = getPos()
   const inRow = pos !== undefined && editor.state.doc.resolve(pos).parent.type.name === ROW_NAME
@@ -96,20 +96,21 @@ export function PlotNodeView({
   // The params popover's chart field wants the last render's actual chart,
   // not a flash back to the static discovery default while a param edit's
   // new spec is in flight (a fresh spec means a fresh cache entry, so
-  // `usePlotRender` reports "loading" again, not the previous data). Latched
-  // in a ref, updated in place during render — the same "always track the
-  // latest" pattern `use-report-doc.ts`'s `saveRef.current = save` uses —
-  // rather than state, since this never needs to itself trigger a re-render.
+  // `usePlotRender` reports loading again, not the previous data). Latched
+  // in a ref, updated in place during render, the same pattern
+  // `use-report-doc.ts`'s `saveRef.current = save` uses to always track the
+  // latest value, rather than state, since this never needs to itself
+  // trigger a re-render.
   const lastChartRef = useRef<string | null>(null)
   if (render.status === "ok" && render.data?.chart) {
     lastChartRef.current = render.data.chart
   }
 
-  // A cleared field writes "" (an input can't distinguish "clear" from "set
-  // to empty"), but persisting that would 422 forever — a blank override
-  // means something to no param — and would make the kind's own default
-  // unreachable again. Drop the key instead, the same "clearing un-sets, it
-  // never freezes at empty" convention `ChartFrame`'s fields use.
+  // A cleared field writes "" (an input can't distinguish clearing from setting it to
+  // empty), but persisting that would 422 forever, a blank override means something to no
+  // param, and would make the kind's own default unreachable again. Drop the key instead,
+  // the same convention `ChartFrame`'s fields use, clearing un-sets rather than freezing at
+  // empty.
   const onParamChange = (name: string, value: string) => {
     const next = { ...(attrs.params ?? {}) }
     if (value === "") delete next[name]

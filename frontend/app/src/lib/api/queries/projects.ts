@@ -101,10 +101,10 @@ export function useWorkdirDir(projectId: string | undefined, path: string, live 
 }
 
 /**
- * A workdir file's own content, `?format=text` inline — the same route
+ * A workdir file's own content, `?format=text` inline, the same route
  * `WorkdirTree.tsx`'s download link points at, read here instead of downloaded.
  * `{path}` can itself hold slashes (a nested file), which openapi-fetch's
- * default path serializer would otherwise percent-encode into `%2F`; the
+ * default path serializer would otherwise percent-encode into `%2F`. The
  * override below encodes each segment on its own instead, the same
  * per-segment convention that link's `downloadHref` uses. The schema types
  * the 200 body as a bare `unknown` (FastAPI/OpenAPI has no vocabulary for a
@@ -176,14 +176,14 @@ export function useProjectDiff(projectId: string | undefined) {
 }
 
 /**
- * A project figure bundle's `figure.json` — the same passthrough shape
- * `useFigureSpec` (`queries/agent.ts`) reads for an assistant-authored one:
- * served verbatim, with no server-side validation until phase 3 writes (and
+ * A project figure bundle's `figure.json`, the same passthrough shape
+ * `useFigureSpec` (`queries/agent.ts`) reads for an assistant-authored one.
+ * Served verbatim, with no server-side validation until phase 3 writes (and
  * validates) the bundle for real, so the caller casts to `FigureSpec`
- * unchecked — `FigureNodeView` wraps its `bindFigure` call accordingly.
+ * unchecked, and `FigureNodeView` wraps its `bindFigure` call accordingly.
  * Bundles are hand-placed until then, so 404 is a real, non-retried outcome
  * (`FigureNodeView`'s "unavailable" placeholder) rather than a transient
- * failure — same retry rule as `useProjectDiff` above.
+ * failure, same retry rule as `useProjectDiff` above.
  */
 export function useProjectFigure(projectId: string | undefined, figureId: string | undefined) {
   return useQuery({

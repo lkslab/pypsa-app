@@ -119,7 +119,7 @@ const isEntry = (e: unknown): e is TabEntry =>
 const str = (v: unknown) => (typeof v === "string" && v ? v : null)
 
 /** `decodeURIComponent`, falling back to the raw value on a malformed escape
- * (a stray `%` in a filename, e.g. `50%.md`) — the same fallback convention
+ * (a stray `%` in a filename, e.g. `50%.md`), the same fallback convention
  * react-router's own path decoding uses. `resolveTab` runs inside `UrlSync`,
  * which renders above the app's only `ErrorBoundary`, so a throw here would
  * white-screen the whole shell instead of just showing the wrong-looking path. */
@@ -214,7 +214,7 @@ export function resolveTab(pathname: string, search = ""): ResolvedTab | null {
       addressable: { section: q.get("section"), job: q.get("job") },
     }
   }
-  // A splat, not a single `:id` segment — a project file's path is its own
+  // A splat, not a single `:id` segment, a project file's path is its own
   // identity and may be nested (react-router does not decode it for us, so
   // this is the one place that undoes `encodeUrlPath`).
   const file = matchPath("/projects/:projectId/files/*", pathname)

@@ -1,30 +1,25 @@
 /**
- * The floating table of contents: H2/H3 titles built from the editor's own
- * heading nodes, kept in step by subscribing to its `transaction` event
- * rather than `update` — `update` skips a transaction dispatched with
- * `emitUpdate: false` (`preventUpdate` under the hood), which is exactly how
- * `use-report-doc.ts` replaces the doc on conflict adoption, deliberately,
- * so that doesn't re-arm a save. `transaction` fires for every dispatch
- * regardless, so the toc still notices the doc changed under it. Floats
- * at the right edge from 1,280px (`.report-toc` in `index.css` — design-lint
- * bans Tailwind's `xl:` variant, so the breakpoint is a plain media query
- * there rather than a class on this component) and stays out of the DOM
- * entirely below it or when the document carries no headings — there is no
- * permanent rail. Positioned `absolute` against `ReportEditor`'s own
- * `relative` root (the report pane), not `fixed` against the viewport — a
- * viewport-fixed nav floats over the assistant side panel at 1,280px instead
- * of hugging the report pane's own right edge. That root spans the whole
- * pane outside the scrolling body, so centering still tracks the pane while
- * the document scrolls, same as `fixed` did against the viewport.
- * Collapsed it reads as tick marks; hovering expands each into its title,
- * which jumps the editor's scroll position to that heading.
+ * The floating table of contents, H2/H3 titles built from the editor's own heading nodes,
+ * kept in step by subscribing to its `transaction` event rather than `update`. `update`
+ * skips a transaction dispatched with `emitUpdate: false` (`preventUpdate` under the hood),
+ * which is exactly how `use-report-doc.ts` replaces the doc on conflict adoption,
+ * deliberately, so that doesn't re-arm a save. `transaction` fires for every dispatch
+ * regardless, so the toc still notices the doc changed under it. Floats at the right edge
+ * from 1,280px (`.report-toc` in `index.css`, design-lint bans Tailwind's `xl:` variant, so
+ * the breakpoint is a plain media query there rather than a class on this component) and
+ * stays out of the DOM entirely below it or when the document carries no headings, there is
+ * no permanent rail. Positioned `absolute` against `ReportEditor`'s own `relative` root (the
+ * report pane), not `fixed` against the viewport, a viewport-fixed nav floats over the
+ * assistant side panel at 1,280px instead of hugging the report pane's own right edge. That
+ * root spans the whole pane outside the scrolling body, so centering still tracks the pane
+ * while the document scrolls, same as `fixed` did against the viewport.
  */
 import { useEffect, useState } from "react"
 import type { Editor, EditorEvents } from "@tiptap/core"
 import { cn } from "@/lib/utils"
 
 interface TocHeading {
-  /** The heading node's own document position — stable enough as a React key
+  /** The heading node's own document position, stable enough as a React key
    *  across a resync, and what a click jumps to. */
   pos: number
   level: 2 | 3
@@ -48,8 +43,8 @@ export function Toc({ editor }: { editor: Editor }) {
 
   useEffect(() => {
     const resync = () => setHeadings(collectHeadings(editor))
-    // Gated on docChanged, not just any dispatch — a caret move or a
-    // selection drag fires "transaction" too, and re-walking the whole doc
+    // Gated on docChanged, not just any dispatch, a caret move or a
+    // selection drag fires `transaction` too, and re-walking the whole doc
     // for those would be pure waste on every such event.
     const onTransaction = ({ transaction }: EditorEvents["transaction"]) => {
       if (transaction.docChanged) resync()

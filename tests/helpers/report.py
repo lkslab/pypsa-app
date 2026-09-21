@@ -1,8 +1,8 @@
 """Build a report.md fixture against the TODO-line contract, not an anchor.
 
 Every slot's identity while unfilled is its own `*TODO (<slot-id>): ...*`
-line (see `pypsa_app.backend.referee.report._TODO_RE`); filling a slot means
-deleting that line and splicing content in its place.
+line. Filling a slot means deleting that line and splicing content in its
+place.
 """
 
 from __future__ import annotations

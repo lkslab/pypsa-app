@@ -1,9 +1,9 @@
 /**
  * `figureDirective`'s React node view, mounted through a real Tiptap editor
- * (`EditorContent`) the same way `PlotNodeView.test.tsx` does — this also
+ * (`EditorContent`) the same way `PlotNodeView.test.tsx` does. This also
  * probes that `ReportProjectContext` reaches a node view portaled outside the
  * provider's own DOM subtree the way `PlotDataProvider`'s context does for a
- * plot node (see that file's doc comment). echarts is mocked the same way
+ * plot node. echarts is mocked the same way
  * `EChart.test.tsx` does it, since jsdom cannot render a real chart.
  */
 import { render, screen, waitFor } from "@testing-library/react"
@@ -39,7 +39,7 @@ const SPEC: FigureSpec = {
   datasets: {},
 }
 
-/** References a dataset that isn't in `datasets` — `bindFigure` throws on
+/** References a dataset that isn't in `datasets`, `bindFigure` throws on
  * this shape, the same failure mode `FigureCard.test.tsx`'s `BAD_SPEC`
  * exercises for an assistant-authored figure. */
 const BAD_SPEC: FigureSpec = {
@@ -65,7 +65,7 @@ function mount(markdown: string, editable = true) {
   return { editor, ...utils }
 }
 
-/** No `ReportProjectContext` provider at all — the defensive case a node
+/** No `ReportProjectContext` provider at all, the defensive case a node
  * view portaled somewhere that never got one (or a report whose own fetch
  * hasn't resolved a project id yet) has to handle without getting stuck. */
 function mountWithoutProject(markdown: string) {
@@ -124,18 +124,16 @@ describe("FigureNodeView", () => {
   it("shows the generic load-failed slot on a non-404 error, sibling content intact", async () => {
     http.route(figureRoute("fig1"), { detail: "boom" }, 500)
 
-    // A leading paragraph keeps the sole atom node below from auto-selecting
-    // (see `PlotNodeView.test.tsx`'s matching comment) — selected would
-    // render the title as an editable input instead of the static text this
-    // test means to check.
+    // A leading paragraph keeps the sole atom node below from auto-selecting,
+    // selected would render the title as an editable input instead of the
+    // static text this test means to check.
     mount('Overview.\n\n::figure{id="fig1" title="My custom title"}')
 
     // The figure query retries a non-404 once, with a second of backoff
-    // first — same rule `useProjectDiff` uses (see `ChangesTab.test.tsx`'s
-    // matching comment).
+    // first, same rule `useProjectDiff` uses.
     expect(await screen.findByText("Could not load this figure.", {}, { timeout: 3000 })).toBeInTheDocument()
     // The frame's own text is directive-attr-only and independent of the
-    // fetch — a failed load doesn't take it down too.
+    // fetch, a failed load doesn't take it down too.
     expect(screen.getByText("My custom title")).toBeInTheDocument()
     expect(init).not.toHaveBeenCalled()
   })

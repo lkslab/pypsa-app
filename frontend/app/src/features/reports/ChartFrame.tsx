@@ -1,14 +1,13 @@
 /**
- * Shared editorial chrome around a chart's canvas: title and subtitle above,
- * a caption and a source line below. `children` is the canvas itself (a
- * chart, or a loading/error stand-in the same size). Shared with Task 9's
- * figure node — nothing here is plot-specific.
+ * Shared editorial chrome around a chart's canvas, title and subtitle above, a caption and
+ * a source line below. `children` is the canvas itself (a chart, or a loading/error
+ * stand-in the same size). Shared with the figure node, nothing here is plot-specific.
  *
- * A frame attr overrides its kind's own default; a field that still resolves
- * to nothing renders nothing at all while the node isn't selected (no empty
- * line taking up space), and a ghost placeholder inviting the reader to type
- * one once it is — editing is never on offer when the document itself is
- * read-only (`editable` false), since there is nothing to write it back to.
+ * A frame attr overrides its kind's own default. A field that still resolves to nothing
+ * renders nothing at all while the node isn't selected, no empty line taking up space, and
+ * shows a ghost placeholder inviting the reader to type one once selected. Editing is never
+ * on offer when the document itself is read-only (`editable` false), since there's nothing
+ * to write it back to.
  */
 import type { ReactNode } from "react"
 import { cn } from "@/lib/utils"
@@ -23,14 +22,13 @@ export interface ChartFrameAttrs {
 export interface ChartFrameDefaults {
   title?: string | null
   subtitle?: string | null
-  /** The plot registry's own unit for the rendered frame — not shown by
+  /** The plot registry's own unit for the rendered frame, not shown by
    * name here, kept only so a caller can pass `frame_defaults` straight
    * through without picking it apart. */
   unit?: string | null
-  /** The kind's own wording for the source line (e.g. `<network name> —
-   * <unit>`, composed by the caller before the "Source: " label this frame
-   * adds). ChartFrame stays agnostic of what "source" means for a given
-   * node kind — a figure node's default reads nothing like a plot's. */
+  /** The kind's own wording for the source line, composed by the caller before the
+   * `Source: ` label this frame adds. ChartFrame stays agnostic of what that line means
+   * for a given node kind, a figure node's default reads nothing like a plot's. */
   source?: string | null
 }
 
@@ -55,13 +53,13 @@ function Field({
   onChange,
 }: {
   field: FieldKey
-  /** The directive's own attr, with no default folded in — what the input
+  /** The directive's own attr, with no default folded in, what the input
    * edits. Falling back to the resolved value here would make an override
-   * unclearable: emptying the input writes `null`, which immediately
+   * unclearable, emptying the input writes `null`, which immediately
    * resolves back to the kind default and re-fills the input with it before
    * the user's next keystroke ever lands. */
   rawValue: string | null | undefined
-  /** `rawValue` with the kind default folded in — what a non-editing read
+  /** `rawValue` with the kind default folded in, what a non-editing read
    * shows, and what the editing input's placeholder ghosts when there's a
    * default to show. */
   resolvedValue: string | null | undefined

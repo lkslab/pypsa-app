@@ -1,5 +1,5 @@
 /**
- * Whether a row is currently stacked — the point below which a row's
+ * Whether a row is currently stacked, the point below which a row's
  * children stack in source order instead of splitting the width. Mirrors the
  * breakpoint in `index.css` (`.report-doc .ProseMirror
  * [data-type="rowContainer"]`). Shared by `PlotNodeView` and

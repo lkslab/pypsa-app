@@ -105,10 +105,10 @@ export const keys = {
   allReports: (filterQ: string | undefined) => ["reports", "all", filterQ ?? null],
   report: (reportId: string | undefined) => ["report", reportId],
 
-  /** One rendered chart, for `usePlotRender`'s cache — a kind, a network and
+  /** One rendered chart, for `usePlotRender`'s cache. A kind, a network and
    * its params fully determine a plot's option, so this is the whole key. */
   plot: (kind: string, networkId: string, params: Record<string, string>) => ["plot", kind, networkId, params],
-  /** The plot registry's discovery payload — one list, no params. */
+  /** The plot registry's discovery payload, one list, no params. */
   plotKinds: () => ["plot-kinds"],
 
   runs: () => ["runs"],

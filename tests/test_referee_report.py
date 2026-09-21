@@ -42,7 +42,7 @@ def _fill_first_three_figures(tmp_path: Path, text: str) -> str:
 
 
 def _pre_bundle_report(tmp_path: Path) -> str:
-    """Text + all four Validation figures filled: zero fails at pre-bundle."""
+    """Text plus all four Validation figures filled, zero fails at pre-bundle."""
     text = _fill_all_text_slots()
     text = _fill_first_three_figures(tmp_path, text)
     src = _figure_file(tmp_path, "4-demand")
@@ -63,7 +63,7 @@ def test_scaffold_roundtrip_has_zero_fails_at_scoping(tmp_path: Path) -> None:
 def test_scaffold_has_one_todo_line_per_slot_and_no_slot_anchors() -> None:
     text = report_scaffold()
 
-    # the only "<!-- z:" comment left is the scaffold note, not a slot anchor
+    # the only z: comment left is the scaffold note, not a slot anchor
     assert text.count("<!-- z:") == 1
     todo_ids = _TODO_ID_RE.findall(text)
     expected_ids: list[str] = []
@@ -98,7 +98,7 @@ def test_scaffold_directs_figures_to_attach_figure_not_a_plots_path() -> None:
 
 
 def test_figure_todo_instructs_embedding_under_the_figures_prefix() -> None:
-    """The scaffold's TODO must match how attach_figure's figure_id resolves:
+    """The scaffold's TODO must match how attach_figure's figure_id resolves,
     session-relative under `figures/`, never the bare figure_id."""
     fig = next(
         fig for sec in SECTIONS for fig in sec.figures if fig.id == "assumptions"
@@ -166,8 +166,8 @@ def test_filled_section_with_todo_deleted_and_bullets_in_range_passes(
 
 
 def test_leftover_todo_line_fails_the_due_slot_check(tmp_path: Path) -> None:
-    """Bullets written alongside a forgotten TODO line still fail: the line
-    itself, not the bullet count, is a slot's only "done" signal."""
+    """Bullets written alongside a forgotten TODO line still fail. The line
+    itself, not the bullet count, is a slot's only done signal."""
     text = report_scaffold()
     todo_line = next(
         ln for ln in text.split("\n") if ln.startswith("*TODO (problem-statement):")
@@ -233,7 +233,7 @@ def test_free_floating_italic_paragraph_in_bullets_section_still_fails_bullets_o
     tmp_path: Path,
 ) -> None:
     """A caption is exempt only directly after the embed/directive it
-    captions -- an italic paragraph anywhere else is still prose where
+    captions. An italic paragraph anywhere else is still prose where
     bullets belong."""
     replacement = _filled_bullets(3, "problem") + "\n*just a stray italic note*"
     text = _fill_todo(report_scaffold(), "problem-statement", replacement)
@@ -248,11 +248,9 @@ def test_free_floating_italic_paragraph_in_bullets_section_still_fails_bullets_o
 def test_caption_directly_after_embed_in_results_does_not_trip_bullets_only(
     tmp_path: Path,
 ) -> None:
-    """The scaffold's own convention -- one italic caption line right after
-    an embed -- stays exempt. Exercised in Results, not Validation: Results
-    also carries the policy-read paragraph, so `_check_format` actually
-    scans this section's bullets (Validation has no text slot to check at
-    all, so a caption test there never touches `is_caption`)."""
+    """The scaffold's one-line italic caption after an embed stays exempt.
+    Uses Results, not Validation, since Validation has no bullets for
+    `_check_format` to scan, so `is_caption` is never exercised there."""
     text = report_scaffold()
     text = _fill_todo(text, "policy-read", _filled_bullets(3, "policy read"))
     src = _figure_file(tmp_path, "1-result")
@@ -268,9 +266,9 @@ def test_caption_directly_after_embed_in_results_does_not_trip_bullets_only(
 def test_caption_after_blank_line_following_embed_in_results_still_exempt(
     tmp_path: Path,
 ) -> None:
-    """The idiomatic form -- a blank line between the embed and its italic
-    caption -- must stay exempt too: `prev` tracks the last non-blank line,
-    not the literal previous line."""
+    """The idiomatic form, a blank line between the embed and its italic
+    caption, must stay exempt too, since `prev` tracks the last non-blank
+    line, not the literal previous line."""
     text = report_scaffold()
     text = _fill_todo(text, "policy-read", _filled_bullets(3, "policy read"))
     src = _figure_file(tmp_path, "1-result")
@@ -287,7 +285,7 @@ def test_free_floating_italic_in_results_still_fails_bullets_only(
     tmp_path: Path,
 ) -> None:
     """A caption exemption never covers an italic paragraph that follows a
-    bullet, not an embed/directive -- exercised in Results, which (unlike
+    bullet, not an embed/directive. Exercised in Results, which (unlike
     Validation) has bullets of its own to check."""
     text = report_scaffold()
     replacement = _filled_bullets(3, "policy read") + "\n*a stray italic note*"
@@ -303,7 +301,7 @@ def test_free_floating_italic_in_results_still_fails_bullets_only(
 def test_stray_prose_in_figure_only_section_does_not_trip_bullets_only(
     tmp_path: Path,
 ) -> None:
-    """Validation has no prose slot of its own -- a plain descriptive line
+    """Validation has no prose slot of its own, so a plain descriptive line
     among its figures is not a bullets-format violation."""
     text = _pre_bundle_report(tmp_path)
     text = text.replace(
@@ -386,7 +384,7 @@ def test_todo_lines_own_example_path_existing_is_still_not_counted_as_a_hit(
 ) -> None:
     """Even when a file happens to exist at the TODO's literal example path
     (`figures/<figure_id>`), the TODO line itself must not be scanned for
-    embeds -- it is instructional text, not the model's own writing."""
+    embeds. It is instructional text, not the model's own writing."""
     text = _fill_all_text_slots()
     literal_dir = tmp_path / "figures" / "<figure_id>"
     literal_dir.parent.mkdir(parents=True, exist_ok=True)
@@ -488,7 +486,7 @@ def test_leftover_figure_todo_with_embeds_present_still_fails_figures_validation
     tmp_path: Path,
 ) -> None:
     """A figure slot's TODO line left in place still counts as unfilled,
-    even when a valid embed is appended right after it -- per-slot identity
+    even when a valid embed is appended right after it. Per-slot identity
     is gone, but a forgotten TODO line still blocks that slot."""
     text = _fill_all_text_slots()
     for slot_id, name in (
@@ -514,7 +512,7 @@ def test_duplicate_embed_repeated_counts_once_not_per_due_figure(
     tmp_path: Path,
 ) -> None:
     """The same attached figure embedded four times must not satisfy all
-    four due figures -- only distinct figures count."""
+    four due figures. Only distinct figures count."""
     text = _fill_all_text_slots()
     src = _figure_file(tmp_path, "1-assumptions")
     for slot_id in ("assumptions", "fleet", "grid", "demand"):
@@ -571,7 +569,7 @@ def test_leftover_figure_todo_after_closing_paragraph_does_not_warn_policy_read_
     tmp_path: Path,
 ) -> None:
     """A figure TODO line's own instructional text names an embed pattern,
-    but it is not a real figure embed -- even parked after the closing
+    but it is not a real figure embed. Even parked after the closing
     paragraph, it must not trigger the policy-read-last warning."""
     text = report_scaffold()
     text = _fill_todo(text, "policy-read", _filled_bullets(3, "policy read"))
@@ -618,7 +616,7 @@ def test_repair_restores_deleted_heading_and_manufactures_no_anchors(
     assert verdict.failed is False
     restored = (tmp_path / "report.md").read_text()
     assert "## Policy Context" in restored
-    # nothing but the scaffold note's own comment carries "<!-- z:"
+    # nothing but the scaffold note's own comment carries <!-- z:
     assert restored.count("<!-- z:") == 1
 
     recheck = check_report(tmp_path, "scoping")

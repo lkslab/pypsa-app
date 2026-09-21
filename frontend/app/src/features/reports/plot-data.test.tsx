@@ -1,7 +1,7 @@
 /**
  * `PlotDataProvider` + `usePlotRender` in isolation, without a Tiptap editor
- * around them — `PlotNodeView.test.tsx` covers the same batching behaviour
- * wired through real plot nodes; this file pins the batching/chunking/resolve
+ * around them. `PlotNodeView.test.tsx` covers the same batching behaviour
+ * wired through real plot nodes, this file pins the batching/chunking/resolve
  * rules against a bare probe component instead.
  */
 import { useEffect, useState } from "react"

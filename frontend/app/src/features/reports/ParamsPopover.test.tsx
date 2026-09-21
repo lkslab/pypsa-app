@@ -1,5 +1,5 @@
 /**
- * `ParamsPopover`'s own behaviour, isolated from any node view — pure props
+ * `ParamsPopover`'s own behaviour, isolated from any node view, pure props
  * in, so plain render tests suffice (same seam as `MoreEditor`).
  */
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
@@ -19,8 +19,8 @@ const KIND: PlotKindInfo = {
     { name: "group_by", type: "enum", default: "carrier", required: false, role: null, choices: ["carrier", "bus"] },
     { name: "split", type: "boolean", default: false, required: false, role: null, choices: null },
     { name: "top_n", type: "number", default: 10, required: false, role: null, choices: null },
-    // An optional enum with a genuinely absent default, e.g. `step` — needs
-    // a way back to "unset" once something else has been picked.
+    // An optional enum with a genuinely absent default, e.g. `step`, needs
+    // a way back to unset once something else has been picked.
     { name: "step", type: "enum", default: null, required: false, role: "step", choices: ["h", "D", "W"] },
     // Deliberately narrower than the kind's own chart_types, to pin that the
     // chart field's choices come from chart_types, not from this list.
@@ -38,9 +38,9 @@ describe("ParamsPopover", () => {
     render(<ParamsPopover kind={KIND} values={{}} effectiveChart={null} onChange={vi.fn()} />)
     await open()
 
-    // A boolean/enum control has no separate ghost state — its value itself
+    // A boolean/enum control has no separate ghost state, its value itself
     // resolves the default. A text/number field with no override stays
-    // genuinely blank; its default only ghosts as a placeholder (see below).
+    // genuinely blank, its default only ghosts as a placeholder (see below).
     expect(screen.getByLabelText("bus_carrier")).toHaveValue("")
     expect(screen.getByRole("combobox", { name: "group_by" })).toHaveTextContent("carrier")
     expect(screen.getByRole("switch", { name: "split" })).not.toBeChecked()
@@ -78,14 +78,14 @@ describe("ParamsPopover", () => {
     fireEvent.blur(input)
     expect(onChange).toHaveBeenCalledWith("top_n", "")
 
-    // The parent (`PlotNodeView`) drops a key on an empty commit — simulate
+    // The parent (`PlotNodeView`) drops a key on an empty commit, simulate
     // that adoption landing back as a prop, the same way a real edit would.
     rerender(<ParamsPopover kind={KIND} values={{}} effectiveChart={null} onChange={onChange} />)
 
     const resynced = screen.getByLabelText("top_n")
     expect(resynced).toHaveValue(null)
     expect(resynced).toHaveAttribute("placeholder", "10")
-    // Only the one commit fired — falling back to the default never itself
+    // Only the one commit fired, falling back to the default never itself
     // writes it back as a value.
     expect(onChange).toHaveBeenCalledTimes(1)
   })

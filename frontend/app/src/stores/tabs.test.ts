@@ -242,7 +242,7 @@ describe("tabPath / resolveTab round trip", () => {
 
   it("a malformed escape in a file path resolves instead of throwing", () => {
     // A literal "%" that isn't a valid escape (e.g. a filename like "50%.md")
-    // makes decodeURIComponent throw a URIError; resolveTab runs inside
+    // makes decodeURIComponent throw a URIError. resolveTab runs inside
     // UrlSync, above the app's only ErrorBoundary, so that throw would
     // white-screen the whole shell rather than just showing a raw path.
     const r = resolveTab("/projects/p1/files/50%.md")

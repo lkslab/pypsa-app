@@ -1,7 +1,7 @@
 /**
- * `ChartFrame`'s own field behaviour, isolated from any node view: an edit
+ * `ChartFrame`'s own field behaviour, isolated from any node view, an edit
  * writes back through `onFrameChange`, and a field backed by a kind default
- * stays genuinely clearable — see the regression this guards against in
+ * stays genuinely clearable, see the regression this guards against in
  * `Field`'s doc comment.
  */
 import { fireEvent, render, screen } from "@testing-library/react"
@@ -29,7 +29,7 @@ describe("ChartFrame", () => {
     fireEvent.change(title, { target: { value: "" } })
     expect(onFrameChange).toHaveBeenCalledWith({ title: null })
 
-    // The parent adopts the write (frame.title -> null) and re-renders —
+    // The parent adopts the write (frame.title -> null) and re-renders,
     // the input must stay empty, not resolve back to the kind default.
     rerender(
       <ChartFrame

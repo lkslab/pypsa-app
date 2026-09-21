@@ -1,6 +1,6 @@
 /**
  * `::plot{...}` - an atom leaf node for a chart. `kind` and `network` are the
- * only attrs a plot strictly needs; the other five named frame attrs and any
+ * only attrs a plot strictly needs, the other five named frame attrs and any
  * further brace attribute (bucketed into `params`) are optional. The leaf
  * directive grammar itself (the `::name{...}` tokenizer, shared with
  * `figureDirective` and the `unknownDirective` fallback) lives in

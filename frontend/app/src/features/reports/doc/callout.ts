@@ -13,8 +13,7 @@ export const CALLOUT_NAME = "calloutNode"
 export const CALLOUT_KINDS = ["note", "tip", "important", "warning", "caution"] as const
 export type CalloutKind = (typeof CALLOUT_KINDS)[number]
 
-/** GitHub alert labels, one per kind — the visible text a `.report-callout-label`
- *  line carries above the body, matched to per-kind color in `index.css`. */
+/** GitHub alert labels shown above the body, colored per kind in `index.css`. */
 const CALLOUT_LABELS: Record<CalloutKind, string> = {
   note: "Note",
   tip: "Tip",
@@ -23,17 +22,15 @@ const CALLOUT_LABELS: Record<CalloutKind, string> = {
   caution: "Caution",
 }
 
-/** ProseMirror's `DOMSerializer` builds a `renderHTML` spec with
- *  `document.createElement`, which always makes an HTML-namespace element —
- *  a bare `"svg"`/`"path"` tag never paints. `"<namespace> <tag>"` is
- *  `prosemirror-model`'s own syntax for a namespaced element (see
- *  `renderSpec`), hence the `SVG_NS` prefix on every tag below. */
+/** `renderHTML` specs build elements with `document.createElement`, which always makes an
+ *  HTML-namespace element, so a bare `"svg"`/`"path"` tag never paints. `"<namespace> <tag>"` is
+ *  `prosemirror-model`'s syntax for a namespaced element, hence the `SVG_NS` prefix below. */
 const SVG_NS = "http://www.w3.org/2000/svg"
 
 /** Lucide's own path data (`info`, `lightbulb`, `message-square-warning`,
- *  `triangle-alert`, `octagon-alert`), inlined as static DOMOutputSpec nodes
- *  rather than imported as React components — this node view is plain
- *  `renderHTML` + CSS, no React, so there's no icon component to mount. */
+ *  `triangle-alert`, `octagon-alert`), inlined as static DOMOutputSpec nodes rather than
+ *  imported as React components, since this node view is plain `renderHTML` + CSS with no
+ *  React to mount an icon component in. */
 const CALLOUT_ICON_PATHS: Record<CalloutKind, [string, Record<string, string>][]> = {
   note: [
     [`${SVG_NS} circle`, { cx: "12", cy: "12", r: "10" }],

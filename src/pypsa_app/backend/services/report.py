@@ -1,6 +1,6 @@
 """Report response assembly.
 
-The row carries metadata and the concurrency token; the markdown body lives in
+The row carries metadata and the concurrency token. The markdown body lives in
 a workdir file (`project_workdir.report_file_path`), read only where a caller
 actually needs the text.
 """

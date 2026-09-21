@@ -27,7 +27,7 @@ export type MemberCheck = (desc: TabDescriptor) => Membership
 export function memberOf(contents: ProjectContentsResponse | undefined, desc: TabDescriptor): boolean | undefined {
   // The changes view is the project's own, not an artifact it may or may not hold.
   if (desc.kind === "changes") return true
-  // A file tab is scoped by the project id already in its own URL — there is
+  // A file tab is scoped by the project id already in its own URL. There is
   // no separate listing to check it against, so any path is this project's
   // own territory, reachable by URL only (see FileTab.tsx).
   if (desc.kind === "file") return true
