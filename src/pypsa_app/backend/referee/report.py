@@ -2,17 +2,23 @@
 
 report.md is a session's deliverable: one title plus five sections, always in
 the same order, prose filled as capped bullets. `SECTIONS` transcribes the
-schema (section order, anchors, bullet limits, figure specs, stage gates) so
-it exists exactly once. `report_scaffold` renders the empty skeleton a fresh
-session starts from, `check_report` is the pure oracle (session dir in,
-`Verdict` out), and `repair_report` restores missing headings/anchors without
-touching prose.
+schema (section order, bullet limits, figure specs, stage gates) so it exists
+exactly once. `report_scaffold` renders the empty skeleton a fresh session
+starts from, `check_report` is the pure oracle (session dir in, `Verdict`
+out), and `repair_report` restores a missing heading without touching prose.
 
 Ported from zygon's referee/check_report.py, replacing the loaded YAML dict
 with the SECTIONS spec below and the print-based Report with Verdict.
 
 Not ported from zygon, the --init/--repair CLI (callers own writing
 report_scaffold()'s output to disk).
+
+Sections are matched by exact H2 heading text, never by an anchor. A slot's
+only identity while unfilled is its `*TODO (<slot-id>): ...*` line (see
+`_TODO_RE`), and filling it means deleting that line and writing the content
+in the section. Bullet counts and figure counts are checked at section level,
+not per slot, since nothing marks where inside a section one slot ends and
+the next begins once the TODO line is gone.
 """
 
 import re
@@ -34,8 +40,9 @@ _TITLE_SCAFFOLD = f"# {_TITLE_PLACEHOLDER}"
 _SCAFFOLD_NOTE = (
     "the five sections below are the report contract. Bullets only; "
     "confirmed content lands in its section the turn it is confirmed "
-    "(Results alone waits for the run). Write around the z: anchors, never "
-    "delete one, and delete a slot's TODO comment once the slot is written."
+    "(Results alone waits for the run). Each slot carries one "
+    "*TODO (...): ...* line -- delete it once the slot is written, never "
+    "claim a section is done while one of its TODO lines is still there."
 )
 _EXTRA_MARKER = '<!-- z:extra reason="..." -->'
 
@@ -44,6 +51,13 @@ _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
 _FENCE_RE = re.compile(r"^\s*```")
 _BULLET_RE = re.compile(r"^- \S")
 _EXTRA_RE = re.compile(r'<!--\s*z:extra\s+reason\s*=\s*"([^"]*)"\s*-->')
+_TODO_RE = re.compile(r"^\*TODO \(([a-z0-9-]+)\): .*\*$")
+_DIRECTIVE_RE = re.compile(r"^::(plot|figure)\{.*\}\s*$")
+# A figure's own italic caption line, e.g. `*the run's solved network*`. The
+# scaffold's figure TODO asks for exactly one of these directly after each
+# embed or directive, and only in that position does it carry no bullet
+# content to check.
+_CAPTION_RE = re.compile(r"^\*[^*].*\*$")
 _STAGE_ORDER: tuple[Stage, ...] = ("scoping", "pre-bundle", "post-oracle")
 _H2_LEVEL = 2
 
@@ -75,13 +89,12 @@ class BulletLimits(BaseModel):
 class SlotSpec(BaseModel):
     """One checked bullets slot: a section's own prose, or one paragraph.
 
-    `id`/`anchor` are set for paragraphs (a section may carry several). A
-    section's own prose slot instead reuses the enclosing SectionSpec's id
-    and anchor, exactly as zygon's schema nests it.
+    `id` is set for paragraphs (a section may carry several). A section's
+    own prose slot instead reuses the enclosing SectionSpec's id, exactly as
+    zygon's schema nests it.
     """
 
     id: str | None = None
-    anchor: str | None = None
     bullets: BulletLimits = Field(default_factory=BulletLimits)
     cites: str | None = None
     todo: str | None = None
@@ -89,24 +102,18 @@ class SlotSpec(BaseModel):
 
 
 class FigureSpec(BaseModel):
-    """One required figure: embedded in its section as an existing file."""
+    """One required figure: embedded in its section, or given as a directive."""
 
     id: str
-    anchor: str
     shows: str = ""
 
 
 class SectionSpec(BaseModel):
-    """One H2 section of report.md: id, heading, and when it becomes due.
-
-    `anchor` is "" for a section with no prose of its own (Validation,
-    Results carry only figures/paragraphs, each with their own anchor).
-    """
+    """One H2 section of report.md: id, heading, and when it becomes due."""
 
     id: str
     heading: str
     required_from: Stage
-    anchor: str = ""
     gated: bool = False
     prose: SlotSpec | None = None
     figures: list[FigureSpec] = Field(default_factory=list)
@@ -118,16 +125,14 @@ SECTIONS: tuple[SectionSpec, ...] = (
         id="problem-statement",
         heading="## Problem Statement",
         required_from="pre-bundle",
-        anchor="<!-- z:problem-statement -->",
         prose=SlotSpec(
             bullets=BulletLimits(min=3, max=8, max_words=20),
             todo=(
-                "TODO(problem statement): bullets ONLY, one short sentence "
-                "per bullet, max 20 words. The user's question in the "
-                "user's words, the decision behind it, and what counts as "
-                "an answer. No modelling vocabulary here. Confirmed facts "
-                "only; rewrite the list as agreement sharpens, never "
-                "append a log."
+                "bullets ONLY, one short sentence per bullet, max 20 words. "
+                "The user's question in the user's words, the decision "
+                "behind it, and what counts as an answer. No modelling "
+                "vocabulary here. Confirmed facts only; rewrite the list as "
+                "agreement sharpens, never append a log."
             ),
         ),
     ),
@@ -135,16 +140,15 @@ SECTIONS: tuple[SectionSpec, ...] = (
         id="modelling-ansatz",
         heading="## Modelling Ansatz",
         required_from="pre-bundle",
-        anchor="<!-- z:modelling-ansatz -->",
         prose=SlotSpec(
             bullets=BulletLimits(min=4, max=12, max_words=22),
             todo=(
-                "TODO(modelling ansatz): bullets ONLY, every modelling "
-                "agreement: the model (named plainly), country, topic, "
-                "foresight mode and planning horizon(s), spatial/temporal "
-                "resolution or named variant, the emissions cap or its "
-                "explicit absence, signed-off techno-economic assumptions, "
-                "methods cited. One confirmed agreement per bullet."
+                "bullets ONLY, every modelling agreement: the model (named "
+                "plainly), country, topic, foresight mode and planning "
+                "horizon(s), spatial/temporal resolution or named variant, "
+                "the emissions cap or its explicit absence, signed-off "
+                "techno-economic assumptions, methods cited. One confirmed "
+                "agreement per bullet."
             ),
         ),
     ),
@@ -152,16 +156,14 @@ SECTIONS: tuple[SectionSpec, ...] = (
         id="policy-context",
         heading="## Policy Context",
         required_from="pre-bundle",
-        anchor="<!-- z:policy-context -->",
         prose=SlotSpec(
             bullets=BulletLimits(min=3, max=8, max_words=24),
             cites="energy_brockhaus",
             todo=(
-                "TODO(policy context): bullets ONLY, the targets, rules or "
-                "subsidies that make this question live. Cite user-facing: "
-                "each load-bearing fact carries a markdown link to its "
-                "source. Say plainly when nothing covers this country or "
-                "technology."
+                "bullets ONLY, the targets, rules or subsidies that make "
+                "this question live. Cite user-facing: each load-bearing "
+                "fact carries a markdown link to its source. Say plainly "
+                "when nothing covers this country or technology."
             ),
         ),
     ),
@@ -172,22 +174,18 @@ SECTIONS: tuple[SectionSpec, ...] = (
         figures=[
             FigureSpec(
                 id="assumptions",
-                anchor="<!-- z:fig-assumptions -->",
                 shows="the techno-economics the optimiser actually sees",
             ),
             FigureSpec(
                 id="fleet",
-                anchor="<!-- z:fig-fleet -->",
                 shows="the brownfield fleet on the map, what is already built, where",
             ),
             FigureSpec(
                 id="grid",
-                anchor="<!-- z:fig-grid -->",
                 shows="the network the study runs on, nodes and corridors",
             ),
             FigureSpec(
                 id="demand",
-                anchor="<!-- z:fig-demand -->",
                 shows="the demand time series the study will optimize against",
             ),
         ],
@@ -200,36 +198,31 @@ SECTIONS: tuple[SectionSpec, ...] = (
         figures=[
             FigureSpec(
                 id="result",
-                anchor="<!-- z:fig-result -->",
                 shows="the run's own solved network, compared against the baseline",
             ),
             FigureSpec(
                 id="capacity-map",
-                anchor="<!-- z:fig-capacity-map -->",
                 shows="the run's optimised fleet on the map",
             ),
             FigureSpec(
                 id="energy-flows",
-                anchor="<!-- z:fig-energy-flows -->",
                 shows="the whole-system Sankey of at least one run",
             ),
             FigureSpec(
                 id="dispatch-weeks",
-                anchor="<!-- z:fig-dispatch-weeks -->",
                 shows="how the run meets demand hour by hour",
             ),
         ],
         paragraphs=[
             SlotSpec(
                 id="policy-read",
-                anchor="<!-- z:results-policy-read -->",
                 bullets=BulletLimits(min=3, max=8, max_words=24),
                 cites="energy_brockhaus",
                 position="last",
                 todo=(
-                    "TODO(policy read): bullets ONLY, the run's headline "
-                    "numbers set against this country's actual targets and "
-                    "rules. Directional, not a verdict: say so."
+                    "bullets ONLY, the run's headline numbers set against "
+                    "this country's actual targets and rules. Directional, "
+                    "not a verdict: say so."
                 ),
             ),
         ],
@@ -255,14 +248,29 @@ def _comment(body: str, indent: str = "") -> list[str]:
     )
 
 
+def _todo_line(slot_id: str, text: str) -> str:
+    """One visible TODO line: a slot's whole identity while unfilled."""
+    return f"*TODO ({slot_id}): {text}*"
+
+
 def _figure_todo(fig: FigureSpec) -> str:
     """The scaffold's instruction for one required figure slot."""
     return (
-        f"TODO({fig.id}): {fig.shows} -- write figure.json and call "
-        f"attach_figure, embed the figure here as "
-        f"`![<what it shows>](figures/<figure_id>)` using the figure_id it "
-        f"returns, and follow it with one italic caption line."
+        f"{fig.shows} -- write figure.json and call attach_figure, embed "
+        f"the figure here as `![<what it shows>](figures/<figure_id>)` "
+        f"using the figure_id it returns, and follow it with one italic "
+        f"caption line."
     )
+
+
+def _section_todos(sec: SectionSpec) -> list[tuple[str, str]]:
+    """(slot_id, todo text) for every slot this section scaffolds, in order."""
+    todos: list[tuple[str, str]] = []
+    if sec.prose is not None:
+        todos.append((sec.id, sec.prose.todo or ""))
+    todos.extend((fig.id, _figure_todo(fig)) for fig in sec.figures)
+    todos.extend((para.id or "", para.todo or "") for para in sec.paragraphs)
+    return todos
 
 
 def report_scaffold(title: str | None = None) -> str:
@@ -270,41 +278,9 @@ def report_scaffold(title: str | None = None) -> str:
     out = [f"# {title}" if title else _TITLE_SCAFFOLD]
     out += _comment(f"z:scaffold -- {_SCAFFOLD_NOTE}")
     for sec in SECTIONS:
-        out += ["", sec.heading]
-        slots: list[tuple[str, str | None]] = []
-        if sec.anchor and sec.prose is not None:
-            slots.append((sec.anchor, sec.prose.todo))
-        slots.extend((fig.anchor, _figure_todo(fig)) for fig in sec.figures)
-        slots.extend((para.anchor or "", para.todo) for para in sec.paragraphs)
-        for anchor, todo in slots:
-            out.append(anchor)
-            if todo:
-                out += _comment(todo)
-            out.append("")
-        if slots:
-            out.pop()  # the trailing blank -- sections are separated above
+        out += ["", sec.heading, ""]
+        out += [_todo_line(slot_id, text) for slot_id, text in _section_todos(sec)]
     return "\n".join(out).rstrip() + "\n"
-
-
-def _all_anchors() -> list[tuple[str, str]]:
-    """(slot id, anchor) for every anchor the contract defines, in order."""
-    found: list[tuple[str, str]] = []
-    for sec in SECTIONS:
-        if sec.anchor:
-            found.append((sec.id, sec.anchor))
-        found.extend((fig.id, fig.anchor) for fig in sec.figures)
-        found.extend(
-            (para.id or "", para.anchor) for para in sec.paragraphs if para.anchor
-        )
-    return found
-
-
-def _section_anchors(sec: SectionSpec) -> list[str]:
-    """This section's anchors in contract order."""
-    want = [sec.anchor] if sec.anchor else []
-    want += [fig.anchor for fig in sec.figures]
-    want += [para.anchor for para in sec.paragraphs if para.anchor]
-    return want
 
 
 # ── parsing ──────────────────────────────────────────────────────────────────
@@ -361,55 +337,91 @@ def _strip_comments(lines: list[str]) -> list[str]:
     return out
 
 
-def _slot_bullets(lines: list[str]) -> tuple[list[int], list[str]]:
-    """(per-bullet word counts, offending lines) for a bullets-format slot."""
+def _todo_index(lines: list[str]) -> dict[str, int]:
+    """slot_id -> line index of its still-live TODO line, first match wins."""
+    idx: dict[str, int] = {}
+    for i, line in enumerate(lines):
+        m = _TODO_RE.match(line)
+        if m and m.group(1) not in idx:
+            idx[m.group(1)] = i
+    return idx
+
+
+def _section_bullets(
+    lines: list[str], span: tuple[int, int]
+) -> tuple[list[int], list[str]]:
+    """(per-bullet word counts, offending lines) for a section's whole body.
+
+    TODO lines and directive lines are transparent to this scan, exactly as
+    an image embed already was. They carry no prose to check. An italic
+    caption line is transparent too, but only directly after the embed or
+    directive line it captions. A blank line between the two still counts
+    as directly after (the idiomatic `![...]`, blank line, `*caption*`
+    form), so `prev` tracks the last non-blank line, not the literal
+    previous one. A free-floating italic paragraph elsewhere is still prose
+    where bullets belong.
+    """
     bullets: list[int] = []
     bad: list[str] = []
     fenced = False
-    for line in _strip_comments(lines):
+    prev = ""
+    for line in _strip_comments(lines[span[0] + 1 : span[1]]):
         if _FENCE_RE.match(line):
             fenced = not fenced
+            if line.strip():
+                prev = line
             continue
-        if fenced or _HEADING_RE.match(line):
-            continue
-        text = _EMBED_RE.sub(" ", line)
-        if not text.strip():
-            continue
-        if _BULLET_RE.match(line):
-            bullets.append(len(text.strip()[1:].split()))
-        elif line[:1] in (" ", "\t") and bullets:
-            bullets[-1] += len(text.split())
-        else:
-            bad.append(line.strip())
+        is_caption = _CAPTION_RE.match(line) and (
+            _EMBED_RE.search(prev) or _DIRECTIVE_RE.match(prev)
+        )
+        skip = (
+            fenced
+            or _HEADING_RE.match(line)
+            or _TODO_RE.match(line)
+            or _DIRECTIVE_RE.match(line)
+            or is_caption
+        )
+        if not skip:
+            text = _EMBED_RE.sub(" ", line)
+            if text.strip():
+                if _BULLET_RE.match(line):
+                    bullets.append(len(text.strip()[1:].split()))
+                elif line[:1] in (" ", "\t") and bullets:
+                    bullets[-1] += len(text.split())
+                else:
+                    bad.append(line.strip())
+        if line.strip():
+            prev = line
     return bullets, bad
 
 
-def _slot_span(
-    lines: list[str], span: tuple[int, int], anchor_idx: int, boundaries: list[int]
-) -> list[str]:
-    """Lines from just after an anchor to the next anchor/heading in section."""
-    start, end = anchor_idx + 1, span[1]
-    for b in boundaries:
-        if anchor_idx < b < end:
-            end = b
-    return lines[start:end]
-
-
 # ── figure checks ────────────────────────────────────────────────────────────
-def _figure_matches(lines: list[str], sdir: Path) -> tuple[str | None, list[str]]:
-    """The first embed in these lines whose target file exists under sdir/figures.
+def _figure_satisfactions(body: list[str], sdir: Path) -> tuple[int, list[str]]:
+    """(distinct satisfying figures, reasons a candidate embed fell short).
 
-    Returns (src, []) on a hit, or (None, reasons) with why every embed found
-    fell short. A src that resolves outside sdir/figures (`../` traversal, an
-    absolute path, or another session file such as report.md) is
-    never treated as a hit -- only an attached figure counts. Reasons may
-    echo the model-authored src verbatim, and no server-side path is ever
-    included.
+    A line satisfies a due figure either as a `::plot{...}`/`::figure{...}`
+    directive, or as a markdown embed resolving under sdir/figures/ (today's
+    attach_figure flow). A src that resolves outside sdir/figures (`../`
+    traversal, an absolute path, or another session file such as
+    report.md) never counts, only an attached figure does. A TODO line is
+    never scanned, since its own instructional text names the embed pattern
+    (`![<what it shows>](figures/<figure_id>)`) as an example, not a real
+    embed. Two identical embeds or directive lines count once, not twice,
+    since dedup is on the resolved figure path or the directive text, not
+    the line. Reasons may echo the model-authored src verbatim, and no
+    server-side path is ever included.
     """
     figures_root = (sdir / "figures").resolve()
+    satisfied: set[str] = set()
     reasons: list[str] = []
-    for line in _strip_comments(lines):
-        for src in _EMBED_RE.findall(line):
+    for line in _strip_comments(body):
+        if _TODO_RE.match(line):
+            continue
+        if _DIRECTIVE_RE.match(line):
+            satisfied.add(line.strip())
+            continue
+        embeds = _EMBED_RE.findall(line)
+        for src in embeds:
             if src.startswith(("http://", "https://")):
                 reasons.append(f"{src} is an external link, not an attached figure")
                 continue
@@ -420,61 +432,61 @@ def _figure_matches(lines: list[str], sdir: Path) -> tuple[str | None, list[str]
             if not path.is_file():
                 reasons.append(f"{src} has no file there")
                 continue
-            return src, []
-    return None, reasons
+            satisfied.add(str(path))
+            break
+    return len(satisfied), reasons
 
 
 # ── the survey: per-section facts, computed once ────────────────────────────
-def _text_slots(sec: SectionSpec) -> list[tuple[str, str, SlotSpec]]:
-    """(slot_id, anchor, spec) for every checked text slot of a section."""
-    out: list[tuple[str, str, SlotSpec]] = []
-    if sec.anchor and sec.prose is not None:
-        out.append((sec.id, sec.anchor, sec.prose))
-    out.extend((para.id or "", para.anchor or "", para) for para in sec.paragraphs)
+def _section_text_slots(sec: SectionSpec) -> list[tuple[str, SlotSpec]]:
+    """(slot_id, spec) for every checked text slot of a section."""
+    out: list[tuple[str, SlotSpec]] = []
+    if sec.prose is not None:
+        out.append((sec.id, sec.prose))
+    out.extend((para.id or "", para) for para in sec.paragraphs)
     return out
 
 
-def _slot_min(spec: SlotSpec) -> int:
-    return spec.bullets.min
+def _section_slot_ids(sec: SectionSpec) -> list[str]:
+    """Every slot id (text and figure) belonging to this section."""
+    return [i for i, _ in _section_text_slots(sec)] + [fig.id for fig in sec.figures]
 
 
-@dataclass
-class _SlotResult:
-    id: str
-    anchor: str
-    spec: SlotSpec
-    anchored: bool
-    bullets: list[int]
-    bad: list[str]
-
-    @property
-    def count(self) -> int:
-        return len(self.bullets)
-
-
-@dataclass
-class _FigureResult:
-    fig: FigureSpec
-    hit: str | None
-    reasons: list[str]
+def _bullets_needed(sec: SectionSpec) -> tuple[int, int | None, int | None]:
+    """(total min bullets, total max bullets or None, per-bullet word cap)."""
+    slots = [spec for _, spec in _section_text_slots(sec)]
+    if not slots:
+        return 0, None, None
+    total_min = sum(s.bullets.min for s in slots)
+    maxes = [s.bullets.max for s in slots]
+    total_max = (
+        sum(m for m in maxes if m is not None)
+        if all(m is not None for m in maxes)
+        else None
+    )
+    caps = [s.bullets.max_words for s in slots if s.bullets.max_words is not None]
+    cap = min(caps) if caps else None
+    return total_min, total_max, cap
 
 
 @dataclass
 class _SectionEntry:
     sec: SectionSpec
     span: tuple[int, int] | None
-    slots: list[_SlotResult] = field(default_factory=list)
-    figs: list[_FigureResult] = field(default_factory=list)
+    open_todos: set[str] = field(default_factory=set)
+    bullets: list[int] = field(default_factory=list)
+    bad: list[str] = field(default_factory=list)
+    fig_hits: int = 0
+    fig_reasons: list[str] = field(default_factory=list)
 
 
 def _survey_sections(
     lines: list[str],
     spans: dict[str, tuple[int, int]],
-    heads: list[tuple[int, int, str]],
-    anchor_idx: dict[str, int],
+    todo_idx: dict[str, int],
     sdir: Path,
 ) -> list[_SectionEntry]:
-    """Per-section facts: each text slot's bullets, each figure's match."""
+    """Per-section facts: open TODOs, bullet counts, figure satisfactions."""
     out: list[_SectionEntry] = []
     for sec in SECTIONS:
         span = spans.get(sec.heading)
@@ -482,71 +494,68 @@ def _survey_sections(
         out.append(entry)
         if span is None:
             continue
-        body = lines[span[0] + 1 : span[1]]
-        boundaries = [i for i in anchor_idx.values() if span[0] < i < span[1]]
-        boundaries += [i for i, _, _ in heads if span[0] < i < span[1]]
-        for slot_id, anchor, spec in _text_slots(sec):
-            idx = anchor_idx.get(anchor)
-            anchored = idx is not None and span[0] < idx < span[1]
-            sl = (
-                _slot_span(lines, span, idx, boundaries)
-                if anchored and idx is not None
-                else body
-            )
-            bullets, bad = _slot_bullets(sl)
-            entry.slots.append(
-                _SlotResult(
-                    id=slot_id,
-                    anchor=anchor,
-                    spec=spec,
-                    anchored=anchored,
-                    bullets=bullets,
-                    bad=bad,
-                )
-            )
-        for fig in sec.figures:
-            idx = anchor_idx.get(fig.anchor)
-            anchored = idx is not None and span[0] < idx < span[1]
-            if anchored and idx is not None:
-                hit, reasons = _figure_matches(
-                    _slot_span(lines, span, idx, boundaries), sdir
-                )
-            else:
-                # the anchor is this figure's only identity now that cards
-                # are gone -- without it, no embed in the section can be
-                # attributed to this figure, so it is unsatisfied.
-                hit, reasons = None, [f"{fig.anchor} is missing from this section"]
-            entry.figs.append(_FigureResult(fig=fig, hit=hit, reasons=reasons))
+        entry.open_todos = {
+            slot_id
+            for slot_id in _section_slot_ids(sec)
+            if slot_id in todo_idx and span[0] < todo_idx[slot_id] < span[1]
+        }
+        entry.bullets, entry.bad = _section_bullets(lines, span)
+        if sec.figures:
+            body = lines[span[0] + 1 : span[1]]
+            hits, entry.fig_reasons = _figure_satisfactions(body, sdir)
+            open_figs = sum(1 for fig in sec.figures if fig.id in entry.open_todos)
+            # each figure slot whose TODO line is still there is guaranteed
+            # unfilled, whatever embeds/directives happen to sit elsewhere in
+            # the section. Per-figure identity is gone, but a forgotten
+            # TODO line still blocks that one slot.
+            entry.fig_hits = min(hits, len(sec.figures) - open_figs)
     return out
 
 
 def _section_complete(entry: _SectionEntry) -> bool:
-    """Every text slot at its minimum, every required figure embedded."""
+    """Every text slot's TODO gone and its bullets at their minimum, every
+    required figure satisfied."""
     if entry.span is None:
         return False
-    return all(s.count >= _slot_min(s.spec) for s in entry.slots) and all(
-        f.hit for f in entry.figs
-    )
+    slots = _section_text_slots(entry.sec)
+    if slots:
+        if any(slot_id in entry.open_todos for slot_id, _ in slots):
+            return False
+        total_min, _total_max, _cap = _bullets_needed(entry.sec)
+        if len(entry.bullets) < total_min:
+            return False
+    return entry.fig_hits >= len(entry.sec.figures)
 
 
 def _section_prose_written(entry: _SectionEntry) -> bool:
-    """Any prose at all. Figures are exempt: they embed any turn."""
+    """Any text slot's TODO deleted. Figures are exempt, they embed any turn."""
     if entry.span is None:
         return False
-    return any(s.count > 0 for s in entry.slots)
+    slots = _section_text_slots(entry.sec)
+    if not slots:
+        return False
+    return any(slot_id not in entry.open_todos for slot_id, _ in slots)
 
 
 def _incomplete_detail(entry: _SectionEntry) -> str:
     if entry.span is None:
         return "section heading missing"
     parts = []
-    for s in entry.slots:
-        need, have = _slot_min(s.spec), s.count
-        if have < need:
-            parts.append(f"{s.id}: {have}/{need} bullets")
-    missing = [f.fig.id for f in entry.figs if not f.hit]
-    if missing:
-        parts.append("figures missing: " + ", ".join(missing))
+    slots = _section_text_slots(entry.sec)
+    if slots:
+        open_ids = sorted(
+            slot_id for slot_id, _ in slots if slot_id in entry.open_todos
+        )
+        if open_ids:
+            parts.append("TODO left: " + ", ".join(open_ids))
+        else:
+            total_min, _total_max, _cap = _bullets_needed(entry.sec)
+            have = len(entry.bullets)
+            if have < total_min:
+                parts.append(f"{have}/{total_min} bullets")
+    due_figs = len(entry.sec.figures)
+    if due_figs and entry.fig_hits < due_figs:
+        parts.append(f"figures {entry.fig_hits}/{due_figs}")
     return "; ".join(parts)
 
 
@@ -620,53 +629,38 @@ def _check_stray_headings(
             )
 
 
-def _anchor_index(lines: list[str], verdict: Verdict) -> dict[str, int]:
-    anchor_idx: dict[str, int] = {}
-    for _slot_id, anchor in _all_anchors():
-        hits = [i for i, ln in enumerate(lines) if anchor in ln]
-        if len(hits) == 1:
-            anchor_idx[anchor] = hits[0]
-        elif len(hits) > 1:
-            verdict.warn(
-                "anchor-duplicate",
-                f"{anchor} appears {len(hits)} times -- keep exactly one",
-            )
-            anchor_idx[anchor] = hits[0]
-    return anchor_idx
-
-
 def _check_format(survey: list[_SectionEntry], verdict: Verdict) -> None:
-    """Bullets only, capped -- holds wherever content exists, at every stage."""
+    """Bullets only, capped, holds wherever content exists, at every stage.
+
+    A section with no text slot of its own (Validation) carries no bullet
+    contract at all. Its figures and captions are never scanned here.
+    """
     for entry in survey:
+        if entry.span is None or not _section_text_slots(entry.sec):
+            continue
         heading = entry.sec.heading
-        for s in entry.slots:
-            if not s.anchored:
-                continue
-            limits = s.spec.bullets
-            if s.bad:
-                verdict.fail(
-                    "bullets-only",
-                    f"{heading} slot {s.id!r}: prose where bullets belong "
-                    f"-- every line is `- <one short sentence>`; first "
-                    f"offender: {s.bad[0][:80]!r}",
-                )
-            cap = limits.max_words
-            long_ = [c for c in s.bullets if cap and c > cap]
-            if long_:
-                verdict.fail(
-                    "bullet-too-long",
-                    f"{heading} slot {s.id!r}: {len(long_)} bullet(s) over "
-                    f"{cap} words (longest: {max(long_)}) -- one short "
-                    f"sentence per bullet; split or cut",
-                )
-            top = limits.max
-            if top and len(s.bullets) > top:
-                verdict.fail(
-                    "bullets-dump",
-                    f"{heading} slot {s.id!r}: {len(s.bullets)} bullets, "
-                    f"max {top} -- a record of agreement, not a dump; fold "
-                    f"or cut",
-                )
+        _total_min, total_max, cap = _bullets_needed(entry.sec)
+        if entry.bad:
+            verdict.fail(
+                "bullets-only",
+                f"{heading}: prose where bullets belong -- every line is "
+                f"`- <one short sentence>`; first offender: "
+                f"{entry.bad[0][:80]!r}",
+            )
+        long_ = [c for c in entry.bullets if cap and c > cap]
+        if long_:
+            verdict.fail(
+                "bullet-too-long",
+                f"{heading}: {len(long_)} bullet(s) over {cap} words "
+                f"(longest: {max(long_)}) -- one short sentence per "
+                f"bullet; split or cut",
+            )
+        if total_max and len(entry.bullets) > total_max:
+            verdict.fail(
+                "bullets-dump",
+                f"{heading}: {len(entry.bullets)} bullets, max {total_max} "
+                f"-- a record of agreement, not a dump; fold or cut",
+            )
 
 
 def _check_fill_order(survey: list[_SectionEntry], verdict: Verdict) -> None:
@@ -686,117 +680,116 @@ def _check_fill_order(survey: list[_SectionEntry], verdict: Verdict) -> None:
 
 
 def _check_due_slots(sec: SectionSpec, entry: _SectionEntry, verdict: Verdict) -> None:
-    for s in entry.slots:
-        need, have = _slot_min(s.spec), s.count
-        if not s.anchored:
-            if have >= need:
-                verdict.warn(
-                    "anchor-missing",
-                    f"{s.anchor} absent from {sec.heading} but the section "
-                    f"has {have} bullets -- restore the line (or run "
-                    f"repair_report) so the slot stays checkable",
-                )
-            else:
-                verdict.fail(
-                    "prose-missing",
-                    f"{sec.heading} slot {s.id!r} is empty: {have} bullets, "
-                    f"want {need}. Restore {s.anchor} and write it",
-                )
-            continue
-        if have >= need:
-            verdict.ok(f"prose-{s.id}", f"{have} bullets")
-        else:
-            verdict.fail(
-                f"prose-{s.id}",
-                f"{sec.heading} slot {s.id!r} has {have} bullets, want at "
-                f"least {need} -- the anchor {s.anchor} is there, the "
-                f"writing is not",
-            )
+    slots = _section_text_slots(sec)
+    if not slots:
+        return
+    total_min, _total_max, _cap = _bullets_needed(sec)
+    have = len(entry.bullets)
+    open_ids = sorted(slot_id for slot_id, _ in slots if slot_id in entry.open_todos)
+    if open_ids:
+        verdict.fail(
+            "prose-missing",
+            f"{sec.heading} still carries a TODO line for "
+            + ", ".join(open_ids)
+            + f" -- delete it once the slot is written ({have}/{total_min} "
+            f"bullets so far)",
+        )
+    elif have < total_min:
+        verdict.fail(
+            "prose-missing",
+            f"{sec.heading} has {have} bullets, want at least {total_min} "
+            f"-- the TODO line is gone but the writing is not there yet",
+        )
+    else:
+        verdict.ok(f"prose-{sec.id}", f"{have} bullets")
 
 
 def _check_citation_links(
     sec: SectionSpec, entry: _SectionEntry, body: list[str], verdict: Verdict
 ) -> None:
     """A filled `cites:` slot shows its sources as markdown links."""
+    cites_required = any(spec.cites for _, spec in _section_text_slots(sec))
+    if not cites_required or not entry.bullets:
+        return
     stripped = "\n".join(_strip_comments(body))
-    for s in entry.slots:
-        if s.spec.cites and s.count and not _SOURCE_LINK_RE.search(stripped):
-            verdict.warn(
-                "source-unlinked",
-                f"{sec.heading}: no markdown source link -- cite each "
-                f"load-bearing fact as [source name](source_url) from "
-                f"the registry row, or say plainly that nothing covers it",
-            )
+    if not _SOURCE_LINK_RE.search(stripped):
+        verdict.warn(
+            "source-unlinked",
+            f"{sec.heading}: no markdown source link -- cite each "
+            f"load-bearing fact as [source name](source_url) from "
+            f"the registry row, or say plainly that nothing covers it",
+        )
 
 
 def _check_due_figures(
-    sec: SectionSpec, entry: _SectionEntry, text: str, verdict: Verdict
+    sec: SectionSpec, entry: _SectionEntry, verdict: Verdict
 ) -> None:
-    for f in entry.figs:
-        fig = f.fig
-        if f.hit:
-            verdict.ok(f"figure-{fig.id}", f"{f.hit}")
-        else:
-            detail = (
-                "; ".join(dict.fromkeys(f.reasons))
-                if f.reasons
-                else "no image embedded in this figure's slot"
-            )
-            verdict.fail(
-                f"figure-{fig.id}",
-                f"{sec.heading} needs {fig.shows or fig.id} embedded with "
-                f"markdown image syntax pointing at a file that exists "
-                f"under the session's figures/ -- found: {detail}",
-            )
-        if fig.anchor not in text:
-            verdict.warn(
-                "anchor-missing",
-                f"{fig.anchor} absent -- restore the line (or run "
-                f"repair_report) so the slot stays checkable",
-            )
+    due = len(sec.figures)
+    if due == 0:
+        return
+    if entry.fig_hits >= due:
+        verdict.ok(f"figures-{sec.id}", f"{entry.fig_hits}/{due} figures embedded")
+        return
+    shows = "; ".join(fig.shows or fig.id for fig in sec.figures)
+    open_fig_ids = sorted(fig.id for fig in sec.figures if fig.id in entry.open_todos)
+    parts = []
+    if entry.fig_reasons:
+        parts.append("; ".join(dict.fromkeys(entry.fig_reasons)))
+    if open_fig_ids:
+        parts.append(
+            f"{len(open_fig_ids)} TODO line(s) still there: {', '.join(open_fig_ids)}"
+        )
+    detail = (
+        "; ".join(parts)
+        if parts
+        else "no image embedded and no ::plot/::figure directive line found"
+    )
+    verdict.fail(
+        f"figures-{sec.id}",
+        f"{sec.heading} needs {due} figures embedded ({shows}) -- markdown "
+        f"image syntax pointing at a file that exists under the session's "
+        f"figures/, or a `::plot{{...}}` / `::figure{{...}}` directive "
+        f"line; found {entry.fig_hits}: {detail}",
+    )
 
 
 def _check_closing_paragraph(
     sec: SectionSpec,
     span: tuple[int, int],
     body: list[str],
-    anchor_idx: dict[str, int],
+    entry: _SectionEntry,
     verdict: Verdict,
 ) -> None:
     for para in sec.paragraphs:
-        if para.position != "last" or not para.anchor:
+        if para.position != "last":
             continue
-        idx = anchor_idx.get(para.anchor)
-        if idx is None:
-            continue
-        last_embed = max(
-            (span[0] + 1 + k for k, ln in enumerate(body) if _EMBED_RE.search(ln)),
+        pid = para.id or ""
+        if pid in entry.open_todos:
+            continue  # not written yet, nothing to check
+        last_content = max(
+            (span[0] + 1 + k for k, ln in enumerate(body) if _BULLET_RE.match(ln)),
             default=-1,
         )
-        if last_embed > idx:
+        last_figure = max(
+            (
+                span[0] + 1 + k
+                for k, ln in enumerate(body)
+                if not _TODO_RE.match(ln)
+                and (_EMBED_RE.search(ln) or _DIRECTIVE_RE.match(ln))
+            ),
+            default=-1,
+        )
+        if last_figure > last_content:
             verdict.warn(
                 "policy-read-last",
-                f"{para.id!r} should close {sec.heading} -- a figure is "
-                f"embedded after it",
+                f"{pid!r} should close {sec.heading} -- a figure is embedded after it",
             )
-
-
-def _check_stale_todos(sec: SectionSpec, body: list[str], verdict: Verdict) -> None:
-    stale = [ln.strip() for ln in body if "TODO(" in ln]
-    if stale:
-        verdict.warn(
-            "scaffold-todo",
-            f"{sec.heading} still carries {len(stale)} scaffold TODO "
-            f"comment(s) -- delete them once the slot is written",
-        )
 
 
 def _check_stage_requirements(
     lines: list[str],
-    text: str,
     survey: list[_SectionEntry],
     stage: Stage,
-    anchor_idx: dict[str, int],
     verdict: Verdict,
 ) -> None:
     for entry in survey:
@@ -807,9 +800,8 @@ def _check_stage_requirements(
 
         _check_due_slots(sec, entry, verdict)
         _check_citation_links(sec, entry, body, verdict)
-        _check_due_figures(sec, entry, text, verdict)
-        _check_closing_paragraph(sec, span, body, anchor_idx, verdict)
-        _check_stale_todos(sec, body, verdict)
+        _check_due_figures(sec, entry, verdict)
+        _check_closing_paragraph(sec, span, body, entry, verdict)
 
 
 def _check_registry_citations(
@@ -911,12 +903,12 @@ def check_report(
     _check_headings(spans, order, contract, verdict)
     _check_stray_headings(lines, heads, contract, verdict)
 
-    anchor_idx = _anchor_index(lines, verdict)
-    survey = _survey_sections(lines, spans, heads, anchor_idx, sdir)
+    todo_idx = _todo_index(lines)
+    survey = _survey_sections(lines, spans, todo_idx, sdir)
 
     _check_format(survey, verdict)
     _check_fill_order(survey, verdict)
-    _check_stage_requirements(lines, text, survey, stage, anchor_idx, verdict)
+    _check_stage_requirements(lines, survey, stage, verdict)
     _check_registry_citations(lines, text, survey, stage, verdict)
     _check_refs(text, knowledge_root, verdict)
 
@@ -924,35 +916,6 @@ def check_report(
 
 
 # ── repair ───────────────────────────────────────────────────────────────────
-def _claim_preceding_block(
-    lines: list[str], span: tuple[int, int], at: int, anchor: str
-) -> bool:
-    """Slide a just-inserted anchor above the paragraph block in front of it.
-
-    Refuses when that block is the previous slot's only content -- better a
-    misplaced anchor than a stolen paragraph. Returns True when real content
-    (not just a scaffold TODO comment) was moved, so the caller can WARN.
-    """
-    top = at
-    while top > span[0] + 1 and not lines[top - 1].strip():
-        top -= 1
-    block_end = top
-    while top > span[0] + 1 and lines[top - 1].strip():
-        top -= 1
-    if top == block_end:  # nothing above but blanks
-        return False
-    block = lines[top:block_end]
-    if any("<!-- z:" in ln for ln in block):  # never hop over another anchor
-        return False
-    prev = lines[top - 1] if top > span[0] + 1 else ""
-    if "<!-- z:" in prev:  # that block is the prior slot's
-        return False
-    del lines[at : at + 2]  # the anchor and its blank line
-    lines[top:top] = [anchor]
-    bullets, bad = _slot_bullets(block)
-    return bool(bullets or bad)
-
-
 def _ensure_heading(lines: list[str], sec: SectionSpec, contract: list[str]) -> bool:
     """Insert this section's heading in contract order if it is missing."""
     spans, _order = _sections_of(lines, _headings_of(lines))
@@ -969,61 +932,8 @@ def _ensure_heading(lines: list[str], sec: SectionSpec, contract: list[str]) -> 
     return True
 
 
-def _find_anchor_line(
-    lines: list[str], span: tuple[int, int], anchor: str
-) -> int | None:
-    return next((i for i in range(span[0], span[1]) if anchor in lines[i]), None)
-
-
-def _insert_anchor(
-    lines: list[str], span: tuple[int, int], want: list[str], k: int
-) -> str | None:
-    """Insert want[k] into its slot, return the anchor if placement was guessed."""
-    anchor = want[k]
-    if not any(_find_anchor_line(lines, span, a) is not None for a in want):
-        # the section's only slot: it heads the section's content
-        lines[span[0] + 1 : span[0] + 1] = [anchor]
-        return None
-    at = next(
-        (
-            i
-            for i in (_find_anchor_line(lines, span, a) for a in want[k + 1 :])
-            if i is not None
-        ),
-        None,
-    )
-    if at is None:  # nothing later: section end
-        at = span[1]
-        while at > span[0] + 1 and not lines[at - 1].strip():
-            at -= 1
-    lines[at:at] = [anchor, ""]
-    return anchor if _claim_preceding_block(lines, span, at, anchor) else None
-
-
-def _ensure_anchors(lines: list[str], sec: SectionSpec) -> tuple[list[str], list[str]]:
-    """Restore this section's missing anchors. Returns (added, guessed)."""
-    added: list[str] = []
-    guessed: list[str] = []
-    want = _section_anchors(sec)
-    for k, anchor in enumerate(want):
-        if anchor in "\n".join(lines):
-            continue
-        spans, _order = _sections_of(lines, _headings_of(lines))
-        span = spans[sec.heading]
-        guess = _insert_anchor(lines, span, want, k)
-        added.append(anchor)
-        if guess is not None:
-            guessed.append(guess)
-    return added, guessed
-
-
 def repair_report(sdir: Path) -> Verdict:
-    """Restore missing headings and anchors into sdir/report.md. Never touches prose.
-
-    A restored anchor goes where the contract says it belongs, immediately
-    before the next anchor of that section that IS present, so the slot it
-    delimits is the one the writer actually filled.
-    """
+    """Restore a section's missing heading into sdir/report.md. Never touches prose."""
     verdict = Verdict(checker="report")
     report_path = sdir / "report.md"
     if not report_path.is_file():
@@ -1031,16 +941,8 @@ def repair_report(sdir: Path) -> Verdict:
         return verdict
 
     lines = report_path.read_text().split("\n")
-    added: list[str] = []
-    guessed: list[str] = []
-
     contract = [sec.heading for sec in SECTIONS]
-    for sec in SECTIONS:
-        if _ensure_heading(lines, sec, contract):
-            added.append(sec.heading)
-        sec_added, sec_guessed = _ensure_anchors(lines, sec)
-        added += sec_added
-        guessed += sec_guessed
+    added = [sec.heading for sec in SECTIONS if _ensure_heading(lines, sec, contract)]
 
     if not added:
         verdict.ok("repair", "nothing missing")
@@ -1048,13 +950,4 @@ def repair_report(sdir: Path) -> Verdict:
 
     report_path.write_text("\n".join(lines).rstrip() + "\n")
     verdict.ok("repair", "restored " + ", ".join(added))
-    if guessed:
-        verdict.warn(
-            "repair-placement",
-            "placement guessed for "
-            + ", ".join(guessed)
-            + " -- each was put above the paragraph that preceded the next "
-            "anchor. Read those slots back; if the prose landed in the "
-            "wrong one, move the anchor line yourself",
-        )
     return verdict

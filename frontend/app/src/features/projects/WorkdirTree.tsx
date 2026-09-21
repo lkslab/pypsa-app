@@ -21,6 +21,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { Empty as PanelEmpty, ErrorState, Row } from "@/components/list-rows"
 import { formatBytes } from "@/lib/format"
 import { cn } from "@/lib/utils"
+import { encodeUrlPath } from "@/lib/url-path"
 import { usePromoteNetwork, useWorkdirDir } from "@/lib/api/queries"
 
 interface WorkdirEntry {
@@ -39,9 +40,8 @@ interface TreeActions {
   canPromote: boolean
 }
 
-/** Encode each segment but keep the slashes, so the path stays a real path. */
 const downloadHref = (projectId: string, path: string) =>
-  `/api/v1/projects/${projectId}/workdir/${path.split("/").map(encodeURIComponent).join("/")}`
+  `/api/v1/projects/${projectId}/workdir/${encodeUrlPath(path)}`
 
 function FileRow({
   file,

@@ -13,7 +13,12 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, UploadFile
 from fastapi import Path as PathParam
-from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
+from fastapi.responses import (
+    FileResponse,
+    JSONResponse,
+    PlainTextResponse,
+    StreamingResponse,
+)
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
@@ -73,6 +78,7 @@ from pypsa_app.backend.services.project_registry import (
 from pypsa_app.backend.services.project_workdir import (
     has_workflow_clone,
     list_workdir,
+    project_figure_json_path,
     promote_network,
     resolve_workdir_file,
     write_workdir_file,
@@ -448,6 +454,30 @@ def upload_project_workdir_file(
     entry = write_workdir_file(auth.model, path, iter_upload_file(file), max_bytes)
     return WorkdirEntryResponse(
         name=entry.name, path=entry.path, kind=entry.kind, size=entry.size
+    )
+
+
+@router.get("/{project_id}/figures/{figure_id}/figure.json")
+def get_project_figure(
+    auth: Annotated[Authorized[Project], Depends(require_project())],
+    figure_id: str,
+) -> FileResponse:
+    """Serve a phase-3 bundle's figure.json, read-only ahead of its write path.
+
+    The bundle layout lives under the app-owned tree, so this is the same
+    inline-with-nosniff shape the agent's session figures get, minus the
+    sandbox CSP since a figure.json is JSON data, never markup.
+    """
+    path = project_figure_json_path(auth.model, figure_id)
+    if not path.is_file():
+        raise HTTPException(404, "Figure not found")
+    return FileResponse(
+        path,
+        media_type="application/json",
+        headers={
+            "Content-Disposition": "inline",
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 

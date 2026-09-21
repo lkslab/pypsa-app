@@ -61,6 +61,9 @@ from pypsa_app.backend.services.project_workdir import (
 )
 from pypsa_app.backend.settings import API_V1_PREFIX, settings
 from pypsa_app.backend.utils.agent_token import mint_turn_token
+from tests.helpers.report import figure_file as _figure_file
+from tests.helpers.report import fill_todo as _fill_todo
+from tests.helpers.report import filled_bullets as _filled_bullets
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
@@ -149,41 +152,20 @@ def _bundle_text(**kwargs: object) -> str:
 # --- session artifact fixtures ------------------------------------------------
 
 
-def _filled_bullets(anchor: str, n: int, prefix: str) -> str:
-    bullets = "\n".join(f"- {prefix} agreement {i}" for i in range(n))
-    return f"{anchor}\n{bullets}\n"
-
-
-def _figure_file(sdir: Path, name: str) -> str:
-    fig_dir = sdir / "figures" / name
-    fig_dir.mkdir(parents=True)
-    (fig_dir / "figure.png").write_bytes(b"")
-    return f"figures/{name}/figure.png"
-
-
 def _passing_report(sdir: Path) -> str:
     """A report.md with zero fails at the pre-bundle stage."""
     text = report_scaffold(title="Battery sizing for GB 2035")
-    text = text.replace(
-        "<!-- z:problem-statement -->\n",
-        _filled_bullets("<!-- z:problem-statement -->", 3, "problem"),
-    )
-    text = text.replace(
-        "<!-- z:modelling-ansatz -->\n",
-        _filled_bullets("<!-- z:modelling-ansatz -->", 4, "ansatz"),
-    )
-    text = text.replace(
-        "<!-- z:policy-context -->\n",
-        _filled_bullets("<!-- z:policy-context -->", 3, "policy"),
-    )
-    for name, anchor in (
-        ("1-assumptions", "<!-- z:fig-assumptions -->"),
-        ("2-fleet", "<!-- z:fig-fleet -->"),
-        ("3-grid", "<!-- z:fig-grid -->"),
-        ("4-demand", "<!-- z:fig-demand -->"),
+    text = _fill_todo(text, "problem-statement", _filled_bullets(3, "problem"))
+    text = _fill_todo(text, "modelling-ansatz", _filled_bullets(4, "ansatz"))
+    text = _fill_todo(text, "policy-context", _filled_bullets(3, "policy"))
+    for slot_id, name in (
+        ("assumptions", "1-assumptions"),
+        ("fleet", "2-fleet"),
+        ("grid", "3-grid"),
+        ("demand", "4-demand"),
     ):
         src = _figure_file(sdir, name)
-        text = text.replace(f"{anchor}\n", f"{anchor}\n![fig]({src})\n")
+        text = _fill_todo(text, slot_id, f"![fig]({src})")
     return text
 
 
@@ -436,7 +418,7 @@ def test_gate_bundle_failing_report_gate_fails(
     lines = [ln for ln in lines if "2-fleet" not in ln]
     report_path.write_text("\n".join(lines))
 
-    with pytest.raises(BundleError, match="figure-fleet"):
+    with pytest.raises(BundleError, match="figures-validation"):
         gate_bundle(project, session.id)
 
 

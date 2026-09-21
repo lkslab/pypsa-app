@@ -69,6 +69,13 @@ export const keys = {
   projectWorkdir: (projectId: string | undefined, path: string) => ["project", projectId, "workdir", path],
   /** The whole workdir tree of one project, every directory at once. */
   projectWorkdirRoot: (projectId: string) => ["project", projectId, "workdir"],
+  /** One workdir file's own inline content, distinct from a directory listing. */
+  projectWorkdirFile: (projectId: string | undefined, path: string | undefined) => [
+    "project",
+    projectId,
+    "workdir-file",
+    path,
+  ],
   projectDiff: (projectId: string | undefined) => ["project", projectId, "diff"],
   projectDiffFile: (
     projectId: string | undefined,
@@ -83,15 +90,26 @@ export const keys = {
     configfile,
   ],
   projectMembers: (id: string | undefined) => ["project", id, "members"],
+  projectFigure: (projectId: string | undefined, figureId: string | undefined) => [
+    "project",
+    projectId,
+    "figure",
+    figureId,
+  ],
   /** One search's results, nested under the member list its own invalidation also covers. */
   memberLookup: (id: string | undefined, q: string) => ["project", id, "members", "lookup", q],
 
   fsBrowse: (path: string | undefined) => ["fs-browse", path],
 
   reports: () => ["reports"],
-  networkReports: (networkId: string | undefined) => ["reports", networkId],
   allReports: (filterQ: string | undefined) => ["reports", "all", filterQ ?? null],
   report: (reportId: string | undefined) => ["report", reportId],
+
+  /** One rendered chart, for `usePlotRender`'s cache. A kind, a network and
+   * its params fully determine a plot's option, so this is the whole key. */
+  plot: (kind: string, networkId: string, params: Record<string, string>) => ["plot", kind, networkId, params],
+  /** The plot registry's discovery payload, one list, no params. */
+  plotKinds: () => ["plot-kinds"],
 
   runs: () => ["runs"],
   runsList: (params: RunListParams) => ["runs", params],

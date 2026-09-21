@@ -43,6 +43,7 @@ from pypsa_app.backend.services.agent.session import delete_agent_session
 from pypsa_app.backend.services.network_queries import delete_network_and_record
 from pypsa_app.backend.services.project_workdir import (
     delete_project_dir,
+    delete_report_file,
     ensure_app_dir,
 )
 from pypsa_app.backend.settings import settings
@@ -126,6 +127,10 @@ def delete_project_cascade(
     for network in contents.networks:
         delete_network_and_record(network, db)
     for report in contents.reports:
+        # Even for a registered directory, whose own tree `delete_project_dir`
+        # never touches: a report's file lives in the app-owned `.pypsa-app/`
+        # regardless, and would otherwise outlive its row.
+        delete_report_file(project, report.id)
         db.delete(report)
     db.commit()
     for session in contents.sessions:

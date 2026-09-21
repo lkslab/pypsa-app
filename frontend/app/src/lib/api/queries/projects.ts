@@ -7,6 +7,7 @@ import { useNavigate } from "react-router"
 import { ROLE_LABEL, type ProjectRole } from "@/lib/roles"
 import { revealTasks } from "@/stores/shell"
 import { closeDeletedTab, removeProjectTabs } from "@/stores/tabs"
+import { encodeUrlPath } from "@/lib/url-path"
 import { runTask } from "../tasks"
 import {
   api,
@@ -100,6 +101,38 @@ export function useWorkdirDir(projectId: string | undefined, path: string, live 
 }
 
 /**
+ * A workdir file's own content, `?format=text` inline, the same route
+ * `WorkdirTree.tsx`'s download link points at, read here instead of downloaded.
+ * `{path}` can itself hold slashes (a nested file), which openapi-fetch's
+ * default path serializer would otherwise percent-encode into `%2F`. The
+ * override below encodes each segment on its own instead, the same
+ * per-segment convention that link's `downloadHref` uses. The schema types
+ * the 200 body as a bare `unknown` (FastAPI/OpenAPI has no vocabulary for a
+ * `StreamingResponse`'s real `text/plain` content), so the cast is unchecked
+ * the same way `useProjectFigure`'s passthrough is.
+ */
+export function useWorkdirFile(projectId: string | undefined, path: string | undefined) {
+  return useQuery({
+    queryKey: keys.projectWorkdirFile(projectId, path),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/projects/{project_id}/workdir/{path}", {
+          params: {
+            path: { project_id: projectId!, path: path! },
+            query: { format: "text" },
+          },
+          parseAs: "text",
+          pathSerializer: (pathname, pathParams) =>
+            pathname
+              .replace("{project_id}", encodeURIComponent(String(pathParams.project_id)))
+              .replace("{path}", encodeUrlPath(String(pathParams.path))),
+        }),
+      ) as string,
+    enabled: !!projectId && !!path,
+  })
+}
+
+/**
  * Promote a produced workdir file into a project-owned network. The new network
  * joins the lists and the project contents, both on screen already, so there is
  * nothing left for a toast to say.
@@ -138,6 +171,30 @@ export function useProjectDiff(projectId: string | undefined) {
         }),
       ),
     enabled: !!projectId,
+    retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 1,
+  })
+}
+
+/**
+ * A project figure bundle's `figure.json`, the same passthrough shape
+ * `useFigureSpec` (`queries/agent.ts`) reads for an assistant-authored one.
+ * Served verbatim, with no server-side validation until phase 3 writes (and
+ * validates) the bundle for real, so the caller casts to `FigureSpec`
+ * unchecked, and `FigureNodeView` wraps its `bindFigure` call accordingly.
+ * Bundles are hand-placed until then, so 404 is a real, non-retried outcome
+ * (`FigureNodeView`'s "unavailable" placeholder) rather than a transient
+ * failure, same retry rule as `useProjectDiff` above.
+ */
+export function useProjectFigure(projectId: string | undefined, figureId: string | undefined) {
+  return useQuery({
+    queryKey: keys.projectFigure(projectId, figureId),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/projects/{project_id}/figures/{figure_id}/figure.json", {
+          params: { path: { project_id: projectId!, figure_id: figureId! } },
+        }),
+      ),
+    enabled: !!projectId && !!figureId,
     retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 1,
   })
 }

@@ -1,0 +1,264 @@
+/**
+ * The report tab end to end, markdown in as blocks, an edit debounced out as
+ * markdown with the concurrency token, a 409 adopting the server's copy and
+ * stashing the local draft, a viewer with no editing surface, a title edit
+ * on the same autosave beat, the empty-report ghost line, and delete closing
+ * the tab. ProseMirror measures the DOM, which jsdom does not do, so edits
+ * are driven through the editor's own transaction API (exposed as
+ * `__reportEditor` in test mode) rather than simulated typing, the same
+ * jsdom gap the CodeMirror editor this replaces needed stubbed.
+ */
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { MemoryRouter } from "react-router"
+import { QueryClientProvider } from "@tanstack/react-query"
+import type { Editor } from "@tiptap/core"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { AuthProvider } from "@/stores/auth-provider"
+import { useDialogStore } from "@/stores/dialogs"
+import { useDirtyStore } from "@/stores/dirty"
+import { clearStash, peekStash } from "@/stores/report-drafts"
+import { TabProvider } from "@/stores/tab-providers"
+import { useTabStore, type TabEntry } from "@/stores/tabs"
+import type { ReportResponse } from "@/lib/api/client"
+import { ME, VERSION, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
+import { DeleteReportConfirm } from "./confirms"
+import ReportTab from "./ReportTab"
+
+Range.prototype.getClientRects = () =>
+  ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] }) as never
+Range.prototype.getBoundingClientRect = () => new DOMRect()
+
+vi.mock("sonner", () => ({
+  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
+}))
+
+let http: FetchStub
+
+const PROJECT_ID = "p1"
+const REPORT_ID = "r1"
+const TAB_KEY = `report:${REPORT_ID}`
+
+const report = (partial: Partial<ReportResponse> = {}): ReportResponse => ({
+  id: REPORT_ID,
+  name: "Overview",
+  markdown: "## Section\n\nSome text.",
+  project_id: PROJECT_ID,
+  effective_role: "owner",
+  created_at: "2026-08-04T10:00:00",
+  updated_at: "2026-08-04T10:00:00",
+  ...partial,
+})
+
+const project = {
+  id: PROJECT_ID,
+  name: "Alpha",
+  effective_role: "owner" as const,
+  instance_visible: false,
+  is_personal: false,
+  via_admin: false,
+  path_missing: false,
+  created_at: "2026-08-01T00:00:00Z",
+  updated_at: "2026-08-01T00:00:00Z",
+}
+
+/** Reads the live tab entry so a store-driven state patch re-renders the tab. */
+function Harness() {
+  const entry = useTabStore((s) => s.projects[PROJECT_ID]?.groups[0].entries[0])
+  const open = useDialogStore((s) => s.open)
+  const close = useDialogStore((s) => s.close)
+  if (!entry) return null
+  return (
+    <TabProvider groupId="g1" entry={entry} isFocused>
+      <ReportTab />
+      {open?.kind === "deleteReport" && (
+        <DeleteReportConfirm request={open} onOpenChange={(o) => !o && close()} />
+      )}
+    </TabProvider>
+  )
+}
+
+const seedTab = () => {
+  const entry: TabEntry = { key: TAB_KEY, desc: { kind: "report", reportId: REPORT_ID }, state: {} }
+  useTabStore.setState({
+    activeProjectId: PROJECT_ID,
+    projects: {
+      [PROJECT_ID]: { groups: [{ id: "g1", entries: [entry], activeKey: TAB_KEY }], focusedGroupId: "g1" },
+    },
+  })
+}
+
+const setup = () => {
+  seedTab()
+  render(
+    <MemoryRouter>
+      <QueryClientProvider client={testQueryClient()}>
+        <AuthProvider>
+          <Harness />
+        </AuthProvider>
+      </QueryClientProvider>
+    </MemoryRouter>,
+  )
+}
+
+const liveEditor = () => (globalThis as Record<string, unknown>).__reportEditor as Editor
+
+beforeEach(() => {
+  http = stubFetch()
+  http.route("/api/v1/version/", VERSION)
+  http.route("/api/v1/auth/me", ME)
+  http.route("/api/v1/projects/p1", project)
+  clearStash(REPORT_ID)
+  useDirtyStore.setState({ keys: {} })
+  useDialogStore.setState({ open: null })
+  useTabStore.setState({ projects: {}, activeProjectId: null })
+})
+
+describe("ReportTab", () => {
+  it("renders the report's markdown as blocks", async () => {
+    http.route("/api/v1/reports/r1", report())
+    setup()
+
+    expect(await screen.findByRole("heading", { name: "Section", level: 2 })).toBeInTheDocument()
+    expect(screen.getByText("Some text.")).toBeInTheDocument()
+  })
+
+  it("types an edit, then saves the serialized markdown with the token", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    http.route("/api/v1/reports/r1", report())
+    setup()
+
+    await vi.waitFor(() => expect(liveEditor()).toBeTruthy())
+    liveEditor().chain().focus("end").insertContent(" More.").run()
+
+    // Queued only now, right before the debounce fires the PUT, the initial
+    // mount's own GETs must not steal a reply meant for the save.
+    http.reply(report({ updated_at: "2026-08-04T10:05:00" }))
+    await vi.advanceTimersByTimeAsync(900)
+
+    const put = http.requests.find((r) => r.method === "PUT")
+    expect(put).toBeTruthy()
+    expect(put?.body).toMatchObject({ updated_at: "2026-08-04T10:00:00" })
+    expect((put!.body as { markdown: string }).markdown).toContain("More.")
+    vi.useRealTimers()
+  })
+
+  it("adopts the server copy on a 409 and stashes the local draft", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    http.route("/api/v1/reports/r1", report())
+    setup()
+
+    await vi.waitFor(() => expect(liveEditor()).toBeTruthy())
+    liveEditor().chain().focus("end").insertContent(" Mine.").run()
+
+    const server = report({ markdown: "## Section\n\nTheir text.", updated_at: "2026-08-04T11:00:00" })
+    http.reply({ detail: { message: "conflict", report: server } }, 409)
+    await vi.advanceTimersByTimeAsync(900)
+
+    await vi.waitFor(() => expect(screen.getByText("Their text.")).toBeInTheDocument())
+    expect(screen.queryByText(/Mine\./)).not.toBeInTheDocument()
+    expect(peekStash(REPORT_ID)?.report.markdown).toContain("Mine.")
+    vi.useRealTimers()
+  })
+
+  it("gives a viewer no editing surface", async () => {
+    http.route("/api/v1/reports/r1", report({ effective_role: "viewer" }))
+    setup()
+
+    await screen.findByText("Some text.")
+    expect(liveEditor().isEditable).toBe(false)
+    expect(screen.getByRole("textbox", { name: "Report title" })).toHaveAttribute("readonly")
+  })
+
+  it("edits the title and sends the name on the same beat", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    http.route("/api/v1/reports/r1", report())
+    setup()
+
+    const title = await screen.findByRole("textbox", { name: "Report title" })
+    fireEvent.change(title, { target: { value: "Overview!" } })
+
+    http.reply(report({ name: "Overview!", updated_at: "2026-08-04T10:05:00" }))
+    await vi.advanceTimersByTimeAsync(900)
+    const put = http.requests.find((r) => r.method === "PUT")
+    expect(put).toBeTruthy()
+    expect(put?.body).toMatchObject({ name: "Overview!" })
+    vi.useRealTimers()
+  })
+
+  it("moves focus into the editor body when Enter is pressed in the title", async () => {
+    http.route("/api/v1/reports/r1", report())
+    setup()
+
+    const title = await screen.findByRole("textbox", { name: "Report title" })
+    await vi.waitFor(() => expect(liveEditor()).toBeTruthy())
+    title.focus()
+    fireEvent.keyDown(title, { key: "Enter" })
+
+    await waitFor(() => expect(liveEditor().isFocused).toBe(true))
+  })
+
+  it("does not steal focus when Enter commits an IME composition in the title", async () => {
+    http.route("/api/v1/reports/r1", report())
+    setup()
+
+    const title = await screen.findByRole("textbox", { name: "Report title" })
+    await vi.waitFor(() => expect(liveEditor()).toBeTruthy())
+    title.focus()
+    fireEvent.keyDown(title, { key: "Enter", isComposing: true })
+
+    // `waitFor`'s own polling window (not a single tick) is what makes this
+    // a genuine assertion that the focus move never happens, not just that
+    // it hasn't happened yet.
+    await expect(waitFor(() => expect(liveEditor().isFocused).toBe(true))).rejects.toThrow()
+    expect(document.activeElement).toBe(title)
+  })
+
+  it("clears the title input without ever saving a blank name", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    http.route("/api/v1/reports/r1", report())
+    setup()
+
+    const title = await screen.findByRole("textbox", { name: "Report title" })
+    fireEvent.change(title, { target: { value: "  " } })
+    expect(title).toHaveValue("  ")
+
+    await vi.advanceTimersByTimeAsync(900)
+    expect(http.requests.some((r) => r.method === "PUT")).toBe(false)
+
+    // Typing a real name afterwards still commits normally.
+    fireEvent.change(title, { target: { value: "New name" } })
+    http.reply(report({ name: "New name", updated_at: "2026-08-04T10:05:00" }))
+    await vi.advanceTimersByTimeAsync(900)
+
+    const put = http.requests.find((r) => r.method === "PUT")
+    expect(put?.body).toMatchObject({ name: "New name" })
+    vi.useRealTimers()
+  })
+
+  it("shows the placeholder title and the ghost line for an empty report", async () => {
+    http.route("/api/v1/reports/r1", report({ name: "", markdown: "" }))
+    setup()
+
+    const title = await screen.findByRole("textbox", { name: "Report title" })
+    expect(title).toHaveAttribute("placeholder", "Untitled report")
+    await waitFor(() => expect(document.querySelector(".is-editor-empty")).toBeInTheDocument())
+  })
+
+  it("closes the tab once the delete is confirmed", async () => {
+    http.route("/api/v1/reports/r1", report())
+    setup()
+
+    await screen.findByText("Some text.")
+    await userEvent.click(screen.getByRole("button", { name: "More actions" }))
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Delete report" }))
+    expect(await screen.findByRole("alertdialog")).toBeInTheDocument()
+
+    http.reply({ message: "Report deleted" })
+    await userEvent.click(screen.getByRole("button", { name: "Delete report" }))
+
+    await waitFor(() =>
+      expect(useTabStore.getState().projects[PROJECT_ID]?.groups[0].entries).toHaveLength(0),
+    )
+  })
+})

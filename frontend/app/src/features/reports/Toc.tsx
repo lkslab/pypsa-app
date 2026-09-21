@@ -1,125 +1,104 @@
 /**
- * The contents rail. Follows the reader rather than the other way round: the
- * section currently in the upper part of the viewport is the one marked, so the
- * rail answers "where am I" while scrolling and "take me there" on click.
- *
- * Hidden until the document's own column is wide enough to spare the width — the
- * container, not the window, since the document also renders in half a split.
+ * The floating table of contents, H2/H3 titles built from the editor's own heading nodes,
+ * kept in step by subscribing to its `transaction` event rather than `update`. `update`
+ * skips a transaction dispatched with `emitUpdate: false` (`preventUpdate` under the hood),
+ * which is exactly how `use-report-doc.ts` replaces the doc on conflict adoption,
+ * deliberately, so that doesn't re-arm a save. `transaction` fires for every dispatch
+ * regardless, so the toc still notices the doc changed under it. Floats at the right edge
+ * from 1,280px (`.report-toc` in `index.css`, design-lint bans Tailwind's `xl:` variant, so
+ * the breakpoint is a plain media query there rather than a class on this component) and
+ * stays out of the DOM entirely below it or when the document carries no headings, there is
+ * no permanent rail. Positioned `absolute` against `ReportEditor`'s own `relative` root (the
+ * report pane), not `fixed` against the viewport, a viewport-fixed nav floats over the
+ * assistant side panel at 1,280px instead of hugging the report pane's own right edge. That
+ * root spans the whole pane outside the scrolling body, so centering still tracks the pane
+ * while the document scrolls, same as `fixed` did against the viewport.
  */
-import { useEffect, useState, type RefObject } from "react"
+import { useEffect, useState } from "react"
+import type { Editor, EditorEvents } from "@tiptap/core"
 import { cn } from "@/lib/utils"
-import type { Section } from "./blocks"
 
-/**
- * The same rail for the editor modes, where there are no h2 anchors to observe
- * and a jump is a caret move. Titles come from the document, so a heading typed
- * a moment ago is already listed.
- */
-export function TocList({
-  sections,
-  onJump,
-}: {
-  sections: { id: string; title: string }[]
-  onJump: (index: number) => void
-}) {
-  if (!sections.length) return null
+interface TocHeading {
+  /** The heading node's own document position, stable enough as a React key
+   *  across a resync, and what a click jumps to. */
+  pos: number
+  level: 2 | 3
+  text: string
+}
+
+function collectHeadings(editor: Editor): TocHeading[] {
+  const headings: TocHeading[] = []
+  editor.state.doc.descendants((node, pos) => {
+    if (node.type.name === "heading" && (node.attrs.level === 2 || node.attrs.level === 3)) {
+      headings.push({ pos, level: node.attrs.level as 2 | 3, text: node.textContent })
+    }
+    return true
+  })
+  return headings
+}
+
+export function Toc({ editor }: { editor: Editor }) {
+  const [headings, setHeadings] = useState<TocHeading[]>(() => collectHeadings(editor))
+  const [expanded, setExpanded] = useState(false)
+
+  useEffect(() => {
+    const resync = () => setHeadings(collectHeadings(editor))
+    // Gated on docChanged, not just any dispatch, a caret move or a
+    // selection drag fires `transaction` too, and re-walking the whole doc
+    // for those would be pure waste on every such event.
+    const onTransaction = ({ transaction }: EditorEvents["transaction"]) => {
+      if (transaction.docChanged) resync()
+    }
+    resync()
+    editor.on("transaction", onTransaction)
+    return () => {
+      editor.off("transaction", onTransaction)
+    }
+  }, [editor])
+
+  if (headings.length === 0) return null
+
+  const jumpTo = (heading: TocHeading) => {
+    const dom = editor.view.nodeDOM(heading.pos)
+    const el = dom instanceof HTMLElement ? dom : (dom?.parentElement ?? null)
+    el?.scrollIntoView({ behavior: "smooth", block: "start" })
+    editor.chain().setTextSelection(heading.pos + 1).run()
+  }
 
   return (
     <nav
-      aria-label="Report contents"
-      className="@4xl:block sticky top-0 hidden w-44 shrink-0 self-start py-8 print:hidden"
+      aria-label="Table of contents"
+      className="report-toc absolute top-1/2 right-4 z-20 -translate-y-1/2"
+      onMouseEnter={() => setExpanded(true)}
+      onMouseLeave={() => setExpanded(false)}
     >
-      <p className="mb-2 font-mono text-2xs text-muted-foreground">
-        Contents
-      </p>
-      <ol className="flex flex-col">
-        {sections.map((section, index) => (
-          <li key={section.id}>
+      <ul className="flex flex-col items-end gap-1.5">
+        {headings.map((heading) => (
+          <li key={heading.pos}>
             <button
-              onClick={() => onJump(index)}
-              className="flex w-full items-baseline gap-2 border-l border-border py-1 pl-2 text-left text-xs text-muted-foreground transition-colors hover:text-foreground"
+              type="button"
+              onClick={() => jumpTo(heading)}
+              className="flex max-w-48 items-center gap-2 rounded-full py-0.5 text-xs text-muted-foreground hover:text-foreground"
             >
-              <span className="font-mono text-2xs tabular-nums">
-                {String(index + 1).padStart(2, "0")}
+              <span
+                className={cn(
+                  "truncate transition-all duration-150",
+                  expanded ? "max-w-40 opacity-100" : "max-w-0 opacity-0",
+                )}
+              >
+                {heading.text || "Untitled"}
               </span>
-              <span className="truncate">{section.title || "Untitled"}</span>
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "h-px shrink-0 rounded-full bg-current transition-all duration-150",
+                  heading.level === 3 ? "w-2.5" : "w-4",
+                )}
+              />
             </button>
           </li>
         ))}
-      </ol>
-    </nav>
-  )
-}
-
-export function Toc({
-  sections,
-  scrollRef,
-}: {
-  sections: Section[]
-  /** The report's own scroll container, which is the observer's viewport. */
-  scrollRef: RefObject<HTMLElement | null>
-}) {
-  const [active, setActive] = useState<string | null>(null)
-  const ids = sections.map((s) => s.id).join(",")
-
-  useEffect(() => {
-    const root = scrollRef.current
-    if (!root || !ids) return
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const visible = entries.filter((e) => e.isIntersecting)
-        if (visible.length) setActive(visible[0].target.id)
-      },
-      // A band across the top of the container: a heading counts as "here" once
-      // it has reached the reading position, not when it first peeks in.
-      { root, rootMargin: "-10% 0px -75% 0px", threshold: 0 },
-    )
-
-    for (const id of ids.split(",")) {
-      const heading = root.querySelector(`h2[id="${CSS.escape(id)}"]`)
-      if (heading) observer.observe(heading)
-    }
-    return () => observer.disconnect()
-  }, [ids, scrollRef])
-
-  if (!sections.length) return null
-
-  return (
-    <nav
-      aria-label="Report contents"
-      className="@4xl:block sticky top-0 hidden w-44 shrink-0 self-start pt-1 print:hidden"
-    >
-      <p className="mb-2 font-mono text-2xs text-muted-foreground">
-        Contents
-      </p>
-      <ol className="flex flex-col">
-        {sections.map((section, index) => {
-          const current = active ? section.id === active : index === 0
-          return (
-            <li key={section.id}>
-              <button
-                onClick={() => {
-                  const heading = scrollRef.current?.querySelector(`h2[id="${CSS.escape(section.id)}"]`)
-                  heading?.scrollIntoView({ behavior: "smooth", block: "start" })
-                  setActive(section.id)
-                }}
-                className={cn(
-                  "flex w-full items-baseline gap-2 border-l py-1 pl-2 text-left text-xs transition-colors",
-                  current
-                    ? "border-primary text-foreground"
-                    : "border-border text-muted-foreground hover:text-foreground",
-                )}
-              >
-                <span className="font-mono text-2xs tabular-nums">
-                  {String(index + 1).padStart(2, "0")}
-                </span>
-                <span className="truncate">{section.title || "Untitled"}</span>
-              </button>
-            </li>
-          )
-        })}
-      </ol>
+      </ul>
     </nav>
   )
 }

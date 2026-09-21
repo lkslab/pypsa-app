@@ -81,46 +81,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/cache/networks": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /**
-         * Clear Network Cache
-         * @description Clear this worker's in-memory PyPSA network cache.
-         */
-        delete: operations["clear_network_cache_api_v1_admin_cache_networks_delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/cache/networks/stats": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Network Cache Stats
-         * @description Get in-memory PyPSA network cache statistics
-         */
-        get: operations["get_network_cache_stats_api_v1_admin_cache_networks_stats_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/admin/cache/redis": {
         parameters: {
             query?: never;
@@ -744,7 +704,8 @@ export interface paths {
          * @description Save agent markdown as a regular report, filed where the session is.
          *
          *     A report the agent writes belongs to the same project as the chat that
-         *     asked for it, so it reads like the rest of the project's work.
+         *     asked for it, so it reads like the rest of the project's work. The
+         *     markdown is stored verbatim, headings and directives untouched.
          */
         post: operations["create_agent_report_api_v1_agent_reports_post"];
         delete?: never;
@@ -1367,9 +1328,10 @@ export interface paths {
          * Export Network
          * @description Build the network on demand and hand it back as netCDF.
          *
-         *     Generated fresh into a temp file per request and unlinked once the
-         *     response has streamed. The LRU behind `load_network` caches the built
-         *     `pypsa.Network`, never these bytes, so nothing netcdf is stored.
+         *     `load_network` builds fresh on every call - records are immutable, so
+         *     there is nothing to invalidate, and the route sits behind the expensive
+         *     rate limit. Generated into a temp file per request and unlinked once the
+         *     response has streamed; nothing netcdf is stored.
          */
         get: operations["export_network_api_v1_networks__network_id__export_get"];
         put?: never;
@@ -1492,7 +1454,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/plots/generate": {
+    "/api/v1/plots/batch": {
         parameters: {
             query?: never;
             header?: never;
@@ -1502,10 +1464,56 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Generate Plot
-         * @description Generate plot from PyPSA network or NetworkCollection statistics
+         * Post Plot Batch
+         * @description Render every spec in one request, each spec's failure kept to itself.
          */
-        post: operations["generate_plot_api_v1_plots_generate_post"];
+        post: operations["post_plot_batch_api_v1_plots_batch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plots/kinds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Plot Kinds
+         * @description Every registered plot kind, with its own param fields.
+         */
+        get: operations["get_plot_kinds_api_v1_plots_kinds_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plots/render": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Plot Render
+         * @description Render one chart for one network, computed fresh from its record.
+         *
+         *     Deliberately does not pre-check `network.record_missing` the way the
+         *     other network routes do: that stat would run on every call, including a
+         *     cache hit, defeating the cache's own guarantee that a hit never touches
+         *     the record. `render_plot`'s compute closure checks it instead, so the
+         *     check only happens on a miss - see `RecordMissingError`.
+         */
+        post: operations["post_plot_render_api_v1_plots_render_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1707,6 +1715,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/figures/{figure_id}/figure.json": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Project Figure
+         * @description Serve a phase-3 bundle's figure.json, read-only ahead of its write path.
+         *
+         *     The bundle layout lives under the app-owned tree, so this is the same
+         *     inline-with-nosniff shape the agent's session figures get, minus the
+         *     sandbox CSP since a figure.json is JSON data, never markup.
+         */
+        get: operations["get_project_figure_api_v1_projects__project_id__figures__figure_id__figure_json_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/members": {
         parameters: {
             query?: never;
@@ -1893,19 +1925,14 @@ export interface paths {
         };
         /**
          * List Reports
-         * @description Reports visible to the caller, newest first. Scoped to a network if given.
-         *
-         *     Visibility follows only the report's own project, not the networks it
-         *     references.
+         * @description Reports visible to the caller, newest first. No file reads: a list
+         *     never carries the markdown body.
          */
         get: operations["list_reports_api_v1_reports__get"];
         put?: never;
         /**
          * Create Report
-         * @description Create a report in a project the caller can edit, over networks they can view.
-         *
-         *     Omitting ``content`` asks for the default template — this endpoint is the
-         *     template mechanism, so there is nothing else to keep in step with it.
+         * @description Create a report in a project the caller can edit.
          */
         post: operations["create_report_api_v1_reports__post"];
         delete?: never;
@@ -2173,49 +2200,6 @@ export interface paths {
          */
         put: operations["update_agent_llm_settings_api_v1_settings_agent_llm_put"];
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/statistics/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Get Statistics
-         * @description Get raw statistics data without plotting
-         */
-        post: operations["get_statistics_api_v1_statistics__post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/statistics/batch": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Get Statistics Batch
-         * @description Get several statistics in one task, keyed by the caller's spec keys.
-         *
-         *     A report mounts a dozen blocks at once; this is what keeps that one task
-         *     and one network load instead of a dozen of each.
-         */
-        post: operations["get_statistics_batch_api_v1_statistics_batch_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2910,16 +2894,6 @@ export interface components {
             /** Url */
             url: string;
         };
-        /**
-         * BatchStatisticsParams
-         * @description Several statistics over one load of the same networks.
-         */
-        BatchStatisticsParams: {
-            /** Network Ids */
-            network_ids: string[];
-            /** Specs */
-            specs: components["schemas"]["StatisticSpec"][];
-        };
         /** Body_create_agent_figure_api_v1_agent_figures_post */
         Body_create_agent_figure_api_v1_agent_figures_post: {
             /**
@@ -2961,13 +2935,6 @@ export interface components {
              */
             path: string;
         };
-        /** CachedNetworkEntry */
-        CachedNetworkEntry: {
-            /** Cached At */
-            cached_at: string;
-            /** Record Path */
-            record_path: string;
-        };
         /**
          * ChangeCardPart
          * @description The files a turn changed in the workflow tree, with the two tree SHAs.
@@ -2998,43 +2965,6 @@ export interface components {
             path: string;
             /** Status */
             status: string;
-        };
-        /**
-         * ChartBlock
-         * @description A statistic drawn as a chart. The engine is chosen from ``viz``, not here.
-         */
-        ChartBlock: {
-            /** Id */
-            id: string;
-            /** Parameters */
-            parameters?: {
-                [key: string]: unknown;
-            };
-            /**
-             * Statistic
-             * @enum {string}
-             */
-            statistic: "capacity_factor" | "capex" | "curtailment" | "energy_balance" | "expanded_capacity" | "expanded_capex" | "fom" | "installed_capacity" | "installed_capex" | "market_value" | "opex" | "optimal_capacity" | "overnight_cost" | "prices" | "revenue" | "supply" | "system_cost" | "transmission" | "withdrawal";
-            /**
-             * Title
-             * @default
-             */
-            title: string;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "chart";
-            /**
-             * Viz
-             * @enum {string}
-             */
-            viz: "area" | "bar" | "box" | "histogram" | "line" | "map" | "scatter" | "violin";
-            /**
-             * Width
-             * @default 1
-             */
-            width: number;
         };
         /** ClearCacheResponse */
         ClearCacheResponse: {
@@ -3222,46 +3152,6 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
-        };
-        /**
-         * KpiBlock
-         * @description One number, aggregated client-side from a statistic.
-         */
-        KpiBlock: {
-            /**
-             * Agg
-             * @default sum
-             * @enum {string}
-             */
-            agg: "sum" | "mean" | "max" | "min";
-            /** Id */
-            id: string;
-            /** Parameters */
-            parameters?: {
-                [key: string]: unknown;
-            };
-            /**
-             * Statistic
-             * @enum {string}
-             */
-            statistic: "capacity_factor" | "capex" | "curtailment" | "energy_balance" | "expanded_capacity" | "expanded_capex" | "fom" | "installed_capacity" | "installed_capex" | "market_value" | "opex" | "optimal_capacity" | "overnight_cost" | "prices" | "revenue" | "supply" | "system_cost" | "transmission" | "withdrawal";
-            /** Title */
-            title: string;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "kpi";
-            /**
-             * Unit
-             * @default
-             */
-            unit: string;
-            /**
-             * Width
-             * @default 1
-             */
-            width: number;
         };
         /**
          * ListMeta
@@ -3566,23 +3456,6 @@ export interface components {
              */
             subject_id: string;
         };
-        /** NetworkCacheStatsResponse */
-        NetworkCacheStatsResponse: {
-            /** Cached Networks */
-            cached_networks: components["schemas"]["CachedNetworkEntry"][];
-            /** Hit Rate Percent */
-            hit_rate_percent: number;
-            /** Hits */
-            hits: number;
-            /** Max Size */
-            max_size: number;
-            /** Misses */
-            misses: number;
-            /** Size */
-            size: number;
-            /** Ttl Seconds */
-            ttl_seconds: number;
-        };
         /**
          * NetworkListMeta
          * @description Extended pagination meta with network-specific fields
@@ -3708,35 +3581,151 @@ export interface components {
                 [key: string]: string[];
             };
         };
-        /**
-         * PlotParams
-         * @description Request schema for plot generation (extends StatisticsParams with plot_type)
-         */
-        PlotParams: {
+        /** PlotBatchError */
+        PlotBatchError: {
+            /** Detail */
+            detail: string;
+            /** Status */
+            status: number;
+        };
+        /** PlotBatchItem */
+        PlotBatchItem: {
+            error?: components["schemas"]["PlotBatchError"] | null;
+            ok?: components["schemas"]["PlotRenderResponse"] | null;
+        };
+        /** PlotBatchRequest */
+        PlotBatchRequest: {
+            /** Specs */
+            specs: components["schemas"]["PlotBatchSpec"][];
+        };
+        /** PlotBatchResponse */
+        PlotBatchResponse: {
+            /** Results */
+            results: {
+                [key: string]: components["schemas"]["PlotBatchItem"];
+            };
+        };
+        /** PlotBatchSpec */
+        PlotBatchSpec: {
+            /** Key */
+            key: string;
+            /** Kind */
+            kind: string;
             /**
-             * Network Ids
-             * @description List of network UUIDs (single or multiple)
+             * Network Id
+             * Format: uuid
              */
-            network_ids: string[];
-            /**
-             * Parameters
-             * @description Parameters for the statistics method
-             */
-            parameters?: {
+            network_id: string;
+            /** Params */
+            params?: {
                 [key: string]: unknown;
             };
+        };
+        /**
+         * PlotFrameDefaults
+         * @description A kind's own wording for the frame it renders, before any client override.
+         */
+        PlotFrameDefaults: {
+            /** Subtitle */
+            subtitle?: string | null;
+            /** Title */
+            title: string;
+            /** Unit */
+            unit?: string | null;
+        };
+        /** PlotFramePayload */
+        PlotFramePayload: {
+            /** Columns */
+            columns: string[];
+            /** Rows */
+            rows: (number | string | null)[][];
+        };
+        /**
+         * PlotKindInfo
+         * @description One registered kind, as `GET /plots/kinds` lists it.
+         */
+        PlotKindInfo: {
+            /** Chart Types */
+            chart_types: ("bar" | "horizontal_bar" | "stacked_bar" | "line" | "area" | "heatmap")[];
             /**
-             * Plot Type
-             * @description Plot method (e.g., 'bar', 'area', 'line')
+             * Default Chart
              * @enum {string}
              */
-            plot_type: "area" | "bar" | "box" | "histogram" | "line" | "map" | "scatter" | "violin";
+            default_chart: "bar" | "horizontal_bar" | "stacked_bar" | "line" | "area" | "heatmap";
+            frame_defaults: components["schemas"]["PlotFrameDefaults"];
+            /** Name */
+            name: string;
+            /** Needs Results */
+            needs_results: boolean;
+            /** Params */
+            params: components["schemas"]["PlotParamFieldInfo"][];
+            /** Title */
+            title: string;
+        };
+        /** PlotKindsResponse */
+        PlotKindsResponse: {
+            /** Kinds */
+            kinds: components["schemas"]["PlotKindInfo"][];
+        };
+        /**
+         * PlotParamFieldInfo
+         * @description One `params_model` field, as the client needs to build a control for it.
+         */
+        PlotParamFieldInfo: {
+            /** Choices */
+            choices?: string[] | null;
+            /** Default */
+            default?: unknown;
+            /** Name */
+            name: string;
+            /** Required */
+            required: boolean;
+            /** Role */
+            role?: ("bus_carrier" | "component" | "source" | "step" | "chart") | null;
             /**
-             * Statistic
-             * @description Statistics method to call
+             * Type
              * @enum {string}
              */
-            statistic: "capacity_factor" | "capex" | "curtailment" | "energy_balance" | "expanded_capacity" | "expanded_capex" | "fom" | "installed_capacity" | "installed_capex" | "market_value" | "opex" | "optimal_capacity" | "overnight_cost" | "prices" | "revenue" | "supply" | "system_cost" | "transmission" | "withdrawal";
+            type: "string" | "number" | "boolean" | "enum";
+        };
+        /** PlotRenderRequest */
+        PlotRenderRequest: {
+            /** Kind */
+            kind: string;
+            /**
+             * Network Id
+             * Format: uuid
+             */
+            network_id: string;
+            /** Params */
+            params?: {
+                [key: string]: unknown;
+            };
+        };
+        /** PlotRenderResponse */
+        PlotRenderResponse: {
+            /**
+             * Chart
+             * @enum {string}
+             */
+            chart: "bar" | "horizontal_bar" | "stacked_bar" | "line" | "area" | "heatmap";
+            frame: components["schemas"]["PlotFramePayload"];
+            frame_defaults: components["schemas"]["PlotFrameDefaults"];
+            /** Kind */
+            kind: string;
+            /**
+             * Network Id
+             * Format: uuid
+             */
+            network_id: string;
+            /** Option */
+            option: {
+                [key: string]: unknown;
+            };
+            /** Params */
+            params: {
+                [key: string]: unknown;
+            };
         };
         /**
          * ProjectContentsResponse
@@ -3996,26 +3985,46 @@ export interface components {
             /** Username */
             username: string;
         };
-        /**
-         * ReportContent
-         * @description The whole document.
-         */
-        ReportContent: {
-            /** Sections */
-            sections?: components["schemas"]["Section"][];
-        };
         /** ReportCreate */
         ReportCreate: {
-            content?: components["schemas"]["ReportContent"] | null;
+            /**
+             * Markdown
+             * @default
+             */
+            markdown: string;
             /** Name */
             name: string;
-            /** Network Ids */
-            network_ids?: string[];
             /**
              * Project Id
              * Format: uuid
              */
             project_id: string;
+        };
+        /** ReportListItem */
+        ReportListItem: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            effective_role: components["schemas"]["ProjectRole"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
         };
         /** ReportRefPart */
         ReportRefPart: {
@@ -4034,7 +4043,6 @@ export interface components {
         };
         /** ReportResponse */
         ReportResponse: {
-            content: components["schemas"]["ReportContent"];
             /**
              * Created At
              * Format: date-time
@@ -4046,10 +4054,10 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Markdown */
+            markdown: string;
             /** Name */
             name: string;
-            /** Network Ids */
-            network_ids: string[];
             /**
              * Project Id
              * Format: uuid
@@ -4069,11 +4077,10 @@ export interface components {
          *     field here.
          */
         ReportUpdate: {
-            content?: components["schemas"]["ReportContent"] | null;
+            /** Markdown */
+            markdown?: string | null;
             /** Name */
             name?: string | null;
-            /** Network Ids */
-            network_ids?: string[] | null;
             /**
              * Updated At
              * Format: date-time
@@ -4446,15 +4453,6 @@ export interface components {
             /** Workflow */
             workflow: string;
         };
-        /** Section */
-        Section: {
-            /** Blocks */
-            blocks?: (components["schemas"]["ChartBlock"] | components["schemas"]["KpiBlock"] | components["schemas"]["TextBlock"])[];
-            /** Id */
-            id: string;
-            /** Title */
-            title: string;
-        };
         /**
          * SetupRequest
          * @description Body for the first-run admin bootstrap.
@@ -4559,54 +4557,6 @@ export interface components {
             unit: string | null;
             /** Values */
             values: (number | string | null)[][];
-        };
-        /**
-         * StatisticSpec
-         * @description One statistic in a batch, tagged with the key its result comes back under.
-         */
-        StatisticSpec: {
-            /**
-             * Key
-             * @description Caller's id for this spec
-             */
-            key: string;
-            /** Parameters */
-            parameters?: {
-                [key: string]: unknown;
-            };
-            /**
-             * Statistic
-             * @enum {string}
-             */
-            statistic: "capacity_factor" | "capex" | "curtailment" | "energy_balance" | "expanded_capacity" | "expanded_capex" | "fom" | "installed_capacity" | "installed_capex" | "market_value" | "opex" | "optimal_capacity" | "overnight_cost" | "prices" | "revenue" | "supply" | "system_cost" | "transmission" | "withdrawal";
-        };
-        /**
-         * StatisticsParams
-         * @description Request for statistics data
-         *
-         *     For single network: Maps to Network.statistics.<statistic>(<parameters>)
-         *     For multiple networks:
-         *         Maps to NetworkCollection.statistics.<statistic>(<parameters>)
-         */
-        StatisticsParams: {
-            /**
-             * Network Ids
-             * @description List of network UUIDs (single or multiple)
-             */
-            network_ids: string[];
-            /**
-             * Parameters
-             * @description Parameters for the statistics method
-             */
-            parameters?: {
-                [key: string]: unknown;
-            };
-            /**
-             * Statistic
-             * @description Statistics method to call
-             * @enum {string}
-             */
-            statistic: "capacity_factor" | "capex" | "curtailment" | "energy_balance" | "expanded_capacity" | "expanded_capex" | "fom" | "installed_capacity" | "installed_capex" | "market_value" | "opex" | "optimal_capacity" | "overnight_cost" | "prices" | "revenue" | "supply" | "system_cost" | "transmission" | "withdrawal";
         };
         /**
          * SubagentDispatchRequest
@@ -4767,29 +4717,6 @@ export interface components {
             task_id: string;
             /** Total */
             total?: number | null;
-        };
-        /**
-         * TextBlock
-         * @description Narration between the charts.
-         */
-        TextBlock: {
-            /** Id */
-            id: string;
-            /**
-             * Text
-             * @default
-             */
-            text: string;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "text";
-            /**
-             * Width
-             * @default 1
-             */
-            width: number;
         };
         /** TextPart */
         TextPart: {
@@ -5148,46 +5075,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    clear_network_cache_api_v1_admin_cache_networks_delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MessageResponse"];
-                };
-            };
-        };
-    };
-    get_network_cache_stats_api_v1_admin_cache_networks_stats_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["NetworkCacheStatsResponse"];
                 };
             };
         };
@@ -7577,7 +7464,7 @@ export interface operations {
             };
         };
     };
-    generate_plot_api_v1_plots_generate_post: {
+    post_plot_batch_api_v1_plots_batch_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -7586,7 +7473,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["PlotParams"];
+                "application/json": components["schemas"]["PlotBatchRequest"];
             };
         };
         responses: {
@@ -7596,7 +7483,60 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TaskQueuedResponse"];
+                    "application/json": components["schemas"]["PlotBatchResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_plot_kinds_api_v1_plots_kinds_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlotKindsResponse"];
+                };
+            };
+        };
+    };
+    post_plot_render_api_v1_plots_render_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlotRenderRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlotRenderResponse"];
                 };
             };
             /** @description Validation Error */
@@ -7979,6 +7919,39 @@ export interface operations {
                 };
                 content: {
                     "text/plain": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_project_figure_api_v1_projects__project_id__figures__figure_id__figure_json_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                figure_id: string;
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -8377,8 +8350,6 @@ export interface operations {
     list_reports_api_v1_reports__get: {
         parameters: {
             query?: {
-                /** @description Network the reports are about */
-                network_id?: string | null;
                 /** @description JSON filter AST */
                 filter_q?: string | null;
             };
@@ -8394,7 +8365,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ReportResponse"][];
+                    "application/json": components["schemas"]["ReportListItem"][];
                 };
             };
             /** @description Validation Error */
@@ -8934,72 +8905,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentLLMSettingsResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_statistics_api_v1_statistics__post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["StatisticsParams"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TaskQueuedResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_statistics_batch_api_v1_statistics_batch_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["BatchStatisticsParams"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TaskQueuedResponse"];
                 };
             };
             /** @description Validation Error */

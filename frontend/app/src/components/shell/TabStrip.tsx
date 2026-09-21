@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react"
-import { FileText, GitCompareArrows, Play, X } from "lucide-react"
+import { File, FileText, GitCompareArrows, Play, X } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import { PypsaIcon } from "@/components/PypsaIcon"
 import {
@@ -16,13 +16,11 @@ import { isTabDragData, type TabDragData, type TailDropData } from "./use-tab-dr
 import { useEdgeDraggable } from "./use-edge-drag"
 import { useNetwork, useReport, useRun } from "@/lib/api/queries"
 import { useAuth } from "@/stores/auth"
-import { ReportsMenu } from "@/features/reports"
 import { RunStatusDot } from "@/components/run-status"
 import { formatDate } from "@/lib/format"
 import { runLabel } from "@/lib/run-label"
 import { requestCloseOthers, requestCloseTab } from "@/stores/close-guard"
 import {
-  activeEntry,
   focusedGroupIdOf,
   groupsOf,
   useTabStore,
@@ -87,6 +85,15 @@ function TabLabel({ desc }: { desc: TabDescriptor }) {
       </>
     )
   if (desc.kind === "run") return <RunLabel runId={desc.runId} />
+  if (desc.kind === "file")
+    return (
+      <>
+        <File className="size-3.5 shrink-0 opacity-60" />
+        <span className="truncate" title={desc.path}>
+          {desc.path.split("/").pop() || desc.path}
+        </span>
+      </>
+    )
   return (
     <>
       <GitCompareArrows className="size-3.5 shrink-0 opacity-60" />
@@ -205,7 +212,6 @@ function Tab({
 }
 
 export function TabStrip({ group }: { group: TabGroup }) {
-  const active = activeEntry(group)
   const focused = useTabStore((s) => focusedGroupIdOf(s) === group.id)
   const soleGroup = useTabStore((s) => groupsOf(s).length === 1)
   const listRef = useRef<HTMLDivElement>(null)
@@ -243,7 +249,6 @@ export function TabStrip({ group }: { group: TabGroup }) {
           />
         ))}
       </div>
-      {active?.desc.kind === "network" && <ReportsMenu networkId={active.desc.networkId} />}
     </div>
   )
 }

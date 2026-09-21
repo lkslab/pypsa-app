@@ -34,20 +34,6 @@ describe("tabPath / resolveTab round trip", () => {
     expect(tabPath("p1", entry({ kind: "report", reportId: "r1" }))).toBe("/projects/p1/reports/r1")
   })
 
-  it("report carries a non-default mode", () => {
-    const e = entry({ kind: "report", reportId: "r1" }, { mode: "source" })
-    expect(tabPath("p1", e)).toBe("/projects/p1/reports/r1?mode=source")
-    const r = roundTrip(e)
-    expect(r.desc).toEqual({ kind: "report", reportId: "r1" })
-    expect(r.addressable.mode).toBe("source")
-  })
-
-  it("report omits the default mode", () => {
-    expect(tabPath("p1", entry({ kind: "report", reportId: "r1" }, { mode: "live" }))).toBe("/projects/p1/reports/r1")
-    const r = roundTrip(entry({ kind: "report", reportId: "r1" }))
-    expect(r.addressable.mode).toBeFalsy()
-  })
-
   it("changes is a payload-less singleton on /changes", () => {
     const r = roundTrip(entry({ kind: "changes" }))
     expect(r.projectId).toBe("p1")
@@ -235,6 +221,33 @@ describe("tabPath / resolveTab round trip", () => {
   it("run with only job serializes without section", () => {
     const e = entry({ kind: "run", runId: "r1" }, { job: "3" })
     expect(tabPath("p1", e)).toBe("/projects/p1/runs/r1?job=3")
+  })
+
+  it("file round trip preserves a nested path", () => {
+    const e = entry({ kind: "file", path: "docs/sub/deep.md" })
+    expect(tabPath("p1", e)).toBe("/projects/p1/files/docs/sub/deep.md")
+    const r = roundTrip(e)
+    expect(r.projectId).toBe("p1")
+    expect(r.desc).toEqual({ kind: "file", path: "docs/sub/deep.md" })
+    expect(r.addressable).toEqual({})
+    expect(tabKey({ kind: "file", path: "docs/sub/deep.md" })).toBe("file:docs/sub/deep.md")
+  })
+
+  it("file path segments are percent-encoded, not the slashes between them", () => {
+    const e = entry({ kind: "file", path: "my notes/a b.md" })
+    expect(tabPath("p1", e)).toBe("/projects/p1/files/my%20notes/a%20b.md")
+    const r = roundTrip(e)
+    expect(r.desc).toEqual({ kind: "file", path: "my notes/a b.md" })
+  })
+
+  it("a malformed escape in a file path resolves instead of throwing", () => {
+    // A literal "%" that isn't a valid escape (e.g. a filename like "50%.md")
+    // makes decodeURIComponent throw a URIError. resolveTab runs inside
+    // UrlSync, above the app's only ErrorBoundary, so that throw would
+    // white-screen the whole shell rather than just showing a raw path.
+    const r = resolveTab("/projects/p1/files/50%.md")
+    expect(r).not.toBeNull()
+    expect(r!.desc).toEqual({ kind: "file", path: "50%.md" })
   })
 })
 

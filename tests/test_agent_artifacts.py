@@ -28,6 +28,7 @@ from pypsa_app.backend.services.project_workdir import (
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 from tests.helpers.agent import mint_turn
+from tests.helpers.report import fill_todo as _fill_todo
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
@@ -390,12 +391,12 @@ def test_check_post_oracle_populates_run_prefix_when_a_bundle_run_completed(
     figdir = sdir / "figures" / "1-result"
     figdir.mkdir(parents=True)
     (figdir / "figure.png").write_bytes(b"fake")
-    # A full scaffold keeps every other figure's anchor in place, so only
-    # "result" (embedded below) is anchored to a real file. The other three
-    # required figures stay unanchored and fail on their own.
-    report_text = report_scaffold(title="Study").replace(
-        "<!-- z:fig-result -->\n",
-        "<!-- z:fig-result -->\n![result](figures/1-result/figure.png)\n",
+    # Only "result" (embedded below) is satisfied. The other three required
+    # Results figures stay as unfilled TODO lines and fail the section.
+    report_text = _fill_todo(
+        report_scaffold(title="Study"),
+        "result",
+        "![result](figures/1-result/figure.png)",
     )
     (sdir / "report.md").write_text(report_text)
 
@@ -407,10 +408,9 @@ def test_check_post_oracle_populates_run_prefix_when_a_bundle_run_completed(
     report_fail_codes = {
         f["code"] for f in body["report"]["findings"] if f["level"] == "fail"
     }
-    # The embedded file exists, so "result" itself passes. Results still
-    # fails overall because its other three required figures are missing.
-    assert "figure-result" not in report_fail_codes
-    assert "figure-capacity-map" in report_fail_codes
+    # Results carries only one satisfied figure out of its four due, so the
+    # section-level figure check still fails.
+    assert "figures-results" in report_fail_codes
     assert body["passed"] is False
 
 

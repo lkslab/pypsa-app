@@ -47,7 +47,8 @@ npx tsc -b           # typecheck (bare `tsc --noEmit` fails on a pre-existing TS
 
 Regenerate API types after backend route/schema changes:
 `uv run python scripts/dump_openapi.py` (merges server + local mode into repo-root `openapi.json`), then from `frontend/app/`:
-`npx openapi-typescript ../../openapi.json -o src/lib/api/schema.d.ts`.
+`npx --package typescript@5.9.3 --package openapi-typescript@7.13.0 openapi-typescript ../../openapi.json -o src/lib/api/schema.d.ts`
+(the repo's pinned typescript 7 native preview breaks a bare `npx openapi-typescript`).
 Frontend test fixtures typecheck against `schema.d.ts`: the harness's `route`
 (`src/test/query-harness.tsx`) checks two-arg bodies against the matched path's
 response schema, so a schema change can surface fixture errors in `tsc -b` —
@@ -244,7 +245,7 @@ rules instead of the model's memory.
 - Vite 7 + React 19 + TypeScript SPA (builds to static files served by FastAPI at `/`)
 - react-router v7 (route table in `src/App.tsx`), TanStack Query (server state), zustand (client state in `src/stores/`)
 - shadcn/ui on Base UI + TailwindCSS 4 + Lucide icons; charts ECharts, tables TanStack Table
-- `src/lib/api/`: `client.ts` (openapi-fetch) is the HTTP boundary, `queries/` the cached reads/writes (barrel `index.ts`, one file per domain, cache-key factories in `keys.ts`), `schema.d.ts` generated (never edit); the three sanctioned exceptions that bypass the barrel with the raw `api` client are `stores/auth.ts` and `features/reports/data.ts` + `stat-batcher.ts`
+- `src/lib/api/`: `client.ts` (openapi-fetch) is the HTTP boundary, `queries/` the cached reads/writes (barrel `index.ts`, one file per domain, cache-key factories in `keys.ts`), `schema.d.ts` generated (never edit); the one sanctioned exception that bypasses the barrel with the raw `api` client is `stores/auth.ts`
 - One feature domain per `src/features/<domain>/` (networks, projects, runs, reports, workspace, tables, assistant, admin, …), each with a curated `index.ts` barrel (named re-exports, no `export *`); cross-feature and chrome→feature imports go through it, intra-feature imports stay relative, dynamic `import()` keeps deep paths for code splitting
 - App chrome in `src/components/shell/` (AppShell, tab strip, URL sync, `AppDialogs.tsx` as the dialog host); `@/components/run-status` + `@/lib/run-status` is the one place run state is worded and coloured; `@/lib/open` is artifact navigation/membership; `@/lib/storage` is the one sanctioned direct-`localStorage` path (zustand `persist` is the other)
 - `features/tables` renders a network tab's component tables. `features/map` renders a network tab's map lens over three record-backed endpoints, `GET /networks/{id}/map` for geometry, `GET /networks/{id}/map/metrics` for PyPSA's capacity statistics per bus and carrier, and `GET /networks/{id}/map/frames` for per-step energy balance and flow

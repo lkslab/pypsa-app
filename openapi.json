@@ -1634,53 +1634,6 @@
     "title": "ChangedFileEntry",
     "type": "object"
    },
-   "ChartBlock": {
-    "description": "A statistic drawn as a chart. The engine is chosen from ``viz``, not here.",
-    "properties": {
-     "id": {
-      "title": "Id",
-      "type": "string"
-     },
-     "parameters": {
-      "additionalProperties": true,
-      "title": "Parameters",
-      "type": "object"
-     },
-     "statistic": {
-      "title": "Statistic",
-      "type": "string"
-     },
-     "title": {
-      "default": "",
-      "title": "Title",
-      "type": "string"
-     },
-     "type": {
-      "const": "chart",
-      "title": "Type",
-      "type": "string"
-     },
-     "viz": {
-      "title": "Viz",
-      "type": "string"
-     },
-     "width": {
-      "default": 1.0,
-      "exclusiveMinimum": 0.0,
-      "maximum": 1.0,
-      "title": "Width",
-      "type": "number"
-     }
-    },
-    "required": [
-     "type",
-     "id",
-     "statistic",
-     "viz"
-    ],
-    "title": "ChartBlock",
-    "type": "object"
-   },
    "ClearCacheResponse": {
     "properties": {
      "deleted_keys": {
@@ -2141,64 +2094,6 @@
      }
     },
     "title": "HTTPValidationError",
-    "type": "object"
-   },
-   "KpiBlock": {
-    "description": "One number, aggregated client-side from a statistic.",
-    "properties": {
-     "agg": {
-      "default": "sum",
-      "enum": [
-       "sum",
-       "mean",
-       "max",
-       "min"
-      ],
-      "title": "Agg",
-      "type": "string"
-     },
-     "id": {
-      "title": "Id",
-      "type": "string"
-     },
-     "parameters": {
-      "additionalProperties": true,
-      "title": "Parameters",
-      "type": "object"
-     },
-     "statistic": {
-      "title": "Statistic",
-      "type": "string"
-     },
-     "title": {
-      "title": "Title",
-      "type": "string"
-     },
-     "type": {
-      "const": "kpi",
-      "title": "Type",
-      "type": "string"
-     },
-     "unit": {
-      "default": "",
-      "title": "Unit",
-      "type": "string"
-     },
-     "width": {
-      "default": 1.0,
-      "exclusiveMinimum": 0.0,
-      "maximum": 1.0,
-      "title": "Width",
-      "type": "number"
-     }
-    },
-    "required": [
-     "type",
-     "id",
-     "title",
-     "statistic"
-    ],
-    "title": "KpiBlock",
     "type": "object"
    },
    "ListMeta": {
@@ -4560,45 +4455,19 @@
     "title": "RegisterRequest",
     "type": "object"
    },
-   "ReportContent": {
-    "description": "The whole document.",
-    "properties": {
-     "sections": {
-      "items": {
-       "$ref": "#/components/schemas/Section"
-      },
-      "title": "Sections",
-      "type": "array"
-     }
-    },
-    "title": "ReportContent",
-    "type": "object"
-   },
    "ReportCreate": {
     "properties": {
-     "content": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/ReportContent"
-       },
-       {
-        "type": "null"
-       }
-      ]
+     "markdown": {
+      "default": "",
+      "maxLength": 200000,
+      "title": "Markdown",
+      "type": "string"
      },
      "name": {
       "maxLength": 255,
       "minLength": 1,
       "title": "Name",
       "type": "string"
-     },
-     "network_ids": {
-      "items": {
-       "format": "uuid",
-       "type": "string"
-      },
-      "title": "Network Ids",
-      "type": "array"
      },
      "project_id": {
       "format": "uuid",
@@ -4611,6 +4480,47 @@
      "project_id"
     ],
     "title": "ReportCreate",
+    "type": "object"
+   },
+   "ReportListItem": {
+    "properties": {
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "effective_role": {
+      "$ref": "#/components/schemas/ProjectRole"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "project_id": {
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "title": "Updated At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "project_id",
+     "effective_role",
+     "created_at",
+     "updated_at"
+    ],
+    "title": "ReportListItem",
     "type": "object"
    },
    "ReportRefPart": {
@@ -4640,9 +4550,6 @@
    },
    "ReportResponse": {
     "properties": {
-     "content": {
-      "$ref": "#/components/schemas/ReportContent"
-     },
      "created_at": {
       "format": "date-time",
       "title": "Created At",
@@ -4656,17 +4563,13 @@
       "title": "Id",
       "type": "string"
      },
+     "markdown": {
+      "title": "Markdown",
+      "type": "string"
+     },
      "name": {
       "title": "Name",
       "type": "string"
-     },
-     "network_ids": {
-      "items": {
-       "format": "uuid",
-       "type": "string"
-      },
-      "title": "Network Ids",
-      "type": "array"
      },
      "project_id": {
       "format": "uuid",
@@ -4682,12 +4585,11 @@
     "required": [
      "id",
      "name",
-     "network_ids",
-     "content",
      "project_id",
      "effective_role",
      "created_at",
-     "updated_at"
+     "updated_at",
+     "markdown"
     ],
     "title": "ReportResponse",
     "type": "object"
@@ -4695,15 +4597,17 @@
    "ReportUpdate": {
     "description": "A save, carrying the updated_at it was based on as a concurrency token.\n\nA report's project is fixed at creation, so there is no ``project_id``\nfield here.",
     "properties": {
-     "content": {
+     "markdown": {
       "anyOf": [
        {
-        "$ref": "#/components/schemas/ReportContent"
+        "maxLength": 200000,
+        "type": "string"
        },
        {
         "type": "null"
        }
-      ]
+      ],
+      "title": "Markdown"
      },
      "name": {
       "anyOf": [
@@ -4715,21 +4619,6 @@
        }
       ],
       "title": "Name"
-     },
-     "network_ids": {
-      "anyOf": [
-       {
-        "items": {
-         "format": "uuid",
-         "type": "string"
-        },
-        "type": "array"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Network Ids"
      },
      "updated_at": {
       "format": "date-time",
@@ -5857,49 +5746,6 @@
     "title": "RunSummary",
     "type": "object"
    },
-   "Section": {
-    "properties": {
-     "blocks": {
-      "items": {
-       "discriminator": {
-        "mapping": {
-         "chart": "#/components/schemas/ChartBlock",
-         "kpi": "#/components/schemas/KpiBlock",
-         "text": "#/components/schemas/TextBlock"
-        },
-        "propertyName": "type"
-       },
-       "oneOf": [
-        {
-         "$ref": "#/components/schemas/ChartBlock"
-        },
-        {
-         "$ref": "#/components/schemas/KpiBlock"
-        },
-        {
-         "$ref": "#/components/schemas/TextBlock"
-        }
-       ]
-      },
-      "title": "Blocks",
-      "type": "array"
-     },
-     "id": {
-      "title": "Id",
-      "type": "string"
-     },
-     "title": {
-      "title": "Title",
-      "type": "string"
-     }
-    },
-    "required": [
-     "id",
-     "title"
-    ],
-    "title": "Section",
-    "type": "object"
-   },
    "SetupRequest": {
     "description": "Body for the first-run admin bootstrap.",
     "properties": {
@@ -6501,38 +6347,6 @@
      "state"
     ],
     "title": "TaskStatusResponse",
-    "type": "object"
-   },
-   "TextBlock": {
-    "description": "Narration between the charts.",
-    "properties": {
-     "id": {
-      "title": "Id",
-      "type": "string"
-     },
-     "text": {
-      "default": "",
-      "title": "Text",
-      "type": "string"
-     },
-     "type": {
-      "const": "text",
-      "title": "Type",
-      "type": "string"
-     },
-     "width": {
-      "default": 1.0,
-      "exclusiveMinimum": 0.0,
-      "maximum": 1.0,
-      "title": "Width",
-      "type": "number"
-     }
-    },
-    "required": [
-     "type",
-     "id"
-    ],
-    "title": "TextBlock",
     "type": "object"
    },
    "TextPart": {
@@ -9078,7 +8892,7 @@
   },
   "/api/v1/agent/reports": {
    "post": {
-    "description": "Save agent markdown as a regular report, filed where the session is.\n\nA report the agent writes belongs to the same project as the chat that\nasked for it, so it reads like the rest of the project's work.",
+    "description": "Save agent markdown as a regular report, filed where the session is.\n\nA report the agent writes belongs to the same project as the chat that\nasked for it, so it reads like the rest of the project's work. The\nmarkdown is stored verbatim, headings and directives untouched.",
     "operationId": "create_agent_report_api_v1_agent_reports_post",
     "parameters": [
      {
@@ -12076,6 +11890,59 @@
     ]
    }
   },
+  "/api/v1/projects/{project_id}/figures/{figure_id}/figure.json": {
+   "get": {
+    "description": "Serve a phase-3 bundle's figure.json, read-only ahead of its write path.\n\nThe bundle layout lives under the app-owned tree, so this is the same\ninline-with-nosniff shape the agent's session figures get, minus the\nsandbox CSP since a figure.json is JSON data, never markup.",
+    "operationId": "get_project_figure_api_v1_projects__project_id__figures__figure_id__figure_json_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "figure_id",
+      "required": true,
+      "schema": {
+       "title": "Figure Id",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Project Figure",
+    "tags": [
+     "projects"
+    ]
+   }
+  },
   "/api/v1/projects/{project_id}/members": {
    "get": {
     "description": "List every membership row on a project, owners first.",
@@ -12691,28 +12558,9 @@
   },
   "/api/v1/reports/": {
    "get": {
-    "description": "Reports visible to the caller, newest first. Scoped to a network if given.\n\nVisibility follows only the report's own project, not the networks it\nreferences.",
+    "description": "Reports visible to the caller, newest first. No file reads: a list\nnever carries the markdown body.",
     "operationId": "list_reports_api_v1_reports__get",
     "parameters": [
-     {
-      "description": "Network the reports are about",
-      "in": "query",
-      "name": "network_id",
-      "required": false,
-      "schema": {
-       "anyOf": [
-        {
-         "format": "uuid",
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "description": "Network the reports are about",
-       "title": "Network Id"
-      }
-     },
      {
       "description": "JSON filter AST",
       "in": "query",
@@ -12738,7 +12586,7 @@
        "application/json": {
         "schema": {
          "items": {
-          "$ref": "#/components/schemas/ReportResponse"
+          "$ref": "#/components/schemas/ReportListItem"
          },
          "title": "Response List Reports Api V1 Reports  Get",
          "type": "array"
@@ -12764,7 +12612,7 @@
     ]
    },
    "post": {
-    "description": "Create a report in a project the caller can edit, over networks they can view.\n\nOmitting ``content`` asks for the default template \u2014 this endpoint is the\ntemplate mechanism, so there is nothing else to keep in step with it.",
+    "description": "Create a report in a project the caller can edit.",
     "operationId": "create_report_api_v1_reports__post",
     "requestBody": {
      "content": {
