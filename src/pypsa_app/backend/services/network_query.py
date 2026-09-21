@@ -1,11 +1,16 @@
 """Read-only ad hoc SQL over a record, for the agent's `query_network` tool.
 
-`check_readonly` is the allowlist a submitted query must clear before it ever
-reaches DuckDB: one statement, one of SELECT/WITH/DESCRIBE/SHOW, no word from
-`DENIED_WORDS` outside a string literal. `query_record` then runs it on a
-fresh connection opened just for the call, every view the record can serve
-created up front so an unknown-view error names one from a schema the caller
-can already see.
+`check_readonly` is a friendly first filter a submitted query must clear
+before it ever reaches DuckDB: one statement, one of
+SELECT/WITH/DESCRIBE/SHOW, no word from `DENIED_WORDS` outside a string
+literal. It is not the enforcement boundary - DuckDB's replacement scans
+treat a bare string literal as a file path (`SELECT * FROM '/etc/passwd'`),
+so no keyword allowlist can be airtight against reading the filesystem.
+`query_record` supplies the real boundary: every view the record can serve
+is created up front on a fresh connection, then that connection is locked to
+the record's own directory (`allowed_directories`, `enable_external_access`,
+`lock_configuration`), so a query that slips past the guard still cannot
+reach a file outside the record.
 """
 
 from __future__ import annotations
@@ -35,16 +40,19 @@ QUERY_SQL_MAX_CHARS = 4000
 
 # Keywords that reach anything other than a lookup: writes, catalog
 # mutation, attaching another database, or reading a file straight off disk
-# instead of through the record's own views.
+# instead of through the record's own views. `load`/`import`/`export`/`set`
+# are deliberately absent - each is only dangerous as a leading statement
+# keyword, which the first-keyword allowlist below already excludes, and all
+# four are otherwise ordinary column aliases over a PyPSA record (`AS load`,
+# `AS import`, ...). The connection-level lockdown in `query_record` is what
+# actually stops file access; this list is the guard that produces a
+# friendly 422 instead of a raw DuckDB permission error for the common cases.
 DENIED_WORDS = frozenset(
     {
         "copy",
         "attach",
         "detach",
         "install",
-        "load",
-        "export",
-        "import",
         "pragma",
         "create",
         "insert",
@@ -53,7 +61,6 @@ DENIED_WORDS = frozenset(
         "drop",
         "alter",
         "call",
-        "set",
         "reset",
         "read_parquet",
         "parquet_scan",
@@ -95,12 +102,14 @@ class QueryResult(TypedDict):
 def check_readonly(sql: str) -> str:
     """Guard `sql` against anything but a read-only lookup, and return it trimmed.
 
-    Strips `--` and `/* */` comments first (never inside a string literal, so
-    a literal containing either survives intact), then rejects, in order: an
-    empty statement; more than one statement (a `;` anywhere but a trailing
-    one, which is dropped); a first keyword outside SELECT/WITH/DESCRIBE/SHOW;
-    and any `DENIED_WORDS` match outside a string literal - one found only
-    inside a string passes, since it can never reach DuckDB as SQL there.
+    Strips `--` and `/* */` comments first (never inside a `'...'` string
+    literal or a `"..."` quoted identifier, so either survives intact), then
+    rejects, in order: an empty statement; more than one statement (a `;`
+    anywhere but a trailing one, which is dropped); a first keyword outside
+    SELECT/WITH/DESCRIBE/SHOW; and any `DENIED_WORDS` match outside a quoted
+    run - one found only inside a string or identifier passes the guard (the
+    connection-level lockdown in `query_record` is the actual boundary, not
+    this word scan).
     """
     body = _strip_comments(sql).strip()
     if body.endswith(";"):
@@ -136,12 +145,17 @@ def query_record(record_path: Path, sql: str) -> QueryResult:
 
     Every view the record can serve is created up front (`RecordSQL.materialize_views`),
     so an "unknown view" error names one the caller can already see in
-    `views`. SELECT/WITH statements are wrapped in an outer `LIMIT` so the row
-    cap applies to any shape they take; DESCRIBE/SHOW run bare. A timer
-    interrupts the connection past `QUERY_TIMEOUT_S`; any DuckDB failure -
-    bad SQL, an unknown view, the interrupt - reaches the caller as
-    `QueryError(str(exc))`, DuckDB's own message (its "did you mean ..." text
-    included) being the model's hint to retry.
+    `views`. The connection is then locked to the record's own directory -
+    `allowed_directories`, `enable_external_access`, `lock_configuration` -
+    so a query the guard failed to catch still cannot read a file outside
+    the record; the views created just above keep resolving, since they were
+    bound before the lock. SELECT/WITH statements are wrapped in an outer
+    `LIMIT` so the row cap applies to any shape they take; DESCRIBE/SHOW run
+    bare. A timer interrupts the connection past `QUERY_TIMEOUT_S`; any
+    DuckDB failure - bad SQL, an unknown view, a lockdown refusal, the
+    interrupt - reaches the caller as `QueryError(str(exc))`, DuckDB's own
+    message (its "did you mean ..." text included) being the model's hint to
+    retry.
     """
     statement = check_readonly(sql)
     keyword = _first_word(statement)
@@ -157,6 +171,9 @@ def query_record(record_path: Path, sql: str) -> QueryResult:
     with record_sql(record_path) as rsql:
         views = rsql.materialize_views()
         con = rsql.con
+        con.execute("SET allowed_directories = ?", [[str(record_path)]])
+        con.execute("SET enable_external_access = false")
+        con.execute("SET lock_configuration = true")
         timer = threading.Timer(QUERY_TIMEOUT_S, con.interrupt)
         timer.start()
         try:
@@ -166,7 +183,7 @@ def query_record(record_path: Path, sql: str) -> QueryResult:
         except duckdb.InterruptException as exc:
             msg = f"Query exceeded {QUERY_TIMEOUT_S} s"
             raise QueryError(msg) from exc
-        except Exception as exc:
+        except duckdb.Error as exc:
             raise QueryError(str(exc)) from exc
         finally:
             timer.cancel()
@@ -193,29 +210,30 @@ def _first_word(sql: str) -> str:
 
 
 def _strip_comments(sql: str) -> str:
-    """`sql` with every `--` and `/* */` comment removed, string literals intact.
+    """`sql` with every `--` and `/* */` comment removed, quoted runs intact.
 
-    A `'...'` run (with `''` as its escaped quote) is copied through
-    unexamined, so a comment marker inside one survives as ordinary text.
+    A `'...'` string literal (with `''` as its escaped quote) or a `"..."`
+    quoted identifier (with `""` as its escaped quote) is copied through
+    unexamined, so a comment marker inside either survives as ordinary text.
     """
     out: list[str] = []
     i = 0
     n = len(sql)
-    in_string = False
+    quote: str | None = None
     while i < n:
         ch = sql[i]
-        if in_string:
+        if quote is not None:
             out.append(ch)
-            if ch == "'":
-                if i + 1 < n and sql[i + 1] == "'":
+            if ch == quote:
+                if i + 1 < n and sql[i + 1] == quote:
                     out.append(sql[i + 1])
                     i += 2
                     continue
-                in_string = False
+                quote = None
             i += 1
             continue
-        if ch == "'":
-            in_string = True
+        if ch in "'\"":
+            quote = ch
             out.append(ch)
             i += 1
             continue
@@ -238,32 +256,35 @@ def _strip_comments(sql: str) -> str:
 
 
 def _mask_strings(sql: str) -> str:
-    """`sql` with every string literal's content blanked out, length preserved.
+    """`sql` with every quoted run's content blanked out, length preserved.
 
-    Used to scan for a stray `;` or a denied keyword without tripping on one
-    that only appears inside quoted text.
+    Covers both `'...'` string literals and `"..."` quoted identifiers (each
+    with its own doubled-quote escape), so a `'` inside a quoted identifier
+    cannot desynchronise the scan the way tracking only `'...'` would. Used
+    to scan for a stray `;` or a denied keyword without tripping on one that
+    only appears inside quoted text.
     """
     out: list[str] = []
     i = 0
     n = len(sql)
-    in_string = False
+    quote: str | None = None
     while i < n:
         ch = sql[i]
-        if in_string:
-            if ch == "'":
-                if i + 1 < n and sql[i + 1] == "'":
+        if quote is not None:
+            if ch == quote:
+                if i + 1 < n and sql[i + 1] == quote:
                     out.append("  ")
                     i += 2
                     continue
-                in_string = False
+                quote = None
                 out.append(" ")
                 i += 1
                 continue
             out.append(" ")
             i += 1
             continue
-        if ch == "'":
-            in_string = True
+        if ch in "'\"":
+            quote = ch
             out.append(" ")
             i += 1
             continue

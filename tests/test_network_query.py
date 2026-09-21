@@ -74,6 +74,23 @@ def test_check_readonly_allows_denied_word_inside_string_literal() -> None:
     check_readonly("SELECT 'please copy this text' AS note")
 
 
+def test_check_readonly_allows_reserved_words_as_aliases() -> None:
+    """`load`/`import`/`export`/`set` are ordinary PyPSA column names."""
+    check_readonly("SELECT 1 AS load, 2 AS import, 3 AS export, 4 AS set")
+
+
+def test_check_readonly_double_quoted_identifier_does_not_desync_the_scan() -> None:
+    """A `'` inside a `"..."` identifier must not mask the rest of the query.
+
+    Before double-quoted identifiers were tracked as their own quoted run,
+    the stray `'` here flipped the scanner into "inside a string" for the
+    remainder of the statement, hiding `read_csv` from the denied-word scan.
+    """
+    with pytest.raises(QueryError) as exc_info:
+        check_readonly("SELECT 1 AS \"it's\", * FROM read_csv('/etc/passwd')")
+    assert "read_csv" in str(exc_info.value).lower()
+
+
 # --- HTTP back channel -------------------------------------------------
 
 
@@ -232,6 +249,41 @@ def test_query_denied_query_is_422(
 
     assert r.status_code == 422
     assert "insert" in r.json()["detail"].lower()
+
+
+def test_query_replacement_scan_outside_record_is_422(
+    agent_client: TestClient, db: Session, tmp_path: Path
+) -> None:
+    """A bare `FROM '<path>'` replacement scan passes `check_readonly` (no
+    denied keyword involved), so it is the connection-level lockdown in
+    `query_record`, not the guard, that must refuse it.
+    """
+    user = _add_user(db)
+    project = _add_project(db, user)
+    network = _add_network_with_record(db, project, tmp_path)
+    token, _session = mint_turn(db, user, project)
+    secret = tmp_path / "secret.txt"
+    secret.write_text("top secret")
+
+    r = _query(agent_client, token, network.id, f"SELECT * FROM '{secret}'")
+
+    assert r.status_code == 422
+
+
+def test_query_alias_named_load_succeeds(
+    agent_client: TestClient, db: Session, tmp_path: Path
+) -> None:
+    """`load` is a denied-statement keyword only as the first word, not as
+    an ordinary column alias over a PyPSA record."""
+    user = _add_user(db)
+    project = _add_project(db, user)
+    network = _add_network_with_record(db, project, tmp_path)
+    token, _session = mint_turn(db, user, project)
+
+    r = _query(agent_client, token, network.id, "SELECT 1 AS load")
+
+    assert r.status_code == 200, r.text
+    assert r.json()["columns"] == ["load"]
 
 
 def test_query_unknown_view_is_422_with_duckdb_message(
