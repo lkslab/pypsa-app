@@ -733,6 +733,64 @@
     "title": "AgentNetworkQueryResponse",
     "type": "object"
    },
+   "AgentPlotRenderResponse": {
+    "description": "`PlotRenderResponse` plus the `::plot{...}` directive text the agent\ncan quote back into a chat message or a report.",
+    "properties": {
+     "chart": {
+      "enum": [
+       "bar",
+       "horizontal_bar",
+       "stacked_bar",
+       "line",
+       "area",
+       "heatmap"
+      ],
+      "title": "Chart",
+      "type": "string"
+     },
+     "directive": {
+      "title": "Directive",
+      "type": "string"
+     },
+     "frame": {
+      "$ref": "#/components/schemas/PlotFramePayload"
+     },
+     "frame_defaults": {
+      "$ref": "#/components/schemas/PlotFrameDefaults"
+     },
+     "kind": {
+      "title": "Kind",
+      "type": "string"
+     },
+     "network_id": {
+      "format": "uuid",
+      "title": "Network Id",
+      "type": "string"
+     },
+     "option": {
+      "additionalProperties": true,
+      "title": "Option",
+      "type": "object"
+     },
+     "params": {
+      "additionalProperties": true,
+      "title": "Params",
+      "type": "object"
+     }
+    },
+    "required": [
+     "kind",
+     "network_id",
+     "chart",
+     "params",
+     "option",
+     "frame",
+     "frame_defaults",
+     "directive"
+    ],
+    "title": "AgentPlotRenderResponse",
+    "type": "object"
+   },
    "AgentReportCreate": {
     "properties": {
      "markdown": {
@@ -9028,6 +9086,81 @@
      }
     },
     "summary": "Query Agent Network",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/plots/kinds": {
+   "get": {
+    "description": "Every registered plot kind, exactly as the public discovery route lists it.",
+    "operationId": "list_agent_plot_kinds_api_v1_agent_plots_kinds_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PlotKindsResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "List Agent Plot Kinds",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/plots/render": {
+   "post": {
+    "description": "Render one chart for a network in the turn's project.\n\nThe response is what the model sees: the frame rows are the numbers it\nmay quote, and `directive` is the `::plot{...}` text it can paste\nverbatim into a chat message or a report.",
+    "operationId": "render_agent_plot_api_v1_agent_plots_render_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PlotRenderRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentPlotRenderResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Render Agent Plot",
     "tags": [
      "agent"
     ]

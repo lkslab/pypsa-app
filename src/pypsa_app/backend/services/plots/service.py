@@ -44,7 +44,13 @@ if TYPE_CHECKING:
 
     from pypsa_app.backend.services.plots.base import PlotKind
 
-__all__ = ["ResolvedBatchSpec", "kind_infos", "render_batch", "render_plot"]
+__all__ = [
+    "ResolvedBatchSpec",
+    "kind_infos",
+    "plot_directive",
+    "render_batch",
+    "render_plot",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -154,6 +160,34 @@ def render_batch(specs: list[ResolvedBatchSpec]) -> dict[str, BatchItemResult]:
             continue
         results[spec["key"]] = BatchItemResult(ok=result)
     return results
+
+
+_ESCAPE_TARGET = {"\\": "\\\\", '"': '\\"', "\n": "\\n"}
+
+
+def plot_directive(kind: str, network_id: UUID, params: Mapping[str, Any]) -> str:
+    """The `::plot{...}` directive text the agent can quote back in a message.
+
+    Matches the frontend's `formatAttrs` grammar (`directive-attrs.ts`)
+    exactly: every value double-quoted, `\\`/`"`/newline escaped, `params`
+    rendered in the order the caller passes them - `render_plot`'s own
+    `normalized_params` already carries the kind's model field order, so
+    passing that mapping through unchanged is what keeps a round trip stable.
+    """
+    attrs = {"kind": kind, "network": str(network_id)}
+    attrs.update({key: _stringify(value) for key, value in params.items()})
+    body = " ".join(f'{key}="{_escape(value)}"' for key, value in attrs.items())
+    return f"::plot{{{body}}}"
+
+
+def _stringify(value: Any) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return str(value)
+
+
+def _escape(value: str) -> str:
+    return "".join(_ESCAPE_TARGET.get(char, char) for char in value)
 
 
 def _serialize_frame(frame: pd.DataFrame) -> PlotFrame:
