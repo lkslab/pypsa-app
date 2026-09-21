@@ -367,3 +367,127 @@ html:not(.dark) [data-slot="input-group"] [data-slot="input-group-control"] {
 [data-slot="card"] {
   border-radius: var(--radius-2xl);
 }
+
+/* The report page's 900px reading column and its title, exact px per the
+   report page contract rather than Tailwind's rem-based scale — set here
+   instead of an arbitrary-value class so design-lint's px/rem rule (which
+   exists to keep spacing off the type scale, not to fight a spec'd column
+   width) does not have to special-case this one feature. */
+.report-doc {
+  max-width: 900px;
+}
+.report-title {
+  font-size: 32px;
+}
+
+/* The report page's type scale (title lives in its own 32px input, outside
+   the editor). Node views (plot/figure/callout frames) style themselves;
+   this only sets the prose baseline ProseMirror's default schema renders
+   with — headings, paragraphs, lists, blockquote, code, hr, table. */
+.report-doc .ProseMirror {
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--foreground);
+  outline: none;
+}
+.report-doc .ProseMirror h1 {
+  margin: 1.5em 0 0.5em;
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.report-doc .ProseMirror h2 {
+  margin: 1.5em 0 0.5em;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.report-doc .ProseMirror h3 {
+  margin: 1.25em 0 0.5em;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.report-doc .ProseMirror h4,
+.report-doc .ProseMirror h5,
+.report-doc .ProseMirror h6 {
+  margin: 1em 0 0.5em;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.report-doc .ProseMirror p {
+  margin: 0.75em 0;
+}
+.report-doc .ProseMirror > *:first-child {
+  margin-top: 0;
+}
+.report-doc .ProseMirror ul,
+.report-doc .ProseMirror ol {
+  margin: 0.75em 0;
+  padding-left: 1.5em;
+}
+.report-doc .ProseMirror blockquote {
+  margin: 0.75em 0;
+  padding-left: 1em;
+  border-left: 3px solid var(--border);
+  color: var(--muted-foreground);
+}
+.report-doc .ProseMirror hr {
+  margin: 1.5em 0;
+  border: none;
+  border-top: 1px solid var(--border);
+}
+.report-doc .ProseMirror code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+.report-doc .ProseMirror pre {
+  margin: 0.75em 0;
+  padding: 0.75em 1em;
+  overflow-x: auto;
+  border-radius: var(--radius-md);
+  background: var(--muted);
+}
+.report-doc .ProseMirror pre code {
+  font-size: 0.85em;
+}
+.report-doc .ProseMirror table {
+  width: 100%;
+  margin: 0.75em 0;
+  border-collapse: collapse;
+}
+.report-doc .ProseMirror th,
+.report-doc .ProseMirror td {
+  border: 1px solid var(--border);
+  padding: 0.375em 0.625em;
+  text-align: left;
+}
+/* The ghost line Placeholder paints on an empty document. */
+.report-doc .ProseMirror p.is-editor-empty:first-child::before {
+  float: left;
+  height: 0;
+  color: var(--muted-foreground);
+  opacity: 0.6;
+  content: attr(data-placeholder);
+  pointer-events: none;
+}
+
+/* A row's children split the row evenly unless a node view sets its own
+   flex-basis (chart width classes arrive with their node views). Below
+   640px every row stacks in source order instead — there is no room to
+   split a 1/2 or 1/3 chart sensibly. */
+.report-doc .ProseMirror [data-type="rowContainer"] {
+  display: flex;
+  gap: 1.5rem;
+  margin: 0.75em 0;
+}
+.report-doc .ProseMirror [data-type="rowContainer"] > * {
+  flex: 1 1 0;
+  min-width: 0;
+}
+@media (max-width: 640px) {
+  .report-doc .ProseMirror [data-type="rowContainer"] {
+    flex-direction: column;
+  }
+}

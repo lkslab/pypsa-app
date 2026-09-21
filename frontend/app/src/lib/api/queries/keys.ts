@@ -89,7 +89,6 @@ export const keys = {
   fsBrowse: (path: string | undefined) => ["fs-browse", path],
 
   reports: () => ["reports"],
-  networkReports: (networkId: string | undefined) => ["reports", networkId],
   allReports: (filterQ: string | undefined) => ["reports", "all", filterQ ?? null],
   report: (reportId: string | undefined) => ["report", reportId],
 

@@ -16,13 +16,11 @@ import { isTabDragData, type TabDragData, type TailDropData } from "./use-tab-dr
 import { useEdgeDraggable } from "./use-edge-drag"
 import { useNetwork, useReport, useRun } from "@/lib/api/queries"
 import { useAuth } from "@/stores/auth"
-import { ReportsMenu } from "@/features/reports"
 import { RunStatusDot } from "@/components/run-status"
 import { formatDate } from "@/lib/format"
 import { runLabel } from "@/lib/run-label"
 import { requestCloseOthers, requestCloseTab } from "@/stores/close-guard"
 import {
-  activeEntry,
   focusedGroupIdOf,
   groupsOf,
   useTabStore,
@@ -205,7 +203,6 @@ function Tab({
 }
 
 export function TabStrip({ group }: { group: TabGroup }) {
-  const active = activeEntry(group)
   const focused = useTabStore((s) => focusedGroupIdOf(s) === group.id)
   const soleGroup = useTabStore((s) => groupsOf(s).length === 1)
   const listRef = useRef<HTMLDivElement>(null)
@@ -243,7 +240,6 @@ export function TabStrip({ group }: { group: TabGroup }) {
           />
         ))}
       </div>
-      {active?.desc.kind === "network" && <ReportsMenu networkId={active.desc.networkId} />}
     </div>
   )
 }

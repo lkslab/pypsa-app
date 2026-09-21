@@ -89,7 +89,6 @@ describe("keys", () => {
     expect(keys.fsBrowse("/tmp")).toEqual(["fs-browse", "/tmp"])
 
     expect(keys.reports()).toEqual(["reports"])
-    expect(keys.networkReports("n1")).toEqual(["reports", "n1"])
     expect(keys.allReports("q")).toEqual(["reports", "all", "q"])
     expect(keys.allReports(undefined)).toEqual(["reports", "all", null])
     expect(keys.report("r1")).toEqual(["report", "r1"])

@@ -2,7 +2,7 @@ import { Button } from "@/components/ui/button"
 import { ErrorState } from "@/components/list-rows"
 import { useTabEntry } from "@/stores/tab-context"
 import { closeDeletedTab } from "@/stores/tabs"
-import ReportView from "./ReportView"
+import ReportEditor from "./ReportEditor"
 
 /** The workspace-tab surface of a report, for authoring next to a network. */
 export default function ReportTab() {
@@ -10,7 +10,7 @@ export default function ReportTab() {
   const reportId = entry.desc.kind === "report" ? entry.desc.reportId : undefined
   if (!reportId) return null
   return (
-    <ReportView
+    <ReportEditor
       reportId={reportId}
       unavailable={(error, retry) => (
         <div className="flex h-full flex-col gap-3 p-6">
