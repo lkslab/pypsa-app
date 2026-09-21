@@ -19,7 +19,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import AgentMessage, AgentSession
+from pypsa_app.backend.models import AgentMessage, AgentSession, utcnow
 from pypsa_app.backend.services.agent.client import (
     AgentServiceError,
     TurnEvent,
@@ -497,6 +497,7 @@ def _persist(message_id: uuid.UUID, acc: _PartsAccumulator) -> None:
             return
         message.parts = {"version": 1, "parts": acc.parts}
         message.status = acc.status
+        message.completed_at = utcnow()
         message.input_tokens = acc.input_tokens
         message.output_tokens = acc.output_tokens
         message.model_messages = acc.model_messages

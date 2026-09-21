@@ -8,7 +8,10 @@
  * `fill` distinguishes the wide, editor-less presentation from the narrow side
  * pane. There is no eager session. An empty project shows the new-chat composer
  * directly, and the session is created on the first message. `requestNewChat`
- * lets an outside trigger open that composer directly.
+ * lets an outside trigger open that composer directly. When the project's
+ * subagent pointer is set, the whole header/chat block is swapped for
+ * SubagentView, and the session list and write-back effects underneath keep
+ * naming the parent, so closing the child lands back on it.
  */
 import { useCallback, useEffect, useState } from "react"
 import { useNavigate } from "react-router"
@@ -32,6 +35,7 @@ import { IconButton } from "@/components/icon-button"
 import { ChatPane } from "./ChatPane"
 import { NewChatComposer } from "./NewChatComposer"
 import { RenameInput } from "./RenameInput"
+import { SubagentView } from "./SubagentView"
 import { useNewChatIntent } from "./new-chat"
 import { RunStatusDot } from "@/components/run-status"
 import {
@@ -56,6 +60,7 @@ export default function ProjectAssistantPanel({
   const navigate = useNavigate()
   const openedId = useWorkspaceLayout((s) => s.activeSessions[projectId])
   const setActiveSession = useWorkspaceLayout((s) => s.setActiveSession)
+  const subagentId = useWorkspaceLayout((s) => s.subagentSessions[projectId])
   const intentProjectId = useNewChatIntent((s) => s.projectId)
   const clearNewChatIntent = useNewChatIntent((s) => s.clear)
   // startingNew reaches the empty composer, since clearing the opened pointer
@@ -157,6 +162,14 @@ export default function ProjectAssistantPanel({
             </EmptyContent>
           )}
         </Empty>
+      </div>
+    )
+  }
+
+  if (subagentId) {
+    return (
+      <div className="flex h-full min-h-0 flex-col">
+        <SubagentView sessionId={subagentId} projectId={projectId} />
       </div>
     )
   }

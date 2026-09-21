@@ -47,6 +47,7 @@ from pypsa_app.backend.services.agent.subagents import (
     AlreadyDispatchedError,
     SubagentDepthError,
     dispatch_subagent,
+    settle_dispatch_failure,
     subagent_block,
     subagent_depth,
 )
@@ -734,6 +735,20 @@ def test_dispatch_service_raises_domain_errors_directly(db: Session) -> None:
         )
 
 
+def test_settle_dispatch_failure_stamps_completed_at(db: Session) -> None:
+    user = admin_user(db)
+    project = add_project(db, user)
+    child = _add_session(db, user, project, subagent_name="fixture_scout")
+    child_message = _add_message(db, child, status="streaming")
+    db.commit()
+
+    settle_dispatch_failure(db, child_message.id)
+
+    db.refresh(child_message)
+    assert child_message.status == "interrupted"
+    assert child_message.completed_at is not None
+
+
 # --- end-to-end walk: dispatch -> fake-streamed child -> reconcile -> resume --
 
 
@@ -828,6 +843,7 @@ async def test_dispatch_to_fired_resume_delivers_one_event_and_one_turn(
             # completion before dispatching the next one.
             child_message = await _await_child_turn(app, db, child_message_id)
             assert child_message.status == "complete"
+            assert child_message.completed_at is not None
             output_parts = [
                 p for p in child_message.parts["parts"] if p["type"] == "output"
             ]

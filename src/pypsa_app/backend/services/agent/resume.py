@@ -58,7 +58,7 @@ def heal_orphaned_streaming() -> int:
         result = db.execute(
             update(AgentMessage)
             .where(AgentMessage.status == "streaming")
-            .values(status="interrupted")
+            .values(status="interrupted", completed_at=utcnow())
         )
         db.commit()
         return cast("CursorResult[Any]", result).rowcount

@@ -77,6 +77,7 @@ export type ReportRefPart = Extract<MessagePart, { type: "report-ref" }>
 export type RunRefPart = Extract<MessagePart, { type: "run-ref" }>
 export type ChangeCardPart = Extract<MessagePart, { type: "change-card" }>
 export type FigurePart = Extract<MessagePart, { type: "figure" }>
+export type SubagentRefPart = Extract<MessagePart, { type: "subagent-ref" }>
 
 export class ApiError extends Error {
   status: number

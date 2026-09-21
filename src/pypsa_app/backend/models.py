@@ -496,6 +496,9 @@ class AgentMessage(Base):
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False
     )
+    # Stamped when the row moves out of "streaming" into a terminal status.
+    # Null for a row created already complete (created_at suffices there).
+    completed_at: Mapped[datetime | None] = mapped_column(TIMESTAMP, default=None)
 
 
 class MonitorKind(enum.StrEnum):

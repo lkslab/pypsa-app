@@ -788,6 +788,7 @@ async def test_run_turn_persists_message(
     saved = db.get(AgentMessage, msg.id)
     assert saved.status == "complete"
     assert saved.output_tokens == 5
+    assert saved.completed_at is not None
     types = [p["type"] for p in saved.parts["parts"]]
     assert types == ["text", "tool-call"]
     assert saved.parts["parts"][0]["text"] == "Hello"

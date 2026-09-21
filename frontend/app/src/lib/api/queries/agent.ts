@@ -19,6 +19,21 @@ export function useAgentSessions(filterQ?: string, enabled = true) {
   })
 }
 
+/** One session's own detail, monitors included - the child-transcript view's source. */
+export function useAgentSession(sessionId: string | undefined) {
+  return useQuery({
+    queryKey: keys.agentSession(sessionId),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/agent/sessions/{session_id}", {
+          params: { path: { session_id: sessionId! } },
+        }),
+      ),
+    enabled: !!sessionId,
+    staleTime: 5000,
+  })
+}
+
 export function useAgentMessages(sessionId: string | undefined) {
   return useQuery({
     queryKey: keys.agentMessages(sessionId),

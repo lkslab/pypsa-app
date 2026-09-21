@@ -525,6 +525,18 @@
       ],
       "title": "Cache Write Tokens"
      },
+     "completed_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Completed At"
+     },
      "created_at": {
       "format": "date-time",
       "title": "Created At",
@@ -9369,6 +9381,47 @@
      }
     },
     "summary": "Delete Session",
+    "tags": [
+     "agent"
+    ]
+   },
+   "get": {
+    "operationId": "get_session_api_v1_agent_sessions__session_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentSessionResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Session",
     "tags": [
      "agent"
     ]

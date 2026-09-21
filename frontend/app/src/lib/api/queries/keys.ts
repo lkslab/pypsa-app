@@ -116,6 +116,9 @@ export const keys = {
 
   agentSessions: () => ["agent-sessions"],
   agentSessionsList: (filterQ: string | undefined) => ["agent-sessions", filterQ ?? null],
+  // Nested under the list prefix so every existing invalidateQueries(agentSessions())
+  // site also covers a single session's own detail fetch.
+  agentSession: (id: string | undefined) => ["agent-sessions", "detail", id],
   agentMessages: (sessionId: string | undefined) => ["agent-messages", sessionId],
   agentFigure: (sessionId: string | undefined, figureId: string | undefined) => [
     "agent-figure",

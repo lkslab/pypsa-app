@@ -16,6 +16,11 @@ export function formatNumber(value: unknown, digits = 4): string {
   return n.toLocaleString("en-US", { maximumSignificantDigits: digits })
 }
 
+/** Compact token count, e.g. 175,983 -> 175k. Under 1000 stays exact. */
+export function compactTokens(n: number): string {
+  return n < 1000 ? String(n) : `${Math.floor(n / 1000)}k`
+}
+
 export function formatBytes(bytes: number | null | undefined): string {
   if (bytes === null || bytes === undefined || !Number.isFinite(bytes)) return "–"
   if (bytes < 1024) return `${bytes} B`

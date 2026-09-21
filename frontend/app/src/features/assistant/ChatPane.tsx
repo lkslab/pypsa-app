@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query"
 import type { KeyboardEvent } from "react"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Conversation, ConversationContent } from "@/components/ai-elements/conversation"
 import { PromptInput } from "@/components/ai-elements/prompt-input"
 import { ChatMessage } from "./ChatMessage"
@@ -8,8 +8,8 @@ import { ModelPicker } from "./ModelPicker"
 import { MonitorCard } from "./MonitorCard"
 import { SlashMenu } from "./SlashMenu"
 import { matchSlashCommands } from "./slash-commands"
-import { partsText, type TurnView } from "./turn"
-import { type AgentTurnStatus, useAgentTurn } from "@/lib/api/agent-stream"
+import { liveStatus, partsText, toTurnView } from "./turn"
+import { useAgentTurn } from "@/lib/api/agent-stream"
 import type { AgentMessageResponse } from "@/lib/api/client"
 import {
   isTerminalRun,
@@ -146,6 +146,15 @@ export function ChatPane({
     qc.invalidateQueries({ queryKey: keys.agentSessions() })
     setAwaitingResume(true)
   }, [runMonitors, activeRuns, qc, sessionId])
+
+  // Live pickup for a subagent monitor: MonitorCard's own useSubagentTurn calls
+  // this once the child's turn settles, the same trigger the run settle effect
+  // above uses, reusing the same resume-poll machinery.
+  const handleSubagentSettled = useCallback(() => {
+    qc.invalidateQueries({ queryKey: keys.agentSessions() })
+    qc.invalidateQueries({ queryKey: keys.agentMessages(sessionId) })
+    setAwaitingResume(true)
+  }, [qc, sessionId])
 
   // The settle above races the server's not-yet-committed resume turn, so poll
   // the messages until it arrives (the resume effect then arms it) or give up.
@@ -350,39 +359,15 @@ export function ChatPane({
         </ConversationContent>
       </Conversation>
       <div className="px-6 pb-4">
-        {!streaming && <MonitorCard monitors={monitors} sessionId={sessionId} />}
+        {!streaming && (
+          <MonitorCard
+            monitors={monitors}
+            sessionId={sessionId}
+            onSubagentSettled={handleSubagentSettled}
+          />
+        )}
         {composer}
       </div>
     </div>
   )
-}
-
-function toTurnView(message: AgentMessageResponse, sessionId: string, error?: string): TurnView {
-  const { input_tokens, output_tokens, cache_read_tokens, cache_write_tokens } = message
-  return {
-    id: message.id,
-    sessionId,
-    role: message.role,
-    parts: message.parts.parts ?? [],
-    status: message.status,
-    createdAt: message.created_at,
-    error,
-    usage:
-      input_tokens != null && output_tokens != null
-        ? {
-            input_tokens,
-            output_tokens,
-            cache_read_tokens: cache_read_tokens ?? 0,
-            cache_write_tokens: cache_write_tokens ?? 0,
-          }
-        : null,
-  }
-}
-
-/** Maps the stream's status values onto the ones a rendered turn uses. */
-function liveStatus(status: AgentTurnStatus): TurnView["status"] {
-  if (status === "error") return "error"
-  if (status === "cancelled") return "cancelled"
-  if (status === "done") return "complete"
-  return "streaming"
 }

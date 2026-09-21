@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { Confirmation } from "@/components/ai-elements/confirmation"
 import { AuthProvider } from "@/stores/auth-provider"
 import { useTabStore } from "@/stores/tabs"
+import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import type { components } from "@/lib/api/schema"
 import {
   LIST_META,
@@ -22,48 +23,13 @@ import {
   type FetchStub,
   type RecordedRequest,
 } from "@/test/query-harness"
+import { ScriptedEventSource } from "@/test/scripted-event-source"
 import type { ExtendedPart } from "./turn"
 import { ChatPane } from "./ChatPane"
 
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
 }))
-
-type ScriptedEvent = [type: string, data?: unknown]
-
-/** An EventSource that replays a scripted turn once the hook has subscribed. */
-class ScriptedEventSource {
-  static instances: ScriptedEventSource[] = []
-  static script: ScriptedEvent[] = []
-  url: string
-  closed = false
-  private listeners = new Map<string, ((e: MessageEvent) => void)[]>()
-
-  constructor(url: string) {
-    this.url = url
-    ScriptedEventSource.instances.push(this)
-    queueMicrotask(() => {
-      for (const [type, data] of ScriptedEventSource.script) this.emit(type, data)
-    })
-  }
-
-  addEventListener(type: string, fn: (e: MessageEvent) => void) {
-    this.listeners.set(type, [...(this.listeners.get(type) ?? []), fn])
-  }
-
-  removeEventListener(type: string, fn: (e: MessageEvent) => void) {
-    this.listeners.set(type, (this.listeners.get(type) ?? []).filter((l) => l !== fn))
-  }
-
-  close() {
-    this.closed = true
-  }
-
-  emit(type: string, data?: unknown) {
-    const payload = data === undefined ? undefined : JSON.stringify(data)
-    for (const fn of this.listeners.get(type) ?? []) fn({ data: payload } as MessageEvent)
-  }
-}
 
 let http: FetchStub
 let restoreClipboard: (() => void) | undefined
@@ -78,6 +44,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals()
   useTabStore.setState({ projects: {}, activeProjectId: null })
+  useWorkspaceLayout.setState({ subagentSessions: {} })
   restoreClipboard?.()
   restoreClipboard = undefined
   // The monitor card persists its collapse toggle per session, so a test that
@@ -1012,6 +979,18 @@ const taskMonitor = (over: Partial<Monitor> = {}): Monitor => ({
   ...over,
 })
 
+const subagentMonitor = (over: Partial<Monitor> = {}): Monitor => ({
+  id: "mon-4",
+  kind: "subagent",
+  subject_id: "sub-1",
+  name: "Investigate solar capacity",
+  state: "armed",
+  started_at: "2026-08-17T09:00:00Z",
+  run_status: null,
+  child_session_id: "child-1",
+  ...over,
+})
+
 describe("ChatPane waiting on monitors", () => {
   const withRunMonitor = {
     sessions: [session({ monitors: [runMonitor()] })],
@@ -1146,5 +1125,53 @@ describe("ChatPane waiting on monitors", () => {
       expect(invalidated.filter((k) => k[0] === "agent-messages" && k[1] === "s1")).toHaveLength(1)
       expect(invalidated.filter((k) => k[0] === "agent-sessions")).toHaveLength(1)
     })
+  })
+})
+
+const CHILD_MESSAGES_PATH = "/api/v1/agent/sessions/child-1/messages"
+
+describe("ChatPane subagent monitor", () => {
+  it("shows the subagent's name and current tool once the stream reports one, no status badge", async () => {
+    http.route(CHILD_MESSAGES_PATH, [assistantMessage({ id: "c1", status: "streaming" })], 200)
+    ScriptedEventSource.script = [["tool-call", { id: "t1", name: "list_networks", args: {} }]]
+    setup({ sessions: [session({ monitors: [subagentMonitor()] })] })
+
+    await screen.findByText("Investigate solar capacity")
+    expect(await screen.findByText("list_networks")).toBeTruthy()
+    expect(screen.queryByText("Running")).toBeNull()
+    expect(screen.queryByText("Queued")).toBeNull()
+  })
+
+  it("opens the child session in the workspace layout store when clicked", async () => {
+    useTabStore.getState().setActiveProject("p1")
+    http.route(CHILD_MESSAGES_PATH, [])
+    setup({ sessions: [session({ monitors: [subagentMonitor()] })] })
+
+    const row = await screen.findByRole("button", { name: /Investigate solar capacity/ })
+    await userEvent.click(row)
+
+    expect(useWorkspaceLayout.getState().subagentSessions.p1).toBe("child-1")
+  })
+
+  it("invalidates sessions and the parent's messages once the child settles", async () => {
+    http.route(CHILD_MESSAGES_PATH, [assistantMessage({ id: "c1", status: "streaming" })], 200)
+    ScriptedEventSource.script = [["done"]]
+    const { client } = setup({ sessions: [session({ monitors: [subagentMonitor()] })] })
+
+    const invalidated = recordInvalidations(client)
+    await waitFor(() => {
+      expect(invalidated.filter((k) => k[0] === "agent-messages" && k[1] === "s1")).toHaveLength(1)
+      expect(invalidated.some((k) => k[0] === "agent-sessions")).toBe(true)
+    })
+  })
+
+  it("adds a subagent clause to the summary, after runs and tasks", async () => {
+    http.route(CHILD_MESSAGES_PATH, [])
+    setup({
+      sessions: [session({ monitors: [runMonitor(), taskMonitor(), subagentMonitor()] })],
+      runs: [{ ...RUN, id: "run-1", status: "RUNNING" as const, configfile: "cfg.yaml" }],
+    })
+
+    expect(await screen.findByText("Waiting on 1 run and 1 task and 1 subagent")).toBeInTheDocument()
   })
 })

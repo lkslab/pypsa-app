@@ -27,6 +27,7 @@ from pypsa_app.backend.models import (
     AgentSession,
     ProjectRole,
     User,
+    utcnow,
 )
 from pypsa_app.backend.referee.verdict import Stage
 from pypsa_app.backend.schemas.agent import (
@@ -114,6 +115,18 @@ def list_sessions(
         response.monitors = monitors_by_session.get(session.id, [])
         responses.append(response)
     return responses
+
+
+@router.get("/sessions/{session_id}")
+def get_session(
+    session_id: uuid.UUID,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_active_user)],
+) -> AgentSessionResponse:
+    session = _own_session(db, user, session_id)
+    response = AgentSessionResponse.model_validate(session)
+    response.monitors = active_monitors(db, [session.id]).get(session.id, [])
+    return response
 
 
 @router.post("/sessions/", response_model=AgentSessionResponse, status_code=201)
@@ -379,6 +392,7 @@ def stream_events(
     buffer = turns.get_buffer(message)
     if buffer is None and row.status == "streaming":
         row.status = "interrupted"
+        row.completed_at = utcnow()
         db.commit()
 
     async def generate() -> AsyncIterator[str]:

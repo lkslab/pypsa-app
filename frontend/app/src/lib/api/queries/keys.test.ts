@@ -116,6 +116,7 @@ describe("keys", () => {
     expect(keys.agentSessions()).toEqual(["agent-sessions"])
     expect(keys.agentSessionsList("q")).toEqual(["agent-sessions", "q"])
     expect(keys.agentSessionsList(undefined)).toEqual(["agent-sessions", null])
+    expect(keys.agentSession("s1")).toEqual(["agent-sessions", "detail", "s1"])
     expect(keys.agentMessages("s1")).toEqual(["agent-messages", "s1"])
     expect(keys.agentFigure("s1", "fig1")).toEqual(["agent-figure", "s1", "fig1"])
 

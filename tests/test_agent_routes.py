@@ -434,6 +434,43 @@ def test_session_crud(agent_client) -> None:
     assert agent_client.get(f"{AGENT_PREFIX}/sessions/").json() == []
 
 
+def test_get_session_returns_own_session(agent_client) -> None:
+    session_id = _create_session(agent_client)
+    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["id"] == session_id
+    assert body["monitors"] == []
+
+
+def test_get_session_attaches_monitors(agent_client, db: Session) -> None:
+    session_id = _create_session(agent_client)
+    session = db.get(AgentSession, uuid.UUID(session_id))
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.TASK,
+        subject_id=uuid.uuid4(),
+        name="workspace clone",
+        message="watching the task",
+    )
+
+    body = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}").json()
+
+    assert [m["id"] for m in body["monitors"]] == [str(monitor.id)]
+
+
+def test_get_other_users_session_is_404(agent_client, other_user_client) -> None:
+    session_id = _create_session(agent_client)
+    r = other_user_client.get(f"{AGENT_PREFIX}/sessions/{session_id}")
+    assert r.status_code == 404
+
+
+def test_get_random_session_id_is_404(agent_client) -> None:
+    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{uuid.uuid4()}")
+    assert r.status_code == 404
+
+
 def _link_run(
     db: Session,
     session_id: str,
@@ -617,6 +654,7 @@ def test_other_users_session_is_404(agent_client, other_user_client) -> None:
 
 def _assert_every_route_is_404(agent_client: TestClient, session_id: str) -> None:
     """Every read and write on someone else's session 404s, uniformly."""
+    assert agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}").status_code == 404
     assert (
         agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/messages").status_code
         == 404
@@ -1146,6 +1184,7 @@ def test_events_for_orphaned_streaming_message_self_heals(
 
     db.refresh(orphan)
     assert orphan.status == "interrupted"
+    assert orphan.completed_at is not None
 
 
 def test_a_stranger_cannot_reach_or_self_heal_someone_else_s_orphan(

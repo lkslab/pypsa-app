@@ -19,7 +19,7 @@ from sqlalchemy import select
 
 from agent.subagents import DEPTH_CAP
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.models import AgentMessage, AgentSession, MonitorKind
+from pypsa_app.backend.models import AgentMessage, AgentSession, MonitorKind, utcnow
 from pypsa_app.backend.services.agent.monitors import arm_monitor
 
 if TYPE_CHECKING:
@@ -179,6 +179,7 @@ def settle_dispatch_failure(db: Session, child_message_id: uuid.UUID) -> None:
     message = db.get(AgentMessage, child_message_id)
     if message is not None:
         message.status = "interrupted"
+        message.completed_at = utcnow()
         db.commit()
 
 
