@@ -47,7 +47,8 @@ npx tsc -b           # typecheck (bare `tsc --noEmit` fails on a pre-existing TS
 
 Regenerate API types after backend route/schema changes:
 `uv run python scripts/dump_openapi.py` (merges server + local mode into repo-root `openapi.json`), then from `frontend/app/`:
-`npx openapi-typescript ../../openapi.json -o src/lib/api/schema.d.ts`.
+`npx --package typescript@5.9.3 --package openapi-typescript@7.13.0 openapi-typescript ../../openapi.json -o src/lib/api/schema.d.ts`
+(the repo's pinned typescript 7 native preview breaks a bare `npx openapi-typescript`).
 Frontend test fixtures typecheck against `schema.d.ts`: the harness's `route`
 (`src/test/query-harness.tsx`) checks two-arg bodies against the matched path's
 response schema, so a schema change can surface fixture errors in `tsc -b` —

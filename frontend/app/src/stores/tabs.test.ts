@@ -34,20 +34,6 @@ describe("tabPath / resolveTab round trip", () => {
     expect(tabPath("p1", entry({ kind: "report", reportId: "r1" }))).toBe("/projects/p1/reports/r1")
   })
 
-  it("report carries a non-default mode", () => {
-    const e = entry({ kind: "report", reportId: "r1" }, { mode: "source" })
-    expect(tabPath("p1", e)).toBe("/projects/p1/reports/r1?mode=source")
-    const r = roundTrip(e)
-    expect(r.desc).toEqual({ kind: "report", reportId: "r1" })
-    expect(r.addressable.mode).toBe("source")
-  })
-
-  it("report omits the default mode", () => {
-    expect(tabPath("p1", entry({ kind: "report", reportId: "r1" }, { mode: "live" }))).toBe("/projects/p1/reports/r1")
-    const r = roundTrip(entry({ kind: "report", reportId: "r1" }))
-    expect(r.addressable.mode).toBeFalsy()
-  })
-
   it("changes is a payload-less singleton on /changes", () => {
     const r = roundTrip(entry({ kind: "changes" }))
     expect(r.projectId).toBe("p1")

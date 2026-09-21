@@ -119,8 +119,10 @@ npm run build
 ```bash
 uv run python scripts/dump_openapi.py
 cd frontend/app
-npx openapi-typescript ../../openapi.json -o src/lib/api/schema.d.ts
+npx --package typescript@5.9.3 --package openapi-typescript@7.13.0 openapi-typescript ../../openapi.json -o src/lib/api/schema.d.ts
 ```
+
+(A bare `npx openapi-typescript` breaks on the repo's pinned typescript 7 native preview.)
 
 **Layout** (paths below relative to `frontend/app/`):
 

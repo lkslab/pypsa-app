@@ -30,7 +30,6 @@ export type TabDescriptor =
 export type AddressableField =
   | "component"
   | "row"
-  | "mode"
   | "view"
   | "carrier"
   | "section"
@@ -103,7 +102,7 @@ const PUSH_FIELDS: Record<TabDescriptor["kind"], AddressableField[]> = {
     "split",
     "scale",
   ],
-  report: ["mode"],
+  report: [],
   changes: [],
   run: [],
   file: [],
@@ -138,13 +137,7 @@ export function tabPath(projectId: string, entry: TabEntry): string {
   const base = `/projects/${projectId}`
   if (desc.kind === "changes") return `${base}/changes`
   if (desc.kind === "file") return `${base}/files/${encodeUrlPath(desc.path)}`
-  if (desc.kind === "report") {
-    const mode = str(state.mode)
-    const params = new URLSearchParams()
-    if (mode && mode !== "live") params.set("mode", mode)
-    const query = params.toString()
-    return query ? `${base}/reports/${desc.reportId}?${query}` : `${base}/reports/${desc.reportId}`
-  }
+  if (desc.kind === "report") return `${base}/reports/${desc.reportId}`
   if (desc.kind === "run") {
     const section = str(state.section)
     const job = str(state.job)
@@ -210,7 +203,7 @@ export function resolveTab(pathname: string, search = ""): ResolvedTab | null {
     return {
       projectId: report.params.projectId,
       desc: { kind: "report", reportId: report.params.id },
-      addressable: { mode: q.get("mode") },
+      addressable: {},
     }
   }
   const run = matchPath("/projects/:projectId/runs/:id", pathname)
