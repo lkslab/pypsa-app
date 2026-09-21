@@ -37,9 +37,15 @@ const setup = () => render(<Harness />)
 
 /** Types "/" through the editor's own transaction API — the suggestion plugin
  *  recomputes its match on every transaction regardless of how it was
- *  produced, so this opens the popup the same way a keystroke would. */
+ *  produced, so this opens the popup the same way a keystroke would. No
+ *  `.focus()` chained in front: `shouldShow` must resolve the current block
+ *  off the transaction the suggestion plugin itself is reacting to, not
+ *  `editor.state` (which, inside a plugin's own `apply`, is still the state
+ *  *before* this transaction) — a leading `.focus()` used to paper over that
+ *  by dispatching a first, separate transaction that brought `editor.state`
+ *  up to date before the one that actually typed "/" ran. */
 const openMenu = () => {
-  editor.chain().focus().insertContent("/").run()
+  editor.commands.insertContent("/")
   return screen.findByRole("listbox", { name: "Insert block" })
 }
 
@@ -69,9 +75,20 @@ describe("SlashMenu", () => {
 
   it("shows no menu for text that isn't a bare slash", async () => {
     setup()
-    editor.chain().focus().insertContent("hello").run()
+    editor.commands.insertContent("hello")
 
     expect(screen.queryByRole("listbox")).toBeNull()
+  })
+
+  it("stays open and filters as the query keeps typing, without a leading focus() transaction", async () => {
+    setup()
+    await openMenu()
+
+    // "c" matches only "Callout" among the seven labels.
+    editor.commands.insertContent("c")
+
+    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(1))
+    expect(screen.getByRole("option", { name: "Callout" })).toBeTruthy()
   })
 
   it("picking Divider inserts one and serializes to ---", async () => {

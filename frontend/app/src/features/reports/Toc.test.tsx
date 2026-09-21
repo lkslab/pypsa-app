@@ -54,6 +54,20 @@ describe("Toc", () => {
     expect(await screen.findByRole("button", { name: "Added" })).toBeTruthy()
   })
 
+  it("refreshes after a non-emitting setContent (conflict adoption), not just a normal edit", async () => {
+    render(<Harness content={"## Only"} />)
+    expect(await screen.findByRole("button", { name: "Only" })).toBeTruthy()
+
+    // `use-report-doc.ts` replaces the doc this way when a save 409s and the
+    // server's copy is adopted — it deliberately does not emit "update" (so
+    // it doesn't arm another save), but the toc still has to notice the doc
+    // underneath it changed.
+    editor.commands.setContent("## Theirs", { contentType: "markdown", emitUpdate: false })
+
+    expect(await screen.findByRole("button", { name: "Theirs" })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Only" })).toBeNull()
+  })
+
   it("is absent when the document carries no headings", () => {
     render(<Harness content="Just a paragraph." />)
 

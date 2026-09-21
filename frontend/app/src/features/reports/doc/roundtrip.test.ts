@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { editorMarkdown, newReportEditor } from "./editor"
+import { ROW_NAME } from "./row-node"
 
 /** The seam every test in this file exercises: markdown in, markdown out. */
 function roundtrip(md: string): string {
@@ -122,6 +123,40 @@ describe("row container", () => {
   it("round trips nested prose inside a row", () => {
     const md = ":::row\n\nSome prose inside the row.\n\nAnother paragraph.\n\n:::"
     expect(roundtrip(md)).toBe(md)
+  })
+
+  /** What the slash menu's "Row" item inserts: a row of two genuinely empty
+   *  paragraphs. Markdown has no way to represent an empty block on its own —
+   *  a bare blank line is just inter-block spacing — so without a
+   *  placeholder both columns collapse into one (or, with only one column
+   *  filled, the empty one is dropped outright) the moment the row is saved
+   *  and reloaded. */
+  function rowColumnsAfterSaveReload(children: object[]): unknown[] | undefined {
+    const editor = newReportEditor({ content: "", editable: true })
+    editor.commands.insertContentAt(0, { type: ROW_NAME, content: children })
+    const saved = editorMarkdown(editor)
+    editor.destroy()
+
+    const reloaded = newReportEditor({ content: saved, editable: true })
+    const row = reloaded.getJSON().content?.find((node) => node.type === ROW_NAME)
+    reloaded.destroy()
+    return row?.content
+  }
+
+  it("keeps both columns when a slash-inserted row's two children are both empty", () => {
+    const content = rowColumnsAfterSaveReload([{ type: "paragraph" }, { type: "paragraph" }])
+    expect(content).toHaveLength(2)
+    expect(content?.[0]).toEqual({ type: "paragraph" })
+    expect(content?.[1]).toEqual({ type: "paragraph" })
+  })
+
+  it("keeps both columns when only one of the two children is empty", () => {
+    const content = rowColumnsAfterSaveReload([
+      { type: "paragraph", content: [{ type: "text", text: "a" }] },
+      { type: "paragraph" },
+    ])
+    expect(content).toHaveLength(2)
+    expect(content?.[1]).toEqual({ type: "paragraph" })
   })
 })
 

@@ -29,8 +29,9 @@
  * here rather than there - `ReactRenderer` is a plain constructor call, not
  * JSX, so this stays a `.ts` module.
  */
-import type { Editor, Extensions } from "@tiptap/core"
+import type { Extensions } from "@tiptap/core"
 import { Extension } from "@tiptap/core"
+import type { Transaction } from "@tiptap/pm/state"
 import { Markdown } from "@tiptap/markdown"
 import { Placeholder } from "@tiptap/extensions"
 import { Image } from "@tiptap/extension-image"
@@ -65,9 +66,16 @@ export function reportExtensions(opts: { placeholder?: string; slashMenu?: boole
 }
 
 /** Only fires at an empty paragraph - the block holds nothing but the
- * trigger and whatever's been typed since. */
-function shouldShowAtEmptyBlock({ editor, query }: { editor: Editor; query: string }): boolean {
-  const { $from } = editor.state.selection
+ * trigger and whatever's been typed since. Resolves the block off
+ * `transaction`, not `editor.state`: `shouldShow` runs from inside the
+ * suggestion plugin's own `apply`, while that transaction is still being
+ * folded into a new state - `editor.state` (`view.state`) at that point is
+ * still the state from *before* this transaction, so reading it here saw a
+ * block that hadn't been typed into yet and the gate only ever passed
+ * because a chained `.focus()` had already dispatched (and settled) a prior,
+ * separate transaction. */
+function shouldShowAtEmptyBlock({ query, transaction }: { query: string; transaction: Transaction }): boolean {
+  const { $from } = transaction.selection
   return $from.parent.type.name === "paragraph" && $from.parent.textContent === `/${query}`
 }
 
@@ -87,6 +95,14 @@ function renderSlashSuggestion() {
     component?.updateProps({ items: currentItems, selectedIndex, onHighlight: highlight, onSelect: select })
   }
 
+  /** Keeps `selectedIndex` in range when the filtered list shrinks under it
+   *  (typing narrows "Callout" and "List" down to just "Callout" while row 1,
+   *  "List", was highlighted) - otherwise it points past the end of
+   *  `currentItems` until the next arrow key happens to pull it back in. */
+  const clampSelection = () => {
+    selectedIndex = currentItems.length === 0 ? 0 : Math.min(selectedIndex, currentItems.length - 1)
+  }
+
   const teardown = () => {
     unmount?.()
     component?.destroy()
@@ -103,19 +119,24 @@ function renderSlashSuggestion() {
         editor: props.editor,
         props: { items: currentItems, selectedIndex, onHighlight: highlight, onSelect: select },
       })
-      if (!props.clientRect) return
+      // `mount` positions against `props.clientRect`, falling back to a zero
+      // `DOMRect` itself when there's nothing to measure yet - no reason to
+      // skip mounting here and leave the popup (and its keyboard handling)
+      // absent for that first frame.
       unmount = props.mount(component.element)
     },
     onUpdate: (props: SuggestionProps<SlashItem, SlashItem>) => {
       currentItems = props.items
+      clampSelection()
       select = (item) => props.command(item)
       component?.updateProps({ items: currentItems, selectedIndex, onHighlight: highlight, onSelect: select })
     },
     onKeyDown: ({ event }: { event: KeyboardEvent }) => {
-      if (event.key === "Escape") {
-        teardown()
-        return true
-      }
+      // Escape isn't handled here: the suggestion plugin's own `handleKeyDown`
+      // already dispatches a metadata-only exit transaction on Escape
+      // regardless of what this returns, which reaches `onExit` (= `teardown`)
+      // through the normal started/stopped transition - a second teardown
+      // here would just be redundant.
       if (event.key === "ArrowDown") {
         highlight(selectedIndex + 1)
         return true

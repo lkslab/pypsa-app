@@ -7,7 +7,7 @@
  * own dispatcher in `unknown-directive.ts`, for the same reason.
  */
 import { Node } from "@tiptap/core"
-import type { MarkdownToken, MarkdownTokenizer } from "@tiptap/core"
+import type { JSONContent, MarkdownToken, MarkdownTokenizer } from "@tiptap/core"
 import { UNKNOWN_NAME } from "./unknown-directive"
 
 export const ROW_NAME = "rowContainer"
@@ -100,6 +100,38 @@ export const containerDirectiveTokenizer: MarkdownTokenizer = {
   },
 }
 
+// Markdown has no way to represent an empty block on its own - a blank line
+// is just inter-block spacing, never content - so a row holding a genuinely
+// empty paragraph column (what the slash menu's "Row" item inserts) has
+// nothing to write there. Left alone, `lexer.blockTokens` sees nothing but
+// blank-ish lines between `:::row` and `:::` and folds every column into one
+// (or, with only one column filled, drops the empty one outright). A
+// zero-width space is a real, non-blank character `String.prototype.trim`
+// does not strip, so a placeholder-only paragraph survives block splitting
+// on the way out and is recognized and unwrapped back to a true empty
+// paragraph on the way in - unlike `&nbsp;`/U+00A0, which JS (and this
+// editor's markdown parser) already treats as whitespace and collapses the
+// same as a real blank line.
+const EMPTY_COLUMN_PLACEHOLDER = "​"
+
+function isEmptyParagraph(child: JSONContent): boolean {
+  return child.type === "paragraph" && (!child.content || child.content.length === 0)
+}
+
+function placeholderParagraph(child: JSONContent): JSONContent {
+  return isEmptyParagraph(child)
+    ? { type: "paragraph", content: [{ type: "text", text: EMPTY_COLUMN_PLACEHOLDER }] }
+    : child
+}
+
+function stripPlaceholder(child: JSONContent): JSONContent {
+  const onlyChild = child.content?.length === 1 ? child.content[0] : undefined
+  if (child.type === "paragraph" && onlyChild?.type === "text" && onlyChild.text === EMPTY_COLUMN_PLACEHOLDER) {
+    return { type: "paragraph" }
+  }
+  return child
+}
+
 export const RowContainer = Node.create({
   name: ROW_NAME,
   group: "block",
@@ -118,7 +150,7 @@ export const RowContainer = Node.create({
 
   parseMarkdown: (token, helpers) => {
     const parseBlockChildren = helpers.parseBlockChildren ?? helpers.parseChildren
-    const content = parseBlockChildren(token.tokens ?? [])
+    const content = parseBlockChildren(token.tokens ?? []).map(stripPlaceholder)
     return helpers.createNode(ROW_NAME, undefined, content.length ? content : [{ type: "paragraph" }])
   },
 
@@ -130,7 +162,8 @@ export const RowContainer = Node.create({
     // collapse already fixes the one case that needs it (a table's own
     // leading/trailing newline growing the gap around it) and does so
     // fence-aware, so nothing is lost by leaving this join alone.
-    const rendered = h.renderChildren(node.content ?? [], "\n\n").trim()
+    const children = (node.content ?? []).map(placeholderParagraph)
+    const rendered = h.renderChildren(children, "\n\n").trim()
     return `:::row\n\n${rendered}\n\n:::`
   },
 })

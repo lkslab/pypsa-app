@@ -1,6 +1,11 @@
 /**
  * The floating table of contents: H2/H3 titles built from the editor's own
- * heading nodes, kept in step by subscribing to its `update` event. Floats
+ * heading nodes, kept in step by subscribing to its `transaction` event
+ * rather than `update` — `update` skips a transaction dispatched with
+ * `emitUpdate: false` (`preventUpdate` under the hood), which is exactly how
+ * `use-report-doc.ts` replaces the doc on conflict adoption, deliberately,
+ * so that doesn't re-arm a save. `transaction` fires for every dispatch
+ * regardless, so the toc still notices the doc changed under it. Floats
  * at the right edge from Tailwind's `xl` breakpoint (1,280px, per the report
  * page's global constraints) and stays out of the DOM entirely below it or
  * when the document carries no headings — there is no permanent rail.
@@ -37,9 +42,9 @@ export function Toc({ editor }: { editor: Editor }) {
   useEffect(() => {
     const sync = () => setHeadings(collectHeadings(editor))
     sync()
-    editor.on("update", sync)
+    editor.on("transaction", sync)
     return () => {
-      editor.off("update", sync)
+      editor.off("transaction", sync)
     }
   }, [editor])
 
