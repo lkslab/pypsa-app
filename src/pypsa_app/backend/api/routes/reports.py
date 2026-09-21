@@ -7,7 +7,7 @@ workdir file the caller only pays for when it's actually asked for
 
 import logging
 from datetime import UTC
-from typing import Annotated
+from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import select
@@ -22,7 +22,7 @@ from pypsa_app.backend.api.deps import (
     resolve_access,
 )
 from pypsa_app.backend.filters import FieldSpec, apply_filter_to_query, project_coercer
-from pypsa_app.backend.models import Project, ProjectRole, Report, User, utcnow
+from pypsa_app.backend.models import Project, ProjectRole, Report, User
 from pypsa_app.backend.policy import effective_role, visible_projects_clause
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.report import (
@@ -31,11 +31,7 @@ from pypsa_app.backend.schemas.report import (
     ReportResponse,
     ReportUpdate,
 )
-from pypsa_app.backend.services.project_workdir import (
-    delete_report_file,
-    write_report_file,
-)
-from pypsa_app.backend.services.report import report_list_item, report_response
+from pypsa_app.backend.services import report as report_service
 from pypsa_app.backend.settings import settings
 
 router = APIRouter()
@@ -63,7 +59,7 @@ def list_reports(
     )
     reports = db.scalars(query.order_by(Report.updated_at.desc())).unique().all()
     return [
-        report_list_item(
+        report_service.report_list_item(
             r,
             effective_role(user, r.project, instance_visible_enabled=visible_enabled),
         )
@@ -88,25 +84,22 @@ def create_report(
         request=request,
     )
 
-    report = Report(project_id=body.project_id, name=body.name)
-    db.add(report)
-    db.commit()
-    db.refresh(report)
-
-    write_report_file(report.project, report.id, body.markdown)
+    # resolve_access already raised if project is None, so this cast is safe.
+    project = cast("Project", project)
+    report = report_service.create_report(db, project, body.name, body.markdown)
 
     logger.info(
         "Report created",
         extra={"report_id": str(report.id), "created_by": user.username},
     )
-    return report_response(report, access)
+    return report_service.report_response(report, access)
 
 
 @router.get("/{report_id}")
 def get_report(
     auth: Annotated[Authorized[Report], Depends(require_report())],
 ) -> ReportResponse:
-    return report_response(auth.model, auth.access)
+    return report_service.report_response(auth.model, auth.access)
 
 
 @router.put("/{report_id}")
@@ -133,21 +126,16 @@ def save_report(
             409,
             detail={
                 "message": "This report changed since you opened it.",
-                "report": report_response(report, auth.access).model_dump(mode="json"),
+                "report": report_service.report_response(
+                    report, auth.access
+                ).model_dump(mode="json"),
             },
         )
 
-    if body.name is not None:
-        report.name = body.name
-    if body.markdown is not None:
-        write_report_file(report.project, report.id, body.markdown)
-    # Stamped by hand rather than relying on the ORM's onupdate: a markdown-only
-    # save touches no mapped column, so no UPDATE (and no onupdate) would fire.
-    report.updated_at = utcnow()
-
-    db.commit()
-    db.refresh(report)
-    return report_response(report, auth.access)
+    report = report_service.save_report(
+        db, report, name=body.name, markdown=body.markdown
+    )
+    return report_service.report_response(report, auth.access)
 
 
 @router.delete("/{report_id}")
@@ -155,8 +143,5 @@ def delete_report(
     auth: Annotated[Authorized[Report], Depends(require_report(ProjectRole.EDITOR))],
     db: Annotated[Session, Depends(get_db)],
 ) -> MessageResponse:
-    report = auth.model
-    delete_report_file(report.project, report.id)
-    db.delete(report)
-    db.commit()
+    report_service.delete_report(db, auth.model)
     return MessageResponse(message="Report deleted")

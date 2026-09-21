@@ -17,6 +17,7 @@ import os
 import re
 import shutil
 import stat
+import tempfile
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
@@ -267,11 +268,24 @@ def report_file_path(project: Project, report_id: uuid.UUID) -> Path:
 
 
 def write_report_file(project: Project, report_id: uuid.UUID, text: str) -> None:
-    """Write a report's markdown body, creating the reports dir if needed."""
+    """Write a report's markdown body, creating the reports dir if needed.
+
+    Atomic: written to a temp file in the same directory, then renamed over
+    the target, so a reader never observes a partially written file and a
+    crash mid-write leaves the previous body intact.
+    """
     ensure_app_dir(project)
     path = report_file_path(project, report_id)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text)
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w") as handle:
+            handle.write(text)
+        tmp_path.replace(path)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
 
 
 def read_report_file(project: Project, report_id: uuid.UUID) -> str:
@@ -279,15 +293,18 @@ def read_report_file(project: Project, report_id: uuid.UUID) -> str:
 
     Greenfield: a row whose file went missing (a manual deletion, a restored
     database without its workdir) reads as an empty document rather than
-    500ing the caller.
+    500ing the caller. Any other read failure (permissions, a directory where
+    the file should be) is a real problem and surfaces instead of being
+    swallowed into an empty read.
     """
     path = report_file_path(project, report_id)
-    if not path.is_file():
+    try:
+        return path.read_text()
+    except FileNotFoundError:
         logger.warning(
             "Report file missing, reading as empty", extra={"report_id": str(report_id)}
         )
         return ""
-    return path.read_text()
 
 
 def delete_report_file(project: Project, report_id: uuid.UUID) -> None:
@@ -299,7 +316,8 @@ PROJECT_FIGURES_DIR = "figures"
 
 # 32 lowercase hex chars, no suffix, distinct from the session-figure
 # grammar in `services/agent/figures.py`, which carries a media-type suffix.
-_PROJECT_FIGURE_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+# Anchors are redundant under fullmatch below, so the pattern skips them.
+_PROJECT_FIGURE_ID_RE = re.compile(r"[0-9a-f]{32}")
 
 
 def project_figure_json_path(project: Project, figure_id: str) -> Path:

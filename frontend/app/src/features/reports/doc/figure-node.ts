@@ -29,6 +29,7 @@ export const FigureDirective = Node.create({
       subtitle: { default: null },
       caption: { default: null },
       source: { default: null },
+      params: { default: {} },
     }
   },
 
@@ -46,12 +47,18 @@ export const FigureDirective = Node.create({
 
   markdownTokenName: FIGURE_NAME,
 
+  // Any brace attr outside NAMED_ATTRS is bucketed into `params` (like
+  // plotDirective) rather than dropped, so a round trip through the editor
+  // preserves it.
   parseMarkdown: (token, helpers) => {
     const attributes = (token.attributes ?? {}) as Record<string, string>
-    const attrs: Record<string, unknown> = {}
-    for (const key of NAMED_ATTRS) {
-      if (key in attributes) {
-        attrs[key] = attributes[key]
+    const params: Record<string, string> = {}
+    const attrs: Record<string, unknown> = { params }
+    for (const [key, value] of Object.entries(attributes)) {
+      if ((NAMED_ATTRS as readonly string[]).includes(key)) {
+        attrs[key] = value
+      } else {
+        params[key] = value
       }
     }
     return helpers.createNode(FIGURE_NAME, attrs, [])
@@ -65,6 +72,10 @@ export const FigureDirective = Node.create({
       if (value !== null && value !== undefined) {
         flat[key] = String(value)
       }
+    }
+    const params = (attrs.params ?? {}) as Record<string, string>
+    for (const [key, value] of Object.entries(params)) {
+      flat[key] = value
     }
     const formatted = formatAttrs(flat)
     return `::figure${formatted ? `{${formatted}}` : ""}`

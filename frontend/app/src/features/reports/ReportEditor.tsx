@@ -188,7 +188,10 @@ export default function ReportEditor({
                 // A title is one logical line that wraps visually, not a
                 // multi-line field, Enter moves focus into the body instead
                 // of inserting a newline.
-                if (e.key === "Enter") e.preventDefault()
+                if (e.key === "Enter") {
+                  e.preventDefault()
+                  editor.chain().focus("start").run()
+                }
               }}
             />
             <div className="mt-1 mb-8 text-xs text-muted-foreground">

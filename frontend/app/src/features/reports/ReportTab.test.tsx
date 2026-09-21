@@ -186,6 +186,18 @@ describe("ReportTab", () => {
     vi.useRealTimers()
   })
 
+  it("moves focus into the editor body when Enter is pressed in the title", async () => {
+    http.route("/api/v1/reports/r1", report())
+    setup()
+
+    const title = await screen.findByRole("textbox", { name: "Report title" })
+    await vi.waitFor(() => expect(liveEditor()).toBeTruthy())
+    title.focus()
+    fireEvent.keyDown(title, { key: "Enter" })
+
+    await waitFor(() => expect(liveEditor().isFocused).toBe(true))
+  })
+
   it("clears the title input without ever saving a blank name", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     http.route("/api/v1/reports/r1", report())

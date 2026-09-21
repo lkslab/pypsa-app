@@ -10,8 +10,10 @@ import uuid
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+import pypsa_app.backend.services.report as report_service
 from pypsa_app.backend.api.routes.reports import router as reports_router
 from pypsa_app.backend.models import Project, ProjectRole, Report, User
 from pypsa_app.backend.services.project_workdir import (
@@ -130,6 +132,31 @@ def test_creating_in_an_unknown_project_is_404(client: TestClient) -> None:
     assert res.status_code == 404
 
 
+def test_a_failed_file_write_during_create_leaves_no_committed_row(
+    client: TestClient, db: Session, project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The row is flushed, not committed, before the file write: a write
+    failure must roll the transaction back rather than leave a committed row
+    with no file behind it."""
+
+    def boom(*args: object, **kwargs: object) -> None:
+        msg = "disk full"
+        raise OSError(msg)
+
+    monkeypatch.setattr(report_service, "write_report_file", boom)
+
+    with pytest.raises(OSError, match="disk full"):
+        client.post(
+            "/reports/",
+            json={"name": "Boom", "project_id": str(project.id), "markdown": "x"},
+        )
+
+    count = db.scalar(
+        select(func.count()).select_from(Report).where(Report.project_id == project.id)
+    )
+    assert count == 0
+
+
 # ---------------------------------------------------------------------------
 # Read
 # ---------------------------------------------------------------------------
@@ -164,7 +191,7 @@ def test_list_items_carry_no_markdown(
     assert all("markdown" not in item for item in items)
 
 
-def test_a_report_with_no_networks_is_readable_by_its_owner(
+def test_a_report_is_readable_by_its_owner_but_not_a_stranger(
     app: FastAPI, client: TestClient, db: Session
 ) -> None:
     owner = add_user(db)
@@ -236,6 +263,22 @@ def test_a_row_whose_file_is_missing_reads_as_empty(
 
     assert res.status_code == 200
     assert res.json()["markdown"] == ""
+
+
+def test_a_read_failure_other_than_missing_surfaces(
+    client: TestClient, db: Session, project: Project
+) -> None:
+    """A directory where the file should be is not the self-healing "missing"
+    case, `read_report_file` must let it raise rather than reading as empty."""
+    report = create(client, project, markdown="x")
+    row = db.get(Report, uuid.UUID(report["id"]))
+    assert row is not None
+    path = report_file_path(row.project, row.id)
+    path.unlink()
+    path.mkdir()
+
+    with pytest.raises(IsADirectoryError):
+        client.get(f"/reports/{report['id']}")
 
 
 # ---------------------------------------------------------------------------
@@ -406,6 +449,26 @@ def test_delete_removes_the_file_and_row(
 
     assert client.get(f"/reports/{report['id']}").status_code == 404
     assert not path.exists()
+
+
+def test_delete_commits_the_row_before_removing_the_file(
+    client: TestClient, db: Session, project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Row delete and commit happen first, then the file: a file-delete
+    failure afterwards must not leave the row behind."""
+    report = create(client, project, markdown="bye")
+    report_id = uuid.UUID(report["id"])
+
+    def boom(*args: object, **kwargs: object) -> None:
+        msg = "cannot unlink"
+        raise OSError(msg)
+
+    monkeypatch.setattr(report_service, "delete_report_file", boom)
+
+    with pytest.raises(OSError, match="cannot unlink"):
+        client.delete(f"/reports/{report['id']}")
+
+    assert db.get(Report, report_id) is None
 
 
 def test_a_stranger_cannot_delete_someone_elses_report(

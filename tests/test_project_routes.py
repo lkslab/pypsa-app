@@ -32,7 +32,11 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services import workdir_git
-from pypsa_app.backend.services.project_workdir import project_dir
+from pypsa_app.backend.services.project_workdir import (
+    project_dir,
+    report_file_path,
+    write_report_file,
+)
 from pypsa_app.backend.services.workspace import (
     clone_workspace,
     record_workspace_failure,
@@ -479,6 +483,28 @@ def test_delete_takes_the_whole_project_with_it(app: FastAPI, db: Session) -> No
         assert fresh.get(Project, project_id) is None
     assert not network_record.exists()
     assert not project_workdir.exists()
+
+
+def test_delete_of_a_registered_project_still_removes_its_report_files(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    """A registered directory's own tree is never touched by delete (it
+    belongs to the user), but a report's file lives in the app-owned
+    `.pypsa-app/` inside it regardless, and would otherwise outlive its row."""
+    owner = admin_user(db)
+    project = add_project(db, owner)
+    project.path = str(tmp_path)
+    db.commit()
+    report = add_report(db, project)
+    write_report_file(project, report.id, "body")
+    path = report_file_path(project, report.id)
+    assert path.is_file()
+
+    res = TestClient(app).delete(f"/projects/{project.id}")
+
+    assert res.status_code == 200
+    assert not path.exists()
+    assert tmp_path.exists()  # the registered directory itself is untouched
 
 
 def test_delete_leaves_everything_outside_the_project_alone(

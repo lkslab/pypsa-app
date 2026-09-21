@@ -133,14 +133,19 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
           // server's own token, not the one the rejected write was based on,
           // a save from the restored draft has to land against what the
           // server actually holds now, or it would just 409 again forever.
+          // Read fresh, not the `markdown` this save was queued with: a
+          // keystroke typed while the PUT above was in flight lives only in
+          // the editor, and `setContent` below is about to overwrite it with
+          // the server's copy, so it has to be captured before that happens.
+          const liveEditor = editorRef.current
+          const currentMarkdown = liveEditor && !liveEditor.isDestroyed ? editorMarkdown(liveEditor) : markdown
           if (latest) {
             stashDraft(meta.id, {
-              report: { ...latest, markdown, updated_at: server.updated_at },
+              report: { ...latest, markdown: currentMarkdown, updated_at: server.updated_at },
               error: "This report changed elsewhere. Your edit was not saved.",
             })
           }
           apply(server)
-          const liveEditor = editorRef.current
           if (liveEditor && !liveEditor.isDestroyed) {
             liveEditor.commands.setContent(server.markdown, { contentType: "markdown", emitUpdate: false })
           }

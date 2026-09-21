@@ -11,12 +11,11 @@ from pypsa_app.backend.api.routes.agent.backchannel.auth import (
     TurnContext,
     require_editor,
 )
-from pypsa_app.backend.models import Report
 from pypsa_app.backend.schemas.agent import (
     AgentReportCreate,
     AgentReportCreatedResponse,
 )
-from pypsa_app.backend.services.project_workdir import write_report_file
+from pypsa_app.backend.services import report as report_service
 
 logger = logging.getLogger(__name__)
 
@@ -37,12 +36,7 @@ def create_agent_report(
     """
     user = context.user
     project = context.project
-    report = Report(project_id=project.id, name=body.name)
-    db.add(report)
-    db.commit()
-    db.refresh(report)
-
-    write_report_file(project, report.id, body.markdown)
+    report = report_service.create_report(db, project, body.name, body.markdown)
 
     logger.info(
         "Agent report created",

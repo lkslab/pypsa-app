@@ -104,6 +104,11 @@ describe("figure directive", () => {
     const md = '::figure{id="fig-1" width="1/2" title="A figure"}'
     expect(roundtrip(md)).toBe(md)
   })
+
+  it("round trips an unknown brace attr instead of dropping it", () => {
+    const md = '::figure{id="x" note="y"}'
+    expect(roundtrip(md)).toBe(md)
+  })
 })
 
 describe("row container", () => {

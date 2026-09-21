@@ -253,6 +253,57 @@ describe("useReportDoc", () => {
     expect(result.current.saveState).not.toBe("saved")
   })
 
+  it("stashes edits typed while the in-flight save's PUT is still pending, not just the pre-flush snapshot", async () => {
+    // A custom fetch mock, not the shared stub, this needs the first PUT's
+    // response to resolve on command, so a second edit can land in the live
+    // editor while that PUT is still outstanding.
+    const putBodies: unknown[] = []
+    let resolveFirstPut!: (response: Response) => void
+    const firstPutGate = new Promise<Response>((resolve) => {
+      resolveFirstPut = resolve
+    })
+    const json = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: Request | string, init?: RequestInit) => {
+        const request = typeof input === "string" ? new Request(input, init) : input
+        if (request.method !== "PUT") return json(report())
+        const text = await request.clone().text()
+        putBodies.push(text ? JSON.parse(text) : null)
+        return firstPutGate
+      }),
+    )
+
+    const { result } = setup()
+    await waitFor(() => expect(result.current.editor).toBeTruthy())
+
+    type(result, " First.")
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(900)
+    })
+    await waitFor(() => expect(putBodies).toHaveLength(1))
+
+    // Typed while the PUT above is still in flight — not yet sent anywhere,
+    // since the debounce for this edit hasn't fired.
+    type(result, " Second.")
+
+    // The in-flight save 409s, a co-author saved first.
+    const theirs = report({ markdown: "Theirs.", updated_at: "2026-08-04T11:00:00" })
+    await act(async () => {
+      resolveFirstPut(json({ detail: { message: "changed", report: theirs } }, 409))
+    })
+    await waitFor(() => expect(result.current.report?.markdown).toBe("Theirs."))
+
+    // Only the first PUT ever reached the network.
+    expect(putBodies).toHaveLength(1)
+    // The stash must hold both edits — the debounce snapshot captured before
+    // the PUT was sent, plus whatever was typed while it was still pending.
+    const stash = peekStash("r1")
+    expect(stash?.report.markdown).toContain("First.")
+    expect(stash?.report.markdown).toContain("Second.")
+  })
+
   it("flushes a pending save when the tab closes", async () => {
     http.route("/api/v1/reports/r1", report())
     const { result, unmount } = setup()

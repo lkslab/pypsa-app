@@ -1,19 +1,28 @@
-"""Report response assembly.
+"""Reports: owns the row+file invariant, plus response assembly.
 
 The row carries metadata and the concurrency token. The markdown body lives in
 a workdir file (`project_workdir.report_file_path`), read only where a caller
-actually needs the text.
+actually needs the text. Create, save and delete all touch both the row and
+the file, so they live here rather than in the routes, which stay thin
+dependency/response wiring.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from pypsa_app.backend.models import Report, utcnow
 from pypsa_app.backend.schemas.report import ReportListItem, ReportResponse
-from pypsa_app.backend.services.project_workdir import read_report_file
+from pypsa_app.backend.services.project_workdir import (
+    delete_report_file,
+    read_report_file,
+    write_report_file,
+)
 
 if TYPE_CHECKING:
-    from pypsa_app.backend.models import ProjectRole, Report
+    from sqlalchemy.orm import Session
+
+    from pypsa_app.backend.models import Project, ProjectRole
     from pypsa_app.backend.policy import Access
 
 
@@ -54,3 +63,54 @@ def report_response(report: Report, access: Access) -> ReportResponse:
         created_at=report.created_at,
         updated_at=report.updated_at,
     )
+
+
+def create_report(db: Session, project: Project, name: str, markdown: str) -> Report:
+    """Create a report row and its markdown file as one unit.
+
+    Flushes first to assign the id inside the still-open transaction, writes
+    the file, then commits — a file-write failure rolls the row back with it
+    instead of leaving a committed row with no file behind it.
+    """
+    report = Report(project_id=project.id, name=name)
+    db.add(report)
+    db.flush()
+    write_report_file(project, report.id, markdown)
+    db.commit()
+    db.refresh(report)
+    return report
+
+
+def save_report(
+    db: Session, report: Report, *, name: str | None, markdown: str | None
+) -> Report:
+    """Apply a validated name/markdown update, then stamp and commit.
+
+    The concurrency-token check and its 409 stay at the route (the sanctioned
+    `HTTPException` site): by the time this runs the write has already been
+    decided.
+    """
+    if name is not None:
+        report.name = name
+    if markdown is not None:
+        write_report_file(report.project, report.id, markdown)
+    # Stamped by hand rather than relying on the ORM's onupdate: a
+    # markdown-only save touches no mapped column, so no UPDATE (and no
+    # onupdate) would fire.
+    report.updated_at = utcnow()
+    db.commit()
+    db.refresh(report)
+    return report
+
+
+def delete_report(db: Session, report: Report) -> None:
+    """Delete a report's row, commit, then its file.
+
+    Project and id are captured before the delete: the ORM instance's
+    attributes are unusable once it's gone from the session.
+    """
+    project = report.project
+    report_id = report.id
+    db.delete(report)
+    db.commit()
+    delete_report_file(project, report_id)
