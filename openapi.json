@@ -631,6 +631,31 @@
     "title": "AgentMonitorArm",
     "type": "object"
    },
+   "AgentNetworkListItem": {
+    "description": "One network the agent may query, scoped to the session's project.\n\n`record_path` is the one deliberate path exposure in the agent-facing\nsurface, a sandboxed script needs it.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "record_path": {
+      "title": "Record Path",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "record_path"
+    ],
+    "title": "AgentNetworkListItem",
+    "type": "object"
+   },
    "AgentNetworkPromotedResponse": {
     "properties": {
      "name": {
@@ -648,6 +673,64 @@
      "name"
     ],
     "title": "AgentNetworkPromotedResponse",
+    "type": "object"
+   },
+   "AgentNetworkQuery": {
+    "properties": {
+     "sql": {
+      "maxLength": 4000,
+      "minLength": 1,
+      "title": "Sql",
+      "type": "string"
+     }
+    },
+    "required": [
+     "sql"
+    ],
+    "title": "AgentNetworkQuery",
+    "type": "object"
+   },
+   "AgentNetworkQueryResponse": {
+    "properties": {
+     "columns": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Columns",
+      "type": "array"
+     },
+     "row_count": {
+      "title": "Row Count",
+      "type": "integer"
+     },
+     "rows": {
+      "items": {
+       "items": {},
+       "type": "array"
+      },
+      "title": "Rows",
+      "type": "array"
+     },
+     "truncated": {
+      "title": "Truncated",
+      "type": "boolean"
+     },
+     "views": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Views",
+      "type": "array"
+     }
+    },
+    "required": [
+     "columns",
+     "rows",
+     "row_count",
+     "truncated",
+     "views"
+    ],
+    "title": "AgentNetworkQueryResponse",
     "type": "object"
    },
    "AgentReportCreate": {
@@ -8789,7 +8872,7 @@
   },
   "/api/v1/agent/networks": {
    "get": {
-    "description": "Minimal network listing for the agent, scoped to the session's project.",
+    "description": "Network listing for the agent, scoped to the session's project.\n\nA network whose record has gone from disk is omitted - it would 404 the\nmoment a query tried to reach it anyway.",
     "operationId": "list_agent_networks_api_v1_agent_networks_get",
     "parameters": [
      {
@@ -8808,10 +8891,7 @@
        "application/json": {
         "schema": {
          "items": {
-          "additionalProperties": {
-           "type": "string"
-          },
-          "type": "object"
+          "$ref": "#/components/schemas/AgentNetworkListItem"
          },
          "title": "Response List Agent Networks Api V1 Agent Networks Get",
          "type": "array"
@@ -8885,6 +8965,69 @@
      }
     },
     "summary": "Promote Agent Network",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/networks/{network_id}/query": {
+   "post": {
+    "description": "Run a read-only SQL query against a network's record.\n\n404, same message either way, when the network is not in the session's\nproject or its record has gone from disk - a listing mismatch should not\nlet the model tell \"not mine\" apart from \"record gone\".",
+    "operationId": "query_agent_network_api_v1_agent_networks__network_id__query_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "network_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Network Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AgentNetworkQuery"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentNetworkQueryResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Query Agent Network",
     "tags": [
      "agent"
     ]

@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import httpx
+import pypsa
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -54,6 +55,7 @@ from pypsa_app.backend.services.project_workdir import (
     read_report_file,
     session_dir,
 )
+from pypsa_app.backend.services.record import write_network_record
 from pypsa_app.backend.settings import API_V1_PREFIX, settings
 from pypsa_app.backend.tasks import run_flow
 from pypsa_app.backend.utils.agent_token import mint_turn_token
@@ -256,12 +258,21 @@ def test_backchannel_editor_token_creates_a_report_in_the_sessions_project(
     assert report.project_id == project.id
 
 
-def _add_network(db: Session, owner: User, name: str, project: "Project") -> Network:
+def _add_network(
+    db: Session, owner: User, name: str, project: "Project", tmp_path: Path
+) -> Network:
+    """A `Network` row in `project`, backed by a real (empty) record on disk.
+
+    The agent-facing listing omits a network whose record has gone missing,
+    so a caller wanting to be found in that listing needs a real record.
+    """
+    record_path = tmp_path / "records" / uuid.uuid4().hex
+    write_network_record(pypsa.Network(), record_path)
     network = Network(
         project_id=project.id,
         name=name,
         filename=f"{name}.nc",
-        record_path=f"/tmp/{uuid.uuid4().hex}",
+        record_path=str(record_path),
     )
     db.add(network)
     db.commit()
@@ -293,13 +304,13 @@ def _network_names(client: TestClient, token: str) -> set[str]:
 
 
 def test_backchannel_lists_only_the_sessions_project(
-    agent_client: TestClient, db: Session
+    agent_client: TestClient, db: Session, tmp_path: Path
 ) -> None:
     test_user = add_user(db)
     project = _add_project(db, test_user)
-    _add_network(db, test_user, "inside", project)
-    _add_network(db, test_user, "outside", _add_project(db, test_user))
-    _add_network(db, test_user, "other-project", _add_project(db, test_user))
+    _add_network(db, test_user, "inside", project, tmp_path)
+    _add_network(db, test_user, "outside", _add_project(db, test_user), tmp_path)
+    _add_network(db, test_user, "other-project", _add_project(db, test_user), tmp_path)
 
     names = _network_names(agent_client, _mint_turn(db, test_user, project))
 

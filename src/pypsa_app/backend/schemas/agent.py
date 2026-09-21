@@ -11,6 +11,7 @@ from pypsa_app.backend.referee.bundle import ModelName
 from pypsa_app.backend.referee.verdict import Stage, Verdict
 from pypsa_app.backend.schemas.common import ListMeta
 from pypsa_app.backend.schemas.run import RunJobFailure
+from pypsa_app.backend.services.network_query import QUERY_SQL_MAX_CHARS
 
 
 class TextPart(BaseModel):
@@ -303,6 +304,30 @@ class AgentRunStatusResponse(BaseModel):
 class AgentNetworkPromotedResponse(BaseModel):
     network_id: UUID
     name: str
+
+
+class AgentNetworkListItem(BaseModel):
+    """One network the agent may query, scoped to the session's project.
+
+    `record_path` is the one deliberate path exposure in the agent-facing
+    surface, a sandboxed script needs it.
+    """
+
+    id: UUID
+    name: str
+    record_path: str
+
+
+class AgentNetworkQuery(BaseModel):
+    sql: str = Field(min_length=1, max_length=QUERY_SQL_MAX_CHARS)
+
+
+class AgentNetworkQueryResponse(BaseModel):
+    columns: list[str]
+    rows: list[list[Any]]
+    row_count: int
+    truncated: bool
+    views: list[str]
 
 
 class AgentWorkspaceCreate(BaseModel):
