@@ -1,0 +1,39 @@
+/**
+ * The GitHub-alert DOM shape `calloutNode`'s `renderHTML` produces — markdown
+ * round trip is covered separately in `roundtrip.test.ts` and is untouched by
+ * this DOM change (serialization goes through `renderMarkdown`, never the DOM).
+ */
+import { describe, expect, it } from "vitest"
+import { CALLOUT_KINDS } from "./callout"
+import { newReportEditor } from "./editor"
+
+describe("calloutNode rendering", () => {
+  it("renders a warning callout carrying its kind and a visible label", () => {
+    const editor = newReportEditor({ content: "> [!WARNING]\n> Careful now.", editable: true })
+    const el = editor.view.dom.querySelector('[data-type="calloutNode"]')
+    expect(el).not.toBeNull()
+    expect(el?.getAttribute("data-kind")).toBe("warning")
+    expect(el?.querySelector(".report-callout-label")?.textContent).toContain("Warning")
+    expect(el?.querySelector(".report-callout-body")?.textContent).toContain("Careful now.")
+    editor.destroy()
+  })
+
+  it.each(CALLOUT_KINDS)("labels a %s callout and keeps the body inside the content wrapper", kind => {
+    const editor = newReportEditor({
+      content: `> [!${kind.toUpperCase()}]\n> Body text.`,
+      editable: true,
+    })
+    const el = editor.view.dom.querySelector('[data-type="calloutNode"]')
+    expect(el?.getAttribute("data-kind")).toBe(kind)
+    expect(el?.querySelector(".report-callout-label svg")).not.toBeNull()
+    expect(el?.querySelector(".report-callout-body")).not.toBeNull()
+    editor.destroy()
+  })
+
+  it("does not touch a plain blockquote", () => {
+    const editor = newReportEditor({ content: "> Just a quote.", editable: true })
+    expect(editor.view.dom.querySelector('[data-type="calloutNode"]')).toBeNull()
+    expect(editor.view.dom.querySelector("blockquote")).not.toBeNull()
+    editor.destroy()
+  })
+})

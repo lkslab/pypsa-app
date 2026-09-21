@@ -437,6 +437,69 @@ html:not(.dark) [data-slot="input-group"] [data-slot="input-group-control"] {
   border-left: 3px solid var(--border);
   color: var(--muted-foreground);
 }
+/* GitHub-style alert callouts (`> [!NOTE]` etc, `doc/callout.ts`): a left
+   border, a light tint of the same hue, and an icon-and-label line above the
+   body. Colored per kind through the semantic status tokens; `important` has
+   no dedicated status token, so it borrows `--chart-5` (the palette's one
+   purple) rather than introduce a new token for a single callout kind. */
+.report-doc .ProseMirror [data-type="calloutNode"] {
+  margin: 0.75em 0;
+  padding: 0.625em 1em;
+  border-left: 3px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--muted);
+}
+.report-doc .ProseMirror [data-type="calloutNode"] .report-callout-label {
+  display: flex;
+  align-items: center;
+  gap: 0.375em;
+  margin-bottom: 0.375em;
+  font-size: 0.85em;
+  font-weight: 600;
+  color: var(--muted-foreground);
+}
+.report-doc .ProseMirror [data-type="calloutNode"] .report-callout-body > *:first-child {
+  margin-top: 0;
+}
+.report-doc .ProseMirror [data-type="calloutNode"] .report-callout-body > *:last-child {
+  margin-bottom: 0;
+}
+.report-doc .ProseMirror [data-type="calloutNode"][data-kind="note"] {
+  border-left-color: var(--info);
+  background: color-mix(in oklch, var(--info) 8%, var(--background));
+}
+.report-doc .ProseMirror [data-type="calloutNode"][data-kind="note"] .report-callout-label {
+  color: var(--info);
+}
+.report-doc .ProseMirror [data-type="calloutNode"][data-kind="tip"] {
+  border-left-color: var(--success);
+  background: color-mix(in oklch, var(--success) 8%, var(--background));
+}
+.report-doc .ProseMirror [data-type="calloutNode"][data-kind="tip"] .report-callout-label {
+  color: var(--success);
+}
+.report-doc .ProseMirror [data-type="calloutNode"][data-kind="important"] {
+  border-left-color: var(--chart-5);
+  background: color-mix(in oklch, var(--chart-5) 8%, var(--background));
+}
+.report-doc .ProseMirror [data-type="calloutNode"][data-kind="important"] .report-callout-label {
+  color: var(--chart-5);
+}
+.report-doc .ProseMirror [data-type="calloutNode"][data-kind="warning"] {
+  border-left-color: var(--warning);
+  background: color-mix(in oklch, var(--warning) 8%, var(--background));
+}
+.report-doc .ProseMirror [data-type="calloutNode"][data-kind="warning"] .report-callout-label {
+  color: var(--warning);
+}
+.report-doc .ProseMirror [data-type="calloutNode"][data-kind="caution"] {
+  border-left-color: var(--destructive);
+  background: color-mix(in oklch, var(--destructive) 8%, var(--background));
+}
+.report-doc .ProseMirror [data-type="calloutNode"][data-kind="caution"] .report-callout-label {
+  color: var(--destructive);
+}
+
 .report-doc .ProseMirror hr {
   margin: 1.5em 0;
   border: none;

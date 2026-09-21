@@ -10,7 +10,12 @@
  * bans Tailwind's `xl:` variant, so the breakpoint is a plain media query
  * there rather than a class on this component) and stays out of the DOM
  * entirely below it or when the document carries no headings — there is no
- * permanent rail.
+ * permanent rail. Positioned `absolute` against `ReportEditor`'s own
+ * `relative` root (the report pane), not `fixed` against the viewport — a
+ * viewport-fixed nav floats over the assistant side panel at 1,280px instead
+ * of hugging the report pane's own right edge. That root spans the whole
+ * pane outside the scrolling body, so centering still tracks the pane while
+ * the document scrolls, same as `fixed` did against the viewport.
  * Collapsed it reads as tick marks; hovering expands each into its title,
  * which jumps the editor's scroll position to that heading.
  */
@@ -68,7 +73,7 @@ export function Toc({ editor }: { editor: Editor }) {
   return (
     <nav
       aria-label="Table of contents"
-      className="report-toc fixed top-1/2 right-4 z-20 -translate-y-1/2"
+      className="report-toc absolute top-1/2 right-4 z-20 -translate-y-1/2"
       onMouseEnter={() => setExpanded(true)}
       onMouseLeave={() => setExpanded(false)}
     >

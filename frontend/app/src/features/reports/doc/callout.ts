@@ -5,13 +5,83 @@
  * yields to it - returns `undefined` - for any blockquote that isn't an
  * alert, so plain `>` quotes stay `blockquote` nodes from StarterKit.
  */
-import { Node } from "@tiptap/core"
+import { mergeAttributes, Node } from "@tiptap/core"
 import type { MarkdownToken, MarkdownTokenizer } from "@tiptap/core"
 
 export const CALLOUT_NAME = "calloutNode"
 
 export const CALLOUT_KINDS = ["note", "tip", "important", "warning", "caution"] as const
 export type CalloutKind = (typeof CALLOUT_KINDS)[number]
+
+/** GitHub alert labels, one per kind — the visible text a `.report-callout-label`
+ *  line carries above the body, matched to per-kind color in `index.css`. */
+const CALLOUT_LABELS: Record<CalloutKind, string> = {
+  note: "Note",
+  tip: "Tip",
+  important: "Important",
+  warning: "Warning",
+  caution: "Caution",
+}
+
+/** Lucide's own path data (`info`, `lightbulb`, `message-square-warning`,
+ *  `triangle-alert`, `octagon-alert`), inlined as static DOMOutputSpec nodes
+ *  rather than imported as React components — this node view is plain
+ *  `renderHTML` + CSS, no React, so there's no icon component to mount. */
+const CALLOUT_ICON_PATHS: Record<CalloutKind, [string, Record<string, string>][]> = {
+  note: [
+    ["circle", { cx: "12", cy: "12", r: "10" }],
+    ["path", { d: "M12 16v-4" }],
+    ["path", { d: "M12 8h.01" }],
+  ],
+  tip: [
+    [
+      "path",
+      {
+        d: "M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5",
+      },
+    ],
+    ["path", { d: "M9 18h6" }],
+    ["path", { d: "M10 22h4" }],
+  ],
+  important: [
+    [
+      "path",
+      {
+        d: "M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z",
+      },
+    ],
+    ["path", { d: "M12 15h.01" }],
+    ["path", { d: "M12 7v4" }],
+  ],
+  warning: [
+    ["path", { d: "m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" }],
+    ["path", { d: "M12 9v4" }],
+    ["path", { d: "M12 17h.01" }],
+  ],
+  caution: [
+    ["path", { d: "M12 16h.01" }],
+    ["path", { d: "M12 8v4" }],
+    [
+      "path",
+      {
+        d: "M15.312 2a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586l-4.688-4.688A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2z",
+      },
+    ],
+  ],
+}
+
+const CALLOUT_ICON_ATTRS = {
+  xmlns: "http://www.w3.org/2000/svg",
+  width: "14",
+  height: "14",
+  viewBox: "0 0 24 24",
+  fill: "none",
+  stroke: "currentColor",
+  "stroke-width": "2",
+  "stroke-linecap": "round",
+  "stroke-linejoin": "round",
+  "aria-hidden": "true",
+}
 
 const MARKER = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*$/i
 
@@ -64,16 +134,34 @@ export const CalloutNode = Node.create({
 
   addAttributes() {
     return {
-      kind: { default: "note" },
+      kind: {
+        default: "note",
+        parseHTML: element => element.getAttribute("data-kind") ?? "note",
+        renderHTML: attributes => ({ "data-kind": attributes.kind as string }),
+      },
     }
   },
 
   parseHTML() {
-    return [{ tag: `div[data-type="${CALLOUT_NAME}"]` }]
+    return [{ tag: `div[data-type="${CALLOUT_NAME}"]`, contentElement: ".report-callout-body" }]
   },
 
-  renderHTML() {
-    return ["div", { "data-type": CALLOUT_NAME }, 0]
+  // The GitHub-alert look (border, tint, icon-and-label line) is plain DOM +
+  // CSS (`.report-callout-*` in `index.css`), not a React node view - there's
+  // no interactivity here, just a label/icon that varies by `kind`.
+  renderHTML({ node, HTMLAttributes }) {
+    const kind = (node.attrs.kind as CalloutKind | undefined) ?? "note"
+    return [
+      "div",
+      mergeAttributes(HTMLAttributes, { "data-type": CALLOUT_NAME }),
+      [
+        "div",
+        { class: "report-callout-label", contenteditable: "false" },
+        ["svg", CALLOUT_ICON_ATTRS, ...CALLOUT_ICON_PATHS[kind]],
+        ["span", {}, CALLOUT_LABELS[kind]],
+      ],
+      ["div", { class: "report-callout-body" }, 0],
+    ]
   },
 
   markdownTokenName: CALLOUT_NAME,

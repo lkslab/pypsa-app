@@ -30,4 +30,82 @@ describe("bindPlotOption", () => {
     expect(input).toHaveProperty("title")
     expect((input.series[0] as { itemStyle?: unknown }).itemStyle).toBeUndefined()
   })
+
+  it("colours an unnamed bar series over a category x-axis per datum", () => {
+    const colorFor = (name: string) => ({ gas: "#111111", wind: "#222222" })[name] ?? "#000000"
+    const bound = bindPlotOption(
+      {
+        series: [{ type: "bar", data: [5, 8] }],
+        xAxis: { type: "category", data: ["gas", "wind"] },
+      },
+      colorFor,
+    )
+    const data = (bound.series as { data: { value: number; itemStyle: { color: string } }[] }[])[0].data
+    expect(data).toEqual([
+      { value: 5, itemStyle: { color: "#111111" } },
+      { value: 8, itemStyle: { color: "#222222" } },
+    ])
+  })
+
+  it("colours an unnamed horizontal bar series over a category y-axis", () => {
+    const colorFor = (name: string) => ({ gas: "#111111", wind: "#222222" })[name] ?? "#000000"
+    const bound = bindPlotOption(
+      {
+        series: [{ type: "bar", data: [5, 8] }],
+        yAxis: { type: "category", data: ["gas", "wind"] },
+      },
+      colorFor,
+    )
+    const data = (bound.series as { data: { value: number; itemStyle: { color: string } }[] }[])[0].data
+    expect(data).toEqual([
+      { value: 5, itemStyle: { color: "#111111" } },
+      { value: 8, itemStyle: { color: "#222222" } },
+    ])
+  })
+
+  it("leaves a named series over a category axis to colorSeriesByName instead", () => {
+    const bound = bindPlotOption(
+      {
+        series: [
+          { type: "bar", name: "Gas", data: [5, 8] },
+          { type: "bar", name: "Wind", data: [3, 4] },
+        ],
+        xAxis: { type: "category", data: ["2030", "2040"] },
+      },
+      (name) => (name === "Gas" ? "#111111" : "#222222"),
+    )
+    const series = bound.series as { name: string; data: unknown[]; itemStyle: { color: string } }[]
+    expect(series[0].itemStyle.color).toBe("#111111")
+    expect(series[0].data).toEqual([5, 8])
+    expect(series[1].itemStyle.color).toBe("#222222")
+  })
+
+  it("leaves a non-bar series over a category axis untouched", () => {
+    const bound = bindPlotOption(
+      {
+        series: [{ type: "line", data: [5, 8] }],
+        xAxis: { type: "category", data: ["gas", "wind"] },
+      },
+      () => "#111111",
+    )
+    expect((bound.series as { data: unknown[] }[])[0].data).toEqual([5, 8])
+  })
+
+  it("leaves an object-shaped datum with its own itemStyle.color alone", () => {
+    const bound = bindPlotOption(
+      {
+        series: [{ type: "bar", data: [{ value: 5, itemStyle: { color: "#abcdef" } }, 8] }],
+        xAxis: { type: "category", data: ["gas", "wind"] },
+      },
+      () => "#111111",
+    )
+    const data = (bound.series as { data: unknown[] }[])[0].data
+    expect(data[0]).toEqual({ value: 5, itemStyle: { color: "#abcdef" } })
+    expect(data[1]).toEqual({ value: 8, itemStyle: { color: "#111111" } })
+  })
+
+  it("leaves an unnamed bar series with no category axis untouched", () => {
+    const bound = bindPlotOption({ series: [{ type: "bar", data: [5, 8] }] }, () => "#111111")
+    expect((bound.series as { data: unknown[] }[])[0].data).toEqual([5, 8])
+  })
 })

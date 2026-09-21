@@ -10,8 +10,9 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
 - Type scale, app chrome: 11 (`text-2xs`, panel caption), 12 (`text-xs`, caption), 13 (`text-panel`, panel body),
   14 (`text-sm`, body), 24 (`text-2xl`, page title). 11 and 13 are named `--text-*` tokens in `src/index.css`,
   never `text-[13px]` (`src/components/list-rows.tsx`). No `text-base`, `text-lg`, `text-xl` in chrome.
-- Type scale, report document only: `text-xl` title, `text-base` section, `text-sm` body
-  (`features/reports/ReportDocument.tsx`, `features/reports/Section.tsx`).
+- Type scale, report document only: 32px title, 20px H2, 16px H3, 15px body at 1.6 line-height —
+  set directly in CSS rather than the Tailwind scale above (`.report-title`,
+  `.report-doc .ProseMirror h2`/`h3`/`p` in `src/index.css`).
 - Weights: `font-semibold` page titles, `font-medium` emphasis and headers, regular body. Hierarchy descends
   in weight and tone, never in size alone. `font-mono text-xs` for paths, ids, logs (`features/runs/RunTab.tsx`).
 - Spacing: Tailwind 4px grid only. No arbitrary `[Npx]` sizes; `h-[22px]` is `h-6`, `[35px]` is `h-9`.
@@ -63,8 +64,8 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
   (`SettingsPage.tsx`).
 - Actions per view: one `default` Button, `outline` secondaries, `ghost` tertiaries, at most three visible
   in a header, the rest in a `DropdownMenu` overflow (`ProjectsListPage.tsx`).
-- Progressive disclosure over density: advanced options behind `Collapsible`
-  (`features/reports/BlockDialog.tsx`), details behind the row menu, never all at once.
+- Progressive disclosure over density: advanced options behind `Collapsible`, details behind the
+  row menu, never all at once.
 - Text alignment: left. Centered only for single-line titles in `Empty` and auth cards.
 - Responsive: only `md` and `lg` breakpoints (`hidden md:table-cell`, `hidden lg:table-cell` in
   `ProjectsListPage.tsx`). Every page is usable at 768px.
@@ -117,8 +118,8 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
   "e.g." (`placeholder="Search projects…"`, `placeholder="sk-…"`).
 - Input by intent: up to four options `ToggleGroup` (`SettingsPage.tsx` theme), more `Select`, long or
   searchable lists `Combobox` (`RunTab.tsx`). Booleans `Switch`.
-- Over five fields: rest under a `Collapsible` "Advanced" (`BlockDialog.tsx`). Password inputs get a
-  show/hide toggle in an `InputGroup` and live requirement feedback.
+- Over five fields: rest under a `Collapsible` "Advanced". Password inputs get a show/hide toggle
+  in an `InputGroup` and live requirement feedback.
 - Dialog forms are a `<form onSubmit>` so Enter submits, autofocus the first field, carry a Cancel
   button, disable submit until valid, show `Loader2` in the submit while pending (`SettingsPage.tsx`).
 - Validation: field-scoped errors inline via `FieldError` + `aria-invalid`, expanding the section that

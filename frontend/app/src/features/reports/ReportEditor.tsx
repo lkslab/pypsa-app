@@ -5,7 +5,7 @@
  * source view. `ReportTab` supplies the id and what to render when the
  * report is gone; everything else is this component's own.
  */
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import type { Editor } from "@tiptap/core"
 import { EditorContent } from "@tiptap/react"
 import { DragHandle } from "@tiptap/extension-drag-handle-react"
@@ -90,6 +90,20 @@ export default function ReportEditor({
     if (reportName !== undefined) setTitleDraft(reportName)
   }, [reportName])
 
+  // An auto-growing textarea rather than a single-line input: a long,
+  // unbroken title clips mid-glyph in a fixed-height field at narrow
+  // viewports, so the title has to wrap. Height tracks content on every
+  // keystroke and on the initial/committed value landing (`titleDraft`
+  // covers both) — reset to "auto" first so a shrink (deleting a wrapped
+  // line) is measured too, not just growth.
+  const titleRef = useRef<HTMLTextAreaElement>(null)
+  useLayoutEffect(() => {
+    const el = titleRef.current
+    if (!el) return
+    el.style.height = "auto"
+    el.style.height = `${el.scrollHeight}px`
+  }, [titleDraft])
+
   // A surface pointing at a report that is gone (deleted elsewhere, stale deep
   // link). Without this the document sits on its spinner forever.
   if (error || (!isLoading && !report)) {
@@ -109,7 +123,7 @@ export default function ReportEditor({
 
   return (
     <ReportProjectContext.Provider value={report.project_id}>
-      <div className="flex h-full flex-col print:h-auto">
+      <div className="relative flex h-full flex-col print:h-auto">
         <IdentityBar
           className="print:hidden"
           actions={
@@ -161,13 +175,21 @@ export default function ReportEditor({
 
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="report-doc mx-auto px-8 py-10 print:max-w-none print:p-0">
-            <input
-              className="report-title w-full border-none bg-transparent leading-tight font-semibold text-foreground outline-none placeholder:text-muted-foreground/50"
+            <textarea
+              ref={titleRef}
+              rows={1}
+              className="report-title w-full resize-none overflow-hidden border-none bg-transparent leading-tight font-semibold text-foreground outline-none placeholder:text-muted-foreground/50"
               value={titleDraft}
               placeholder="Untitled report"
               readOnly={!editable}
               aria-label="Report title"
               onChange={(e) => onTitleChange(e.target.value)}
+              onKeyDown={(e) => {
+                // A title is one logical line that wraps visually, not a
+                // multi-line field — Enter moves focus into the body instead
+                // of inserting a newline.
+                if (e.key === "Enter") e.preventDefault()
+              }}
             />
             <div className="mt-1 mb-8 text-xs text-muted-foreground">
               {project ? project.name : "…"} · Updated {formatRelative(report.updated_at)}
