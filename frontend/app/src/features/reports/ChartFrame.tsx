@@ -45,7 +45,8 @@ const PLACEHOLDERS: Record<FieldKey, string> = {
 
 function Field({
   field,
-  value,
+  rawValue,
+  resolvedValue,
   editable,
   selected,
   className,
@@ -54,7 +55,16 @@ function Field({
   onChange,
 }: {
   field: FieldKey
-  value: string | null | undefined
+  /** The directive's own attr, with no default folded in — what the input
+   * edits. Falling back to the resolved value here would make an override
+   * unclearable: emptying the input writes `null`, which immediately
+   * resolves back to the kind default and re-fills the input with it before
+   * the user's next keystroke ever lands. */
+  rawValue: string | null | undefined
+  /** `rawValue` with the kind default folded in — what a non-editing read
+   * shows, and what the editing input's placeholder ghosts when there's a
+   * default to show. */
+  resolvedValue: string | null | undefined
   editable: boolean
   selected: boolean
   className: string
@@ -69,18 +79,18 @@ function Field({
         <input
           aria-label={field}
           className="w-full min-w-0 border-none bg-transparent outline-none placeholder:text-muted-foreground/60"
-          value={value ?? ""}
-          placeholder={PLACEHOLDERS[field]}
+          value={rawValue ?? ""}
+          placeholder={resolvedValue || PLACEHOLDERS[field]}
           onChange={(e) => onChange(e.target.value)}
         />
       </div>
     )
   }
-  if (!value) return null
+  if (!resolvedValue) return null
   return (
     <div className={className} style={style}>
       {prefix}
-      {value}
+      {resolvedValue}
     </div>
   )
 }
@@ -110,7 +120,8 @@ export function ChartFrame({
     <div className="my-3" data-selected={selected || undefined}>
       <Field
         field="title"
-        value={title}
+        rawValue={frame.title}
+        resolvedValue={title}
         editable={editable}
         selected={selected}
         className="text-sm font-semibold text-foreground"
@@ -118,7 +129,8 @@ export function ChartFrame({
       />
       <Field
         field="subtitle"
-        value={subtitle}
+        rawValue={frame.subtitle}
+        resolvedValue={subtitle}
         editable={editable}
         selected={selected}
         className="text-muted-foreground"
@@ -128,7 +140,8 @@ export function ChartFrame({
       <div className="my-1">{children}</div>
       <Field
         field="caption"
-        value={frame.caption}
+        rawValue={frame.caption}
+        resolvedValue={frame.caption}
         editable={editable}
         selected={selected}
         className="text-muted-foreground"
@@ -137,7 +150,8 @@ export function ChartFrame({
       />
       <Field
         field="source"
-        value={source}
+        rawValue={frame.source}
+        resolvedValue={source}
         editable={editable}
         selected={selected}
         className="text-muted-foreground"

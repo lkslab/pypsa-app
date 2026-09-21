@@ -6,7 +6,7 @@
  * leaves blank. Theme flips ride `EChart`'s own re-init — nothing here reacts
  * to the theme itself.
  */
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react"
 import { EChart } from "@/components/chart"
 import { useNetwork } from "@/lib/api/queries"
@@ -78,6 +78,16 @@ export function PlotNodeView({ node, editor, getPos, updateAttributes, selected 
     source: attrs.source,
   }
 
+  // Tiptap re-renders every position-tracked node view on each editor
+  // update (typing anywhere in the document, not just this node), so
+  // rebuilding the bound option inline in JSX would re-clone and re-colour
+  // every chart's option on every keystroke. `bindPlotOption` only needs to
+  // run again when the fetched data or the colour lookup actually changes.
+  const boundOption = useMemo(
+    () => (render.status === "ok" && render.data ? bindPlotOption(render.data.option, colorFor) : null),
+    [render.status, render.data, colorFor],
+  )
+
   const networkName = network?.name || network?.filename || "network"
   const frameDefaults = render.status === "ok" ? render.data?.frame_defaults : undefined
   const defaults: ChartFrameDefaults = frameDefaults
@@ -109,9 +119,9 @@ export function PlotNodeView({ node, editor, getPos, updateAttributes, selected 
             {render.error}
           </div>
         )}
-        {render.status === "ok" && render.data && (
+        {render.status === "ok" && boundOption && (
           <div style={{ height }}>
-            <EChart option={bindPlotOption(render.data.option, colorFor)} />
+            <EChart option={boundOption} />
           </div>
         )}
       </ChartFrame>

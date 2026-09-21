@@ -8,13 +8,13 @@
  * below would fail at render time. echarts itself is mocked the same way
  * `EChart.test.tsx` does it, since jsdom cannot render a real chart.
  */
-import { render, screen, waitFor } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { EditorContent } from "@tiptap/react"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { NetworkResponse, PlotRenderResponse } from "@/lib/api/client"
 import { stubFetch, testQueryClient, type FetchStub, type RecordedRequest } from "@/test/query-harness"
-import { newReportEditor } from "./doc/editor"
+import { editorMarkdown, newReportEditor } from "./doc/editor"
 import { PlotDataProvider } from "./plot-data"
 
 Range.prototype.getClientRects = () =>
@@ -194,5 +194,98 @@ describe("PlotNodeView", () => {
 
     expect(await screen.findByText("unknown carrier")).toBeInTheDocument()
     expect(init).not.toHaveBeenCalled()
+  })
+
+  it("shows the same error on every node when the whole batch request fails", async () => {
+    routeNetwork("n1", "Base case")
+    routeNetwork("n2", "Alt case")
+    http.route("/api/v1/plots/batch", { detail: "boom" }, 500)
+
+    mount('::plot{kind="capacity" network="n1"}\n\n::plot{kind="energy" network="n2"}')
+
+    // The two queries' error states can commit in separate React passes, so
+    // `findAllByText` resolving on its first successful poll can catch the
+    // DOM between them — wait for the assertion itself to hold, not just for
+    // the text to exist once.
+    await waitFor(() => expect(screen.getAllByText("boom")).toHaveLength(2))
+    expect(init).not.toHaveBeenCalled()
+  })
+
+  it("excludes an invalid spec from the batch and shows it a directed message, without breaking its sibling", async () => {
+    routeNetwork("n1", "Base case")
+    http.route("/api/v1/plots/batch", (request: RecordedRequest) => {
+      const body = request.body as { specs: { key: string; kind: string; network_id: string }[] }
+      const results: Record<string, { ok: PlotRenderResponse }> = {}
+      for (const spec of body.specs) results[spec.key] = { ok: renderResponse(spec.kind, spec.network_id) }
+      return { results }
+    })
+
+    // The second plot names no network at all.
+    mount('::plot{kind="capacity" network="n1"}\n\n::plot{kind="energy"}')
+
+    expect(await screen.findByText("This plot names no network")).toBeInTheDocument()
+    await waitFor(() => expect(init).toHaveBeenCalledTimes(1))
+
+    const batchRequests = http.requests.filter((r) => r.path === "/api/v1/plots/batch")
+    expect(batchRequests).toHaveLength(1)
+    const specs = (batchRequests[0].body as { specs: { network_id: string }[] }).specs
+    expect(specs).toHaveLength(1)
+    expect(specs[0].network_id).toBe("n1")
+  })
+
+  it("shows a directed message for a plot naming no kind", async () => {
+    routeNetwork("n1", "Base case")
+
+    mount('::plot{network="n1"}')
+
+    expect(await screen.findByText("This plot names no kind")).toBeInTheDocument()
+    expect(http.requests.some((r) => r.path === "/api/v1/plots/batch")).toBe(false)
+  })
+
+  it("keeps the full height for a top-level width attr outside a row", async () => {
+    routeNetwork("n1", "Base case")
+    http.route("/api/v1/plots/batch", {
+      results: { "0": { ok: renderResponse("capacity", "n1") } },
+    })
+
+    const { container } = mount('::plot{kind="capacity" network="n1" width="1/2"}')
+
+    const skeleton = container.querySelector(".animate-pulse") as HTMLElement
+    expect(skeleton.style.height).toBe("420px")
+  })
+
+  it("honors a width attr on a plot inside a row", async () => {
+    routeNetwork("n1", "Base case")
+    http.route("/api/v1/plots/batch", {
+      results: { "0": { ok: renderResponse("capacity", "n1") } },
+    })
+
+    const { container } = mount(':::row\n\n::plot{kind="capacity" network="n1" width="1/2"}\n\n:::')
+
+    const skeleton = container.querySelector(".animate-pulse") as HTMLElement
+    expect(skeleton.style.height).toBe("340px")
+  })
+
+  it("writes a typed ghost field into node attrs and round trips through editorMarkdown", async () => {
+    routeNetwork("n1", "Base case")
+    http.route("/api/v1/plots/batch", {
+      results: { "0": { ok: renderResponse("capacity", "n1") } },
+    })
+
+    const { editor } = mount('Overview.\n\n::plot{kind="capacity" network="n1"}')
+    await waitFor(() => expect(init).toHaveBeenCalled())
+
+    editor.commands.setNodeSelection(plotPos(editor))
+    const caption = await screen.findByLabelText("caption")
+    fireEvent.change(caption, { target: { value: "My caption" } })
+
+    await waitFor(() => {
+      let attrs: Record<string, unknown> | undefined
+      editor.state.doc.descendants((node) => {
+        if (node.type.name === "plotDirective") attrs = node.attrs
+      })
+      expect(attrs?.caption).toBe("My caption")
+    })
+    expect(editorMarkdown(editor)).toContain('caption="My caption"')
   })
 })

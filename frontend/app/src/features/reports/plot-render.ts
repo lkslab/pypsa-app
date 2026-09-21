@@ -117,6 +117,13 @@ export const PlotBatchContext = createContext<BatchPlot | null>(null)
  * particular hook instance's own history so its first fetch goes through the
  * provider's batch and any later one (this instance re-rendering with a
  * different spec) calls `renderPlot` directly.
+ *
+ * A spec missing `kind` or `networkId` (a directive still being authored, or
+ * one hand-edited into something invalid) never reaches the network at all —
+ * `network_id: ""` would fail Postgres UUID validation and 422 the *entire*
+ * batch request it rode in on, erroring every other chart sharing that tick's
+ * batch along with it. The query stays disabled and a directed message comes
+ * back synchronously instead.
  */
 export function usePlotRender(spec: PlotSpecInput): PlotRenderState {
   const batchPlot = useContext(PlotBatchContext)
@@ -125,9 +132,13 @@ export function usePlotRender(spec: PlotSpecInput): PlotRenderState {
   }
 
   const resolvedOnce = useRef(false)
+  const missingNetwork = !spec.networkId
+  const missingKind = !spec.kind
+  const valid = !missingNetwork && !missingKind
 
   const query = useQuery({
     queryKey: keys.plot(spec.kind, spec.networkId, spec.params),
+    enabled: valid,
     queryFn: () => {
       const throughBatch = !resolvedOnce.current
       resolvedOnce.current = true
@@ -135,6 +146,9 @@ export function usePlotRender(spec: PlotSpecInput): PlotRenderState {
     },
   })
 
+  if (!valid) {
+    return { status: "error", error: missingNetwork ? "This plot names no network" : "This plot names no kind" }
+  }
   if (query.isError) return { status: "error", error: errorMessage(query.error) }
   if (!query.data) return { status: "loading" }
   return { status: "ok", data: query.data }
