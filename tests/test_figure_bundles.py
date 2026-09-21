@@ -8,6 +8,7 @@ turn calls through.
 
 import json
 import uuid
+from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
@@ -32,7 +33,10 @@ from pypsa_app.backend.services.figure_bundles import (
     read_bundle,
     replace_figure_json,
 )
-from pypsa_app.backend.services.project_workdir import app_dir
+from pypsa_app.backend.services.project_workdir import (
+    app_dir,
+    write_project_figure_bundle,
+)
 from pypsa_app.backend.settings import API_V1_PREFIX
 from tests.helpers.agent import mint_turn
 
@@ -199,6 +203,44 @@ def test_replace_figure_json_bumps_updated_at_and_keeps_the_script(
     assert (bundle_dir / "figure.json").read_bytes() == OTHER_VALID_FIGURE_JSON
 
 
+def test_write_bundle_restores_the_old_dir_when_the_swap_fails(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A crash between the two renames of a replace must not lose the bundle:
+    the old dir is moved back rather than left stranded."""
+    user = add_user(db)
+    project = add_project(db, user)
+    figure_id = create_bundle(
+        project, figure_json=VALID_FIGURE_JSON, script=SCRIPT, meta=_meta()
+    )
+    bundle_dir = app_dir(project) / "figures" / figure_id
+
+    original_replace = Path.replace
+    call_count = 0
+
+    def failing_second_replace(self: Path, target: str | Path) -> Path:
+        nonlocal call_count
+        call_count += 1
+        # The first call in the swap moves the live bundle dir aside (`dest`
+        # -> `old`); the second is the new dir landing (`tmp` -> `dest`),
+        # which is the one this test fails to reproduce the mid-swap crash.
+        if call_count == 2:
+            msg = "simulated rename failure"
+            raise OSError(msg)
+        return original_replace(self, target)
+
+    monkeypatch.setattr(Path, "replace", failing_second_replace)
+
+    with pytest.raises(OSError, match="simulated rename failure"):
+        write_project_figure_bundle(
+            project, figure_id, {"figure.json": OTHER_VALID_FIGURE_JSON}
+        )
+
+    assert (bundle_dir / "figure.json").read_bytes() == VALID_FIGURE_JSON
+    figures_dir = app_dir(project) / "figures"
+    assert [p.name for p in figures_dir.iterdir()] == [figure_id]
+
+
 def test_replace_figure_json_of_an_unknown_id_is_figure_not_found(db: Session) -> None:
     user = add_user(db)
     project = add_project(db, user)
@@ -324,6 +366,26 @@ def test_post_project_figures_with_invalid_json_is_422_with_findings(
 
     assert r.status_code == 422
     assert "backgroundColor" in r.json()["detail"]
+
+
+def test_post_project_figures_with_malformed_meta_json_is_422(
+    agent_client: TestClient, db: Session
+) -> None:
+    """A `meta` field that isn't valid JSON, or doesn't match
+    `AgentFigureBundleCreate`, is a 422 like any other bad request body -- not
+    an uncaught `ValidationError` bubbling up as a 500."""
+    user = add_user(db)
+    project = add_project(db, user)
+    token, _session = mint_turn(db, user, project)
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/project-figures",
+        files={"file": ("figure.json", VALID_FIGURE_JSON, "application/json")},
+        data={"script": SCRIPT, "meta": "not-json"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 422, r.text
 
 
 def test_put_project_figures_replaces_figure_json_and_keeps_script(

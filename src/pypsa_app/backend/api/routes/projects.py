@@ -78,7 +78,7 @@ from pypsa_app.backend.services.project_registry import (
 from pypsa_app.backend.services.project_workdir import (
     has_workflow_clone,
     list_workdir,
-    project_figure_dir,
+    project_figure_file_path,
     project_figure_json_path,
     promote_network,
     resolve_workdir_file,
@@ -489,7 +489,7 @@ def get_project_figure_meta(
 ) -> FileResponse:
     """Serve a bundle's meta.json, the same inline-with-nosniff shape as the
     figure.json route above."""
-    path = project_figure_dir(auth.model, figure_id) / "meta.json"
+    path = project_figure_file_path(auth.model, figure_id, "meta.json")
     if not path.is_file():
         raise HTTPException(404, "Figure not found")
     return FileResponse(

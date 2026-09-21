@@ -9,6 +9,8 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile
+from fastapi.exceptions import RequestValidationError
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -72,7 +74,14 @@ def create_project_figure_bundle(
     bytes, capped independently of the network-upload limit -- see
     `FIGURE_JSON_MAX_BYTES`.
     """
-    body = AgentFigureBundleCreate.model_validate_json(meta)
+    try:
+        body = AgentFigureBundleCreate.model_validate_json(meta)
+    except ValidationError as exc:
+        # A malformed `meta` field is a client error like any other body
+        # validation failure, not an uncaught exception -- raising the same
+        # type FastAPI itself raises for a bad request body gets the usual
+        # 422 shape instead of a 500.
+        raise RequestValidationError(exc.errors()) from exc
     networks = _resolve_networks(db, context.project.id, body.networks)
     figure_json = file.file.read(FIGURE_JSON_MAX_BYTES + 1)
     figure_id = create_bundle(

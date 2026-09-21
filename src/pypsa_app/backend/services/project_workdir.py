@@ -358,10 +358,16 @@ def write_project_figure_bundle(
         if dest.exists():
             # A plain rename cannot swap onto a non-empty directory, so a
             # bundle that already has files in it is moved aside first, then
-            # removed once the new one is in place.
+            # removed once the new one is in place. If the second rename
+            # fails, the old dir is moved back rather than left stranded, so
+            # a bundle is never lost to a mid-swap crash.
             old = dest.parent / f"{figure_id}.{uuid.uuid4().hex}.old.tmp"
             dest.replace(old)
-            tmp.replace(dest)
+            try:
+                tmp.replace(dest)
+            except Exception:
+                old.replace(dest)
+                raise
             shutil.rmtree(old, ignore_errors=True)
         else:
             tmp.replace(dest)
@@ -370,11 +376,16 @@ def write_project_figure_bundle(
         raise
 
 
+def project_figure_file_path(project: Project, figure_id: str, name: str) -> Path:
+    """One file's path inside a bundle, validated but not checked for existence."""
+    return project_figure_dir(project, figure_id) / name
+
+
 def read_project_figure_file(project: Project, figure_id: str, name: str) -> bytes:
     """Read one file out of a bundle. 404s the same as a malformed id when
     the bundle or the named file inside it does not exist.
     """
-    path = project_figure_dir(project, figure_id) / name
+    path = project_figure_file_path(project, figure_id, name)
     try:
         return path.read_bytes()
     except FileNotFoundError:
