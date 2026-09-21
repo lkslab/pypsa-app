@@ -1,9 +1,12 @@
 /**
  * The floating pill above a selected chart node: the row-width segmented
  * control (only inside a row — a full-column chart has no width to pick
- * between), Parameters (`ParamsPopover`), PNG export, Fullscreen and Delete.
- * `PlotNodeView` mounts it only for a selected node in an editable document
- * and owns every callback — this component is pure props in, the same seam
+ * between), a primary action (`ParamsPopover` for a plot node, a disabled
+ * stand-in otherwise — `FigureNodeView` passes `kind: undefined` with its own
+ * `disabledPrimary` label/hint to read "Regenerate" instead of the plot
+ * node's "Parameters"), PNG export, Fullscreen and Delete. `PlotNodeView` and
+ * `FigureNodeView` mount it only for a selected node in an editable document
+ * and own every callback — this component is pure props in, the same seam
  * `MapPalette`/`MoreEditor` use.
  *
  * PNG and Fullscreen mirror `FigureCard`'s convention: export reads whatever
@@ -12,7 +15,7 @@
  * `EChart` off the same bound option rather than reparenting the on-page one.
  */
 import { useState } from "react"
-import { Download, Maximize2, SlidersHorizontal, Trash2 } from "lucide-react"
+import { Download, Maximize2, RefreshCw, SlidersHorizontal, Trash2 } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import { downloadEChartPng, EChart, type ECharts, type EChartsOption } from "@/components/chart"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
@@ -42,6 +45,11 @@ export interface ChartPillActions {
   /** Filename base for the PNG export and the fullscreen dialog's title. */
   title: string
   onDelete: () => void
+  /** Overrides the disabled stand-in's label and tooltip hint shown when
+   * `kind` is undefined — undefined keeps the plot node's plain "Parameters"
+   * wording. The figure node's Regenerate action reads "regeneration arrives
+   * with the assistant tools" here until phase 3 wires it up for real. */
+  disabledPrimary?: { label: string; hint: string }
 }
 
 function WidthControl({ value, onChange }: { value: WidthClass; onChange: (w: WidthClass) => void }) {
@@ -94,6 +102,24 @@ export function ChartPill({
           onChange={actions.onParamChange}
           effectiveChart={actions.effectiveChart}
         />
+      ) : actions.disabledPrimary ? (
+        // Soft-disabled (`aria-disabled`, not the native attribute) — a
+        // natively `disabled` button never receives a pointer event at all
+        // (real browsers, and Base UI's tooltip trigger, both drop it), which
+        // would make its hint permanently unreachable. `ChatToggle`
+        // (`features/workspace/WorkspaceFrame.tsx`) is the existing case of
+        // this same "disabled but still hoverable, for the tooltip" shape.
+        <IconButton
+          label={actions.disabledPrimary.label}
+          hint={actions.disabledPrimary.hint}
+          variant="ghost"
+          size="icon-sm"
+          className="cursor-not-allowed rounded-full opacity-50"
+          aria-disabled
+          onClick={() => {}}
+        >
+          <RefreshCw />
+        </IconButton>
       ) : (
         <IconButton label="Parameters" variant="ghost" size="icon-sm" className="rounded-full" disabled>
           <SlidersHorizontal />

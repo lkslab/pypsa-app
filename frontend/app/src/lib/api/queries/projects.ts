@@ -143,6 +143,28 @@ export function useProjectDiff(projectId: string | undefined) {
 }
 
 /**
+ * A project figure bundle's `figure.json` — the same passthrough shape
+ * `useFigureSpec` (`queries/agent.ts`) reads for an assistant-authored one,
+ * validated server-side, so the caller casts to `FigureSpec`. Bundles are
+ * hand-placed until phase 3 writes them, so 404 is a real, non-retried
+ * outcome (`FigureNodeView`'s "unavailable" placeholder) rather than a
+ * transient failure — same retry rule as `useProjectDiff` above.
+ */
+export function useProjectFigure(projectId: string | undefined, figureId: string | undefined) {
+  return useQuery({
+    queryKey: keys.projectFigure(projectId, figureId),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/projects/{project_id}/figures/{figure_id}/figure.json", {
+          params: { path: { project_id: projectId!, figure_id: figureId! } },
+        }),
+      ),
+    enabled: !!projectId && !!figureId,
+    retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 1,
+  })
+}
+
+/**
  * One file's unified patch, fetched against the summary's tree pair so the
  * rendered hunks match the listed counts. Cached forever since the pinned trees
  * never change under it.

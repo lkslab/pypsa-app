@@ -83,6 +83,12 @@ export const keys = {
     configfile,
   ],
   projectMembers: (id: string | undefined) => ["project", id, "members"],
+  projectFigure: (projectId: string | undefined, figureId: string | undefined) => [
+    "project",
+    projectId,
+    "figure",
+    figureId,
+  ],
   /** One search's results, nested under the member list its own invalidation also covers. */
   memberLookup: (id: string | undefined, q: string) => ["project", id, "members", "lookup", q],
 

@@ -24,6 +24,7 @@ import { useProject } from "@/lib/api/queries"
 import { formatRelative } from "@/lib/format"
 import { canEdit } from "@/lib/roles"
 import { showDialog } from "@/stores/dialogs"
+import { ReportProjectContext } from "./report-context"
 import { Toc } from "./Toc"
 import { useReportDoc } from "./use-report-doc"
 
@@ -107,74 +108,76 @@ export default function ReportEditor({
   }
 
   return (
-    <div className="flex h-full flex-col print:h-auto">
-      <IdentityBar
-        className="print:hidden"
-        actions={
-          <>
-            <DropdownMenu>
-              <DropdownMenuTrigger render={<IconButton label="More actions" />}>
-                <MoreHorizontal className="size-4" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem
-                  variant="destructive"
-                  disabled={!editable}
-                  onClick={() => showDialog({ kind: "deleteReport", id: report.id, label: report.name })}
-                >
-                  <Trash2 className="size-4" />
-                  Delete report
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+    <ReportProjectContext.Provider value={report.project_id}>
+      <div className="flex h-full flex-col print:h-auto">
+        <IdentityBar
+          className="print:hidden"
+          actions={
+            <>
+              <DropdownMenu>
+                <DropdownMenuTrigger render={<IconButton label="More actions" />}>
+                  <MoreHorizontal className="size-4" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem
+                    variant="destructive"
+                    disabled={!editable}
+                    onClick={() => showDialog({ kind: "deleteReport", id: report.id, label: report.name })}
+                  >
+                    <Trash2 className="size-4" />
+                    Delete report
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
 
-            {/* An autosaving editor needs a positive "saved" beat, or the user
-                hunts for a save button; and a failure has to look like one.
-                Saving comes first, so a retry in flight reads as progress rather
-                than as the failure it is trying to clear. */}
-            {saveState === "saving" ? (
-              <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                <Loader2 className="size-3 animate-spin" />
-                Saving…
-              </span>
-            ) : saveState === "error" ? (
-              <span className="flex items-center gap-1 text-xs text-destructive">
-                <CloudOff className="size-3" />
-                <span title={saveError ?? undefined}>Not saved</span>
-                <Button variant="ghost" size="xs" className="h-auto px-1 py-0" onClick={retry}>
-                  Retry
-                </Button>
-              </span>
-            ) : (
-              <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                <Check className="size-3" />
-                Saved
-              </span>
-            )}
-          </>
-        }
-      >
-        <span className="min-w-0 truncate px-1 text-sm font-medium">{report.name || "Untitled report"}</span>
-      </IdentityBar>
+              {/* An autosaving editor needs a positive "saved" beat, or the user
+                  hunts for a save button; and a failure has to look like one.
+                  Saving comes first, so a retry in flight reads as progress rather
+                  than as the failure it is trying to clear. */}
+              {saveState === "saving" ? (
+                <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                  <Loader2 className="size-3 animate-spin" />
+                  Saving…
+                </span>
+              ) : saveState === "error" ? (
+                <span className="flex items-center gap-1 text-xs text-destructive">
+                  <CloudOff className="size-3" />
+                  <span title={saveError ?? undefined}>Not saved</span>
+                  <Button variant="ghost" size="xs" className="h-auto px-1 py-0" onClick={retry}>
+                    Retry
+                  </Button>
+                </span>
+              ) : (
+                <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                  <Check className="size-3" />
+                  Saved
+                </span>
+              )}
+            </>
+          }
+        >
+          <span className="min-w-0 truncate px-1 text-sm font-medium">{report.name || "Untitled report"}</span>
+        </IdentityBar>
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="report-doc mx-auto px-8 py-10 print:max-w-none print:p-0">
-          <input
-            className="report-title w-full border-none bg-transparent leading-tight font-semibold text-foreground outline-none placeholder:text-muted-foreground/50"
-            value={titleDraft}
-            placeholder="Untitled report"
-            readOnly={!editable}
-            aria-label="Report title"
-            onChange={(e) => onTitleChange(e.target.value)}
-          />
-          <div className="mt-1 mb-8 text-xs text-muted-foreground">
-            {project ? project.name : "…"} · Updated {formatRelative(report.updated_at)}
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="report-doc mx-auto px-8 py-10 print:max-w-none print:p-0">
+            <input
+              className="report-title w-full border-none bg-transparent leading-tight font-semibold text-foreground outline-none placeholder:text-muted-foreground/50"
+              value={titleDraft}
+              placeholder="Untitled report"
+              readOnly={!editable}
+              aria-label="Report title"
+              onChange={(e) => onTitleChange(e.target.value)}
+            />
+            <div className="mt-1 mb-8 text-xs text-muted-foreground">
+              {project ? project.name : "…"} · Updated {formatRelative(report.updated_at)}
+            </div>
+            <EditorContent editor={editor} />
+            {editable && <ReportDragHandle editor={editor} />}
           </div>
-          <EditorContent editor={editor} />
-          {editable && <ReportDragHandle editor={editor} />}
         </div>
+        <Toc editor={editor} />
       </div>
-      <Toc editor={editor} />
-    </div>
+    </ReportProjectContext.Provider>
   )
 }

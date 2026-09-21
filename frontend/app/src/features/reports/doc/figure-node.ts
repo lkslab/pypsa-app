@@ -1,9 +1,13 @@
 /**
  * `::figure{...}` - an atom leaf node referencing a project figure by id. The
  * leaf directive grammar itself lives in `unknown-directive.ts`, shared with
- * `plotDirective` and the unknown-directive fallback.
+ * `plotDirective` and the unknown-directive fallback. The React view it
+ * renders through (`FigureNodeView.tsx`) lives one level up, since it needs
+ * JSX — see `plot-node.ts`'s matching comment.
  */
 import { Node } from "@tiptap/core"
+import { ReactNodeViewRenderer } from "@tiptap/react"
+import { FigureNodeView } from "../FigureNodeView"
 import { formatAttrs } from "./directive-attrs"
 
 export const FIGURE_NAME = "figureDirective"
@@ -34,6 +38,10 @@ export const FigureDirective = Node.create({
 
   renderHTML() {
     return ["div", { "data-type": FIGURE_NAME }]
+  },
+
+  addNodeView() {
+    return ReactNodeViewRenderer(FigureNodeView, { trackNodeViewPosition: true })
   },
 
   markdownTokenName: FIGURE_NAME,
