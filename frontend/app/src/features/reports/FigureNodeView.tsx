@@ -9,36 +9,19 @@
  * rather than a network's real ones. Regenerate stands in for Parameters,
  * disabled until the assistant tools that would drive it land.
  */
-import { useEffect, useMemo, useState } from "react"
+import { useMemo, useState, type ReactNode } from "react"
 import { NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react"
 import { ApiError } from "@/lib/api/client"
-import { bindFigure, EChart, type ECharts, type FigureSpec } from "@/components/chart"
+import { bindFigure, EChart, type ECharts, type EChartsOption, type FigureSpec } from "@/components/chart"
 import { useProjectFigure } from "@/lib/api/queries"
 import { useCarrierColors } from "@/lib/registry/carriers"
+import { cn } from "@/lib/utils"
 import { ChartPill } from "./ChartPill"
-import { chartHeight, type WidthClass } from "./chart-heights"
+import { chartHeight, WIDTH_CLASSES, type WidthClass } from "./chart-heights"
 import { ChartFrame, type ChartFrameAttrs } from "./ChartFrame"
 import { ROW_NAME } from "./doc/row-node"
 import { useReportProjectId } from "./report-context"
-
-/** Mirrors the row-stacking breakpoint in `index.css` and `PlotNodeView`'s
- * own copy — see that file's doc comment for why this lives beside each
- * view rather than as a shared hook. */
-const STACK_QUERY = "(max-width: 640px)"
-
-function useStacked(): boolean {
-  const [stacked, setStacked] = useState(() => window.matchMedia(STACK_QUERY).matches)
-  useEffect(() => {
-    const mql = window.matchMedia(STACK_QUERY)
-    const onChange = () => setStacked(mql.matches)
-    onChange()
-    mql.addEventListener("change", onChange)
-    return () => mql.removeEventListener("change", onChange)
-  }, [])
-  return stacked
-}
-
-const WIDTH_CLASSES: readonly WidthClass[] = ["2/3", "1/2", "1/3"]
+import { useStacked } from "./use-stacked"
 
 interface FigureAttrs {
   id: string | null
@@ -51,10 +34,34 @@ interface FigureAttrs {
 
 const REGENERATE_HINT = "regeneration arrives with the assistant tools"
 
+/** The frame's error/empty slot, in either of its two tones: `error` for
+ * something actually wrong (no id, no project, load failed), `muted` for the
+ * merely-not-there 404 placeholder. */
+function Placeholder({ height, tone, children }: { height: number; tone: "error" | "muted"; children: ReactNode }) {
+  return (
+    <div
+      className={cn(
+        "flex items-center justify-center rounded-md p-4 text-center text-sm",
+        tone === "error"
+          ? "border border-destructive/30 bg-destructive/5 text-destructive"
+          : "border border-dashed border-border bg-muted/30 text-muted-foreground",
+      )}
+      style={{ height }}
+    >
+      {children}
+    </div>
+  )
+}
+
 export function FigureNodeView({ node, editor, getPos, updateAttributes, deleteNode, selected }: ReactNodeViewProps) {
   const attrs = node.attrs as FigureAttrs
   const figureId = attrs.id ?? undefined
   const projectId = useReportProjectId()
+  const missingId = !figureId
+  // Only meaningful once an id exists — a directive with neither leads with
+  // the id message, the more actionable first thing to fix.
+  const missingProject = !missingId && !projectId
+  const ready = !missingId && !missingProject
 
   const { colorFor } = useCarrierColors(undefined)
   const stacked = useStacked()
@@ -72,7 +79,24 @@ export function FigureNodeView({ node, editor, getPos, updateAttributes, deleteN
   const spec = query.data as FigureSpec | undefined
   const notFound = query.isError && query.error instanceof ApiError && query.error.status === 404
 
-  const boundOption = useMemo(() => (spec ? bindFigure(spec, colorFor) : null), [spec, colorFor])
+  // `figure.json` is served verbatim, unvalidated until phase 3 writes (and
+  // validates) the bundle for real — `bindFigure` can throw on a shape it
+  // doesn't recognize (an unresolvable dataset id), the same failure mode
+  // `FigureCard.tsx` guards against for an assistant-authored one. Caught
+  // here rather than left to escape the bare `useMemo`, which would
+  // white-screen the whole tab instead of showing the frame's own error slot.
+  const { option: boundOption, bindError } = useMemo<{ option: EChartsOption | null; bindError: string | null }>(
+    () => {
+      if (!spec) return { option: null, bindError: null }
+      try {
+        return { option: bindFigure(spec, colorFor), bindError: null }
+      } catch (err) {
+        return { option: null, bindError: err instanceof Error ? err.message : String(err) }
+      }
+    },
+    [spec, colorFor],
+  )
+  const loadFailed = (query.isError && !notFound) || !!bindError
 
   const frame: ChartFrameAttrs = {
     title: attrs.title,
@@ -110,30 +134,26 @@ export function FigureNodeView({ node, editor, getPos, updateAttributes, deleteN
           editable={editor.isEditable}
           onFrameChange={(patch) => updateAttributes(patch)}
         >
-          {!figureId && (
-            <div
-              className="flex items-center justify-center rounded-md border border-destructive/30 bg-destructive/5 p-4 text-center text-sm text-destructive"
-              style={{ height }}
-            >
+          {missingId && (
+            <Placeholder height={height} tone="error">
               This figure names no id
-            </div>
+            </Placeholder>
           )}
-          {figureId && query.isPending && <div className="animate-pulse rounded-md bg-muted" style={{ height }} />}
-          {figureId && notFound && (
-            <div
-              className="flex items-center justify-center rounded-md border border-dashed border-border bg-muted/30 p-4 text-center text-sm text-muted-foreground"
-              style={{ height }}
-            >
+          {!missingId && missingProject && (
+            <Placeholder height={height} tone="error">
+              This figure has no project
+            </Placeholder>
+          )}
+          {ready && query.isPending && <div className="animate-pulse rounded-md bg-muted" style={{ height }} />}
+          {ready && notFound && (
+            <Placeholder height={height} tone="muted">
               This figure is unavailable.
-            </div>
+            </Placeholder>
           )}
-          {figureId && query.isError && !notFound && (
-            <div
-              className="flex items-center justify-center rounded-md border border-destructive/30 bg-destructive/5 p-4 text-center text-sm text-destructive"
-              style={{ height }}
-            >
+          {ready && loadFailed && (
+            <Placeholder height={height} tone="error">
               Could not load this figure.
-            </div>
+            </Placeholder>
           )}
           {boundOption && (
             <div style={{ height }}>

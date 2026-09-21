@@ -47,8 +47,9 @@ export interface ChartPillActions {
   onDelete: () => void
   /** Overrides the disabled stand-in's label and tooltip hint shown when
    * `kind` is undefined — undefined keeps the plot node's plain "Parameters"
-   * wording. The figure node's Regenerate action reads "regeneration arrives
-   * with the assistant tools" here until phase 3 wires it up for real. */
+   * wording. The only caller today is `FigureNodeView`'s Regenerate action,
+   * reading "regeneration arrives with the assistant tools" here until phase
+   * 3 wires it up for real; widen this comment once a second one exists. */
   disabledPrimary?: { label: string; hint: string }
 }
 

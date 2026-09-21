@@ -6,37 +6,18 @@
  * leaves blank. Theme flips ride `EChart`'s own re-init — nothing here reacts
  * to the theme itself.
  */
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useMemo, useRef, useState } from "react"
 import { NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react"
 import { EChart, type ECharts } from "@/components/chart"
 import { useNetwork, usePlotKinds } from "@/lib/api/queries"
 import { useCarrierColors } from "@/lib/registry/carriers"
 import { bindPlotOption } from "./bind-option"
 import { ChartPill } from "./ChartPill"
-import { chartHeight, type WidthClass } from "./chart-heights"
+import { chartHeight, WIDTH_CLASSES, type WidthClass } from "./chart-heights"
 import { ChartFrame, type ChartFrameAttrs, type ChartFrameDefaults } from "./ChartFrame"
 import { ROW_NAME } from "./doc/row-node"
 import { usePlotRender } from "./plot-render"
-
-/** Mirrors the row-stacking breakpoint in `index.css`
- * (`.report-doc .ProseMirror [data-type="rowContainer"]`), the point below
- * which a row's children stack in source order instead of splitting the
- * width. */
-const STACK_QUERY = "(max-width: 640px)"
-
-function useStacked(): boolean {
-  const [stacked, setStacked] = useState(() => window.matchMedia(STACK_QUERY).matches)
-  useEffect(() => {
-    const mql = window.matchMedia(STACK_QUERY)
-    const onChange = () => setStacked(mql.matches)
-    onChange()
-    mql.addEventListener("change", onChange)
-    return () => mql.removeEventListener("change", onChange)
-  }, [])
-  return stacked
-}
-
-const WIDTH_CLASSES: readonly WidthClass[] = ["2/3", "1/2", "1/3"]
+import { useStacked } from "./use-stacked"
 
 interface PlotAttrs {
   kind: string | null

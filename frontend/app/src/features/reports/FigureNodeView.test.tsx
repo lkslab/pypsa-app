@@ -39,6 +39,15 @@ const SPEC: FigureSpec = {
   datasets: {},
 }
 
+/** References a dataset that isn't in `datasets` — `bindFigure` throws on
+ * this shape, the same failure mode `FigureCard.test.tsx`'s `BAD_SPEC`
+ * exercises for an assistant-authored figure. */
+const BAD_SPEC: FigureSpec = {
+  version: 1,
+  option: { dataset: [{ id: "missing" }], series: [] },
+  datasets: {},
+}
+
 function figureRoute(figureId: string) {
   return `/api/v1/projects/${PROJECT_ID}/figures/${figureId}/figure.json`
 }
@@ -51,6 +60,20 @@ function mount(markdown: string, editable = true) {
       <ReportProjectContext.Provider value={PROJECT_ID}>
         <EditorContent editor={editor} />
       </ReportProjectContext.Provider>
+    </QueryClientProvider>,
+  )
+  return { editor, ...utils }
+}
+
+/** No `ReportProjectContext` provider at all — the defensive case a node
+ * view portaled somewhere that never got one (or a report whose own fetch
+ * hasn't resolved a project id yet) has to handle without getting stuck. */
+function mountWithoutProject(markdown: string) {
+  const editor = newReportEditor({ content: markdown, editable: true })
+  const qc = testQueryClient()
+  const utils = render(
+    <QueryClientProvider client={qc}>
+      <EditorContent editor={editor} />
     </QueryClientProvider>,
   )
   return { editor, ...utils }
@@ -96,6 +119,50 @@ describe("FigureNodeView", () => {
 
     expect(await screen.findByText("This figure is unavailable.")).toBeInTheDocument()
     expect(init).not.toHaveBeenCalled()
+  })
+
+  it("shows the generic load-failed slot on a non-404 error, sibling content intact", async () => {
+    http.route(figureRoute("fig1"), { detail: "boom" }, 500)
+
+    // A leading paragraph keeps the sole atom node below from auto-selecting
+    // (see `PlotNodeView.test.tsx`'s matching comment) — selected would
+    // render the title as an editable input instead of the static text this
+    // test means to check.
+    mount('Overview.\n\n::figure{id="fig1" title="My custom title"}')
+
+    // The figure query retries a non-404 once, with a second of backoff
+    // first — same rule `useProjectDiff` uses (see `ChangesTab.test.tsx`'s
+    // matching comment).
+    expect(await screen.findByText("Could not load this figure.", {}, { timeout: 3000 })).toBeInTheDocument()
+    // The frame's own text is directive-attr-only and independent of the
+    // fetch — a failed load doesn't take it down too.
+    expect(screen.getByText("My custom title")).toBeInTheDocument()
+    expect(init).not.toHaveBeenCalled()
+  })
+
+  it("shows the load-failed slot instead of white-screening when bindFigure rejects the fetched spec", async () => {
+    http.route(figureRoute("fig1"), BAD_SPEC, 200)
+
+    mount('Overview.\n\n::figure{id="fig1" title="My custom title"}')
+
+    expect(await screen.findByText("Could not load this figure.")).toBeInTheDocument()
+    expect(screen.getByText("My custom title")).toBeInTheDocument()
+    expect(init).not.toHaveBeenCalled()
+  })
+
+  it("shows a directed message for a figure naming no id", () => {
+    mount("::figure{}")
+
+    expect(screen.getByText("This figure names no id")).toBeInTheDocument()
+    expect(http.requests).toHaveLength(0)
+  })
+
+  it("shows a directed message instead of a permanent loading shimmer when no project context is provided", () => {
+    const { container } = mountWithoutProject('::figure{id="fig1"}')
+
+    expect(screen.getByText("This figure has no project")).toBeInTheDocument()
+    expect(container.querySelector(".animate-pulse")).not.toBeInTheDocument()
+    expect(http.requests).toHaveLength(0)
   })
 
   it("shows Regenerate, disabled, with the assistant-tools tooltip, in place of Parameters", async () => {
