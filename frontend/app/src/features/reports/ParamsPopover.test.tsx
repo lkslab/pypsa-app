@@ -38,10 +38,14 @@ describe("ParamsPopover", () => {
     render(<ParamsPopover kind={KIND} values={{}} effectiveChart={null} onChange={vi.fn()} />)
     await open()
 
+    // A boolean/enum control has no separate ghost state — its value itself
+    // resolves the default. A text/number field with no override stays
+    // genuinely blank; its default only ghosts as a placeholder (see below).
     expect(screen.getByLabelText("bus_carrier")).toHaveValue("")
     expect(screen.getByRole("combobox", { name: "group_by" })).toHaveTextContent("carrier")
     expect(screen.getByRole("switch", { name: "split" })).not.toBeChecked()
-    expect(screen.getByLabelText("top_n")).toHaveValue(10)
+    expect(screen.getByLabelText("top_n")).toHaveValue(null)
+    expect(screen.getByLabelText("top_n")).toHaveAttribute("placeholder", "10")
     expect(screen.getByRole("combobox", { name: "chart" })).toHaveTextContent("bar")
   })
 
@@ -58,6 +62,44 @@ describe("ParamsPopover", () => {
 
     expect(screen.getByLabelText("bus_carrier")).toHaveValue("AC")
     expect(screen.getByLabelText("top_n")).toHaveValue(5)
+  })
+
+  it("clearing a default-backed param leaves the input blank, ghosting the default as a placeholder instead of snapping back to it", async () => {
+    const onChange = vi.fn()
+    const { rerender } = render(
+      <ParamsPopover kind={KIND} values={{ top_n: "5" }} effectiveChart={null} onChange={onChange} />,
+    )
+    await open()
+
+    const input = screen.getByLabelText("top_n")
+    expect(input).toHaveValue(5)
+
+    await userEvent.clear(input)
+    fireEvent.blur(input)
+    expect(onChange).toHaveBeenCalledWith("top_n", "")
+
+    // The parent (`PlotNodeView`) drops a key on an empty commit — simulate
+    // that adoption landing back as a prop, the same way a real edit would.
+    rerender(<ParamsPopover kind={KIND} values={{}} effectiveChart={null} onChange={onChange} />)
+
+    const resynced = screen.getByLabelText("top_n")
+    expect(resynced).toHaveValue(null)
+    expect(resynced).toHaveAttribute("placeholder", "10")
+    // Only the one commit fired — falling back to the default never itself
+    // writes it back as a value.
+    expect(onChange).toHaveBeenCalledTimes(1)
+  })
+
+  it("typing a real override on a default-backed param still commits on blur", async () => {
+    const onChange = vi.fn()
+    render(<ParamsPopover kind={KIND} values={{}} effectiveChart={null} onChange={onChange} />)
+    await open()
+
+    const input = screen.getByLabelText("top_n")
+    await userEvent.type(input, "42")
+    fireEvent.blur(input)
+
+    expect(onChange).toHaveBeenCalledWith("top_n", "42")
   })
 
   it("draws the chart field's choices from the kind's own chart_types, not the field's own choices", async () => {

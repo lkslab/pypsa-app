@@ -45,12 +45,14 @@ function fieldChoices(kind: PlotKindInfo, field: PlotParamFieldInfo): string[] {
   return field.role === "chart" ? kind.chart_types : (field.choices ?? [])
 }
 
-/** The field's current value, an override folded over its own default —
- * the chart field's "default" is `effectiveChart` (what the backend actually
+/** The field's resolved value, an override folded over its own default — the
+ * chart field's "default" is `effectiveChart` (what the backend actually
  * drew last render) rather than its static discovery default, so it reflects
  * a chart implied by another param (e.g. `per`) instead of stale. Directive
  * params are always strings (markdown attrs), so a boolean or number default
- * stringifies the same way a typed-in value would. */
+ * stringifies the same way a typed-in value would. This is what a boolean or
+ * enum control's *value* is (they have no separate ghost state), and what a
+ * text/number field only *ghosts* — see `TextField`. */
 function fieldValue(field: PlotParamFieldInfo, values: Record<string, string>, effectiveChart: string | null): string {
   const raw = values[field.name]
   if (raw !== undefined) return raw
@@ -59,23 +61,34 @@ function fieldValue(field: PlotParamFieldInfo, values: Record<string, string>, e
 }
 
 /** A text/number field's own local draft, so a keystroke never itself writes
- * the attr — only losing focus or Enter does. Resyncs from the resolved
- * value on every external change (an outside write, or the value the field
- * opens with), never off local edits by itself. */
+ * the attr — only losing focus or Enter does. Edits `rawValue` (the
+ * directive's own override, blank when there isn't one) rather than the
+ * default-filled resolved value `ParamField` computes: `ChartFrame`'s `Field`
+ * hit this same bug first — editing the resolved value makes a default-backed
+ * param unclearable, since deleting a key that was never in `values` to begin
+ * with leaves `rawValue` right back at "", which resolves right back to the
+ * same default, snapping the input back to a value that looks unedited.
+ * `placeholder` ghosts what a blank override resolves to (the kind default,
+ * or, for the chart field, the last render's actual chart), never fed into
+ * the draft itself. Resyncs from `rawValue` on every external change (an
+ * outside write, or the value the field opens with), never off local edits
+ * by itself. */
 function TextField({
   field,
-  value,
+  rawValue,
+  placeholder,
   onCommit,
 }: {
   field: PlotParamFieldInfo
-  value: string
+  rawValue: string
+  placeholder: string
   onCommit: (value: string) => void
 }) {
-  const [draft, setDraft] = useState(value)
-  useEffect(() => setDraft(value), [value])
+  const [draft, setDraft] = useState(rawValue)
+  useEffect(() => setDraft(rawValue), [rawValue])
 
   const commit = () => {
-    if (draft !== value) onCommit(draft)
+    if (draft !== rawValue) onCommit(draft)
   }
 
   return (
@@ -85,6 +98,7 @@ function TextField({
         aria-label={field.name}
         type={field.type === "number" ? "number" : "text"}
         value={draft}
+        placeholder={placeholder}
         className="h-6 w-28 text-xs"
         onChange={(e) => setDraft(e.target.value)}
         onBlur={commit}
@@ -129,7 +143,7 @@ function ParamField({
       ...(automatic ? [{ value: AUTOMATIC_VALUE, label: "Automatic" }] : []),
       ...choices.map((c) => ({ value: c, label: c })),
     ]
-    const selected = value === "" ? AUTOMATIC_VALUE : value
+    const selected = automatic && value === "" ? AUTOMATIC_VALUE : value
     return (
       <div className="flex items-center justify-between gap-2 py-0.5 text-xs">
         <span className="text-muted-foreground">{field.name}</span>
@@ -154,7 +168,14 @@ function ParamField({
     )
   }
 
-  return <TextField field={field} value={value} onCommit={(v) => onChange(field.name, v)} />
+  return (
+    <TextField
+      field={field}
+      rawValue={values[field.name] ?? ""}
+      placeholder={value}
+      onCommit={(v) => onChange(field.name, v)}
+    />
+  )
 }
 
 export function ParamsPopover({

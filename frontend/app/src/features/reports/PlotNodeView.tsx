@@ -6,7 +6,7 @@
  * leaves blank. Theme flips ride `EChart`'s own re-init — nothing here reacts
  * to the theme itself.
  */
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react"
 import { EChart, type ECharts } from "@/components/chart"
 import { useNetwork, usePlotKinds } from "@/lib/api/queries"
@@ -112,6 +112,18 @@ export function PlotNodeView({
   const kindInfo = kindsData?.kinds.find((k) => k.name === attrs.kind)
   const pillTitle = frame.title ?? defaults.title ?? attrs.kind ?? "chart"
 
+  // The params popover's chart field wants the last render's actual chart,
+  // not a flash back to the static discovery default while a param edit's
+  // new spec is in flight (a fresh spec means a fresh cache entry, so
+  // `usePlotRender` reports "loading" again, not the previous data). Latched
+  // in a ref, updated in place during render — the same "always track the
+  // latest" pattern `use-report-doc.ts`'s `saveRef.current = save` uses —
+  // rather than state, since this never needs to itself trigger a re-render.
+  const lastChartRef = useRef<string | null>(null)
+  if (render.status === "ok" && render.data?.chart) {
+    lastChartRef.current = render.data.chart
+  }
+
   // A cleared field writes "" (an input can't distinguish "clear" from "set
   // to empty"), but persisting that would 422 forever — a blank override
   // means something to no param — and would make the kind's own default
@@ -136,7 +148,7 @@ export function PlotNodeView({
               kind: kindInfo,
               paramValues: attrs.params ?? {},
               onParamChange,
-              effectiveChart: render.status === "ok" ? (render.data?.chart ?? null) : null,
+              effectiveChart: lastChartRef.current,
               chart,
               option: boundOption,
               title: pillTitle,

@@ -484,7 +484,9 @@ html:not(.dark) [data-slot="input-group"] [data-slot="input-group-control"] {
    there is no room to split a 1/2 or 1/3 chart sensibly, and with the row
    switched to `flex-direction: column` a width class's flex-basis would size
    *height*, not width, if left in place, so the stacked rule resets it back
-   to auto. */
+   to auto — targeted at the same `[data-width]` attribute (not `> *`), since
+   a bare universal selector there is lower specificity than the width rules
+   below and would lose to them despite coming later in the cascade. */
 .report-doc .ProseMirror [data-type="rowContainer"] {
   display: flex;
   gap: 1.5rem;
@@ -507,7 +509,7 @@ html:not(.dark) [data-slot="input-group"] [data-slot="input-group-control"] {
   .report-doc .ProseMirror [data-type="rowContainer"] {
     flex-direction: column;
   }
-  .report-doc .ProseMirror [data-type="rowContainer"] > * {
+  .report-doc .ProseMirror [data-type="rowContainer"] > [data-width] {
     flex-basis: auto;
   }
 }
