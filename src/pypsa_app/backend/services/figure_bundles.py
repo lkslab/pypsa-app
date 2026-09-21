@@ -1,0 +1,161 @@
+"""Custom figure bundles: `.pypsa-app/figures/<id>/` dirs holding `figure.json`,
+`generate.py` and `meta.json`, written and validated only by the api.
+
+A bundle id is the phase 2 grammar (32 lowercase hex, no suffix,
+`project_workdir.PROJECT_FIGURE_ID_RE`). `generate.py` is stored verbatim and
+never executed here -- the sandbox script runner (a later task) is what runs
+it, with the project's records bound read-only.
+"""
+
+import uuid
+from datetime import datetime
+from typing import TYPE_CHECKING, Literal, NamedTuple
+from uuid import UUID
+
+from pydantic import BaseModel, Field
+
+from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.models import utcnow
+from pypsa_app.backend.services.figure_spec import (
+    FigureSpecError,
+    render_findings,
+    validate_figure,
+)
+from pypsa_app.backend.services.project_workdir import (
+    project_figure_dir,
+    read_project_figure_file,
+    write_project_figure_bundle,
+)
+
+if TYPE_CHECKING:
+    from pypsa_app.backend.models import Project
+
+BUNDLE_FILES = ("figure.json", "generate.py", "meta.json")
+
+# A chart spec's own cap, independent of the network-upload limit
+# (max_upload_size_mb defaults to 2000 MB, sized for streamed network files).
+# A figure.json is buffered in memory and json.loads'ed, which can expand
+# several-fold, so it gets a small cap of its own. 8 MiB comfortably covers
+# the spec's 200k-cell dataset cap (a few MB of JSON) with headroom.
+FIGURE_JSON_MAX_BYTES = 8 * 1024 * 1024
+
+# generate.py is a Python source file the agent writes and a human may edit;
+# well beyond any real script, this is a sanity cap, not a quota.
+SCRIPT_MAX_CHARS = 100_000
+
+
+class FigureMeta(BaseModel):
+    """A bundle's `meta.json`. `created_at`/`updated_at` are always stamped by
+    `create_bundle`/`replace_figure_json`, so a caller building one to pass in
+    need not set them."""
+
+    title: str = Field(min_length=1, max_length=255)
+    subtitle: str | None = None
+    caption: str | None = None
+    source: str | None = None
+    networks: list[UUID] | Literal["custom"]
+    session_id: UUID | None = None
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
+class FigureBundle(NamedTuple):
+    """A bundle's script and meta, as `read_bundle` hands them back."""
+
+    figure_id: str
+    script: str
+    meta: FigureMeta
+
+
+class FigureBundleError(DomainError):
+    """figure.json failed validation. The detail is the rendered findings."""
+
+    status_code = 422
+
+
+class FigureNotFoundError(DomainError):
+    """No bundle exists at this figure_id."""
+
+    status_code = 404
+
+    def __init__(self, detail: str = "Figure not found") -> None:
+        super().__init__(detail, status_code=404)
+
+
+def figure_directive(figure_id: str) -> str:
+    """The report/chat directive text a bundle is referenced by."""
+    return f'::figure{{id="{figure_id}"}}'
+
+
+def _validate(figure_json: bytes) -> None:
+    try:
+        validate_figure(figure_json, max_bytes=FIGURE_JSON_MAX_BYTES)
+    except FigureSpecError as exc:
+        raise FigureBundleError(render_findings(exc.findings)) from exc
+
+
+def create_bundle(
+    project: "Project", *, figure_json: bytes, script: str, meta: FigureMeta
+) -> str:
+    """Validate figure_json, mint a new bundle id, and write all three files.
+
+    Validation runs before the id is minted or anything touches disk, so a
+    rejected upload leaves no bundle directory behind.
+    """
+    _validate(figure_json)
+    figure_id = uuid.uuid4().hex
+    now = utcnow()
+    stamped = meta.model_copy(update={"created_at": now, "updated_at": now})
+    write_project_figure_bundle(
+        project,
+        figure_id,
+        {
+            "figure.json": figure_json,
+            "generate.py": script.encode(),
+            "meta.json": stamped.model_dump_json().encode(),
+        },
+    )
+    return figure_id
+
+
+def read_bundle(project: "Project", figure_id: str) -> FigureBundle:
+    """Read a bundle's script and meta back. `FigureNotFoundError` when no
+    bundle exists at `figure_id` (a malformed id 404s earlier, out of
+    `project_figure_dir`, before any filesystem access)."""
+    if not project_figure_dir(project, figure_id).is_dir():
+        raise FigureNotFoundError
+    script = read_project_figure_file(project, figure_id, "generate.py").decode()
+    meta = FigureMeta.model_validate_json(
+        read_project_figure_file(project, figure_id, "meta.json")
+    )
+    return FigureBundle(figure_id=figure_id, script=script, meta=meta)
+
+
+def replace_figure_json(
+    project: "Project", figure_id: str, figure_json: bytes
+) -> FigureMeta:
+    """Validate and rewrite a bundle's figure.json in place, bumping updated_at.
+
+    `generate.py` is rewritten with its own unchanged bytes, so the atomic
+    three-file write (`write_project_figure_bundle`) never has to special-case
+    a partial replace -- the script is untouched in effect, just re-copied.
+    """
+    if not project_figure_dir(project, figure_id).is_dir():
+        raise FigureNotFoundError
+    _validate(figure_json)
+
+    script = read_project_figure_file(project, figure_id, "generate.py")
+    meta = FigureMeta.model_validate_json(
+        read_project_figure_file(project, figure_id, "meta.json")
+    )
+    updated = meta.model_copy(update={"updated_at": utcnow()})
+    write_project_figure_bundle(
+        project,
+        figure_id,
+        {
+            "figure.json": figure_json,
+            "generate.py": script,
+            "meta.json": updated.model_dump_json().encode(),
+        },
+    )
+    return updated

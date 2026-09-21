@@ -354,13 +354,6 @@ class AgentFigureCreatedResponse(BaseModel):
     media_type: str
 
 
-class FigureRenderFailure(BaseModel):
-    """The browser's report that a `figure.json` failed to render, e.g. a
-    `showTip` probe throwing. Posted back so the next turn's history carries it."""
-
-    error: str = Field(max_length=2000)
-
-
 class AgentBaselineRequest(BaseModel):
     """Ensure the session project's baseline run for a model and variant."""
 

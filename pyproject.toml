@@ -123,7 +123,7 @@ where = ["src"]
 [tool.setuptools.package-data]
 "pypsa_app" = ["knowledge/**/*"]
 "pypsa_app.backend" = ["static/**/*"]
-"pypsa_app.backend.services.agent" = ["echarts_function_keys.json"]
+"pypsa_app.backend.services" = ["echarts_function_keys.json"]
 
 [tool.setuptools_scm]
 version_scheme = "no-guess-dev"

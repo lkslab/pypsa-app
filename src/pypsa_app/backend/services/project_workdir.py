@@ -18,6 +18,7 @@ import re
 import shutil
 import stat
 import tempfile
+import uuid
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
@@ -33,8 +34,7 @@ from pypsa_app.backend.utils.validation import InvalidPathError, validate_path
 from snakedispatch.control import APP_DIR
 
 if TYPE_CHECKING:
-    import uuid
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
 
     from sqlalchemy.orm import Session
 
@@ -317,20 +317,74 @@ PROJECT_FIGURES_DIR = "figures"
 # 32 lowercase hex chars, no suffix, distinct from the session-figure
 # grammar in `services/agent/figures.py`, which carries a media-type suffix.
 # Anchors are redundant under fullmatch below, so the pattern skips them.
-_PROJECT_FIGURE_ID_RE = re.compile(r"[0-9a-f]{32}")
+PROJECT_FIGURE_ID_RE = re.compile(r"[0-9a-f]{32}")
+
+
+def project_figure_dir(project: Project, figure_id: str) -> Path:
+    """The bundle dir a `figure_id` names, validated but not checked for
+    existence. The id's grammar is the only check made here; a bundle's
+    contents are validated on write instead (`services/figure_bundles.py`).
+    """
+    if not PROJECT_FIGURE_ID_RE.fullmatch(figure_id):
+        msg = "Figure not found"
+        raise InvalidPathError(404, msg)
+    return app_dir(project) / PROJECT_FIGURES_DIR / figure_id
 
 
 def project_figure_json_path(project: Project, figure_id: str) -> Path:
     """The bundle figure.json path a `figure_id` names, validated but not
     checked for existence.
-
-    Read-only ahead of phase 3's write path: the id's grammar is the only
-    check made here, a bundle's contents are validated on write instead.
     """
-    if not _PROJECT_FIGURE_ID_RE.fullmatch(figure_id):
+    return project_figure_dir(project, figure_id) / "figure.json"
+
+
+def write_project_figure_bundle(
+    project: Project, figure_id: str, files: Mapping[str, bytes]
+) -> None:
+    """Write a bundle's files atomically.
+
+    Written into a sibling `<id>.<hex>.tmp` dir first, then `os.replace`d onto
+    the bundle dir, so a bundle is never half-written and replacing an
+    existing one is atomic (a reader never observes a half-swapped directory).
+    """
+    dest = project_figure_dir(project, figure_id)
+    ensure_app_dir(project)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.parent / f"{figure_id}.{uuid.uuid4().hex}.tmp"
+    tmp.mkdir()
+    try:
+        for name, data in files.items():
+            (tmp / name).write_bytes(data)
+        if dest.exists():
+            # A plain rename cannot swap onto a non-empty directory, so a
+            # bundle that already has files in it is moved aside first, then
+            # removed once the new one is in place.
+            old = dest.parent / f"{figure_id}.{uuid.uuid4().hex}.old.tmp"
+            dest.replace(old)
+            tmp.replace(dest)
+            shutil.rmtree(old, ignore_errors=True)
+        else:
+            tmp.replace(dest)
+    except Exception:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
+
+
+def read_project_figure_file(project: Project, figure_id: str, name: str) -> bytes:
+    """Read one file out of a bundle. 404s the same as a malformed id when
+    the bundle or the named file inside it does not exist.
+    """
+    path = project_figure_dir(project, figure_id) / name
+    try:
+        return path.read_bytes()
+    except FileNotFoundError:
         msg = "Figure not found"
-        raise InvalidPathError(404, msg)
-    return app_dir(project) / PROJECT_FIGURES_DIR / figure_id / "figure.json"
+        raise InvalidPathError(404, msg) from None
+
+
+def delete_project_figure(project: Project, figure_id: str) -> None:
+    """Remove a bundle dir, tolerating one that never existed."""
+    shutil.rmtree(project_figure_dir(project, figure_id), ignore_errors=True)
 
 
 def delete_project_dir(project: Project) -> None:

@@ -316,6 +316,57 @@
     "title": "AgentBundleSubmitResponse",
     "type": "object"
    },
+   "AgentFigureBundleDetail": {
+    "properties": {
+     "figure_id": {
+      "title": "Figure Id",
+      "type": "string"
+     },
+     "meta": {
+      "$ref": "#/components/schemas/FigureMetaResponse"
+     },
+     "script": {
+      "title": "Script",
+      "type": "string"
+     }
+    },
+    "required": [
+     "figure_id",
+     "script",
+     "meta"
+    ],
+    "title": "AgentFigureBundleDetail",
+    "type": "object"
+   },
+   "AgentFigureBundleResponse": {
+    "properties": {
+     "directive": {
+      "title": "Directive",
+      "type": "string"
+     },
+     "figure_id": {
+      "title": "Figure Id",
+      "type": "string"
+     },
+     "project_id": {
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "figure_id",
+     "project_id",
+     "title",
+     "directive"
+    ],
+    "title": "AgentFigureBundleResponse",
+    "type": "object"
+   },
    "AgentFigureCreatedResponse": {
     "properties": {
      "caption": {
@@ -1595,17 +1646,6 @@
       "title": "Caption",
       "type": "string"
      },
-     "figure_id": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Figure Id"
-     },
      "file": {
       "contentMediaType": "application/octet-stream",
       "title": "File",
@@ -1651,6 +1691,45 @@
      "url"
     ],
     "title": "Body_create_network_from_url_api_v1_networks_from_url_post",
+    "type": "object"
+   },
+   "Body_create_project_figure_bundle_api_v1_agent_project_figures_post": {
+    "properties": {
+     "file": {
+      "contentMediaType": "application/octet-stream",
+      "title": "File",
+      "type": "string"
+     },
+     "meta": {
+      "title": "Meta",
+      "type": "string"
+     },
+     "script": {
+      "maxLength": 100000,
+      "title": "Script",
+      "type": "string"
+     }
+    },
+    "required": [
+     "file",
+     "script",
+     "meta"
+    ],
+    "title": "Body_create_project_figure_bundle_api_v1_agent_project_figures_post",
+    "type": "object"
+   },
+   "Body_replace_project_figure_bundle_api_v1_agent_project_figures__figure_id__put": {
+    "properties": {
+     "file": {
+      "contentMediaType": "application/octet-stream",
+      "title": "File",
+      "type": "string"
+     }
+    },
+    "required": [
+     "file"
+    ],
+    "title": "Body_replace_project_figure_bundle_api_v1_agent_project_figures__figure_id__put",
     "type": "object"
    },
    "Body_upload_network_api_v1_networks__post": {
@@ -2144,6 +2223,94 @@
     "title": "DirectoryListingResponse",
     "type": "object"
    },
+   "FigureMetaResponse": {
+    "description": "A bundle's `meta.json`, as served back to a client.",
+    "properties": {
+     "caption": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Caption"
+     },
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "networks": {
+      "anyOf": [
+       {
+        "items": {
+         "format": "uuid",
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "const": "custom",
+        "type": "string"
+       }
+      ],
+      "title": "Networks"
+     },
+     "session_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Session Id"
+     },
+     "source": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source"
+     },
+     "subtitle": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Subtitle"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "title": "Updated At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "title",
+     "networks",
+     "created_at",
+     "updated_at"
+    ],
+    "title": "FigureMetaResponse",
+    "type": "object"
+   },
    "FigurePart": {
     "description": "A figure a turn stored under the session, rendered inline in chat.",
     "properties": {
@@ -2177,21 +2344,6 @@
      "media_type"
     ],
     "title": "FigurePart",
-    "type": "object"
-   },
-   "FigureRenderFailure": {
-    "description": "The browser's report that a `figure.json` failed to render, e.g. a\n`showTip` probe throwing. Posted back so the next turn's history carries it.",
-    "properties": {
-     "error": {
-      "maxLength": 2000,
-      "title": "Error",
-      "type": "string"
-     }
-    },
-    "required": [
-     "error"
-    ],
-    "title": "FigureRenderFailure",
     "type": "object"
    },
    "Finding": {
@@ -8824,7 +8976,7 @@
   },
   "/api/v1/agent/figures": {
    "post": {
-    "description": "Store a figure a turn produced, under the session's app-owned dir.\n\n`figure_id` replaces that chart artifact in place instead of minting a\nnew id, the edit path for a `figure.json` re-attach.",
+    "description": "Store a figure a turn produced, under the session's app-owned dir.",
     "operationId": "create_agent_figure_api_v1_agent_figures_post",
     "parameters": [
      {
@@ -9161,6 +9313,171 @@
      }
     },
     "summary": "Render Agent Plot",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/project-figures": {
+   "post": {
+    "description": "Store a new bundle under the session's project.\n\n`meta` is the `AgentFigureBundleCreate` shape as a JSON string (a plain\nmultipart field can't carry a nested object). `file` is the figure.json\nbytes, capped independently of the network-upload limit -- see\n`FIGURE_JSON_MAX_BYTES`.",
+    "operationId": "create_project_figure_bundle_api_v1_agent_project_figures_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "$ref": "#/components/schemas/Body_create_project_figure_bundle_api_v1_agent_project_figures_post"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentFigureBundleResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Create Project Figure Bundle",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/project-figures/{figure_id}": {
+   "get": {
+    "description": "A bundle's script and meta, viewer access.",
+    "operationId": "get_project_figure_bundle_api_v1_agent_project_figures__figure_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "figure_id",
+      "required": true,
+      "schema": {
+       "title": "Figure Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentFigureBundleDetail"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Project Figure Bundle",
+    "tags": [
+     "agent"
+    ]
+   },
+   "put": {
+    "description": "Replace a bundle's figure.json in place, keeping its script and id.",
+    "operationId": "replace_project_figure_bundle_api_v1_agent_project_figures__figure_id__put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "figure_id",
+      "required": true,
+      "schema": {
+       "title": "Figure Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "$ref": "#/components/schemas/Body_replace_project_figure_bundle_api_v1_agent_project_figures__figure_id__put"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentFigureBundleResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Replace Project Figure Bundle",
     "tags": [
      "agent"
     ]
@@ -9880,62 +10197,6 @@
      }
     },
     "summary": "Get Agent Figure",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
-  "/api/v1/agent/sessions/{session_id}/figures/{figure_id}/render-failure": {
-   "post": {
-    "description": "The browser couldn't render a `figure.json`. Post an event so the next\nturn's history carries the failure. Owner only, like every other write here.",
-    "operationId": "report_figure_render_failure_api_v1_agent_sessions__session_id__figures__figure_id__render_failure_post",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "session_id",
-      "required": true,
-      "schema": {
-       "format": "uuid",
-       "title": "Session Id",
-       "type": "string"
-      }
-     },
-     {
-      "in": "path",
-      "name": "figure_id",
-      "required": true,
-      "schema": {
-       "title": "Figure Id",
-       "type": "string"
-      }
-     }
-    ],
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/FigureRenderFailure"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "204": {
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Report Figure Render Failure",
     "tags": [
      "agent"
     ]
@@ -12214,6 +12475,59 @@
      }
     },
     "summary": "Get Project Figure",
+    "tags": [
+     "projects"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/figures/{figure_id}/meta.json": {
+   "get": {
+    "description": "Serve a bundle's meta.json, the same inline-with-nosniff shape as the\nfigure.json route above.",
+    "operationId": "get_project_figure_meta_api_v1_projects__project_id__figures__figure_id__meta_json_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "figure_id",
+      "required": true,
+      "schema": {
+       "title": "Figure Id",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Project Figure Meta",
     "tags": [
      "projects"
     ]

@@ -78,6 +78,7 @@ from pypsa_app.backend.services.project_registry import (
 from pypsa_app.backend.services.project_workdir import (
     has_workflow_clone,
     list_workdir,
+    project_figure_dir,
     project_figure_json_path,
     promote_network,
     resolve_workdir_file,
@@ -469,6 +470,26 @@ def get_project_figure(
     sandbox CSP since a figure.json is JSON data, never markup.
     """
     path = project_figure_json_path(auth.model, figure_id)
+    if not path.is_file():
+        raise HTTPException(404, "Figure not found")
+    return FileResponse(
+        path,
+        media_type="application/json",
+        headers={
+            "Content-Disposition": "inline",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.get("/{project_id}/figures/{figure_id}/meta.json")
+def get_project_figure_meta(
+    auth: Annotated[Authorized[Project], Depends(require_project())],
+    figure_id: str,
+) -> FileResponse:
+    """Serve a bundle's meta.json, the same inline-with-nosniff shape as the
+    figure.json route above."""
+    path = project_figure_dir(auth.model, figure_id) / "meta.json"
     if not path.is_file():
         raise HTTPException(404, "Figure not found")
     return FileResponse(

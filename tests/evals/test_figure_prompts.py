@@ -36,8 +36,8 @@ import httpx
 import pytest
 
 from pypsa_app.backend.models import Project
-from pypsa_app.backend.services.agent.figure_spec import SERIES_TYPES, validate_figure
-from pypsa_app.backend.services.agent.figures import FIGURE_JSON_MAX_BYTES
+from pypsa_app.backend.services.figure_bundles import FIGURE_JSON_MAX_BYTES
+from pypsa_app.backend.services.figure_spec import SERIES_TYPES, validate_figure
 from pypsa_app.backend.settings import API_V1_PREFIX
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
