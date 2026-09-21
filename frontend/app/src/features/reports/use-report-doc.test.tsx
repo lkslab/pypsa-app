@@ -253,10 +253,12 @@ describe("useReportDoc", () => {
     expect(result.current.saveState).not.toBe("saved")
   })
 
-  it("stashes edits typed while the in-flight save's PUT is still pending, not just the pre-flush snapshot", async () => {
+  it("stashes edits typed while the in-flight save's PUT is still pending, not just the pre-flush snapshot, and never re-arms after adoption", async () => {
     // A custom fetch mock, not the shared stub, this needs the first PUT's
     // response to resolve on command, so a second edit can land in the live
-    // editor while that PUT is still outstanding.
+    // editor while that PUT is still outstanding. A second PUT, if one were
+    // ever sent, gets a distinct, recognizable response — reaching the
+    // network at all is the bug.
     const putBodies: unknown[] = []
     let resolveFirstPut!: (response: Response) => void
     const firstPutGate = new Promise<Response>((resolve) => {
@@ -271,7 +273,8 @@ describe("useReportDoc", () => {
         if (request.method !== "PUT") return json(report())
         const text = await request.clone().text()
         putBodies.push(text ? JSON.parse(text) : null)
-        return firstPutGate
+        if (putBodies.length === 1) return firstPutGate
+        return json(report({ updated_at: "should-never-land" }))
       }),
     )
 
@@ -285,7 +288,8 @@ describe("useReportDoc", () => {
     await waitFor(() => expect(putBodies).toHaveLength(1))
 
     // Typed while the PUT above is still in flight — not yet sent anywhere,
-    // since the debounce for this edit hasn't fired.
+    // since the debounce for this edit hasn't fired, but it does re-arm the
+    // debounce timer.
     type(result, " Second.")
 
     // The in-flight save 409s, a co-author saved first.
@@ -295,13 +299,20 @@ describe("useReportDoc", () => {
     })
     await waitFor(() => expect(result.current.report?.markdown).toBe("Theirs."))
 
-    // Only the first PUT ever reached the network.
-    expect(putBodies).toHaveLength(1)
     // The stash must hold both edits — the debounce snapshot captured before
     // the PUT was sent, plus whatever was typed while it was still pending.
     const stash = peekStash("r1")
     expect(stash?.report.markdown).toContain("First.")
     expect(stash?.report.markdown).toContain("Second.")
+
+    // The debounce armed by "Second." must not survive the adoption: past
+    // its 800ms, no further PUT lands and the stash the conflict just wrote
+    // is still intact, not wiped by a spurious save's own success path.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(900)
+    })
+    expect(putBodies).toHaveLength(1)
+    expect(peekStash("r1")?.report.markdown).toContain("Second.")
   })
 
   it("flushes a pending save when the tab closes", async () => {

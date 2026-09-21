@@ -87,6 +87,14 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
   const saveRef = useRef(save)
   saveRef.current = save
 
+  // Hoisted above `send`, which disarms both on a conflict: a keystroke typed
+  // while the losing save was in flight re-arms this debounce, and left alone
+  // it would still fire after adoption, replaying the (already-overwritten)
+  // editor content as a spurious save whose success path clears the very
+  // stash the conflict just wrote.
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const pending = useRef(false)
+
   // The markdown a save sends is a plain string snapshot, taken synchronously
   // when `flush` fires, never re-read from `editorRef` inside this async
   // function. Closing the tab destroys the editor in a sibling effect's
@@ -139,6 +147,16 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
           // the server's copy, so it has to be captured before that happens.
           const liveEditor = editorRef.current
           const currentMarkdown = liveEditor && !liveEditor.isDestroyed ? editorMarkdown(liveEditor) : markdown
+          // Disarm the debounce a keystroke during the in-flight save may
+          // have re-armed: the editor content it would have sent is already
+          // gone (folded into the stash above, then overwritten below), so
+          // letting it fire would just replay the adopted copy as a save and
+          // wipe this stash on its own success path.
+          if (timer.current) {
+            clearTimeout(timer.current)
+            timer.current = null
+          }
+          pending.current = false
           if (latest) {
             stashDraft(meta.id, {
               report: { ...latest, markdown: currentMarkdown, updated_at: server.updated_at },
@@ -179,9 +197,8 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
   )
 
   // One save at a time, so the next one always sees the token the last one got.
+  // `timer`/`pending` are hoisted above `send`, declared with `saveRef` above.
   const chain = useRef<Promise<void>>(Promise.resolve())
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const pending = useRef(false)
 
   const flush = useCallback(() => {
     if (!pending.current) return chain.current

@@ -187,8 +187,10 @@ export default function ReportEditor({
               onKeyDown={(e) => {
                 // A title is one logical line that wraps visually, not a
                 // multi-line field, Enter moves focus into the body instead
-                // of inserting a newline.
-                if (e.key === "Enter") {
+                // of inserting a newline. Not while composing, the Enter
+                // that commits an IME candidate (e.g. Japanese, Chinese
+                // input) must not also yank focus out of the field.
+                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                   e.preventDefault()
                   editor.chain().focus("start").run()
                 }

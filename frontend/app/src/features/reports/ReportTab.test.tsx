@@ -198,6 +198,22 @@ describe("ReportTab", () => {
     await waitFor(() => expect(liveEditor().isFocused).toBe(true))
   })
 
+  it("does not steal focus when Enter commits an IME composition in the title", async () => {
+    http.route("/api/v1/reports/r1", report())
+    setup()
+
+    const title = await screen.findByRole("textbox", { name: "Report title" })
+    await vi.waitFor(() => expect(liveEditor()).toBeTruthy())
+    title.focus()
+    fireEvent.keyDown(title, { key: "Enter", isComposing: true })
+
+    // `waitFor`'s own polling window (not a single tick) is what makes this
+    // a genuine assertion that the focus move never happens, not just that
+    // it hasn't happened yet.
+    await expect(waitFor(() => expect(liveEditor().isFocused).toBe(true))).rejects.toThrow()
+    expect(document.activeElement).toBe(title)
+  })
+
   it("clears the title input without ever saving a blank name", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     http.route("/api/v1/reports/r1", report())

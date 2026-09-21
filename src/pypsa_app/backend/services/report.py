@@ -9,6 +9,7 @@ dependency/response wiring.
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING
 
 from pypsa_app.backend.models import Report, utcnow
@@ -24,6 +25,8 @@ if TYPE_CHECKING:
 
     from pypsa_app.backend.models import Project, ProjectRole
     from pypsa_app.backend.policy import Access
+
+logger = logging.getLogger(__name__)
 
 
 def _role(access: Access) -> ProjectRole:
@@ -107,10 +110,20 @@ def delete_report(db: Session, report: Report) -> None:
     """Delete a report's row, commit, then its file.
 
     Project and id are captured before the delete: the ORM instance's
-    attributes are unusable once it's gone from the session.
+    attributes are unusable once it's gone from the session. The file removal
+    is best-effort: the row is already gone and committed by the time it
+    runs, so a filesystem failure here (permissions, a vanished mount) must
+    not turn an otherwise-successful delete into a 500 — it's logged instead.
     """
     project = report.project
     report_id = report.id
     db.delete(report)
     db.commit()
-    delete_report_file(project, report_id)
+    try:
+        delete_report_file(project, report_id)
+    except OSError:
+        logger.warning(
+            "Could not remove report file after deleting its row",
+            extra={"report_id": str(report_id)},
+            exc_info=True,
+        )

@@ -454,8 +454,10 @@ def test_delete_removes_the_file_and_row(
 def test_delete_commits_the_row_before_removing_the_file(
     client: TestClient, db: Session, project: Project, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Row delete and commit happen first, then the file: a file-delete
-    failure afterwards must not leave the row behind."""
+    """Row delete and commit happen first, then the file: by the time the file
+    removal runs the delete has already succeeded, so a failure there is
+    best-effort (logged, not raised) rather than turning a committed delete
+    into a 500."""
     report = create(client, project, markdown="bye")
     report_id = uuid.UUID(report["id"])
 
@@ -465,9 +467,9 @@ def test_delete_commits_the_row_before_removing_the_file(
 
     monkeypatch.setattr(report_service, "delete_report_file", boom)
 
-    with pytest.raises(OSError, match="cannot unlink"):
-        client.delete(f"/reports/{report['id']}")
+    res = client.delete(f"/reports/{report['id']}")
 
+    assert res.status_code == 200
     assert db.get(Report, report_id) is None
 
 
