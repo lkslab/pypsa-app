@@ -1,0 +1,131 @@
+/**
+ * The floating pill above a selected chart node: the row-width segmented
+ * control (only inside a row — a full-column chart has no width to pick
+ * between), Parameters (`ParamsPopover`), PNG export, Fullscreen and Delete.
+ * `PlotNodeView` mounts it only for a selected node in an editable document
+ * and owns every callback — this component is pure props in, the same seam
+ * `MapPalette`/`MoreEditor` use.
+ *
+ * PNG and Fullscreen mirror `FigureCard`'s convention: export reads whatever
+ * live instance is currently mounted (a no-op before the chart has rendered,
+ * never a disabled button waiting on it), and Fullscreen mounts a *second*
+ * `EChart` off the same bound option rather than reparenting the on-page one.
+ */
+import { useState } from "react"
+import { Download, Maximize2, SlidersHorizontal, Trash2 } from "lucide-react"
+import { IconButton } from "@/components/icon-button"
+import { downloadEChartPng, EChart, type ECharts, type EChartsOption } from "@/components/chart"
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
+import type { PlotKindInfo } from "@/lib/api/client"
+import { cn } from "@/lib/utils"
+import { ParamsPopover } from "./ParamsPopover"
+import type { WidthClass } from "./chart-heights"
+
+const ROW_WIDTHS: readonly WidthClass[] = ["1/3", "1/2", "2/3"]
+
+export interface ChartPillActions {
+  /** Undefined while `/plots/kinds` hasn't resolved yet, or the node's `kind`
+   * doesn't match a registered one — Parameters renders disabled. */
+  kind: PlotKindInfo | undefined
+  paramValues: Record<string, string>
+  onParamChange: (name: string, value: string) => void
+  /** The live instance backing the on-page render, null before it mounts or
+   * while the frame shows a loading/error slot instead of a chart. */
+  chart: ECharts | null
+  /** The bound option, to mount Fullscreen's own second `EChart`. */
+  option: EChartsOption | null
+  /** Filename base for the PNG export and the fullscreen dialog's title. */
+  title: string
+  onDelete: () => void
+}
+
+function WidthControl({ value, onChange }: { value: WidthClass; onChange: (w: WidthClass) => void }) {
+  return (
+    <div className="flex items-center gap-0.5" role="group" aria-label="Chart width">
+      {ROW_WIDTHS.map((w) => (
+        <button
+          key={w}
+          type="button"
+          aria-pressed={value === w}
+          className={cn(
+            "rounded-full px-2 py-1 text-xs font-normal",
+            value === w ? "bg-secondary text-secondary-foreground" : "text-muted-foreground hover:bg-muted",
+          )}
+          onClick={() => onChange(w)}
+        >
+          {w}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+export function ChartPill({
+  inRow,
+  widthValue,
+  onWidth,
+  actions,
+}: {
+  inRow: boolean
+  widthValue: WidthClass
+  onWidth: (w: WidthClass) => void
+  actions: ChartPillActions
+}) {
+  const [fullscreen, setFullscreen] = useState(false)
+
+  return (
+    <div className="absolute -top-9 right-0 z-10 flex items-center gap-0.5 rounded-full border border-border bg-popover p-1 text-popover-foreground shadow-sm ring-1 ring-foreground/10">
+      {inRow && (
+        <>
+          <WidthControl value={widthValue} onChange={onWidth} />
+          <div className="h-4 w-px bg-border" />
+        </>
+      )}
+
+      {actions.kind ? (
+        <ParamsPopover kind={actions.kind} values={actions.paramValues} onChange={actions.onParamChange} />
+      ) : (
+        <IconButton label="Parameters" variant="ghost" size="icon-sm" className="rounded-full" disabled>
+          <SlidersHorizontal />
+        </IconButton>
+      )}
+
+      <IconButton
+        label="Download PNG"
+        variant="ghost"
+        size="icon-sm"
+        className="rounded-full"
+        onClick={() => {
+          if (actions.chart) downloadEChartPng(actions.chart, actions.title)
+        }}
+      >
+        <Download />
+      </IconButton>
+
+      <IconButton
+        label="Fullscreen"
+        variant="ghost"
+        size="icon-sm"
+        className="rounded-full"
+        onClick={() => setFullscreen(true)}
+      >
+        <Maximize2 />
+      </IconButton>
+
+      <IconButton label="Delete" variant="ghost" size="icon-sm" className="rounded-full" onClick={actions.onDelete}>
+        <Trash2 />
+      </IconButton>
+
+      {/* The on-page chart's own slot stays mounted underneath — fullscreen's
+          dialog holds a second, viewport-height instance off the same option. */}
+      <Dialog open={fullscreen} onOpenChange={setFullscreen}>
+        <DialogContent className="flex h-[85vh] flex-col md:max-w-[85vw]">
+          <DialogTitle>{actions.title}</DialogTitle>
+          <div className="min-h-0 flex-1">
+            {fullscreen && actions.option && <EChart option={actions.option} />}
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}

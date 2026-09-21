@@ -8,10 +8,11 @@
  */
 import { useEffect, useMemo, useState } from "react"
 import { NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react"
-import { EChart } from "@/components/chart"
-import { useNetwork } from "@/lib/api/queries"
+import { EChart, type ECharts } from "@/components/chart"
+import { useNetwork, usePlotKinds } from "@/lib/api/queries"
 import { useCarrierColors } from "@/lib/registry/carriers"
 import { bindPlotOption } from "./bind-option"
+import { ChartPill } from "./ChartPill"
 import { chartHeight, type WidthClass } from "./chart-heights"
 import { ChartFrame, type ChartFrameAttrs, type ChartFrameDefaults } from "./ChartFrame"
 import { ROW_NAME } from "./doc/row-node"
@@ -48,13 +49,22 @@ interface PlotAttrs {
   params: Record<string, string>
 }
 
-export function PlotNodeView({ node, editor, getPos, updateAttributes, selected }: ReactNodeViewProps) {
+export function PlotNodeView({
+  node,
+  editor,
+  getPos,
+  updateAttributes,
+  deleteNode,
+  selected,
+}: ReactNodeViewProps) {
   const attrs = node.attrs as PlotAttrs
   const networkId = attrs.network ?? undefined
 
   const { data: network } = useNetwork(networkId)
+  const { data: kindsData } = usePlotKinds()
   const { colorFor } = useCarrierColors(networkId)
   const stacked = useStacked()
+  const [chart, setChart] = useState<ECharts | null>(null)
 
   // Width only comes from the node's own `width` attr when it sits inside a
   // row — a bare `::plot` at the top level always reads the column's full
@@ -99,32 +109,54 @@ export function PlotNodeView({ node, editor, getPos, updateAttributes, selected 
       }
     : {}
 
+  const kindInfo = kindsData?.kinds?.find((k) => k.name === attrs.kind)
+  const pillTitle = frame.title ?? defaults.title ?? attrs.kind ?? "chart"
+
   return (
     <NodeViewWrapper data-type="plotDirective">
-      <ChartFrame
-        frame={frame}
-        defaults={defaults}
-        selected={selected}
-        editable={editor.isEditable}
-        onFrameChange={(patch) => updateAttributes(patch)}
-      >
-        {render.status === "loading" && (
-          <div className="animate-pulse rounded-md bg-muted" style={{ height }} />
+      <div className="relative">
+        {selected && editor.isEditable && (
+          <ChartPill
+            inRow={inRow}
+            widthValue={width}
+            onWidth={(w) => updateAttributes({ width: w })}
+            actions={{
+              kind: kindInfo,
+              paramValues: attrs.params ?? {},
+              onParamChange: (name, value) =>
+                updateAttributes({ params: { ...(attrs.params ?? {}), [name]: value } }),
+              chart,
+              option: boundOption,
+              title: pillTitle,
+              onDelete: deleteNode,
+            }}
+          />
         )}
-        {render.status === "error" && (
-          <div
-            className="flex items-center justify-center rounded-md border border-destructive/30 bg-destructive/5 p-4 text-center text-sm text-destructive"
-            style={{ height }}
-          >
-            {render.error}
-          </div>
-        )}
-        {render.status === "ok" && boundOption && (
-          <div style={{ height }}>
-            <EChart option={boundOption} />
-          </div>
-        )}
-      </ChartFrame>
+        <ChartFrame
+          frame={frame}
+          defaults={defaults}
+          selected={selected}
+          editable={editor.isEditable}
+          onFrameChange={(patch) => updateAttributes(patch)}
+        >
+          {render.status === "loading" && (
+            <div className="animate-pulse rounded-md bg-muted" style={{ height }} />
+          )}
+          {render.status === "error" && (
+            <div
+              className="flex items-center justify-center rounded-md border border-destructive/30 bg-destructive/5 p-4 text-center text-sm text-destructive"
+              style={{ height }}
+            >
+              {render.error}
+            </div>
+          )}
+          {render.status === "ok" && boundOption && (
+            <div style={{ height }}>
+              <EChart option={boundOption} onInit={setChart} />
+            </div>
+          )}
+        </ChartFrame>
+      </div>
     </NodeViewWrapper>
   )
 }
