@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { editorMarkdown, newReportEditor } from "./editor"
+import { FIGURE_NAME } from "./figure-node"
 import { PLOT_NAME } from "./plot-node"
 import { ROW_NAME } from "./row-node"
 
@@ -129,6 +130,36 @@ describe("figure directive", () => {
   it("round trips an unknown brace attr instead of dropping it", () => {
     const md = '::figure{id="x" note="y"}'
     expect(roundtrip(md)).toBe(md)
+  })
+})
+
+describe("directive paste", () => {
+  it("becomes a plot node when a plot directive line is pasted", () => {
+    const editor = newReportEditor({ content: "", editable: true })
+    const network = "123e4567-e89b-12d3-a456-426614174000"
+    editor.view.pasteText(`::plot{kind="installed_capacity" network="${network}"}`)
+    const node = editor.getJSON().content?.[0]
+    expect(node?.type).toBe(PLOT_NAME)
+    expect(node?.attrs?.kind).toBe("installed_capacity")
+    expect(node?.attrs?.network).toBe(network)
+    editor.destroy()
+  })
+
+  it("becomes a figure node when a figure directive line is pasted", () => {
+    const editor = newReportEditor({ content: "", editable: true })
+    editor.view.pasteText('::figure{id="deadbeef"}')
+    const node = editor.getJSON().content?.[0]
+    expect(node?.type).toBe(FIGURE_NAME)
+    expect(node?.attrs?.id).toBe("deadbeef")
+    editor.destroy()
+  })
+
+  it("leaves a plain sentence as a paragraph", () => {
+    const editor = newReportEditor({ content: "", editable: true })
+    editor.view.pasteText("Just a plain sentence.")
+    const node = editor.getJSON().content?.[0]
+    expect(node?.type).toBe("paragraph")
+    editor.destroy()
   })
 })
 
