@@ -89,7 +89,15 @@ export const UnknownDirective = Node.create({
           const match = PASTE_DIRECTIVE.exec(text)
           return match ? [{ index: match.index, text: match[0] }] : null
         },
-        handler: ({ chain, range, match }) => {
+        handler: ({ state, chain, range, match }) => {
+          // `find` only sees the diff-bounded inserted substring, not the whole paragraph,
+          // so a directive pasted mid-sentence would otherwise match too and split the
+          // surrounding prose around a new block node. Only convert when the match spans
+          // the entire containing text block (an empty paragraph, or one whose full text
+          // was replaced by the paste) - anything else falls back to plain text.
+          const $from = state.doc.resolve(range.from)
+          if (range.from !== $from.start() || range.to !== $from.end()) return null
+
           const parsed = this.editor.markdown?.parse(match[0])
           const node = parsed?.content?.[0]
           if (!node) return null

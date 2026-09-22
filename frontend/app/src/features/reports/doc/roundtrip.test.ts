@@ -161,6 +161,25 @@ describe("directive paste", () => {
     expect(node?.type).toBe("paragraph")
     editor.destroy()
   })
+
+  /** Regression: the PasteRule matcher only ever sees the pasted substring, not the whole
+   *  paragraph, so a naive `^...$` match would fire mid-sentence too and split the
+   *  surrounding prose around a new block node. It must stay plain text unless the paste
+   *  replaces a whole block's content. */
+  it("stays plain text when a directive is pasted alongside other prose in the same paragraph", () => {
+    const editor = newReportEditor({ content: "start end", editable: true })
+    // Doc position 1 is the start of the paragraph's text content; "start " is 6 characters,
+    // so 7 lands the cursor right before "end".
+    editor.commands.setTextSelection(1 + 6)
+    editor.view.pasteText('::plot{kind="capacity" network="base"}')
+
+    const content = editor.getJSON().content
+    expect(content).toHaveLength(1)
+    expect(content?.[0].type).toBe("paragraph")
+    const text = (content?.[0].content ?? []).map(n => ("text" in n ? n.text : "")).join("")
+    expect(text).toBe('start ::plot{kind="capacity" network="base"}end')
+    editor.destroy()
+  })
 })
 
 describe("row container", () => {
