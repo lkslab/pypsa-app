@@ -388,6 +388,7 @@ class AgentSession(Base):
     # deliverable, not scratch space that dies with its chat.
     report_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("reports.id", ondelete="SET NULL"),
+        index=True,
         default=None,
     )
     report: Mapped["Report | None"] = relationship(foreign_keys=[report_id])

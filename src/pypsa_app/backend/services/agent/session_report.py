@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from pypsa_app.backend.models import Report
+from pypsa_app.backend.services.agent.errors import SubagentSessionError
 from pypsa_app.backend.services.report import create_report
 
 if TYPE_CHECKING:
@@ -34,16 +35,7 @@ def ensure_session_report(
 
     Named ``name`` or, for the study path, the session's own name. Refuses on
     a subagent's own child session: it never creates a report of its own.
-
-    Imports `SubagentSessionError` at call time, not at module load: `session`
-    (its home) imports `monitors`, which imports `bundle`, which imports this
-    module's sibling `artifacts` for its own `read_artifact` -- a module-level
-    import here would be circular.
     """
-    from pypsa_app.backend.services.agent.session import (  # noqa: PLC0415
-        SubagentSessionError,
-    )
-
     existing = session_report(db, session)
     if existing is not None:
         return existing
