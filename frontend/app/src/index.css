@@ -211,8 +211,8 @@
   --shadow-xl: var(--shadow-xl);
   --shadow-2xl: var(--shadow-2xl);
   --animate-text-shimmer: text-shimmer 1.8s linear infinite;
-  /* Recurring grid templates, on the scale so they read as tokens rather than
-     arbitrary-value classes: a label/value pair, and the settings two-column. */
+  /* Recurring grid templates kept on the scale so they read as tokens, not
+     arbitrary-value classes. */
   --grid-template-columns-fields: auto 1fr;
   --grid-template-columns-settings: 14rem minmax(0, 1fr);
 }
@@ -227,10 +227,9 @@
   }
 }
 
-/* Token-referencing values kept off arbitrary-value classes: the row-hover tint
-   and the header/tab hairlines carry theme colours, so they live in a registered
-   utility (composable with variants like group-hover/row: and md:) rather than a
-   `bg-[color-mix(...)]` / `shadow-[...var()]` class inline. */
+/* The row-hover tint and header/tab hairlines carry theme colours, so they live
+   in a registered utility, composable with variants, instead of an inline
+   `bg-[color-mix(...)]` or `shadow-[...var()]` class. */
 @utility bg-row-hover {
   background-color: color-mix(in oklab, var(--muted) 50%, var(--card));
 }
@@ -245,8 +244,8 @@
 }
 
 /* Viewport- and percentage-based sizes with no home on the spacing scale, kept
-   as registered utilities (so no-arbitrary-values need not special-case them and
-   Tailwind variants still apply) rather than `h-[85vh]`-style classes. */
+   as registered utilities so Tailwind variants still apply, instead of
+   `h-[85vh]`-style arbitrary classes. */
 @utility h-viewport-60 {
   height: 60vh;
 }

@@ -2,10 +2,10 @@
 # Grep-based lint for the typographic DESIGN.md opinions that @shadcn/lint has no
 # rule for (uppercase, heavy weights and shadows, oversized text/radii, forbidden
 # breakpoints). Colour, arbitrary values, inline styles and component restyling
-# are owned by the AST-based @shadcn/lint gate inside `npm run lint`; this script
-# no longer double-covers them. Uses an ERE over the raw source instead of an AST,
-# so it stays fast and catches drift a reviewer's eye would miss. Exits 1 and
-# prints `rule name` then `file:line:match` per hit if anything fires.
+# are owned by the AST-based @shadcn/lint gate inside `npm run lint`, so this
+# script no longer double-covers them. Uses an ERE over the raw source instead of
+# an AST, so it stays fast and catches drift a reviewer's eye would miss. Exits 1
+# and prints `rule name` then `file:line:match` per hit if anything fires.
 #
 # SRC overrides the tree it scans (default frontend/app/src), for pointing it
 # at a scratch copy in tests.

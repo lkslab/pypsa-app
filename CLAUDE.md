@@ -46,7 +46,7 @@ npx tsc -b           # typecheck (bare `tsc --noEmit` fails on a pre-existing TS
 ```
 
 The design system is enforced by `@shadcn/lint`, an AST-based gate folded into
-`npm run lint` (its rules and contracts live in `.oxlintrc.json`; `scripts/design-lint.sh`
+`npm run lint` (its rules and contracts live in `.oxlintrc.json`, and `scripts/design-lint.sh`
 keeps only the typographic opinions it cannot express). Its errors name the offending
 class and the token or variant to use instead, so **run `npm run lint` after any frontend
 edit and fix what it reports** rather than waiting for CI. Fixtures under

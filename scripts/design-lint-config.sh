@@ -3,12 +3,12 @@
 # command (the same rules `npm run lint` applies) against design-lint-fixtures/,
 # a tree of components that each encode one config decision, and asserts every
 # fixture matches its intent. This guards the config, not @shadcn/lint's own rule
-# correctness: a future config or version change that weakens or breaks a rule
-# fails here instead of shipping.
+# correctness, so a config or version change that weakens or breaks a rule fails
+# here instead of shipping.
 #
-# Each fixture declares its expectation in an `Expect:` comment on the first
-# line: `Expect: clean` for a *.pass.tsx that must lint green, or
-# `Expect: shadcn/<rule>` for a *.fail.tsx that must be flagged by that rule.
+# Each fixture declares its expectation in an `Expect:` comment on the first line.
+# A *.pass.tsx declares `Expect: clean` and must lint green. A *.fail.tsx declares
+# `Expect: shadcn/<rule>` and must be flagged by that rule.
 #
 # Fixtures are ignored by `npm run lint` (ignorePatterns), so the gate lints them
 # through .oxlintrc.fixtures.json, which extends the base config and un-ignores
