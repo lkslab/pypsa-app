@@ -7,12 +7,13 @@ never executed here -- the sandbox script runner (a later task) is what runs
 it, with the project's records bound read-only.
 """
 
+import logging
 import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import utcnow
@@ -23,11 +24,15 @@ from pypsa_app.backend.services.figure_spec import (
     validate_figure,
 )
 from pypsa_app.backend.services.projects.workdir import (
+    PROJECT_FIGURE_ID_RE,
     project_dir,
     project_figure_dir,
+    project_figures_root,
     read_project_figure_file,
     write_project_figure_bundle,
 )
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from pypsa_app.backend.models import Project
@@ -70,6 +75,13 @@ class FigureBundle(NamedTuple):
 
     figure_id: str
     script: str
+    meta: FigureMeta
+
+
+class FigureListItem(NamedTuple):
+    """One bundle's id and meta, as `list_bundles` hands them back."""
+
+    figure_id: str
     meta: FigureMeta
 
 
@@ -138,6 +150,37 @@ def read_bundle(project: "Project", figure_id: str) -> FigureBundle:
         read_project_figure_file(project, figure_id, "meta.json")
     )
     return FigureBundle(figure_id=figure_id, script=script, meta=meta)
+
+
+def list_bundles(project: "Project") -> list[FigureListItem]:
+    """Every bundle under the project's figures root, newest-updated first.
+
+    A missing figures root lists as empty rather than raising: a project with
+    no bundles yet has never had the dir created. A child dir whose name
+    doesn't match the bundle id grammar is silently skipped (nothing else
+    should live there); one whose `meta.json` is missing or fails to parse is
+    skipped too, but logged, so one corrupt bundle doesn't 500 the rest of the
+    list (fault isolation).
+    """
+    root = project_figures_root(project)
+    if not root.is_dir():
+        return []
+    items = []
+    for child in root.iterdir():
+        if not child.is_dir() or not PROJECT_FIGURE_ID_RE.fullmatch(child.name):
+            continue
+        try:
+            meta = FigureMeta.model_validate_json((child / "meta.json").read_bytes())
+        except (OSError, ValidationError):
+            logger.warning(
+                "Skipping figure bundle with missing or invalid meta.json",
+                extra={"project_id": str(project.id), "figure_id": child.name},
+                exc_info=True,
+            )
+            continue
+        items.append(FigureListItem(figure_id=child.name, meta=meta))
+    items.sort(key=lambda item: item.meta.updated_at, reverse=True)
+    return items
 
 
 def replace_figure_json(

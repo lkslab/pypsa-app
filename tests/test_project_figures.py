@@ -6,6 +6,7 @@ write path will later place there, so these tests hand-place the file
 directly rather than going through any upload.
 """
 
+import logging
 import uuid
 from pathlib import Path
 
@@ -236,5 +237,94 @@ def test_meta_malformed_id_is_404_over_http(
     client: TestClient, project: Project
 ) -> None:
     res = client.get(meta_url(project, f"{VALID_ID}.json"))
+
+    assert res.status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# Listing bundles
+# ---------------------------------------------------------------------------
+
+
+def list_url(project: Project) -> str:
+    return f"/projects/{project.id}/figures"
+
+
+def test_empty_project_lists_no_figures(client: TestClient, project: Project) -> None:
+    res = client.get(list_url(project))
+
+    assert res.status_code == 200
+    assert res.json() == []
+
+
+OLDER_ID = "1" * 32
+OLDER_META_JSON = (
+    b'{"title": "older", "networks": "custom", '
+    b'"created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z"}'
+)
+NEWER_ID = "2" * 32
+NEWER_META_JSON = (
+    b'{"title": "newer", "networks": "custom", '
+    b'"created_at": "2026-02-01T00:00:00Z", "updated_at": "2026-02-01T00:00:00Z"}'
+)
+
+
+def test_two_bundles_list_newest_first(client: TestClient, project: Project) -> None:
+    place_meta(project, OLDER_ID, OLDER_META_JSON)
+    place_meta(project, NEWER_ID, NEWER_META_JSON)
+
+    res = client.get(list_url(project))
+
+    assert res.status_code == 200
+    body = res.json()
+    assert [item["figure_id"] for item in body] == [NEWER_ID, OLDER_ID]
+    assert body[0]["title"] == "newer"
+    assert body[0]["updated_at"] == "2026-02-01T00:00:00Z"
+    assert body[1]["title"] == "older"
+
+
+def test_a_bundle_with_broken_meta_is_skipped_and_the_rest_still_listed(
+    client: TestClient, project: Project, caplog: pytest.LogCaptureFixture
+) -> None:
+    place_meta(project, OLDER_ID, b"not json at all")
+    place_meta(project, NEWER_ID, NEWER_META_JSON)
+
+    with caplog.at_level(logging.WARNING):
+        res = client.get(list_url(project))
+
+    assert res.status_code == 200
+    body = res.json()
+    assert [item["figure_id"] for item in body] == [NEWER_ID]
+    warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 1
+    assert warnings[0].figure_id == OLDER_ID  # type: ignore[attr-defined]
+    assert warnings[0].project_id == str(project.id)  # type: ignore[attr-defined]
+
+
+def test_a_viewer_can_list_figures(
+    app: FastAPI, client: TestClient, db: Session
+) -> None:
+    owner = add_user(db)
+    project = add_project(db, owner)
+    place_meta(project, NEWER_ID, NEWER_META_JSON)
+    viewer = add_user(db)
+    add_member(db, project, viewer, ProjectRole.VIEWER)
+
+    authenticate_as(app, viewer)
+    res = client.get(list_url(project))
+
+    assert res.status_code == 200
+    assert [item["figure_id"] for item in res.json()] == [NEWER_ID]
+
+
+def test_a_stranger_listing_figures_is_404(
+    app: FastAPI, client: TestClient, db: Session
+) -> None:
+    owner = add_user(db)
+    project = add_project(db, owner)
+    place_meta(project, NEWER_ID, NEWER_META_JSON)
+
+    authenticate_as(app, add_user(db))
+    res = client.get(list_url(project))
 
     assert res.status_code == 404

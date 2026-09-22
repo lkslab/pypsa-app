@@ -2267,6 +2267,99 @@
     "title": "DirectoryListingResponse",
     "type": "object"
    },
+   "FigureListItemResponse": {
+    "description": "One bundle in a project's figure list: its meta plus the id it's\naddressed by.",
+    "properties": {
+     "caption": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Caption"
+     },
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "figure_id": {
+      "title": "Figure Id",
+      "type": "string"
+     },
+     "networks": {
+      "anyOf": [
+       {
+        "items": {
+         "format": "uuid",
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "const": "custom",
+        "type": "string"
+       }
+      ],
+      "title": "Networks"
+     },
+     "session_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Session Id"
+     },
+     "source": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source"
+     },
+     "subtitle": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Subtitle"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "title": "Updated At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "title",
+     "networks",
+     "created_at",
+     "updated_at",
+     "figure_id"
+    ],
+    "title": "FigureListItemResponse",
+    "type": "object"
+   },
    "FigureMetaResponse": {
     "description": "A bundle's `meta.json`, as served back to a client.",
     "properties": {
@@ -12558,6 +12651,56 @@
      }
     },
     "summary": "Get Project Diff File",
+    "tags": [
+     "projects"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/figures": {
+   "get": {
+    "description": "List a project's figure bundles, newest-updated first.",
+    "operationId": "list_project_figures_api_v1_projects__project_id__figures_get",
+    "parameters": [
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/FigureListItemResponse"
+         },
+         "title": "Response List Project Figures Api V1 Projects  Project Id  Figures Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Project Figures",
     "tags": [
      "projects"
     ]

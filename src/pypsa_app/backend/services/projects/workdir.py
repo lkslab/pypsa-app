@@ -332,6 +332,12 @@ PROJECT_FIGURES_DIR = "figures"
 PROJECT_FIGURE_ID_RE = re.compile(r"[0-9a-f]{32}")
 
 
+def project_figures_root(project: Project) -> Path:
+    """The `.pypsa-app/figures` dir holding every bundle. Pure path math, not
+    checked for existence."""
+    return app_dir(project) / PROJECT_FIGURES_DIR
+
+
 def project_figure_dir(project: Project, figure_id: str) -> Path:
     """The bundle dir a `figure_id` names, validated but not checked for
     existence. The id's grammar is the only check made here; a bundle's

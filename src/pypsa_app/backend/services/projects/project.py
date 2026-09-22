@@ -91,7 +91,11 @@ def project_contents(db: Session, project: Project) -> ProjectContents:
     """
     return ProjectContents(
         networks=list(
-            db.scalars(select(Network).where(Network.project_id == project.id)).all()
+            db.scalars(
+                select(Network)
+                .where(Network.project_id == project.id)
+                .order_by(Network.created_at.desc())
+            ).all()
         ),
         runs=list(db.scalars(select(Run).where(Run.project_id == project.id)).all()),
         reports=list(
