@@ -76,6 +76,14 @@ def test_entry_for_url_rejects_a_same_host_different_path_url() -> None:
     assert entry_for_url("https://github.com/lkslab/pypsa-earth") is None
 
 
+def test_entry_for_url_rejects_a_different_scheme() -> None:
+    assert entry_for_url("http://github.com/lkslab/pypsa-eur") is None
+
+
+def test_entry_for_url_rejects_a_different_host() -> None:
+    assert entry_for_url("https://example.com/lkslab/pypsa-eur") is None
+
+
 def test_supported_ids_lists_the_curated_ids() -> None:
     assert supported_ids() == ["pypsa-eur"]
 

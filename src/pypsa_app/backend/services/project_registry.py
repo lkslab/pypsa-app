@@ -79,9 +79,11 @@ def clone_and_register(
 ) -> str:
     """Clone ``workflow_url`` into ``path`` and register it, returning its id.
 
-    The flow body behind the clone-and-register task. Runs in a worker with its
-    own DB session, and refuses a target that holds anything, so a mistyped path
-    can never land a clone on top of the user's files.
+    ``workflow_url`` takes a catalog id or an http(s) URL; it is resolved via
+    `resolve_workflow_selection` before cloning. The flow body behind the
+    clone-and-register task. Runs in a worker with its own DB session, and
+    refuses a target that holds anything, so a mistyped path can never land a
+    clone on top of the user's files.
     """
     target = Path(path)
     _validate_clone_target(target)

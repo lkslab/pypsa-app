@@ -159,6 +159,37 @@ describe("ProjectOverview", () => {
     })
   })
 
+  it("pins a custom URL via POST to workspace", async () => {
+    fetchStub.route(
+      `/api/v1/projects/${ALPHA}`,
+      project({ workflow_url: null, workflow_ref: null, workflow_sha: null }),
+    )
+    fetchStub.route("/api/v1/workflows/", CATALOG)
+    fetchStub.route(`/api/v1/projects/${ALPHA}/workspace`, { status: "pending" }, 202)
+    renderOverview()
+
+    await screen.findByRole("heading", { name: "Alpha" })
+    await userEvent.click(screen.getByRole("combobox", { name: "Workflow to pin" }))
+    await userEvent.click(await screen.findByRole("option", { name: "Custom URL" }))
+
+    const pinButton = screen.getByRole("button", { name: "Pin" })
+    expect(pinButton).toBeDisabled()
+
+    await userEvent.type(
+      screen.getByRole("textbox", { name: "Workflow git URL" }),
+      "https://github.com/example/other-workflow",
+    )
+    expect(pinButton).not.toBeDisabled()
+    await userEvent.click(pinButton)
+
+    await waitFor(() => {
+      const req = fetchStub.requests.find(
+        (r) => r.method === "POST" && r.path === `/api/v1/projects/${ALPHA}/workspace`,
+      )
+      expect(req?.body).toEqual({ workflow: "https://github.com/example/other-workflow" })
+    })
+  })
+
   it("shows the catalog display name for a pinned catalog url", async () => {
     fetchStub.route(
       `/api/v1/projects/${ALPHA}`,

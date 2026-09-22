@@ -77,12 +77,20 @@ function WorkflowPinControl({
   useEffect(() => {
     if (preselected.current || defaultWorkflow === undefined) return
     preselected.current = true
-    const defaultsToModel = entries.some((e) => e.model === defaultWorkflow)
-    if (defaultsToModel) setSelected(defaultWorkflow)
-    else {
-      setSelected(CUSTOM_URL)
-      setUrl(defaultWorkflow)
+    if (entries.some((e) => e.model === defaultWorkflow)) {
+      setSelected(defaultWorkflow)
+      return
     }
+    // The default may itself be a raw URL that happens to name a catalog
+    // entry (e.g. an instance default pointing at its repo_url); prefer the
+    // catalog entry over a raw Custom URL prefill.
+    const matched = matchCatalogEntry(entries, defaultWorkflow)
+    if (matched) {
+      setSelected(matched.model)
+      return
+    }
+    setSelected(CUSTOM_URL)
+    setUrl(defaultWorkflow)
   }, [defaultWorkflow, entries])
 
   const isCustom = selected === CUSTOM_URL
@@ -198,7 +206,11 @@ export default function ProjectOverview({ projectId }: { projectId: string }) {
         <dt className="text-muted-foreground">Workflow</dt>
         <dd>
           {workflowUrl ? (
-            catalogEntry ? (
+            !catalog ? (
+              // Catalog still loading: show the bare url rather than guess
+              // "Custom" and have it flip to a display name once it lands.
+              <span>{workflowUrl}</span>
+            ) : catalogEntry ? (
               <span>{catalogEntry.display_name}</span>
             ) : (
               <span className="flex items-center gap-2">
