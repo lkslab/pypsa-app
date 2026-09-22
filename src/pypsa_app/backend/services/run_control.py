@@ -44,8 +44,8 @@ async def cancel_prefect_run(flow_run_id: uuid.UUID) -> None:
 
     Setting Cancelling rather than Cancelled hands the transition to Prefect's
     own orchestration and to the flow itself, which is what actually tears
-    down the snakemake process group (``process/supervise.py``'s
-    ``supervise``, run from the flow's ``finally``).
+    down the snakemake process group through the launcher, run from the
+    flow's ``finally``.
     """
     async with get_client() as client:
         with contextlib.suppress(ObjectNotFound):

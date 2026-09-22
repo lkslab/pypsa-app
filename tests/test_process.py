@@ -18,9 +18,7 @@ from pypsa_app.backend.process.command import (
     run_command,
     run_git,
 )
-from pypsa_app.backend.process.supervise import heartbeat, supervise
 from tests.helpers.git import git
-from tests.helpers.waiting import wait_for
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -132,62 +130,3 @@ def test_run_git_raises_git_error_on_a_bad_revision(tmp_path: Path) -> None:
 
     with pytest.raises(GitError):
         run_git(["rev-parse", "no-such-committish"], cwd=tmp_path)
-
-
-# --- supervise -------------------------------------------------------------
-
-
-def test_supervise_delivers_lines_in_order_and_returns_the_exit_code(
-    tmp_path: Path,
-) -> None:
-    lines: list[str] = []
-
-    rc = supervise(
-        ["sh", "-c", "echo one; echo two; exit 7"], cwd=tmp_path, on_line=lines.append
-    )
-
-    assert lines == ["one", "two"]
-    assert rc == 7
-
-
-def test_supervise_kills_the_process_group_when_on_line_raises(
-    tmp_path: Path,
-) -> None:
-    pidfile = tmp_path / "grandchild.pid"
-    argv = ["sh", "-c", f"sleep 30 & echo $! > {pidfile}; echo x; wait"]
-
-    class BoomError(Exception):
-        pass
-
-    def on_line(line: str) -> None:
-        raise BoomError(line)
-
-    with pytest.raises(BoomError):
-        supervise(argv, cwd=tmp_path, on_line=on_line)
-
-    grandchild_pid = wait_for(
-        lambda: int(pidfile.read_text().strip()) if pidfile.is_file() else None,
-        timeout=5.0,
-        message="grandchild pidfile was never written",
-    )
-    assert _wait_dead(grandchild_pid), "the workflow's grandchild outlived supervise"
-
-
-# --- heartbeat -------------------------------------------------------------
-
-
-def test_heartbeat_calls_beat_immediately_and_stops_after_the_context_exits() -> None:
-    calls: list[int] = []
-
-    with heartbeat(lambda: calls.append(1), interval=5.0):
-        wait_for(
-            lambda: True if calls else None,
-            timeout=2.0,
-            message="heartbeat never called beat immediately",
-        )
-        # Well inside the 5s interval: only the immediate call has landed.
-        assert calls == [1]
-
-    settled = len(calls)
-    time.sleep(0.2)
-    assert len(calls) == settled, "heartbeat kept calling beat after the context exited"
