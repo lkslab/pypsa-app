@@ -44,7 +44,6 @@ from pypsa_app.backend.services.projects.workdir import (
     write_baseline_config,
 )
 from pypsa_app.backend.services.runs.backend_registry import LOCAL_BACKEND_URL
-from pypsa_app.backend.services.runs.dispatch import RunCreateParams, dispatch_run
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.validation import InvalidPathError
@@ -401,6 +400,16 @@ async def ensure_baseline(
     Mirrors `create_agent_run`'s workflow handling: a registered project runs
     in place, a provisioned one runs its pinned workflow.
     """
+    # Lazy: services.runs.dispatch reaches tasks -> tasks.flows ->
+    # services.agent.turns -> services.agent.monitors -> services.agent.bundle,
+    # which imports the pure profile helpers back out of this module. An
+    # eager import here closes that cycle and breaks a cold import of this
+    # module; ensure_baseline is the only function that needs dispatch_run.
+    from pypsa_app.backend.services.runs.dispatch import (  # noqa: PLC0415
+        RunCreateParams,
+        dispatch_run,
+    )
+
     if backend.url != LOCAL_BACKEND_URL:
         msg = "Baseline runs execute on the local backend only in this phase"
         raise BaselineError(msg)
