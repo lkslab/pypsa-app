@@ -1,9 +1,8 @@
 """Dispatch a subagent as a child session, one turn deep.
 
-The fourth sanctioned backend->agent import (documented in ``CLAUDE.md``),
-``DEPTH_CAP`` is phase 1's own nesting bound, read here rather than
-duplicated so the backend and the agent service always agree on it.
-``dispatch_subagent`` is the sync half of the back-channel dispatch route
+``DEPTH_CAP``, taken from ``agent.contract``, is phase 1's own nesting bound,
+read here rather than duplicated so the backend and the agent service always
+agree on it. ``dispatch_subagent`` is the sync half of the back-channel dispatch route
 (``routes/agent/backchannel/subagents.py``), which starts the child turn
 itself since only the route has the running event loop ``TurnRegistry.start``
 needs. ``subagent_block`` recovers the same input for a resumed child turn,
@@ -17,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
 
-from agent.subagents import DEPTH_CAP
+from agent.contract import DEPTH_CAP
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import AgentMessage, AgentSession, MonitorKind, utcnow
 from pypsa_app.backend.services.agent.monitors import arm_monitor

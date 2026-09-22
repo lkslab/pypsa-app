@@ -1,4 +1,4 @@
-"""Shared citation resolver: the one sanctioned backend->agent import.
+"""Shared citation resolver: the referee's own allowed edge into the agent package.
 
 Retrieval and every post-run checker resolve a bundle's `justified_by`
 through this module. A citation names a book, a recipe (or method) slug,

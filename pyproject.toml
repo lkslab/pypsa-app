@@ -96,6 +96,9 @@ dev = [
     "coverage>=7.14.1,<8",
     "pre-commit>=4.6.0",
     "respx>=0.22,<0.24",
+    # Mechanical enforcement of the import-direction rules CLAUDE.md states in
+    # prose, run as a pre-commit hook over [tool.importlinter] below.
+    "import-linter>=2.3,<3",
     # The snakedispatch launcher's standalone logger plugin builds on this
     # interface package to emit run events as JSONL.
     "snakemake-interface-logger-plugins>=2.1,<3",
@@ -177,6 +180,102 @@ omit = ["tests/*", "src/pypsa_app/backend/alembic/*"]
 [tool.coverage.report]
 exclude_also = [
     "if TYPE_CHECKING:",
+]
+
+[tool.importlinter]
+# The import-direction rules CLAUDE.md states in prose, made mechanical.
+# Run via the local `lint-imports` pre-commit hook. grimp (the graph builder
+# behind this) parses every .py under these three packages, including the
+# knowledge submodule's standalone QA scripts under
+# src/pypsa_app/knowledge/cookbooks/**/_qa/ - none of them import fastapi,
+# pypsa_app.backend.api, agent or snakedispatch, so no contract below needs to
+# carve them out.
+root_packages = ["pypsa_app", "agent", "snakedispatch"]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "backend-layers"
+type = "layers"
+layers = [
+    "pypsa_app.backend.api",
+    "pypsa_app.backend.services : pypsa_app.backend.tasks",
+    "pypsa_app.backend.process : pypsa_app.backend.utils",
+]
+
+[[tool.importlinter.contracts]]
+name = "lower-layers-never-see-fastapi"
+type = "forbidden"
+source_modules = [
+    "pypsa_app.backend.services",
+    "pypsa_app.backend.tasks",
+    "pypsa_app.backend.filters",
+    "pypsa_app.backend.utils",
+    "pypsa_app.backend.schemas",
+    "pypsa_app.backend.observability",
+    "pypsa_app.backend.referee",
+    "pypsa_app.backend.process",
+]
+forbidden_modules = ["fastapi", "pypsa_app.backend.api"]
+
+[[tool.importlinter.contracts]]
+name = "launcher-standalone"
+type = "forbidden"
+source_modules = ["snakedispatch"]
+forbidden_modules = ["pypsa_app", "agent"]
+
+[[tool.importlinter.contracts]]
+name = "launcher-internals-confined"
+type = "forbidden"
+source_modules = ["pypsa_app"]
+forbidden_modules = [
+    "snakedispatch.backend",
+    "snakedispatch.transports",
+    "snakedispatch.transport",
+    "snakedispatch.config",
+]
+# The local ComputeBackend adapter is the one module allowed to reach into the
+# launcher's own internals; everywhere else speaks the launcher only through
+# the ComputeBackend protocol.
+ignore_imports = [
+    "pypsa_app.backend.services.compute.local -> snakedispatch.backend",
+    # The actual import is `from snakedispatch.transports.process import
+    # ProcessTransport`, so the edge import-linter resolves is the submodule,
+    # not the transports package itself.
+    "pypsa_app.backend.services.compute.local -> snakedispatch.transports.process",
+    "pypsa_app.backend.services.compute.local -> snakedispatch.transport",
+    "pypsa_app.backend.services.compute.local -> snakedispatch.config",
+]
+
+[[tool.importlinter.contracts]]
+name = "backend-imports-agent-via-contract"
+type = "forbidden"
+source_modules = ["pypsa_app"]
+forbidden_modules = ["agent"]
+# The sanctioned backend->agent edges: agent.contract is the one eager import
+# surface (session.py, subagents.py, client.py), client.py's local-mode
+# transport also takes agent.loop lazily, and referee/citations.py resolves
+# citations through the same knowledge loaders and policy registry as
+# retrieval.
+ignore_imports = [
+    "pypsa_app.backend.services.agent.client -> agent.loop",
+    "pypsa_app.backend.services.agent.client -> agent.contract",
+    "pypsa_app.backend.services.agent.session -> agent.contract",
+    "pypsa_app.backend.services.agent.subagents -> agent.contract",
+    "pypsa_app.backend.referee.citations -> agent.knowledge",
+    "pypsa_app.backend.referee.citations -> agent.registry",
+]
+
+[[tool.importlinter.contracts]]
+name = "agent-imports-launcher-public-only"
+type = "forbidden"
+source_modules = ["agent"]
+forbidden_modules = ["snakedispatch"]
+ignore_imports = [
+    "agent.sandbox -> snakedispatch.control",
+    "agent.sandbox -> snakedispatch.vmhost",
+    "agent.sandbox -> snakedispatch.vmimage",
+    # Replaced by snakedispatch.guest in child 3 (issue #95).
+    "agent.sandbox -> snakedispatch.transports.microvm",
 ]
 
 [tool.ruff]

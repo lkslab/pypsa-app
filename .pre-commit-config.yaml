@@ -76,3 +76,9 @@ repos:
     language: system
     files: ^(src/pypsa_app/|scripts/dump_openapi\.py)
     pass_filenames: false
+  - id: lint-imports
+    name: import contracts hold
+    entry: uv run lint-imports
+    language: system
+    pass_filenames: false
+    files: ^(src/.*\.py|pyproject\.toml)$
