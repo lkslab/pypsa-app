@@ -16,7 +16,7 @@ from tests.integration.conftest import FIXTURE_WORKFLOW_URL
 
 def test_catalog_lists_pypsa_eur(api: httpx.Client) -> None:
     """The seeded pypsa-eur entry names its fork and carries a resolvable pin."""
-    listing = api.get("/api/v1/workflows")
+    listing = api.get("/api/v1/workflows/")
     assert listing.status_code == 200, listing.text
     body = listing.json()
     entries = body["entries"]
@@ -35,7 +35,7 @@ def test_workspace_pins_catalog_model(
     pin `pin_workspace_workflow` writes synchronously, before the background
     clone even starts, never polling the workspace to `ready`.
     """
-    listing = api.get("/api/v1/workflows")
+    listing = api.get("/api/v1/workflows/")
     assert listing.status_code == 200, listing.text
     pypsa_eur = next(e for e in listing.json()["entries"] if e["model"] == "pypsa-eur")
 
