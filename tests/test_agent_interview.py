@@ -106,3 +106,38 @@ def test_consultant_carries_the_dispatch_rule() -> None:
     assert "specialist's brief arrives later in a resume message" in normalized
     assert "retried narrower or" in normalized
     assert "Never poll for a dispatched specialist" in normalized
+
+
+def test_consultant_names_the_chart_directives_and_row_container() -> None:
+    """Both directive forms and the row container that lays them out side
+    by side, per Task 8's Reports and charts paragraph."""
+    assert '::plot{kind="' in CONSULTANT
+    assert '::figure{id="' in CONSULTANT
+    assert ":::row" in CONSULTANT
+
+
+def test_consultant_names_the_frame_attributes() -> None:
+    for attr in ("title", "subtitle", "caption", "source"):
+        assert attr in CONSULTANT
+
+
+def test_consultant_carries_the_no_inline_data_rule() -> None:
+    normalized = " ".join(CONSULTANT.split())
+    assert "never inline chart data" in normalized
+    assert "table of numbers pasted in as a chart" in normalized
+    assert "image embed" in normalized
+
+
+def test_consultant_names_query_network_before_quoting_a_number() -> None:
+    normalized = " ".join(CONSULTANT.split())
+    assert "query_network" in normalized
+    assert "before quoting any number" in normalized
+    assert "static_<component>" in normalized
+    assert "dim_snapshot" in normalized
+
+
+def test_consultant_reports_report_format_and_save_report() -> None:
+    normalized = " ".join(CONSULTANT.split())
+    assert "never a `# ` title line" in normalized
+    assert "save_report" in normalized
+    assert "renames it" in normalized

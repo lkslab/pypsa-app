@@ -59,3 +59,18 @@ def test_study_does_not_duplicate_exec_dispatch_guidance() -> None:
     visible whenever exec is on, study active or not."""
     assert "Apache ECharts" not in STUDY
     assert "promote_network" not in STUDY
+
+
+def test_study_names_render_plot_and_create_figure_not_the_embed_syntax() -> None:
+    """Validation and Results name the directive tools instead of the old
+    attach_figure embed-plus-italic-caption-line convention."""
+    assert "render_plot" in STUDY
+    assert "create_figure" in STUDY
+    assert "attach_figure" not in STUDY
+    assert "italic caption" not in STUDY
+
+
+def test_study_reports_no_title_line_and_session_name() -> None:
+    normalized = " ".join(STUDY.split())
+    assert "no title line" in normalized
+    assert "session's own name" in normalized

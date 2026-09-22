@@ -351,3 +351,58 @@ def test_figure_guide_carves_sankey_out_of_the_dataset_recommendation() -> None:
     assert "sankey" not in FIGURE_GUIDE.split("Sankey is the one exception")[0]
     assert "nodes and links" in FIGURE_GUIDE
     assert "For a dataset-driven chart, never put row data" in FIGURE_GUIDE
+
+
+def test_figure_guide_describes_the_script_convention() -> None:
+    """The script writes its figure.json to sys.argv[1], reading the
+    record's own directory layout, per Task 8."""
+    assert "sys.argv[1]" in FIGURE_GUIDE
+    assert "manifest.json" in FIGURE_GUIDE
+    assert "dims/snapshots.parquet" in FIGURE_GUIDE
+    assert "dims/components/<Type>.parquet" in FIGURE_GUIDE
+    assert "dims/connections/<Type>.parquet" in FIGURE_GUIDE
+    assert "inputs/<attribute>.parquet" in FIGURE_GUIDE
+    assert "outputs/<attribute>.parquet" in FIGURE_GUIDE
+    for column in (
+        "name",
+        "bus",
+        "snapshot",
+        "period",
+        "scenario",
+        "attribute",
+        "breakpoint",
+        "value",
+    ):
+        assert column in FIGURE_GUIDE
+
+
+def test_figure_guide_prefers_render_plot_over_a_script() -> None:
+    assert "render_plot" in FIGURE_GUIDE
+    assert "list_plots" in FIGURE_GUIDE
+    assert "regenerate_figure" in FIGURE_GUIDE
+
+
+def test_figure_guide_drops_the_write_file_attach_figure_workflow() -> None:
+    """Stale wording (Task 8's known-stale spot): figure.json is no longer
+    written with write_file and attached with attach_figure, and there is no
+    figure_id re-attach-replaces-in-place claim -- create_figure/
+    regenerate_figure own the whole round trip now."""
+    assert "attach_figure" not in FIGURE_GUIDE
+    assert "write_file" not in FIGURE_GUIDE
+    assert "replaces the chart in place" not in FIGURE_GUIDE
+
+
+async def test_figure_guide_absent_without_exec_config(deps: TurnDeps) -> None:
+    deps.exec_config = None
+
+    instructions = tools.project_instructions(run_context(deps))
+
+    assert FIGURE_GUIDE not in instructions
+
+
+async def test_figure_guide_absent_without_project(deps: TurnDeps) -> None:
+    deps.project = None
+
+    instructions = tools.project_instructions(run_context(deps))
+
+    assert FIGURE_GUIDE not in instructions
