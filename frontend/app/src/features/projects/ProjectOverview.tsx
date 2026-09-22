@@ -5,7 +5,7 @@
  * are the same three lists `SidebarExplorer` renders, just wider.
  */
 import { type ReactNode, useEffect, useRef, useState } from "react"
-import { FileText, MessageSquare, Play, Upload } from "lucide-react"
+import { FileText, MessageSquare, Play, Plus, Upload } from "lucide-react"
 import { toast } from "sonner"
 import { Empty, ErrorState, Row } from "@/components/list-rows"
 import { ListShell } from "@/components/list-page"
@@ -19,6 +19,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { requestNewChat } from "@/features/assistant"
 import type { WorkflowCatalogEntryResponse } from "@/lib/api/client"
 import {
+  createProjectReport,
   useCreateWorkspace,
   useProject,
   useProjectContents,
@@ -32,10 +33,13 @@ import { useAuth } from "@/stores/auth"
 import { showDialog } from "@/stores/dialogs"
 import { openTab, tabKey, useVisibleTabKeys, type TabDescriptor } from "@/stores/tabs"
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-1">
-      <h2 className="px-1 text-xs font-medium text-muted-foreground">{title}</h2>
+      <div className="flex items-center justify-between">
+        <h2 className="px-1 text-xs font-medium text-muted-foreground">{title}</h2>
+        {action}
+      </div>
       <div className="flex flex-col">{children}</div>
     </div>
   )
@@ -311,7 +315,25 @@ export default function ProjectOverview({ projectId }: { projectId: string }) {
           )}
         </Section>
 
-        <Section title="Reports">
+        <Section
+          title="Reports"
+          action={
+            editable && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  void createProjectReport(projectId).then((report) => {
+                    if (report) open({ kind: "report", reportId: report.id })
+                  })
+                }}
+              >
+                <Plus />
+                New report
+              </Button>
+            )
+          }
+        >
           {reports.length === 0 ? (
             <Empty>No reports yet</Empty>
           ) : (

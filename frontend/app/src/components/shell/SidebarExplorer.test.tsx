@@ -12,6 +12,8 @@ import { beforeEach, afterEach, describe, expect, it, vi } from "vitest"
 import { AppShell } from "@/components/shell/AppShell"
 import { ProjectAssistantPanel } from "@/features/assistant"
 import { WorkspaceFrame } from "@/features/workspace/WorkspaceFrame"
+import { ProjectUrlSync } from "@/features/workspace/WorkspaceShell"
+import { queryClient } from "@/lib/api/query-client"
 import { AuthProvider } from "@/stores/auth-provider"
 import { groupsOf, useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
@@ -32,20 +34,20 @@ const PROJECTS = "/api/v1/projects/"
 const ALPHA = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 const SESSIONS_PATH = "/api/v1/agent/sessions/"
 
+const projectSummary = (id: string, name: string, effective_role: "owner" | "editor" | "viewer" = "owner") => ({
+  id,
+  name,
+  effective_role,
+  instance_visible: false,
+  is_personal: false,
+  via_admin: false,
+  path_missing: false,
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+})
+
 const projectList = (id: string, name: string, effective_role: "owner" | "editor" | "viewer" = "owner") => ({
-  data: [
-    {
-      id,
-      name,
-      effective_role,
-      instance_visible: false,
-      is_personal: false,
-      via_admin: false,
-      path_missing: false,
-      created_at: "2026-01-01T00:00:00Z",
-      updated_at: "2026-01-01T00:00:00Z",
-    },
-  ],
+  data: [projectSummary(id, name, effective_role)],
   meta: { ...LIST_META, total: 1, count: 1 },
 })
 
@@ -378,5 +380,92 @@ describe("SidebarExplorer chat rows (routed shell)", () => {
 
     await within(explorer()).findByText("Grid capacity")
     expect(within(explorer()).queryByRole("button", { name: "New chat" })).not.toBeInTheDocument()
+  })
+})
+
+describe("SidebarExplorer New report button", () => {
+  it("shows New report for an editor", async () => {
+    fetchStub.route("/api/v1/projects/A", projectSummary("A", "Alpha", "editor"))
+    renderExplorer()
+
+    expect(await screen.findByRole("button", { name: "New report" })).toBeInTheDocument()
+  })
+
+  it("hides New report for a viewer", async () => {
+    fetchStub.route("/api/v1/projects/A", projectSummary("A", "Alpha", "viewer"))
+    renderExplorer()
+
+    await screen.findByText("Reports")
+    expect(screen.queryByRole("button", { name: "New report" })).not.toBeInTheDocument()
+  })
+
+  // createProjectReport invalidates through the app's own singleton query
+  // client (lib/api/query-client.ts), not a hook-scoped one, so only this test
+  // mounts against that same client rather than the isolated testQueryClient()
+  // renderExplorer otherwise uses. `open(desc)`'s membership check reads
+  // whatever contents the click's own render closed over, so a brand-new
+  // report is a "stranger" at click time and `open` navigates to its URL
+  // instead of opening a tab directly; ProjectUrlSync (mounted the same way
+  // WorkspaceShell mounts it in the real app) is what settles that URL into a
+  // tab once the invalidated contents refetch confirms membership, so it has
+  // to be mounted here too for the click to end in a tab.
+  it("creates a report on click and opens it as a tab", async () => {
+    queryClient.clear()
+    // The file's own beforeEach preselects "A" as the active project via a raw
+    // setState, which never runs the setActiveProject reducer that seeds its
+    // tab slice. ProjectUrlSync's own mount effect calls that reducer too, but
+    // its early-return-when-unchanged guard then no-ops since "A" already
+    // looks active, leaving projectLocation computing "/" for a sliceless
+    // project and redirecting there. Starting from no active project lets
+    // ProjectUrlSync's own mount create the slice, the way landing on a
+    // project fresh does in the real app.
+    useTabStore.setState({ projects: {}, activeProjectId: null })
+    fetchStub.route("/api/v1/projects/A", projectSummary("A", "Alpha", "editor"))
+    fetchStub.route(
+      "/api/v1/reports/",
+      {
+        id: "r1",
+        name: "New report",
+        markdown: "",
+        project_id: "A",
+        effective_role: "editor",
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+      },
+      200,
+    )
+    fetchStub.route("/api/v1/projects/A/contents", () =>
+      fetchStub.requests.some((r) => r.method === "POST" && r.path === "/api/v1/reports/")
+        ? { ...EMPTY_CONTENTS, reports: [{ id: "r1", name: "New report" }] }
+        : EMPTY_CONTENTS,
+    )
+    render(
+      <MemoryRouter initialEntries={["/projects/A"]}>
+        <QueryClientProvider client={queryClient}>
+          <Routes>
+            <Route
+              path="projects/:projectId/*"
+              element={
+                <>
+                  <SidebarExplorer expanded />
+                  <ProjectUrlSync />
+                </>
+              }
+            />
+          </Routes>
+        </QueryClientProvider>
+      </MemoryRouter>,
+    )
+
+    await userEvent.click(await screen.findByRole("button", { name: "New report" }))
+
+    await waitFor(() => {
+      const req = fetchStub.requests.find((r) => r.method === "POST" && r.path === "/api/v1/reports/")
+      expect(req?.body).toEqual({ name: "New report", project_id: "A", markdown: "" })
+    })
+    await waitFor(() =>
+      expect(groupsOf(useTabStore.getState())[0].entries.map((e) => e.key)).toEqual(["report:r1"]),
+    )
+    queryClient.clear()
   })
 })
