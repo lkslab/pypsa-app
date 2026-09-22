@@ -22,9 +22,9 @@ import { ChartFrame, type ChartFrameAttrs, type ChartFrameDefaults } from "./Cha
 
 /** The frame's error/empty slot, in either of its two tones, `error` for
  * something actually wrong (load failed), `muted` for the merely-not-there
- * 404 placeholder. Shared with `FigureNodeView`'s own id/project checks,
- * which render the same tones for a directive-level problem this component
- * never sees. */
+ * 404 placeholder. Shared with `PlotChart`'s own render-error slot and
+ * `FigureNodeView`'s id/project checks, which render the same tones for a
+ * directive-level problem this component never sees. */
 export function Placeholder({
   height,
   tone,
@@ -103,13 +103,20 @@ export function FigureChart({
     },
     [spec, colorFor],
   )
-  const loadFailed = (query.isError && !notFound) || !!bindError
+  // A non-404 meta.json failure is folded into the same slot figure.json's own failure uses,
+  // rather than silently rendering with empty defaults, a 404 there is not one (a bundle
+  // created before phase 3 wrote meta.json for real, same non-retried "definitive none" as
+  // figure.json's own 404).
+  const metaFailed = metaQuery.isError && !(metaQuery.error instanceof ApiError && metaQuery.error.status === 404)
+  const loadFailed = (query.isError && !notFound) || metaFailed || !!bindError
 
   const defaults: ChartFrameDefaults = {
     title: meta?.title ?? null,
     subtitle: meta?.subtitle ?? null,
     caption: meta?.caption ?? null,
-    source: meta?.source ?? networkName ?? "custom",
+    // "custom" only once the bundle itself says so, never a placeholder for a network name
+    // that just hasn't loaded yet (or 404ed) — ChartFrame renders nothing for a null source.
+    source: meta?.source ?? (meta?.networks === "custom" ? "custom" : (networkName ?? null)),
   }
 
   useEffect(() => {
@@ -128,7 +135,7 @@ export function FigureChart({
       {query.isPending && <div className="animate-pulse rounded-md bg-muted" style={{ height }} />}
       {notFound && <Placeholder height={height} tone="muted">This figure is unavailable.</Placeholder>}
       {loadFailed && <Placeholder height={height} tone="error">Could not load this figure.</Placeholder>}
-      {boundOption && (
+      {!loadFailed && boundOption && (
         <div style={{ height }}>
           <EChart option={boundOption} onInit={setChart} />
         </div>

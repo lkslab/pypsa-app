@@ -45,9 +45,11 @@ export interface ChartPillActions {
   onDelete: () => void
   /** The primary action shown in place of Parameters when `kind` is undefined, `FigureNodeView`'s
    * Regenerate. `run` queues the task, `pending` keeps the button busy (a spinner, no repeat
-   * clicks) until it settles. Undefined falls back to a plain disabled Parameters button, a node
+   * clicks) until it settles. `disabled` is the directive-level reason it can't run at all yet (no
+   * id, no project), a plain disabled Regenerate rather than a spinner or a fall-back to the plot
+   * node's Parameters wording. Undefined falls back to a plain disabled Parameters button, a node
    * kind that resolves to neither a registered kind nor a figure. */
-  regenerate?: { run: () => void; pending: boolean }
+  regenerate?: { run: () => void; pending: boolean; disabled?: boolean }
 }
 
 function WidthControl({ value, onChange }: { value: WidthClass; onChange: (w: WidthClass) => void }) {
@@ -106,7 +108,7 @@ export function ChartPill({
           variant="ghost"
           size="icon-sm"
           className="rounded-full"
-          disabled={actions.regenerate.pending}
+          disabled={actions.regenerate.pending || actions.regenerate.disabled}
           onClick={actions.regenerate.run}
         >
           {actions.regenerate.pending ? <Loader2 className="animate-spin" /> : <RefreshCw />}

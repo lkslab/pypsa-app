@@ -168,6 +168,16 @@ describe("FigureNodeView", () => {
     expect(http.requests).toHaveLength(0)
   })
 
+  it("shows a disabled Regenerate, not the plot node's Parameters wording, for a figure naming no id", () => {
+    const { editor } = mount("::figure{}")
+
+    editor.commands.setNodeSelection(figurePos(editor))
+
+    const regenerate = screen.getByRole("button", { name: "Regenerate" })
+    expect(regenerate).toBeDisabled()
+    expect(screen.queryByRole("button", { name: "Parameters" })).not.toBeInTheDocument()
+  })
+
   it("shows an active Regenerate in place of Parameters", async () => {
     http.route(figureRoute("fig1"), SPEC, 200)
 

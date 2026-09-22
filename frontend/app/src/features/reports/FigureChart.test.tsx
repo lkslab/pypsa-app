@@ -99,6 +99,8 @@ describe("FigureChart", () => {
 
     expect(await screen.findByText("Meta title")).toBeInTheDocument()
     expect(screen.getByText("Meta subtitle")).toBeInTheDocument()
+    expect(screen.getByText("Meta caption")).toBeInTheDocument()
+    expect(screen.getByText("Source: Meta source")).toBeInTheDocument()
     await waitFor(() => expect(init).toHaveBeenCalled())
   })
 
@@ -166,5 +168,50 @@ describe("FigureChart", () => {
     mount()
 
     expect(await screen.findByText("Source: custom")).toBeInTheDocument()
+  })
+
+  it("does not show custom for a network-backed bundle before the network resolves", async () => {
+    http.route(figureRoute(), SPEC, 200)
+    http.route(
+      metaRoute(),
+      {
+        title: "Meta title",
+        networks: [NETWORK_ID],
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+      },
+      200,
+    )
+    // The network itself never resolves in this test, the bundle still names one, so the
+    // source line must stay blank rather than read the "custom" literal meant only for a
+    // bundle that names no network at all.
+    http.route(`/api/v1/networks/${NETWORK_ID}/components/Carrier`, {
+      columns: [],
+      component: "Carrier",
+      data: [],
+      dtypes: {},
+      index: [],
+      limit: 500,
+      offset: 0,
+      total: 0,
+    })
+
+    mount()
+
+    await waitFor(() => expect(init).toHaveBeenCalled())
+    expect(screen.queryByText("Source: custom", { exact: false })).not.toBeInTheDocument()
+    expect(screen.queryByText(/^Source:/)).not.toBeInTheDocument()
+  })
+
+  it("shows the load-failed slot when meta.json fails with a non-404 error, even though figure.json itself loaded fine", async () => {
+    http.route(figureRoute(), SPEC, 200)
+    http.route(metaRoute(), { detail: "boom" }, 500)
+
+    mount()
+
+    // The meta query retries once with backoff (same rule `useProjectFigure` uses), the figure
+    // itself can render briefly in the meantime; the error slot winning once meta's retry
+    // exhausts is the behaviour under test, not the absence of any earlier flash.
+    expect(await screen.findByText("Could not load this figure.", {}, { timeout: 3000 })).toBeInTheDocument()
   })
 })

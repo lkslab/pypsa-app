@@ -159,6 +159,23 @@ describe("ChartPill", () => {
     expect(run).not.toHaveBeenCalled()
   })
 
+  it("disables Regenerate, no spinner, when the action itself is marked disabled", async () => {
+    const run = vi.fn()
+    render(
+      <ChartPill
+        inRow={false}
+        widthValue="full"
+        onWidth={vi.fn()}
+        actions={actions({ kind: undefined, regenerate: { run, pending: false, disabled: true } })}
+      />,
+    )
+
+    const regenerate = screen.getByRole("button", { name: "Regenerate" })
+    expect(regenerate).toBeDisabled()
+    await userEvent.click(regenerate)
+    expect(run).not.toHaveBeenCalled()
+  })
+
   it("opens a fullscreen dialog hosting a second chart off the same option", async () => {
     render(<ChartPill inRow={false} widthValue="full" onWidth={vi.fn()} actions={actions({ title: "My chart" })} />)
     expect(init).not.toHaveBeenCalled()

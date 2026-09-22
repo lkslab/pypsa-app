@@ -224,7 +224,9 @@ export function useProjectFigureMeta(projectId: string | undefined, figureId: st
  * Queue a rerun of a bundle's stored script, the human pill's Regenerate. Plain async rather
  * than a mutation hook, so a caller owns its own pending state (`useMutation` wrapping this),
  * the same split `useRegisterProject` draws between `runTask` and the hook around it. Once the
- * task settles, both the bundle's `figure.json` and its `meta.json` are stale.
+ * task settles, both the bundle's `figure.json` and its `meta.json` are stale, and invalidating
+ * `projectFigure` alone covers both, `projectFigureMeta`'s key is nested under it, so the
+ * default prefix match already reaches it.
  */
 export async function regenerateProjectFigure(projectId: string, figureId: string): Promise<void> {
   await runTask(async () =>
@@ -235,7 +237,6 @@ export async function regenerateProjectFigure(projectId: string, figureId: strin
     ),
   )
   queryClient.invalidateQueries({ queryKey: keys.projectFigure(projectId, figureId) })
-  queryClient.invalidateQueries({ queryKey: keys.projectFigureMeta(projectId, figureId) })
 }
 
 /**

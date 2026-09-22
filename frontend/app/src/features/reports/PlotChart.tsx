@@ -18,6 +18,7 @@ import { useCarrierColors } from "@/lib/registry/carriers"
 import { bindPlotOption } from "./bind-option"
 import { chartHeight, type WidthClass } from "./chart-heights"
 import { ChartFrame, type ChartFrameAttrs, type ChartFrameDefaults } from "./ChartFrame"
+import { Placeholder } from "./FigureChart"
 import { usePlotRender } from "./plot-render"
 
 export function PlotChart({
@@ -86,12 +87,9 @@ export function PlotChart({
     >
       {render.status === "loading" && <div className="animate-pulse rounded-md bg-muted" style={{ height }} />}
       {render.status === "error" && (
-        <div
-          className="flex items-center justify-center rounded-md border border-destructive/30 bg-destructive/5 p-4 text-center text-sm text-destructive"
-          style={{ height }}
-        >
+        <Placeholder height={height} tone="error">
           {render.error}
-        </div>
+        </Placeholder>
       )}
       {render.status === "ok" && boundOption && (
         <div style={{ height }}>

@@ -89,7 +89,9 @@ export function FigureNodeView({ node, editor, getPos, updateAttributes, deleteN
               option,
               title: pillTitle,
               onDelete: deleteNode,
-              regenerate: ready ? { run: () => regenerate.mutate(), pending: regenerate.isPending } : undefined,
+              regenerate: ready
+                ? { run: () => regenerate.mutate(), pending: regenerate.isPending }
+                : { run: () => {}, pending: false, disabled: true },
             }}
           />
         )}
