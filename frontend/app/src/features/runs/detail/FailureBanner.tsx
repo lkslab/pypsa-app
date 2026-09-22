@@ -125,8 +125,10 @@ export function FailureBanner({
           {wildcardEntries.length > 0 && (
             <div className="flex flex-wrap gap-1">
               {wildcardEntries.map(([k, v]) => (
-                <Badge key={k} variant="outline" className="font-mono text-xs">
-                  {k}={String(v)}
+                <Badge key={k} variant="outline">
+                  <span className="font-mono">
+                    {k}={String(v)}
+                  </span>
                 </Badge>
               ))}
             </div>

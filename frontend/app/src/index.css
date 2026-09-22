@@ -195,6 +195,7 @@
     "Liberation Mono", "Courier New", monospace;
   --text-2xs: 11px;
   --text-2xs--line-height: 16px;
+  --text-caption: 12.5px;
   --text-panel: 13px;
   --text-panel--line-height: 20px;
   --radius-sm: calc(var(--radius) - 4px);
@@ -210,6 +211,10 @@
   --shadow-xl: var(--shadow-xl);
   --shadow-2xl: var(--shadow-2xl);
   --animate-text-shimmer: text-shimmer 1.8s linear infinite;
+  /* Recurring grid templates, on the scale so they read as tokens rather than
+     arbitrary-value classes: a label/value pair, and the settings two-column. */
+  --grid-template-columns-fields: auto 1fr;
+  --grid-template-columns-settings: 14rem minmax(0, 1fr);
 }
 
 /* Sweep for <Shimmer>, which paints text through a moving gradient. */
@@ -220,6 +225,48 @@
   to {
     background-position: -200% 0;
   }
+}
+
+/* Token-referencing values kept off arbitrary-value classes: the row-hover tint
+   and the header/tab hairlines carry theme colours, so they live in a registered
+   utility (composable with variants like group-hover/row: and md:) rather than a
+   `bg-[color-mix(...)]` / `shadow-[...var()]` class inline. */
+@utility bg-row-hover {
+  background-color: color-mix(in oklab, var(--muted) 50%, var(--card));
+}
+@utility bg-row-hover-canvas {
+  background-color: color-mix(in oklab, var(--muted) 50%, var(--background));
+}
+@utility shadow-header-rule {
+  box-shadow: 0 1px 0 0 var(--border);
+}
+@utility shadow-tab-active {
+  box-shadow: inset 0 1px 0 0 var(--primary);
+}
+
+/* Viewport- and percentage-based sizes with no home on the spacing scale, kept
+   as registered utilities (so no-arbitrary-values need not special-case them and
+   Tailwind variants still apply) rather than `h-[85vh]`-style classes. */
+@utility h-viewport-60 {
+  height: 60vh;
+}
+@utility h-viewport-80 {
+  height: 80vh;
+}
+@utility h-viewport-85 {
+  height: 85vh;
+}
+@utility max-w-viewport-85 {
+  max-width: 85vw;
+}
+@utility max-w-80p {
+  max-width: 80%;
+}
+@utility max-h-50p {
+  max-height: 50%;
+}
+@utility z-overlay {
+  z-index: 5;
 }
 
 @layer base {

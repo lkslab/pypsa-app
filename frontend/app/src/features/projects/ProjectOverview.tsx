@@ -97,7 +97,7 @@ export default function ProjectOverview({ projectId }: { projectId: string }) {
         )
       }
     >
-      <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-sm">
+      <dl className="grid grid-cols-fields gap-x-6 gap-y-1.5 text-sm">
         <dt className="text-muted-foreground">Workflow</dt>
         <dd>
           {project.workflow_url ?? <span className="text-muted-foreground">Not pinned</span>}
