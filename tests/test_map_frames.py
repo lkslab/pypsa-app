@@ -13,7 +13,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import duckdb
 import pandas as pd
 import pypsa
 import pytest
@@ -27,7 +26,12 @@ from pypsa_app.backend.api.routes.networks import router as networks_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Network
 from pypsa_app.backend.services import record as record_module
-from tests.helpers.networks import dispatch_network, solved, write_record_network
+from tests.helpers.networks import (
+    dispatch_network,
+    rewrite_snapshot_axis_as_positions,
+    solved,
+    write_record_network,
+)
 
 if TYPE_CHECKING:
     import uuid
@@ -444,41 +448,6 @@ def test_the_unit_is_taken_when_the_buses_share_one(
 # --- a non-timestamp snapshot axis --------------------------------------
 
 
-def _rewrite_snapshot_axis_as_positions(record_path: Path) -> None:
-    """Replace a record's timestamp snapshot axis with its 0-based positions.
-
-    Rewrites every parquet file under `record_path` carrying a `snapshot`
-    column (the dim axis, `inputs/`, `outputs/`) consistently, so the record
-    reads as though solved against an integer snapshot axis. A test-only
-    rewrite: production code never mutates a record after writing.
-    """
-    con = duckdb.connect()
-    dim_file = record_path / "dims" / "snapshots.parquet"
-    mapping = con.execute(
-        "SELECT snapshot, row_number() OVER (ORDER BY snapshot) - 1 AS pos "
-        f"FROM read_parquet('{dim_file}')"
-    ).fetchdf()
-    position_of = dict(zip(mapping["snapshot"], mapping["pos"], strict=True))
-
-    def _rewrite(path: Path, *, as_int: bool) -> None:
-        frame = con.execute(f"SELECT * FROM read_parquet('{path}')").fetchdf()
-        if "snapshot" not in frame.columns:
-            return
-        frame["snapshot"] = frame["snapshot"].map(position_of)
-        if as_int:
-            frame["snapshot"] = frame["snapshot"].astype("int64")
-        con.register("_tmp", frame)
-        con.execute(f"COPY _tmp TO '{path}' (FORMAT PARQUET)")
-        con.unregister("_tmp")
-
-    _rewrite(dim_file, as_int=True)
-    for sub in ("inputs", "outputs"):
-        subdir = record_path / sub
-        if subdir.exists():
-            for file in subdir.glob("*.parquet"):
-                _rewrite(file, as_int=False)
-
-
 def test_an_integer_snapshot_axis_is_not_datetime_and_positions_as_ranks(
     app: FastAPI, tmp_path: Path
 ) -> None:
@@ -487,7 +456,7 @@ def test_an_integer_snapshot_axis_is_not_datetime_and_positions_as_ranks(
     with new_session() as db:
         row = db.get(Network, network_id)
         record_path = Path(row.record_path)
-    _rewrite_snapshot_axis_as_positions(record_path)
+    rewrite_snapshot_axis_as_positions(record_path)
 
     client = FramesClient(TestClient(app), network_id)
     body = client.fetch(carrier="AC", step="D")
@@ -506,7 +475,7 @@ def test_an_integer_snapshot_axis_with_step_all_stays_all(
     with new_session() as db:
         row = db.get(Network, network_id)
         record_path = Path(row.record_path)
-    _rewrite_snapshot_axis_as_positions(record_path)
+    rewrite_snapshot_axis_as_positions(record_path)
 
     client = FramesClient(TestClient(app), network_id)
     body = client.fetch(carrier="AC", step="all")

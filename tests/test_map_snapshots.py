@@ -1,8 +1,7 @@
 """The map snapshots endpoint, the raw axis plus its timestamp flag.
 
-Asserted through HTTP, in the style of `tests/test_map_frames.py`, whose
-`dispatched` fixture, `write_record_network` and integer-axis rewrite helper
-this module reuses directly.
+Asserted through HTTP, in the style of `tests/test_map_frames.py`, sharing its
+`write_record_network` and integer-axis rewrite helper via `tests/helpers/networks.py`.
 """
 
 from __future__ import annotations
@@ -18,8 +17,12 @@ from fastapi.testclient import TestClient
 from pypsa_app.backend.api.routes.networks import router as networks_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Network
-from tests.helpers.networks import dispatch_network, solved, write_record_network
-from tests.test_map_frames import _rewrite_snapshot_axis_as_positions
+from tests.helpers.networks import (
+    dispatch_network,
+    rewrite_snapshot_axis_as_positions,
+    solved,
+    write_record_network,
+)
 
 if TYPE_CHECKING:
     import uuid
@@ -39,12 +42,12 @@ class SnapshotsClient:
     client: TestClient
     network_id: uuid.UUID
 
-    def get(self, **params: Any) -> httpx.Response:
+    def get(self) -> httpx.Response:
         path = f"/networks/{self.network_id}/map/snapshots"
-        return self.client.get(path, params=params)
+        return self.client.get(path)
 
-    def fetch(self, **params: Any) -> dict[str, Any]:
-        res = self.get(**params)
+    def fetch(self) -> dict[str, Any]:
+        res = self.get()
         assert res.status_code == 200, res.text
         return res.json()
 
@@ -94,7 +97,7 @@ def test_an_integer_snapshot_axis_is_not_datetime_and_positions_as_ranks(
     with new_session() as db:
         row = db.get(Network, network_id)
         record_path = Path(row.record_path)
-    _rewrite_snapshot_axis_as_positions(record_path)
+    rewrite_snapshot_axis_as_positions(record_path)
 
     client = SnapshotsClient(TestClient(app), network_id)
     body = client.fetch()

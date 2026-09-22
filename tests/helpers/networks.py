@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING
 
+import duckdb
 import pandas as pd
 import pypsa
 
@@ -293,3 +294,38 @@ def imported_network(client: TestClient, path: Path) -> dict:
     res = client.get(f"/networks/{network_id}")
     assert res.status_code == 200, res.text
     return res.json()
+
+
+def rewrite_snapshot_axis_as_positions(record_path: Path) -> None:
+    """Replace a record's timestamp snapshot axis with its 0-based positions.
+
+    Rewrites every parquet file under ``record_path`` carrying a ``snapshot``
+    column (the dim axis, ``inputs/``, ``outputs/``) consistently, so the
+    record reads as though solved against an integer snapshot axis. A
+    test-only rewrite: production code never mutates a record after writing.
+    """
+    con = duckdb.connect()
+    dim_file = record_path / "dims" / "snapshots.parquet"
+    mapping = con.execute(
+        "SELECT snapshot, row_number() OVER (ORDER BY snapshot) - 1 AS pos "
+        f"FROM read_parquet('{dim_file}')"
+    ).fetchdf()
+    position_of = dict(zip(mapping["snapshot"], mapping["pos"], strict=True))
+
+    def _rewrite(path: Path, *, as_int: bool) -> None:
+        frame = con.execute(f"SELECT * FROM read_parquet('{path}')").fetchdf()
+        if "snapshot" not in frame.columns:
+            return
+        frame["snapshot"] = frame["snapshot"].map(position_of)
+        if as_int:
+            frame["snapshot"] = frame["snapshot"].astype("int64")
+        con.register("_tmp", frame)
+        con.execute(f"COPY _tmp TO '{path}' (FORMAT PARQUET)")
+        con.unregister("_tmp")
+
+    _rewrite(dim_file, as_int=True)
+    for sub in ("inputs", "outputs"):
+        subdir = record_path / sub
+        if subdir.exists():
+            for file in subdir.glob("*.parquet"):
+                _rewrite(file, as_int=False)

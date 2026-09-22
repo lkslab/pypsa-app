@@ -23,7 +23,14 @@ from pypsa.statistics.expressions import get_transmission_carriers
 from pypsa_app.backend.api.routes.plots import router as plots_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Network
-from tests.helpers.networks import dispatch_network, solved, write_record_network
+from pypsa_app.backend.services.plots.base import automatic_step
+from pypsa_app.backend.services.statistics.time import MapHorizon
+from tests.helpers.networks import (
+    dispatch_network,
+    rewrite_snapshot_axis_as_positions,
+    solved,
+    write_record_network,
+)
 
 if TYPE_CHECKING:
     import uuid
@@ -479,39 +486,6 @@ def test_marginal_price_averages_per_snapshot_before_bucketing(
 # --- a non-timestamp snapshot axis --------------------------------------
 
 
-def _rewrite_snapshot_axis_as_positions(record_path: Path) -> None:
-    """Replace a record's timestamp snapshot axis with its 0-based positions.
-
-    Mirrors `test_map_frames._rewrite_snapshot_axis_as_positions`: a test-only
-    rewrite, production code never mutates a record after writing.
-    """
-    con = duckdb.connect()
-    dim_file = record_path / "dims" / "snapshots.parquet"
-    mapping = con.execute(
-        "SELECT snapshot, row_number() OVER (ORDER BY snapshot) - 1 AS pos "
-        f"FROM read_parquet('{dim_file}')"
-    ).fetchdf()
-    position_of = dict(zip(mapping["snapshot"], mapping["pos"], strict=True))
-
-    def _rewrite(path: Path, *, as_int: bool) -> None:
-        frame = con.execute(f"SELECT * FROM read_parquet('{path}')").fetchdf()
-        if "snapshot" not in frame.columns:
-            return
-        frame["snapshot"] = frame["snapshot"].map(position_of)
-        if as_int:
-            frame["snapshot"] = frame["snapshot"].astype("int64")
-        con.register("_tmp", frame)
-        con.execute(f"COPY _tmp TO '{path}' (FORMAT PARQUET)")
-        con.unregister("_tmp")
-
-    _rewrite(dim_file, as_int=True)
-    for sub in ("inputs", "outputs"):
-        subdir = record_path / sub
-        if subdir.exists():
-            for file in subdir.glob("*.parquet"):
-                _rewrite(file, as_int=False)
-
-
 def test_a_non_timestamp_axis_renders_position_labels(
     app: FastAPI, tmp_path: Path
 ) -> None:
@@ -521,15 +495,48 @@ def test_a_non_timestamp_axis_renders_position_labels(
         row = db.get(Network, network_id)
         record_path = Path(row.record_path)
 
-    _rewrite_snapshot_axis_as_positions(record_path)
+    rewrite_snapshot_axis_as_positions(record_path)
 
     plots = PlotsClient(TestClient(app), network_id)
 
-    energy = plots.render(
-        "energy_balance", bus_carrier="AC", per="step", step="snapshot"
-    )
+    energy = plots.render("energy_balance", bus_carrier="AC", per="step")
     steps = sorted({row[0] for row in energy["frame"]["rows"]}, key=int)
     assert steps == [str(i) for i in range(6)]
 
-    price = plots.render("marginal_price", bus_carrier="AC", step="snapshot")
+    price = plots.render("marginal_price", bus_carrier="AC")
     assert [row[0] for row in price["frame"]["rows"]] == [str(i) for i in range(6)]
+
+
+# --- automatic_step (pure unit) --------------------------------------------
+
+
+def _horizon(hours: float) -> MapHorizon:
+    start = pd.Timestamp("2024-01-01")
+    end = start + pd.Timedelta(hours=hours)
+    return MapHorizon(start=start.isoformat(), end=end.isoformat(), count=1)
+
+
+def test_automatic_step_is_snapshot_off_a_non_timestamp_axis() -> None:
+    """A non-timestamp axis never buckets coarser than one row per snapshot -
+    coerced to `"snapshot"` even for a horizon that would resolve to `"W"` on
+    a timestamp axis, and for a missing horizon too.
+    """
+    assert automatic_step(_horizon(24.0 * 365), is_datetime=False) == "snapshot"
+    assert automatic_step(None, is_datetime=False) == "snapshot"
+
+
+def test_automatic_step_thresholds_on_a_timestamp_axis() -> None:
+    """`"snapshot"` up to 72h, `"D"` up to 90 days, `"W"` beyond - both
+    boundaries inclusive on the finer side.
+    """
+    assert automatic_step(_horizon(72.0), is_datetime=True) == "snapshot"
+    assert automatic_step(_horizon(72.0001), is_datetime=True) == "D"
+    assert automatic_step(_horizon(24.0 * 90.0), is_datetime=True) == "D"
+    assert automatic_step(_horizon(24.0 * 90.0 + 0.001), is_datetime=True) == "W"
+
+
+def test_automatic_step_is_snapshot_for_a_missing_horizon() -> None:
+    """A `None` horizon (no results) reads as a zero-hour span, resolving to
+    `"snapshot"` rather than raising.
+    """
+    assert automatic_step(None, is_datetime=True) == "snapshot"

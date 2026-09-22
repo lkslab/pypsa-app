@@ -761,7 +761,7 @@ def _drop_output_rows(record_path: Path, attribute: str, name: str) -> None:
     """Delete every `name` row from `record_path`'s `outputs/<attribute>.parquet`.
 
     A test-only surgical rewrite (in the style of
-    `test_map_frames._rewrite_snapshot_axis_as_positions`): pypsa's own dense
+    `tests.helpers.networks.rewrite_snapshot_axis_as_positions`): pypsa's own dense
     result frames always carry a row for every member (even inactive or
     non-extendable ones), so a genuinely row-less member can only be
     produced by editing the record directly.
@@ -855,7 +855,7 @@ def test_a_member_with_an_all_nan_dual_reads_the_registry_default_not_zero(
 def _rewrite_axis_as_positions(record_path: Path) -> None:
     """Replace a record's timestamp snapshot axis with 0-based integer positions.
 
-    Mirrors `test_map_frames._rewrite_snapshot_axis_as_positions`: every
+    Mirrors `tests.helpers.networks.rewrite_snapshot_axis_as_positions`: every
     parquet file carrying a `snapshot` column is rewritten consistently, so
     the record reads as though solved against a non-timestamp axis.
     """
