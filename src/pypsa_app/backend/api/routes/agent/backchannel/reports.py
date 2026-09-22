@@ -16,6 +16,7 @@ from pypsa_app.backend.schemas.agent import (
     AgentReportCreatedResponse,
 )
 from pypsa_app.backend.services import report as report_service
+from pypsa_app.backend.services.agent.session_report import ensure_session_report
 
 logger = logging.getLogger(__name__)
 
@@ -28,15 +29,19 @@ def create_agent_report(
     db: Annotated[Session, Depends(get_db)],
     context: Annotated[TurnContext, Depends(require_editor)],
 ) -> AgentReportCreatedResponse:
-    """Save agent markdown as a regular report, filed where the session is.
+    """Save agent markdown as the session's own report, filed where the session is.
 
-    A report the agent writes belongs to the same project as the chat that
-    asked for it, so it reads like the rest of the project's work. The
-    markdown is stored verbatim, headings and directives untouched.
+    One report per session, created lazily on the first call and updated by
+    every later one, so calling this twice in a session updates the same
+    report instead of creating a second one. The markdown is stored verbatim,
+    headings and directives untouched.
     """
     user = context.user
-    project = context.project
-    report = report_service.create_report(db, project, body.name, body.markdown)
+    session = context.turn.session
+    report = ensure_session_report(db, session, name=body.name)
+    report = report_service.save_report(
+        db, report, name=body.name, markdown=body.markdown
+    )
 
     logger.info(
         "Agent report created",

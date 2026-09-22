@@ -3,7 +3,10 @@
 Plain string constant, no logic, same shape as `interview.py`'s. Summarizes
 the `figure.json` artifact contract (see spec.md's Artifact contract) so the
 model writes a chart the validator accepts on the first or second try instead
-of learning the blocklist from retries.
+of learning the blocklist from retries, plus the script convention
+`create_figure`/`regenerate_figure` run under: the output path arrives as
+`sys.argv[1]`, and the record a script reads is the same parquet directory
+layout `services/record.py` writes, not something the model has to guess at.
 """
 
 FIGURE_GUIDE = """\
@@ -33,9 +36,21 @@ datasetId must resolve to one of those ids. Example:
 }
 ```
 
-Write `figure.json` with `write_file`, then call `attach_figure` on it.
-Re-attaching with the same figure id replaces the chart in place instead of
-adding a second one, the edit path for a revised chart.
+`create_figure` runs a script that writes exactly this JSON to sys.argv[1],
+the path the runner passes as the script's one argument — never a fixed
+name, never stdout. The script reads a network's record at its record_path
+(from list_networks) read-only, through pandas, pyarrow or duckdb:
+manifest.json describes it, dims/snapshots.parquet is the snapshot axis,
+dims/components/<Type>.parquet and dims/connections/<Type>.parquet list each
+component type's members and its topology, and inputs/<attribute>.parquet /
+outputs/<attribute>.parquet hold the long, sparse per-attribute frames, one
+row per value that differs from its default: name, bus, snapshot, period,
+scenario, attribute, breakpoint, value. Prefer `render_plot` over a script
+whenever a registered kind (`list_plots`) already fits the chart — it needs
+no script and stays in lockstep with the report page's own rendering; reach
+for `create_figure` only past that registry's edges. `regenerate_figure`
+reruns a stored bundle's own script in place, the edit path once only the
+underlying data has moved and the script itself has not.
 
 Recommended option shapes, all a dataset plus an encode block rather than
 inline per-series data: line, bar, area (a line series with an areaStyle),

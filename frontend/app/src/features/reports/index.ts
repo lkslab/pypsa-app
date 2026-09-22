@@ -5,3 +5,6 @@
  */
 export { default as ReportTab } from "./ReportTab"
 export { default as FileTab } from "./FileTab"
+export { PlotChart } from "./PlotChart"
+export { FigureChart } from "./FigureChart"
+export { PlotDataProvider } from "./plot-data"

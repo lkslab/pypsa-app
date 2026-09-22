@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.models import (
+    AgentSession,
     Project,
     ProjectMember,
     ProjectRole,
@@ -21,14 +22,23 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.referee.report import report_scaffold
 from pypsa_app.backend.services.project_workdir import (
-    create_session_dir,
     project_dir,
+    read_report_file,
     session_dir,
 )
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 from tests.helpers.agent import mint_turn
 from tests.helpers.report import fill_todo as _fill_todo
+from tests.helpers.report import plot_directive as _plot_directive
+
+
+def _report_text(db: Session, project: Project, session: AgentSession) -> str:
+    """The session's report row's current markdown, refreshed from the db."""
+    db.refresh(session)
+    assert session.report_id is not None
+    return read_report_file(project, session.report_id)
+
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
@@ -121,7 +131,7 @@ def _edit(
     )
 
 
-def test_get_report_scaffolds_and_creates_session_dir(
+def test_get_report_returns_scaffold_and_creates_no_report_row(
     agent_client: TestClient, db: Session
 ) -> None:
     user = add_user(db)
@@ -134,8 +144,9 @@ def test_get_report_scaffolds_and_creates_session_dir(
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["name"] == "report.md"
-    assert "# <what the study is about>" in body["content"]
-    assert (session_dir(project, session.id) / "report.md").is_file()
+    assert body["content"] == report_scaffold()
+    db.refresh(session)
+    assert session.report_id is None
 
 
 def test_get_tracker_scaffolds_and_creates_session_dir(
@@ -193,9 +204,7 @@ def test_put_corrupted_report_returns_failing_verdict_but_persists(
     assert body["name"] == "report.md"
     findings = body["verdict"]["findings"]
     assert any(f["level"] == "fail" for f in findings)
-    assert (
-        session_dir(project, session.id) / "report.md"
-    ).read_text() == "not a valid report at all"
+    assert _report_text(db, project, session) == "not a valid report at all"
 
 
 def test_put_valid_tracker_returns_zero_fails(
@@ -274,16 +283,15 @@ def test_edit_unique_old_string_persists_and_returns_verdict(
     r = _edit(agent_client, token, "report.md", "hello", "goodbye")
 
     assert r.status_code == 200, r.text
-    assert (
-        session_dir(project, session.id) / "report.md"
-    ).read_text() == "goodbye world\n"
+    assert _report_text(db, project, session) == "goodbye world\n"
 
 
 def test_report_is_readable_and_writable_on_an_unmaterialized_provisioned_project(
     agent_client: TestClient, db: Session
 ) -> None:
-    """No clone has ever been materialized, but the session dir (created at
-    session-create) is all report.md/tracker.yaml need."""
+    """No clone has ever been materialized, but the session (created at
+    session-create) is all report.md/tracker.yaml need. Reading report.md
+    creates no report row, writing it does."""
     user = add_user(db)
     project = _add_project(db, user)
     token, session = mint_turn(db, user, project)
@@ -291,12 +299,13 @@ def test_report_is_readable_and_writable_on_an_unmaterialized_provisioned_projec
     r = _get(agent_client, token, "report.md")
 
     assert r.status_code == 200, r.text
-    assert (session_dir(project, session.id) / "report.md").is_file()
+    db.refresh(session)
+    assert session.report_id is None
 
     r = _put(agent_client, token, "report.md", "hello\n")
 
     assert r.status_code == 200, r.text
-    assert (session_dir(project, session.id) / "report.md").read_text() == "hello\n"
+    assert _report_text(db, project, session) == "hello\n"
 
 
 def test_put_report_with_bad_ref_carries_refs_unresolvable(
@@ -324,7 +333,7 @@ def _check(agent_client: TestClient, token: str, stage: str | None = None):
     )
 
 
-def test_check_at_scoping_scaffolds_both_files_and_passes(
+def test_check_at_scoping_scaffolds_tracker_and_passes_without_a_report_row(
     agent_client: TestClient, db: Session
 ) -> None:
     user = add_user(db)
@@ -341,7 +350,8 @@ def test_check_at_scoping_scaffolds_both_files_and_passes(
     assert body["passed"] is True
     assert not any(f["level"] == "fail" for f in body["report"]["findings"])
     assert not any(f["level"] == "fail" for f in body["tracker"]["findings"])
-    assert (session_dir(project, session.id) / "report.md").is_file()
+    db.refresh(session)
+    assert session.report_id is None
     assert (session_dir(project, session.id) / "tracker.yaml").is_file()
 
 
@@ -387,18 +397,14 @@ def test_check_post_oracle_populates_run_prefix_when_a_bundle_run_completed(
     db.add(run)
     db.commit()
 
-    sdir = create_session_dir(project, session.id)
-    figdir = sdir / "figures" / "1-result"
-    figdir.mkdir(parents=True)
-    (figdir / "figure.png").write_bytes(b"fake")
-    # Only "result" (embedded below) is satisfied. The other three required
+    # Only "result" (satisfied below) is satisfied. The other three required
     # Results figures stay as unfilled TODO lines and fail the section.
     report_text = _fill_todo(
-        report_scaffold(title="Study"),
+        report_scaffold(),
         "result",
-        "![result](figures/1-result/figure.png)",
+        _plot_directive("result"),
     )
-    (sdir / "report.md").write_text(report_text)
+    _put(agent_client, token, "report.md", report_text)
 
     r = _check(agent_client, token, "post-oracle")
 

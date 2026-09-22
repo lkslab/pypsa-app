@@ -1,4 +1,4 @@
-"""Agent figure storage: upload and replace-in-place."""
+"""Agent figure storage: session-scoped `.png`/`.svg` uploads."""
 
 from pathlib import Path
 from typing import Annotated
@@ -23,23 +23,13 @@ def create_agent_figure(
     file: UploadFile,
     name: Annotated[str, Form(min_length=1, max_length=255)],
     caption: Annotated[str, Form(max_length=2000)] = "",
-    figure_id: Annotated[str | None, Form()] = None,
 ) -> AgentFigureCreatedResponse:
-    """Store a figure a turn produced, under the session's app-owned dir.
-
-    `figure_id` replaces that chart artifact in place instead of minting a
-    new id, the edit path for a `figure.json` re-attach.
-    """
+    """Store a figure a turn produced, under the session's app-owned dir."""
     session = context.turn.session
     project = context.project
     max_bytes = settings.max_upload_size_mb * 1024 * 1024
     stored_id = store_figure(
-        project,
-        session.id,
-        file.filename or "",
-        iter_upload_file(file),
-        max_bytes,
-        replace=figure_id,
+        project, session.id, file.filename or "", iter_upload_file(file), max_bytes
     )
     media_type = FIGURE_MEDIA[Path(stored_id).suffix]
     return AgentFigureCreatedResponse(

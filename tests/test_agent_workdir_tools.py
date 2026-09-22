@@ -20,7 +20,6 @@ PROMOTE_BACKCHANNEL = "http://app:8000/api/v1/agent/networks/promote"
 RUNS_BACKCHANNEL = "http://app:8000/api/v1/agent/runs"
 WORKSPACE_BACKCHANNEL = "http://app:8000/api/v1/agent/workspace"
 WORKFLOW_CONFIGS_BACKCHANNEL = "http://app:8000/api/v1/agent/workflow-configs"
-FIGURES_BACKCHANNEL = "http://app:8000/api/v1/agent/figures"
 MONITORS_BACKCHANNEL = "http://app:8000/api/v1/agent/monitors"
 
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
@@ -293,7 +292,16 @@ class RecordingExecutor:
     def __init__(self) -> None:
         self.calls: list[dict] = []
 
-    async def run(self, argv, cwd, timeout, output_cap, *, job="tool"):  # noqa: ASYNC109 matches the Executor protocol
+    async def run(
+        self,
+        argv,
+        cwd,
+        timeout,  # noqa: ASYNC109 matches the Executor protocol
+        output_cap,
+        *,
+        job="tool",
+        readonly_paths=(),
+    ):
         self.calls.append(
             {
                 "argv": argv,
@@ -311,7 +319,16 @@ class RecordingExecutor:
 class BusyExecutor:
     """Always raises SandboxBusyError, simulating admission exhaustion."""
 
-    async def run(self, argv, cwd, timeout, output_cap, *, job="tool"):  # noqa: ASYNC109 matches the Executor protocol
+    async def run(
+        self,
+        argv,
+        cwd,
+        timeout,  # noqa: ASYNC109 matches the Executor protocol
+        output_cap,
+        *,
+        job="tool",
+        readonly_paths=(),
+    ):
         raise SandboxBusyError("no sandbox slot available, try again shortly")
 
 
@@ -870,62 +887,95 @@ async def test_list_workflow_configs_visible_without_exec_config(
 
 
 @respx.mock
-async def test_attach_figure_posts_multipart_and_returns_reference(
-    deps: TurnDeps,
-) -> None:
-    path = _project_path(deps)
-    (path / "chart.png").write_bytes(b"\x89PNGdata")
-    route = respx.post(FIGURES_BACKCHANNEL).mock(
+async def test_query_network_posts_sql_and_returns_rows(deps: TurnDeps) -> None:
+    network_id = "22222222-3333-4444-5555-666666666666"
+    route = respx.post(
+        f"http://app:8000/api/v1/agent/networks/{network_id}/query"
+    ).mock(
         return_value=httpx.Response(
-            201,
+            200,
             json={
-                "figure_id": "abc123.png",
-                "name": "Chart",
-                "caption": "a caption",
-                "media_type": "image/png",
+                "columns": ["carrier", "p_nom"],
+                "rows": [["wind", 10.0]],
+                "row_count": 1,
+                "truncated": False,
+                "views": ["static_generators"],
             },
         )
     )
 
-    result = await tools.attach_figure_impl(deps, "chart.png", "Chart", "a caption")
+    result = await tools.query_network(
+        run_context(deps), network_id, "SELECT carrier, p_nom FROM static_generators"
+    )
 
     assert route.called
-    body = route.calls[0].request.read()
-    assert b"chart.png" in body
-    assert b"\x89PNGdata" in body
-    assert b'name="name"' in body
-    assert b"Chart" in body
-    assert b'name="caption"' in body
-    assert b"a caption" in body
-    assert result == {
-        "figure_id": "abc123.png",
-        "name": "Chart",
-        "caption": "a caption",
-        "media_type": "image/png",
+    assert json.loads(route.calls[0].request.content) == {
+        "sql": "SELECT carrier, p_nom FROM static_generators"
     }
-
-
-async def test_attach_figure_missing_file_is_retryable(deps: TurnDeps) -> None:
-    with pytest.raises(ModelRetry):
-        await tools.attach_figure_impl(deps, "missing.png", "Chart")
-
-
-@pytest.mark.parametrize("bad_path", ["../escape.png", "/etc/passwd"])
-async def test_attach_figure_rejects_escapes(deps: TurnDeps, bad_path: str) -> None:
-    with pytest.raises(ModelRetry):
-        await tools.attach_figure_impl(deps, bad_path, "Chart")
+    assert result["rows"] == [["wind", 10.0]]
+    assert result["row_count"] == 1
 
 
 @respx.mock
-async def test_attach_figure_surfaces_backend_error_as_retry(deps: TurnDeps) -> None:
-    path = _project_path(deps)
-    (path / "chart.txt").write_bytes(b"not an image")
-    respx.post(FIGURES_BACKCHANNEL).mock(
-        return_value=httpx.Response(422, json={"detail": "unsupported figure type"})
+async def test_query_network_422_is_model_retry_with_detail(deps: TurnDeps) -> None:
+    network_id = "22222222-3333-4444-5555-666666666666"
+    respx.post(f"http://app:8000/api/v1/agent/networks/{network_id}/query").mock(
+        return_value=httpx.Response(
+            422, json={"detail": "only SELECT/WITH/DESCRIBE/SHOW statements allowed"}
+        )
     )
 
-    with pytest.raises(ModelRetry, match="unsupported figure type"):
-        await tools.attach_figure_impl(deps, "chart.txt", "Chart")
+    with pytest.raises(ModelRetry, match="only SELECT"):
+        await tools.query_network(
+            run_context(deps), network_id, "DELETE FROM static_generators"
+        )
+
+
+@respx.mock
+async def test_query_network_404_is_model_retry_with_detail(deps: TurnDeps) -> None:
+    """A network outside the project or whose record has gone from disk is an
+    ordinary model mistake, not a turn-ending error: it must retry the model
+    the same way the 422 case does, not raise_for_status past a ModelRetry."""
+    network_id = "22222222-3333-4444-5555-666666666666"
+    respx.post(f"http://app:8000/api/v1/agent/networks/{network_id}/query").mock(
+        return_value=httpx.Response(404, json={"detail": "Network not found"})
+    )
+
+    with pytest.raises(ModelRetry, match="Network not found"):
+        await tools.query_network(
+            run_context(deps), network_id, "SELECT 1 FROM static_generators"
+        )
+
+
+@respx.mock
+async def test_query_network_transport_error_is_model_retry(deps: TurnDeps) -> None:
+    network_id = "22222222-3333-4444-5555-666666666666"
+    respx.post(f"http://app:8000/api/v1/agent/networks/{network_id}/query").mock(
+        side_effect=httpx.ConnectError("boom")
+    )
+
+    with pytest.raises(ModelRetry, match="Could not query the network"):
+        await tools.query_network(
+            run_context(deps), network_id, "SELECT 1 FROM static_generators"
+        )
+
+
+async def test_query_network_visible_with_project_regardless_of_exec(
+    deps: TurnDeps,
+) -> None:
+    deps.exec_config = None
+
+    names = await tool_names(deps)
+
+    assert "query_network" in names
+
+
+async def test_query_network_hidden_without_project(deps: TurnDeps) -> None:
+    deps.project = None
+
+    names = await tool_names(deps)
+
+    assert "query_network" not in names
 
 
 async def test_edit_file_replaces_unique_match(deps: TurnDeps) -> None:
@@ -1143,6 +1193,8 @@ EXEC_TOOLS = {
     "snakemake",
     "get_run_status",
     "attach_figure",
+    "create_figure",
+    "regenerate_figure",
 }
 
 

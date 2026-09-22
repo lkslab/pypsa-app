@@ -90,7 +90,10 @@ Raw compose (what the Makefile wraps): `docker compose -f compose/compose.yaml -
 `agent` both read it, and the app refuses to boot on a mismatch with the agent's own report. It
 defaults to `unsafe-process` (tool calls run unsandboxed); the launcher's own `local_runtime`
 (`compose/snakedispatch.config.yaml`, `SNAKEDISPATCH_LOCAL_RUNTIME` overrides it) defaults the same
-way for runs. `compose/compose.sandbox.yaml` is an opt-in overlay switching both to `microvm`,
+way for runs. The `agent` container also bind-mounts `data/networks` read-only, at the same
+absolute path `record_path` stores, so every exec tool call and the figure-script runner can read
+a project's promoted network records without ever writing to them.
+`compose/compose.sandbox.yaml` is an opt-in overlay switching both to `microvm`,
 picked up only on a host with `/dev/kvm`: the Makefile probes
 `KVM_GID := $(shell test -e /dev/kvm && stat -c %g /dev/kvm)` (GNU `stat`; empty, hence no overlay,
 on any host without the device — including a Mac, where `stat -c` isn't even the right flag) and
@@ -221,7 +224,7 @@ private members.
 - **`backend/schemas/`** — Pydantic request/response schemas
 - **`backend/auth/`** — Session and password auth plus OIDC SSO (server mode). `oidc.py` wraps Authlib (discovery, PKCE code flow, ID-token validation; per-login flow state in Redis) and never touches DB or FastAPI; `federation.py` maps `(issuer, subject)` to users via the `federated_identities` table and JIT-provisions into PENDING — never link by email. Login stays session-based: the OIDC callback mints the same Redis session cookie, no per-request JWTs. Authlib is capped `<1.8` (1.8 transport-swaps to `httpx2` when importable, which respx can't intercept). `OIDC_ONLY=true` 403s the password routes; `python -m pypsa_app.manage enable-password-login` is the runtime escape hatch (no restart needed). The integration stack runs a real Dex IdP (`tests/integration/fixtures/dex/`); unit tests fake the IdP at the httpx transport with `tests/helpers/oidc.py`
 - **`backend/observability/`** — owns correlation contextvars, log formatting, the deep `/health` checks, `/metrics`, and Sentry init; `main.py` only wires them
-- **`backend/referee/`** — Pure contracts and checks for the assistant's session artifacts (`report.md`, `tracker.yaml`, `bundle.yaml`), ported from zygon (github.com/lkslab/zygon is the porting reference for later phases). Path/text in → `Verdict` out, no app machinery. The artifact service (`services/agent/artifacts.py`) and the agent's artifact tools run the matching check on every write and hand the model the verdict; findings are model- and client-facing (session-relative paths only). Exception to layering: four sanctioned backend→agent imports exist. `referee/citations.py` imports `agent.knowledge` loaders, so citations resolve through the same code as retrieval; `services/agent/client.py` imports `agent.loop` as the local-mode in-process transport that iterates the turn generator directly (never the FastAPI app over an ASGI transport, which buffers the whole stream); `services/agent/session.py` imports `agent.skills.is_known_skill` for skill activation, so the session route and the back channel share one validation identity; `services/agent/subagents.py` imports `agent.subagents.DEPTH_CAP`, so the dispatch service and phase 1's own dispatcher tool agree on one nesting bound
+- **`backend/referee/`** — Pure contracts and checks for the assistant's session artifacts (`report.md`, `tracker.yaml`, `bundle.yaml`), ported from zygon (github.com/lkslab/zygon is the porting reference for later phases). Path/text in → `Verdict` out, no app machinery. The artifact service (`services/agent/artifacts.py`) and the agent's artifact tools run the matching check on every write and hand the model the verdict; findings are model- and client-facing (session-relative paths only). Exception to layering: five sanctioned backend→agent imports exist. `referee/citations.py` imports `agent.knowledge` loaders, so citations resolve through the same code as retrieval; `services/agent/client.py` imports `agent.loop` as the local-mode in-process transport that iterates the turn generator directly (never the FastAPI app over an ASGI transport, which buffers the whole stream), and also imports `agent.figure_run` for the same local-mode in-process transport, driving the shared figure-script runner with a `LocalExecutor` instead of an HTTP call to the agent service; `services/agent/session.py` imports `agent.skills.is_known_skill` for skill activation, so the session route and the back channel share one validation identity; `services/agent/subagents.py` imports `agent.subagents.DEPTH_CAP`, so the dispatch service and phase 1's own dispatcher tool agree on one nesting bound
 
 The assistant's knowledge base is the `src/pypsa_app/knowledge` submodule (private
 `lkslab/zygon-knowledge`), shipped as `pypsa_app` package data and read in place at
@@ -261,9 +264,13 @@ are `.pypsa-app/` content plus an idempotent `.pypsa-app/` line in `.git/info/ex
 only unregisters. Identity lives in `.pypsa-app/project.json`, so a moved directory reattaches to
 the same project row on re-registration. App-owned
 state lives in a git-excluded `.pypsa-app/` inside it (`project.json`, promoted networks, the run
-control files snakedispatch writes). For a provisioned project the `.pypsa-app/` container is created
+control files snakedispatch writes, and project-owned figure bundles under `figures/<id>/`, each
+holding `figure.json`, `generate.py` and `meta.json`). A session's own figures — opaque uploads a
+tool call drops into chat, `.png`/`.svg` only — live under its own session dir instead, distinct
+from a project-owned bundle. For a provisioned project the `.pypsa-app/` container is created
 eagerly at project creation (and the session dir at session creation), so the assistant's artifacts
-(report.md, tracker.yaml) work before any workflow clone; the workflow checkout is cloned lazily
+(the `report.md` artifact, which is the session's report row rather than a bare session-dir file;
+tracker.yaml) work before any workflow clone; the workflow checkout is cloned lazily
 (`create_workspace`, an init+fetch into the pre-existing container) and only runs and config writes
 gate on it via `has_workflow_clone`, never artifact or figure ops. Listings and file resolution hide
 every dot-prefixed segment, so `.pypsa-app/`, `.git/` and `.snakemake/` never surface through the API.

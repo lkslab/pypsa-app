@@ -23,6 +23,7 @@ from pypsa_app.backend.schemas.agent import (
     AgentSessionListResponse,
 )
 from pypsa_app.backend.services.agent.capability import agent_capability
+from pypsa_app.backend.services.agent.errors import SubagentSessionError
 from pypsa_app.backend.services.agent.history import build_history
 from pypsa_app.backend.services.agent.monitors import monitor_context
 
@@ -63,13 +64,6 @@ class UnknownSkillError(DomainError):
     """Refused: activation named a skill the app does not know."""
 
     status_code = 422
-
-
-class SubagentSessionError(DomainError):
-    """Refused: a subagent's own child session is read-only outside the
-    resume path that carries its monitor's outcome back to the parent."""
-
-    status_code = 409
 
 
 @dataclass(frozen=True)

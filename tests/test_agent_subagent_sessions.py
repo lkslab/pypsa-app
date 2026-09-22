@@ -180,6 +180,30 @@ def test_posting_to_a_child_session_is_409(agent_client, db: Session) -> None:
     assert r.json()["detail"] == "This session belongs to a subagent and is read-only."
 
 
+def test_saving_a_report_on_a_subagent_session_is_409(
+    agent_client: TestClient, db: Session
+) -> None:
+    """A subagent's own child session never creates a report of its own --
+    only the parent's study document exists."""
+    user = admin_user(db)
+    project = add_project(db, user)
+    parent = _add_session(db, user, project)
+    parent_msg = _add_message(db, parent, status="streaming")
+    child = _add_session(
+        db, user, project, subagent_name="fixture", parent_message_id=parent_msg.id
+    )
+    db.commit()
+    token = _mint_turn_for_session(db, user, child)
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/reports",
+        json={"name": "R", "markdown": "## A\nx"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 409
+
+
 def test_patch_and_activate_skill_on_a_child_session_still_work(
     agent_client, db: Session
 ) -> None:

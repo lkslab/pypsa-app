@@ -11,6 +11,7 @@ from pypsa_app.backend.referee.bundle import ModelName
 from pypsa_app.backend.referee.verdict import Stage, Verdict
 from pypsa_app.backend.schemas.common import ListMeta
 from pypsa_app.backend.schemas.run import RunJobFailure
+from pypsa_app.backend.services.network_query import QUERY_SQL_MAX_CHARS
 
 
 class TextPart(BaseModel):
@@ -66,6 +67,28 @@ class FigurePart(BaseModel):
     media_type: str
 
 
+class PlotPart(BaseModel):
+    """A deterministic chart a turn rendered, drawn by the report page's own
+    plot component from the same registry the render came from."""
+
+    type: Literal["plot"]
+    kind: str
+    network_id: UUID
+    params: dict[str, Any] = Field(default_factory=dict)
+    directive: str
+
+
+class CustomFigurePart(BaseModel):
+    """A custom figure bundle a turn created or regenerated, rendered inline
+    in chat and reused from a report alike."""
+
+    type: Literal["custom-figure"]
+    figure_id: str
+    project_id: UUID
+    title: str
+    directive: str
+
+
 class SubagentInputPart(BaseModel):
     """The input a dispatch call handed to a subagent, replayed in the parent turn."""
 
@@ -98,6 +121,8 @@ MessagePart = Annotated[
     | RunRefPart
     | ChangeCardPart
     | FigurePart
+    | PlotPart
+    | CustomFigurePart
     | SubagentInputPart
     | SubagentOutputPart
     | SubagentRefPart,
@@ -305,6 +330,30 @@ class AgentNetworkPromotedResponse(BaseModel):
     name: str
 
 
+class AgentNetworkListItem(BaseModel):
+    """One network the agent may query, scoped to the session's project.
+
+    `record_path` is the one deliberate path exposure in the agent-facing
+    surface, a sandboxed script needs it.
+    """
+
+    id: UUID
+    name: str
+    record_path: str
+
+
+class AgentNetworkQuery(BaseModel):
+    sql: str = Field(min_length=1, max_length=QUERY_SQL_MAX_CHARS)
+
+
+class AgentNetworkQueryResponse(BaseModel):
+    columns: list[str]
+    rows: list[list[Any]]
+    row_count: int
+    truncated: bool
+    views: list[str]
+
+
 class AgentWorkspaceCreate(BaseModel):
     """Create the session project's workspace, cloning ``workflow`` at ``ref``.
 
@@ -327,13 +376,6 @@ class AgentFigureCreatedResponse(BaseModel):
     name: str
     caption: str
     media_type: str
-
-
-class FigureRenderFailure(BaseModel):
-    """The browser's report that a `figure.json` failed to render, e.g. a
-    `showTip` probe throwing. Posted back so the next turn's history carries it."""
-
-    error: str = Field(max_length=2000)
 
 
 class AgentBaselineRequest(BaseModel):

@@ -377,6 +377,7 @@ class RecordSQL:
 
     def __init__(self, record: DirectoryRecord) -> None:
         self._record = record
+        self.con = record.con
         self.components = frozenset(record.components)
         self.connections = frozenset(record.connections)
         self.outputs = frozenset(record.outputs)
@@ -484,6 +485,33 @@ class RecordSQL:
         relation = cast("DuckDBPyRelation", self._record.dims["snapshot"].to_native())
         dtype = str(relation.types[relation.columns.index("snapshot")])
         return dtype.upper().startswith("TIMESTAMP")
+
+    def materialize_views(self) -> list[str]:
+        """Create every view this record can serve, and return their names sorted.
+
+        Static and connection views for every component type, `output_<a>`
+        for every attribute the record holds results for, `input_<a>` for
+        every attribute any component's manifest declares as time-varying,
+        and the snapshot axis - all up front, so a caller writing its own SQL
+        (or a DuckDB error naming an unknown view) sees the whole schema
+        rather than only the views an earlier lookup happened to create.
+        """
+        for component in self.components:
+            self.static(component)
+        for component in self.connections:
+            self.connections_of(component)
+        for name in self.outputs:
+            self.output(name)
+        varying = {
+            attribute
+            for component in self.components | self.connections
+            for attribute, spec in self.attribute_specs(component).items()
+            if spec["time_varying"]
+        }
+        for attribute in varying:
+            self.attribute(attribute)
+        _ = self.snapshot_axis
+        return sorted(self._views)
 
     def _member_view(self, prefix: str, component: str, frames: LazyFrames) -> str:
         view = f"{prefix}_{component}"

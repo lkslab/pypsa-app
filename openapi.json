@@ -316,6 +316,57 @@
     "title": "AgentBundleSubmitResponse",
     "type": "object"
    },
+   "AgentFigureBundleDetail": {
+    "properties": {
+     "figure_id": {
+      "title": "Figure Id",
+      "type": "string"
+     },
+     "meta": {
+      "$ref": "#/components/schemas/FigureMetaResponse"
+     },
+     "script": {
+      "title": "Script",
+      "type": "string"
+     }
+    },
+    "required": [
+     "figure_id",
+     "script",
+     "meta"
+    ],
+    "title": "AgentFigureBundleDetail",
+    "type": "object"
+   },
+   "AgentFigureBundleResponse": {
+    "properties": {
+     "directive": {
+      "title": "Directive",
+      "type": "string"
+     },
+     "figure_id": {
+      "title": "Figure Id",
+      "type": "string"
+     },
+     "project_id": {
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "figure_id",
+     "project_id",
+     "title",
+     "directive"
+    ],
+    "title": "AgentFigureBundleResponse",
+    "type": "object"
+   },
    "AgentFigureCreatedResponse": {
     "properties": {
      "caption": {
@@ -447,8 +498,10 @@
        "discriminator": {
         "mapping": {
          "change-card": "#/components/schemas/ChangeCardPart",
+         "custom-figure": "#/components/schemas/CustomFigurePart",
          "figure": "#/components/schemas/FigurePart",
          "output": "#/components/schemas/SubagentOutputPart",
+         "plot": "#/components/schemas/PlotPart",
          "report-ref": "#/components/schemas/ReportRefPart",
          "run-ref": "#/components/schemas/RunRefPart",
          "subagent-input": "#/components/schemas/SubagentInputPart",
@@ -476,6 +529,12 @@
         },
         {
          "$ref": "#/components/schemas/FigurePart"
+        },
+        {
+         "$ref": "#/components/schemas/PlotPart"
+        },
+        {
+         "$ref": "#/components/schemas/CustomFigurePart"
         },
         {
          "$ref": "#/components/schemas/SubagentInputPart"
@@ -631,6 +690,31 @@
     "title": "AgentMonitorArm",
     "type": "object"
    },
+   "AgentNetworkListItem": {
+    "description": "One network the agent may query, scoped to the session's project.\n\n`record_path` is the one deliberate path exposure in the agent-facing\nsurface, a sandboxed script needs it.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "record_path": {
+      "title": "Record Path",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "record_path"
+    ],
+    "title": "AgentNetworkListItem",
+    "type": "object"
+   },
    "AgentNetworkPromotedResponse": {
     "properties": {
      "name": {
@@ -648,6 +732,122 @@
      "name"
     ],
     "title": "AgentNetworkPromotedResponse",
+    "type": "object"
+   },
+   "AgentNetworkQuery": {
+    "properties": {
+     "sql": {
+      "maxLength": 4000,
+      "minLength": 1,
+      "title": "Sql",
+      "type": "string"
+     }
+    },
+    "required": [
+     "sql"
+    ],
+    "title": "AgentNetworkQuery",
+    "type": "object"
+   },
+   "AgentNetworkQueryResponse": {
+    "properties": {
+     "columns": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Columns",
+      "type": "array"
+     },
+     "row_count": {
+      "title": "Row Count",
+      "type": "integer"
+     },
+     "rows": {
+      "items": {
+       "items": {},
+       "type": "array"
+      },
+      "title": "Rows",
+      "type": "array"
+     },
+     "truncated": {
+      "title": "Truncated",
+      "type": "boolean"
+     },
+     "views": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Views",
+      "type": "array"
+     }
+    },
+    "required": [
+     "columns",
+     "rows",
+     "row_count",
+     "truncated",
+     "views"
+    ],
+    "title": "AgentNetworkQueryResponse",
+    "type": "object"
+   },
+   "AgentPlotRenderResponse": {
+    "description": "`PlotRenderResponse` plus the `::plot{...}` directive text the agent\ncan quote back into a chat message or a report.",
+    "properties": {
+     "chart": {
+      "enum": [
+       "bar",
+       "horizontal_bar",
+       "stacked_bar",
+       "line",
+       "area",
+       "heatmap"
+      ],
+      "title": "Chart",
+      "type": "string"
+     },
+     "directive": {
+      "title": "Directive",
+      "type": "string"
+     },
+     "frame": {
+      "$ref": "#/components/schemas/PlotFramePayload"
+     },
+     "frame_defaults": {
+      "$ref": "#/components/schemas/PlotFrameDefaults"
+     },
+     "kind": {
+      "title": "Kind",
+      "type": "string"
+     },
+     "network_id": {
+      "format": "uuid",
+      "title": "Network Id",
+      "type": "string"
+     },
+     "option": {
+      "additionalProperties": true,
+      "title": "Option",
+      "type": "object"
+     },
+     "params": {
+      "additionalProperties": true,
+      "title": "Params",
+      "type": "object"
+     }
+    },
+    "required": [
+     "kind",
+     "network_id",
+     "chart",
+     "params",
+     "option",
+     "frame",
+     "frame_defaults",
+     "directive"
+    ],
+    "title": "AgentPlotRenderResponse",
     "type": "object"
    },
    "AgentReportCreate": {
@@ -1454,17 +1654,6 @@
       "title": "Caption",
       "type": "string"
      },
-     "figure_id": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Figure Id"
-     },
      "file": {
       "contentMediaType": "application/octet-stream",
       "title": "File",
@@ -1510,6 +1699,45 @@
      "url"
     ],
     "title": "Body_create_network_from_url_api_v1_networks_from_url_post",
+    "type": "object"
+   },
+   "Body_create_project_figure_bundle_api_v1_agent_project_figures_post": {
+    "properties": {
+     "file": {
+      "contentMediaType": "application/octet-stream",
+      "title": "File",
+      "type": "string"
+     },
+     "meta": {
+      "title": "Meta",
+      "type": "string"
+     },
+     "script": {
+      "maxLength": 100000,
+      "title": "Script",
+      "type": "string"
+     }
+    },
+    "required": [
+     "file",
+     "script",
+     "meta"
+    ],
+    "title": "Body_create_project_figure_bundle_api_v1_agent_project_figures_post",
+    "type": "object"
+   },
+   "Body_replace_project_figure_bundle_api_v1_agent_project_figures__figure_id__put": {
+    "properties": {
+     "file": {
+      "contentMediaType": "application/octet-stream",
+      "title": "File",
+      "type": "string"
+     }
+    },
+    "required": [
+     "file"
+    ],
+    "title": "Body_replace_project_figure_bundle_api_v1_agent_project_figures__figure_id__put",
     "type": "object"
    },
    "Body_upload_network_api_v1_networks__post": {
@@ -1777,6 +2005,42 @@
     "title": "ConfigDeviationsResponse",
     "type": "object"
    },
+   "CustomFigurePart": {
+    "description": "A custom figure bundle a turn created or regenerated, rendered inline\nin chat and reused from a report alike.",
+    "properties": {
+     "directive": {
+      "title": "Directive",
+      "type": "string"
+     },
+     "figure_id": {
+      "title": "Figure Id",
+      "type": "string"
+     },
+     "project_id": {
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "type": {
+      "const": "custom-figure",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "type",
+     "figure_id",
+     "project_id",
+     "title",
+     "directive"
+    ],
+    "title": "CustomFigurePart",
+    "type": "object"
+   },
    "DiffFileEntry": {
     "description": "One changed file in a workflow diff, with its rename origin and counts.",
     "properties": {
@@ -2003,6 +2267,94 @@
     "title": "DirectoryListingResponse",
     "type": "object"
    },
+   "FigureMetaResponse": {
+    "description": "A bundle's `meta.json`, as served back to a client.",
+    "properties": {
+     "caption": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Caption"
+     },
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "networks": {
+      "anyOf": [
+       {
+        "items": {
+         "format": "uuid",
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "const": "custom",
+        "type": "string"
+       }
+      ],
+      "title": "Networks"
+     },
+     "session_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Session Id"
+     },
+     "source": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source"
+     },
+     "subtitle": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Subtitle"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "title": "Updated At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "title",
+     "networks",
+     "created_at",
+     "updated_at"
+    ],
+    "title": "FigureMetaResponse",
+    "type": "object"
+   },
    "FigurePart": {
     "description": "A figure a turn stored under the session, rendered inline in chat.",
     "properties": {
@@ -2036,21 +2388,6 @@
      "media_type"
     ],
     "title": "FigurePart",
-    "type": "object"
-   },
-   "FigureRenderFailure": {
-    "description": "The browser's report that a `figure.json` failed to render, e.g. a\n`showTip` probe throwing. Posted back so the next turn's history carries it.",
-    "properties": {
-     "error": {
-      "maxLength": 2000,
-      "title": "Error",
-      "type": "string"
-     }
-    },
-    "required": [
-     "error"
-    ],
-    "title": "FigureRenderFailure",
     "type": "object"
    },
    "Finding": {
@@ -3800,6 +4137,42 @@
      "required"
     ],
     "title": "PlotParamFieldInfo",
+    "type": "object"
+   },
+   "PlotPart": {
+    "description": "A deterministic chart a turn rendered, drawn by the report page's own\nplot component from the same registry the render came from.",
+    "properties": {
+     "directive": {
+      "title": "Directive",
+      "type": "string"
+     },
+     "kind": {
+      "title": "Kind",
+      "type": "string"
+     },
+     "network_id": {
+      "format": "uuid",
+      "title": "Network Id",
+      "type": "string"
+     },
+     "params": {
+      "additionalProperties": true,
+      "title": "Params",
+      "type": "object"
+     },
+     "type": {
+      "const": "plot",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "type",
+     "kind",
+     "network_id",
+     "directive"
+    ],
+    "title": "PlotPart",
     "type": "object"
    },
    "PlotRenderRequest": {
@@ -8291,7 +8664,7 @@
   },
   "/api/v1/agent/artifacts/{name}": {
    "get": {
-    "description": "Read a session artifact, scaffolding report.md/tracker.yaml on first read.",
+    "description": "Read a session artifact, scaffolding tracker.yaml on first read.",
     "operationId": "get_agent_artifact_api_v1_agent_artifacts__name__get",
     "parameters": [
      {
@@ -8683,7 +9056,7 @@
   },
   "/api/v1/agent/figures": {
    "post": {
-    "description": "Store a figure a turn produced, under the session's app-owned dir.\n\n`figure_id` replaces that chart artifact in place instead of minting a\nnew id, the edit path for a `figure.json` re-attach.",
+    "description": "Store a figure a turn produced, under the session's app-owned dir.",
     "operationId": "create_agent_figure_api_v1_agent_figures_post",
     "parameters": [
      {
@@ -8789,7 +9162,7 @@
   },
   "/api/v1/agent/networks": {
    "get": {
-    "description": "Minimal network listing for the agent, scoped to the session's project.",
+    "description": "Network listing for the agent, scoped to the session's project.\n\nA network whose record has gone from disk is omitted - it would 404 the\nmoment a query tried to reach it anyway.",
     "operationId": "list_agent_networks_api_v1_agent_networks_get",
     "parameters": [
      {
@@ -8808,10 +9181,7 @@
        "application/json": {
         "schema": {
          "items": {
-          "additionalProperties": {
-           "type": "string"
-          },
-          "type": "object"
+          "$ref": "#/components/schemas/AgentNetworkListItem"
          },
          "title": "Response List Agent Networks Api V1 Agent Networks Get",
          "type": "array"
@@ -8890,9 +9260,312 @@
     ]
    }
   },
+  "/api/v1/agent/networks/{network_id}/query": {
+   "post": {
+    "description": "Run a read-only SQL query against a network's record.\n\n404, same message either way, when the network is not in the session's\nproject or its record has gone from disk - a listing mismatch should not\nlet the model tell \"not mine\" apart from \"record gone\".",
+    "operationId": "query_agent_network_api_v1_agent_networks__network_id__query_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "network_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Network Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AgentNetworkQuery"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentNetworkQueryResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Query Agent Network",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/plots/kinds": {
+   "get": {
+    "description": "Every registered plot kind, exactly as the public discovery route lists it.",
+    "operationId": "list_agent_plot_kinds_api_v1_agent_plots_kinds_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PlotKindsResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "List Agent Plot Kinds",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/plots/render": {
+   "post": {
+    "description": "Render one chart for a network in the turn's project.\n\nThe response is what the model sees: the frame rows are the numbers it\nmay quote, and `directive` is the `::plot{...}` text it can paste\nverbatim into a chat message or a report.",
+    "operationId": "render_agent_plot_api_v1_agent_plots_render_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PlotRenderRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentPlotRenderResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Render Agent Plot",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/project-figures": {
+   "post": {
+    "description": "Store a new bundle under the session's project.\n\n`meta` is the `AgentFigureBundleCreate` shape as a JSON string (a plain\nmultipart field can't carry a nested object). `file` is the figure.json\nbytes, capped independently of the network-upload limit -- see\n`FIGURE_JSON_MAX_BYTES`.",
+    "operationId": "create_project_figure_bundle_api_v1_agent_project_figures_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "$ref": "#/components/schemas/Body_create_project_figure_bundle_api_v1_agent_project_figures_post"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentFigureBundleResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Create Project Figure Bundle",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/project-figures/{figure_id}": {
+   "get": {
+    "description": "A bundle's script and meta, viewer access.",
+    "operationId": "get_project_figure_bundle_api_v1_agent_project_figures__figure_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "figure_id",
+      "required": true,
+      "schema": {
+       "title": "Figure Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentFigureBundleDetail"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Project Figure Bundle",
+    "tags": [
+     "agent"
+    ]
+   },
+   "put": {
+    "description": "Replace a bundle's figure.json in place, keeping its script and id.",
+    "operationId": "replace_project_figure_bundle_api_v1_agent_project_figures__figure_id__put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "figure_id",
+      "required": true,
+      "schema": {
+       "title": "Figure Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "$ref": "#/components/schemas/Body_replace_project_figure_bundle_api_v1_agent_project_figures__figure_id__put"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentFigureBundleResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Replace Project Figure Bundle",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
   "/api/v1/agent/reports": {
    "post": {
-    "description": "Save agent markdown as a regular report, filed where the session is.\n\nA report the agent writes belongs to the same project as the chat that\nasked for it, so it reads like the rest of the project's work. The\nmarkdown is stored verbatim, headings and directives untouched.",
+    "description": "Save agent markdown as the session's own report, filed where the session is.\n\nOne report per session, created lazily on the first call and updated by\nevery later one, so calling this twice in a session updates the same\nreport instead of creating a second one. The markdown is stored verbatim,\nheadings and directives untouched.",
     "operationId": "create_agent_report_api_v1_agent_reports_post",
     "parameters": [
      {
@@ -9604,62 +10277,6 @@
      }
     },
     "summary": "Get Agent Figure",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
-  "/api/v1/agent/sessions/{session_id}/figures/{figure_id}/render-failure": {
-   "post": {
-    "description": "The browser couldn't render a `figure.json`. Post an event so the next\nturn's history carries the failure. Owner only, like every other write here.",
-    "operationId": "report_figure_render_failure_api_v1_agent_sessions__session_id__figures__figure_id__render_failure_post",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "session_id",
-      "required": true,
-      "schema": {
-       "format": "uuid",
-       "title": "Session Id",
-       "type": "string"
-      }
-     },
-     {
-      "in": "path",
-      "name": "figure_id",
-      "required": true,
-      "schema": {
-       "title": "Figure Id",
-       "type": "string"
-      }
-     }
-    ],
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/FigureRenderFailure"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "204": {
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Report Figure Render Failure",
     "tags": [
      "agent"
     ]
@@ -11938,6 +12555,114 @@
      }
     },
     "summary": "Get Project Figure",
+    "tags": [
+     "projects"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/figures/{figure_id}/meta.json": {
+   "get": {
+    "description": "Serve a bundle's meta.json, the same inline-with-nosniff shape as the\nfigure.json route above.",
+    "operationId": "get_project_figure_meta_api_v1_projects__project_id__figures__figure_id__meta_json_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "figure_id",
+      "required": true,
+      "schema": {
+       "title": "Figure Id",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Project Figure Meta",
+    "tags": [
+     "projects"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/figures/{figure_id}/regenerate": {
+   "post": {
+    "description": "Queue a rerun of a bundle's stored script, the human pill's Regenerate.\n\nRefuses up front, before queuing, when code execution is disabled\ninstance-wide, rather than queue a flow that is doomed to fail. 404s an\nunknown bundle before ever queuing too, the same check the tools use to\nread one back.",
+    "operationId": "regenerate_project_figure_api_v1_projects__project_id__figures__figure_id__regenerate_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "figure_id",
+      "required": true,
+      "schema": {
+       "title": "Figure Id",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "202": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TaskQueuedResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Regenerate Project Figure",
     "tags": [
      "projects"
     ]

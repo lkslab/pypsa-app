@@ -8,10 +8,6 @@ place.
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 _TODO_LINE_RE_TEMPLATE = r"^\*TODO \({slot_id}\): .*\*$"
 
@@ -31,9 +27,11 @@ def filled_bullets(n: int, prefix: str) -> str:
     return "\n".join(f"- {prefix} agreement {i}" for i in range(n))
 
 
-def figure_file(sdir: Path, name: str) -> str:
-    """Write an empty figure file under sdir/figures/<name>/figure.png."""
-    fig_dir = sdir / "figures" / name
-    fig_dir.mkdir(parents=True)
-    (fig_dir / "figure.png").write_bytes(b"")
-    return f"figures/{name}/figure.png"
+def plot_directive(name: str) -> str:
+    """A `::plot{...}` directive line, the deterministic figure syntax."""
+    return f'::plot{{src="{name}"}}'
+
+
+def figure_directive(name: str) -> str:
+    """A `::figure{...}` directive line, the custom-figure-bundle syntax."""
+    return f'::figure{{id="{name}"}}'

@@ -38,6 +38,7 @@ from pypsa_app.backend.services.project_workdir import (
     create_session_dir,
     delete_project_dir,
     ensure_app_dir,
+    exclude_app_dir,
     list_workdir,
     next_bundle_run_index,
     project_dir,
@@ -261,6 +262,29 @@ def test_app_dir_stays_out_of_the_listing_and_resolution(store_env) -> None:
     assert [e.path for e in list_workdir(project)] == ["Snakefile"]
     with pytest.raises(InvalidPathError):
         resolve_workdir_file(project, ".pypsa-app/project.json")
+
+
+def test_exclude_app_dir_hides_the_app_dir_and_figure_temp_files(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / ".git").mkdir()
+
+    exclude_app_dir(tmp_path)
+
+    lines = (tmp_path / ".git" / "info" / "exclude").read_text().splitlines()
+    assert ".pypsa-app/" in lines
+    assert ".figure-*" in lines
+
+
+def test_exclude_app_dir_is_idempotent(tmp_path: Path) -> None:
+    (tmp_path / ".git").mkdir()
+
+    exclude_app_dir(tmp_path)
+    exclude_app_dir(tmp_path)
+
+    lines = (tmp_path / ".git" / "info" / "exclude").read_text().splitlines()
+    assert lines.count(".pypsa-app/") == 1
+    assert lines.count(".figure-*") == 1
 
 
 def test_resolve_returns_the_file_inside_the_workdir(store_env) -> None:

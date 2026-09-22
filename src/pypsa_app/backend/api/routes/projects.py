@@ -60,6 +60,7 @@ from pypsa_app.backend.schemas.run import ConfigDeviationsResponse
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services.backend_registry import BackendRegistry
 from pypsa_app.backend.services.config_deviations import compute_deviations
+from pypsa_app.backend.services.figure_bundles import FigureBundleError, read_bundle
 from pypsa_app.backend.services.network_import import commit_imported_network
 from pypsa_app.backend.services.network_queries import network_response
 from pypsa_app.backend.services.project import (
@@ -78,6 +79,7 @@ from pypsa_app.backend.services.project_registry import (
 from pypsa_app.backend.services.project_workdir import (
     has_workflow_clone,
     list_workdir,
+    project_figure_file_path,
     project_figure_json_path,
     promote_network,
     resolve_workdir_file,
@@ -102,6 +104,7 @@ from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks import (
     create_workspace_flow,
     queue_task,
+    regenerate_figure_flow,
     register_cloned_workflow_flow,
 )
 from pypsa_app.backend.utils.errors import sanitize_task_error
@@ -478,6 +481,55 @@ def get_project_figure(
             "Content-Disposition": "inline",
             "X-Content-Type-Options": "nosniff",
         },
+    )
+
+
+@router.get("/{project_id}/figures/{figure_id}/meta.json")
+def get_project_figure_meta(
+    auth: Annotated[Authorized[Project], Depends(require_project())],
+    figure_id: str,
+) -> FileResponse:
+    """Serve a bundle's meta.json, the same inline-with-nosniff shape as the
+    figure.json route above."""
+    path = project_figure_file_path(auth.model, figure_id, "meta.json")
+    if not path.is_file():
+        raise HTTPException(404, "Figure not found")
+    return FileResponse(
+        path,
+        media_type="application/json",
+        headers={
+            "Content-Disposition": "inline",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.post("/{project_id}/figures/{figure_id}/regenerate", status_code=202)
+async def regenerate_project_figure(
+    figure_id: str,
+    auth: Annotated[Authorized[Project], Depends(require_project(ProjectRole.EDITOR))],
+    db: Annotated[Session, Depends(get_db)],
+) -> TaskQueuedResponse:
+    """Queue a rerun of a bundle's stored script, the human pill's Regenerate.
+
+    Refuses up front, before queuing, when code execution is disabled
+    instance-wide, rather than queue a flow that is doomed to fail. 404s an
+    unknown bundle before ever queuing too, the same check the tools use to
+    read one back.
+    """
+    if not settings.agent_exec_active:
+        msg = "Code execution is disabled on this instance"
+        raise FigureBundleError(msg)
+    project = auth.model
+    await run_in_threadpool(read_bundle, project, figure_id)
+    return await queue_task(
+        regenerate_figure_flow,
+        owner=auth.user,
+        db=db,
+        label="Figure regeneration",
+        project_id=str(project.id),
+        figure_id=figure_id,
+        user_id=str(auth.user.id),
     )
 
 

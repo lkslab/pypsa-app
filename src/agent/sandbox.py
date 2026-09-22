@@ -25,6 +25,7 @@ import logging
 import os
 import shutil
 import tempfile
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -125,7 +126,10 @@ def dryrun_env(settings: "AgentSettings") -> dict[str, str]:
 
 
 def tool_volumes(
-    cwd: Path, shadow_root: Path, workdir_quota_mib: int
+    cwd: Path,
+    shadow_root: Path,
+    workdir_quota_mib: int,
+    readonly_paths: Sequence[Path] = (),
 ) -> dict[str, MountConfig]:
     """The tool-call sandbox's mount table for one call, creating the scratch
     dirs it binds.
@@ -137,7 +141,11 @@ def tool_volumes(
     then execute when it runs git in this checkout (`services/workdir_git.py`,
     same uid, so git's ownership check would not trip). A workdir with no
     checkout yet gets an empty read-only shadow instead, so the guest cannot
-    pre-plant a `.git` for the later clone to inherit.
+    pre-plant a `.git` for the later clone to inherit. `readonly_paths`
+    (the project's network records) are each bound read-only at their own
+    host path, guest path == host path; a path nested under the `.pypsa-app`
+    shadow (a promoted network) still surfaces, since the run transport
+    already relies on nested binds working the same way.
     """
     app_dir_shadow = shadow_root / "app_dir"
     app_dir_shadow.mkdir()
@@ -145,7 +153,7 @@ def tool_volumes(
     if not git_dir.is_dir():
         git_dir = shadow_root / "git"
         git_dir.mkdir()
-    return {
+    volumes = {
         str(cwd): MountConfig(
             kind=MountKind.BIND,
             bind=str(cwd),
@@ -171,10 +179,24 @@ def tool_volumes(
             host_permissions=HostPermissions.MIRROR,
         ),
     }
+    for record_path in readonly_paths:
+        volumes[str(record_path)] = MountConfig(
+            kind=MountKind.BIND,
+            bind=str(record_path),
+            readonly=True,
+            noexec=True,
+            nosuid=True,
+            nodev=True,
+            host_permissions=HostPermissions.MIRROR,
+        )
+    return volumes
 
 
 def dryrun_volumes(
-    cwd: Path, shadow_root: Path, settings: "AgentSettings"
+    cwd: Path,
+    shadow_root: Path,
+    settings: "AgentSettings",
+    readonly_paths: Sequence[Path] = (),
 ) -> dict[str, MountConfig]:
     """The dry-run sandbox's mount table, `tool_volumes` plus the shared pixi
     cache (and, when set, the shared download and output caches).
@@ -186,7 +208,9 @@ def dryrun_volumes(
     It is created if missing so the bind never fails on a workdir whose
     project has not populated the cache yet.
     """
-    volumes = tool_volumes(cwd, shadow_root, settings.sandbox_workdir_quota_mib)
+    volumes = tool_volumes(
+        cwd, shadow_root, settings.sandbox_workdir_quota_mib, readonly_paths
+    )
     pixi_cache_dir = _pixi_cache_dir(settings)
     volumes[pixi_cache_dir] = MountConfig(
         kind=MountKind.BIND,
@@ -392,6 +416,7 @@ class MicroVMExecutor:
         output_cap: int,
         *,
         job: JobClass = "tool",
+        readonly_paths: Sequence[Path] = (),
     ) -> ExecResult:
         resolved_cwd = cwd.resolve()  # noqa: ASYNC240 single cheap local-FS resolve
         # Workdir lock first: a call queued behind another on the same project
@@ -400,7 +425,9 @@ class MicroVMExecutor:
             workdir_lock(resolved_cwd),
             self._runtime.admission.slot(self._user_id),
         ):
-            return await self._run_locked(argv, resolved_cwd, timeout, output_cap, job)
+            return await self._run_locked(
+                argv, resolved_cwd, timeout, output_cap, job, readonly_paths
+            )
 
     def _sandbox_spec(self, job: JobClass) -> "_SandboxSpec":
         """The per-job-class inputs to `Sandbox.create`. Everything else
@@ -441,6 +468,7 @@ class MicroVMExecutor:
         timeout: int,  # noqa: ASYNC109 asyncio, not trio/anyio
         output_cap: int,
         job: JobClass,
+        readonly_paths: Sequence[Path] = (),
     ) -> ExecResult:
         runtime = self._runtime
         settings = runtime.settings
@@ -461,9 +489,11 @@ class MicroVMExecutor:
             # the call.
             shadow_root = Path(tempfile.mkdtemp(prefix="pypsa-app-shadow-"))
             volumes = (
-                dryrun_volumes(cwd, shadow_root, settings)
+                dryrun_volumes(cwd, shadow_root, settings, readonly_paths)
                 if job == "dryrun"
-                else tool_volumes(cwd, shadow_root, settings.sandbox_workdir_quota_mib)
+                else tool_volumes(
+                    cwd, shadow_root, settings.sandbox_workdir_quota_mib, readonly_paths
+                )
             )
             try:
                 sandbox = await Sandbox.create(

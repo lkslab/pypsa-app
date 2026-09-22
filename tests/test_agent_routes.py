@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import httpx
+import pypsa
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -54,6 +55,7 @@ from pypsa_app.backend.services.project_workdir import (
     read_report_file,
     session_dir,
 )
+from pypsa_app.backend.services.record import write_network_record
 from pypsa_app.backend.settings import API_V1_PREFIX, settings
 from pypsa_app.backend.tasks import run_flow
 from pypsa_app.backend.utils.agent_token import mint_turn_token
@@ -162,6 +164,37 @@ def test_backchannel_report_joins_the_sessions_project(
     assert report.project_id == project.id
 
 
+def test_backchannel_report_saved_twice_updates_the_same_report(
+    agent_client: TestClient, db: Session
+) -> None:
+    """One report per session: calling the back channel twice updates the
+    same row (and renames it) instead of creating a second one."""
+    test_user = add_user(db)
+    project = _add_project(db, test_user)
+    token = _mint_turn(db, test_user, project)
+
+    first = agent_client.post(
+        f"{AGENT_PREFIX}/reports",
+        json={"name": "Draft", "markdown": "## A\nfirst"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert first.status_code == 201, first.text
+
+    second = agent_client.post(
+        f"{AGENT_PREFIX}/reports",
+        json={"name": "Final", "markdown": "## A\nsecond"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert second.status_code == 201, second.text
+
+    assert second.json()["report_id"] == first.json()["report_id"]
+    assert second.json()["name"] == "Final"
+    report = db.get(Report, uuid.UUID(second.json()["report_id"]))
+    assert report is not None
+    assert report.name == "Final"
+    assert read_report_file(project, report.id) == "## A\nsecond"
+
+
 def test_backchannel_activates_skill(agent_client: TestClient, db: Session) -> None:
     """The model-called route flips the same column the session endpoint does."""
     owner = add_user(db)
@@ -256,12 +289,21 @@ def test_backchannel_editor_token_creates_a_report_in_the_sessions_project(
     assert report.project_id == project.id
 
 
-def _add_network(db: Session, owner: User, name: str, project: "Project") -> Network:
+def _add_network(
+    db: Session, owner: User, name: str, project: "Project", tmp_path: Path
+) -> Network:
+    """A `Network` row in `project`, backed by a real (empty) record on disk.
+
+    The agent-facing listing omits a network whose record has gone missing,
+    so a caller wanting to be found in that listing needs a real record.
+    """
+    record_path = tmp_path / "records" / uuid.uuid4().hex
+    write_network_record(pypsa.Network(), record_path)
     network = Network(
         project_id=project.id,
         name=name,
         filename=f"{name}.nc",
-        record_path=f"/tmp/{uuid.uuid4().hex}",
+        record_path=str(record_path),
     )
     db.add(network)
     db.commit()
@@ -293,13 +335,13 @@ def _network_names(client: TestClient, token: str) -> set[str]:
 
 
 def test_backchannel_lists_only_the_sessions_project(
-    agent_client: TestClient, db: Session
+    agent_client: TestClient, db: Session, tmp_path: Path
 ) -> None:
     test_user = add_user(db)
     project = _add_project(db, test_user)
-    _add_network(db, test_user, "inside", project)
-    _add_network(db, test_user, "outside", _add_project(db, test_user))
-    _add_network(db, test_user, "other-project", _add_project(db, test_user))
+    _add_network(db, test_user, "inside", project, tmp_path)
+    _add_network(db, test_user, "outside", _add_project(db, test_user), tmp_path)
+    _add_network(db, test_user, "other-project", _add_project(db, test_user), tmp_path)
 
     names = _network_names(agent_client, _mint_turn(db, test_user, project))
 
@@ -433,6 +475,35 @@ def test_session_crud(agent_client) -> None:
         agent_client.delete(f"{AGENT_PREFIX}/sessions/{session_id}").status_code == 204
     )
     assert agent_client.get(f"{AGENT_PREFIX}/sessions/").json() == []
+
+
+def test_deleting_a_session_keeps_its_report(
+    agent_client: TestClient, db: Session
+) -> None:
+    """A report is a project deliverable, not scratch space that dies with
+    its chat: the FK is SET NULL, so the row survives its session's delete."""
+    admin = db.scalars(select(User).where(User.username == "system")).one()
+    project = ensure_personal_project(db, admin)
+    token = _mint_turn(db, admin, project)
+    session = db.scalars(
+        select(AgentSession).where(AgentSession.project_id == project.id)
+    ).one()
+
+    body = _create_report(agent_client, token)
+    report_id = uuid.UUID(body["report_id"])
+    session_id = session.id
+
+    r = agent_client.delete(f"{AGENT_PREFIX}/sessions/{session_id}")
+    assert r.status_code == 204
+
+    db.expire_all()
+    remaining = db.scalars(
+        select(AgentSession).where(AgentSession.id == session_id)
+    ).first()
+    assert remaining is None
+    report = db.get(Report, report_id)
+    assert report is not None
+    assert report.project_id == project.id
 
 
 def test_get_session_returns_own_session(agent_client) -> None:
@@ -1803,8 +1874,10 @@ def test_owner_artifact_missing_before_any_write_is_404(
 def test_owner_artifact_reads_back_exact_written_content(
     agent_client: TestClient, db: Session
 ) -> None:
-    session_id, project = _session_with_project(db, _caller(db))
-    write_artifact(project, uuid.UUID(session_id), "report.md", "# My Study\n")
+    session_id, _project = _session_with_project(db, _caller(db))
+    session = db.get(AgentSession, uuid.UUID(session_id))
+    assert session is not None
+    write_artifact(db, session, "report.md", "# My Study\n")
 
     r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/report.md")
 
@@ -1890,8 +1963,10 @@ def test_peek_artifact_leaves_a_fresh_session_dir_without_report(
 ) -> None:
     """The observer route never scaffolds and leaves no trace."""
     session_id, project = _session_with_project(db, _caller(db))
+    session = db.get(AgentSession, uuid.UUID(session_id))
+    assert session is not None
 
-    content = peek_artifact(project, uuid.UUID(session_id), "report.md")
+    content = peek_artifact(db, session, "report.md")
 
     assert content is None
     assert not (session_dir(project, uuid.UUID(session_id)) / "report.md").is_file()

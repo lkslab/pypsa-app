@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0015
+Revision ID: 0017
 Revises:
-Create Date: 2026-09-21 09:38:15.668745
+Create Date: 2026-09-22 02:43:09.166408
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0015"
+revision: str = "0017"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -118,49 +118,6 @@ def upgrade() -> None:
     op.create_index(op.f("ix_users_email"), "users", ["email"], unique=True)
     op.create_index(op.f("ix_users_role"), "users", ["role"], unique=False)
     op.create_index(op.f("ix_users_status"), "users", ["status"], unique=False)
-    op.create_table(
-        "agent_sessions",
-        sa.Column("id", sa.Uuid(), nullable=False),
-        sa.Column("user_id", sa.Uuid(), nullable=False),
-        sa.Column("project_id", sa.Uuid(), nullable=False),
-        sa.Column("name", sa.String(length=255), nullable=False),
-        sa.Column("model", sa.String(length=255), nullable=True),
-        sa.Column("instructions", sa.Text(), nullable=True),
-        sa.Column("active_skill", sa.String(length=255), nullable=True),
-        sa.Column("subagent_name", sa.String(length=255), nullable=True),
-        sa.Column("parent_message_id", sa.Uuid(), nullable=True),
-        sa.Column("dispatch_call_id", sa.String(length=255), nullable=True),
-        sa.Column(
-            "created_at",
-            sa.TIMESTAMP(),
-            server_default=sa.text("(CURRENT_TIMESTAMP)"),
-            nullable=False,
-        ),
-        sa.Column(
-            "updated_at",
-            sa.TIMESTAMP(),
-            server_default=sa.text("(CURRENT_TIMESTAMP)"),
-            nullable=False,
-        ),
-        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
-        sa.PrimaryKeyConstraint("id"),
-    )
-    op.create_index(
-        op.f("ix_agent_sessions_parent_message_id"),
-        "agent_sessions",
-        ["parent_message_id"],
-        unique=False,
-    )
-    op.create_index(
-        op.f("ix_agent_sessions_project_id"),
-        "agent_sessions",
-        ["project_id"],
-        unique=False,
-    )
-    op.create_index(
-        op.f("ix_agent_sessions_user_id"), "agent_sessions", ["user_id"], unique=False
-    )
     op.create_table(
         "backend_allowlist",
         sa.Column("user_id", sa.Uuid(), nullable=False),
@@ -271,6 +228,57 @@ def upgrade() -> None:
         ),
         sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("user_id", "key"),
+    )
+    op.create_table(
+        "agent_sessions",
+        sa.Column("id", sa.Uuid(), nullable=False),
+        sa.Column("user_id", sa.Uuid(), nullable=False),
+        sa.Column("project_id", sa.Uuid(), nullable=False),
+        sa.Column("name", sa.String(length=255), nullable=False),
+        sa.Column("model", sa.String(length=255), nullable=True),
+        sa.Column("instructions", sa.Text(), nullable=True),
+        sa.Column("active_skill", sa.String(length=255), nullable=True),
+        sa.Column("subagent_name", sa.String(length=255), nullable=True),
+        sa.Column("report_id", sa.Uuid(), nullable=True),
+        sa.Column("parent_message_id", sa.Uuid(), nullable=True),
+        sa.Column("dispatch_call_id", sa.String(length=255), nullable=True),
+        sa.Column(
+            "created_at",
+            sa.TIMESTAMP(),
+            server_default=sa.text("(CURRENT_TIMESTAMP)"),
+            nullable=False,
+        ),
+        sa.Column(
+            "updated_at",
+            sa.TIMESTAMP(),
+            server_default=sa.text("(CURRENT_TIMESTAMP)"),
+            nullable=False,
+        ),
+        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["report_id"], ["reports.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(
+        op.f("ix_agent_sessions_parent_message_id"),
+        "agent_sessions",
+        ["parent_message_id"],
+        unique=False,
+    )
+    op.create_index(
+        op.f("ix_agent_sessions_project_id"),
+        "agent_sessions",
+        ["project_id"],
+        unique=False,
+    )
+    op.create_index(
+        op.f("ix_agent_sessions_report_id"),
+        "agent_sessions",
+        ["report_id"],
+        unique=False,
+    )
+    op.create_index(
+        op.f("ix_agent_sessions_user_id"), "agent_sessions", ["user_id"], unique=False
     )
     op.create_table(
         "agent_messages",

@@ -4,15 +4,15 @@ Both HTTP-only concerns - the registry lookup, param validation and the
 actual compute all live in `services.plots`.
 """
 
-from collections.abc import Mapping
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import get_active_user, get_db, viewable_network
+from pypsa_app.backend.api.utils.plots import to_render_response
 from pypsa_app.backend.models import User
 from pypsa_app.backend.ratelimit import rate_limit_expensive
 from pypsa_app.backend.schemas.plots import (
@@ -20,8 +20,6 @@ from pypsa_app.backend.schemas.plots import (
     PlotBatchItem,
     PlotBatchRequest,
     PlotBatchResponse,
-    PlotFrameDefaults,
-    PlotFramePayload,
     PlotKindInfo,
     PlotKindsResponse,
     PlotRenderRequest,
@@ -63,7 +61,7 @@ def post_plot_render(
         raise HTTPException(404, "Network not found")
 
     result = render_plot(Path(network.record_path), body.kind, body.params)
-    return _to_render_response(result, body.network_id)
+    return to_render_response(result, body.network_id)
 
 
 @router.post("/batch", dependencies=[Depends(rate_limit_expensive)])
@@ -102,22 +100,7 @@ def post_plot_batch(
     )
 
 
-def _to_render_response(
-    result: Mapping[str, Any], network_id: UUID
-) -> PlotRenderResponse:
-    """A service `RenderResult` plus the network id the route already knows."""
-    return PlotRenderResponse(
-        kind=result["kind"],
-        network_id=network_id,
-        chart=result["chart"],
-        params=result["params"],
-        option=result["option"],
-        frame=PlotFramePayload(**result["frame"]),
-        frame_defaults=PlotFrameDefaults(**result["frame_defaults"]),
-    )
-
-
 def _to_batch_item(raw: BatchItemResult, network_id: UUID) -> PlotBatchItem:
     if "error" in raw:
         return PlotBatchItem(error=PlotBatchError(**raw["error"]))
-    return PlotBatchItem(ok=_to_render_response(raw["ok"], network_id))
+    return PlotBatchItem(ok=to_render_response(raw["ok"], network_id))

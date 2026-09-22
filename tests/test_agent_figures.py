@@ -1,9 +1,7 @@
 """Figure storage and routes, uploaded over the back-channel and served by session."""
 
 import json
-import re
 import uuid
-from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
@@ -42,22 +40,6 @@ VALID_FIGURE_JSON = json.dumps(
     }
 ).encode()
 
-OTHER_VALID_FIGURE_JSON = json.dumps(
-    {
-        "version": 1,
-        "option": {"series": [{"type": "bar", "data": [1, 2, 3]}]},
-        "datasets": {},
-    }
-).encode()
-
-INVALID_FIGURE_JSON = json.dumps(
-    {
-        "version": 1,
-        "option": {"backgroundColor": "red", "series": [{"type": "line"}]},
-        "datasets": {},
-    }
-).encode()
-
 
 def materialize(project: Project) -> None:
     """What a clone leaves behind, as far as the store cares, a .git marker."""
@@ -92,7 +74,7 @@ def add_user(
 
 def _client_as(app: FastAPI, user: User) -> TestClient:
     """A client authenticated as `user`, for routes gated by session ownership
-    rather than the turn token (e.g. the render-failure report)."""
+    rather than the turn token."""
 
     async def _override() -> User | None:
         with new_session() as session:
@@ -125,13 +107,10 @@ def _add_project(
 def _upload(agent_client: TestClient, token: str, **overrides):
     filename = overrides.pop("filename", "chart.png")
     content = overrides.pop("content", b"fake-png-bytes")
-    figure_id = overrides.pop("figure_id", None)
     data = {
         "name": overrides.pop("name", "Chart"),
         "caption": overrides.pop("caption", ""),
     }
-    if figure_id is not None:
-        data["figure_id"] = figure_id
     return agent_client.post(
         f"{AGENT_PREFIX}/figures",
         files={"file": (filename, content, "application/octet-stream")},
@@ -163,33 +142,6 @@ def test_upload_png_then_get_returns_it_inline(
     assert got.headers["content-disposition"] == "inline"
     assert got.headers["x-content-type-options"] == "nosniff"
     assert got.content == b"\x89PNG\r\n\x1a\n"
-
-
-def test_html_figure_is_served_with_sandbox_csp(
-    app: FastAPI, agent_client: TestClient, db: Session
-) -> None:
-    user = add_user(db)
-    project = _add_project(db, user)
-    materialize(project)
-    token, session = mint_turn(db, user, project)
-
-    r = _upload(
-        agent_client,
-        token,
-        filename="plot.html",
-        content=b"<html></html>",
-        name="Interactive",
-    )
-    assert r.status_code == 201, r.text
-    figure_id = r.json()["figure_id"]
-
-    got = _client_as(app, user).get(
-        f"{AGENT_PREFIX}/sessions/{session.id}/figures/{figure_id}"
-    )
-    assert got.status_code == 200
-    assert got.headers["content-type"].startswith("text/html")
-    assert got.headers["content-security-policy"] == "sandbox allow-scripts"
-    assert got.headers["x-content-type-options"] == "nosniff"
 
 
 def test_svg_figure_is_served_with_sandbox_csp_and_nosniff(
@@ -243,6 +195,27 @@ def test_upload_unsupported_extension_is_422(
     token, _session = mint_turn(db, user, project)
 
     r = _upload(agent_client, token, filename="report.pdf", content=b"%PDF-1.4")
+
+    assert r.status_code == 422
+    assert r.json()["detail"] == "unsupported figure type"
+
+
+@pytest.mark.parametrize(
+    ("filename", "content"),
+    [
+        ("figure.json", VALID_FIGURE_JSON),
+        ("plot.html", b"<html></html>"),
+    ],
+)
+def test_upload_json_or_html_is_422(
+    agent_client: TestClient, db: Session, filename: str, content: bytes
+) -> None:
+    """The JSON/HTML session-figure path is gone: only `.png`/`.svg` upload."""
+    user = add_user(db)
+    project = _add_project(db, user)
+    token, _session = mint_turn(db, user, project)
+
+    r = _upload(agent_client, token, filename=filename, content=content)
 
     assert r.status_code == 422
     assert r.json()["detail"] == "unsupported figure type"
@@ -381,210 +354,14 @@ def test_get_with_card_shaped_id_is_404(agent_client: TestClient, db: Session) -
     assert r.status_code == 404
 
 
-# --- figure.json: validated on upload -----------------------------------------
+# --- render-failure is gone ---------------------------------------------------
 
 
-def test_upload_valid_json_stores_and_returns_a_hex_json_id(
-    app: FastAPI, agent_client: TestClient, db: Session
-) -> None:
-    user = add_user(db)
-    project = _add_project(db, user)
-    materialize(project)
-    token, session = mint_turn(db, user, project)
-
-    r = _upload(
-        agent_client,
-        token,
-        filename="figure.json",
-        content=VALID_FIGURE_JSON,
-        name="Chart",
-    )
-
-    assert r.status_code == 201, r.text
-    body = r.json()
-    assert body["media_type"] == "application/json"
-    figure_id = body["figure_id"]
-    assert re.fullmatch(r"[0-9a-f]{32}\.json", figure_id)
-
-    got = _client_as(app, user).get(
-        f"{AGENT_PREFIX}/sessions/{session.id}/figures/{figure_id}"
-    )
-    assert got.status_code == 200
-    assert got.headers["content-type"].startswith("application/json")
-    assert got.headers["x-content-type-options"] == "nosniff"
-    assert "content-security-policy" not in got.headers
-    assert got.json() == json.loads(VALID_FIGURE_JSON)
-
-
-def test_upload_invalid_json_is_422_with_every_finding(
-    agent_client: TestClient, db: Session
-) -> None:
-    user = add_user(db)
-    project = _add_project(db, user)
-    materialize(project)
-    token, _session = mint_turn(db, user, project)
-
-    r = _upload(
-        agent_client,
-        token,
-        filename="figure.json",
-        content=INVALID_FIGURE_JSON,
-        name="Chart",
-    )
-
-    assert r.status_code == 422
-    detail = r.json()["detail"]
-    assert "backgroundColor" in detail
-
-
-def test_replace_overwrites_and_keeps_the_id(
-    app: FastAPI, agent_client: TestClient, db: Session
-) -> None:
-    user = add_user(db)
-    project = _add_project(db, user)
-    materialize(project)
-    token, session = mint_turn(db, user, project)
-
-    first = _upload(
-        agent_client, token, filename="figure.json", content=VALID_FIGURE_JSON
-    ).json()
-    figure_id = first["figure_id"]
-
-    second = _upload(
-        agent_client,
-        token,
-        filename="figure.json",
-        content=OTHER_VALID_FIGURE_JSON,
-        figure_id=figure_id,
-    )
-    assert second.status_code == 201, second.text
-    assert second.json()["figure_id"] == figure_id
-
-    got = _client_as(app, user).get(
-        f"{AGENT_PREFIX}/sessions/{session.id}/figures/{figure_id}"
-    )
-    assert got.json() == json.loads(OTHER_VALID_FIGURE_JSON)
-
-
-def test_replace_unknown_or_non_json_id_is_404(
-    agent_client: TestClient, db: Session
-) -> None:
-    user = add_user(db)
-    project = _add_project(db, user)
-    materialize(project)
-    token, _session = mint_turn(db, user, project)
-
-    png_id = _upload(agent_client, token).json()["figure_id"]
-
-    unknown = _upload(
-        agent_client,
-        token,
-        filename="figure.json",
-        content=OTHER_VALID_FIGURE_JSON,
-        figure_id=f"{uuid.uuid4().hex}.json",
-    )
-    assert unknown.status_code == 404
-
-    non_json = _upload(
-        agent_client,
-        token,
-        filename="figure.json",
-        content=OTHER_VALID_FIGURE_JSON,
-        figure_id=png_id,
-    )
-    assert non_json.status_code == 404
-
-
-def test_replace_across_sessions_is_404(agent_client: TestClient, db: Session) -> None:
-    user = add_user(db)
-    project = _add_project(db, user)
-    materialize(project)
-    token1, _session1 = mint_turn(db, user, project)
-    token2, _session2 = mint_turn(db, user, project)
-
-    figure_id = _upload(
-        agent_client, token1, filename="figure.json", content=VALID_FIGURE_JSON
-    ).json()["figure_id"]
-
-    r = _upload(
-        agent_client,
-        token2,
-        filename="figure.json",
-        content=OTHER_VALID_FIGURE_JSON,
-        figure_id=figure_id,
-    )
-
-    assert r.status_code == 404
-
-
-# --- render-failure -----------------------------------------------------------
-
-
-def test_render_failure_inserts_one_event_row_readable_via_list_messages(
-    app: FastAPI, agent_client: TestClient, db: Session
-) -> None:
-    user = add_user(db)
-    project = _add_project(db, user)
-    materialize(project)
-    token, session = mint_turn(db, user, project)
-    owner_client = _client_as(app, user)
-    figure_id = _upload(
-        agent_client, token, filename="figure.json", content=VALID_FIGURE_JSON
-    ).json()["figure_id"]
-
-    r = owner_client.post(
-        f"{AGENT_PREFIX}/sessions/{session.id}/figures/{figure_id}/render-failure",
-        json={"error": "ReferenceError: x is not defined"},
-    )
-
-    assert r.status_code == 204
-
-    messages = owner_client.get(f"{AGENT_PREFIX}/sessions/{session.id}/messages").json()
-    events = [m for m in messages if m["role"] == "event"]
-    assert len(events) == 1
-    text = events[0]["parts"]["parts"][0]["text"]
-    assert figure_id in text
-    assert "ReferenceError: x is not defined" in text
-    assert "Re-attach a corrected figure.json" in text
-
-
-def test_render_failure_is_owner_only(app: FastAPI, db: Session) -> None:
-    user = add_user(db)
-    project = _add_project(db, user)
-    materialize(project)
-    _token, session = mint_turn(db, user, project)
-    stranger_client = _client_as(app, add_user(db))
-
-    r = stranger_client.post(
-        f"{AGENT_PREFIX}/sessions/{session.id}/figures/{uuid.uuid4().hex}.json"
-        "/render-failure",
-        json={"error": "boom"},
-    )
-
-    assert r.status_code == 404
-
-
-def test_render_failure_with_malformed_figure_id_is_404(
-    app: FastAPI, db: Session
-) -> None:
-    user = add_user(db)
-    project = _add_project(db, user)
-    materialize(project)
-    _token, session = mint_turn(db, user, project)
-    owner_client = _client_as(app, user)
-
-    r = owner_client.post(
-        f"{AGENT_PREFIX}/sessions/{session.id}/figures/not-a-figure-id/render-failure",
-        json={"error": "boom"},
-    )
-
-    assert r.status_code == 404
-
-
-def test_render_failure_with_unknown_figure_id_is_404(
-    app: FastAPI, db: Session
-) -> None:
-    """A well-formed id that names no file in this session's figures dir."""
+def test_old_figure_render_error_route_answers_405(app: FastAPI, db: Session) -> None:
+    """No POST handler answers this path any more. The session figure route's
+    `{figure_id:path}` converter still matches the URL shape (it swallows the
+    trailing segment), so the framework reports the usual "path matched, no
+    method matched" as 405 rather than 404."""
     user = add_user(db)
     project = _add_project(db, user)
     materialize(project)
@@ -597,173 +374,4 @@ def test_render_failure_with_unknown_figure_id_is_404(
         json={"error": "boom"},
     )
 
-    assert r.status_code == 404
-
-
-def test_render_failure_duplicate_report_inserts_only_one_event(
-    app: FastAPI, agent_client: TestClient, db: Session
-) -> None:
-    """A client that retries the render probe must not flood the history."""
-    user = add_user(db)
-    project = _add_project(db, user)
-    materialize(project)
-    token, session = mint_turn(db, user, project)
-    owner_client = _client_as(app, user)
-    figure_id = _upload(
-        agent_client, token, filename="figure.json", content=VALID_FIGURE_JSON
-    ).json()["figure_id"]
-
-    for _ in range(2):
-        r = owner_client.post(
-            f"{AGENT_PREFIX}/sessions/{session.id}/figures/{figure_id}/render-failure",
-            json={"error": "ReferenceError: x is not defined"},
-        )
-        assert r.status_code == 204
-
-    messages = owner_client.get(f"{AGENT_PREFIX}/sessions/{session.id}/messages").json()
-    events = [m for m in messages if m["role"] == "event"]
-    assert len(events) == 1
-
-
-def test_render_failure_with_a_different_error_is_a_new_event(
-    app: FastAPI, agent_client: TestClient, db: Session
-) -> None:
-    """Only an exact repeat is deduped: a re-attach that fails a *different*
-    way must still reach the model, or it never learns the fix didn't work."""
-    user = add_user(db)
-    project = _add_project(db, user)
-    materialize(project)
-    token, session = mint_turn(db, user, project)
-    owner_client = _client_as(app, user)
-    figure_id = _upload(
-        agent_client, token, filename="figure.json", content=VALID_FIGURE_JSON
-    ).json()["figure_id"]
-
-    first = owner_client.post(
-        f"{AGENT_PREFIX}/sessions/{session.id}/figures/{figure_id}/render-failure",
-        json={"error": "ReferenceError: x is not defined"},
-    )
-    assert first.status_code == 204
-    second = owner_client.post(
-        f"{AGENT_PREFIX}/sessions/{session.id}/figures/{figure_id}/render-failure",
-        json={"error": "TypeError: cannot read property 'y' of undefined"},
-    )
-    assert second.status_code == 204
-
-    messages = owner_client.get(f"{AGENT_PREFIX}/sessions/{session.id}/messages").json()
-    events = [m for m in messages if m["role"] == "event"]
-    assert len(events) == 2
-
-
-# --- caps and temp-file hygiene ------------------------------------------------
-
-
-def test_upload_json_over_the_figure_cap_is_422_naming_the_cap(
-    agent_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The .json cap is independent of max_upload_size_mb: even with a huge
-    upload limit, an oversized chart spec is refused with a finding naming
-    the (much smaller) cap it tripped."""
-    import pypsa_app.backend.services.agent.figures as figures_module
-
-    monkeypatch.setattr(figures_module, "FIGURE_JSON_MAX_BYTES", 10)
-    user = add_user(db)
-    project = _add_project(db, user)
-    materialize(project)
-    token, _session = mint_turn(db, user, project)
-
-    r = _upload(agent_client, token, filename="figure.json", content=VALID_FIGURE_JSON)
-
-    assert r.status_code == 422
-    assert "10 byte" in r.json()["detail"]
-
-
-def test_a_failed_json_write_leaves_no_stale_tmp_file(
-    agent_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The rename, not the write, fails here. The tmp file exists on disk at
-    the point of failure, so this only passes if `finally` actually unlinks
-    it rather than the tmp file never having been created."""
-    original_replace = Path.replace
-
-    def failing_replace(self: Path, target: str | Path) -> Path:
-        if self.name.endswith(".tmp"):
-            msg = "simulated rename failure"
-            raise OSError(msg)
-        return original_replace(self, target)
-
-    monkeypatch.setattr(Path, "replace", failing_replace)
-
-    user = add_user(db)
-    project = _add_project(db, user)
-    materialize(project)
-    token, session = mint_turn(db, user, project)
-
-    # An uncaught OSError isn't a DomainError, so it hits the bare-Exception
-    # handler. The TestClient re-raises server errors like that one by
-    # default rather than handing back the 500 response it also sent.
-    with pytest.raises(OSError, match="simulated rename failure"):
-        _upload(agent_client, token, filename="figure.json", content=VALID_FIGURE_JSON)
-
-    figures_dir = session_dir(project, session.id) / "figures"
-    assert list(figures_dir.glob("*.tmp")) == []
-
-
-def test_replace_uses_a_unique_temp_name_each_time(
-    agent_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    original_write_bytes = Path.write_bytes
-    tmp_names: list[str] = []
-
-    def spy_write_bytes(self: Path, data: bytes) -> int:
-        if self.name.endswith(".tmp"):
-            tmp_names.append(self.name)
-        return original_write_bytes(self, data)
-
-    monkeypatch.setattr(Path, "write_bytes", spy_write_bytes)
-
-    user = add_user(db)
-    project = _add_project(db, user)
-    materialize(project)
-    token, session = mint_turn(db, user, project)
-
-    figure_id = _upload(
-        agent_client, token, filename="figure.json", content=VALID_FIGURE_JSON
-    ).json()["figure_id"]
-    second = _upload(
-        agent_client,
-        token,
-        filename="figure.json",
-        content=OTHER_VALID_FIGURE_JSON,
-        figure_id=figure_id,
-    )
-    assert second.status_code == 201, second.text
-
-    assert len(tmp_names) == 2
-    assert tmp_names[0] != tmp_names[1]
-
-    figures_dir = session_dir(project, session.id) / "figures"
-    assert list(figures_dir.glob("*.tmp")) == []
-
-
-def test_replace_with_a_non_json_filename_is_422(
-    agent_client: TestClient, db: Session
-) -> None:
-    user = add_user(db)
-    project = _add_project(db, user)
-    materialize(project)
-    token, _session = mint_turn(db, user, project)
-    figure_id = _upload(
-        agent_client, token, filename="figure.json", content=VALID_FIGURE_JSON
-    ).json()["figure_id"]
-
-    r = _upload(
-        agent_client,
-        token,
-        filename="chart.png",
-        content=b"fake-png-bytes",
-        figure_id=figure_id,
-    )
-
-    assert r.status_code == 422
-    assert "json" in r.json()["detail"].lower()
+    assert r.status_code == 405

@@ -218,6 +218,31 @@ describe("raw HTML", () => {
   })
 })
 
+describe("html comment lines", () => {
+  it("round trips a refs comment", () => {
+    const md = "<!-- refs: targets.csv abc -->"
+    expect(roundtrip(md)).toBe(md)
+  })
+
+  it("round trips a z:extra comment", () => {
+    const md = '<!-- z:extra reason="x" -->'
+    expect(roundtrip(md)).toBe(md)
+  })
+
+  it("round trips both alongside prose, byte-identical", () => {
+    const md = [
+      "## Report",
+      "",
+      "<!-- refs: targets.csv abc -->",
+      "",
+      "Intro paragraph.",
+      "",
+      '<!-- z:extra reason="x" -->',
+    ].join("\n")
+    expect(roundtrip(md)).toBe(md)
+  })
+})
+
 describe("fidelity regressions (review findings)", () => {
   it("a table inside a row does not grow on repeated saves", () => {
     const md = ':::row\n\n| A   | B   |\n| --- | --- |\n| 1   | 2   |\n\n:::'

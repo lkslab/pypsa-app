@@ -52,18 +52,21 @@ from pypsa_app.backend.services.agent.bundle import (
     submit_bundle,
 )
 from pypsa_app.backend.services.agent.resume import start_resume_turn
+from pypsa_app.backend.services.agent.session_report import ensure_session_report
 from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
 from pypsa_app.backend.services.project_workdir import (
     bundle_run_dir,
     bundle_run_reldir,
     create_session_dir,
     project_dir,
+    read_report_file,
 )
+from pypsa_app.backend.services.report import save_report
 from pypsa_app.backend.settings import API_V1_PREFIX, settings
 from pypsa_app.backend.utils.agent_token import mint_turn_token
-from tests.helpers.report import figure_file as _figure_file
 from tests.helpers.report import fill_todo as _fill_todo
 from tests.helpers.report import filled_bullets as _filled_bullets
+from tests.helpers.report import plot_directive as _plot_directive
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
@@ -152,9 +155,9 @@ def _bundle_text(**kwargs: object) -> str:
 # --- session artifact fixtures ------------------------------------------------
 
 
-def _passing_report(sdir: Path) -> str:
+def _passing_report() -> str:
     """A report.md with zero fails at the pre-bundle stage."""
-    text = report_scaffold(title="Battery sizing for GB 2035")
+    text = report_scaffold()
     text = _fill_todo(text, "problem-statement", _filled_bullets(3, "problem"))
     text = _fill_todo(text, "modelling-ansatz", _filled_bullets(4, "ansatz"))
     text = _fill_todo(text, "policy-context", _filled_bullets(3, "policy"))
@@ -164,17 +167,36 @@ def _passing_report(sdir: Path) -> str:
         ("grid", "3-grid"),
         ("demand", "4-demand"),
     ):
-        src = _figure_file(sdir, name)
-        text = _fill_todo(text, slot_id, f"![fig]({src})")
+        text = _fill_todo(text, slot_id, _plot_directive(name))
     return text
 
 
-def _write_passing_session(sdir: Path, bundle_text: str | None = None) -> None:
-    sdir.mkdir(parents=True, exist_ok=True)
-    (sdir / "report.md").write_text(_passing_report(sdir))
+def _write_passing_session(
+    db: Session,
+    project: Project,
+    session: AgentSession,
+    bundle_text: str | None = None,
+) -> None:
+    """tracker.yaml/bundle.yaml as session-dir files, report.md as the
+    session's own report row (lazily created, same as a real write_artifact
+    call would)."""
+    sdir = create_session_dir(project, session.id)
     (sdir / "tracker.yaml").write_text(GOOD_TRACKER)
     if bundle_text is not None:
         (sdir / "bundle.yaml").write_text(bundle_text)
+    report = ensure_session_report(db, session, name="Battery sizing for GB 2035")
+    save_report(db, report, name=None, markdown=_passing_report())
+
+
+def _report_text(project: Project, session: AgentSession) -> str:
+    """The session's own report row's current markdown."""
+    return read_report_file(project, session.report_id)
+
+
+def _set_report_text(db: Session, session: AgentSession, text: str) -> None:
+    """Overwrite the session's own report row's markdown, same as a
+    write_artifact("report.md") call would."""
+    save_report(db, session.report, name=None, markdown=text)
 
 
 # --- workdir fixtures ---------------------------------------------------------
@@ -297,10 +319,10 @@ def test_gate_bundle_passes_and_resolves_default_variant(
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
-    sdir = create_session_dir(project, session.id)
-    _write_passing_session(sdir, _bundle_text())
+    create_session_dir(project, session.id)
+    _write_passing_session(db, project, session, _bundle_text())
 
-    bundle, variant = gate_bundle(project, session.id)
+    bundle, variant = gate_bundle(db, session)
 
     assert bundle.problem == "test bundle"
     assert variant == "config.yaml"
@@ -317,11 +339,11 @@ def test_gate_bundle_missing_bundle_yaml_raises_artifact_error(
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
-    sdir = create_session_dir(project, session.id)
-    _write_passing_session(sdir)
+    create_session_dir(project, session.id)
+    _write_passing_session(db, project, session)
 
     with pytest.raises(ArtifactError):
-        gate_bundle(project, session.id)
+        gate_bundle(db, session)
 
 
 def test_gate_bundle_code_change_fails_kind_not_executable(
@@ -333,7 +355,7 @@ def test_gate_bundle_code_change_fails_kind_not_executable(
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
-    sdir = create_session_dir(project, session.id)
+    create_session_dir(project, session.id)
     extra_changes = [
         {
             "kind": "code",
@@ -345,10 +367,12 @@ def test_gate_bundle_code_change_fails_kind_not_executable(
             },
         }
     ]
-    _write_passing_session(sdir, _bundle_text(extra_changes=extra_changes))
+    _write_passing_session(
+        db, project, session, _bundle_text(extra_changes=extra_changes)
+    )
 
     with pytest.raises(BundleError, match="kind-not-executable"):
-        gate_bundle(project, session.id)
+        gate_bundle(db, session)
 
 
 def test_gate_bundle_extraction_while_exec_inactive_fails(
@@ -361,7 +385,7 @@ def test_gate_bundle_extraction_while_exec_inactive_fails(
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
-    sdir = create_session_dir(project, session.id)
+    create_session_dir(project, session.id)
     extraction = [
         {
             "script": "extract.py",
@@ -369,10 +393,10 @@ def test_gate_bundle_extraction_while_exec_inactive_fails(
             "justified_by": {"book": "extraction", "metric": "capacity"},
         }
     ]
-    _write_passing_session(sdir, _bundle_text(extraction=extraction))
+    _write_passing_session(db, project, session, _bundle_text(extraction=extraction))
 
     with pytest.raises(BundleError, match="extraction-disabled"):
-        gate_bundle(project, session.id)
+        gate_bundle(db, session)
 
 
 def test_gate_bundle_missing_extraction_script_fails(
@@ -387,7 +411,7 @@ def test_gate_bundle_missing_extraction_script_fails(
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
-    sdir = create_session_dir(project, session.id)
+    create_session_dir(project, session.id)
     extraction = [
         {
             "script": "missing.py",
@@ -395,10 +419,10 @@ def test_gate_bundle_missing_extraction_script_fails(
             "justified_by": {"book": "extraction", "metric": "capacity"},
         }
     ]
-    _write_passing_session(sdir, _bundle_text(extraction=extraction))
+    _write_passing_session(db, project, session, _bundle_text(extraction=extraction))
 
     with pytest.raises(BundleError, match="script-missing"):
-        gate_bundle(project, session.id)
+        gate_bundle(db, session)
 
 
 def test_gate_bundle_failing_report_gate_fails(
@@ -410,16 +434,14 @@ def test_gate_bundle_failing_report_gate_fails(
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
-    sdir = create_session_dir(project, session.id)
-    _write_passing_session(sdir, _bundle_text())
-    # Drop the fleet figure embed so the Validation section is incomplete.
-    report_path = sdir / "report.md"
-    lines = report_path.read_text().split("\n")
+    _write_passing_session(db, project, session, _bundle_text())
+    # Drop the fleet figure directive so the Validation section is incomplete.
+    lines = _report_text(project, session).split("\n")
     lines = [ln for ln in lines if "2-fleet" not in ln]
-    report_path.write_text("\n".join(lines))
+    _set_report_text(db, session, "\n".join(lines))
 
     with pytest.raises(BundleError, match="figures-validation"):
-        gate_bundle(project, session.id)
+        gate_bundle(db, session)
 
 
 def test_gate_bundle_unresolvable_refs_fails(
@@ -434,15 +456,16 @@ def test_gate_bundle_unresolvable_refs_fails(
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
-    sdir = create_session_dir(project, session.id)
-    _write_passing_session(sdir, _bundle_text())
-    report_path = sdir / "report.md"
-    report_path.write_text(
-        report_path.read_text() + "\n<!-- refs: targets.csv DE-does-not-exist -->\n"
+    _write_passing_session(db, project, session, _bundle_text())
+    _set_report_text(
+        db,
+        session,
+        _report_text(project, session)
+        + "\n<!-- refs: targets.csv DE-does-not-exist -->\n",
     )
 
     with pytest.raises(BundleError, match="refs-unresolvable"):
-        gate_bundle(project, session.id)
+        gate_bundle(db, session)
 
 
 def test_gate_bundle_failing_tracker_gate_fails(
@@ -455,7 +478,7 @@ def test_gate_bundle_failing_tracker_gate_fails(
     db.add(session)
     db.commit()
     sdir = create_session_dir(project, session.id)
-    _write_passing_session(sdir, _bundle_text())
+    _write_passing_session(db, project, session, _bundle_text())
     tracker_text = GOOD_TRACKER.replace(
         "  resolution_variant:\n"
         "    value: default\n"
@@ -465,7 +488,7 @@ def test_gate_bundle_failing_tracker_gate_fails(
     (sdir / "tracker.yaml").write_text(tracker_text)
 
     with pytest.raises(BundleError, match="key-missing"):
-        gate_bundle(project, session.id)
+        gate_bundle(db, session)
 
 
 def test_build_run_spec_folds_config_over_variant_and_renders_targets(
@@ -477,10 +500,10 @@ def test_build_run_spec_folds_config_over_variant_and_renders_targets(
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
-    sdir = create_session_dir(project, session.id)
-    _write_passing_session(sdir, _bundle_text())
+    create_session_dir(project, session.id)
+    _write_passing_session(db, project, session, _bundle_text())
 
-    spec = build_run_spec(project, session.id, KNOWLEDGE_ROOT)
+    spec = build_run_spec(db, session, KNOWLEDGE_ROOT)
 
     overlay = yaml.safe_load(spec.config_text)
     assert overlay["renewable"]["onwind"]["capacity_per_sqkm"] == 4.0
@@ -497,11 +520,11 @@ def test_build_run_spec_renders_invocation_extra_targets(
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
-    sdir = create_session_dir(project, session.id)
+    create_session_dir(project, session.id)
     invocation = {"extra_targets": ["results/extra_{scenario.clusters}.nc"]}
-    _write_passing_session(sdir, _bundle_text(invocation=invocation))
+    _write_passing_session(db, project, session, _bundle_text(invocation=invocation))
 
-    spec = build_run_spec(project, session.id, KNOWLEDGE_ROOT)
+    spec = build_run_spec(db, session, KNOWLEDGE_ROOT)
 
     assert "results/extra_5.nc" in spec.targets
 
@@ -519,8 +542,8 @@ async def test_submit_bundle_dispatches_a_run(
     session = AgentSession(user_id=user.id, project_id=project.id)
     db.add(session)
     db.commit()
-    sdir = create_session_dir(project, session.id)
-    _write_passing_session(sdir, _bundle_text())
+    create_session_dir(project, session.id)
+    _write_passing_session(db, project, session, _bundle_text())
     backend = _add_backend(db)
 
     run, index = await submit_bundle(
@@ -574,8 +597,8 @@ def test_route_submits_and_returns_manifest_path(
     repo = _local_git_repo(tmp_path)
     project = _registered_project(db, user, repo)
     token, session = _mint_turn(db, user, project)
-    sdir = create_session_dir(project, session.id)
-    _write_passing_session(sdir, _bundle_text())
+    create_session_dir(project, session.id)
+    _write_passing_session(db, project, session, _bundle_text())
     _add_backend(db)
 
     r = client.post(
@@ -609,8 +632,8 @@ def test_route_no_bundle_yet_is_422(
     repo = _local_git_repo(tmp_path)
     project = _registered_project(db, user, repo)
     token, session = _mint_turn(db, user, project)
-    sdir = create_session_dir(project, session.id)
-    _write_passing_session(sdir)
+    create_session_dir(project, session.id)
+    _write_passing_session(db, project, session)
     _add_backend(db)
 
     r = client.post(
@@ -629,8 +652,8 @@ def test_route_on_hpc_backend_is_422_with_local_only_message(
     repo = _local_git_repo(tmp_path)
     project = _registered_project(db, user, repo)
     token, session = _mint_turn(db, user, project)
-    sdir = create_session_dir(project, session.id)
-    _write_passing_session(sdir, _bundle_text())
+    create_session_dir(project, session.id)
+    _write_passing_session(db, project, session, _bundle_text())
     _add_backend(db, name="remote", url="http://remote.invalid")
 
     r = client.post(

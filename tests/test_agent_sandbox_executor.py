@@ -573,3 +573,89 @@ async def test_output_cap_holds_under_an_output_flood(
     assert elapsed < 30
     assert result.truncated
     assert len(result.stdout.encode()) == 4096
+
+
+async def test_readonly_record_path_is_mounted_and_readable_but_not_writable(
+    microvm_runtime, tmp_path: Path
+) -> None:
+    """A network record outside the workdir (the common case: it lives under
+    the app's own `data/networks`) is bound read-only at its real host path,
+    readable through pyarrow like the API's own record door reads it."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    record_dir = tmp_path / "record"
+    record_dir.mkdir()
+    pq.write_table(pa.table({"a": [1, 2, 3]}), record_dir / "data.parquet")
+    workdir = tmp_path / "workdir"
+    workdir.mkdir()
+    executor = microvm_runtime.executor_for("user-a")
+
+    read = await executor.run(
+        [
+            "python3",
+            "-c",
+            (
+                "import pyarrow.parquet as pq; "
+                f"print(pq.read_table('{record_dir}/data.parquet').num_rows)"
+            ),
+        ],
+        workdir,
+        timeout=10,
+        output_cap=1024,
+        readonly_paths=[record_dir],
+    )
+    assert read.exit_code == 0
+    assert read.stdout.strip() == "3"
+
+    write = await executor.run(
+        ["/bin/sh", "-c", f"echo x > {record_dir}/write-attempt.txt"],
+        workdir,
+        timeout=10,
+        output_cap=1024,
+        readonly_paths=[record_dir],
+    )
+    assert write.exit_code != 0
+    assert not (record_dir / "write-attempt.txt").exists()
+
+
+async def test_promoted_record_under_app_dir_is_readable_via_nested_bind(
+    microvm_runtime, tmp_path: Path
+) -> None:
+    """A record promoted into `<workdir>/.pypsa-app/networks/<id>` still
+    surfaces despite the app-dir shadow, since the nested read-only bind
+    layers on top of it. The rest of `.pypsa-app` stays empty."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    workdir = tmp_path / "workdir"
+    net_dir = workdir / APP_DIR / "networks" / "net-1"
+    net_dir.mkdir(parents=True)
+    pq.write_table(pa.table({"a": [1]}), net_dir / "data.parquet")
+    executor = microvm_runtime.executor_for("user-a")
+
+    read = await executor.run(
+        [
+            "python3",
+            "-c",
+            (
+                "import pyarrow.parquet as pq; "
+                f"print(pq.read_table('{net_dir}/data.parquet').num_rows)"
+            ),
+        ],
+        workdir,
+        timeout=10,
+        output_cap=1024,
+        readonly_paths=[net_dir],
+    )
+    assert read.exit_code == 0
+    assert read.stdout.strip() == "1"
+
+    listing = await executor.run(
+        ["/bin/sh", "-c", f"ls -A {APP_DIR}"],
+        workdir,
+        timeout=10,
+        output_cap=1024,
+        readonly_paths=[net_dir],
+    )
+    assert listing.stdout.strip() == "networks"

@@ -1,5 +1,6 @@
 """Wire schemas between pypsa-app and the agent service."""
 
+from pathlib import Path
 from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, Field, model_validator
@@ -38,10 +39,22 @@ class ExecConfig(BaseModel):
     dryrun_timeout: int
 
 
+class ProjectNetworkInfo(BaseModel):
+    id: str
+    name: str
+    record_path: str
+
+
 class ProjectDirInfo(BaseModel):
     project_id: str
     workflow_url: str | None = None
     workdir: str
+    networks: list[ProjectNetworkInfo] = Field(default_factory=list)
+
+    def record_paths(self) -> list[Path]:
+        """The project's network records, as host paths for a sandbox's
+        read-only mounts (`agent.sandbox.tool_volumes`)."""
+        return [Path(n.record_path) for n in self.networks]
 
 
 class KnowledgeConfig(BaseModel):
