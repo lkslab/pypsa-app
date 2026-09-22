@@ -24,9 +24,11 @@ from typing import Any, Literal, cast, get_args
 import httpx
 import yaml
 from pydantic import BaseModel
+from sqlalchemy.orm import Session
 
 from agent import knowledge
-from agent.bob import BOB
+from agent.bob import INSTRUCTIONS as BOB_INSTRUCTIONS
+from agent.bob import landing_text
 from agent.deps import TurnDeps
 from agent.interview import CHAT, CONSULTANT, project_instructions_text, study_text
 from agent.inventory import ToolSpec, subagent_tools, visible_tools
@@ -45,6 +47,7 @@ from agent.subagents import SUBAGENTS, SubagentSpec
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import AgentSession
 from pypsa_app.backend.referee.verdict import Stage
+from pypsa_app.backend.services.agent.landing import landing_state
 from pypsa_app.backend.services.project_workdir import (
     WorkspaceNotReadyError,
     project_dir,
@@ -120,6 +123,7 @@ class SubagentSummary(BaseModel):
 
 
 async def session_document(
+    db: Session | None,
     session: AgentSession,
     path: str,
     filters: PolicyFilters,
@@ -145,13 +149,13 @@ async def session_document(
             path=INSTRUCTIONS_PATH,
             kind="instructions",
             title="Instructions",
-            content=instructions_text(session, stage),
+            content=instructions_text(db, session, stage),
             source=INSTRUCTIONS_SOURCE if study_active(session) else BOB_SOURCE,
         )
     if parts and parts[0] == TOOLS_PREFIX:
-        return _tools_document(await session_tools(session, stage), parts[1:])
+        return _tools_document(await session_tools(db, session, stage), parts[1:])
     if parts and parts[0] == SUBAGENTS_PREFIX:
-        return await _subagent_document(session, parts[1:])
+        return await _subagent_document(db, session, parts[1:])
     root = settings.knowledge_path
     if parts and parts[0] == POLICY_PREFIX:
         return _policy_document(root, parts[1:], filters)
@@ -163,48 +167,49 @@ def study_active(session: AgentSession) -> bool:
     return session.active_skill == STUDY_SKILL
 
 
-def instructions_text(session: AgentSession, stage: Stage = "scoping") -> str:
+def instructions_text(
+    db: Session | None, session: AgentSession, stage: Stage = "scoping"
+) -> str:
     """The instruction text a turn of this session is prompted with.
 
     Assembled the way the agents' instruction hooks do. Outside the study
-    (no active skill, or a study that ended) it is Bob's text; in the study
-    it is the consultant identity, then the chat block for a session without
-    a project or the project sentence and the interview method at the
-    study's stage for one with a project. The session's own instructions
+    (no active skill, or a study that ended) it is Bob's: his text, the
+    project sentence and the landing block (networks, specs, State); in the
+    study it is the consultant identity, then the chat block for a session
+    without a project or the project sentence and the interview method at
+    the study's stage for one with a project. The session's own instructions
     close both.
     """
+    info = _project_info(db, session, stage)
+    project_block = (
+        project_instructions_text(
+            Path(info.workdir),
+            info.workflow_url,
+            info.workspace_status,
+            info.workspace_error,
+        )
+        if info is not None
+        else None
+    )
     if not study_active(session):
-        blocks = [BOB]
-        if session.instructions:
-            blocks.append(session.instructions)
-        return "\n\n".join(block.strip("\n") for block in blocks) + "\n"
-    blocks = [CONSULTANT]
-    project = session.project
-    if project is None:
-        blocks.append(CHAT)
+        blocks = [BOB_INSTRUCTIONS]
+        if info is not None and project_block is not None:
+            blocks += [project_block, landing_text(info)]
     else:
-        try:
-            root: Path | None = project_dir(project)
-        except WorkspaceNotReadyError:
-            # No checkout yet, so a turn would not carry the sentence either.
-            root = None
-        if root is not None:
-            blocks.append(
-                project_instructions_text(
-                    root,
-                    project.workflow_url,
-                    workspace_status(project),
-                    project.workspace_error,
-                )
-            )
-        blocks.append(study_text(stage))
+        blocks = [CONSULTANT]
+        if session.project is None:
+            blocks.append(CHAT)
+        else:
+            if project_block is not None:
+                blocks.append(project_block)
+            blocks.append(study_text(stage))
     if session.instructions:
         blocks.append(session.instructions)
     return "\n\n".join(block.strip("\n") for block in blocks) + "\n"
 
 
 async def session_tools(
-    session: AgentSession, stage: Stage = "scoping"
+    db: Session | None, session: AgentSession, stage: Stage = "scoping"
 ) -> list[ToolSpec]:
     """The tools a turn of this session hands the model, as of this code.
 
@@ -214,13 +219,15 @@ async def session_tools(
     deps.
     """
     async with httpx.AsyncClient() as http:
-        return await visible_tools(_session_deps(session, http, stage))
+        return await visible_tools(_session_deps(db, session, http, stage))
 
 
-async def session_subagents(session: AgentSession) -> list[SubagentSummary]:
+async def session_subagents(
+    db: Session | None, session: AgentSession
+) -> list[SubagentSummary]:
     """The subagents a turn of this session can dispatch, with their tools."""
     async with httpx.AsyncClient() as http:
-        deps = _session_deps(session, http)
+        deps = _session_deps(db, session, http)
         return [
             SubagentSummary(
                 name=spec.name,
@@ -231,22 +238,43 @@ async def session_subagents(session: AgentSession) -> list[SubagentSummary]:
         ]
 
 
+def _project_info(
+    db: Session | None, session: AgentSession, stage: Stage
+) -> ProjectDirInfo | None:
+    """The `ProjectDirInfo` a turn of this session carries, built the way
+    `turns._build_payload` builds it; None when the checkout is not there.
+
+    Without a `db` (a session built in memory, as the observer tests do) the
+    landing state is empty: no networks, no specs."""
+    project = session.project
+    if project is None:
+        return None
+    try:
+        root = project_dir(project)
+    except WorkspaceNotReadyError:
+        # No checkout yet, so a turn would not carry the block either.
+        return None
+    landing = landing_state(db, project, session.id) if db is not None else None
+    return ProjectDirInfo(
+        project_id=str(project.id),
+        workflow_url=project.workflow_url,
+        workdir=str(root),
+        workspace_status=workspace_status(project),
+        workspace_error=project.workspace_error,
+        stage=stage,
+        networks=landing.networks if landing else [],
+        specs=landing.specs if landing else None,
+    )
+
+
 def _session_deps(
-    session: AgentSession, http: httpx.AsyncClient, stage: Stage = "scoping"
+    db: Session | None,
+    session: AgentSession,
+    http: httpx.AsyncClient,
+    stage: Stage = "scoping",
 ) -> TurnDeps:
     """Deps the way a turn builds them, for listing tools; never used to call."""
-    project = session.project
-    project_info: ProjectDirInfo | None = None
-    if project is not None:
-        try:
-            project_info = ProjectDirInfo(
-                project_id=str(project.id),
-                workflow_url=project.workflow_url,
-                workdir=str(project_dir(project)),
-                stage=stage,
-            )
-        except WorkspaceNotReadyError:
-            project_info = None
+    project_info = _project_info(db, session, stage)
     exec_config: ExecConfig | None = None
     if settings.agent_exec_active:
         exec_config = ExecConfig(
@@ -298,11 +326,11 @@ def _tools_document(
 
 
 async def _subagent_document(
-    session: AgentSession, rest: list[str]
+    db: Session | None, session: AgentSession, rest: list[str]
 ) -> KnowledgeDocument:
     """The index, one subagent's instructions, or its tools index or one tool."""
     if not rest:
-        summaries = await session_subagents(session)
+        summaries = await session_subagents(db, session)
         rows = [{"name": s.name, "tools": [t.name for t in s.tools]} for s in summaries]
         return KnowledgeDocument(
             path=SUBAGENTS_PREFIX,
@@ -325,7 +353,7 @@ async def _subagent_document(
         )
     if shelf == TOOLS_PREFIX:
         async with httpx.AsyncClient() as http:
-            tools = await subagent_tools(spec, _session_deps(session, http))
+            tools = await subagent_tools(spec, _session_deps(db, session, http))
         return _tools_document(
             tools,
             tail,

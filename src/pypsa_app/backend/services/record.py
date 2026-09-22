@@ -152,6 +152,26 @@ def open_record(path: Path) -> DirectoryRecord:
     return DirectoryRecord(str(path), connect())
 
 
+# A record holding any of these output frames has been solved: pypsa's own
+# `objective` never survives the round trip (read-only, so datarecord skips
+# it), the optimised capacities and flows do.
+RESULT_OUTPUTS: frozenset[str] = frozenset(
+    {"p_nom_opt", "s_nom_opt", "e_nom_opt", "p", "p0"}
+)
+
+
+def has_results(path: Path) -> bool:
+    """Whether the record at `path` holds optimisation results.
+
+    Lists the record's output frames without scanning one, a directory open.
+    """
+    record = open_record(path)
+    try:
+        return bool(set(record.outputs) & RESULT_OUTPUTS)
+    finally:
+        record.con.close()
+
+
 def build_network(path: Path) -> pypsa.Network:
     """Materialise the whole record at `path` as a `pypsa.Network`."""
     try:

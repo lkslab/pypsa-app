@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from agent.bob import LANDING_HEADING, STATE_EMPTY
 from pypsa_app.backend import settings as settings_module
 from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.routes.agent import router as agent_router
@@ -40,7 +41,11 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services import backend_registry as registry_module
-from pypsa_app.backend.services.agent.artifacts import peek_artifact, write_artifact
+from pypsa_app.backend.services.agent.artifacts import (
+    ensure_specs,
+    peek_artifact,
+    write_artifact,
+)
 from pypsa_app.backend.services.project import ensure_personal_project
 from pypsa_app.backend.services.project_workdir import (
     create_session_dir,
@@ -52,6 +57,7 @@ from pypsa_app.backend.tasks import run_flow
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 from snakedispatch.models import JobStatusResponse
 from tests.helpers.flows import local_git_origin
+from tests.helpers.networks import add_network
 from tests.helpers.users import add_member, authenticate_as
 
 pytestmark = pytest.mark.prefect
@@ -1867,6 +1873,7 @@ def _session_with_project(db: Session, user: User) -> tuple[str, Project]:
     db.add(session)
     db.commit()
     create_session_dir(project, session.id)
+    ensure_specs(project, session.id)
     _mark_workflow_cloned(project)
     return str(session.id), project
 
@@ -2317,7 +2324,8 @@ def test_instructions_of_a_project_session_carry_the_interview_method(
 def test_a_session_outside_the_study_shows_bobs_instructions_and_tools(
     agent_client: TestClient, db: Session
 ) -> None:
-    """No active skill: the Context tab shows Bob's text and his one tool."""
+    """No active skill: the Context tab shows Bob's text, the landing block
+    and his tools, none of the study's."""
     session_id, _project = _session_with_project(db, _caller(db))
 
     doc = agent_client.get(
@@ -2327,10 +2335,28 @@ def test_a_session_outside_the_study_shows_bobs_instructions_and_tools(
 
     assert doc.status_code == 200
     assert doc.json()["source"] == "src/agent/bob.py"
-    assert "I am Bob, I have not been configured yet." in doc.json()["content"]
-    assert "structured interview" not in doc.json()["content"]
+    content = doc.json()["content"]
+    assert content.startswith("You are Bob")
+    assert LANDING_HEADING in content
+    assert "no keys settled yet" in content
+    assert STATE_EMPTY in content
+    assert "PyPSA study consultant" not in content
     assert tools.status_code == 200
-    assert {t["name"] for t in tools.json()} == {"activate_skill"}
+    names = {t["name"] for t in tools.json()}
+    assert {
+        "activate_skill",
+        "list_networks",
+        "scope_question",
+        "research_policy",
+        "list_workflow_configs",
+        "create_workspace",
+        "workspace_status",
+        "plot_network",
+        "compile_report",
+    } <= names
+    assert names.isdisjoint(
+        {"read_artifact", "check_specs", "submit_bundle", "diagnose_run"}
+    )
 
 
 def test_unknown_knowledge_document_is_404(agent_client: TestClient) -> None:
@@ -2425,6 +2451,7 @@ def test_a_session_lists_its_subagents_with_their_tools(
         "policy_researcher",
         "diagnostician",
         "results_analyst",
+        "network_analyst",
         "report_writer",
         "runner",
         "assumptions_planner",
@@ -2504,3 +2531,141 @@ def test_agent_run_status_carries_status_reason_error_and_failed_job(
     assert body["failed_job"]["snakemake_job_id"] == 1
     assert body["failed_job"]["rule"] == "solve_network"
     assert body["failed_job"]["error_message"] == "boom"
+
+
+# --- network analysis back channel ------------------------------------------
+
+
+def _network_in(
+    db: Session, project: Project, make_record, tmp_path: Path, name: str = "raw"
+) -> Network:
+    """A network of `project` with a real record on disk."""
+    return add_network(
+        db, project, name=name, record_path=str(make_record(tmp_path / f"{name}-rec"))
+    )
+
+
+def test_agent_networks_list_the_landing_summary(
+    agent_client: TestClient, db: Session, make_record, tmp_path: Path
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _session, project = _mint_turn_with_project(db, user)
+    network = _network_in(db, project, make_record, tmp_path)
+    add_network(db, project, name="gone")
+
+    r = agent_client.get(
+        f"{AGENT_PREFIX}/networks", headers={"Authorization": f"Bearer {token}"}
+    )
+
+    assert r.status_code == 200, r.text
+    by_name = {row["name"]: row for row in r.json()}
+    assert by_name["raw"]["id"] == str(network.id)
+    assert by_name["raw"]["solved"] is False
+    assert by_name["raw"]["source_run_id"] is None
+    assert by_name["raw"]["record_missing"] is False
+    assert by_name["gone"]["record_missing"] is True
+
+
+def test_agent_network_statistics_answer_per_key_and_refuse_a_resample_without_time(
+    agent_client: TestClient, db: Session, make_record, tmp_path: Path
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _session, project = _mint_turn_with_project(db, user)
+    network = _network_in(db, project, make_record, tmp_path)
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/networks/statistics",
+        json={
+            "network_ids": [str(network.id)],
+            "specs": [
+                {"key": "cap", "statistic": "installed_capacity"},
+                {"key": "bad", "statistic": "installed_capacity", "resample": "3h"},
+            ],
+        },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 200, r.text
+    results = r.json()["results"]
+    assert "ok" in results["cap"]
+    assert set(results["cap"]["ok"]) >= {"index", "columns", "data"}
+    assert "no time axis" in results["bad"]["error"]
+
+
+def test_agent_network_statistics_of_another_projects_network_is_404(
+    agent_client: TestClient, db: Session, make_record, tmp_path: Path
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _session, _project = _mint_turn_with_project(db, user)
+    other = _add_project(db, user)
+    foreign = _network_in(db, other, make_record, tmp_path, name="theirs")
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/networks/statistics",
+        json={
+            "network_ids": [str(foreign.id)],
+            "specs": [{"key": "cap", "statistic": "installed_capacity"}],
+        },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 404
+
+
+def test_agent_network_figure_is_drawn_from_the_record(
+    agent_client: TestClient, db: Session, make_record, tmp_path: Path
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, session, project = _mint_turn_with_project(db, user)
+    network = _network_in(db, project, make_record, tmp_path)
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/networks/{network.id}/figures",
+        json={
+            "kind": "capacity_bars",
+            "name": "net-capacity",
+            "caption": "raw: installed",
+        },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert body["kind"] == "capacity_bars"
+    assert body["name"] == "net-capacity"
+    assert body["media_type"] == "application/json"
+    assert body["summary"]["installed_gw"] == {"wind": 0.005}
+    stored = session_dir(project, session.id) / "figures" / body["figure_id"]
+    assert stored.is_file()
+
+
+def test_agent_network_figure_needing_results_is_refused_unsolved(
+    agent_client: TestClient, db: Session, make_record, tmp_path: Path
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _session, project = _mint_turn_with_project(db, user)
+    network = _network_in(db, project, make_record, tmp_path)
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/networks/{network.id}/figures",
+        json={"kind": "energy_flows", "name": "net-energy-flows"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 422
+    assert "not solved" in r.json()["detail"]
+
+
+def test_agent_network_figure_of_an_unknown_network_is_404(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _session, _project = _mint_turn_with_project(db, user)
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/networks/{uuid.uuid4()}/figures",
+        json={"kind": "conversion_graph", "name": "net-structure"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 404

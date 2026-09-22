@@ -9,11 +9,13 @@ from pydantic_ai.messages import ModelResponse, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from pydantic_ai.models.test import TestModel
 
-from agent.bob import BOB, bob_agent
+from agent.bob import INSTRUCTIONS as BOB_INSTRUCTIONS
+from agent.bob import LANDING_HEADING, bob_agent
 from agent.diagnostician import diagnostician_agent
 from agent.executor import ExecResult
 from agent.interview import STUDY_CORE, STUDY_STAGES
 from agent.loop import turn_events, turn_sse
+from agent.results_analyst import results_agent
 from agent.schemas import (
     AppConfig,
     ExecConfig,
@@ -25,6 +27,7 @@ from agent.schemas import (
     TurnRequest,
 )
 from agent.tools import agent
+from pypsa_app.backend.services.agent.handover import HANDOVER_LINE
 
 
 class _RecordingExecutor:
@@ -430,7 +433,8 @@ async def test_a_turn_outside_the_study_is_bobs() -> None:
 
     assert received
     instructions = received[0][-1].instructions
-    assert BOB.strip("\n") in instructions
+    assert BOB_INSTRUCTIONS.strip("\n") in instructions
+    assert LANDING_HEADING in instructions
     assert instructions.endswith("Answer in German.")
     assert "PyPSA study consultant" not in instructions
     assert "check_specs" not in instructions
@@ -775,3 +779,68 @@ async def test_unreachable_endpoint_becomes_error_event() -> None:
     events = [e async for e in turn_events(request)]
     assert events[-1][0] == "done"
     assert any(n == "error" for n, _ in events)
+
+
+async def _bob_dispatches_analysis(messages, info: AgentInfo):
+    """Bob's script on the handover resume: analyse the run once, then answer."""
+    if len(messages) == 1:
+        args = json.dumps({"run_id": "r1"})
+        yield {0: DeltaToolCall(name="analyse_results", json_args=args)}
+    else:
+        yield "The charts are in the chat."
+
+
+def _analyst_returns_brief(messages, info: AgentInfo) -> ModelResponse:
+    """Results analyst script: the brief straight away, no charts drawn."""
+    tool = next(t.name for t in info.output_tools if t.name.endswith("ResultsBrief"))
+    return ModelResponse(
+        parts=[
+            ToolCallPart(
+                tool_name=tool,
+                args={
+                    "run_id": "r1",
+                    "primary_scenario": "study",
+                    "plain_summary": "One scenario, solved.",
+                },
+            )
+        ]
+    )
+
+
+@respx.mock
+async def test_bobs_resume_turn_after_a_handover_dispatches_the_results_analyst(
+    tmp_path: Path,
+) -> None:
+    """The plumbing of the handover sweep: Bob's turn on the resume event has
+    `analyse_results`, the dispatch runs the analyst and its brief comes back.
+    Whether the model chooses to dispatch is the prompt's business, scripted here.
+    """
+    respx.get("http://app:8000/api/v1/agent/artifacts/specs.yaml").mock(
+        return_value=httpx.Response(404, json={"detail": "no"})
+    )
+    request = _exec_request(_diagnose_project(tmp_path), active_skill=None)
+    request.prompt = (
+        "Run r1 finished with status completed.\n"
+        "Imported networks: study (n1)\n\n"
+        "Bundle verdict: pass\n" + HANDOVER_LINE.format(names="study: study (n1)")
+    )
+    request.history = [TextEntry(role="user", content="Let us study offshore wind.")]
+
+    with (
+        bob_agent.override(
+            model=FunctionModel(stream_function=_bob_dispatches_analysis)
+        ),
+        results_agent.override(model=FunctionModel(_analyst_returns_brief)),
+    ):
+        events = _parse([e async for e in turn_sse(request)])
+
+    calls = [data for name, data in events if name == "tool-call"]
+    assert any(
+        c["name"] == "analyse_results" and c["args"] == {"run_id": "r1"} for c in calls
+    )
+    results = [data for name, data in events if name == "tool-result"]
+    assert any(
+        r["name"] == "analyse_results" and r["result"]["primary_scenario"] == "study"
+        for r in results
+    )
+    assert events[-1][0] == "done"

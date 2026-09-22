@@ -1,0 +1,287 @@
+"""The app-drawn network figures: payloads built off a record, no sandbox.
+
+Each builder is exercised on a small sited network written as a record, unsolved
+and solved, and its payload is pushed through the figure template it is drawn
+with, so a builder cannot drift from what the template accepts.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+import pandas as pd
+import pypsa
+import pytest
+
+from pypsa_app.backend.services.agent.figure_templates import draw
+from pypsa_app.backend.services.agent.network_charts import (
+    ChartDataError,
+    capacity_bars_data,
+    capacity_map_data,
+    conversion_graph_data,
+    cost_treemap_data,
+    dispatch_data,
+    energy_flows_data,
+    sector_of,
+)
+from pypsa_app.backend.services.record import has_results, write_network_record
+from tests.helpers.networks import solved
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+def _sited_network(periods: int = 4) -> pypsa.Network:
+    """AC buses a0..a2 with coordinates, an H2 bus, transmission and conversion."""
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2024-01-01", periods=periods, freq="h"))
+    n.add(
+        "Carrier",
+        [
+            "AC",
+            "H2",
+            "AC line",
+            "DC",
+            "electrolysis",
+            "wind",
+            "gas",
+            "battery",
+            "hydrogen storage",
+            "H2 pipeline",
+            "electricity",
+            "H2 demand",
+        ],
+    )
+    for i in range(3):
+        n.add("Bus", f"a{i}", carrier="AC", x=float(i), y=float(i), location=f"a{i}")
+    n.add("Bus", "nowhere", carrier="AC", x=0.0, y=0.0, location="nowhere")
+    n.buses.loc["nowhere", "x"] = float("nan")
+    n.add("Bus", ["h0", "h1"], carrier="H2", location=["a0", "a1"])
+    n.add(
+        "Line",
+        "line1",
+        bus0="a0",
+        bus1="a1",
+        s_nom=100.0,
+        carrier="AC line",
+        x=0.1,
+        r=0.01,
+    )
+    n.add(
+        "Line",
+        "line2",
+        bus0="a1",
+        bus1="a2",
+        s_nom=100.0,
+        carrier="AC line",
+        x=0.1,
+        r=0.01,
+    )
+    n.add("Link", "dc1", bus0="a0", bus1="a2", carrier="DC", p_nom=20.0)
+    n.add(
+        "Link",
+        "electro1",
+        bus0="a0",
+        bus1="h0",
+        carrier="electrolysis",
+        p_nom=10.0,
+        efficiency=0.7,
+        marginal_cost=0.0,
+    )
+    n.add("Link", "pipeline1", bus0="h0", bus1="h1", carrier="H2 pipeline", p_nom=12.0)
+    n.add(
+        "Generator",
+        "wind1",
+        bus="a0",
+        carrier="wind",
+        p_nom=50.0,
+        marginal_cost=1.0,
+        capital_cost=2e6,
+        p_max_pu=pd.Series(([0.9, 0.2] * periods)[:periods], index=n.snapshots),
+    )
+    n.add(
+        "Generator",
+        "gas1",
+        bus="a1",
+        carrier="gas",
+        p_nom=60.0,
+        marginal_cost=50.0,
+        capital_cost=1e6,
+    )
+    n.add(
+        "Generator", "gas2", bus="nowhere", carrier="gas", p_nom=5.0, marginal_cost=50.0
+    )
+    n.add(
+        "StorageUnit",
+        "batt1",
+        bus="a2",
+        carrier="battery",
+        p_nom=15.0,
+        max_hours=2.0,
+        marginal_cost=0.1,
+    )
+    n.add("Store", "store1", bus="h0", carrier="hydrogen storage", e_nom=8.0)
+    n.add("Load", "load1", bus="a1", carrier="electricity", p_set=40.0)
+    n.add("Load", "h2load", bus="h1", carrier="H2 demand", p_set=2.0)
+    return n
+
+
+@pytest.fixture
+def unsolved(tmp_path: Path) -> Path:
+    path = tmp_path / "unsolved"
+    write_network_record(_sited_network(), path)
+    return path
+
+
+@pytest.fixture
+def solved_record(tmp_path: Path) -> Path:
+    path = tmp_path / "solved"
+    write_network_record(solved(_sited_network()), path)
+    return path
+
+
+# --- sectors --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("carrier", "sector"),
+    [
+        ("AC", "Power"),
+        ("low voltage", "Power"),
+        ("H2", "Hydrogen"),
+        ("residential rural heat", "Heat"),
+        ("gas", "Fuels"),
+        ("co2 stored", "Carbon"),
+        ("kerosene for aviation", "Transport"),
+        ("mystery", None),
+    ],
+)
+def test_sector_of_reads_the_bus_carrier_name(carrier: str, sector: str | None) -> None:
+    assert sector_of(carrier) == sector
+
+
+# --- conversion graph -----------------------------------------------------------
+
+
+def test_conversion_graph_lists_converters_and_skips_transmission(
+    unsolved: Path,
+) -> None:
+    payload = conversion_graph_data(unsolved)
+
+    assert payload.data["buses"] == ["AC", "H2"]
+    assert {"name": "wind", "bus": "AC"} in payload.data["generators"]
+    assert {"name": "gas", "bus": "AC"} in payload.data["generators"]
+    assert {"name": "hydrogen storage", "bus": "H2"} in payload.data["storage"]
+    assert {"name": "battery", "bus": "AC"} in payload.data["storage"]
+    assert payload.data["links"] == [
+        {"name": "electrolysis", "inputs": ["AC"], "outputs": ["H2"]}
+    ]
+    assert payload.data["sectors"] == {"AC": "Power", "H2": "Hydrogen"}
+    assert "DC" in payload.notes[0]
+    assert "H2 pipeline" in payload.notes[0]
+    assert payload.summary["counts"]["links"] == 1
+    draw("conversion_graph", payload.data)
+
+
+# --- capacity -------------------------------------------------------------------
+
+
+def test_capacity_map_folds_locations_and_drops_the_uncoordinated_bus(
+    unsolved: Path,
+) -> None:
+    payload = capacity_map_data(unsolved, None, "installed")
+
+    names = [b["name"] for b in payload.data["buses"]]
+    assert names == ["a0", "a1", "a2"]
+    a0 = next(b for b in payload.data["buses"] if b["name"] == "a0")
+    assert a0 == {"name": "a0", "lon": 0.0, "lat": 0.0, "capacity": {"wind": 0.05}}
+    assert payload.summary["bus_carrier"] == "AC"
+    assert payload.summary["totals_gw"]["gas"] == pytest.approx(0.06)
+    assert payload.notes == ["1 location(s) without coordinates left off the map"]
+    draw("capacity_map", payload.data)
+
+
+def test_capacity_map_refuses_the_optimal_quantity_unsolved(unsolved: Path) -> None:
+    with pytest.raises(ChartDataError, match="not solved"):
+        capacity_map_data(unsolved, None, "optimal")
+
+
+def test_capacity_bars_match_pypsa_and_drop_transmission(unsolved: Path) -> None:
+    payload = capacity_bars_data(unsolved, None, "installed")
+
+    assert payload.data["unit"] == "GW"
+    assert payload.data["categories"][0] == "gas"
+    by = dict(
+        zip(payload.data["categories"], payload.data["series"][0]["data"], strict=True)
+    )
+    assert by["gas"] == pytest.approx(0.065)
+    assert by["wind"] == pytest.approx(0.05)
+    assert "AC line" not in by
+    assert "DC" not in by
+    assert len(payload.data["series"]) == 1
+    draw("grouped_bars", payload.data)
+
+
+def test_capacity_bars_add_the_optimal_series_once_solved(solved_record: Path) -> None:
+    assert has_results(solved_record)
+
+    payload = capacity_bars_data(solved_record, None, "optimal")
+
+    assert [s["name"] for s in payload.data["series"]] == ["installed", "optimal"]
+    assert "optimal_gw" in payload.summary
+    draw("grouped_bars", payload.data)
+
+
+# --- flows, dispatch and cost ---------------------------------------------------
+
+
+def test_energy_flows_are_a_dag_from_the_balance(solved_record: Path) -> None:
+    payload = energy_flows_data(solved_record)
+
+    links = payload.data["links"]
+    assert all(link["value"] >= 0 for link in links)
+    sources = {link["source"] for link in links}
+    assert {"wind", "gas"} & sources
+    assert any(link["target"] == "electricity" for link in links)
+    assert any(link["source"] == "electricity" for link in links)
+    assert "electricity" in payload.summary["supply_twh"]
+    draw("sankey", payload.data)
+
+
+def test_energy_flows_refuse_an_unsolved_network(unsolved: Path) -> None:
+    with pytest.raises(ChartDataError, match="not solved"):
+        energy_flows_data(unsolved)
+
+
+def test_dispatch_splits_supply_and_withdrawal(solved_record: Path) -> None:
+    payload = dispatch_data(solved_record, None, None)
+
+    assert len(payload.data["snapshots"]) == 4
+    assert "gas" in payload.data["supply"] or "wind" in payload.data["supply"]
+    assert "electricity" in payload.data["withdrawal"]
+    assert payload.summary["snapshots"] == 4
+    assert payload.notes == []
+    draw("energy_balance", payload.data)
+
+
+def test_dispatch_resamples_a_long_year_on_its_own(tmp_path: Path) -> None:
+    path = tmp_path / "long"
+    write_network_record(solved(_sited_network(periods=4400)), path)
+
+    payload = dispatch_data(path, None, None)
+
+    assert len(payload.data["snapshots"]) <= 4000
+    assert payload.notes == ["time axis resampled to 3h means"]
+
+
+def test_cost_treemap_sectors_each_carrier(solved_record: Path) -> None:
+    payload = cost_treemap_data(solved_record)
+
+    names = {item["name"] for item in payload.data["items"]}
+    assert "gas" in names
+    gas = next(item for item in payload.data["items"] if item["name"] == "gas")
+    assert gas["sector"] == "Power"
+    # gas1: 60 MW at 1e6 EUR/MW plus its dispatch at 50 EUR/MWh.
+    assert gas["value"] == pytest.approx(0.06, abs=0.01)
+    assert payload.summary["total_bn_eur"] > 0.1
+    draw("cost_treemap", payload.data)

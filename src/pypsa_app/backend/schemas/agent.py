@@ -11,6 +11,11 @@ from pypsa_app.backend.referee.bundle import ModelName
 from pypsa_app.backend.referee.verdict import Finding, Stage, Verdict
 from pypsa_app.backend.schemas.common import ListMeta
 from pypsa_app.backend.schemas.run import RunJobFailure
+from pypsa_app.backend.schemas.statistics import (
+    MAX_AGENT_STATISTICS_NETWORKS,
+    MAX_BATCH_SPECS,
+)
+from pypsa_app.backend.utils.allowlists import StatisticName
 
 
 class TextPart(BaseModel):
@@ -307,6 +312,75 @@ class AgentNetworkPromotedResponse(BaseModel):
     name: str
 
 
+class AgentNetworkSnapshots(BaseModel):
+    count: int
+    start: str | None = None
+    end: str | None = None
+    freq: str | None = None
+
+
+class AgentNetworkListed(BaseModel):
+    """One project network as the agent and the landing block see it."""
+
+    id: UUID
+    name: str
+    # Read off the record's output frames: optimised capacities or flows.
+    solved: bool
+    source_run_id: UUID | None = None
+    snapshots: AgentNetworkSnapshots | None = None
+    bus_carriers: list[str] = Field(default_factory=list)
+    countries: list[str] = Field(default_factory=list)
+    created_at: datetime | None = None
+    record_missing: bool = False
+
+
+class AgentStatisticSpec(BaseModel):
+    """One statistic of a batch, keyed by the caller; `resample` a pandas rule."""
+
+    key: str = Field(min_length=1, max_length=64)
+    statistic: StatisticName
+    parameters: dict[str, Any] = Field(default_factory=dict)
+    resample: str | None = Field(default=None, max_length=8)
+
+
+class AgentNetworkStatisticsRequest(BaseModel):
+    network_ids: list[UUID] = Field(
+        min_length=1, max_length=MAX_AGENT_STATISTICS_NETWORKS
+    )
+    specs: list[AgentStatisticSpec] = Field(min_length=1, max_length=MAX_BATCH_SPECS)
+
+
+class AgentNetworkStatisticsResponse(BaseModel):
+    """Per key, `{"ok": serialized frame}` or `{"error": what to change}`."""
+
+    results: dict[str, dict[str, Any]]
+
+
+NetworkFigureKind = Literal[
+    "conversion_graph",
+    "capacity_bars",
+    "capacity_map",
+    "energy_flows",
+    "dispatch",
+    "cost_treemap",
+]
+
+
+class AgentNetworkFigureRequest(BaseModel):
+    """One of the app's standard network figures, drawn from the record."""
+
+    kind: NetworkFigureKind
+    name: str = Field(min_length=1, max_length=255)
+    caption: str = Field(default="", max_length=2000)
+    # An existing chart of this session to replace in place.
+    figure_id: str | None = None
+    # The bus carrier a capacity chart or the dispatch reads; AC when unset.
+    bus_carrier: str | None = Field(default=None, max_length=64)
+    quantity: Literal["installed", "optimal"] = "installed"
+    # A pandas rule for the dispatch's time axis; chosen by the app when unset.
+    resample: str | None = Field(default=None, max_length=8)
+
+
 class AgentWorkspaceCreate(BaseModel):
     """Create the session project's workspace, cloning ``workflow`` at ``ref``.
 
@@ -328,6 +402,14 @@ class AgentFigureCreatedResponse(BaseModel):
     name: str
     caption: str
     media_type: str
+
+
+class AgentNetworkFigureResponse(AgentFigureCreatedResponse):
+    """A drawn network figure plus the numbers behind it, for the brief."""
+
+    kind: NetworkFigureKind
+    summary: dict[str, Any] = Field(default_factory=dict)
+    notes: list[str] = Field(default_factory=list)
 
 
 EfficiencyKindName = Literal["efficiency", "cop", "round_trip"]

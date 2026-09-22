@@ -129,7 +129,7 @@ def network_map(record_path: Path, bus_carrier: str | None) -> MapGeo:
     if buses is None or buses.empty:
         return _empty_map()
 
-    buses = _resolve_buses(buses)
+    buses = resolve_bus_locations(buses)
     branch_ends = _branch_ends(record_path)
     carrier_of_bus = dict(zip(buses["name"], buses["carrier"], strict=True))
     branch_ends = branch_ends.assign(
@@ -215,7 +215,7 @@ def _valid_xy(x: Any, y: Any) -> bool:
     return _LON_RANGE[0] <= xf <= _LON_RANGE[1] and _LAT_RANGE[0] <= yf <= _LAT_RANGE[1]
 
 
-def _resolve_buses(buses: pd.DataFrame) -> pd.DataFrame:
+def resolve_bus_locations(buses: pd.DataFrame) -> pd.DataFrame:
     """`buses` with `_location`, `_x`, `_y` added, per the folding rule.
 
     A bus' location is its `location` value when the column exists and holds a

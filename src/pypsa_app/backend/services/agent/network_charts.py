@@ -1,0 +1,865 @@
+"""Chart payloads for the app's standard network figures, read off a record.
+
+The network analyst (`agent.network_analyst`) never scripts pypsa: it names
+a kind, the app computes the numbers here and lays the chart out through the
+figure template of that kind (`figure_templates`), so no multi-thousand-number
+payload passes through the model. Each builder returns the template's `data`
+plus a small `summary` the analyst quotes from and `notes` on what was
+folded or dropped. Everything is read off the record through
+`services.record`'s SQL door and the map services, never a rebuilt pypsa
+network: the record keeps a solved network's outputs (`p`, the port flows,
+the optimised capacities) but a network built back from it carries none of
+them, so `n.statistics` would report an unsolved network. The sign
+conventions mirror `n.statistics.energy_balance`: supply positive, a load
+negative, a link port `-p_i`. Units are GW, TWh and bn EUR, rounded; a chart
+that cannot be drawn raises `ChartDataError`, client-facing text.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, Literal
+
+import pandas as pd
+
+from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.services.map_geo import (
+    resolve_bus_carrier,
+    resolve_bus_locations,
+)
+from pypsa_app.backend.services.map_metrics import (
+    COST_COLUMNS,
+    HOURS_PER_YEAR,
+    PIECEWISE_ATTRIBUTE,
+    network_map_metrics,
+    opt_column,
+    periodized_cost,
+)
+from pypsa_app.backend.services.record import (
+    RESULT_OUTPUTS,
+    RecordSQL,
+    connection_table,
+    record_sql,
+    static_table,
+)
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+Quantity = Literal["installed", "optimal"]
+
+# The electricity bus carriers pypsa-eur spreads a power system over; the
+# charts fold them into one node.
+ELECTRICITY_CARRIERS = frozenset({"AC", "DC", "low voltage"})
+ELECTRICITY = "electricity"
+
+MAX_BAR_CARRIERS = 20
+MAX_DISPATCH_SNAPSHOTS = 4000
+# A flow under this share of a bus carrier's supply folds into "other".
+MIN_FLOW_SHARE = 0.005
+TOP_N = 8
+
+_GW = 1e3
+_TWH = 1e6
+_BN = 1e9
+# Below this a value is numerical noise.
+_EPS = 1e-6
+_EFFICIENCY_ATTRIBUTES = ("efficiency", "efficiency2", "efficiency3", "efficiency4")
+
+
+class ChartDataError(DomainError):
+    """The chart cannot be drawn from this network; says why."""
+
+    status_code = 422
+
+
+@dataclass(frozen=True)
+class ChartPayload:
+    data: dict[str, Any]
+    summary: dict[str, Any] = field(default_factory=dict)
+    notes: list[str] = field(default_factory=list)
+
+
+# ── helpers ───────────────────────────────────────────────────────────────
+
+_SECTOR_EXACT: dict[str, str] = {
+    "ac": "Power",
+    "dc": "Power",
+    "low voltage": "Power",
+    "electricity": "Power",
+}
+_SECTOR_RULES: list[tuple[tuple[str, ...], str]] = [
+    (("co2", "process emissions"), "Carbon"),
+    (("h2", "hydrogen"), "Hydrogen"),
+    (("heat", "water tank", "water pits"), "Heat"),
+    (
+        ("ev", "li ion", "land transport", "shipping", "aviation", "kerosene"),
+        "Transport",
+    ),
+    (("industry", "steel", "hvc", "ammonia", "naphtha", "methanol"), "Industry"),
+    (("gas", "oil", "biomass", "coal", "lignite", "uranium", "solid"), "Fuels"),
+    (("battery",), "Power"),
+]
+
+
+def sector_of(bus_carrier: str) -> str | None:
+    """The sector a bus carrier belongs to by its name, None when unsure."""
+    name = bus_carrier.lower().strip()
+    if name in _SECTOR_EXACT:
+        return _SECTOR_EXACT[name]
+    for needles, sector in _SECTOR_RULES:
+        if any(needle in name for needle in needles):
+            return sector
+    return None
+
+
+def _round(value: float, digits: int = 3) -> float:
+    return round(float(value), digits)
+
+
+def _is_name(value: object) -> bool:
+    return isinstance(value, str) and value not in {"", "-"}
+
+
+def _fold_electricity(bus_carrier: str) -> str:
+    return ELECTRICITY if bus_carrier in ELECTRICITY_CARRIERS else bus_carrier
+
+
+def _bus_carriers(record_path: Path) -> tuple[pd.DataFrame, list[str]]:
+    buses = static_table(record_path, "Bus")
+    if buses is None or buses.empty or "carrier" not in buses.columns:
+        msg = "the network has no buses to chart"
+        raise ChartDataError(msg)
+    names = sorted(c for c in buses["carrier"].dropna().unique() if _is_name(c))
+    if not names:
+        msg = "the network's buses carry no carrier"
+        raise ChartDataError(msg)
+    return buses, names
+
+
+def _resolve(record_path: Path, bus_carrier: str | None) -> str:
+    _, names = _bus_carriers(record_path)
+    return resolve_bus_carrier(names, bus_carrier)
+
+
+def _electricity_group(record_path: Path, bus_carrier: str | None) -> list[str]:
+    """The bus carriers a power chart reads: the electricity fold, or the one named."""
+    _, names = _bus_carriers(record_path)
+    resolved = resolve_bus_carrier(names, bus_carrier)
+    if resolved in ELECTRICITY_CARRIERS:
+        return [c for c in names if c in ELECTRICITY_CARRIERS]
+    return [resolved]
+
+
+def _by_level(series: pd.Series, level: str) -> pd.Series:
+    """`series` summed onto one index level, or as-is for a flat index."""
+    if isinstance(series.index, pd.MultiIndex):
+        if level not in series.index.names:
+            msg = f"statistic carries no {level} level"
+            raise ChartDataError(msg)
+        return series.groupby(level=level).sum()
+    return series
+
+
+def _top(values: dict[str, float], n: int = TOP_N) -> dict[str, float]:
+    ordered = sorted(values.items(), key=lambda kv: -abs(kv[1]))
+    return dict(ordered[:n])
+
+
+# ── conversion graph ──────────────────────────────────────────────────────
+
+
+def _attached_carriers(
+    record_path: Path, component: str, carrier_of_bus: dict[str, str]
+) -> dict[str, str]:
+    """Each carrier of a one-port component and the bus carrier most of it sits on."""
+    conns = connection_table(record_path, component)
+    statics = static_table(record_path, component)
+    if conns is None or statics is None or "carrier" not in statics.columns:
+        return {}
+    merged = conns[conns["role"] == "attached"].merge(
+        statics[["name", "carrier"]], on="name", how="left"
+    )
+    merged["bus_carrier"] = merged["bus"].map(carrier_of_bus)
+    merged = merged[
+        merged["carrier"].map(_is_name) & merged["bus_carrier"].map(_is_name)
+    ]
+    out: dict[str, str] = {}
+    for carrier, group in merged.groupby("carrier"):
+        out[str(carrier)] = str(group["bus_carrier"].mode().iloc[0])
+    return out
+
+
+def _negative_efficiencies(record_path: Path) -> set[tuple[str, str]]:
+    """`(link name, bus)` ports whose static efficiency is negative: inputs."""
+    with record_sql(record_path) as sql:
+        if "Link" not in sql.components:
+            return set()
+        found: set[tuple[str, str]] = set()
+        # pypsa names a link's per-port efficiencies efficiency, efficiency2,
+        # ...; the record's long view keys each by the port's bus, and an
+        # absent attribute reads as zero rows.
+        for attribute in _EFFICIENCY_ATTRIBUTES:
+            view = sql.attribute(attribute)
+            # Our own `input_<attribute>` view name, never request input.
+            query = f"SELECT name, bus, value FROM {view} WHERE snapshot IS NULL"  # noqa: S608
+            frame = sql.query(query)
+            negative = frame[frame["value"] < 0]
+            found |= set(zip(negative["name"], negative["bus"], strict=True))
+        return found
+
+
+def conversion_graph_data(record_path: Path) -> ChartPayload:
+    """What converts into what, one node per component carrier."""
+    buses, bus_names = _bus_carriers(record_path)
+    carrier_of_bus = {
+        str(name): str(carrier)
+        for name, carrier in zip(buses["name"], buses["carrier"], strict=True)
+        if _is_name(carrier)
+    }
+    generators = _attached_carriers(record_path, "Generator", carrier_of_bus)
+    storage = _attached_carriers(record_path, "Store", carrier_of_bus)
+    notes: list[str] = []
+    for carrier, bus in _attached_carriers(
+        record_path, "StorageUnit", carrier_of_bus
+    ).items():
+        if carrier in storage:
+            notes.append(f"{carrier} is both a store and a storage unit; drawn once")
+            continue
+        storage[carrier] = bus
+
+    links: list[dict[str, Any]] = []
+    conns = connection_table(record_path, "Link")
+    statics = static_table(record_path, "Link")
+    if conns is not None and statics is not None and "carrier" in statics.columns:
+        negative = _negative_efficiencies(record_path)
+        merged = conns.merge(statics[["name", "carrier"]], on="name", how="left")
+        merged["bus_carrier"] = merged["bus"].map(carrier_of_bus)
+        merged = merged[
+            merged["carrier"].map(_is_name) & merged["bus_carrier"].map(_is_name)
+        ]
+        inputs: dict[str, set[str]] = {}
+        outputs: dict[str, set[str]] = {}
+        for row in merged.itertuples(index=False):
+            is_input = row.role == "input" or (str(row.name), str(row.bus)) in negative
+            side = inputs if is_input else outputs
+            side.setdefault(str(row.carrier), set()).add(str(row.bus_carrier))
+        skipped: list[str] = []
+        for carrier in sorted(set(inputs) | set(outputs)):
+            ins = inputs.get(carrier, set())
+            outs = outputs.get(carrier, set())
+            if len(ins | outs) < 2 or not ins or not outs:  # noqa: PLR2004 one bus carrier: transmission
+                skipped.append(carrier)
+                continue
+            links.append(
+                {"name": carrier, "inputs": sorted(ins), "outputs": sorted(outs)}
+            )
+        if skipped:
+            notes.append(
+                "transmission links between one bus carrier left out: "
+                + ", ".join(skipped)
+            )
+    if not generators and not storage and not links:
+        msg = "the network holds no generators, storage or converting links"
+        raise ChartDataError(msg)
+
+    sectors = {name: sector for name in bus_names if (sector := sector_of(name))}
+    data = {
+        "buses": bus_names,
+        "generators": [{"name": c, "bus": b} for c, b in sorted(generators.items())],
+        "storage": [{"name": c, "bus": b} for c, b in sorted(storage.items())],
+        "links": links,
+        "sectors": sectors,
+    }
+    summary = {
+        "bus_carriers": bus_names,
+        "generator_carriers": sorted(generators),
+        "storage_carriers": sorted(storage),
+        "link_carriers": [link["name"] for link in links],
+        "counts": {
+            "bus_carriers": len(bus_names),
+            "generators": len(generators),
+            "storage": len(storage),
+            "links": len(links),
+        },
+    }
+    return ChartPayload(data=data, summary=summary, notes=notes)
+
+
+# ── capacity map and bars ─────────────────────────────────────────────────
+
+
+def capacity_map_data(
+    record_path: Path, bus_carrier: str | None, quantity: Quantity
+) -> ChartPayload:
+    """Installed or optimised capacity per location and carrier, in GW."""
+    metrics = network_map_metrics(record_path, bus_carrier)
+    if quantity == "optimal" and not metrics["has_results"]:
+        msg = "the network is not solved; draw the installed capacity instead"
+        raise ChartDataError(msg)
+    values = (
+        metrics["buses"]["optimal_capacity"]
+        if quantity == "optimal"
+        else metrics["buses"]["installed_capacity"]
+    ) or []
+    buses, _ = _bus_carriers(record_path)
+    located = resolve_bus_locations(buses)
+    location_of = dict(zip(located["name"], located["_location"], strict=True))
+    xy_of: dict[str, tuple[float, float]] = {}
+    for location, x, y in located[["_location", "_x", "_y"]].itertuples(index=False):
+        if (
+            isinstance(x, float)
+            and isinstance(y, float)
+            and math.isfinite(x)
+            and math.isfinite(y)
+        ):
+            xy_of.setdefault(str(location), (float(x), float(y)))
+
+    per_location: dict[str, dict[str, float]] = {}
+    dropped: set[str] = set()
+    for bus, carrier, value in zip(
+        metrics["buses"]["bus"], metrics["buses"]["carrier"], values, strict=True
+    ):
+        if value is None or value <= 0:
+            continue
+        location = location_of.get(bus, bus)
+        if location not in xy_of:
+            dropped.add(location)
+            continue
+        per_location.setdefault(location, {})
+        per_location[location][carrier] = (
+            per_location[location].get(carrier, 0.0) + value / _GW
+        )
+    if not per_location:
+        msg = "no bus with coordinates carries capacity to map"
+        raise ChartDataError(msg)
+    entries = [
+        {
+            "name": location,
+            "lon": xy_of[location][0],
+            "lat": xy_of[location][1],
+            "capacity": {c: _round(v) for c, v in capacity.items() if v > 0},
+        }
+        for location, capacity in sorted(per_location.items())
+    ]
+    totals: dict[str, float] = {}
+    for capacity in per_location.values():
+        for carrier, value in capacity.items():
+            totals[carrier] = totals.get(carrier, 0.0) + value
+    notes = (
+        [f"{len(dropped)} location(s) without coordinates left off the map"]
+        if dropped
+        else []
+    )
+    summary = {
+        "bus_carrier": metrics["carrier"],
+        "quantity": quantity,
+        "unit": "GW",
+        "buses": len(entries),
+        "totals_gw": {c: _round(v) for c, v in _top(totals).items()},
+    }
+    return ChartPayload(
+        data={"buses": entries, "unit": "GW"}, summary=summary, notes=notes
+    )
+
+
+def _metrics_by_carrier(
+    record_path: Path, group: list[str]
+) -> tuple[dict[str, float], dict[str, float], bool]:
+    """Installed and optimised capacity per carrier over the bus carriers of
+    `group`, in GW, transmission carriers and input-side ports left out."""
+    installed: dict[str, float] = {}
+    optimal: dict[str, float] = {}
+    solved = False
+    for bus_carrier in group:
+        metrics = network_map_metrics(record_path, bus_carrier)
+        solved = solved or metrics["has_results"]
+        transmission = set(metrics["transmission_carriers"])
+        buses = metrics["buses"]
+        optimal_values = buses["optimal_capacity"] or [None] * len(buses["carrier"])
+        for carrier, value, opt in zip(
+            buses["carrier"], buses["installed_capacity"], optimal_values, strict=True
+        ):
+            if carrier in transmission or not _is_name(carrier):
+                continue
+            if value is not None and value > 0:
+                installed[carrier] = installed.get(carrier, 0.0) + value / _GW
+            if opt is not None and opt > 0:
+                optimal[carrier] = optimal.get(carrier, 0.0) + opt / _GW
+    return installed, optimal, solved
+
+
+def capacity_bars_data(
+    record_path: Path, bus_carrier: str | None, quantity: Quantity
+) -> ChartPayload:
+    """Capacity by carrier on the electricity buses (or the one named), in GW."""
+    group = _electricity_group(record_path, bus_carrier)
+    installed, optimal, solved = _metrics_by_carrier(record_path, group)
+    if quantity == "optimal" and not solved:
+        msg = "the network is not solved; draw the installed capacity instead"
+        raise ChartDataError(msg)
+    lead = optimal if quantity == "optimal" else installed
+    carriers = sorted(set(installed) | set(optimal), key=lambda c: -lead.get(c, 0.0))
+    if not carriers:
+        msg = "no carrier carries capacity on these buses"
+        raise ChartDataError(msg)
+    notes: list[str] = []
+    if len(carriers) > MAX_BAR_CARRIERS:
+        kept, folded = carriers[:MAX_BAR_CARRIERS], carriers[MAX_BAR_CARRIERS:]
+        for values in (installed, optimal):
+            other = sum(values.pop(c, 0.0) for c in folded)
+            if other > 0:
+                values["other"] = other
+        carriers = [*kept, "other"]
+        notes.append(f"{len(folded)} small carriers folded into other")
+    series = [
+        {"name": "installed", "data": [_round(installed.get(c, 0.0)) for c in carriers]}
+    ]
+    if solved:
+        series.append(
+            {"name": "optimal", "data": [_round(optimal.get(c, 0.0)) for c in carriers]}
+        )
+    summary = {
+        "bus_carrier": group[0] if len(group) == 1 else ELECTRICITY,
+        "quantity": quantity,
+        "unit": "GW",
+        "installed_gw": {c: _round(v) for c, v in _top(installed).items()},
+    }
+    if solved:
+        summary["optimal_gw"] = {c: _round(v) for c, v in _top(optimal).items()}
+    data = {"categories": carriers, "series": series, "unit": "GW"}
+    return ChartPayload(data=data, summary=summary, notes=notes)
+
+
+# ── flows off the record ──────────────────────────────────────────────────
+
+# `energy_balance`'s sign per one-port component: supply positive.
+_ONE_PORT_SIGN: dict[str, float] = {
+    "Generator": 1.0,
+    "StorageUnit": 1.0,
+    "Store": 1.0,
+    "Load": -1.0,
+}
+_FLOW_COLUMNS = ["component", "name", "carrier", "bus_carrier", "snapshot", "value"]
+_MAX_LINK_PORTS = 6
+
+
+def _require_results(sql: RecordSQL) -> None:
+    if not (sql.outputs & RESULT_OUTPUTS):
+        msg = "the network is not solved"
+        raise ChartDataError(msg)
+
+
+def _carrier_of_bus(sql: RecordSQL) -> dict[str, str]:
+    if "Bus" not in sql.components:
+        msg = "the network has no buses to chart"
+        raise ChartDataError(msg)
+    # Our own `static_Bus` view name, never request input.
+    buses = sql.query(f"SELECT name, carrier FROM {sql.static('Bus')}")  # noqa: S608
+    return {
+        str(name): str(carrier)
+        for name, carrier in zip(buses["name"], buses["carrier"], strict=True)
+        if _is_name(carrier)
+    }
+
+
+def _snapshot_hours(sql: RecordSQL) -> float:
+    """Hours one snapshot stands for, from the spacing of the output rows."""
+    view = sql.output("p")
+    query = (
+        f"SELECT DISTINCT snapshot FROM {view} "  # noqa: S608 our own view name
+        "WHERE snapshot IS NOT NULL ORDER BY snapshot"
+    )
+    snapshots = pd.to_datetime(sql.query(query)["snapshot"])
+    if len(snapshots) < 2:  # noqa: PLR2004 one snapshot has no spacing
+        return 1.0
+    return float(snapshots.diff().dropna().median() / pd.Timedelta(hours=1))
+
+
+def _output_rows(sql: RecordSQL, attribute: str) -> pd.DataFrame:
+    view = sql.output(attribute)
+    query = f"SELECT name, snapshot, value FROM {view} WHERE snapshot IS NOT NULL"  # noqa: S608
+    return sql.query(query)
+
+
+def _one_port_flows(
+    sql: RecordSQL, component: str, carrier_of_bus: dict[str, str], p_rows: pd.DataFrame
+) -> pd.DataFrame:
+    if component not in sql.components or component not in sql.connections:
+        return pd.DataFrame(columns=_FLOW_COLUMNS)
+    conn_view, static_view = sql.connections_of(component), sql.static(component)
+    conns = sql.query(f"SELECT name, bus FROM {conn_view} WHERE role = 'attached'")  # noqa: S608
+    statics = sql.query(f"SELECT name, carrier FROM {static_view}")  # noqa: S608
+    rows = conns.merge(statics, on="name", how="left").merge(p_rows, on="name")
+    rows["bus_carrier"] = rows["bus"].map(carrier_of_bus)
+    rows["value"] = rows["value"] * _ONE_PORT_SIGN[component]
+    rows["component"] = component
+    return rows[_FLOW_COLUMNS]
+
+
+def _link_ports(sql: RecordSQL) -> pd.DataFrame:
+    """One row per link port with its `port` index: 0 the input, then the
+    outputs in the order pypsa wrote them."""
+    view = sql.connections_of("Link")
+    query = f"SELECT name, bus, role, order_key FROM {view}"  # noqa: S608
+    conns = sql.query(query)
+    conns["_input"] = conns["role"] != "input"
+    conns = conns.sort_values(["name", "_input", "order_key"])
+    conns["port"] = conns.groupby("name").cumcount()
+    return conns[["name", "bus", "port"]]
+
+
+def _link_flows(sql: RecordSQL, carrier_of_bus: dict[str, str]) -> pd.DataFrame:
+    """`-p_i` at every port of every link, links inside one bus carrier left out."""
+    if "Link" not in sql.components or "Link" not in sql.connections:
+        return pd.DataFrame(columns=_FLOW_COLUMNS)
+    ports = _link_ports(sql)
+    ports["bus_carrier"] = ports["bus"].map(carrier_of_bus)
+    spans = ports.groupby("name")["bus_carrier"].nunique()
+    converting = set(spans[spans > 1].index)
+    ports = ports[ports["name"].isin(converting)]
+    statics = sql.query(f"SELECT name, carrier FROM {sql.static('Link')}")  # noqa: S608
+    frames = []
+    for port in range(_MAX_LINK_PORTS):
+        on_port = ports[ports["port"] == port]
+        if on_port.empty:
+            break
+        rows = _output_rows(sql, f"p{port}").merge(on_port, on="name")
+        if rows.empty:
+            continue
+        rows["value"] = -rows["value"]
+        frames.append(rows)
+    if not frames:
+        return pd.DataFrame(columns=_FLOW_COLUMNS)
+    out = pd.concat(frames, ignore_index=True).merge(statics, on="name", how="left")
+    out["component"] = "Link"
+    return out[_FLOW_COLUMNS]
+
+
+def _flows(sql: RecordSQL, carrier_of_bus: dict[str, str]) -> pd.DataFrame:
+    """Every member's contribution per snapshot, in MW, supply positive."""
+    p_rows = _output_rows(sql, "p")
+    frames = [
+        _one_port_flows(sql, component, carrier_of_bus, p_rows)
+        for component in _ONE_PORT_SIGN
+    ]
+    frames.append(_link_flows(sql, carrier_of_bus))
+    flows = pd.concat(frames, ignore_index=True)
+    flows = flows[flows["carrier"].map(_is_name) & flows["bus_carrier"].map(_is_name)]
+    flows["snapshot"] = pd.to_datetime(flows["snapshot"])
+    return flows
+
+
+# ── energy flows ──────────────────────────────────────────────────────────
+
+
+def _find_cycle(edges: dict[tuple[str, str], float]) -> list[tuple[str, str]] | None:
+    """One directed cycle of `edges` as its edge list, None when it is a DAG."""
+    out: dict[str, list[str]] = {}
+    for source, target in edges:
+        out.setdefault(source, []).append(target)
+    state: dict[str, int] = {}
+    stack: list[str] = []
+
+    def visit(node: str) -> list[tuple[str, str]] | None:
+        state[node] = 1
+        stack.append(node)
+        for nxt in out.get(node, []):
+            if state.get(nxt, 0) == 1:
+                path = stack[stack.index(nxt) :]
+                return [(a, b) for a, b in zip(path, [*path[1:], nxt], strict=True)]
+            if state.get(nxt, 0) == 0 and (found := visit(nxt)) is not None:
+                return found
+        stack.pop()
+        state[node] = 2
+        return None
+
+    for node in list(out):
+        if state.get(node, 0) == 0 and (found := visit(node)) is not None:
+            return found
+    return None
+
+
+Flows = dict[tuple[str, str], float]
+
+
+def _flow_edges(balance: pd.Series) -> tuple[Flows, dict[str, float]]:
+    """Directed flows `(source, target) -> TWh` and each bus carrier's supply,
+    from a balance in MWh indexed by (component, bus_carrier, carrier)."""
+    flows: Flows = {}
+    supply: dict[str, float] = {}
+    for (component, bus_carrier, carrier), value in balance.items():
+        twh = float(value) / _TWH
+        if not math.isfinite(twh) or abs(twh) < _EPS:
+            continue
+        bus = _fold_electricity(str(bus_carrier))
+        node = str(carrier)
+        if component in {"Store", "StorageUnit"}:
+            node = f"{node} {'discharging' if twh > 0 else 'charging'}"
+        elif node == bus:
+            node = f"{node} load"
+        edge = (node, bus) if twh > 0 else (bus, node)
+        flows[edge] = flows.get(edge, 0.0) + abs(twh)
+        if twh > 0:
+            supply[bus] = supply.get(bus, 0.0) + twh
+    return flows, supply
+
+
+def _fold_small(flows: Flows, supply: dict[str, float]) -> tuple[Flows, int]:
+    """`flows` with every one under `MIN_FLOW_SHARE` of its bus' supply in other."""
+    kept: Flows = {}
+    folded = 0
+    for (source, target), value in flows.items():
+        bus = target if target in supply else source
+        edge = (source, target)
+        if value < MIN_FLOW_SHARE * supply.get(bus, 0.0):
+            edge = ("other", target) if target == bus else (source, "other")
+            folded += 1
+        kept[edge] = kept.get(edge, 0.0) + value
+    return kept, folded
+
+
+def energy_flows_data(record_path: Path) -> ChartPayload:
+    """The year's energy balance as flows between carriers, in TWh."""
+    with record_sql(record_path) as sql:
+        _require_results(sql)
+        flows = _flows(sql, _carrier_of_bus(sql))
+        hours = _snapshot_hours(sql)
+    balance = flows.groupby(["component", "bus_carrier", "carrier"])["value"].sum()
+    edges, supply = _flow_edges(balance * hours)
+    if not edges:
+        msg = "the network moves no energy"
+        raise ChartDataError(msg)
+    kept, folded = _fold_small(edges, supply)
+    notes = [f"{folded} small flows folded into other"] if folded else []
+    while (cycle := _find_cycle(kept)) is not None:
+        weakest = min(cycle, key=lambda e: kept[e])
+        notes.append(f"loop broken at {weakest[0]} -> {weakest[1]}")
+        del kept[weakest]
+    links = [
+        {"source": s, "target": t, "value": _round(v)}
+        for (s, t), v in sorted(kept.items(), key=lambda kv: -kv[1])
+        if v > 0
+    ]
+    top_sources: dict[str, dict[str, float]] = {}
+    for (source, target), value in kept.items():
+        if target in supply:
+            top_sources.setdefault(target, {})[source] = value
+    summary = {
+        "unit": "TWh",
+        "hours_per_snapshot": hours,
+        "supply_twh": {b: _round(v) for b, v in sorted(supply.items())},
+        "top_sources": {
+            b: {c: _round(v) for c, v in _top(sources, 5).items()}
+            for b, sources in top_sources.items()
+        },
+    }
+    return ChartPayload(
+        data={"links": links, "unit": "TWh"}, summary=summary, notes=notes
+    )
+
+
+# ── dispatch ──────────────────────────────────────────────────────────────
+
+
+def dispatch_data(
+    record_path: Path, bus_carrier: str | None, resample: str | None
+) -> ChartPayload:
+    """Supply and withdrawal per carrier over time on the electricity buses, in GW."""
+    group = _electricity_group(record_path, bus_carrier)
+    with record_sql(record_path) as sql:
+        _require_results(sql)
+        flows = _flows(sql, _carrier_of_bus(sql))
+    flows = flows[flows["bus_carrier"].isin(group)]
+    if flows.empty:
+        msg = "the network supplies nothing on these buses"
+        raise ChartDataError(msg)
+    frame = flows.pivot_table(
+        index="carrier", columns="snapshot", values="value", aggfunc="sum"
+    )
+    if not isinstance(frame.columns, pd.DatetimeIndex):
+        msg = (
+            "the network's snapshots are not a single time axis (investment "
+            "periods); the dispatch chart needs one"
+        )
+        raise ChartDataError(msg)
+    notes: list[str] = []
+    rule = resample
+    if rule is None and len(frame.columns) > MAX_DISPATCH_SNAPSHOTS:
+        rule = "3h"
+    if rule is not None:
+        frame = frame.T.resample(rule).mean().T
+        if len(frame.columns) > MAX_DISPATCH_SNAPSHOTS and resample is None:
+            rule = "D"
+            frame = frame.T.resample(rule).mean().T
+        notes.append(f"time axis resampled to {rule} means")
+    if len(frame.columns) > MAX_DISPATCH_SNAPSHOTS:
+        msg = (
+            f"{len(frame.columns)} snapshots after resampling; "
+            "pass a coarser resample rule"
+        )
+        raise ChartDataError(msg)
+    if len(frame.columns) < 2:  # noqa: PLR2004 the template needs a span
+        msg = "the network has fewer than two snapshots"
+        raise ChartDataError(msg)
+    frame = frame.fillna(0.0) / _GW
+    supply_df = frame.clip(lower=0.0)
+    withdrawal_df = -frame.clip(upper=0.0)
+    supply = {
+        str(c): [_round(v) for v in row]
+        for c, row in supply_df.iterrows()
+        if row.max() > _EPS
+    }
+    withdrawal = {
+        str(c): [_round(v) for v in row]
+        for c, row in withdrawal_df.iterrows()
+        if row.max() > _EPS
+    }
+    if not supply:
+        msg = "the network supplies nothing on these buses"
+        raise ChartDataError(msg)
+    snapshots = [ts.isoformat() for ts in frame.columns]
+    totals = supply_df.sum(axis=1)
+    share = (totals / totals.sum() * 100).round(1) if totals.sum() > 0 else totals
+    summary = {
+        "bus_carrier": group[0] if len(group) == 1 else ELECTRICITY,
+        "unit": "GW",
+        "snapshots": len(snapshots),
+        "peak_supply_gw": _round(supply_df.sum(axis=0).max()),
+        "supply_share_pct": {
+            str(c): float(v) for c, v in _top(share.to_dict()).items()
+        },
+    }
+    data = {
+        "snapshots": snapshots,
+        "supply": supply,
+        "withdrawal": withdrawal,
+        "unit": "GW",
+    }
+    return ChartPayload(data=data, summary=summary, notes=notes)
+
+
+# ── cost treemap ──────────────────────────────────────────────────────────
+
+_COSTED: dict[str, str] = {
+    "Generator": "p_nom",
+    "StorageUnit": "p_nom",
+    "Store": "e_nom",
+    "Link": "p_nom",
+}
+
+
+def _marginal_costs(sql: RecordSQL) -> tuple[pd.Series, pd.DataFrame]:
+    """Static marginal cost per member, and the time-varying rows that override it."""
+    view = sql.attribute("marginal_cost")
+    rows = sql.query(f"SELECT name, snapshot, value FROM {view}")  # noqa: S608
+    static = rows[rows["snapshot"].isna()].groupby("name")["value"].first()
+    dynamic = rows[rows["snapshot"].notna()].copy()
+    dynamic["snapshot"] = pd.to_datetime(dynamic["snapshot"])
+    return static, dynamic[["name", "snapshot", "value"]]
+
+
+def _member_capex(sql: RecordSQL, nyears: float) -> pd.DataFrame:
+    """`(component, name, carrier, bus, capex)` per costed member, EUR/a."""
+    frames = []
+    for component, nom in _COSTED.items():
+        if component not in sql.components or component not in sql.connections:
+            continue
+        static_view = sql.static(component)
+        cost_columns = ", ".join(COST_COLUMNS)
+        statics = sql.query(
+            f"SELECT name, carrier, {cost_columns} FROM {static_view}"  # noqa: S608
+        )
+        if statics.empty:
+            continue
+        statics["nom_opt"] = opt_column(sql, f"{nom}_opt", statics["name"])
+        piecewise = opt_column(sql, PIECEWISE_ATTRIBUTE, statics["name"])
+        statics["capex"] = statics["nom_opt"] * (
+            periodized_cost(statics, nyears) + piecewise
+        )
+        conn_view = sql.connections_of(component)
+        if component == "Link":
+            ports = _link_ports(sql)
+            home = ports[ports["port"] == 1].set_index("name")["bus"]
+        else:
+            query = f"SELECT name, bus FROM {conn_view} WHERE role = 'attached'"  # noqa: S608
+            home = sql.query(query).set_index("name")["bus"]
+        statics["bus"] = statics["name"].map(home)
+        statics["component"] = component
+        frames.append(statics[["component", "name", "carrier", "bus", "capex"]])
+    if not frames:
+        return pd.DataFrame(columns=["component", "name", "carrier", "bus", "capex"])
+    return pd.concat(frames, ignore_index=True)
+
+
+def _member_opex(sql: RecordSQL, hours: float) -> pd.Series:
+    """Marginal cost times dispatched energy per member, EUR/a, by name."""
+    static, dynamic = _marginal_costs(sql)
+    rows = _output_rows(sql, "p")
+    rows = rows[~rows["name"].isin(set(_output_rows(sql, "p0")["name"]))]
+    rows = pd.concat([rows, _output_rows(sql, "p0")], ignore_index=True)
+    rows["snapshot"] = pd.to_datetime(rows["snapshot"])
+    rows["mc"] = rows["name"].map(static)
+    if not dynamic.empty:
+        rows = rows.merge(
+            dynamic.rename(columns={"value": "mc_t"}),
+            on=["name", "snapshot"],
+            how="left",
+        )
+        rows["mc"] = rows["mc_t"].fillna(rows["mc"])
+    rows["mc"] = rows["mc"].fillna(0.0)
+    rows["opex"] = rows["value"].abs() * rows["mc"] * hours
+    return rows.groupby("name")["opex"].sum()
+
+
+def cost_treemap_data(record_path: Path) -> ChartPayload:
+    """Annual system cost by carrier, sectored by the bus carrier each serves."""
+    with record_sql(record_path) as sql:
+        _require_results(sql)
+        carrier_of_bus = _carrier_of_bus(sql)
+        hours = _snapshot_hours(sql)
+        members = _member_capex(sql, sql.snapshot_count / HOURS_PER_YEAR)
+        opex = _member_opex(sql, hours)
+    members["opex"] = members["name"].map(opex).fillna(0.0)
+    members["cost"] = (members["capex"].fillna(0.0) + members["opex"]) / _BN
+    members["bus_carrier"] = members["bus"].map(carrier_of_bus)
+    members = members[members["carrier"].map(_is_name)]
+    by_carrier: dict[str, float] = {}
+    sector_weight: dict[str, dict[str, float]] = {}
+    for row in members.itertuples(index=False):
+        value = float(row.cost)
+        if not math.isfinite(value) or abs(value) < _EPS:
+            continue
+        carrier = str(row.carrier)
+        by_carrier[carrier] = by_carrier.get(carrier, 0.0) + value
+        bus_carrier = row.bus_carrier if _is_name(row.bus_carrier) else ""
+        if sector := sector_of(_fold_electricity(str(bus_carrier))):
+            weights = sector_weight.setdefault(carrier, {})
+            weights[sector] = weights.get(sector, 0.0) + abs(value)
+    if not by_carrier:
+        msg = "the network carries no cost"
+        raise ChartDataError(msg)
+    items = [
+        {
+            "name": carrier,
+            "sector": _heaviest(sector_weight[carrier])
+            if carrier in sector_weight
+            else None,
+            "value": _round(value),
+        }
+        for carrier, value in sorted(by_carrier.items(), key=lambda kv: -abs(kv[1]))
+    ]
+    summary = {
+        "unit": "bn EUR/a",
+        "total_bn_eur": _round(sum(v for v in by_carrier.values() if v > 0)),
+        "top_costs_bn_eur": {c: _round(v) for c, v in _top(by_carrier).items()},
+    }
+    return ChartPayload(
+        data={"items": items, "unit": "bn EUR/a", "colour_by": "sector"},
+        summary=summary,
+    )
+
+
+def _heaviest(weights: dict[str, float]) -> str:
+    return max(weights.items(), key=lambda kv: kv[1])[0]

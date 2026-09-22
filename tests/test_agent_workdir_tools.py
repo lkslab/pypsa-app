@@ -470,7 +470,7 @@ async def test_list_workflow_configs_returns_configs(deps: TurnDeps) -> None:
         )
     )
 
-    result = await tools.list_workflow_configs_impl(deps)
+    result = await workdir.list_workflow_configs_impl(deps)
 
     assert route.called
     assert result == {"configs": ["config.yaml", "config/test/config.validator.yaml"]}
@@ -485,7 +485,7 @@ async def test_list_workflow_configs_surfaces_no_clone_error_path_free(
         return_value=httpx.Response(409, json={"detail": detail})
     )
 
-    result = await tools.list_workflow_configs_impl(deps)
+    result = await workdir.list_workflow_configs_impl(deps)
 
     assert result == {"error": detail}
     assert str(_project_path(deps)) not in result["error"]

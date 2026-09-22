@@ -28,6 +28,37 @@ The analyst never writes an ECharts option for the standard charts. Only
 written as a `figure.json` and attached with `attach_figure`; the guide it
 follows is `src/agent/figure_guide.py`.
 
+## Network figures without a run
+
+Bob (the main agent, `src/agent/bob.py`) charts a network the user brought, or a
+promoted one, through the network analyst (`src/agent/network_analyst.py`) and
+its `plot_network` dispatch. Nothing there scripts pypsa: the analyst names a
+kind and the app draws it from the record with
+`POST /agent/networks/{id}/figures`, so it works with no exec config, no run and
+no `.nc` in the checkout. `services/agent/network_charts.py` computes each
+payload off the record (`services/record.py`'s SQL door and the map services,
+never a rebuilt pypsa network, which carries none of the record's outputs) and
+`services/agent/network_figures.py` pushes it through the same templates as the
+results analyst's charts:
+
+| kind | template | anchor | needs results |
+|---|---|---|---|
+| `conversion_graph` | `conversion_graph` | `net-structure` | no |
+| `capacity_bars` | `grouped_bars` (installed, plus optimal once solved) | `net-capacity` | no |
+| `capacity_map` | `capacity_map` | `net-capacity-map` | no |
+| `energy_flows` | `sankey` | `net-energy-flows` | yes |
+| `dispatch` | `energy_balance` (auto-resampled to stay under 4000 snapshots) | `net-dispatch` | yes |
+| `cost_treemap` | `cost_treemap` | `net-extra` | yes |
+
+Every draw returns the figure reference plus a small `summary` (the totals
+and top carriers the chart was drawn from) and `notes` (what was folded or
+dropped); the analyst quotes the summary, never its memory. The `net-*` anchors
+keep clear of the results analyst's `fig-*`, since a handed-over session holds
+both. For a chart no kind fits, `POST /agent/networks/statistics` answers
+`n.statistics` by name (with an app-side `resample` and a size cap) and the
+analyst draws the numbers with `draw_figure`, which no longer needs the
+checkout unless a `regions_file` is passed.
+
 ## The contract
 
 `figure.json` is `{version: 1, option, datasets, height?, maps?}`, validated by

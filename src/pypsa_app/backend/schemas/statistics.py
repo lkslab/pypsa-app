@@ -5,6 +5,8 @@ from pydantic import BaseModel, Field
 from pypsa_app.backend.utils.allowlists import StatisticName
 
 MAX_BATCH_SPECS = 30
+# Networks one agent statistics call may span; the analyst reads one at a time.
+MAX_AGENT_STATISTICS_NETWORKS = 4
 
 
 class StatisticsParams(BaseModel):

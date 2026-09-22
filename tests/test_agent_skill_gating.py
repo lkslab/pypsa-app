@@ -7,12 +7,10 @@ light-vs-study matrix instead of scattering it across the per-tool test files.
 
 import httpx
 import pytest
-from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
-from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from agent.bob import BOB, agent_for, bob_agent
+from agent.bob import agent_for, bob_agent
 from agent.deps import TurnDeps
-from agent.schemas import ProjectDirInfo
+from agent.schemas import ExecConfig, KnowledgeConfig, ProjectDirInfo
 from agent.tools import agent as consultant
 from tests.helpers.agent import tool_names
 
@@ -53,25 +51,109 @@ def test_the_turn_agent_follows_the_active_skill() -> None:
     assert agent_for("other") is bob_agent
 
 
-async def test_bob_exposes_only_activate_skill(
+BOB_FLOOR = {"list_networks", "activate_skill"}
+BOB_DISPATCHES = {"scope_question", "research_policy"}
+BOB_PROJECT_TOOLS = {
+    "list_workflow_configs",
+    "create_workspace",
+    "workspace_status",
+    "plot_network",
+    "compile_report",
+}
+NEVER_BOBS = STUDY_TOOLS | {
+    "diagnose_run",
+    "save_report",
+    "promote_network",
+    "attach_figure",
+    "show_assumptions",
+    "compile_bundle",
+}
+
+
+def _exec() -> ExecConfig:
+    return ExecConfig(
+        python="python3",
+        timeout=30,
+        output_cap=4096,
+        default_repo_url="x",
+        dryrun_timeout=300,
+    )
+
+
+async def test_bob_without_a_project_carries_the_floor(http: httpx.AsyncClient) -> None:
+    """Bob's floor: the networks listing and the way into the study; the
+    scoper's dispatches once the turn carries a knowledge config."""
+    deps = TurnDeps(app_base_url="http://app:8000", turn_token="tok", http=http)
+    assert await tool_names(deps, agent=bob_agent) == BOB_FLOOR
+
+    deps.knowledge = KnowledgeConfig(root="/nonexistent")
+    assert await tool_names(deps, agent=bob_agent) == BOB_FLOOR | BOB_DISPATCHES
+
+
+async def test_bob_with_a_project_gets_the_analyst_and_workspace_tools(
     project: ProjectDirInfo, http: httpx.AsyncClient
 ) -> None:
-    """Bob's stub carries one tool, the way back into the study, and his
-    own instructions; the consultant's tools stay behind the study skill."""
+    """A project, no exec, any stage: the network analyst, the report writer
+    and the clone tools; nothing that reads the checkout or a run."""
     deps = TurnDeps(
         app_base_url="http://app:8000", turn_token="tok", http=http, project=project
     )
-    seen: dict[str, object] = {}
 
-    def capture(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
-        seen["tools"] = {t.name for t in info.function_tools}
-        seen["instructions"] = messages[-1].instructions
-        return ModelResponse(parts=[TextPart("ok")])
+    names = await tool_names(deps, agent=bob_agent)
 
-    await bob_agent.run("hi", deps=deps, model=FunctionModel(capture))
+    assert names == BOB_FLOOR | BOB_PROJECT_TOOLS
+    assert "read_file" not in names
+    assert "analyse_results" not in names
 
-    assert seen["tools"] == {"activate_skill"}
-    assert BOB.strip("\n") in str(seen["instructions"])
+
+@pytest.mark.parametrize(
+    ("stage", "exec_on", "expected"),
+    [
+        ("scoping", True, {"read_file"}),
+        ("post-oracle", False, {"analyse_results"}),
+        ("post-oracle", True, {"read_file", "analyse_results"}),
+    ],
+)
+async def test_bob_reads_the_checkout_with_exec_and_analyses_results_at_post_oracle(
+    project: ProjectDirInfo,
+    http: httpx.AsyncClient,
+    stage: str,
+    exec_on: bool,  # noqa: FBT001 a parametrized case
+    expected: set[str],
+) -> None:
+    project.stage = stage  # type: ignore[assignment]
+    deps = TurnDeps(
+        app_base_url="http://app:8000",
+        turn_token="tok",
+        http=http,
+        project=project,
+        exec_config=_exec() if exec_on else None,
+    )
+
+    names = await tool_names(deps, agent=bob_agent)
+
+    assert names == BOB_FLOOR | BOB_PROJECT_TOOLS | expected
+
+
+async def test_bob_never_sees_the_study_or_diagnosis_tools(
+    project: ProjectDirInfo, http: httpx.AsyncClient
+) -> None:
+    """At his widest, Bob has neither the study's tools nor the diagnostician:
+    a fix he could not submit."""
+    project.stage = "post-oracle"
+    deps = TurnDeps(
+        app_base_url="http://app:8000",
+        turn_token="tok",
+        http=http,
+        project=project,
+        exec_config=_exec(),
+        knowledge=KnowledgeConfig(root="/nonexistent"),
+    )
+
+    names = await tool_names(deps, agent=bob_agent)
+
+    assert names.isdisjoint(NEVER_BOBS)
+    assert "analyse_results" in names
 
 
 async def test_study_tools_hidden_in_light_mode(

@@ -1040,6 +1040,217 @@
     "title": "AgentMessageResponse",
     "type": "object"
    },
+   "AgentNetworkFigureRequest": {
+    "description": "One of the app's standard network figures, drawn from the record.",
+    "properties": {
+     "bus_carrier": {
+      "anyOf": [
+       {
+        "maxLength": 64,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Bus Carrier"
+     },
+     "caption": {
+      "default": "",
+      "maxLength": 2000,
+      "title": "Caption",
+      "type": "string"
+     },
+     "figure_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Figure Id"
+     },
+     "kind": {
+      "enum": [
+       "conversion_graph",
+       "capacity_bars",
+       "capacity_map",
+       "energy_flows",
+       "dispatch",
+       "cost_treemap"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "name": {
+      "maxLength": 255,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+     },
+     "quantity": {
+      "default": "installed",
+      "enum": [
+       "installed",
+       "optimal"
+      ],
+      "title": "Quantity",
+      "type": "string"
+     },
+     "resample": {
+      "anyOf": [
+       {
+        "maxLength": 8,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Resample"
+     }
+    },
+    "required": [
+     "kind",
+     "name"
+    ],
+    "title": "AgentNetworkFigureRequest",
+    "type": "object"
+   },
+   "AgentNetworkFigureResponse": {
+    "description": "A drawn network figure plus the numbers behind it, for the brief.",
+    "properties": {
+     "caption": {
+      "title": "Caption",
+      "type": "string"
+     },
+     "figure_id": {
+      "title": "Figure Id",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "conversion_graph",
+       "capacity_bars",
+       "capacity_map",
+       "energy_flows",
+       "dispatch",
+       "cost_treemap"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "media_type": {
+      "title": "Media Type",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "notes": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Notes",
+      "type": "array"
+     },
+     "summary": {
+      "additionalProperties": true,
+      "title": "Summary",
+      "type": "object"
+     }
+    },
+    "required": [
+     "figure_id",
+     "name",
+     "caption",
+     "media_type",
+     "kind"
+    ],
+    "title": "AgentNetworkFigureResponse",
+    "type": "object"
+   },
+   "AgentNetworkListed": {
+    "description": "One project network as the agent and the landing block see it.",
+    "properties": {
+     "bus_carriers": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Bus Carriers",
+      "type": "array"
+     },
+     "countries": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Countries",
+      "type": "array"
+     },
+     "created_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Created At"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "record_missing": {
+      "default": false,
+      "title": "Record Missing",
+      "type": "boolean"
+     },
+     "snapshots": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/AgentNetworkSnapshots"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "solved": {
+      "title": "Solved",
+      "type": "boolean"
+     },
+     "source_run_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source Run Id"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "solved"
+    ],
+    "title": "AgentNetworkListed",
+    "type": "object"
+   },
    "AgentNetworkPromotedResponse": {
     "properties": {
      "name": {
@@ -1057,6 +1268,99 @@
      "name"
     ],
     "title": "AgentNetworkPromotedResponse",
+    "type": "object"
+   },
+   "AgentNetworkSnapshots": {
+    "properties": {
+     "count": {
+      "title": "Count",
+      "type": "integer"
+     },
+     "end": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "End"
+     },
+     "freq": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Freq"
+     },
+     "start": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Start"
+     }
+    },
+    "required": [
+     "count"
+    ],
+    "title": "AgentNetworkSnapshots",
+    "type": "object"
+   },
+   "AgentNetworkStatisticsRequest": {
+    "properties": {
+     "network_ids": {
+      "items": {
+       "format": "uuid",
+       "type": "string"
+      },
+      "maxItems": 4,
+      "minItems": 1,
+      "title": "Network Ids",
+      "type": "array"
+     },
+     "specs": {
+      "items": {
+       "$ref": "#/components/schemas/AgentStatisticSpec"
+      },
+      "maxItems": 30,
+      "minItems": 1,
+      "title": "Specs",
+      "type": "array"
+     }
+    },
+    "required": [
+     "network_ids",
+     "specs"
+    ],
+    "title": "AgentNetworkStatisticsRequest",
+    "type": "object"
+   },
+   "AgentNetworkStatisticsResponse": {
+    "description": "Per key, `{\"ok\": serialized frame}` or `{\"error\": what to change}`.",
+    "properties": {
+     "results": {
+      "additionalProperties": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Results",
+      "type": "object"
+     }
+    },
+    "required": [
+     "results"
+    ],
+    "title": "AgentNetworkStatisticsResponse",
     "type": "object"
    },
    "AgentOverlayFile": {
@@ -1721,6 +2025,65 @@
      "active_skill"
     ],
     "title": "AgentSkillActivatedResponse",
+    "type": "object"
+   },
+   "AgentStatisticSpec": {
+    "description": "One statistic of a batch, keyed by the caller; `resample` a pandas rule.",
+    "properties": {
+     "key": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Key",
+      "type": "string"
+     },
+     "parameters": {
+      "additionalProperties": true,
+      "title": "Parameters",
+      "type": "object"
+     },
+     "resample": {
+      "anyOf": [
+       {
+        "maxLength": 8,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Resample"
+     },
+     "statistic": {
+      "enum": [
+       "capacity_factor",
+       "capex",
+       "curtailment",
+       "energy_balance",
+       "expanded_capacity",
+       "expanded_capex",
+       "fom",
+       "installed_capacity",
+       "installed_capex",
+       "market_value",
+       "opex",
+       "optimal_capacity",
+       "overnight_cost",
+       "prices",
+       "revenue",
+       "supply",
+       "system_cost",
+       "transmission",
+       "withdrawal"
+      ],
+      "title": "Statistic",
+      "type": "string"
+     }
+    },
+    "required": [
+     "key",
+     "statistic"
+    ],
+    "title": "AgentStatisticSpec",
     "type": "object"
    },
    "AgentVerifyPath": {
@@ -9194,7 +9557,7 @@
   },
   "/api/v1/agent/networks": {
    "get": {
-    "description": "Minimal network listing for the agent, scoped to the session's project.",
+    "description": "The session project's networks, the summary the landing block carries.",
     "operationId": "list_agent_networks_api_v1_agent_networks_get",
     "parameters": [
      {
@@ -9213,10 +9576,7 @@
        "application/json": {
         "schema": {
          "items": {
-          "additionalProperties": {
-           "type": "string"
-          },
-          "type": "object"
+          "$ref": "#/components/schemas/AgentNetworkListed"
          },
          "title": "Response List Agent Networks Api V1 Agent Networks Get",
          "type": "array"
@@ -9290,6 +9650,122 @@
      }
     },
     "summary": "Promote Agent Network",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/networks/statistics": {
+   "post": {
+    "description": "pypsa statistics over the session project's networks, per spec key.",
+    "operationId": "agent_network_statistics_route_api_v1_agent_networks_statistics_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AgentNetworkStatisticsRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentNetworkStatisticsResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Agent Network Statistics Route",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/networks/{network_id}/figures": {
+   "post": {
+    "description": "One of the app's standard network figures, drawn from the record.",
+    "operationId": "draw_agent_network_figure_api_v1_agent_networks__network_id__figures_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "network_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Network Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AgentNetworkFigureRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentNetworkFigureResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Draw Agent Network Figure",
     "tags": [
      "agent"
     ]

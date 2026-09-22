@@ -4,7 +4,6 @@ import logging
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import get_db, load_run
@@ -13,9 +12,12 @@ from pypsa_app.backend.api.routes.agent.backchannel.auth import (
     get_turn_context,
     require_editor,
 )
-from pypsa_app.backend.models import Network
-from pypsa_app.backend.schemas.agent import AgentNetworkPromotedResponse
+from pypsa_app.backend.schemas.agent import (
+    AgentNetworkListed,
+    AgentNetworkPromotedResponse,
+)
 from pypsa_app.backend.schemas.project import PromoteRequest
+from pypsa_app.backend.services.agent.landing import project_networks
 from pypsa_app.backend.services.network_import import commit_imported_network
 from pypsa_app.backend.services.project_workdir import promote_network
 
@@ -28,12 +30,12 @@ router = APIRouter()
 def list_agent_networks(
     db: Annotated[Session, Depends(get_db)],
     context: Annotated[TurnContext, Depends(get_turn_context)],
-) -> list[dict[str, str]]:
-    """Minimal network listing for the agent, scoped to the session's project."""
-    networks = db.scalars(
-        select(Network).where(Network.project_id == context.project.id)
-    ).all()
-    return [{"id": str(n.id), "name": n.name or ""} for n in networks]
+) -> list[AgentNetworkListed]:
+    """The session project's networks, the summary the landing block carries."""
+    return [
+        AgentNetworkListed.model_validate(info)
+        for info in project_networks(db, context.project)
+    ]
 
 
 @router.post("/networks/promote", status_code=201)

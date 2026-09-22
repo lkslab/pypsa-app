@@ -791,7 +791,7 @@ export interface paths {
         };
         /**
          * List Agent Networks
-         * @description Minimal network listing for the agent, scoped to the session's project.
+         * @description The session project's networks, the summary the landing block carries.
          */
         get: operations["list_agent_networks_api_v1_agent_networks_get"];
         put?: never;
@@ -816,6 +816,46 @@ export interface paths {
          * @description Promote a produced network file in the session's project into a network.
          */
         post: operations["promote_agent_network_api_v1_agent_networks_promote_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/networks/statistics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Agent Network Statistics Route
+         * @description pypsa statistics over the session project's networks, per spec key.
+         */
+        post: operations["agent_network_statistics_route_api_v1_agent_networks_statistics_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/networks/{network_id}/figures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Draw Agent Network Figure
+         * @description One of the app's standard network figures, drawn from the record.
+         */
+        post: operations["draw_agent_network_figure_api_v1_agent_networks__network_id__figures_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2781,6 +2821,90 @@ export interface components {
              */
             status: "complete" | "streaming" | "error" | "cancelled" | "interrupted";
         };
+        /**
+         * AgentNetworkFigureRequest
+         * @description One of the app's standard network figures, drawn from the record.
+         */
+        AgentNetworkFigureRequest: {
+            /** Bus Carrier */
+            bus_carrier?: string | null;
+            /**
+             * Caption
+             * @default
+             */
+            caption: string;
+            /** Figure Id */
+            figure_id?: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "conversion_graph" | "capacity_bars" | "capacity_map" | "energy_flows" | "dispatch" | "cost_treemap";
+            /** Name */
+            name: string;
+            /**
+             * Quantity
+             * @default installed
+             * @enum {string}
+             */
+            quantity: "installed" | "optimal";
+            /** Resample */
+            resample?: string | null;
+        };
+        /**
+         * AgentNetworkFigureResponse
+         * @description A drawn network figure plus the numbers behind it, for the brief.
+         */
+        AgentNetworkFigureResponse: {
+            /** Caption */
+            caption: string;
+            /** Figure Id */
+            figure_id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "conversion_graph" | "capacity_bars" | "capacity_map" | "energy_flows" | "dispatch" | "cost_treemap";
+            /** Media Type */
+            media_type: string;
+            /** Name */
+            name: string;
+            /** Notes */
+            notes?: string[];
+            /** Summary */
+            summary?: {
+                [key: string]: unknown;
+            };
+        };
+        /**
+         * AgentNetworkListed
+         * @description One project network as the agent and the landing block see it.
+         */
+        AgentNetworkListed: {
+            /** Bus Carriers */
+            bus_carriers?: string[];
+            /** Countries */
+            countries?: string[];
+            /** Created At */
+            created_at?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Record Missing
+             * @default false
+             */
+            record_missing: boolean;
+            snapshots?: components["schemas"]["AgentNetworkSnapshots"] | null;
+            /** Solved */
+            solved: boolean;
+            /** Source Run Id */
+            source_run_id?: string | null;
+        };
         /** AgentNetworkPromotedResponse */
         AgentNetworkPromotedResponse: {
             /** Name */
@@ -2790,6 +2914,36 @@ export interface components {
              * Format: uuid
              */
             network_id: string;
+        };
+        /** AgentNetworkSnapshots */
+        AgentNetworkSnapshots: {
+            /** Count */
+            count: number;
+            /** End */
+            end?: string | null;
+            /** Freq */
+            freq?: string | null;
+            /** Start */
+            start?: string | null;
+        };
+        /** AgentNetworkStatisticsRequest */
+        AgentNetworkStatisticsRequest: {
+            /** Network Ids */
+            network_ids: string[];
+            /** Specs */
+            specs: components["schemas"]["AgentStatisticSpec"][];
+        };
+        /**
+         * AgentNetworkStatisticsResponse
+         * @description Per key, `{"ok": serialized frame}` or `{"error": what to change}`.
+         */
+        AgentNetworkStatisticsResponse: {
+            /** Results */
+            results: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
         };
         /**
          * AgentOverlayFile
@@ -3029,6 +3183,25 @@ export interface components {
         AgentSkillActivatedResponse: {
             /** Active Skill */
             active_skill: string;
+        };
+        /**
+         * AgentStatisticSpec
+         * @description One statistic of a batch, keyed by the caller; `resample` a pandas rule.
+         */
+        AgentStatisticSpec: {
+            /** Key */
+            key: string;
+            /** Parameters */
+            parameters?: {
+                [key: string]: unknown;
+            };
+            /** Resample */
+            resample?: string | null;
+            /**
+             * Statistic
+             * @enum {string}
+             */
+            statistic: "capacity_factor" | "capex" | "curtailment" | "energy_balance" | "expanded_capacity" | "expanded_capex" | "fom" | "installed_capacity" | "installed_capex" | "market_value" | "opex" | "optimal_capacity" | "overnight_cost" | "prices" | "revenue" | "supply" | "system_cost" | "transmission" | "withdrawal";
         };
         /**
          * AgentVerifyPath
@@ -6398,9 +6571,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: string;
-                    }[];
+                    "application/json": components["schemas"]["AgentNetworkListed"][];
                 };
             };
             /** @description Validation Error */
@@ -6436,6 +6607,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentNetworkPromotedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    agent_network_statistics_route_api_v1_agent_networks_statistics_post: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentNetworkStatisticsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentNetworkStatisticsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    draw_agent_network_figure_api_v1_agent_networks__network_id__figures_post: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path: {
+                network_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentNetworkFigureRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentNetworkFigureResponse"];
                 };
             };
             /** @description Validation Error */

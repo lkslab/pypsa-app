@@ -9,7 +9,7 @@ import httpx
 import pytest
 import respx
 
-from agent import tools
+from agent import workdir
 from agent.deps import TurnDeps
 from tests.helpers.agent import tool_names
 
@@ -38,7 +38,7 @@ async def test_activate_skill_impl_posts_and_returns_active_skill(
         return_value=httpx.Response(200, json={"active_skill": "study"})
     )
 
-    result = await tools.activate_skill_impl(deps, "study")
+    result = await workdir.activate_skill_impl(deps, "study")
 
     assert route.called
     assert json.loads(route.calls[0].request.content) == {"skill": "study"}
@@ -53,7 +53,7 @@ async def test_activate_skill_impl_surfaces_unknown_skill_error(
         return_value=httpx.Response(422, json={"detail": "Unknown skill: 'nope'"})
     )
 
-    result = await tools.activate_skill_impl(deps, "nope")
+    result = await workdir.activate_skill_impl(deps, "nope")
 
     assert result == {"error": "Unknown skill: 'nope'"}
 
@@ -62,6 +62,6 @@ async def test_activate_skill_impl_surfaces_unknown_skill_error(
 async def test_activate_skill_impl_surfaces_transport_error(deps: TurnDeps) -> None:
     respx.post(ACTIVATE_SKILL_BACKCHANNEL).mock(side_effect=httpx.ConnectError("boom"))
 
-    result = await tools.activate_skill_impl(deps, "study")
+    result = await workdir.activate_skill_impl(deps, "study")
 
     assert "error" in result

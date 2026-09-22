@@ -45,6 +45,27 @@ Stage = Literal["scoping", "pre-bundle", "post-oracle"]
 WorkspaceStatus = Literal["absent", "pending", "ready", "failed"]
 
 
+class SnapshotInfo(BaseModel):
+    count: int
+    start: str | None = None
+    end: str | None = None
+    freq: str | None = None
+
+
+class ProjectNetwork(BaseModel):
+    """One network of the project as the landing block lists it."""
+
+    id: str
+    name: str = ""
+    # Optimisation results in the record (optimised capacities or flows).
+    solved: bool = False
+    # The study run that produced it, None for a network the user brought.
+    source_run_id: str | None = None
+    snapshots: SnapshotInfo | None = None
+    bus_carriers: list[str] = Field(default_factory=list)
+    countries: list[str] = Field(default_factory=list)
+
+
 class ProjectDirInfo(BaseModel):
     project_id: str
     workflow_url: str | None = None
@@ -58,6 +79,10 @@ class ProjectDirInfo(BaseModel):
     # Where the session's study stands, computed by the backend from its
     # artifacts at turn start; picks the instruction block and the tools.
     stage: Stage = "scoping"
+    # The landing state Bob reads: the project's networks and the session's
+    # specs.yaml as written (None before anything wrote it).
+    networks: list[ProjectNetwork] = Field(default_factory=list)
+    specs: str | None = None
 
 
 class KnowledgeConfig(BaseModel):

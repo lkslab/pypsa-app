@@ -20,6 +20,7 @@ from agent.diagnostician import (
     DiagnosticianDeps,
     diagnostician_agent,
 )
+from agent.network_analyst import NETWORK_INSTRUCTIONS, NetworkDeps, network_agent
 from agent.policy_researcher import POLICY_INSTRUCTIONS, PolicyDeps, policy_agent
 from agent.report_writer import (
     REPORT_WRITER_INSTRUCTIONS,
@@ -74,6 +75,13 @@ SUBAGENTS: dict[str, SubagentSpec] = {
         instructions=RESULTS_INSTRUCTIONS,
         source="src/agent/results_analyst.py",
         stub_deps=lambda deps: ResultsDeps(turn=deps, run_id="", primary=None),
+    ),
+    "network_analyst": SubagentSpec(
+        name="network_analyst",
+        agent=network_agent,
+        instructions=NETWORK_INSTRUCTIONS,
+        source="src/agent/network_analyst.py",
+        stub_deps=lambda deps: NetworkDeps(turn=deps, network_id="", request=None),
     ),
     "report_writer": SubagentSpec(
         name="report_writer",

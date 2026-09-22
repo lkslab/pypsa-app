@@ -17,7 +17,7 @@ from typing import Any
 import httpx
 from pydantic_ai import ModelRetry
 
-from agent.deps import TurnDeps, back_channel_error, json_dict
+from agent.deps import TurnDeps, back_channel_error, json_dict, json_list
 from agent.deps import headers as _headers
 from agent.executor import ExecResult, ExecutorError, JobClass
 from agent.schemas import ExecConfig, ProjectDirInfo
@@ -484,9 +484,15 @@ async def draw_figure_impl(
 
     The figure template on the back-channel owns the layout; a refused
     payload comes back as a retry carrying what to fix. `figure_id` names a
-    chart of this session to replace in place.
+    chart of this session to replace in place. Only a `regions_file` needs
+    the checkout (the app reads it from there), so a draw from numbers works
+    without an exec config, the network analyst's case.
     """
-    _require_project_dir(deps)
+    if deps.project is None:  # pragma: no cover, tools hidden without a project
+        msg = "This session has no project."
+        raise ModelRetry(msg)
+    if regions_file is not None:
+        _require_project_dir(deps)
     body: dict[str, Any] = {
         "kind": kind,
         "data": data,
@@ -505,6 +511,89 @@ async def draw_figure_impl(
         )
     except httpx.HTTPError as e:
         msg = f"Could not draw the figure: {e}"
+        raise ModelRetry(msg) from e
+    if not response.is_success:
+        raise ModelRetry(_back_channel_error(response))
+    return json_dict(response)
+
+
+# A network is built from its record in-process on the first statistics or
+# figure call; a pypsa-eur record can take longer than the turn client's
+# default timeout, so the two network calls carry their own.
+_NETWORK_TIMEOUT = httpx.Timeout(600.0, connect=10.0)
+
+
+async def list_networks_impl(deps: TurnDeps) -> list[dict[str, Any]]:
+    """The project's networks with their ids, names, solved flags and shape."""
+    response = await deps.http.get(
+        f"{deps.app_base_url}/api/v1/agent/networks", headers=_headers(deps)
+    )
+    response.raise_for_status()
+    return json_list(response)
+
+
+async def network_statistics_impl(
+    deps: TurnDeps, network_ids: list[str], specs: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """Run pypsa statistics over project networks through the app.
+
+    `specs` are `{key, statistic, parameters, resample}` entries; the app
+    answers per key with the serialized frame or an error. A transport or
+    request failure comes back as `{"error": ...}`.
+    """
+    try:
+        response = await deps.http.post(
+            f"{deps.app_base_url}/api/v1/agent/networks/statistics",
+            headers=_headers(deps),
+            json={"network_ids": network_ids, "specs": specs},
+            timeout=_NETWORK_TIMEOUT,
+        )
+    except httpx.HTTPError as e:
+        return {"error": f"Could not compute the statistics: {e}"}
+    if not response.is_success:
+        return {"error": _back_channel_error(response)}
+    return json_dict(response)
+
+
+async def draw_network_figure_impl(  # noqa: PLR0913
+    deps: TurnDeps,
+    network_id: str,
+    *,
+    kind: str,
+    name: str,
+    caption: str = "",
+    figure_id: str | None = None,
+    bus_carrier: str | None = None,
+    quantity: str = "installed",
+    resample: str | None = None,
+) -> dict[str, Any]:
+    """Have the app draw one of its standard network figures from the record.
+
+    The app computes the numbers and lays the chart out; the result carries
+    the figure reference plus the `summary` the analyst quotes from. A
+    refused draw comes back as a retry carrying what to fix.
+    """
+    body: dict[str, Any] = {
+        "kind": kind,
+        "name": name,
+        "caption": caption,
+        "quantity": quantity,
+    }
+    if figure_id is not None:
+        body["figure_id"] = figure_id
+    if bus_carrier is not None:
+        body["bus_carrier"] = bus_carrier
+    if resample is not None:
+        body["resample"] = resample
+    try:
+        response = await deps.http.post(
+            f"{deps.app_base_url}/api/v1/agent/networks/{network_id}/figures",
+            headers=_headers(deps),
+            json=body,
+            timeout=_NETWORK_TIMEOUT,
+        )
+    except httpx.HTTPError as e:
+        msg = f"Could not draw the network figure: {e}"
         raise ModelRetry(msg) from e
     if not response.is_success:
         raise ModelRetry(_back_channel_error(response))

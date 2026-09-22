@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from agent.bob import BOB
+from agent.bob import INSTRUCTIONS as BOB_INSTRUCTIONS
 from agent.interview import CHAT, CONSULTANT, STUDY, STUDY_CORE, STUDY_STAGES
 from agent.results_analyst import RESULTS_INSTRUCTIONS
 from pypsa_app.backend import settings as settings_module
@@ -36,7 +36,7 @@ def _doc(path: str, **filters: object):
     """A document of a study session without a project; outside the study a
     session's instructions and tools are Bob's."""
     session = AgentSession(active_skill="study")
-    return asyncio.run(session_document(session, path, PolicyFilters(**filters)))
+    return asyncio.run(session_document(None, session, path, PolicyFilters(**filters)))
 
 
 def test_topic_card_renders_as_yaml_with_its_title() -> None:
@@ -163,6 +163,7 @@ def test_instructions_outside_the_study_are_bobs() -> None:
     """A session with no active skill, or one whose study ended, is Bob's."""
     doc = asyncio.run(
         session_document(
+            None,
             AgentSession(instructions="Answer in German."),
             "instructions",
             PolicyFilters(),
@@ -171,21 +172,29 @@ def test_instructions_outside_the_study_are_bobs() -> None:
 
     assert doc.kind == "instructions"
     assert doc.source == "src/agent/bob.py"
-    assert doc.content.startswith(BOB.strip("\n"))
+    assert doc.content.startswith(BOB_INSTRUCTIONS.strip("\n"))
     assert doc.content.endswith("Answer in German.\n")
     assert CONSULTANT.strip("\n") not in doc.content
     assert CHAT.strip("\n") not in doc.content
 
 
 def test_tools_outside_the_study_are_bobs() -> None:
-    names = [t.name for t in asyncio.run(session_tools(AgentSession()))]
+    names = {t.name for t in asyncio.run(session_tools(None, AgentSession()))}
 
-    assert names == ["activate_skill"]
+    # No project in this session; knowledge is always set, so the scoper's
+    # dispatches show beside the floor.
+    assert names == {
+        "list_networks",
+        "activate_skill",
+        "scope_question",
+        "research_policy",
+    }
 
 
 def test_instructions_end_with_the_sessions_own() -> None:
     doc = asyncio.run(
         session_document(
+            None,
             AgentSession(instructions="Answer in German."),
             "instructions",
             PolicyFilters(),
@@ -197,7 +206,7 @@ def test_instructions_end_with_the_sessions_own() -> None:
 
 def test_tools_of_a_session_without_a_project_skip_the_project_bound_ones() -> None:
     session = AgentSession(active_skill="study")
-    names = [t.name for t in asyncio.run(session_tools(session))]
+    names = [t.name for t in asyncio.run(session_tools(None, session))]
 
     assert {"list_networks", "save_report", "scope_question", "research_policy"} <= set(
         names
@@ -236,6 +245,7 @@ def test_subagents_index_names_each_with_its_tools() -> None:
         "policy_researcher",
         "diagnostician",
         "results_analyst",
+        "network_analyst",
         "report_writer",
         "runner",
         "assumptions_planner",
@@ -301,13 +311,14 @@ def test_subagent_paths_that_name_nothing_are_not_found(path: str) -> None:
 
 
 def test_session_subagents_list_the_analyst_with_its_tools() -> None:
-    summaries = asyncio.run(session_subagents(AgentSession()))
+    summaries = asyncio.run(session_subagents(None, AgentSession()))
 
     assert [s.name for s in summaries] == [
         "scoper",
         "policy_researcher",
         "diagnostician",
         "results_analyst",
+        "network_analyst",
         "report_writer",
         "runner",
         "assumptions_planner",
@@ -332,7 +343,9 @@ def test_instructions_of_a_project_session_follow_its_stage(
     session = AgentSession(project=project, active_skill="study")
 
     doc = asyncio.run(
-        session_document(session, "instructions", PolicyFilters(), stage="pre-bundle")
+        session_document(
+            None, session, "instructions", PolicyFilters(), stage="pre-bundle"
+        )
     )
 
     assert STUDY_CORE.strip("\n") in doc.content
@@ -348,9 +361,13 @@ def test_tools_of_a_project_session_follow_its_stage(tmp_path: Path) -> None:
     project = Project(name="p", path=str(tmp_path))
     session = AgentSession(project=project, active_skill="study")
 
-    scoping = {t.name for t in asyncio.run(session_tools(session, "scoping"))}
-    pre_bundle = {t.name for t in asyncio.run(session_tools(session, "pre-bundle"))}
-    post_oracle = {t.name for t in asyncio.run(session_tools(session, "post-oracle"))}
+    scoping = {t.name for t in asyncio.run(session_tools(None, session, "scoping"))}
+    pre_bundle = {
+        t.name for t in asyncio.run(session_tools(None, session, "pre-bundle"))
+    }
+    post_oracle = {
+        t.name for t in asyncio.run(session_tools(None, session, "post-oracle"))
+    }
 
     assert "analyse_results" not in scoping
     assert "save_report" not in scoping

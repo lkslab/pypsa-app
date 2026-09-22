@@ -4,7 +4,10 @@ import json
 import logging
 from typing import Any, NotRequired, TypedDict, cast
 
+import pandas as pd
+
 from pypsa_app.backend.cache import cache
+from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.services.network_load import load_network_service
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.errors import sanitize_task_error
@@ -13,12 +16,35 @@ from pypsa_app.backend.utils.serializers import SerializedDataFrame, serialize_d
 logger = logging.getLogger(__name__)
 
 
+class StatisticResampleError(DomainError):
+    """`resample` asked of a statistic that has no time axis."""
+
+    status_code = 422
+
+
 def get_statistics(
-    record_paths: list[str], statistic: str, parameters: dict[str, Any]
+    record_paths: list[str],
+    statistic: str,
+    parameters: dict[str, Any],
+    resample: str | None = None,
 ) -> SerializedDataFrame:
-    """Get statistics from network records (handles single or multiple networks)"""
+    """Get statistics from network records (handles single or multiple networks).
+
+    `resample` is a pandas offset rule ("3h", "D") applied over the time
+    axis of a per-snapshot statistic (`aggregate_time=False`), averaging
+    each bin, so a caller bounded in what it can carry gets a coarser
+    series instead of the full one. Refused on a statistic without a
+    time axis.
+    """
     service = load_network_service(record_paths, use_cache=True)
     stats_data = getattr(service.n.statistics, statistic)(**parameters)
+    if resample:
+        if not isinstance(stats_data, pd.DataFrame) or not isinstance(
+            stats_data.columns, pd.DatetimeIndex
+        ):
+            msg = f"{statistic} has no time axis to resample; drop `resample`"
+            raise StatisticResampleError(msg)
+        stats_data = stats_data.T.resample(resample).mean().T
 
     logger.debug(
         "Retrieved statistics",
@@ -38,6 +64,7 @@ class BatchSpec(TypedDict):
     key: str
     statistic: str
     parameters: NotRequired[dict[str, Any]]
+    resample: NotRequired[str | None]
 
 
 def get_statistics_batch(
@@ -61,6 +88,7 @@ def get_statistics_batch(
                     record_paths=record_paths,
                     statistic=spec["statistic"],
                     parameters=spec.get("parameters") or {},
+                    resample=spec.get("resample"),
                 )
             }
         except Exception as e:

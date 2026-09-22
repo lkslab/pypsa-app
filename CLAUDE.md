@@ -223,7 +223,7 @@ private members.
 - **`backend/schemas/`** — Pydantic request/response schemas
 - **`backend/auth/`** — Session and password auth plus OIDC SSO (server mode). `oidc.py` wraps Authlib (discovery, PKCE code flow, ID-token validation; per-login flow state in Redis) and never touches DB or FastAPI; `federation.py` maps `(issuer, subject)` to users via the `federated_identities` table and JIT-provisions into PENDING — never link by email. Login stays session-based: the OIDC callback mints the same Redis session cookie, no per-request JWTs. Authlib is capped `<1.8` (1.8 transport-swaps to `httpx2` when importable, which respx can't intercept). `OIDC_ONLY=true` 403s the password routes; `python -m pypsa_app.manage enable-password-login` is the runtime escape hatch (no restart needed). The integration stack runs a real Dex IdP (`tests/integration/fixtures/dex/`); unit tests fake the IdP at the httpx transport with `tests/helpers/oidc.py`
 - **`backend/observability/`** — owns correlation contextvars, log formatting, the deep `/health` checks, `/metrics`, and Sentry init; `main.py` only wires them
-- **`backend/referee/`** — Pure contracts and checks for the assistant's session artifacts (`report.md`, `specs.yaml`, `bundle.yaml`), ported from zygon (github.com/lkslab/zygon is the porting reference for later phases). Path/text in → `Verdict` out, no app machinery. The artifact service (`services/agent/artifacts.py`) and the agent's artifact tools run the matching check on every write and hand the model the verdict; findings are model- and client-facing (session-relative paths only). Exception to layering: a handful of sanctioned backend→agent imports exist. `referee/citations.py` imports `agent.knowledge` loaders, so citations resolve through the same code as retrieval; `services/agent/client.py` imports `agent.loop` as the local-mode in-process transport that iterates the turn generator directly (never the FastAPI app over an ASGI transport, which buffers the whole stream); `services/agent/knowledge_docs.py` imports the knowledge loaders, the policy registry, `agent.interview`'s and `agent.bob`'s text, `agent.skills` and `agent.inventory` so the Context tab's `GET /agent/sessions/{id}/knowledge/{path}` and `/tools` show a reader the very card, registry answer, instruction text or tool definitions a turn consumed, without ever fetching the knowledge base; `services/agent/session.py` imports `agent.skills.is_known_skill` for skill activation and `services/agent/handover.py` `agent.skills.STUDY_SKILL` for the study's end, so the session route, the back channel and the handover share one skill identity
+- **`backend/referee/`** — Pure contracts and checks for the assistant's session artifacts (`report.md`, `specs.yaml`, `bundle.yaml`), ported from zygon (github.com/lkslab/zygon is the porting reference for later phases). Path/text in → `Verdict` out, no app machinery. The artifact service (`services/agent/artifacts.py`) and the agent's artifact tools run the matching check on every write and hand the model the verdict; findings are model- and client-facing (session-relative paths only). Exception to layering: a handful of sanctioned backend→agent imports exist. `referee/citations.py` imports `agent.knowledge` loaders, so citations resolve through the same code as retrieval; `services/agent/client.py` imports `agent.loop` as the local-mode in-process transport that iterates the turn generator directly (never the FastAPI app over an ASGI transport, which buffers the whole stream); `services/agent/knowledge_docs.py` imports the knowledge loaders, the policy registry, `agent.interview`'s and `agent.bob`'s text (`INSTRUCTIONS`, `landing_text`), `agent.skills` and `agent.inventory` so the Context tab's `GET /agent/sessions/{id}/knowledge/{path}` and `/tools` show a reader the very card, registry answer, instruction text or tool definitions a turn consumed, without ever fetching the knowledge base; `services/agent/session.py` imports `agent.skills.is_known_skill` for skill activation and `services/agent/handover.py` `agent.skills.STUDY_SKILL` for the study's end, so the session route, the back channel and the handover share one skill identity
 
 The assistant's knowledge base is the `src/pypsa_app/knowledge` submodule (private
 `lkslab/zygon-knowledge`), shipped as `pypsa_app` package data and read in place at
@@ -245,35 +245,47 @@ marker: a topic is listed for a model when it has a section for it, and everythi
 
 A session runs one of two agents, picked per turn by its persisted `active_skill`
 (`src/agent/bob.py`'s `agent_for`, the one selection point, used by `agent.loop` and the Context
-tab's inventory alike). With no skill it is Bob's, the main agent that will manage the app from
-the landing state both paths share: a network in the project, a `specs.yaml` as context (filled
-by the interview, or the empty scaffold `ensure_specs` writes at session creation) and the
-project's workdir. Bob is a stub for now (one instruction, "I am Bob, I have not been configured
-yet.", plus `activate_skill` and the session's own instructions); every consultant subagent and
-tool module stays in the codebase for him. The study is the opt-in skill: the consultant, its
-interview and its toolsets load only while `active_skill` is `study`, set through the `/study`
-composer menu (`POST /agent/sessions/{id}/activate-skill`) or the model-called `activate_skill`
-tool after the user confirms; `src/agent/skills.py` is the registry (`STUDY_SKILL`,
-`study_active`, `is_known_skill`, `skill_descriptions`). Activation is one-way for the user and
-takes effect from the next turn; the study ends itself: when a bundle submission settles with
-every scenario passed and a solved network, `services/agent/handover.py` (`complete_study`, run
-from the resume path) promotes each solved network into the project (`Network.source_run_id`),
-clears `active_skill`, and appends its handover line to the resume event, so the resumed turn is
-already Bob's. A pass on a `prepared` network only, or a promotion failure, leaves the study
-active with a line saying so. The stage stays post-oracle after a handover, so a re-run `/study`
-lands the consultant in its failure-only post-oracle block. `src/agent/interview.py` holds the
-consultant's whole instruction text as plain string constants, `CONSULTANT` its identity, `CHAT`
-the block of a session without a project (the only place `save_report` shows), `STUDY_CORE` the
-artifact contract of a project session, and `STUDY_STAGES` one block per referee stage (post-oracle
-is the failure path only: a passed submission never reaches the consultant), so the wording that
-drives every turn lives in one place and a turn reads only the block for its stage. The backend
-computes the stage (`services/agent/stage.py`: post-oracle once a bundle run completed, pre-bundle
-once the specs' pre-bundle keys are settled, scoping otherwise) and passes it as
-`ProjectDirInfo.stage`; the toolsets' `prepare` hooks gate on it (`submit_bundle` from pre-bundle;
-`promote_network`, `attach_figure` and the post-oracle dispatches from post-oracle), and the
-artifact writes are checked at it.
+tab's inventory alike). With no skill it is Bob's, the main agent, working from the landing state
+both paths share: a network in the project, a `specs.yaml` as context (filled by the interview, or
+the empty scaffold `ensure_specs` writes at session creation) and the project's workdir. The turn
+carries that state as `ProjectDirInfo.networks` and `.specs` (`services/agent/landing.py`'s
+`landing_state`, read in `turns._build_payload` so the resume turn after a handover already lists
+the promoted networks; the same summary backs the agent's `GET /agent/networks`, `solved` read per
+call off the record's output frames since pypsa's `objective` never survives the record round
+trip), and `bob.landing_text` renders it into the prompt with a State line (a study's results /
+the user's own network / no network yet). Bob's text is `BOB` (identity), `interview.KNOWLEDGE_RULES`
+(the retrieval discipline both agents compose, next to the consultant-only `CONSULTANT_IDENTITY`
+and `STUDY_MANNER`) and `BOB_METHOD`; his toolsets are the scoper's dispatches, `analyse_results`
+alone out of `run_toolset` (filtered: the diagnostician prepares a fix Bob cannot submit), the
+network analyst's `plot_network`, `compile_report` (after a handover nobody else can write the
+report) and `src/agent/project_tools.py`'s floor both agents share (`list_networks`,
+`activate_skill`, the clone tools, `read_file`). On the handover resume he dispatches
+`analyse_results` on the run unasked (it needs the exec config, which a completed study implies);
+in a session the user brought a network to he offers the basic network plots unless the first
+message asks for them. The study is the opt-in skill: the consultant, its interview and its
+toolsets load only while `active_skill` is `study`, set through the `/study` composer menu
+(`POST /agent/sessions/{id}/activate-skill`) or the model-called `activate_skill` tool after the
+user confirms; `src/agent/skills.py` is the registry (`STUDY_SKILL`, `study_active`,
+`is_known_skill`, `skill_descriptions`). Activation is one-way for the user and takes effect from
+the next turn; the study ends itself: when a bundle submission settles with every scenario passed
+and a solved network, `services/agent/handover.py` (`complete_study`, run from the resume path)
+promotes each solved network into the project (`Network.source_run_id`), clears `active_skill`,
+and appends its handover line to the resume event, so the resumed turn is already Bob's. A pass on
+a `prepared` network only, or a promotion failure, leaves the study active with a line saying so.
+The stage stays post-oracle after a handover, so a re-run `/study` lands the consultant in its
+failure-only post-oracle block. `src/agent/interview.py` holds the consultant's whole instruction
+text as plain string constants, `CONSULTANT` its identity, `CHAT` the block of a session without
+a project (the only place `save_report` shows), `STUDY_CORE` the artifact contract of a project
+session, and `STUDY_STAGES` one block per referee stage (post-oracle is the failure path only: a
+passed submission never reaches the consultant), so the wording that drives every turn lives in
+one place and a turn reads only the block for its stage. The backend computes the stage
+(`services/agent/stage.py`: post-oracle once a bundle run completed, pre-bundle once the specs'
+pre-bundle keys are settled, scoping otherwise) and passes it as `ProjectDirInfo.stage`; the
+toolsets' `prepare` hooks gate on it (`submit_bundle` from pre-bundle; `promote_network`,
+`attach_figure` and the post-oracle dispatches from post-oracle), and the artifact writes are
+checked at it.
 
-The consultant never reads a card, queries a table, debugs a run or picks a results figure itself:
+Neither agent reads a card, queries a table, debugs a run or draws a figure itself:
 it dispatches a nested agent as a tool and relays the typed brief. `src/agent/subagent.py`
 (`run_nested`) runs every nested agent on the turn's model and usage counter, capped in requests, with
 its tool calls forwarded into the turn's event queue tagged `agent`/`parent_id`, which `loop._merge`
@@ -297,7 +309,16 @@ numbers) and `report_writer.py` (`compile_report`: the only writer of `report.md
 dispatched when, and only when, the user asks for the report; it reads `specs.yaml` and the
 session's attached figures over `GET /agent/figures`, writes through the artifact back-channel
 and works down the referee's verdict, so the report contract lives in its instructions and
-nowhere the consultant reads) and `runner.py` (`compile_bundle`: the only writer of `bundle.yaml`,
+nowhere the consultant reads) `network_analyst.py` (`plot_network`, Bob's: charts one project network by id without the
+sandbox; it reads the network's summary over `GET /agent/networks` and has the app draw its
+standard figures through `POST /agent/networks/{id}/figures`, where
+`services/agent/network_charts.py` computes the payload off the record, `net-structure`
+(conversion graph), `net-capacity` (bars), `net-capacity-map`, and for a solved network
+`net-energy-flows` (sankey) and `net-dispatch`, through `network_figures.draw_network_figure` and
+the figure templates, returning the figure plus a `summary` the analyst quotes; ad hoc charts go
+through `POST /agent/networks/statistics`, `n.statistics` by name with an app-side `resample`,
+capped, and `draw_figure`, which needs no exec config since only a regions file needs the
+checkout) and `runner.py` (`compile_bundle`: the only writer of `bundle.yaml`,
 iteration 1 at pre-bundle and every later iteration, a diagnostician fix or a user's refinement or
 sensitivity; it reads `specs.yaml`, the topic, carrier and method cards the specs names, writes
 through the artifact back-channel, works down the referee's verdict and previews the fold through

@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
-from pydantic_ai import RunContext
+from pydantic_ai import Agent, RunContext
 from pydantic_ai.models.test import TestModel
 from pydantic_ai.usage import RunUsage
 
@@ -21,11 +22,24 @@ if TYPE_CHECKING:
     from pypsa_app.backend.models import Project, User
 
 
-async def tool_names(deps: TurnDeps) -> set[str]:
-    """The names of the tools the model saw for this turn's dependencies."""
+async def tool_names(
+    deps: TurnDeps, *, agent: Agent[TurnDeps, str] = tools.agent
+) -> set[str]:
+    """The names of the tools the model saw for this turn's dependencies.
+
+    The consultant by default; pass `agent=bob_agent` for Bob's.
+    """
     model = TestModel(call_tools=[], custom_output_text="ok")
-    await tools.agent.run("hi", deps=deps, model=model)
+    await agent.run("hi", deps=deps, model=model)
     return {t.name for t in model.last_model_request_parameters.function_tools}
+
+
+_TOOL_MENTION_RE = re.compile(r"`([a-z_][a-z0-9_]*)(?:\([^`]*\))?`")
+
+
+def backticked_tool_mentions(text: str) -> set[str]:
+    """Every backticked identifier in an instruction text, tool names mostly."""
+    return set(_TOOL_MENTION_RE.findall(text))
 
 
 def run_context(deps: TurnDeps) -> RunContext[TurnDeps]:

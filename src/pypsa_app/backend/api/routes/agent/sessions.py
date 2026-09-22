@@ -365,7 +365,7 @@ async def get_session_knowledge_document(
     """
     session = _own_session(db, user, session_id)
     return await session_document(
-        session, path, filters, stage=session_stage(db, session)
+        db, session, path, filters, stage=session_stage(db, session)
     )
 
 
@@ -377,7 +377,7 @@ async def list_session_tools(
 ) -> list[ToolSpec]:
     """The tool definitions a turn of this session hands the model, at its stage."""
     session = _own_session(db, user, session_id)
-    return await session_tools(session, session_stage(db, session))
+    return await session_tools(db, session, session_stage(db, session))
 
 
 @router.get("/sessions/{session_id}/subagents")
@@ -388,7 +388,7 @@ async def list_session_subagents(
 ) -> list[SubagentSummary]:
     """The subagents a turn of this session can dispatch, with their tools."""
     session = _own_session(db, user, session_id)
-    return await session_subagents(session)
+    return await session_subagents(db, session)
 
 
 @router.post("/sessions/{session_id}/messages")

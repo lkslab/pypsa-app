@@ -32,7 +32,7 @@ from pypsa_app.backend.services.map_geo import (
     UnknownBusCarrierError,
     resolve_bus_carrier,
 )
-from pypsa_app.backend.services.record import record_sql
+from pypsa_app.backend.services.record import RESULT_OUTPUTS, record_sql
 from pypsa_app.backend.utils.serializers import clean_float
 
 if TYPE_CHECKING:
@@ -73,22 +73,19 @@ UNITS: dict[str, str] = {
     "nominal_capacity": "MW",
 }
 
-# A record holding any of these output frames has been solved.
-_RESULT_OUTPUTS = frozenset({"p_nom_opt", "s_nom_opt", "e_nom_opt", "p", "p0"})
-
 # Mirrors `n.nyears` under the record's own no-weightings assumption. With
 # unit snapshot weightings (the record stores none), `nyears` is exactly the
 # snapshot count over the hours in a year.
-_HOURS_PER_YEAR = 8760
+HOURS_PER_YEAR = 8760
 
 # Static cost columns read for the periodized-cost formula, present on every
 # one-port and branch component's static frame.
-_COST_COLUMNS = ("capital_cost", "overnight_cost", "discount_rate", "lifetime")
+COST_COLUMNS = ("capital_cost", "overnight_cost", "discount_rate", "lifetime")
 
 # The output attribute a member's realised piecewise capital cost lives under,
 # summed into `capex` alongside its linear `cost`. Absent for a record with no
 # piecewise costs, so `RecordSQL.output` hands back its own empty view.
-_PIECEWISE_ATTRIBUTE = "capital_cost_piecewise_opt"
+PIECEWISE_ATTRIBUTE = "capital_cost_piecewise_opt"
 
 
 class MapBusMetrics(TypedDict):
@@ -131,7 +128,7 @@ def network_map_metrics(record_path: Path, bus_carrier: str | None) -> MapMetric
     otherwise.
     """
     with record_sql(record_path) as sql:
-        has_results = bool(sql.outputs & _RESULT_OUTPUTS)
+        has_results = bool(sql.outputs & RESULT_OUTPUTS)
         if "Bus" not in sql.components:
             return _empty_metrics()
 
@@ -143,7 +140,7 @@ def network_map_metrics(record_path: Path, bus_carrier: str | None) -> MapMetric
         resolved = resolve_bus_carrier(names, bus_carrier)
 
         carrier_of_bus = dict(zip(buses["name"], buses["carrier"], strict=True))
-        nyears = sql.snapshot_count / _HOURS_PER_YEAR
+        nyears = sql.snapshot_count / HOURS_PER_YEAR
         ports = _branch_ports(sql, carrier_of_bus, nyears)
         member_ports = _member_port_counts(ports, resolved)
 
@@ -220,7 +217,7 @@ def _branch_ports(
             own_carrier=statics["carrier"] if "carrier" in statics.columns else None,
             active=statics["active"],
             nom=statics[nom_col],
-            nom_opt=_opt_column(sql, f"{nom_col}_opt", statics["name"]),
+            nom_opt=opt_column(sql, f"{nom_col}_opt", statics["name"]),
         )
         statics["capex"] = _capex_column(sql, statics, nyears)
         statics = statics[["name", "own_carrier", "active", "nom", "nom_opt", "capex"]]
@@ -268,7 +265,7 @@ def _member_port_counts(ports: pd.DataFrame, resolved: str) -> pd.DataFrame:
     return members.reset_index()[columns]
 
 
-def _opt_column(sql: RecordSQL, attribute: str, names: pd.Series) -> pd.Series:
+def opt_column(sql: RecordSQL, attribute: str, names: pd.Series) -> pd.Series:
     """`coalesce(value, 0)` from the `output_<attribute>` view, aligned to `names`.
 
     A member with no row in the output frame - the record has no results, or
@@ -284,7 +281,7 @@ def _opt_column(sql: RecordSQL, attribute: str, names: pd.Series) -> pd.Series:
     return names.map(by_name).fillna(0.0)
 
 
-def _periodized_cost(static: pd.DataFrame, nyears: float) -> pd.Series:
+def periodized_cost(static: pd.DataFrame, nyears: float) -> pd.Series:
     """Annuitized capital cost per unit of capacity.
 
     Mirrors `pypsa.costs.periodized_cost`. A null or NaN `overnight_cost`
@@ -306,12 +303,12 @@ def _periodized_cost(static: pd.DataFrame, nyears: float) -> pd.Series:
 def _capex_column(sql: RecordSQL, static: pd.DataFrame, nyears: float) -> pd.Series:
     """`coalesce(nom_opt, 0) * (cost + coalesce(piecewise, 0))`, per `static` row.
 
-    `static` already carries `nom_opt`, from `_opt_column`. No sign, no
+    `static` already carries `nom_opt`, from `opt_column`. No sign, no
     efficiency factor - a member's capex is the same at every port it
     contributes a bus-side row for.
     """
-    cost = _periodized_cost(static, nyears)
-    piecewise = _opt_column(sql, _PIECEWISE_ATTRIBUTE, static["name"])
+    cost = periodized_cost(static, nyears)
+    piecewise = opt_column(sql, PIECEWISE_ATTRIBUTE, static["name"])
     return static["nom_opt"] * (cost + piecewise)
 
 
@@ -344,13 +341,13 @@ def _one_port_contributions(
         if conns.empty:
             continue
         static_view = sql.static(component)
-        cost_columns = ", ".join(_COST_COLUMNS)
+        cost_columns = ", ".join(COST_COLUMNS)
         static_query = (
             f"SELECT name, carrier, active, {nom_col} AS nom, {cost_columns} "  # noqa: S608
             f"FROM {static_view}"
         )
         statics = sql.query(static_query)
-        statics["nom_opt"] = _opt_column(sql, f"{nom_col}_opt", statics["name"])
+        statics["nom_opt"] = opt_column(sql, f"{nom_col}_opt", statics["name"])
         statics["capex"] = _capex_column(sql, statics, nyears)
         merged = conns.merge(statics, on="name", how="left")
         merged["active"] = merged["active"].fillna(value=True)

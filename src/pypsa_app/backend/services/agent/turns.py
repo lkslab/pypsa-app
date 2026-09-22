@@ -26,6 +26,7 @@ from pypsa_app.backend.services.agent.client import (
     TurnEvent,
     stream_turn,
 )
+from pypsa_app.backend.services.agent.landing import landing_state
 from pypsa_app.backend.services.agent.stage import study_stage
 from pypsa_app.backend.services.project_workdir import has_workflow_clone
 from pypsa_app.backend.services.runtime_settings import agent_llm_config
@@ -203,6 +204,9 @@ def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context i
         }
     # Every session lives in a project, so this block is never absent.
     project = db.get(Project, project_id) if db is not None else None
+    # The landing state Bob reads: read here too, so the resume turn after a
+    # handover lists the networks the handover just promoted.
+    landing = landing_state(db, project, session_id) if db and project else None
     project_info = {
         "project_id": str(project_id),
         "workflow_url": workflow_url,
@@ -212,6 +216,8 @@ def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context i
         # it stands now, not as it stood when the turn was started.
         "workspace_status": workspace_status(project) if project else "absent",
         "workspace_error": project.workspace_error if project else None,
+        "networks": landing.networks if landing else [],
+        "specs": landing.specs if landing else None,
     }
     return {
         "session_id": str(session_id),

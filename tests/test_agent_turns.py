@@ -304,6 +304,9 @@ def test_build_payload_project_maps_fields(monkeypatch: pytest.MonkeyPatch) -> N
         "stage": "scoping",
         "workspace_status": "absent",
         "workspace_error": None,
+        # Nor the landing state: no networks, no specs.
+        "networks": [],
+        "specs": None,
     }
 
 
@@ -596,6 +599,10 @@ async def test_start_turn_passes_session_project_into_payload(
         # Pinned but never cloned, so the clone reads as in flight.
         "workspace_status": "pending",
         "workspace_error": None,
+        # The landing state: no network yet, no specs written (the session
+        # was minted without the route's scaffold).
+        "networks": [],
+        "specs": None,
     }
 
 
