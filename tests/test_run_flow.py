@@ -30,11 +30,11 @@ from pypsa_app.backend.models import (
     SnakedispatchBackend,
     utcnow,
 )
-from pypsa_app.backend.services import run_storage
-from pypsa_app.backend.services.compute import ComputeError, JobNotFoundError
-from pypsa_app.backend.services.project_workdir import project_dir
-from pypsa_app.backend.services.run_record import job_rows
-from pypsa_app.backend.services.run_status import (
+from pypsa_app.backend.services.projects.workdir import project_dir
+from pypsa_app.backend.services.runs import storage
+from pypsa_app.backend.services.runs.compute import ComputeError, JobNotFoundError
+from pypsa_app.backend.services.runs.record import job_rows
+from pypsa_app.backend.services.runs.status import (
     REASON_BACKEND_UNREACHABLE,
     REASON_JOB_UNKNOWN,
     REASON_NONZERO_EXIT,
@@ -166,7 +166,7 @@ def test_walks_queued_running_completed_with_console_and_job_rows(
     assert row.git_sha == "abc123"
     assert row.git_dirty is False
 
-    log_text = run_storage.read_console_tail(run.id, 1 << 20)
+    log_text = storage.read_console_tail(run.id, 1 << 20)
     assert log_text == "line one\nline two\n"
 
     jobs = job_rows(db, run.id)
@@ -714,7 +714,7 @@ def test_adoption_of_live_job_resumes_console_from_log_size_and_events_from_zero
     backend_row = _backend(db)
     run = _running_run(db, project, backend_row)
     already_copied = "already-copied\n"
-    run_storage.append_console(run.id, already_copied)
+    storage.append_console(run.id, already_copied)
     fake = FakeComputeBackend(
         statuses=[
             JobStatusResponse(job_id="x", state="running"),
@@ -743,7 +743,7 @@ def test_adoption_of_live_job_resumes_console_from_log_size_and_events_from_zero
     assert console_offsets[0] == len(already_copied.encode())
     assert events_offsets[0] == 0
 
-    log_text = run_storage.read_console_tail(run.id, 1 << 20)
+    log_text = storage.read_console_tail(run.id, 1 << 20)
     assert log_text == "already-copied\nfresh-tail\n"
     assert fake.created == []
 
@@ -751,7 +751,7 @@ def test_adoption_of_live_job_resumes_console_from_log_size_and_events_from_zero
 def test_adoption_replaying_already_applied_events_leaves_no_duplicate_job_rows(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from pypsa_app.backend.services.run_record import apply_events
+    from pypsa_app.backend.services.runs.record import apply_events
     from snakedispatch.events import parse_events
 
     project = _project(db)
@@ -879,7 +879,7 @@ def test_transient_tail_error_mid_monitor_keeps_polling_no_fail_no_cancel(
     assert row.status is RunStatus.COMPLETED
     assert row.heartbeat_at is not None
     assert fake.cancelled == []
-    log_text = run_storage.read_console_tail(run.id, 1 << 20)
+    log_text = storage.read_console_tail(run.id, 1 << 20)
     assert "after-retry\n" in log_text
 
 
@@ -905,5 +905,5 @@ def test_transient_tail_error_on_the_exited_tick_retries_not_abandons(
     row = db.get(Run, run.id)
     assert row.status is RunStatus.COMPLETED
     assert fake.cancelled == []
-    log_text = run_storage.read_console_tail(run.id, 1 << 20)
+    log_text = storage.read_console_tail(run.id, 1 << 20)
     assert log_text == "the-full-line\n"

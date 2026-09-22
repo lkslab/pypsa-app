@@ -58,12 +58,19 @@ from pypsa_app.backend.schemas.project import (
 )
 from pypsa_app.backend.schemas.run import ConfigDeviationsResponse
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
-from pypsa_app.backend.services.backend_registry import BackendRegistry
-from pypsa_app.backend.services.config_deviations import compute_deviations
 from pypsa_app.backend.services.figure_bundles import FigureBundleError, read_bundle
-from pypsa_app.backend.services.network_import import commit_imported_network
-from pypsa_app.backend.services.network_queries import network_response
-from pypsa_app.backend.services.project import (
+from pypsa_app.backend.services.networks.importer import commit_imported_network
+from pypsa_app.backend.services.networks.queries import network_response
+from pypsa_app.backend.services.projects.config_deviations import compute_deviations
+from pypsa_app.backend.services.projects.git import (
+    commit_tree_of,
+    diff_summary,
+    file_patch,
+    head_sha,
+    show_file,
+    snapshot_tree,
+)
+from pypsa_app.backend.services.projects.project import (
     PersonalProjectError,
     create_project,
     delete_project_cascade,
@@ -72,11 +79,11 @@ from pypsa_app.backend.services.project import (
     project_response,
     update_project,
 )
-from pypsa_app.backend.services.project_registry import (
+from pypsa_app.backend.services.projects.registry import (
     browse_directory,
     register_project_dir,
 )
-from pypsa_app.backend.services.project_workdir import (
+from pypsa_app.backend.services.projects.workdir import (
     has_workflow_clone,
     list_workdir,
     project_figure_file_path,
@@ -86,21 +93,14 @@ from pypsa_app.backend.services.project_workdir import (
     resolve_workdir_file,
     write_workdir_file,
 )
-from pypsa_app.backend.services.workdir_git import (
-    commit_tree_of,
-    diff_summary,
-    file_patch,
-    head_sha,
-    show_file,
-    snapshot_tree,
-)
-from pypsa_app.backend.services.workspace import (
+from pypsa_app.backend.services.projects.workspace import (
     begin_workspace_attempt,
     ensure_ground_truth,
     pin_workspace_workflow,
     record_workspace_failure,
     workspace_status,
 )
+from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks import (
     create_workspace_flow,

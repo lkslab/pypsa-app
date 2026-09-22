@@ -21,7 +21,7 @@ from pypsa_app.backend.schemas.agent import (
 )
 from pypsa_app.backend.schemas.project import WorkspaceStatusResponse
 from pypsa_app.backend.services.agent.monitors import arm_monitor
-from pypsa_app.backend.services.workspace import (
+from pypsa_app.backend.services.projects.workspace import (
     begin_workspace_attempt,
     ensure_ground_truth,
     pin_workspace_workflow,

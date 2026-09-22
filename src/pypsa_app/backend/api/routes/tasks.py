@@ -11,8 +11,8 @@ from pypsa_app.backend.api.utils.task import require_task_access
 from pypsa_app.backend.models import User
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.task import TaskListResponse, TaskStatusResponse
-from pypsa_app.backend.services.tasks import cancel_task as cancel_task_service
-from pypsa_app.backend.services.tasks import list_tasks as list_tasks_service
+from pypsa_app.backend.services.runs.tasks import cancel_task as cancel_task_service
+from pypsa_app.backend.services.runs.tasks import list_tasks as list_tasks_service
 from pypsa_app.backend.tasks import get_task_status_response
 
 router = APIRouter()

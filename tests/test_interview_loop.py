@@ -49,9 +49,9 @@ from pypsa_app.backend.models import (
     User,
 )
 from pypsa_app.backend.services.agent import monitors as monitors_module
-from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
-from pypsa_app.backend.services.project_workdir import create_session_dir
-from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
+from pypsa_app.backend.services.projects.workdir import create_session_dir
+from pypsa_app.backend.services.runs.backend_registry import LOCAL_BACKEND_URL
+from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 from tests.helpers.report import fill_todo as _fill_todo

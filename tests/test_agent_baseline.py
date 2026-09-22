@@ -44,12 +44,12 @@ from pypsa_app.backend.services.agent.baseline import (
     ready_baseline,
 )
 from pypsa_app.backend.services.agent.baseline_profile import read_variant
-from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
-from pypsa_app.backend.services.project_workdir import (
+from pypsa_app.backend.services.projects.workdir import (
     baseline_config_relpath,
     project_dir,
     write_baseline_config,
 )
+from pypsa_app.backend.services.runs.backend_registry import LOCAL_BACKEND_URL
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 

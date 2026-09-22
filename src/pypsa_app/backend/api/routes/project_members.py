@@ -19,7 +19,7 @@ from pypsa_app.backend.schemas.project import (
     ProjectMemberResponse,
     ProjectMemberRoleUpdate,
 )
-from pypsa_app.backend.services.project_members import (
+from pypsa_app.backend.services.projects.members import (
     add_member,
     change_role,
     list_members,

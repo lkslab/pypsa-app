@@ -2,7 +2,7 @@
 
 One series, named after the resolved bus carrier, over
 `output_marginal_price` joined to the X-bus member rows - the same
-UNNEST-CTE member-rows pattern `record_sources._member_rows_cte` uses for a
+UNNEST-CTE member-rows pattern `statistics.sources._member_rows_cte` uses for a
 source's per-step values, specialised to Bus's own long output view (no
 connection join, `o.name` is already the bus name).
 
@@ -23,16 +23,16 @@ from typing import TYPE_CHECKING, Any, Literal
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field
 
-from pypsa_app.backend.services import map_time
-from pypsa_app.backend.services.map_geo import resolve_bus_carrier
-from pypsa_app.backend.services.map_time import (
+from pypsa_app.backend.services.plots.base import ChartType, FrameDefaults, PlotKind
+from pypsa_app.backend.services.plots.options import time_series
+from pypsa_app.backend.services.statistics import time
+from pypsa_app.backend.services.statistics.geo import resolve_bus_carrier
+from pypsa_app.backend.services.statistics.time import (
     Step,
     Window,
     bucketed_axis,
     steps_metadata,
 )
-from pypsa_app.backend.services.plots.base import ChartType, FrameDefaults, PlotKind
-from pypsa_app.backend.services.plots.options import time_series
 
 if TYPE_CHECKING:
     from pypsa_app.backend.services.record import RecordSQL
@@ -72,9 +72,9 @@ def _marginal_price_frame(sql: RecordSQL, params: MarginalPriceParams) -> pd.Dat
         return _empty_frame(resolved)
 
     is_datetime = sql.snapshot_is_timestamp
-    axis = map_time.axis(sql)
-    _horizon, span_hours = map_time.horizon(axis, is_datetime=is_datetime)
-    effective_step = map_time.effective_step(
+    axis = time.axis(sql)
+    _horizon, span_hours = time.horizon(axis, is_datetime=is_datetime)
+    effective_step = time.effective_step(
         params.step, is_datetime=is_datetime, span_hours=span_hours
     )
     window = Window(is_datetime=is_datetime, step=effective_step, start=None, end=None)
@@ -88,8 +88,8 @@ def _marginal_price_frame(sql: RecordSQL, params: MarginalPriceParams) -> pd.Dat
 
     view = sql.output("marginal_price")
     rows = [{"name": name} for name in x_buses]
-    outer_step_expr = map_time.step_expr("snapshot", window)
-    where, bind = map_time.window_conditions("o.snapshot", window)
+    outer_step_expr = time.step_expr("snapshot", window)
+    where, bind = time.window_conditions("o.snapshot", window)
     null_guard = "o.snapshot IS NOT NULL"
     condition = f"{where} AND {null_guard}" if where else f"WHERE {null_guard}"
     query = (

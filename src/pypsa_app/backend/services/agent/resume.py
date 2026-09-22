@@ -36,7 +36,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services.agent.history import build_history
 from pypsa_app.backend.services.agent.monitors import monitor_context, outcome_text
 from pypsa_app.backend.services.agent.subagents import subagent_block
-from pypsa_app.backend.services.project_workdir import project_dir
+from pypsa_app.backend.services.projects.workdir import project_dir
 
 logger = logging.getLogger(__name__)
 

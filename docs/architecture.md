@@ -117,7 +117,7 @@ Filter AST + SQLAlchemy evaluator for list endpoints.
 - `correlation.py`: Correlation ids threaded through a request, a Prefect flow, or a task.
 - `health.py`: Deep health checks, one verdict per dependency, computed at request time.
 - `logging.py`: Log formatting for the `extra={...}` context, in text or one-JSON-line form.
-- `metrics.py`: Prometheus /metrics, everything computed from the DB and ReconcileHealth per scrape, mirroring health.py's stance that nothing here is in-process state. A server-mode run finishes in the worker process, so counting runs in the API process would just be wrong.
+- `metrics.py`: Prometheus /metrics, everything computed from the DB and TickHealth per scrape, mirroring health.py's stance that nothing here is in-process state. A server-mode run finishes in the worker process, so counting runs in the API process would just be wrong.
 - `tracking.py`: Sentry init, opt-in and off unless a DSN is configured.
 
 ### src/pypsa_app/backend/process
@@ -160,48 +160,13 @@ Pydantic schemas for API request/response models.
 ### src/pypsa_app/backend/services
 
 - `auth.py`: Auth service: setup, register, login, sign-out, and password change.
-- `backend_registry.py`: Registry mapping backend IDs to `ComputeBackend` instances, and the startup DB sync that feeds it.
-- `callback.py`: Notifying an external system that a run changed status.
-- `config_deviations.py`: Semantic config diff. Which knobs a config changes vs the workflow default.
-- `config_snapshot.py`: Capture the config file a run launched with, as a text snapshot.
 - `email.py`: Email notification service using SMTP.
 - `figure_bundles.py`: Custom figure bundles: `.pypsa-app/figures/<id>/` dirs holding `figure.json`, `generate.py` and `meta.json`, written and validated only by the api.
 - `figure_spec.py`: Validates a figure.json chart artifact: an ECharts option plus its datasets.
-- `guest_stat.py`: Decode guest-written pseudo-symlinks left behind by a run microVM.
-- `map_frames.py`: The map lens' time-varying metrics: energy balance per bus, flow per branch.
-- `map_geo.py`: The map lens' payload, one bus carrier's locations, branches, units and conversions.
-- `map_metrics.py`: The map lens' capacity metrics, per bus/carrier and per transmission branch.
-- `map_sources.py`: The map lens' source catalog: which columns a component type can be sized/colored by.
-- `map_time.py`: Shared window/step machinery for the map lens' time-varying queries.
-- `network_import.py`: Converting a source file into a record and filing the row for it.
-- `network_info.py`: Pure pypsa -> pandas extraction, no DB, no filesystem.
-- `network_load.py`: Loading a `pypsa.Network` back out of a record.
-- `network_queries.py`: Listing, filtering, and deleting network rows.
-- `network_query.py`: Read-only ad hoc SQL over a record, for the agent's `query_network` tool.
-- `network_registration.py`: Registering a network file that already lives on the user's own disk.
-- `project.py`: Project listing, creation and the cascade that empties one on delete.
-- `project_members.py`: Project-membership service: add, promote/demote, remove and search members.
-- `project_registry.py`: Adopting a directory on this machine as a project.
-- `project_workdir.py`: Project workdir store, the one module that owns workdir paths.
 - `record.py`: The app's only door to `datarecord`.
-- `record_sources.py`: Component-agnostic machinery for resolving and reading one record "source".
 - `report.py`: Reports: owns the row+file invariant, plus response assembly.
-- `run_control.py`: Cancel and delete for a run: the Prefect side and the compute-backend side.
-- `run_dispatch.py`: Dispatching a new run onto the one run flow, local or HPC alike.
-- `run_limits.py`: The two Prefect global concurrency limits that meter run VMs.
-- `run_logs.py`: Console-tail generators over a run's app-side log (``services/run_storage.py``).
-- `run_queries.py`: Run listing/filtering, shared by the resource and admin routes.
-- `run_reconcile.py`: Prefect-state reconciliation: the crash net for non-terminal runs.
-- `run_record.py`: Projects the launcher's event stream onto ``run_jobs`` rows.
-- `run_status.py`: Status mapping tables from external vocabularies to the app's coarse RunStatus.
-- `run_storage.py`: App-side per-run console log storage under ``settings.runs_path``.
 - `runtime_settings.py`: Generic runtime settings store and agent LLM config resolution.
-- `spawners.py`: Boot-time verification of both spawners, and the shared health payload shape each one answers with.
-- `tasks.py`: The caller's owned background tasks, listed with a live Prefect state.
-- `uploads.py`: Streaming an incoming network file to disk under a size limit.
 - `users.py`: Users service: admin list/stats/create/role/approve/reset/disable/enable/delete.
-- `workdir_git.py`: Read-only git access to a project's workflow clone.
-- `workspace.py`: Ground-truth pin for a project's workflow clone.
 
 ### src/pypsa_app/backend/services/agent
 
@@ -224,12 +189,24 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `turns.py`: Run agent turns in the background and buffer their events for the browser.
 - `workflow_configs.py`: Config files a workflow clone actually ships, so the assistant knows what it can run.
 
-### src/pypsa_app/backend/services/compute
+### src/pypsa_app/backend/services/map
 
-`ComputeBackend`: the seam between run orchestration and where a job runs.
+The map lens: what is lens-specific and nothing shared.
 
-- `http.py`: `HttpComputeBackend`: `ComputeBackend` over the launcher's six HTTP routes.
-- `local.py`: `LocalComputeBackend`: `ComputeBackend` over an in-process `ShellBackend`.
+- `catalog.py`: The map lens' source catalog: which columns a component type can be sized/colored by.
+
+### src/pypsa_app/backend/services/networks
+
+Network import, registration, loading and the read-only query door.
+
+- `guest_stat.py`: Decode guest-written pseudo-symlinks left behind by a run microVM.
+- `importer.py`: Converting a source file into a record and filing the row for it.
+- `info.py`: Pure pypsa -> pandas extraction, no DB, no filesystem.
+- `load.py`: Loading a `pypsa.Network` back out of a record.
+- `queries.py`: Listing, filtering, and deleting network rows.
+- `registration.py`: Registering a network file that already lives on the user's own disk.
+- `sql.py`: Read-only ad hoc SQL over a record, for the agent's `query_network` tool.
+- `uploads.py`: Streaming an incoming network file to disk under a size limit.
 
 ### src/pypsa_app/backend/services/plots
 
@@ -245,6 +222,54 @@ The plot kind registry: `get_kind`/`all_kinds`, registered by module import.
 - `service.py`: The plot registry's service entry points: `render_plot`, `render_batch`, `kind_infos`.
 - `transmission.py`: The `transmission` plot kind: capacity (a bar over branch carriers) or flow (a time series of mean `p0`, summed by carrier).
 
+### src/pypsa_app/backend/services/projects
+
+Project lifecycle: creation, membership, registry, workdir and workspace.
+
+- `config_deviations.py`: Semantic config diff. Which knobs a config changes vs the workflow default.
+- `config_snapshot.py`: Capture the config file a run launched with, as a text snapshot.
+- `git.py`: Read-only git access to a project's workflow clone.
+- `members.py`: Project-membership service: add, promote/demote, remove and search members.
+- `project.py`: Project listing, creation and the cascade that empties one on delete.
+- `registry.py`: Adopting a directory on this machine as a project.
+- `workdir.py`: Project workdir store, the one module that owns workdir paths.
+- `workspace.py`: Ground-truth pin for a project's workflow clone.
+
+### src/pypsa_app/backend/services/runs
+
+Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
+
+- `backend_registry.py`: Registry mapping backend IDs to `ComputeBackend` instances, and the startup DB sync that feeds it.
+- `callback.py`: Notifying an external system that a run changed status.
+- `control.py`: Cancel and delete for a run: the Prefect side and the compute-backend side.
+- `dispatch.py`: Dispatching a new run onto the one run flow, local or HPC alike.
+- `limits.py`: The two Prefect global concurrency limits that meter run VMs.
+- `logs.py`: Console-tail generators over a run's app-side log (``services/runs/storage.py``).
+- `queries.py`: Run listing/filtering, shared by the resource and admin routes.
+- `reconcile.py`: Prefect-state reconciliation: the crash net for non-terminal runs.
+- `record.py`: Projects the launcher's event stream onto ``run_jobs`` rows.
+- `spawners.py`: Boot-time verification of both spawners, and the shared health payload shape each one answers with.
+- `status.py`: Status mapping tables from external vocabularies to the app's coarse RunStatus.
+- `storage.py`: App-side per-run console log storage under ``settings.runs_path``.
+- `tasks.py`: The caller's owned background tasks, listed with a live Prefect state.
+
+### src/pypsa_app/backend/services/runs/compute
+
+`ComputeBackend`: the seam between run orchestration and where a job runs.
+
+- `http.py`: `HttpComputeBackend`: `ComputeBackend` over the launcher's six HTTP routes.
+- `local.py`: `LocalComputeBackend`: `ComputeBackend` over an in-process `ShellBackend`.
+
+### src/pypsa_app/backend/services/statistics
+
+Record-backed statistics shared by the plot registry and the map lens.
+
+- `frames.py`: The map lens' time-varying metrics: energy balance per bus, flow per branch.
+- `geo.py`: The map lens' payload, one bus carrier's locations, branches, units and conversions.
+- `metrics.py`: The map lens' capacity metrics, per bus/carrier and per transmission branch.
+- `sources.py`: Component-agnostic machinery for resolving and reading one record "source".
+- `time.py`: Shared window/step machinery for the map lens' time-varying queries.
+
 ### src/pypsa_app/backend/tasks
 
 Background flows, their serving layer, and dispatch helpers.
@@ -253,6 +278,7 @@ Background flows, their serving layer, and dispatch helpers.
 - `flows.py`: Prefect flows for long-running PyPSA operations
 - `run_flow.py`: The one Prefect flow every run executes as, local or HPC alike.
 - `serving.py`: Publishing the background flows to a Prefect serve loop.
+- `tick.py`: The periodic tick: reconcile runs, evaluate monitors, resume settled turns.
 
 ### src/pypsa_app/backend/utils
 

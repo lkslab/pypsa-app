@@ -17,8 +17,8 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Project, Run, RunStatus, SnakedispatchBackend
-from pypsa_app.backend.services.compute import ComputeError
-from pypsa_app.backend.services.project_workdir import project_dir
+from pypsa_app.backend.services.projects.workdir import project_dir
+from pypsa_app.backend.services.runs.compute import ComputeError
 from pypsa_app.backend.tasks import run_flow
 from snakedispatch.models import JobStatusResponse
 from tests.helpers.users import add_project, add_user, admin_user, authenticate_as

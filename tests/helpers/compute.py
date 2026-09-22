@@ -13,7 +13,7 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING
 
-from pypsa_app.backend.services import backend_registry
+from pypsa_app.backend.services.runs import backend_registry
 from pypsa_app.backend.tasks import run_flow
 from snakedispatch.models import HealthResponse, JobStatusResponse, TailResponse
 

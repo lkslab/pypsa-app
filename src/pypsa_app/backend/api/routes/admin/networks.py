@@ -18,7 +18,7 @@ from pypsa_app.backend.pagination import FilteredListParams
 from pypsa_app.backend.policy import effective_role, satisfies
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.network import NetworkListResponse
-from pypsa_app.backend.services.network_queries import (
+from pypsa_app.backend.services.networks.queries import (
     delete_network_and_record,
     list_all_networks_page,
 )

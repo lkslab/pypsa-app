@@ -138,7 +138,7 @@ def tool_volumes(
     empty writable scratch under `shadow_root`. `.git` is the real directory
     mounted read-only, so the model can inspect history but never write
     `core.hooksPath`, `core.fsmonitor` or a hook that the api process would
-    then execute when it runs git in this checkout (`services/workdir_git.py`,
+    then execute when it runs git in this checkout (`services/projects/git.py`,
     same uid, so git's ownership check would not trip). A workdir with no
     checkout yet gets an empty read-only shadow instead, so the guest cannot
     pre-plant a `.git` for the later clone to inherit. `readonly_paths`

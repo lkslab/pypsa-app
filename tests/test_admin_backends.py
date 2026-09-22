@@ -16,9 +16,9 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.admin import router as admin_router
 from pypsa_app.backend.models import SnakedispatchBackend
-from pypsa_app.backend.services.backend_registry import BackendRegistry
-from pypsa_app.backend.services.compute import ComputeError
-from pypsa_app.backend.services.compute.http import HttpComputeBackend
+from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
+from pypsa_app.backend.services.runs.compute import ComputeError
+from pypsa_app.backend.services.runs.compute.http import HttpComputeBackend
 from tests.helpers.users import add_user
 
 

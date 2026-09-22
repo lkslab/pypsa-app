@@ -21,7 +21,7 @@ from pypsa_app.backend.models import (
     UserStatus,
 )
 from pypsa_app.backend.referee.report import report_scaffold
-from pypsa_app.backend.services.project_workdir import (
+from pypsa_app.backend.services.projects.workdir import (
     project_dir,
     read_report_file,
     session_dir,

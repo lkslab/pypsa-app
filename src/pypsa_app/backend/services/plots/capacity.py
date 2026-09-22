@@ -1,7 +1,7 @@
 """The four capacity kinds: installed, optimal, expanded, capex.
 
 One shared compute (`_capacity_frame`) reusing the map lens' own machinery
-(`services.map_metrics`) - the same bus-side one-port/branch contributions and
+(`services.statistics.metrics`) - the same bus-side one-port/branch contributions and
 the same transmission classification `network_map_metrics` builds its per-bus
 table from, just aggregated to one flat `group, value` frame instead of a
 per-bus/per-branch payload.
@@ -28,16 +28,16 @@ from typing import TYPE_CHECKING, Any, Literal
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field
 
-from pypsa_app.backend.services.map_geo import resolve_bus_carrier
-from pypsa_app.backend.services.map_metrics import (
+from pypsa_app.backend.services.plots.base import ChartType, FrameDefaults, PlotKind
+from pypsa_app.backend.services.plots.options import categorical_bar
+from pypsa_app.backend.services.statistics.geo import resolve_bus_carrier
+from pypsa_app.backend.services.statistics.metrics import (
     branch_contributions,
     branch_ports,
     expanded_gate,
     member_port_counts,
     one_port_contributions,
 )
-from pypsa_app.backend.services.plots.base import ChartType, FrameDefaults, PlotKind
-from pypsa_app.backend.services.plots.options import categorical_bar
 
 if TYPE_CHECKING:
     from pypsa_app.backend.services.record import RecordSQL

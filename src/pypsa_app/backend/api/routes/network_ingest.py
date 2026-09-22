@@ -11,8 +11,11 @@ from pypsa_app.backend.api.deps import get_active_user, get_db, resolve_owner_pr
 from pypsa_app.backend.api.utils.streaming import iter_upload_file
 from pypsa_app.backend.models import ProjectRole, User
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
-from pypsa_app.backend.services.network_import import check_source_suffix
-from pypsa_app.backend.services.uploads import make_temp_path, stream_to_file_with_limit
+from pypsa_app.backend.services.networks.importer import check_source_suffix
+from pypsa_app.backend.services.networks.uploads import (
+    make_temp_path,
+    stream_to_file_with_limit,
+)
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks import (
     import_network_from_file_flow,

@@ -3020,7 +3020,7 @@
     "type": "object"
    },
    "MapFramesResponse": {
-    "description": "Time-varying energy balance and flow for one bus carrier, per step.\n\nSee `services.map_frames.network_map_frames`.",
+    "description": "Time-varying energy balance and flow for one bus carrier, per step.\n\nSee `services.statistics.frames.network_map_frames`.",
     "properties": {
      "branches": {
       "$ref": "#/components/schemas/MapFrameBranches"
@@ -3101,7 +3101,7 @@
     "type": "object"
    },
    "MapGeoResponse": {
-    "description": "The map lens' payload for one bus carrier. See `services.map_geo.network_map`.",
+    "description": "The map lens' payload for one bus carrier.\n\nSee `services.statistics.geo.network_map`.",
     "properties": {
      "carrier": {
       "anyOf": [
@@ -3258,7 +3258,7 @@
     "type": "object"
    },
    "MapMetricsResponse": {
-    "description": "Capacity statistics for one bus carrier.\n\nSee `services.map_metrics.network_map_metrics`.",
+    "description": "Capacity statistics for one bus carrier.\n\nSee `services.statistics.metrics.network_map_metrics`.",
     "properties": {
      "branches": {
       "$ref": "#/components/schemas/MapBranchMetrics"
@@ -3308,7 +3308,7 @@
     "type": "object"
    },
    "MapSourcesResponse": {
-    "description": "The whole map source catalog for one network: statistics plus columns.\n\nSee `services.map_sources.network_map_sources`.",
+    "description": "The whole map source catalog for one network: statistics plus columns.\n\nSee `services.map.catalog.network_map_sources`.",
     "properties": {
      "columns": {
       "additionalProperties": {
@@ -5919,7 +5919,7 @@
     "type": "object"
    },
    "RunStatus": {
-    "description": "Coarse run status, shared by every execution backend.\n\nThe launcher's job state and Prefect's StateType each collapse onto these\nsix members through the mapping tables in ``services/run_status.py``,\nrather than the app tracking either vocabulary's finer-grained states.",
+    "description": "Coarse run status, shared by every execution backend.\n\nThe launcher's job state and Prefect's StateType each collapse onto these\nsix members through the mapping tables in ``services/runs/status.py``,\nrather than the app tracking either vocabulary's finer-grained states.",
     "enum": [
      "QUEUED",
      "RUNNING",
@@ -6184,7 +6184,7 @@
     "type": "object"
    },
    "SourceEntry": {
-    "description": "One selectable map source, catalog metadata only - no values.\n\nSee `services.map_sources.SourceEntry`.",
+    "description": "One selectable map source, catalog metadata only - no values.\n\nSee `services.map.catalog.SourceEntry`.",
     "properties": {
      "aggregation": {
       "anyOf": [
@@ -6279,7 +6279,7 @@
     "type": "object"
    },
    "SourceValuesResponse": {
-    "description": "One source's actual per-member (and, if time-varying, per-step) data.\n\nSee `services.map_sources.network_source_values`.",
+    "description": "One source's actual per-member (and, if time-varying, per-step) data.\n\nSee `services.map.catalog.network_source_values`.",
     "properties": {
      "aggregation": {
       "anyOf": [
@@ -13844,7 +13844,7 @@
   },
   "/api/v1/runs/{run_id}/cancel": {
    "post": {
-    "description": "Cancel a running run. Keeps the record visible.\n\nEvery run, local or HPC, executes as a Prefect flow now, so stopping that\nflow is what actually tears down execution either way \u2014 the flow's own\n``finally`` does the process killing (local) or the remote cancel (HPC).\n``run_control.cancel_run`` settles the row and hands back its callback,\nsent here once the response itself has gone out.",
+    "description": "Cancel a running run. Keeps the record visible.\n\nEvery run, local or HPC, executes as a Prefect flow now, so stopping that\nflow is what actually tears down execution either way \u2014 the flow's own\n``finally`` does the process killing (local) or the remote cancel (HPC).\n``control.cancel_run`` settles the row and hands back its callback,\nsent here once the response itself has gone out.",
     "operationId": "cancel_run_api_v1_runs__run_id__cancel_post",
     "parameters": [
      {
@@ -13982,7 +13982,7 @@
   },
   "/api/v1/runs/{run_id}/jobs": {
    "get": {
-    "description": "Every ``run_jobs`` row for this run, plus per-rule aggregates and the DAG.\n\nOne query over the projected rows (``services/run_record.py``), identical\nfor a live and a finished run.",
+    "description": "Every ``run_jobs`` row for this run, plus per-rule aggregates and the DAG.\n\nOne query over the projected rows (``services/runs/record.py``), identical\nfor a live and a finished run.",
     "operationId": "get_run_jobs_api_v1_runs__run_id__jobs_get",
     "parameters": [
      {
@@ -14028,7 +14028,7 @@
   },
   "/api/v1/runs/{run_id}/logs": {
    "get": {
-    "description": "Stream the run's app-side console log via SSE, or plain text with\n?format=text.\n\nReads only ``services/run_logs.py``'s tail over the log file the flow\nitself appended to (``services/run_storage.py``) plus the row's own\nstatus; no backend and no Prefect involved. A run that has not launched\nyet streams an empty file until its row turns terminal or lines land.",
+    "description": "Stream the run's app-side console log via SSE, or plain text with\n?format=text.\n\nReads only ``services/runs/logs.py``'s tail over the log file the flow\nitself appended to (``services/runs/storage.py``) plus the row's own\nstatus; no backend and no Prefect involved. A run that has not launched\nyet streams an empty file until its row turns terminal or lines land.",
     "operationId": "stream_run_logs_api_v1_runs__run_id__logs_get",
     "parameters": [
      {

@@ -101,7 +101,7 @@ def test_routes_never_import_other_route_modules() -> None:
     assert not offenders, offenders
 
 
-# The workdir path is resolved exactly once, in project_workdir.py. Everywhere
+# The workdir path is resolved exactly once, in projects/workdir.py. Everywhere
 # else derives it from a value that module already handed back (a Project's
 # resolved dir, an HpcRunSpec's workdir, a ProjectDirInfo's workdir), never
 # from these raw settings again.
@@ -109,7 +109,7 @@ _WORKDIR_ROOT_NAMES = frozenset({"projects_path", "projects_root", "workdir_root
 _WORKDIR_ROOT_ALLOWED_FILES = frozenset(
     {
         "pypsa_app/backend/settings.py",
-        "pypsa_app/backend/services/project_workdir.py",
+        "pypsa_app/backend/services/projects/workdir.py",
     }
 )
 
@@ -118,14 +118,14 @@ _RUNS_PATH_NAME = frozenset({"runs_path"})
 _RUNS_PATH_ALLOWED_FILES = frozenset(
     {
         "pypsa_app/backend/settings.py",
-        "pypsa_app/backend/services/run_storage.py",
+        "pypsa_app/backend/services/runs/storage.py",
     }
 )
 
 
 def test_runs_path_is_confined_to_settings_and_run_storage() -> None:
     """`runs_path` never appears outside the two modules allowed to read it:
-    `run_storage.py` is the only reader, every caller goes through a run id
+    `runs/storage.py` is the only reader, every caller goes through a run id
     instead (`run_dir`, `console_log_path`, ...)."""
     offenders = {
         str(path.relative_to(SRC_ROOT)): hits
@@ -137,7 +137,7 @@ def test_runs_path_is_confined_to_settings_and_run_storage() -> None:
     assert not offenders, offenders
 
 
-def test_workdir_root_names_are_confined_to_settings_and_project_workdir() -> None:
+def test_workdir_root_names_are_confined_to_settings_and_projects_workdir() -> None:
     """`projects_path`/`projects_root`/`workdir_root` never appear outside the
     two modules allowed to read them, across the whole backend, the agent
     service, and snakedispatch.

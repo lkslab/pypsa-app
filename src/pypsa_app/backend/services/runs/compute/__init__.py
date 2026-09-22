@@ -1,0 +1,138 @@
+"""`ComputeBackend`: the seam between run orchestration and where a job runs.
+
+The protocol's vocabulary is the launcher's own pydantic models
+(`JobCreate`, `JobStatusResponse`, `TailResponse`) and its `Stream` literal,
+so a caller (the run flow, later phases) speaks one language regardless of
+which adapter answers: `services/runs/compute/local.py`'s `LocalComputeBackend`
+wraps `snakedispatch.backend.ShellBackend` over `ProcessTransport` in-process
+for local mode, `services/runs/compute/http.py`'s `HttpComputeBackend` speaks the
+launcher's six HTTP routes for server mode. `compute_backend_for` is the one
+place a `SnakedispatchBackend` row becomes one or the other.
+"""
+
+from __future__ import annotations
+
+from pathlib import PurePath
+from typing import TYPE_CHECKING, Protocol
+
+from pypsa_app.backend.errors import DomainError
+
+if TYPE_CHECKING:
+    from pypsa_app.backend.models import SnakedispatchBackend
+    from snakedispatch.control import Stream
+    from snakedispatch.models import (
+        HealthResponse,
+        JobCreate,
+        JobStatusResponse,
+        TailResponse,
+    )
+
+__all__ = [
+    "TRANSIENT_STATUSES",
+    "ComputeBackend",
+    "ComputeError",
+    "JobNotFoundError",
+    "compute_backend_for",
+    "validate_workdir",
+]
+
+
+class ComputeError(DomainError):
+    """A refusal or failure talking to a compute backend."""
+
+    def __init__(self, status_code: int, detail: str) -> None:
+        super().__init__(detail, status_code=status_code)
+
+
+class JobNotFoundError(ComputeError):
+    """No job with this id exists on this backend. Always constructed with 404."""
+
+
+# Status codes a caller should treat as worth retrying rather than giving up
+# on the run outright (a backend restart, a slow launcher, a mid-request
+# connection reset), mirroring the poll loop's own transient/permanent split.
+TRANSIENT_STATUSES = frozenset({502, 503, 504})
+
+
+class ComputeBackend(Protocol):
+    """Where a run's job actually executes, local or over HTTP.
+
+    Synchronous: the run flow is a sync Prefect flow polling in a loop, so
+    the seam is sync too, each adapter hides its own async surface (an
+    in-process event loop, a blocking httpx client) behind it.
+    """
+
+    def create(self, job_id: str, spec: JobCreate) -> JobStatusResponse:
+        """Launch a new run, or hand back the existing one for the same id."""
+        ...
+
+    def status(self, job_id: str, workdir: str) -> JobStatusResponse:
+        """This run's current state."""
+        ...
+
+    def tail(
+        self,
+        job_id: str,
+        workdir: str,
+        stream: Stream,
+        offset: int,
+        limit: int = 65536,
+    ) -> TailResponse:
+        """One chunk of `stream` (`console` or `events`), starting at `offset`."""
+        ...
+
+    def cancel(self, job_id: str, workdir: str) -> JobStatusResponse:
+        """Terminate the run's process group, a no-op if it already exited."""
+        ...
+
+    def delete(self, job_id: str, workdir: str) -> None:
+        """Cancel if still live, then remove the job's control directory."""
+        ...
+
+    def health(self) -> HealthResponse | None:
+        """This backend's launcher-reported health, or `None` if unreachable.
+
+        Never raises: a transport failure or an unparsable response is
+        reported as `None`, the same as an adapter that never got an answer.
+        """
+        ...
+
+
+def validate_workdir(workdir: str) -> None:
+    """Raise `ValueError` unless `workdir` is an absolute path.
+
+    Shared by both adapters so a bad workdir is caught client-side, the same
+    way for a local run or an HTTP one, rather than a wasted round trip to
+    the HTTP adapter's own launcher (which validates it too, but as a 422
+    response `HttpComputeBackend` would otherwise fold into its generic
+    "any other >= 400" 502 mapping).
+    """
+    if not PurePath(workdir).is_absolute():
+        msg = f"workdir must be an absolute path: {workdir!r}"
+        raise ValueError(msg)
+
+
+def compute_backend_for(row: SnakedispatchBackend) -> ComputeBackend:
+    """The `ComputeBackend` for a `SnakedispatchBackend` row.
+
+    The local sentinel URL resolves to the in-process adapter, everything
+    else to the HTTP one. `LOCAL_BACKEND_URL` is imported inside the function
+    body: `backend_registry` imports this module at the top level, so a
+    top-level import back the other way would be a cycle.
+    """
+    from pypsa_app.backend.services.runs.backend_registry import (  # noqa: PLC0415
+        LOCAL_BACKEND_URL,
+    )
+
+    if row.url == LOCAL_BACKEND_URL:
+        from pypsa_app.backend.services.runs.compute.local import (  # noqa: PLC0415
+            LocalComputeBackend,
+        )
+
+        return LocalComputeBackend.from_settings()
+
+    from pypsa_app.backend.services.runs.compute.http import (  # noqa: PLC0415
+        HttpComputeBackend,
+    )
+
+    return HttpComputeBackend.from_url(row.url)

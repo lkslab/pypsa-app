@@ -27,7 +27,7 @@ from pypsa_app.backend.api.routes.networks import router as networks_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Network
 from pypsa_app.backend.services import record as record_module
-from pypsa_app.backend.services.map_time import STEP_HOURS, pick_step
+from pypsa_app.backend.services.statistics.time import STEP_HOURS, pick_step
 from tests.helpers.networks import dispatch_network, solved, write_record_network
 
 if TYPE_CHECKING:
@@ -165,7 +165,7 @@ def test_reading_frames_never_builds_the_network(
     full `pypsa.Network` build.
 
     Patches the deepest build seam, `PyPSA.build` itself, rather than
-    `record_module.build_network`: `network_load.load_network` imports
+    `record_module.build_network`: `networks.load.load_network` imports
     `build_network` by name, so a patch on the module attribute never reaches
     that already-bound reference. `PyPSA` is a shared singleton, so patching
     its `build` method catches every path that ends up calling it.

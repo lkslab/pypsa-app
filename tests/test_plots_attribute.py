@@ -501,7 +501,7 @@ def test_a_member_missing_its_output_row_falls_back_to_the_registry_default(
     """`Link.mu_upper`'s registry default is NaN, never 0 - the stripped
     member must come back `None`. `over="member"`'s own
     `_member_time_varying_values` reimplements the sparse-row coalesce over
-    the whole horizon rather than reusing `record_sources.time_varying_values`
+    the whole horizon rather than reusing `statistics.sources.time_varying_values`
     (see its own docstring for why); this proves it applies the same
     NaN-default fallback rule, not a different one.
     """

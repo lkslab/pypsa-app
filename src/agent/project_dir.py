@@ -18,7 +18,7 @@ from agent.deps import TurnDeps, back_channel_error, halt_turn, json_dict
 from agent.deps import headers as _headers
 from agent.schemas import ExecConfig, ProjectDirInfo
 
-# The 409 detail the backend raises (project_workdir.py, workflow_configs.py)
+# The 409 detail the backend raises (projects/workdir.py, workflow_configs.py)
 # when a route needs the workflow checkout and it is not there yet.
 WORKSPACE_NOT_READY_DETAIL = "workspace not ready"
 

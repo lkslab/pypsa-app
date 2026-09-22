@@ -24,7 +24,7 @@ from pypsa_app.backend.services.agent.session_report import (
     ensure_session_report,
     session_report,
 )
-from pypsa_app.backend.services.project_workdir import (
+from pypsa_app.backend.services.projects.workdir import (
     project_dir,
     read_report_file,
     session_dir,

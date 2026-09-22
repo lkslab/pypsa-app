@@ -45,22 +45,22 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.schemas.agent import AgentSessionResponse, MonitorResponse
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
-from pypsa_app.backend.services import backend_registry as registry_module
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent.artifacts import (
     ArtifactNotFoundError,
     peek_artifact,
     write_artifact,
 )
-from pypsa_app.backend.services.project import ensure_personal_project
-from pypsa_app.backend.services.project_workdir import (
+from pypsa_app.backend.services.projects.project import ensure_personal_project
+from pypsa_app.backend.services.projects.workdir import (
     create_session_dir,
     project_dir,
     read_report_file,
     session_dir,
 )
+from pypsa_app.backend.services.projects.workspace import default_workflow_url
 from pypsa_app.backend.services.record import write_network_record
-from pypsa_app.backend.services.workspace import default_workflow_url
+from pypsa_app.backend.services.runs import backend_registry as registry_module
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.tasks import run_flow
 from pypsa_app.backend.utils.agent_token import mint_turn_token
@@ -1488,7 +1488,7 @@ def test_agent_run_local_backend_dispatches_the_flow(
     agent_client: TestClient, db: Session
 ) -> None:
     """The local branch maps targets and links the session same as the HPC
-    branch, but dispatches through run_dispatch onto the run-workflow-local
+    branch, but dispatches through dispatch onto the run-workflow-local
     flow instead of a ComputeBackend."""
     user = add_user(db, UserRole.ADMIN)
     origin = local_git_origin()
@@ -1994,7 +1994,7 @@ def local_agent_client(
     """
     import subprocess
 
-    from pypsa_app.backend.services import workspace as workspace_module
+    from pypsa_app.backend.services.projects import workspace as workspace_module
 
     def _fake_clone(_url: str, dest: Path, _ref: str | None = None) -> None:
         dest.mkdir(parents=True, exist_ok=True)

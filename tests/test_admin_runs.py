@@ -1,5 +1,5 @@
 """HTTP-seam tests for the admin run endpoints, GET (list everything) and
-DELETE (bypasses project membership, ``run_control.delete_run``).
+DELETE (bypasses project membership, ``control.delete_run``).
 
 Runs are seeded terminal throughout, so ``delete_run``'s Prefect-cancel
 branch (already covered under the ``prefect`` marker in test_run_routes.py)

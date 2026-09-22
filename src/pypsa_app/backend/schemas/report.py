@@ -1,7 +1,7 @@
 """Report schemas: metadata in the row, the markdown body in a workdir file.
 
 The row (id, name, project_id, timestamps) is the concurrency-tracked handle.
-The body lives at ``project_workdir.report_file_path`` and is read into
+The body lives at ``projects.workdir.report_file_path`` and is read into
 ``markdown`` only where a caller actually needs the text, never on a list.
 """
 

@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.auth.oidc import OIDCIdentity
 from pypsa_app.backend.models import FederatedIdentity, User, UserRole, UserStatus
-from pypsa_app.backend.services.project import ensure_personal_project
+from pypsa_app.backend.services.projects.project import ensure_personal_project
 from pypsa_app.backend.settings import settings
 
 logger = logging.getLogger(__name__)

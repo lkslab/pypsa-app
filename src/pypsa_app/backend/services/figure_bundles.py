@@ -2,7 +2,7 @@
 `generate.py` and `meta.json`, written and validated only by the api.
 
 A bundle id is the phase 2 grammar (32 lowercase hex, no suffix,
-`project_workdir.PROJECT_FIGURE_ID_RE`). `generate.py` is stored verbatim and
+`projects.workdir.PROJECT_FIGURE_ID_RE`). `generate.py` is stored verbatim and
 never executed here -- the sandbox script runner (a later task) is what runs
 it, with the project's records bound read-only.
 """
@@ -22,7 +22,7 @@ from pypsa_app.backend.services.figure_spec import (
     render_findings,
     validate_figure,
 )
-from pypsa_app.backend.services.project_workdir import (
+from pypsa_app.backend.services.projects.workdir import (
     project_dir,
     project_figure_dir,
     read_project_figure_file,

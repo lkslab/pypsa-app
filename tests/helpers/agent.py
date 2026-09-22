@@ -10,7 +10,7 @@ from pydantic_ai.usage import RunUsage
 
 from agent import tools
 from pypsa_app.backend.models import AgentMessage, AgentSession
-from pypsa_app.backend.services.project_workdir import create_session_dir
+from pypsa_app.backend.services.projects.workdir import create_session_dir
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 
 if TYPE_CHECKING:

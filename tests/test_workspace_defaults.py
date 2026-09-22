@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.services.workspace import (
+from pypsa_app.backend.services.projects.workspace import (
     WorkspaceRequestError,
     default_workflow_url,
     pin_workspace_workflow,

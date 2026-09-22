@@ -1,4 +1,4 @@
-"""The /metrics endpoint, everything recomputed from the DB and ReconcileHealth
+"""The /metrics endpoint, everything recomputed from the DB and TickHealth
 per scrape, never an in-process counter.
 
 HTTP seam over build()/build_authenticated(), same as test_health.py.
@@ -31,7 +31,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.observability import metrics as metrics_module
 from pypsa_app.backend.observability.metrics import RUN_DURATION_BUCKETS, build_registry
-from pypsa_app.backend.services.run_reconcile import ReconcileHealth
+from pypsa_app.backend.tasks.tick import TickHealth
 from tests.test_app_wiring import build, build_authenticated
 
 
@@ -73,14 +73,12 @@ def _add_run(
 
 
 @pytest.fixture
-def health() -> ReconcileHealth:
-    return ReconcileHealth()
+def health() -> TickHealth:
+    return TickHealth()
 
 
 @pytest.fixture
-def app(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, health: ReconcileHealth
-) -> FastAPI:
+def app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, health: TickHealth) -> FastAPI:
     """The local-mode app shape, with metrics_registry stashed as the lifespan
     would, and a freshly migrated private sqlite database."""
     monkeypatch.setattr(
@@ -122,9 +120,7 @@ def test_queued_and_running_gauges(app: FastAPI) -> None:
     assert samples[("pypsa_app_run_oldest_queued_seconds", ())] > 0.0
 
 
-def test_reconcile_counters_mirror_health(
-    app: FastAPI, health: ReconcileHealth
-) -> None:
+def test_reconcile_counters_mirror_health(app: FastAPI, health: TickHealth) -> None:
     health.total_failures = 7
     health.consecutive_failures = 3
     health.passes = 12
@@ -229,7 +225,7 @@ def test_metrics_served_in_both_shapes_and_hidden_from_openapi(
 
     for factory in (build, build_authenticated):
         instance = factory()
-        instance.state.metrics_registry = build_registry(ReconcileHealth())
+        instance.state.metrics_registry = build_registry(TickHealth())
 
         response = TestClient(instance).get("/metrics")
 

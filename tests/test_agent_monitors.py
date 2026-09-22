@@ -34,11 +34,12 @@ from pypsa_app.backend.models import (
     RunStatus,
     User,
 )
-from pypsa_app.backend.services import run_storage, runtime_settings
+from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent import resume as resume_module
 from pypsa_app.backend.services.agent.monitors import Delivery
 from pypsa_app.backend.services.agent.session import open_turn
+from pypsa_app.backend.services.runs import storage
 from tests.helpers.flows import new_flow_run
 from tests.helpers.networks import add_network as _add_network_row
 from tests.helpers.users import add_project, add_user
@@ -1832,7 +1833,7 @@ def test_run_outcome_text_includes_networks_bundle_and_log_tail(
         configfile="bundle.yaml",
     )
     net = add_network(db, project=project, run=run, name="base")
-    run_storage.append_console(run.id, "line one\nboom: it failed\n")
+    storage.append_console(run.id, "line one\nboom: it failed\n")
 
     def _fake_settle(_db: Session, _run: Run) -> str:
         return "Bundle verdict: pass\nManifest: runs/1/manifest.json (session artifact)"

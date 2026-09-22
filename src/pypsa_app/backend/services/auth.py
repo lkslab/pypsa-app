@@ -12,7 +12,7 @@ from pypsa_app.backend.auth.password import hash_password, verify_password
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import User, UserRole, UserStatus
 from pypsa_app.backend.schemas.auth import LoginRequest, RegisterRequest, SetupRequest
-from pypsa_app.backend.services.project import ensure_personal_project
+from pypsa_app.backend.services.projects.project import ensure_personal_project
 from pypsa_app.backend.settings import settings
 
 logger = logging.getLogger(__name__)

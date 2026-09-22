@@ -37,11 +37,11 @@ from pypsa_app.backend.models import (
     User,
     UserStatus,
 )
-from pypsa_app.backend.services import run_dispatch, run_logs, run_storage
 from pypsa_app.backend.services.agent import monitors as monitors_module
-from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
-from pypsa_app.backend.services.project_workdir import project_dir
-from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
+from pypsa_app.backend.services.projects.workdir import project_dir
+from pypsa_app.backend.services.runs import dispatch, logs, storage
+from pypsa_app.backend.services.runs.backend_registry import LOCAL_BACKEND_URL
+from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from pypsa_app.backend.tasks import run_flow
 from snakedispatch.models import JobCreate, JobStatusResponse
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
@@ -123,7 +123,7 @@ def test_viewer_reads_run_jobs_config_logs_and_outputs(
     run = add_run(db, project)
     run.config_snapshot = "run:\n  name: test\n"
     db.commit()
-    run_storage.append_console(run.id, "line one\n")
+    storage.append_console(run.id, "line one\n")
     output_path = project_dir(project) / "results" / "out.csv"
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text("a,b\n1,2\n")
@@ -819,7 +819,7 @@ def test_local_run_creation_is_503_when_the_deployment_is_not_registered_yet(
     async def _not_found(*args: object, **kwargs: object) -> None:
         raise ObjectNotFound(Exception("no deployment"))
 
-    monkeypatch.setattr(run_dispatch, "arun_deployment", _not_found)
+    monkeypatch.setattr(dispatch, "arun_deployment", _not_found)
 
     res = TestClient(app).post(
         "/runs/", headers=JSON, json={"project_id": str(project.id)}
@@ -841,7 +841,7 @@ def test_local_run_creation_is_503_when_the_prefect_api_is_not_listening_yet(
     async def _unreachable(*args: object, **kwargs: object) -> None:
         raise httpx.ConnectError("All connection attempts failed")
 
-    monkeypatch.setattr(run_dispatch, "arun_deployment", _unreachable)
+    monkeypatch.setattr(dispatch, "arun_deployment", _unreachable)
 
     res = TestClient(app).post(
         "/runs/", headers=JSON, json={"project_id": str(project.id)}
@@ -1034,7 +1034,7 @@ def test_run_logs_sse_yields_one_frame_per_line_and_ends_done_on_terminal_row(
     the row's own (already-terminal) status."""
     project = add_project(db, admin_user(db))
     run = add_run(db, project)
-    run_storage.append_console(run.id, "line one\nline two\n")
+    storage.append_console(run.id, "line one\nline two\n")
 
     res = TestClient(app).get(f"/runs/{run.id}/logs")
 
@@ -1051,7 +1051,7 @@ def test_run_logs_text_format_returns_the_file_content(
 ) -> None:
     project = add_project(db, admin_user(db))
     run = add_run(db, project)
-    run_storage.append_console(run.id, "line one\nline two\n")
+    storage.append_console(run.id, "line one\nline two\n")
 
     res = TestClient(app).get(f"/runs/{run.id}/logs", params={"format": "text"})
 
@@ -1066,7 +1066,7 @@ def test_run_logs_on_a_running_row_with_an_empty_file_ends_once_flipped_terminal
     """A run that has not launched yet (nothing in its log) streams nothing
     until its row turns terminal, then ends — proof the log route needs no
     job id at all to know when to stop."""
-    monkeypatch.setattr(run_logs, "LOG_POLL_INTERVAL", 0.01)
+    monkeypatch.setattr(logs, "LOG_POLL_INTERVAL", 0.01)
     project = add_project(db, admin_user(db))
     run = add_run(db, project, status=RunStatus.RUNNING)
     run_id = run.id
@@ -1147,7 +1147,7 @@ def test_local_run_delete_of_a_non_terminal_run_cancels_the_flow(
 def test_cancel_calls_the_compute_backend_and_fires_the_callback_once(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from pypsa_app.backend.services import callback as callback_module
+    from pypsa_app.backend.services.runs import callback as callback_module
 
     calls: list[tuple[str, dict]] = []
     monkeypatch.setattr(
@@ -1213,8 +1213,8 @@ def test_delete_calls_the_backend_removes_job_rows_and_storage(
         )
     )
     db.commit()
-    run_storage.append_console(run_id, "hello\n")
-    storage_dir = run_storage.run_dir(run_id)
+    storage.append_console(run_id, "hello\n")
+    storage_dir = storage.run_dir(run_id)
     assert storage_dir.is_dir()
 
     res = TestClient(app).delete(f"/runs/{run_id}")
@@ -1230,14 +1230,14 @@ def test_delete_calls_the_backend_removes_job_rows_and_storage(
 def test_delete_of_a_terminal_run_does_not_ask_prefect(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from pypsa_app.backend.services import run_control
+    from pypsa_app.backend.services.runs import control
 
     calls: list[uuid.UUID] = []
 
     async def _fake_cancel(run_id: uuid.UUID) -> None:
         calls.append(run_id)
 
-    monkeypatch.setattr(run_control, "cancel_prefect_run", _fake_cancel)
+    monkeypatch.setattr(control, "cancel_prefect_run", _fake_cancel)
     project = add_project(db, admin_user(db))
     run = add_run(db, project)  # COMPLETED by default: terminal
 

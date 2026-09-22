@@ -44,22 +44,22 @@ from pypsa_app.backend.schemas.network import (
     NetworkUpdate,
     SourceValuesResponse,
 )
-from pypsa_app.backend.services.map_frames import network_map_frames
-from pypsa_app.backend.services.map_geo import network_map
-from pypsa_app.backend.services.map_metrics import network_map_metrics
-from pypsa_app.backend.services.map_sources import (
+from pypsa_app.backend.services.map.catalog import (
     network_map_sources,
     network_source_values,
 )
-from pypsa_app.backend.services.map_time import Step
-from pypsa_app.backend.services.network_load import load_network
-from pypsa_app.backend.services.network_queries import (
+from pypsa_app.backend.services.networks.load import load_network
+from pypsa_app.backend.services.networks.queries import (
     delete_network_and_record,
     list_networks_page,
     network_response,
 )
-from pypsa_app.backend.services.network_registration import register_network_path
+from pypsa_app.backend.services.networks.registration import register_network_path
 from pypsa_app.backend.services.record import component_page
+from pypsa_app.backend.services.statistics.frames import network_map_frames
+from pypsa_app.backend.services.statistics.geo import network_map
+from pypsa_app.backend.services.statistics.metrics import network_map_metrics
+from pypsa_app.backend.services.statistics.time import Step
 from pypsa_app.backend.settings import settings
 
 # Anything outside printable ASCII (so headers, which starlette encodes as
