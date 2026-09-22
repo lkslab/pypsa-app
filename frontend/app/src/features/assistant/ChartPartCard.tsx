@@ -3,8 +3,8 @@
  * report page renders, mounted read-only (no frame editing, nothing ever selected) at half
  * width so it fits the chat column, inside a `Card` the same way a session figure or change
  * card gets one. The directive is opaque to the reader here, the "Copy directive" action is
- * how a chart drawn in chat makes it into a report, by hand — the editor's own slash menu
- * writes the same directive syntax through its Chart item, not from this text.
+ * how a chart drawn in chat makes it into a report, by hand: pasted into the editor, it
+ * parses the same as one the editor's own slash menu (its Chart item) would have inserted.
  */
 import { useEffect, useRef, useState } from "react"
 import { Check, Copy } from "lucide-react"

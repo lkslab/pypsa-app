@@ -35,12 +35,16 @@ export interface SlashItem {
 
 /** Replaces the block the selection sits in with `content`, rather than
  *  inserting alongside it, `insertContent` at a cursor inside an empty
- *  paragraph would leave that paragraph behind as a stray empty sibling. */
-function replaceCurrentBlock(editor: Editor, content: Record<string, unknown>): void {
+ *  paragraph would leave that paragraph behind as a stray empty sibling.
+ *  Returns the replaced range's start, where `content` now sits, so a caller
+ *  that needs to select the freshly inserted node doesn't have to re-resolve
+ *  the same position itself. */
+function replaceCurrentBlock(editor: Editor, content: Record<string, unknown>): number {
   const { $from } = editor.state.selection
   const from = $from.before()
   const to = $from.after()
   editor.chain().focus().insertContentAt({ from, to }, content).run()
+  return from
 }
 
 export const SLASH_ITEMS: SlashItem[] = [
@@ -100,9 +104,6 @@ export const SLASH_ITEMS: SlashItem[] = [
     label: "Chart",
     icon: BarChart3,
     run: (editor) => {
-      const { $from } = editor.state.selection
-      const from = $from.before()
-
       const kindsData = queryClient.getQueryData<PlotKindsResponse>(keys.plotKinds())
       const kind = kindsData?.kinds[0]?.name ?? "installed_capacity"
 
@@ -110,7 +111,7 @@ export const SLASH_ITEMS: SlashItem[] = [
       const contents = queryClient.getQueryData<ProjectContentsResponse>(keys.projectContents(projectId ?? undefined))
       const network = contents?.networks[0]?.id ?? null
 
-      replaceCurrentBlock(editor, { type: PLOT_NAME, attrs: { kind, network, fresh: true } })
+      const from = replaceCurrentBlock(editor, { type: PLOT_NAME, attrs: { kind, network, fresh: true } })
       // A `NodeSelection` (rather than leaving the cursor wherever the replace left it) is what
       // makes `PlotNodeView` render its pill immediately, the same selection state clicking the
       // freshly inserted chart would produce.

@@ -18,7 +18,7 @@
  * reactively, the same non-reactive read `useTabStore.getState()` gives any
  * one-off lookup.
  */
-import { useCallback, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react"
 import type { ECharts, EChartsOption } from "@/components/chart"
 import type { PlotRenderResponse } from "@/lib/api/client"
@@ -119,6 +119,21 @@ export function PlotNodeView({
   const onNetworkChange = (id: string) => {
     updateAttributes({ network: id })
   }
+
+  // `fresh` seeds the pill's params popover open the instant the Chart slash item's node
+  // lands selected. `ParamsPopover` only mounts (and only then latches its own open state,
+  // see its `defaultOpen` comment) once `kindInfo` resolves, which can lag a beat behind
+  // selection when the plot registry's discovery fetch is still in flight — the exact case a
+  // freshly inserted chart in a session with a cold cache hits. Gating on `kindInfo` too
+  // (not just `selected`) means this only clears `fresh` once the popover has actually had a
+  // render to consume it, never before. Guarded on `attrs.fresh` itself rather than a ref: the
+  // write only ever fires the one time the attr is actually true, and flipping it to `false`
+  // here removes the only condition that could re-trigger it, so this can't loop.
+  useEffect(() => {
+    if (selected && kindInfo && attrs.fresh) {
+      updateAttributes({ fresh: false })
+    }
+  }, [selected, kindInfo, attrs.fresh, updateAttributes])
 
   return (
     <NodeViewWrapper data-type="plotDirective" data-width={inRow ? width : undefined}>

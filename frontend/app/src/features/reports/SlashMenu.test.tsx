@@ -212,12 +212,19 @@ describe("SlashMenu", () => {
     await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull())
     expect(editor.getJSON().content?.[0]).toMatchObject({
       type: "plotDirective",
-      attrs: { kind: "installed_capacity", network: "net-1", fresh: true },
+      attrs: { kind: "installed_capacity", network: "net-1" },
     })
     // A NodeSelection, not a text cursor, is what makes the pill (and its defaultOpen popover)
     // show the instant the node lands.
     expect(editor.state.selection).toBeInstanceOf(NodeSelection)
     expect(editorMarkdown(editor)).toBe('::plot{kind="installed_capacity" network="net-1"}')
+    // `PlotNodeView` mounts on this same selected render and, with both caches already warm,
+    // resolves its own `kindInfo` synchronously — so the pill consumes `fresh` and clears it
+    // right away rather than leaving it set (`PlotNodeView.test.tsx` covers the case where
+    // that consumption instead waits on a cold `usePlotKinds` fetch).
+    await waitFor(() => {
+      expect(editor.getJSON().content?.[0]?.attrs?.fresh).toBe(false)
+    })
   })
 
   it("picking Chart with no promoted networks carries only kind", async () => {
