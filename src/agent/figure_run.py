@@ -110,9 +110,14 @@ async def run_figure_script(
             # lstat, never stat: the script runs inside a guest that can see
             # this path, unlink it and symlink it to any file the host
             # process can read. Refusing anything but a regular file here
-            # means the read below can never follow that symlink out.
-            st = out_path.lstat()  # noqa: ASYNC240 single cheap local-FS stat
-            if not stat.S_ISREG(st.st_mode):
+            # means the read below can never follow that symlink out. A
+            # script that unlinks sys.argv[1] and leaves it gone is the same
+            # refusal, not a 500: lstat raises FileNotFoundError for that case.
+            try:
+                st = out_path.lstat()  # noqa: ASYNC240 single cheap local-FS stat
+            except FileNotFoundError:
+                st = None
+            if st is None or not stat.S_ISREG(st.st_mode):
                 return FigureRunResult(
                     ok=False,
                     figure_json=None,

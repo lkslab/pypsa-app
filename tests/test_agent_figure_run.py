@@ -101,6 +101,26 @@ async def test_oversized_output_is_refused(tmp_path: Path) -> None:
     assert result.figure_json is None
 
 
+async def test_unlinked_output_is_refused_not_a_500(tmp_path: Path) -> None:
+    """A script that unlinks sys.argv[1] and exits 0 leaves nothing for
+    lstat to find; that must come back as the same refusal as any other
+    non-regular-file replacement, not an unhandled FileNotFoundError."""
+    script = "import os, sys\nos.unlink(sys.argv[1])\n"
+
+    result = await run_figure_script(
+        LocalExecutor(),
+        script=script,
+        exec_config=_exec_config(),
+        project=_project(tmp_path),
+    )
+
+    assert result.ok is False
+    assert result.figure_json is None
+    assert result.error == (
+        "The script replaced sys.argv[1] with something other than a regular file"
+    )
+
+
 async def test_symlinked_output_is_refused_not_read(tmp_path: Path) -> None:
     """A script that unlinks sys.argv[1] and symlinks it elsewhere must not
     have that target read back to the caller as figure_json."""
