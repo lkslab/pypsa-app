@@ -4,7 +4,7 @@
  * (`Row`, `Empty`) for Networks/Runs/Reports rather than a table, since these
  * are the same three lists `SidebarExplorer` renders, just wider.
  */
-import type { ReactNode } from "react"
+import { type ReactNode, useEffect, useRef, useState } from "react"
 import { FileText, MessageSquare, Play, Upload } from "lucide-react"
 import { toast } from "sonner"
 import { Empty, ErrorState, Row } from "@/components/list-rows"
@@ -12,9 +12,19 @@ import { ListShell } from "@/components/list-page"
 import { PypsaIcon } from "@/components/PypsaIcon"
 import { RunStatusDot } from "@/components/run-status"
 import { DetailSkeleton } from "@/components/skeletons"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { requestNewChat } from "@/features/assistant"
-import { useProject, useProjectContents, useProjectDiff } from "@/lib/api/queries"
+import type { WorkflowCatalogEntryResponse } from "@/lib/api/client"
+import {
+  useCreateWorkspace,
+  useProject,
+  useProjectContents,
+  useProjectDiff,
+  useWorkflowCatalog,
+} from "@/lib/api/queries"
 import { useOpenInProject } from "@/lib/open"
 import { runLabel } from "@/lib/run-label"
 import { canEdit, ROLE_LABEL } from "@/lib/roles"
@@ -27,6 +37,89 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
     <div className="flex flex-col gap-1">
       <h2 className="px-1 text-xs font-medium text-muted-foreground">{title}</h2>
       <div className="flex flex-col">{children}</div>
+    </div>
+  )
+}
+
+/** A trailing `.git` is cosmetic; two URLs differing only by it are the same repo. */
+const stripDotGit = (url: string) => url.replace(/\.git$/, "")
+
+function matchCatalogEntry(
+  entries: WorkflowCatalogEntryResponse[],
+  workflowUrl: string,
+): WorkflowCatalogEntryResponse | undefined {
+  const target = stripDotGit(workflowUrl)
+  return entries.find((e) => stripDotGit(e.repo_url) === target)
+}
+
+const CUSTOM_URL = "__custom__"
+
+/** The pin control for an unpinned, editable project's Workflow row. */
+function WorkflowPinControl({
+  projectId,
+  entries,
+  defaultWorkflow,
+}: {
+  projectId: string
+  entries: WorkflowCatalogEntryResponse[]
+  defaultWorkflow: string | undefined
+}) {
+  const createWorkspace = useCreateWorkspace(projectId)
+
+  const [selected, setSelected] = useState<string>(CUSTOM_URL)
+  const [url, setUrl] = useState("")
+  // Guards the preselect effect so a later catalog refetch never overrides a
+  // choice the user has already made.
+  const preselected = useRef(false)
+
+  // Preselect once the default arrives: the default model if it names a catalog
+  // entry, otherwise Custom URL (prefilled when the default is itself a URL).
+  useEffect(() => {
+    if (preselected.current || defaultWorkflow === undefined) return
+    preselected.current = true
+    const defaultsToModel = entries.some((e) => e.model === defaultWorkflow)
+    if (defaultsToModel) setSelected(defaultWorkflow)
+    else {
+      setSelected(CUSTOM_URL)
+      setUrl(defaultWorkflow)
+    }
+  }, [defaultWorkflow, entries])
+
+  const isCustom = selected === CUSTOM_URL
+  const workflow = isCustom ? url.trim() : selected
+  const canPin = !createWorkspace.isPending && !!workflow
+
+  return (
+    <div className="flex items-center gap-2">
+      <Select value={selected} onValueChange={(v) => v && setSelected(v)}>
+        <SelectTrigger aria-label="Workflow to pin" size="sm">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {entries.map((e) => (
+            <SelectItem key={e.model} value={e.model}>
+              {e.display_name}
+            </SelectItem>
+          ))}
+          <SelectItem value={CUSTOM_URL}>Custom URL</SelectItem>
+        </SelectContent>
+      </Select>
+      {isCustom && (
+        <Input
+          aria-label="Workflow git URL"
+          placeholder="https://github.com/org/repo"
+          value={url}
+          onChange={(e) => setUrl(e.target.value)}
+          className="h-7 w-64"
+        />
+      )}
+      <Button
+        size="sm"
+        disabled={!canPin}
+        onClick={() => createWorkspace.mutate({ workflow })}
+      >
+        Pin
+      </Button>
     </div>
   )
 }
@@ -45,6 +138,7 @@ export default function ProjectOverview({ projectId }: { projectId: string }) {
     refetch: refetchContents,
   } = useProjectContents(projectId)
   const diff = useProjectDiff(projectId)
+  const { data: catalog } = useWorkflowCatalog()
   const open = useOpenInProject(projectId)
   const visible = useVisibleTabKeys()
   const { deploymentMode } = useAuth()
@@ -71,6 +165,9 @@ export default function ProjectOverview({ projectId }: { projectId: string }) {
   const runs = contents?.runs ?? []
   const reports = contents?.reports ?? []
   const fileCount = diff.data?.files.length ?? 0
+  const workflowUrl = project.workflow_url
+  const catalogEntries = catalog?.entries ?? []
+  const catalogEntry = workflowUrl ? matchCatalogEntry(catalogEntries, workflowUrl) : undefined
 
   return (
     <ListShell
@@ -100,7 +197,26 @@ export default function ProjectOverview({ projectId }: { projectId: string }) {
       <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-sm">
         <dt className="text-muted-foreground">Workflow</dt>
         <dd>
-          {project.workflow_url ?? <span className="text-muted-foreground">Not pinned</span>}
+          {workflowUrl ? (
+            catalogEntry ? (
+              <span>{catalogEntry.display_name}</span>
+            ) : (
+              <span className="flex items-center gap-2">
+                <span>{workflowUrl}</span>
+                <Badge variant="secondary" className="text-xs font-normal">
+                  Custom
+                </Badge>
+              </span>
+            )
+          ) : editable ? (
+            <WorkflowPinControl
+              projectId={projectId}
+              entries={catalog?.entries ?? []}
+              defaultWorkflow={catalog?.default}
+            />
+          ) : (
+            <span className="text-muted-foreground">Not pinned</span>
+          )}
         </dd>
         {project.workflow_ref && (
           <>

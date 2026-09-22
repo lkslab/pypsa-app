@@ -4,7 +4,7 @@
  * SidebarExplorer's rows, the viewer/local-mode chrome gates, and the three
  * header actions.
  */
-import { render, screen } from "@testing-library/react"
+import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter } from "react-router"
 import { QueryClientProvider } from "@tanstack/react-query"
@@ -40,6 +40,19 @@ const project = (overrides: Partial<Record<string, unknown>> = {}) => ({
   updated_at: "2026-01-01T00:00:00Z",
   ...overrides,
 })
+
+const CATALOG = {
+  entries: [
+    {
+      model: "pypsa-eur",
+      display_name: "PyPSA-Eur",
+      repo_url: "https://github.com/lkslab/pypsa-eur",
+      pinned_ref: "82b13507314c2fbc5dd8b6c3a3ea99198ad98488",
+      private: true,
+    },
+  ],
+  default: "pypsa-eur",
+}
 
 let fetchStub: FetchStub
 
@@ -97,16 +110,76 @@ describe("ProjectOverview", () => {
     expect(screen.getByText("01234567")).toBeInTheDocument()
   })
 
-  it("shows Not pinned and no ref row for an unpinned project", async () => {
+  it("shows Not pinned and no ref row for an unpinned, non-editable project", async () => {
     fetchStub.route(
       `/api/v1/projects/${ALPHA}`,
-      project({ workflow_url: null, workflow_ref: null, workflow_sha: null }),
+      project({ workflow_url: null, workflow_ref: null, workflow_sha: null, effective_role: "viewer" }),
     )
     renderOverview()
 
     await screen.findByRole("heading", { name: "Alpha" })
     expect(screen.getByText("Not pinned")).toBeInTheDocument()
     expect(screen.queryByText("Pinned ref")).not.toBeInTheDocument()
+  })
+
+  it("shows a model dropdown to pin an unpinned editable project", async () => {
+    fetchStub.route(
+      `/api/v1/projects/${ALPHA}`,
+      project({ workflow_url: null, workflow_ref: null, workflow_sha: null }),
+    )
+    fetchStub.route("/api/v1/workflows/", CATALOG)
+    renderOverview()
+
+    await screen.findByRole("heading", { name: "Alpha" })
+    await userEvent.click(screen.getByRole("combobox", { name: "Workflow to pin" }))
+    expect(await screen.findByRole("option", { name: "PyPSA-Eur" })).toBeInTheDocument()
+    expect(screen.getByRole("option", { name: "Custom URL" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Pin" })).toBeInTheDocument()
+  })
+
+  it("pins the selected catalog model via POST to workspace", async () => {
+    fetchStub.route(
+      `/api/v1/projects/${ALPHA}`,
+      project({ workflow_url: null, workflow_ref: null, workflow_sha: null }),
+    )
+    fetchStub.route("/api/v1/workflows/", CATALOG)
+    fetchStub.route(`/api/v1/projects/${ALPHA}/workspace`, { status: "pending" }, 202)
+    renderOverview()
+
+    await screen.findByRole("heading", { name: "Alpha" })
+    // The catalog's default ("pypsa-eur") preselects once it arrives, enabling Pin.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Pin" })).not.toBeDisabled())
+    await userEvent.click(screen.getByRole("button", { name: "Pin" }))
+
+    await waitFor(() => {
+      const req = fetchStub.requests.find(
+        (r) => r.method === "POST" && r.path === `/api/v1/projects/${ALPHA}/workspace`,
+      )
+      expect(req?.body).toEqual({ workflow: "pypsa-eur" })
+    })
+  })
+
+  it("shows the catalog display name for a pinned catalog url", async () => {
+    fetchStub.route(
+      `/api/v1/projects/${ALPHA}`,
+      project({ workflow_url: "https://github.com/lkslab/pypsa-eur" }),
+    )
+    fetchStub.route("/api/v1/workflows/", CATALOG)
+    renderOverview()
+
+    await screen.findByRole("heading", { name: "Alpha" })
+    expect(await screen.findByText("PyPSA-Eur")).toBeInTheDocument()
+    expect(screen.queryByText("https://github.com/lkslab/pypsa-eur")).not.toBeInTheDocument()
+  })
+
+  it("labels a pinned foreign url as Custom", async () => {
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
+    fetchStub.route("/api/v1/workflows/", CATALOG)
+    renderOverview()
+
+    await screen.findByRole("heading", { name: "Alpha" })
+    expect(await screen.findByText("https://github.com/PyPSA/pypsa-eur")).toBeInTheDocument()
+    expect(screen.getByText("Custom")).toBeInTheDocument()
   })
 
   it("hides the changes row when the diff 404s", async () => {
