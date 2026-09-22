@@ -13,6 +13,7 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
+from agent.executor import ExecutorError
 from agent.figure_run import FigureRunRequest, FigureRunResult, run_figure_script
 from agent.loop import turn_sse
 from agent.runtime import ExecRuntime, build_runtime
@@ -70,6 +71,12 @@ async def post_figure_run(
             content={"detail": "Code execution is disabled on this instance"},
         )
     executor = runtime.executor_for(body.user_id)
-    return await run_figure_script(
-        executor, script=body.script, exec_config=body.exec, project=body.project
-    )
+    try:
+        return await run_figure_script(
+            executor, script=body.script, exec_config=body.exec, project=body.project
+        )
+    except ExecutorError as e:
+        # Mirrors tools._run_exec's own mapping: admission exhaustion or a
+        # sandbox that failed to start is a retryable service condition, not
+        # a server bug.
+        return JSONResponse(status_code=503, content={"detail": e.detail})

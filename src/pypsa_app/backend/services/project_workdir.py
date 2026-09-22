@@ -102,12 +102,16 @@ def dir_holds_only_app_dir(path: Path) -> bool:
     return all(child.name == APP_DIR for child in path.iterdir())
 
 
-# The exclude line, directory-anchored so it never matches a file.
-_EXCLUDE_LINE = f"{APP_DIR}/"
+# The exclude lines. `.pypsa-app/` is directory-anchored so it never matches a
+# file; `.figure-*` hides the figure runner's temp script and output files
+# (`agent.figure_run.run_figure_script`), which live directly in the workdir
+# rather than under `.pypsa-app/` since the sandbox mounts them by real path.
+_EXCLUDE_LINES = (f"{APP_DIR}/", ".figure-*")
 
 
 def exclude_app_dir(path: Path, *, best_effort: bool = False) -> None:
-    """Keep `.pypsa-app/` out of the checkout's git status at `path`. Idempotent.
+    """Keep `.pypsa-app/` and the figure runner's temp files out of the
+    checkout's git status at `path`. Idempotent.
 
     `.git/info/exclude` rather than `.gitignore`, because the ignore file is the
     checkout's own tracked content and this is the app's business alone. The one
@@ -123,12 +127,14 @@ def exclude_app_dir(path: Path, *, best_effort: bool = False) -> None:
     exclude = info / "exclude"
     try:
         current = exclude.read_text() if exclude.exists() else ""
-        if _EXCLUDE_LINE in [line.strip() for line in current.splitlines()]:
+        existing = {line.strip() for line in current.splitlines()}
+        missing = [line for line in _EXCLUDE_LINES if line not in existing]
+        if not missing:
             return
         info.mkdir(parents=True, exist_ok=True)
         separator = "" if current == "" or current.endswith("\n") else "\n"
         with exclude.open("a") as handle:
-            handle.write(f"{separator}{_EXCLUDE_LINE}\n")
+            handle.write(separator + "".join(f"{line}\n" for line in missing))
     except OSError:
         if not best_effort:
             raise

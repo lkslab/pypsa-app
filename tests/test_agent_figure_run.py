@@ -11,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import agent.main as agent_main
-from agent.executor import LocalExecutor
+from agent.executor import LocalExecutor, SandboxBusyError
 from agent.figure_run import FIGURE_JSON_MAX_BYTES, run_figure_script
 from agent.schemas import ExecConfig, ProjectDirInfo
 
@@ -101,6 +101,34 @@ async def test_oversized_output_is_refused(tmp_path: Path) -> None:
     assert result.figure_json is None
 
 
+async def test_symlinked_output_is_refused_not_read(tmp_path: Path) -> None:
+    """A script that unlinks sys.argv[1] and symlinks it elsewhere must not
+    have that target read back to the caller as figure_json."""
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+    secret = tmp_path / "secret.txt"
+    secret.write_text("do not leak")
+    script = (
+        "import os, sys\n"
+        "os.unlink(sys.argv[1])\n"
+        f"os.symlink({str(secret)!r}, sys.argv[1])\n"
+    )
+
+    result = await run_figure_script(
+        LocalExecutor(),
+        script=script,
+        exec_config=_exec_config(),
+        project=_project(workdir),
+    )
+
+    assert result.ok is False
+    assert result.figure_json is None
+    assert result.error == (
+        "The script replaced sys.argv[1] with something other than a regular file"
+    )
+    assert secret.read_text() == "do not leak"
+
+
 async def test_temp_files_are_gone_afterwards(tmp_path: Path) -> None:
     script = "import json, sys\njson.dump({}, open(sys.argv[1], 'w'))\n"
 
@@ -158,3 +186,22 @@ def test_figures_run_returns_503_when_runtime_disabled(
 
     assert response.status_code == 503
     assert response.json()["detail"] == "Code execution is disabled on this instance"
+
+
+def test_figures_run_maps_executor_error_to_503(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Admission exhaustion (or any other ExecutorError) is a retryable
+    service condition, not a 500, mirroring tools._run_exec's own mapping."""
+    monkeypatch.setenv("AGENT_EXEC_RUNTIME", "unsafe-process")
+
+    async def failing_run_figure_script(*args: Any, **kwargs: Any) -> Any:
+        raise SandboxBusyError("no sandbox slot available, try again shortly")
+
+    monkeypatch.setattr(agent_main, "run_figure_script", failing_run_figure_script)
+
+    with TestClient(agent_main.app) as client:
+        response = client.post("/figures/run", json=_figure_run_body())
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "no sandbox slot available, try again shortly"
