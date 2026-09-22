@@ -22,6 +22,7 @@ from prefect.deployments.runner import RunnerDeployment
 from prefect.flows import Flow
 
 from pypsa_app.backend.settings import settings
+from pypsa_app.backend.tasks.dispatch import DEPLOYMENT_NAME, RUN_DEPLOYMENT_NAME
 from pypsa_app.backend.tasks.flows import (
     create_workspace_flow,
     import_network_from_file_flow,
@@ -32,9 +33,6 @@ from pypsa_app.backend.tasks.flows import (
 from pypsa_app.backend.tasks.run_flow import adopt_run_flow, run_workflow_flow
 
 logger = logging.getLogger(__name__)
-
-DEPLOYMENT_NAME = "pypsa-app"
-RUN_DEPLOYMENT_NAME = "pypsa-app-runs"
 
 SERVED_FLOWS: tuple[Flow[Any, Any], ...] = (
     create_workspace_flow,

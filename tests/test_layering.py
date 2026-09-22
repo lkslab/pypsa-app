@@ -202,6 +202,47 @@ def test_monitor_rows_are_written_only_by_monitors() -> None:
     assert not offenders, offenders
 
 
+_TURN_OPENER_ALLOWED_FILES = frozenset(
+    {
+        "pypsa_app/backend/services/agent/turns.py",
+        "pypsa_app/backend/services/agent/resume.py",
+        "pypsa_app/backend/services/agent/subagents.py",
+    }
+)
+
+
+def _agent_message_constructor_calls(path: Path) -> set[str]:
+    """Every `ast.Call` in `path` that is `AgentMessage(...)`."""
+    tree = ast.parse(path.read_text(), filename=str(path))
+    hits: set[str] = set()
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "AgentMessage"
+        ):
+            hits.add("AgentMessage(...)")
+    return hits
+
+
+def test_agent_messages_are_created_only_by_turn_openers() -> None:
+    """`AgentMessage(...)` is constructed only where a turn is opened: `turns.py`
+    (a posted turn), `resume.py` (a resume turn) and `subagents.py` (a child
+    dispatch). A new construction site anywhere else, or one that regresses
+    back to `session.py` now that `open_turn` moved out of it (Task 2 of the
+    architecture-consolidation plan), is caught here instead of drifting back
+    silently.
+    """
+    offenders = {
+        str(path.relative_to(SRC_ROOT)): hits
+        for path in sorted(PYPSA_APP_ROOT.rglob("*.py"))
+        if str(path.relative_to(SRC_ROOT)) not in _TURN_OPENER_ALLOWED_FILES
+        for hits in [_agent_message_constructor_calls(path)]
+        if hits
+    }
+    assert not offenders, offenders
+
+
 def test_plugin_module_is_standalone() -> None:
     """The logger plugin is copied into a run's control directory and
     imported by Snakemake under the workflow's own pixi environment, which

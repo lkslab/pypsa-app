@@ -13,18 +13,30 @@ import asyncio
 import logging
 import uuid
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import AgentMessage, AgentSession, Network, utcnow
+from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.models import (
+    DEFAULT_SESSION_NAME,
+    AgentMessage,
+    AgentSession,
+    Network,
+    User,
+    utcnow,
+)
+from pypsa_app.backend.services.agent.capability import agent_capability
 from pypsa_app.backend.services.agent.client import (
     AgentServiceError,
     TurnEvent,
     stream_turn,
 )
+from pypsa_app.backend.services.agent.errors import SubagentSessionError
+from pypsa_app.backend.services.agent.history import build_history
 from pypsa_app.backend.services.projects.git import (
     anchor_ref,
     commit_tree_of,
@@ -543,3 +555,91 @@ def _persist(message_id: uuid.UUID, acc: _PartsAccumulator) -> None:
         message.cache_read_tokens = acc.cache_read_tokens
         message.cache_write_tokens = acc.cache_write_tokens
         db.commit()
+
+
+# Deferred past every name `monitor_context`'s own import chain needs back from
+# this module (`exec_payload`, `project_networks_payload`, both already defined
+# above): monitors -> bundle -> runs.dispatch -> tasks.dispatch requires the
+# `tasks` package's __init__ to run, which eagerly imports tasks.flows, which
+# imports those two names from this module. Importing monitor_context any
+# earlier in this file re-enters this module mid-initialization and fails.
+from pypsa_app.backend.services.agent.monitors import monitor_context  # noqa: E402
+
+TITLE_MAX_LENGTH = 80
+
+
+class TurnInProgressError(DomainError):
+    """Refused: another message in this session is still streaming."""
+
+    status_code = 409
+
+
+class AssistantUnavailableError(DomainError):
+    """Refused: no LLM provider is configured for the caller."""
+
+    status_code = 409
+
+
+@dataclass(frozen=True)
+class OpenedTurn:
+    """The new assistant message id and the history payload for `TurnRegistry.start`."""
+
+    message_id: uuid.UUID
+    history: list[dict[str, Any]]
+    monitors: dict[str, Any]
+
+
+def derive_title(content: str) -> str:
+    """A one-line session title from the first message."""
+    title = " ".join(content.split())
+    if len(title) > TITLE_MAX_LENGTH:
+        title = title[: TITLE_MAX_LENGTH - 1] + "…"
+    return title
+
+
+def open_turn(
+    db: Session, session: AgentSession, user: User, content: str
+) -> OpenedTurn:
+    """The sync block of posting a message: validate, persist, and hand back
+    what `TurnRegistry.start` needs.
+
+    Refuses a disabled assistant or a session already mid-turn. Titles a
+    still-default-named session from its first message, adds the user and
+    streaming assistant messages, commits, and returns the assistant message
+    id with the history `TurnRegistry.start` sends onward.
+
+    Refuses a subagent's own child session outright: the resume path that
+    carries its monitor's outcome to the parent never goes through here, so a
+    posted user message on one is never legitimate.
+    """
+    if session.subagent_name is not None:
+        msg = "This session belongs to a subagent and is read-only."
+        raise SubagentSessionError(msg)
+    if agent_capability(db, user.id).state != "ready":
+        msg = "The assistant is not configured. Set an LLM provider in Settings."
+        raise AssistantUnavailableError(msg)
+    if any(m.status == "streaming" for m in session.messages):
+        msg = "A turn is already running in this session"
+        raise TurnInProgressError(msg)
+
+    if not session.messages and session.name == DEFAULT_SESSION_NAME:
+        session.name = derive_title(content) or DEFAULT_SESSION_NAME
+
+    user_message = AgentMessage(
+        session_id=session.id,
+        role="user",
+        parts={"version": 1, "parts": [{"type": "text", "text": content}]},
+    )
+    assistant_message = AgentMessage(
+        session_id=session.id, role="assistant", parts={}, status="streaming"
+    )
+    db.add_all([user_message, assistant_message])
+    session.updated_at = utcnow()
+    db.commit()
+    db.refresh(session)
+
+    return OpenedTurn(
+        message_id=assistant_message.id,
+        history=build_history(session),
+        monitors=monitor_context(db, session),
+    )

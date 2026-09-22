@@ -38,7 +38,7 @@ from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent import resume as resume_module
 from pypsa_app.backend.services.agent.monitors import Delivery
-from pypsa_app.backend.services.agent.session import open_turn
+from pypsa_app.backend.services.agent.turns import open_turn
 from pypsa_app.backend.services.runs import storage
 from tests.helpers.flows import new_flow_run
 from tests.helpers.networks import add_network as _add_network_row
