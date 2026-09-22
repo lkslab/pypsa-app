@@ -1,4 +1,4 @@
-"""baseline_profile: pure port of zygon's workspace.py profile/render helpers."""
+"""baseline: pure port of zygon's workspace.py profile/render helpers."""
 
 from pathlib import Path
 
@@ -6,7 +6,7 @@ import pytest
 import yaml
 
 from pypsa_app.backend.referee.bundle import Invocation, VerifyNetwork
-from pypsa_app.backend.services.agent.baseline_profile import (
+from pypsa_app.backend.services.agent.baseline import (
     DEFAULT_VARIANT,
     BaselineProfile,
     ProfileError,

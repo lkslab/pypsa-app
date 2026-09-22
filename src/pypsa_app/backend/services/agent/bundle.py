@@ -37,7 +37,7 @@ from pypsa_app.backend.referee.report import check_report
 from pypsa_app.backend.referee.tracker import check_tracker, settled_value
 from pypsa_app.backend.referee.verdict import Verdict
 from pypsa_app.backend.services.agent.artifacts import read_artifact
-from pypsa_app.backend.services.agent.baseline_profile import (
+from pypsa_app.backend.services.agent.baseline import (
     DEFAULT_VARIANT,
     deep_set,
     effective_config,

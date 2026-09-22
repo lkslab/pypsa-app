@@ -173,8 +173,7 @@ Pydantic schemas for API request/response models.
 Agent-facing services: sessions, turns, figures, reports, artifacts.
 
 - `artifacts.py`: Artifact service: report.md (the session's report row), tracker.yaml, bundle.yaml (both session-dir files).
-- `baseline.py`: Baseline runs: finding or dispatching a project's reference run per model.
-- `baseline_profile.py`: Baseline execution profiles: what a baseline run needs to invoke a model the same way its Snakefile does.
+- `baseline.py`: Baseline execution profiles and runs: what a baseline run needs to invoke a model the same way its Snakefile does, and finding or dispatching a project's reference run per model.
 - `bundle.py`: Turning a verified bundle into a normal app run.
 - `capability.py`: Whether the assistant is usable, and which models it may run.
 - `client.py`: HTTP client for the agent service. Mirrors the Snakedispatch client shape.
