@@ -165,7 +165,7 @@ def test_reading_frames_never_builds_the_network(
     full `pypsa.Network` build.
 
     Patches the deepest build seam, `PyPSA.build` itself, rather than
-    `record_module.build_network`: `network_load.load_network` imports
+    `record_module.build_network`: `networks.load.load_network` imports
     `build_network` by name, so a patch on the module attribute never reaches
     that already-bound reference. `PyPSA` is a shared singleton, so patching
     its `build` method catches every path that ends up calling it.

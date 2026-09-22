@@ -151,10 +151,8 @@ def _register(target: Path) -> None:
         run_migrations,
         verify_schema,
     )
-    from pypsa_app.backend.services import (  # noqa: PLC0415
-        network_registration,
-        project_registry,
-    )
+    from pypsa_app.backend.services import project_registry  # noqa: PLC0415
+    from pypsa_app.backend.services.networks import registration  # noqa: PLC0415
     from pypsa_app.backend.services.project import (  # noqa: PLC0415
         ensure_personal_project,
     )
@@ -185,7 +183,7 @@ def _register(target: Path) -> None:
                 click.echo(f"   Project: {project.name} ({target})")
             else:
                 personal_project = ensure_personal_project(db, user)
-                imported = network_registration.register_network_path(
+                imported = registration.register_network_path(
                     db, target, user, personal_project
                 )
                 click.echo(f"   Network: {imported.name} ({target})")

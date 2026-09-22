@@ -16,13 +16,16 @@ import sqlalchemy as sa
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import PayloadTooLargeError, UnsupportedSourceError
 from pypsa_app.backend.models import Network, Project, User
-from pypsa_app.backend.services.network_import import (
+from pypsa_app.backend.services.networks.importer import (
     check_source_suffix,
     commit_imported_network,
     import_network_file,
 )
-from pypsa_app.backend.services.network_info import extract_network_info
-from pypsa_app.backend.services.uploads import make_temp_path, stream_to_file_with_limit
+from pypsa_app.backend.services.networks.info import extract_network_info
+from pypsa_app.backend.services.networks.uploads import (
+    make_temp_path,
+    stream_to_file_with_limit,
+)
 from pypsa_app.backend.settings import settings
 
 # --- stream_to_file_with_limit -------------------------------------------
@@ -247,7 +250,7 @@ def test_a_failed_row_build_takes_the_record_back_down(
         raise ValueError(msg)
 
     monkeypatch.setattr(
-        "pypsa_app.backend.services.network_import.extract_network_info", _boom
+        "pypsa_app.backend.services.networks.importer.extract_network_info", _boom
     )
 
     with pytest.raises(ValueError, match="metadata parse failed"):

@@ -165,13 +165,6 @@ Pydantic schemas for API request/response models.
 - `email.py`: Email notification service using SMTP.
 - `figure_bundles.py`: Custom figure bundles: `.pypsa-app/figures/<id>/` dirs holding `figure.json`, `generate.py` and `meta.json`, written and validated only by the api.
 - `figure_spec.py`: Validates a figure.json chart artifact: an ECharts option plus its datasets.
-- `guest_stat.py`: Decode guest-written pseudo-symlinks left behind by a run microVM.
-- `network_import.py`: Converting a source file into a record and filing the row for it.
-- `network_info.py`: Pure pypsa -> pandas extraction, no DB, no filesystem.
-- `network_load.py`: Loading a `pypsa.Network` back out of a record.
-- `network_queries.py`: Listing, filtering, and deleting network rows.
-- `network_query.py`: Read-only ad hoc SQL over a record, for the agent's `query_network` tool.
-- `network_registration.py`: Registering a network file that already lives on the user's own disk.
 - `project.py`: Project listing, creation and the cascade that empties one on delete.
 - `project_members.py`: Project-membership service: add, promote/demote, remove and search members.
 - `project_registry.py`: Adopting a directory on this machine as a project.
@@ -190,7 +183,6 @@ Pydantic schemas for API request/response models.
 - `runtime_settings.py`: Generic runtime settings store and agent LLM config resolution.
 - `spawners.py`: Boot-time verification of both spawners, and the shared health payload shape each one answers with.
 - `tasks.py`: The caller's owned background tasks, listed with a live Prefect state.
-- `uploads.py`: Streaming an incoming network file to disk under a size limit.
 - `users.py`: Users service: admin list/stats/create/role/approve/reset/disable/enable/delete.
 - `workdir_git.py`: Read-only git access to a project's workflow clone.
 - `workspace.py`: Ground-truth pin for a project's workflow clone.
@@ -228,6 +220,19 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 The map lens: what is lens-specific and nothing shared.
 
 - `catalog.py`: The map lens' source catalog: which columns a component type can be sized/colored by.
+
+### src/pypsa_app/backend/services/networks
+
+Network import, registration, loading and the read-only query door.
+
+- `guest_stat.py`: Decode guest-written pseudo-symlinks left behind by a run microVM.
+- `importer.py`: Converting a source file into a record and filing the row for it.
+- `info.py`: Pure pypsa -> pandas extraction, no DB, no filesystem.
+- `load.py`: Loading a `pypsa.Network` back out of a record.
+- `queries.py`: Listing, filtering, and deleting network rows.
+- `registration.py`: Registering a network file that already lives on the user's own disk.
+- `sql.py`: Read-only ad hoc SQL over a record, for the agent's `query_network` tool.
+- `uploads.py`: Streaming an incoming network file to disk under a size limit.
 
 ### src/pypsa_app/backend/services/plots
 

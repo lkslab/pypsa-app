@@ -26,13 +26,16 @@ from pypsa_app.backend.services.figure_bundles import (
     FigureBundleError,
     regenerate_bundle,
 )
-from pypsa_app.backend.services.network_import import (
+from pypsa_app.backend.services.networks.importer import (
     check_source_suffix,
     commit_imported_network,
     import_network_file,
 )
+from pypsa_app.backend.services.networks.uploads import (
+    make_temp_path,
+    stream_to_file_with_limit,
+)
 from pypsa_app.backend.services.project_registry import clone_and_register
-from pypsa_app.backend.services.uploads import make_temp_path, stream_to_file_with_limit
 from pypsa_app.backend.services.workspace import (
     clone_workspace,
     record_workspace_failure,

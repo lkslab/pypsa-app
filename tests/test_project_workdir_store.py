@@ -22,8 +22,8 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import PayloadTooLargeError, UnsupportedSourceError
 from pypsa_app.backend.models import Project, Run, User
 from pypsa_app.backend.services.backend_registry import BackendRegistry
-from pypsa_app.backend.services.guest_stat import guest_symlink_target
-from pypsa_app.backend.services.network_queries import delete_network_and_record
+from pypsa_app.backend.services.networks.guest_stat import guest_symlink_target
+from pypsa_app.backend.services.networks.queries import delete_network_and_record
 from pypsa_app.backend.services.project import delete_project_cascade
 from pypsa_app.backend.services.project_workdir import (
     BASELINES_DIR,

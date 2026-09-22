@@ -3,8 +3,8 @@
 The local-mode counterpart to uploading: the file is read where it is, never
 moved or written to, and what the app keeps is the record it converts the file
 into. Registering the same path again re-reads it onto the existing row
-instead of forking a second one. Builds on `network_import`, never the other
-way around.
+instead of forking a second one. Builds on `networks.importer`, never the
+other way around.
 """
 
 from __future__ import annotations
@@ -18,12 +18,12 @@ from sqlalchemy import select
 
 from pypsa_app.backend.errors import RegistrationError
 from pypsa_app.backend.models import Network
-from pypsa_app.backend.services.network_import import (
+from pypsa_app.backend.services.networks.importer import (
     _apply_network_info,
     _write_record,
     import_network_file,
 )
-from pypsa_app.backend.services.network_info import extract_network_info
+from pypsa_app.backend.services.networks.info import extract_network_info
 from pypsa_app.backend.services.record import (
     ACCEPTED_SOURCE_SUFFIXES,
     SUPPORTED_SOURCE_SUFFIXES,

@@ -61,8 +61,8 @@ from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services.backend_registry import BackendRegistry
 from pypsa_app.backend.services.config_deviations import compute_deviations
 from pypsa_app.backend.services.figure_bundles import FigureBundleError, read_bundle
-from pypsa_app.backend.services.network_import import commit_imported_network
-from pypsa_app.backend.services.network_queries import network_response
+from pypsa_app.backend.services.networks.importer import commit_imported_network
+from pypsa_app.backend.services.networks.queries import network_response
 from pypsa_app.backend.services.project import (
     PersonalProjectError,
     create_project,

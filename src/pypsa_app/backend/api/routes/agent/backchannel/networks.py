@@ -23,8 +23,8 @@ from pypsa_app.backend.schemas.agent import (
     AgentNetworkQueryResponse,
 )
 from pypsa_app.backend.schemas.project import PromoteRequest
-from pypsa_app.backend.services.network_import import commit_imported_network
-from pypsa_app.backend.services.network_query import query_record
+from pypsa_app.backend.services.networks.importer import commit_imported_network
+from pypsa_app.backend.services.networks.sql import query_record
 from pypsa_app.backend.services.project_workdir import promote_network
 
 logger = logging.getLogger(__name__)

@@ -48,13 +48,13 @@ from pypsa_app.backend.services.map.catalog import (
     network_map_sources,
     network_source_values,
 )
-from pypsa_app.backend.services.network_load import load_network
-from pypsa_app.backend.services.network_queries import (
+from pypsa_app.backend.services.networks.load import load_network
+from pypsa_app.backend.services.networks.queries import (
     delete_network_and_record,
     list_networks_page,
     network_response,
 )
-from pypsa_app.backend.services.network_registration import register_network_path
+from pypsa_app.backend.services.networks.registration import register_network_path
 from pypsa_app.backend.services.record import component_page
 from pypsa_app.backend.services.statistics.frames import network_map_frames
 from pypsa_app.backend.services.statistics.geo import network_map

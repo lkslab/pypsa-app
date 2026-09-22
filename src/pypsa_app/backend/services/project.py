@@ -40,7 +40,7 @@ from pypsa_app.backend.schemas.project import (
 )
 from pypsa_app.backend.services import run_control
 from pypsa_app.backend.services.agent.session import delete_agent_session
-from pypsa_app.backend.services.network_queries import delete_network_and_record
+from pypsa_app.backend.services.networks.queries import delete_network_and_record
 from pypsa_app.backend.services.project_workdir import (
     delete_project_dir,
     delete_report_file,

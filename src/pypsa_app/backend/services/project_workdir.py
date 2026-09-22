@@ -23,12 +23,18 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from pypsa_app.backend.errors import DomainError, UnsupportedSourceError
-from pypsa_app.backend.services.guest_stat import guest_symlink_target, read_guest_stat
-from pypsa_app.backend.services.network_import import (
+from pypsa_app.backend.services.networks.guest_stat import (
+    guest_symlink_target,
+    read_guest_stat,
+)
+from pypsa_app.backend.services.networks.importer import (
     check_source_suffix,
     import_network_file,
 )
-from pypsa_app.backend.services.uploads import make_temp_path, stream_to_file_with_limit
+from pypsa_app.backend.services.networks.uploads import (
+    make_temp_path,
+    stream_to_file_with_limit,
+)
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.validation import InvalidPathError, validate_path
 from snakedispatch.control import APP_DIR

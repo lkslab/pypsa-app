@@ -11,7 +11,7 @@ from pypsa_app.backend.referee.bundle import ModelName
 from pypsa_app.backend.referee.verdict import Stage, Verdict
 from pypsa_app.backend.schemas.common import ListMeta
 from pypsa_app.backend.schemas.run import RunJobFailure
-from pypsa_app.backend.services.network_query import QUERY_SQL_MAX_CHARS
+from pypsa_app.backend.services.networks.sql import QUERY_SQL_MAX_CHARS
 
 
 class TextPart(BaseModel):

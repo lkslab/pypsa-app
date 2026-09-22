@@ -21,7 +21,7 @@ from pypsa_app.backend.api.routes.networks import local_router
 from pypsa_app.backend.api.routes.networks import router as networks_router
 from pypsa_app.backend.errors import RegistrationError
 from pypsa_app.backend.models import Network, Project, User
-from pypsa_app.backend.services.network_registration import register_network_path
+from pypsa_app.backend.services.networks.registration import register_network_path
 from pypsa_app.backend.services.project import ensure_personal_project
 from pypsa_app.backend.settings import settings
 
@@ -275,7 +275,7 @@ def test_a_refresh_that_fails_after_writing_leaves_no_orphan_record(
         raise ValueError(msg)
 
     monkeypatch.setattr(
-        "pypsa_app.backend.services.network_registration.extract_network_info", _boom
+        "pypsa_app.backend.services.networks.registration.extract_network_info", _boom
     )
 
     user = system_user(db)
