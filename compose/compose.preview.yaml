@@ -22,13 +22,14 @@ services:
       # Previews keep the single seeded admin; compose.test.yaml turns registration on.
       AUTH_REGISTRATION_ENABLED: "false"
       TRUST_CLOUDFLARE_IP: "true"
-      # Deployments run the real workflow, not the test fixture. This overrides the
-      # fixture default compose.test.yaml sets, so dev.pypsa.org and the pr-<n>
-      # previews clone real pypsa-eur; the bare test stack (no preview overlay)
-      # keeps the fixture. Needs WORKFLOW_REPO_TOKEN in --env-file for the private
-      # fork. Migrate to the model registry's default once issue #97 ships.
-      DEFAULT_WORKFLOW_REPO: https://github.com/lkslab/pypsa-eur
-      DEFAULT_WORKFLOW_REF: 82b13507314c2fbc5dd8b6c3a3ea99198ad98488
+      # Deployments run the real workflow, not the test fixture: override the
+      # fixture DEFAULT_WORKFLOW compose.test.yaml sets with the "pypsa-eur"
+      # catalog id, so dev.pypsa.org and the pr-<n> previews resolve to the real
+      # fork (the catalog supplies its repo and pinned ref). The bare test stack
+      # (no preview overlay) keeps the fixture. Cloning the private fork needs
+      # PYPSA_EUR_WORKFLOW_TOKEN in preview.env, which the prefect-worker (the
+      # container that clones) reads via env_file.
+      DEFAULT_WORKFLOW: pypsa-eur
     # No host port; traefik reaches the container on the shared network.
     ports: !override []
     # Image already carries src; one shared data volume replaces the ../data and
