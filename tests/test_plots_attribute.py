@@ -359,6 +359,23 @@ def test_time_series_of_a_mean_rule_input_matches_the_switchable_frame(
         assert actual[step] == pytest.approx(float(value), abs=1e-6)
 
 
+def test_automatic_step_gives_per_snapshot_buckets_on_a_short_horizon(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    """No `step` at all - the client's "Automatic" option - must still
+    resolve to a genuine multi-bucket series here, not the map lens' own
+    whole-horizon `"all"` default: the fixture's 6-hour span is well under
+    the plots package's own automatic-default snapshot threshold (72h).
+    """
+    n = dispatch_network()
+    network_id = write_record_network(n, tmp_path)
+    plots = PlotsClient(TestClient(app), network_id)
+
+    body = plots.render("attribute", component="Load", source="p_set", over="time")
+
+    assert len(body["frame"]["rows"]) == 6
+
+
 def _store_network() -> pypsa.Network:
     """Two stores sharing `e_set`, an `MWh` (sum-rule) time-varying input."""
     n = pypsa.Network()

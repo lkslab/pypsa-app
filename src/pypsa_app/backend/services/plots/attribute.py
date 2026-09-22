@@ -42,6 +42,7 @@ from pypsa_app.backend.services.plots.base import (
     PlotKind,
     PlotParameterError,
     ResultsRequiredError,
+    automatic_step,
 )
 from pypsa_app.backend.services.plots.options import (
     categorical_bar,
@@ -324,7 +325,11 @@ def _time_frame(
     rows: list[dict[str, object]],
 ) -> pd.DataFrame:
     is_datetime = sql.snapshot_is_timestamp
-    effective_step = time.effective_step(params.step, is_datetime=is_datetime)
+    step = params.step
+    if step is None:
+        horizon = time.horizon(time.axis(sql), is_datetime=is_datetime)
+        step = automatic_step(horizon, is_datetime=is_datetime)
+    effective_step = time.effective_step(step, is_datetime=is_datetime)
     window = Window(is_datetime=is_datetime, step=effective_step, start=None, end=None)
     how = source_aggregation(resolved.unit)
 

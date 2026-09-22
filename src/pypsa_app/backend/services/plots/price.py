@@ -23,7 +23,12 @@ from typing import TYPE_CHECKING, Any, Literal
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field
 
-from pypsa_app.backend.services.plots.base import ChartType, FrameDefaults, PlotKind
+from pypsa_app.backend.services.plots.base import (
+    ChartType,
+    FrameDefaults,
+    PlotKind,
+    automatic_step,
+)
 from pypsa_app.backend.services.plots.options import time_series
 from pypsa_app.backend.services.statistics import time
 from pypsa_app.backend.services.statistics.geo import resolve_bus_carrier
@@ -72,7 +77,11 @@ def _marginal_price_frame(sql: RecordSQL, params: MarginalPriceParams) -> pd.Dat
         return _empty_frame(resolved)
 
     is_datetime = sql.snapshot_is_timestamp
-    effective_step = time.effective_step(params.step, is_datetime=is_datetime)
+    step = params.step
+    if step is None:
+        horizon = time.horizon(time.axis(sql), is_datetime=is_datetime)
+        step = automatic_step(horizon, is_datetime=is_datetime)
+    effective_step = time.effective_step(step, is_datetime=is_datetime)
     window = Window(is_datetime=is_datetime, step=effective_step, start=None, end=None)
     bucketed = bucketed_axis(sql, window)
     steps_meta, step_start_to_label = steps_metadata(bucketed, window)

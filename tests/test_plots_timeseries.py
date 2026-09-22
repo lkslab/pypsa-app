@@ -186,6 +186,17 @@ def test_energy_balance_option_has_no_title(dispatched: Dispatched) -> None:
     assert "title" not in body_total["option"]
 
 
+def test_energy_balance_automatic_step_gives_per_snapshot_buckets(
+    dispatched: Dispatched,
+) -> None:
+    """No `step` (the client's "Automatic" option) on the 6-hour fixture must
+    still bucket per snapshot, not collapse to the map lens' `"all"` default.
+    """
+    body = dispatched.solved.render("energy_balance", bus_carrier="AC", per="step")
+    steps = {row[0] for row in body["frame"]["rows"]}
+    assert len(steps) == 6
+
+
 def test_energy_balance_frame_defaults_unit_matches_the_option_axis(
     app: FastAPI, tmp_path: Path
 ) -> None:
@@ -303,6 +314,14 @@ def test_transmission_flow_matches_pypsa_statistics(dispatched: Dispatched) -> N
             )
 
 
+def test_transmission_flow_automatic_step_gives_per_snapshot_buckets(
+    dispatched: Dispatched,
+) -> None:
+    body = dispatched.solved.render("transmission", bus_carrier="AC", value="flow")
+    steps = {row[0] for row in body["frame"]["rows"]}
+    assert len(steps) == 6
+
+
 def test_transmission_flow_on_unsolved_record_is_422(dispatched: Dispatched) -> None:
     res = dispatched.unsolved.get("transmission", value="flow")
     assert res.status_code == 422, res.text
@@ -384,6 +403,13 @@ def test_marginal_price_option_has_no_title(dispatched: Dispatched) -> None:
     body = dispatched.solved.render("marginal_price", bus_carrier="AC")
     assert "title" not in body["option"]
     assert body["option"]["series"][0]["name"] == "AC"
+
+
+def test_marginal_price_automatic_step_gives_per_snapshot_buckets(
+    dispatched: Dispatched,
+) -> None:
+    body = dispatched.solved.render("marginal_price", bus_carrier="AC")
+    assert len(body["frame"]["rows"]) == 6
 
 
 def _inject_marginal_price_coverage_gap(

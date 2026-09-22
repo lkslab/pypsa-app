@@ -15,15 +15,16 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any, Literal, NotRequired, TypedDict
 
+import pandas as pd
 from pydantic import BaseModel
 
 from pypsa_app.backend.errors import DomainError
 
 if TYPE_CHECKING:
-    import pandas as pd
     from pydantic import ValidationError
 
     from pypsa_app.backend.services.record import RecordSQL
+    from pypsa_app.backend.services.statistics.time import MapHorizon, Step
 
 __all__ = [
     "BatchErrorPayload",
@@ -37,9 +38,42 @@ __all__ = [
     "RenderResult",
     "ResultsRequiredError",
     "UnknownPlotKindError",
+    "automatic_step",
 ]
 
 ChartType = Literal["bar", "horizontal_bar", "stacked_bar", "line", "area", "heatmap"]
+
+# `automatic_step`'s own span thresholds - the old `map_time.pick_step`'s,
+# with the deleted `"h"` step mapped to its successor `"snapshot"`.
+_HOUR_THRESHOLD = 72.0
+_DAY_THRESHOLD = 24.0 * 90.0
+
+
+def automatic_step(horizon: MapHorizon | None, *, is_datetime: bool) -> Step:
+    """The step a plot kind resolves its own `params.step is None` to.
+
+    The map lens' `time.effective_step` reads a missing step as `"all"` (one
+    whole-horizon bucket) because the map's own scrubber always names a
+    resolution explicitly. A plot kind's "Automatic" option
+    (`frontend/.../ParamsPopover.tsx`) instead omits `step` to ask the
+    backend to pick a sensible resolution for the horizon - a client-facing
+    default a plot keeps and the map does not. Always `"snapshot"` off a
+    non-timestamp axis; otherwise `"snapshot"` up to 72h, `"D"` up to 90
+    days, `"W"` beyond (an empty `horizon` reads as a zero-hour span, so it
+    resolves to `"snapshot"` too).
+    """
+    if not is_datetime:
+        return "snapshot"
+    span_hours = 0.0
+    if horizon is not None:
+        span_hours = (
+            pd.Timestamp(horizon["end"]) - pd.Timestamp(horizon["start"])
+        ).total_seconds() / 3600.0
+    if span_hours <= _HOUR_THRESHOLD:
+        return "snapshot"
+    if span_hours <= _DAY_THRESHOLD:
+        return "D"
+    return "W"
 
 
 class FrameDefaults(TypedDict):

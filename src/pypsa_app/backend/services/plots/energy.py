@@ -31,7 +31,12 @@ from pydantic import (
     model_validator,
 )
 
-from pypsa_app.backend.services.plots.base import ChartType, FrameDefaults, PlotKind
+from pypsa_app.backend.services.plots.base import (
+    ChartType,
+    FrameDefaults,
+    PlotKind,
+    automatic_step,
+)
 from pypsa_app.backend.services.plots.options import categorical_bar, time_series
 from pypsa_app.backend.services.statistics import time
 from pypsa_app.backend.services.statistics.frames import (
@@ -169,7 +174,11 @@ def _step_frame(
     is_datetime: bool,
 ) -> pd.DataFrame | None:
     """`None` when the horizon has no steps to bucket into."""
-    effective_step = time.effective_step(params.step, is_datetime=is_datetime)
+    step = params.step
+    if step is None:
+        horizon = time.horizon(time.axis(sql), is_datetime=is_datetime)
+        step = automatic_step(horizon, is_datetime=is_datetime)
+    effective_step = time.effective_step(step, is_datetime=is_datetime)
     window = Window(is_datetime=is_datetime, step=effective_step, start=None, end=None)
     bucketed = bucketed_axis(sql, window)
     steps_meta, step_start_to_label = steps_metadata(bucketed, window)
