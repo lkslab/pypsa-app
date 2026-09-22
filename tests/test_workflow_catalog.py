@@ -1,0 +1,90 @@
+"""The workflow catalog: which model ids map to a repo, pinned ref and token.
+
+`pinned_ref` for pypsa-eur must track the workflows/pypsa-eur submodule
+gitlink, so that assertion reads the gitlink straight from git instead of
+hardcoding the sha, and skips when the checkout has none (e.g. an sdist build
+with no .git). Relocated from test_workspace_defaults.py's
+test_default_workflow_ref_matches_the_submodule_gitlink.
+"""
+
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from pypsa_app.backend.workflow_catalog import (
+    CATALOG,
+    catalog_entries,
+    entry_for_url,
+    get_entry,
+    supported_ids,
+)
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _submodule_pin() -> str | None:
+    result = subprocess.run(
+        ["git", "ls-tree", "HEAD", "workflows/pypsa-eur"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0 or not result.stdout.strip():
+        return None
+    # "160000 commit <sha>\tworkflows/pypsa-eur"
+    fields = result.stdout.strip().split()
+    return fields[2] if len(fields) >= 3 else None
+
+
+def test_get_entry_returns_the_entry_for_a_known_id() -> None:
+    entry = get_entry("pypsa-eur")
+    assert entry is not None
+    assert entry.model == "pypsa-eur"
+    assert entry.repo_url == "https://github.com/lkslab/pypsa-eur"
+    assert entry.display_name == "PyPSA-Eur"
+    assert entry.token_setting == "pypsa_eur_workflow_token"
+    assert entry.private is True
+
+
+def test_get_entry_returns_none_for_an_unknown_id() -> None:
+    assert get_entry("not-a-model") is None
+
+
+def test_get_entry_returns_none_for_pypsa_earth() -> None:
+    # The catalog is keyed by ModelName but is not total over it: pypsa-earth
+    # deliberately has no entry yet.
+    assert get_entry("pypsa-earth") is None
+
+
+def test_catalog_entries_lists_exactly_the_curated_set() -> None:
+    entries = catalog_entries()
+    assert [entry.model for entry in entries] == ["pypsa-eur"]
+    assert entries == list(CATALOG.values())
+
+
+def test_entry_for_url_matches_with_and_without_dot_git_suffix() -> None:
+    plain = entry_for_url("https://github.com/lkslab/pypsa-eur")
+    suffixed = entry_for_url("https://github.com/lkslab/pypsa-eur.git")
+    assert plain is not None
+    assert suffixed is not None
+    assert plain.model == "pypsa-eur"
+    assert suffixed.model == "pypsa-eur"
+
+
+def test_entry_for_url_rejects_a_same_host_different_path_url() -> None:
+    assert entry_for_url("https://github.com/lkslab/pypsa-earth") is None
+
+
+def test_supported_ids_lists_the_curated_ids() -> None:
+    assert supported_ids() == ["pypsa-eur"]
+
+
+def test_pinned_ref_matches_the_submodule_gitlink() -> None:
+    pin = _submodule_pin()
+    if pin is None:
+        pytest.skip("no git checkout with the workflows/pypsa-eur gitlink")
+    entry = get_entry("pypsa-eur")
+    assert entry is not None
+    assert entry.pinned_ref == pin
