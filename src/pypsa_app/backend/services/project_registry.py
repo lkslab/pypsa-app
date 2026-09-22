@@ -26,7 +26,10 @@ from pypsa_app.backend.schemas.project import DirectoryEntry, DirectoryListingRe
 from pypsa_app.backend.services import workdir_git
 from pypsa_app.backend.services.project_workdir import ensure_app_dir, exclude_app_dir
 from pypsa_app.backend.services.record import SUPPORTED_SOURCE_SUFFIXES
-from pypsa_app.backend.utils.validation import is_http_git_url
+from pypsa_app.backend.services.workspace import (
+    WorkspaceRequestError,
+    resolve_workflow_selection,
+)
 from snakedispatch.control import APP_DIR
 
 if TYPE_CHECKING:
@@ -82,12 +85,13 @@ def clone_and_register(
     """
     target = Path(path)
     _validate_clone_target(target)
-    if not is_http_git_url(workflow_url):
-        msg = "workflow must be an http(s) git URL"
-        raise RegistrationError(422, msg)
+    try:
+        resolved_url, resolved_ref = resolve_workflow_selection(workflow_url, ref)
+    except WorkspaceRequestError as exc:
+        raise RegistrationError(exc.status_code, exc.detail) from exc
 
     try:
-        workdir_git.clone_repo(workflow_url, target, ref)
+        workdir_git.clone_repo(resolved_url, target, resolved_ref)
     except GitError as exc:
         raise RegistrationError(422, f"clone failed: {exc}") from exc
 

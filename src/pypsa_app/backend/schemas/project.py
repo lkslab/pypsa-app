@@ -133,8 +133,9 @@ class PromoteRequest(BaseModel):
 class WorkspaceCreateRequest(BaseModel):
     """Create a project workspace by cloning ``workflow`` at ``ref``.
 
-    A falsy ``workflow`` (absent or empty) falls back to the app's default
-    workflow on an unpinned project.
+    ``workflow`` accepts a catalog model id or an http(s) git URL (unambiguous
+    since a URL has a scheme). A falsy value (absent or empty) falls back to
+    the app's default workflow on an unpinned project.
     """
 
     workflow: str | None = None

@@ -357,8 +357,9 @@ class AgentNetworkQueryResponse(BaseModel):
 class AgentWorkspaceCreate(BaseModel):
     """Create the session project's workspace, cloning ``workflow`` at ``ref``.
 
-    A null ``workflow`` falls back to the project's pinned workflow, or the
-    app's default workflow when the project has no pin yet.
+    ``workflow`` accepts a catalog model id or an http(s) git URL (unambiguous
+    since a URL has a scheme). A null value falls back to the project's pinned
+    workflow, or the app's default workflow when the project has no pin yet.
     """
 
     workflow: str | None = None

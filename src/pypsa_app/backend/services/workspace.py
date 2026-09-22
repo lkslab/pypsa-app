@@ -20,6 +20,7 @@ from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.services import project_workdir, workdir_git
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.validation import is_http_git_url
+from pypsa_app.backend.workflow_catalog import get_entry, supported_ids
 
 if TYPE_CHECKING:
     import uuid
@@ -178,26 +179,52 @@ def ensure_ground_truth(db: Session, project: Project) -> str | None:
     return sha
 
 
-def resolve_workspace_workflow(project: Project, workflow: str | None) -> str:
-    """The workflow url to clone, validated. 409 on a pin conflict, 422 on a bad url.
+def resolve_workflow_selection(
+    workflow: str | None, ref: str | None
+) -> tuple[str, str | None]:
+    """The (url, ref) a `workflow`/`ref` request pair resolves to, project-independent.
 
-    Shared with the agent back-channel so both surfaces validate identically. A
-    pinned project accepts a matching url and rejects a different one. An
-    unpinned project falls back to the app's default workflow, trusted and
-    skipping the url check, when none is passed, otherwise requires an http(s)
-    url.
+    The one choke point every workspace-pinning path routes through, shared by
+    the project route, the agent back-channel and local registration. In order:
+
+    1. A falsy `workflow` substitutes `settings.default_workflow`, remembering
+       that the selection came from the default (a local flag) rather than the
+       caller.
+    2. A catalog id resolves to the entry's `repo_url`; the caller's own `ref`
+       overrides the entry's `pinned_ref` when given, but `default_workflow_ref`
+       never applies to a catalog id even on the default path.
+    3. An http(s) URL passes through as-is; its ref is the caller's own `ref`
+       when given, else `default_workflow_ref` but only when this URL came from
+       the default-substitution path (a raw URL the caller typed themselves
+       never picks up the default ref).
+    4. Anything else is a 422 naming the supported catalog ids and stating that
+       an http(s) git URL is also accepted.
     """
-    if project.workflow_url is not None:
-        if workflow and workflow != project.workflow_url:
-            raise WorkspaceRequestError(
-                409, "project is already pinned to a different workflow"
-            )
-        return project.workflow_url
-    if not workflow:
-        return settings.default_workflow_repo
-    if not is_http_git_url(workflow):
-        raise WorkspaceRequestError(422, "workflow must be an http(s) git URL")
-    return workflow
+    selection = workflow
+    from_default = False
+    if not selection:
+        selection = settings.default_workflow
+        from_default = True
+
+    entry = get_entry(selection)
+    if entry is not None:
+        return entry.repo_url, ref if ref is not None else entry.pinned_ref
+
+    if is_http_git_url(selection):
+        if ref is not None:
+            return selection, ref
+        return selection, settings.default_workflow_ref if from_default else None
+
+    msg = (
+        f"unknown workflow {selection!r}: expected one of {supported_ids()} "
+        "or an http(s) git URL"
+    )
+    raise WorkspaceRequestError(422, msg)
+
+
+def default_workflow_url() -> str:
+    """The url `settings.default_workflow` resolves to."""
+    return resolve_workflow_selection(None, None)[0]
 
 
 def pin_workspace_workflow(
@@ -210,23 +237,31 @@ def pin_workspace_workflow(
     the clone lands: the agent's project narration branches on `workflow_url`
     to tell a materializing clone apart from a genuinely unpinned project, so
     that field has to be true for the whole clone window, not just at the end
-    of it. A no-op on an already-pinned project (`resolve_workspace_workflow`
-    already validated or rejected the request); `clone_workspace` still owns
-    `workflow_sha`.
+    of it. `clone_workspace` still owns `workflow_sha`.
+
+    An explicit `workflow` is resolved and compared against a pinned project's
+    `workflow_url` — so a catalog id resolving to the pinned url is accepted (a
+    no-op) and a different resolved url 409s. A falsy `workflow` on an already-
+    pinned project skips resolution entirely and returns the existing pin
+    as-is, a requeue rather than a fresh default-substitution: the default only
+    ever applies to an unpinned project. An unpinned project resolves the
+    request (falling back to the default when `workflow` is falsy) and writes
+    the resolved (url, ref).
 
     Returns the effective (url, ref) pin — the one just written, or the one
     already on the row — so a caller queues the clone for exactly that pin
     rather than the request's own (possibly stale or absent) ref.
-
-    A default-repo fallback (no workflow, unpinned project) with no explicit ref
-    pins settings.default_workflow_ref rather than None, so the clone lands on
-    the fork's known-good commit. An explicit workflow or ref is untouched.
     """
-    workflow_url = resolve_workspace_workflow(project, workflow)
-    if project.workflow_url is None:
-        if not workflow and ref is None:
-            ref = settings.default_workflow_ref
-        project.workflow_url = workflow_url
-        project.workflow_ref = ref
-        db.commit()
+    if project.workflow_url is not None:
+        if workflow:
+            workflow_url, _ = resolve_workflow_selection(workflow, ref)
+            if workflow_url != project.workflow_url:
+                raise WorkspaceRequestError(
+                    409, "project is already pinned to a different workflow"
+                )
+        return project.workflow_url, project.workflow_ref
+    workflow_url, resolved_ref = resolve_workflow_selection(workflow, ref)
+    project.workflow_url = workflow_url
+    project.workflow_ref = resolved_ref
+    db.commit()
     return workflow_url, project.workflow_ref
