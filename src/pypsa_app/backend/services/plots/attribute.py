@@ -41,15 +41,15 @@ from pypsa_app.backend.services.plots.base import (
     FrameDefaults,
     PlotKind,
     PlotParameterError,
+    PlotStep,
     ResultsRequiredError,
-    automatic_step,
+    resolve_step,
 )
 from pypsa_app.backend.services.plots.options import (
     categorical_bar,
     heatmap,
     time_series,
 )
-from pypsa_app.backend.services.statistics import time
 from pypsa_app.backend.services.statistics.metrics import RESULT_OUTPUTS
 from pypsa_app.backend.services.statistics.sources import (
     ResolvedSource,
@@ -104,7 +104,7 @@ class AttributeParams(BaseModel):
     component: str = Field(min_length=1, json_schema_extra={"role": "component"})
     source: str = Field(min_length=1, json_schema_extra={"role": "source"})
     over: Literal["member", "time"] = "member"
-    step: Step | None = Field(default=None, json_schema_extra={"role": "step"})
+    step: PlotStep | None = Field(default=None, json_schema_extra={"role": "step"})
     limit: int = Field(default=30, ge=1, le=200)
     chart: Literal["bar", "horizontal_bar", "line", "area", "heatmap"] = Field(
         default="horizontal_bar", json_schema_extra={"role": "chart"}
@@ -325,11 +325,7 @@ def _time_frame(
     rows: list[dict[str, object]],
 ) -> pd.DataFrame:
     is_datetime = sql.snapshot_is_timestamp
-    step = params.step
-    if step is None:
-        horizon = time.horizon(time.axis(sql), is_datetime=is_datetime)
-        step = automatic_step(horizon, is_datetime=is_datetime)
-    effective_step = time.effective_step(step, is_datetime=is_datetime)
+    effective_step = resolve_step(sql, params.step, is_datetime=is_datetime)
     window = Window(is_datetime=is_datetime, step=effective_step, start=None, end=None)
     how = source_aggregation(resolved.unit)
 

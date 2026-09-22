@@ -27,11 +27,11 @@ from pypsa_app.backend.services.plots.base import (
     ChartType,
     FrameDefaults,
     PlotKind,
+    PlotStep,
     ResultsRequiredError,
-    automatic_step,
+    resolve_step,
 )
 from pypsa_app.backend.services.plots.options import categorical_bar, time_series
-from pypsa_app.backend.services.statistics import time
 from pypsa_app.backend.services.statistics.frames import (
     FLOW_OUTPUTS,
     grouped_output_sum,
@@ -42,7 +42,6 @@ from pypsa_app.backend.services.statistics.metrics import (
     member_port_counts,
 )
 from pypsa_app.backend.services.statistics.time import (
-    Step,
     Window,
     bucketed_axis,
     steps_metadata,
@@ -75,7 +74,7 @@ class TransmissionParams(BaseModel):
         default=None, json_schema_extra={"role": "bus_carrier"}
     )
     value: Literal["capacity", "flow"] = "capacity"
-    step: Step | None = Field(default=None, json_schema_extra={"role": "step"})
+    step: PlotStep | None = Field(default=None, json_schema_extra={"role": "step"})
     chart: Literal["bar", "horizontal_bar", "line", "area"] = Field(
         default="bar", json_schema_extra={"role": "chart"}
     )
@@ -156,11 +155,7 @@ def _flow_frame(sql: RecordSQL, params: TransmissionParams) -> pd.DataFrame:
         return frame
 
     is_datetime = sql.snapshot_is_timestamp
-    step = params.step
-    if step is None:
-        horizon = time.horizon(time.axis(sql), is_datetime=is_datetime)
-        step = automatic_step(horizon, is_datetime=is_datetime)
-    effective_step = time.effective_step(step, is_datetime=is_datetime)
+    effective_step = resolve_step(sql, params.step, is_datetime=is_datetime)
     window = Window(is_datetime=is_datetime, step=effective_step, start=None, end=None)
     bucketed = bucketed_axis(sql, window)
     steps_meta, step_start_to_label = steps_metadata(bucketed, window)

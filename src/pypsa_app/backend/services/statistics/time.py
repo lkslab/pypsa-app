@@ -2,7 +2,9 @@
 
 Bucketing, windowing and step-selection helpers used by both `frames` and
 `map.catalog`, kept in one module so they share one definition of a step, a
-window and a horizon.
+window and a horizon. `network_map_snapshots` also serves the
+`/map/snapshots` route directly, the whole axis the map's time strip scrubs
+over.
 
 A step is one of `"all"`, `"M"`, `"W"`, `"D"`, `"snapshot"`. A record whose
 snapshot axis is not a timestamp supports only `"all"` and `"snapshot"`.

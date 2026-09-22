@@ -19,6 +19,7 @@ import pandas as pd
 from pydantic import BaseModel
 
 from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.services.statistics import time as time_module
 
 if TYPE_CHECKING:
     from pydantic import ValidationError
@@ -34,14 +35,21 @@ __all__ = [
     "PlotFrame",
     "PlotKind",
     "PlotParameterError",
+    "PlotStep",
     "RecordMissingError",
     "RenderResult",
     "ResultsRequiredError",
     "UnknownPlotKindError",
     "automatic_step",
+    "resolve_step",
 ]
 
 ChartType = Literal["bar", "horizontal_bar", "stacked_bar", "line", "area", "heatmap"]
+
+# A plot kind's own `step` vocabulary - unlike the map lens' shared `Step`, a
+# plot never offers a degenerate single-bucket `"all"`; `None` (the model's
+# own default) is how a client asks for `automatic_step` instead.
+PlotStep = Literal["M", "W", "D", "snapshot"]
 
 # `automatic_step` owns these thresholds, no longer shared with `time.py`.
 _HOUR_THRESHOLD = 72.0
@@ -73,6 +81,19 @@ def automatic_step(horizon: MapHorizon | None, *, is_datetime: bool) -> Step:
     if span_hours <= _DAY_THRESHOLD:
         return "D"
     return "W"
+
+
+def resolve_step(sql: RecordSQL, step: Step | None, *, is_datetime: bool) -> Step:
+    """The window step a plot kind buckets by: `step` verbatim, else
+    `automatic_step` off the record's own horizon (an `Automatic` chart
+    option omitting `step`), then coerced onto the axis kind exactly like
+    `time.effective_step`. The one call every plot kind's `step is None`
+    resolution shared before this helper existed.
+    """
+    if step is None:
+        horizon = time_module.horizon(time_module.axis(sql), is_datetime=is_datetime)
+        step = automatic_step(horizon, is_datetime=is_datetime)
+    return time_module.effective_step(step, is_datetime=is_datetime)
 
 
 class FrameDefaults(TypedDict):
