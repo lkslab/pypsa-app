@@ -14,9 +14,9 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `PROJECTS_ROOT` | Root directory for project workdirs. Defaults to a directory inside data_dir. | - | server |
 | `MAP_STYLE_URL` | MapLibre style URL used for the map lens in light mode | `https://tiles.openfreemap.org/styles/positron` | both |
 | `MAP_STYLE_URL_DARK` | MapLibre style URL used for the map lens in dark mode | `https://tiles.openfreemap.org/styles/dark` | both |
-| `DEFAULT_WORKFLOW_REPO` | Default workflow repo checked out for a new project workspace. | `https://github.com/lkslab/pypsa-eur` | both |
-| `DEFAULT_WORKFLOW_REF` | Ref cloned when a workspace falls back to the default repo. Bump together with the workflows/pypsa-eur submodule. | `82b13507314c2fbc5dd8b6c3a3ea99198ad98488` | both |
-| `WORKFLOW_REPO_TOKEN` | Read token for the default workflow repo only, never sent to any other repo. | - | both |
+| `DEFAULT_WORKFLOW` | Default model workflow for a new project workspace: a catalog model id or an http(s) git URL. | `pypsa-eur` | both |
+| `DEFAULT_WORKFLOW_REF` | Ref used only when default_workflow is a raw URL; a catalog id always uses the catalog's pinned ref. | - | both |
+| `PYPSA_EUR_WORKFLOW_TOKEN` | Read token for the pypsa-eur catalog repo only, never sent to any other repo. | - | both |
 | `CORS_ORIGINS` | Comma-separated list of allowed CORS origins for the separate frontend | `http://localhost:5173,http://localhost:5174` | server |
 
 ## Observability
@@ -99,7 +99,6 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `AGENT_EXEC_PYTHON` | Interpreter used for the run_python tool. | `python3` | server |
 | `AGENT_DRYRUN_TIMEOUT` | Wall clock limit in seconds for one snakemake dry-run call. | `300` | server |
 | `KNOWLEDGE_REPO_TOKEN` | GitHub token for cloning the private knowledge base repo. Unset relies on ambient git credentials. | - | server |
-| `AGENT_DEFAULT_WORKFLOW_REPO` | Default workflow repo the agent checks out for a new workdir. | `https://github.com/PyPSA/pypsa-eur` | server |
 
 ## Redis
 

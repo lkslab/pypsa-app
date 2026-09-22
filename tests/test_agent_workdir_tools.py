@@ -783,6 +783,68 @@ async def test_create_workspace_surfaces_error(deps: TurnDeps) -> None:
 
 
 @respx.mock
+async def test_create_workspace_model_posts_it_as_workflow(deps: TurnDeps) -> None:
+    route = respx.post(WORKSPACE_BACKCHANNEL).mock(
+        return_value=httpx.Response(
+            200, json={"status": "pending", "task_id": "t1", "monitor_id": "mon-1"}
+        )
+    )
+
+    result = await tools.create_workspace_impl(deps, model="pypsa-eur")
+
+    assert route.called
+    body = json.loads(route.calls[0].request.content)
+    assert body == {"workflow": "pypsa-eur", "ref": None}
+    assert result == {"status": "pending", "task_id": "t1", "monitor_id": "mon-1"}
+
+
+@respx.mock
+async def test_create_workspace_workflow_posts_the_url(deps: TurnDeps) -> None:
+    route = respx.post(WORKSPACE_BACKCHANNEL).mock(
+        return_value=httpx.Response(
+            200, json={"status": "pending", "task_id": "t1", "monitor_id": "mon-1"}
+        )
+    )
+
+    result = await tools.create_workspace_impl(deps, workflow="http://repo", ref="main")
+
+    assert route.called
+    body = json.loads(route.calls[0].request.content)
+    assert body == {"workflow": "http://repo", "ref": "main"}
+    assert result == {"status": "pending", "task_id": "t1", "monitor_id": "mon-1"}
+
+
+@respx.mock
+async def test_create_workspace_model_and_workflow_both_set_errors_without_a_call(
+    deps: TurnDeps,
+) -> None:
+    route = respx.post(WORKSPACE_BACKCHANNEL)
+
+    result = await tools.create_workspace_impl(
+        deps, model="pypsa-eur", workflow="http://repo"
+    )
+
+    assert result == {"error": "pass model or workflow, not both"}
+    assert not route.called
+
+
+@respx.mock
+async def test_create_workspace_neither_set_posts_null_workflow(deps: TurnDeps) -> None:
+    route = respx.post(WORKSPACE_BACKCHANNEL).mock(
+        return_value=httpx.Response(
+            200, json={"status": "pending", "task_id": "t1", "monitor_id": "mon-1"}
+        )
+    )
+
+    result = await tools.create_workspace_impl(deps)
+
+    assert route.called
+    body = json.loads(route.calls[0].request.content)
+    assert body == {"workflow": None, "ref": None}
+    assert result == {"status": "pending", "task_id": "t1", "monitor_id": "mon-1"}
+
+
+@respx.mock
 async def test_list_workflow_configs_returns_configs(deps: TurnDeps) -> None:
     route = respx.get(WORKFLOW_CONFIGS_BACKCHANNEL).mock(
         return_value=httpx.Response(

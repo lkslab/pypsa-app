@@ -1,12 +1,15 @@
 """Application configuration using environment variables"""
 
 import logging
+import urllib.parse
 from pathlib import Path
 from typing import Literal, NamedTuple, Self
 
 from platformdirs import user_data_dir
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from pypsa_app.backend.workflow_catalog import get_entry
 
 logger = logging.getLogger(__name__)
 
@@ -85,23 +88,26 @@ class Settings(BaseSettings):
         description="MapLibre style URL used for the map lens in dark mode",
         json_schema_extra={"category": "Application"},
     )
-    default_workflow_repo: str = Field(
-        default="https://github.com/lkslab/pypsa-eur",
-        description="Default workflow repo checked out for a new project workspace.",
-        json_schema_extra={"category": "Application"},
-    )
-    default_workflow_ref: str | None = Field(
-        default="82b13507314c2fbc5dd8b6c3a3ea99198ad98488",
+    default_workflow: str = Field(
+        default="pypsa-eur",
         description=(
-            "Ref cloned when a workspace falls back to the default repo. "
-            "Bump together with the workflows/pypsa-eur submodule."
+            "Default model workflow for a new project workspace: a catalog "
+            "model id or an http(s) git URL."
         ),
         json_schema_extra={"category": "Application"},
     )
-    workflow_repo_token: str | None = Field(
+    default_workflow_ref: str | None = Field(
         default=None,
         description=(
-            "Read token for the default workflow repo only, never sent to "
+            "Ref used only when default_workflow is a raw URL; a catalog id "
+            "always uses the catalog's pinned ref."
+        ),
+        json_schema_extra={"category": "Application"},
+    )
+    pypsa_eur_workflow_token: str | None = Field(
+        default=None,
+        description=(
+            "Read token for the pypsa-eur catalog repo only, never sent to "
             "any other repo."
         ),
         json_schema_extra={"category": "Application"},
@@ -599,15 +605,6 @@ class Settings(BaseSettings):
             "depends_on": "agent_service_url",
         },
     )
-    agent_default_workflow_repo: str = Field(
-        default="https://github.com/PyPSA/pypsa-eur",
-        description="Default workflow repo the agent checks out for a new workdir.",
-        json_schema_extra={
-            "server_only": True,
-            "category": "Agent",
-            "depends_on": "agent_service_url",
-        },
-    )
 
     @property
     def resolved_agent_models(self) -> list[str]:
@@ -822,6 +819,22 @@ class Settings(BaseSettings):
         if self.database_url == DERIVED_DATABASE_URL:
             self.database_url = f"sqlite:///{self.data_dir_path}/pypsa-app.db"
         return self
+
+    @model_validator(mode="after")
+    def validate_default_workflow(self) -> Self:
+        # is_http_git_url (utils.validation) imports settings at module scope,
+        # so calling it here would circular-import during construction.
+        # Inlined with urllib.parse instead.
+        if get_entry(self.default_workflow) is not None:
+            return self
+        parsed = urllib.parse.urlparse(self.default_workflow)
+        if parsed.scheme in ("http", "https") and parsed.netloc:
+            return self
+        msg = (
+            f"DEFAULT_WORKFLOW {self.default_workflow!r} is neither a known "
+            "catalog model id nor an http(s) git URL"
+        )
+        raise ValueError(msg)
 
 
 # Field names that only make sense in server mode, collected from each field's
