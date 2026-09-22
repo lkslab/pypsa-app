@@ -11,7 +11,7 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { CustomFigurePart, NetworkResponse, PlotPart, PlotRenderResponse } from "@/lib/api/client"
 import { PlotDataProvider } from "@/features/reports"
-import { stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
+import { stubClipboard, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
 import { ChartPartCard } from "./ChartPartCard"
 
 const setOption = vi.fn()
@@ -20,17 +20,6 @@ vi.mock("echarts", () => ({ init }))
 vi.mock("echarts/theme/dark", () => ({}))
 
 let restoreClipboard: (() => void) | undefined
-
-function stubClipboard() {
-  const writeText = vi.fn(() => Promise.resolve())
-  const original = Object.getOwnPropertyDescriptor(navigator, "clipboard")
-  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true })
-  restoreClipboard = () => {
-    if (original) Object.defineProperty(navigator, "clipboard", original)
-    else Reflect.deleteProperty(navigator, "clipboard")
-  }
-  return writeText
-}
 
 afterEach(() => {
   vi.clearAllMocks()
@@ -119,7 +108,8 @@ describe("ChartPartCard", () => {
     await screen.findByText("capacity default title")
     // Stubbed only now: `userEvent.setup()` installs its own clipboard stub on
     // first use, which would otherwise clobber this one.
-    const writeText = stubClipboard()
+    const { writeText, restore } = stubClipboard()
+    restoreClipboard = restore
     await user.click(screen.getByRole("button", { name: "Copy directive" }))
 
     expect(writeText).toHaveBeenCalledWith("::plot{kind=capacity network=base}")
@@ -164,7 +154,8 @@ describe("ChartPartCard", () => {
     await screen.findByText("Meta title")
     // Stubbed only now: `userEvent.setup()` installs its own clipboard stub on
     // first use, which would otherwise clobber this one.
-    const writeText = stubClipboard()
+    const { writeText, restore } = stubClipboard()
+    restoreClipboard = restore
     await user.click(screen.getByRole("button", { name: "Copy directive" }))
 
     expect(writeText).toHaveBeenCalledWith("::figure{id=fig1 project=demo}")

@@ -365,6 +365,25 @@ export function stubFetch(): FetchStub {
   }
 }
 
+/**
+ * Swaps in a recording clipboard and returns the write spy plus a restore
+ * function — call `restore` in `afterEach`, since `vi.unstubAllGlobals()`
+ * doesn't undo an `Object.defineProperty` override. `userEvent.setup()`
+ * installs its own clipboard stub on first use, which would otherwise
+ * clobber this one, so call `stubClipboard` after setup/render, right
+ * before the click that exercises it.
+ */
+export function stubClipboard(): { writeText: ReturnType<typeof vi.fn>; restore: () => void } {
+  const writeText = vi.fn(() => Promise.resolve())
+  const original = Object.getOwnPropertyDescriptor(navigator, "clipboard")
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true })
+  const restore = () => {
+    if (original) Object.defineProperty(navigator, "clipboard", original)
+    else Reflect.deleteProperty(navigator, "clipboard")
+  }
+  return { writeText, restore }
+}
+
 export function testQueryClient(): QueryClient {
   return new QueryClient({
     defaultOptions: {

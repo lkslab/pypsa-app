@@ -218,7 +218,7 @@ describe("useAgentTurn", () => {
     ])
   })
 
-  it("replaces a custom-figure part with the same figure_id and invalidates its report caches", () => {
+  it("replaces a custom-figure part with the same figure_id and invalidates its report cache on every event", () => {
     vi.useFakeTimers()
     const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
     const { result } = renderHook(() => useAgentTurn("s1", "m1"))
@@ -234,7 +234,12 @@ describe("useAgentTurn", () => {
       })
       vi.advanceTimersByTime(200)
     })
-    expect(invalidateSpy).not.toHaveBeenCalled()
+    // A first custom-figure event for a figure_id has nothing in this turn to
+    // replace, but it's exactly what a later-turn regenerate looks like, and
+    // an open report node's cached query for that same bundle still needs
+    // invalidating.
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: keys.projectFigure("p1", "fig1") })
+    invalidateSpy.mockClear()
 
     act(() => {
       source.emit("custom-figure", {
@@ -250,7 +255,6 @@ describe("useAgentTurn", () => {
       { type: "custom-figure", figure_id: "fig1", project_id: "p1", title: "Final", directive: "::figure{id=fig1 project=p1}" },
     ])
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: keys.projectFigure("p1", "fig1") })
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: keys.projectFigureMeta("p1", "fig1") })
     invalidateSpy.mockRestore()
   })
 

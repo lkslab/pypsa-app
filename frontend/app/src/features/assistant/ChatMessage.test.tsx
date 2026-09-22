@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { MessagePart } from "@/lib/api/client"
 import { useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
-import { LIST_META, RUN, stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
+import { LIST_META, RUN, stubClipboard, stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
 import { PlotDataProvider } from "@/features/reports"
 import { ChatMessage } from "./ChatMessage"
 import type { TurnView } from "./turn"
@@ -41,19 +41,6 @@ function eventTurn(parts: MessagePart[]): TurnView {
 }
 
 let restoreClipboard: (() => void) | undefined
-
-/** Swaps in a recording clipboard and registers the original for restoring,
- * the same pattern ChatPane.test.tsx uses. */
-function stubClipboard() {
-  const writeText = vi.fn(() => Promise.resolve())
-  const original = Object.getOwnPropertyDescriptor(navigator, "clipboard")
-  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true })
-  restoreClipboard = () => {
-    if (original) Object.defineProperty(navigator, "clipboard", original)
-    else Reflect.deleteProperty(navigator, "clipboard")
-  }
-  return writeText
-}
 
 beforeEach(() => {
   useTabStore.setState({ projects: {}, activeProjectId: "p1" })
@@ -248,7 +235,8 @@ describe("ChatMessage parts", () => {
     expect(await screen.findByText("capacity default title")).toBeInTheDocument()
     // Stubbed only now: `userEvent.setup()` installs its own clipboard stub on
     // first use, which would otherwise clobber this one.
-    const writeText = stubClipboard()
+    const { writeText, restore } = stubClipboard()
+    restoreClipboard = restore
     await user.click(screen.getByRole("button", { name: "Copy directive" }))
     expect(writeText).toHaveBeenCalledWith("::plot{kind=capacity network=base}")
   })
