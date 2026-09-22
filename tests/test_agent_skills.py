@@ -54,11 +54,24 @@ def test_study_carries_artifact_procedure() -> None:
 
 
 def test_study_does_not_duplicate_exec_dispatch_guidance() -> None:
-    """Dispatch/promote/attach_figure and the figure guide live in
-    tools.py's project_instructions exec branch, since those tools are
-    visible whenever exec is on, study active or not."""
+    """The general dispatch/attach_figure workflow narration (git status
+    first, snakemake vs. run_config, etc.) lives in tools.py's
+    project_instructions exec branch, since those tools are visible
+    whenever exec is on, study active or not. STUDY may still name
+    promote_network for the one step its own Results flow needs."""
     assert "Apache ECharts" not in STUDY
-    assert "promote_network" not in STUDY
+
+
+def test_study_results_flow_promotes_the_run_before_charting() -> None:
+    """A run's solved output only becomes a network -- what
+    render_plot/create_figure actually draw from -- through
+    promote_network, which also records the source run id; naming that
+    step keeps Results flow truthful about where a figure's network comes
+    from."""
+    normalized = " ".join(STUDY.split())
+    assert "`promote_network`" in normalized
+    assert "passing the run id" in normalized
+    assert "networks=[...]" in normalized
 
 
 def test_study_names_render_plot_and_create_figure_not_the_embed_syntax() -> None:

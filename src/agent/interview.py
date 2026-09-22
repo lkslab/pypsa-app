@@ -163,10 +163,12 @@ the turn right after submitting: the session resumes automatically once the
 run settles.
 
 Results flow. The resume message carries a line starting "Bundle verdict".
-On pass, append the run id to the tracker's runs key, then put each due
-figure as one directive line, drawn from the settled run's own network so
-each one records which run produced it. Numbers lead Results as bullets, the
-policy-read bullets close it. Call `check_artifacts("post-oracle")` before
+On pass, append the run id to the tracker's runs key, promote the run's
+solved output with `promote_network` (passing the run id, so the network
+records which run produced it), then put each due figure as one directive
+line drawn from that network; `create_figure`'s own networks=[...] argument
+is what records a bundle's source network. Numbers lead Results as bullets,
+the policy-read bullets close it. Call `check_artifacts("post-oracle")` before
 presenting, then tell the user the headline numbers plainly. On fail, read
 the fail lines the check returned and fix what a cited recipe actually
 supports; at most two `submit_bundle` attempts per study leg, otherwise
