@@ -2203,7 +2203,7 @@ export interface paths {
          *     Every run, local or HPC, executes as a Prefect flow now, so stopping that
          *     flow is what actually tears down execution either way — the flow's own
          *     ``finally`` does the process killing (local) or the remote cancel (HPC).
-         *     ``run_control.cancel_run`` settles the row and hands back its callback,
+         *     ``control.cancel_run`` settles the row and hands back its callback,
          *     sent here once the response itself has gone out.
          */
         post: operations["cancel_run_api_v1_runs__run_id__cancel_post"];
@@ -2267,7 +2267,7 @@ export interface paths {
          * Get Run Jobs
          * @description Every ``run_jobs`` row for this run, plus per-rule aggregates and the DAG.
          *
-         *     One query over the projected rows (``services/run_record.py``), identical
+         *     One query over the projected rows (``services/runs/record.py``), identical
          *     for a live and a finished run.
          */
         get: operations["get_run_jobs_api_v1_runs__run_id__jobs_get"];
@@ -2291,8 +2291,8 @@ export interface paths {
          * @description Stream the run's app-side console log via SSE, or plain text with
          *     ?format=text.
          *
-         *     Reads only ``services/run_logs.py``'s tail over the log file the flow
-         *     itself appended to (``services/run_storage.py``) plus the row's own
+         *     Reads only ``services/runs/logs.py``'s tail over the log file the flow
+         *     itself appended to (``services/runs/storage.py``) plus the row's own
          *     status; no backend and no Prefect involved. A run that has not launched
          *     yet streams an empty file until its row turns terminal or lines land.
          */
@@ -3573,7 +3573,7 @@ export interface components {
          * MapFramesResponse
          * @description Time-varying energy balance and flow for one bus carrier, per step.
          *
-         *     See `services.map_frames.network_map_frames`.
+         *     See `services.statistics.frames.network_map_frames`.
          */
         MapFramesResponse: {
             branches: components["schemas"]["MapFrameBranches"];
@@ -3600,7 +3600,9 @@ export interface components {
         };
         /**
          * MapGeoResponse
-         * @description The map lens' payload for one bus carrier. See `services.map_geo.network_map`.
+         * @description The map lens' payload for one bus carrier.
+         *
+         *     See `services.statistics.geo.network_map`.
          */
         MapGeoResponse: {
             /** Carrier */
@@ -3648,7 +3650,7 @@ export interface components {
          * MapMetricsResponse
          * @description Capacity statistics for one bus carrier.
          *
-         *     See `services.map_metrics.network_map_metrics`.
+         *     See `services.statistics.metrics.network_map_metrics`.
          */
         MapMetricsResponse: {
             branches: components["schemas"]["MapBranchMetrics"];
@@ -3668,7 +3670,7 @@ export interface components {
          * MapSourcesResponse
          * @description The whole map source catalog for one network: statistics plus columns.
          *
-         *     See `services.map_sources.network_map_sources`.
+         *     See `services.map.catalog.network_map_sources`.
          */
         MapSourcesResponse: {
             /** Columns */
@@ -4695,7 +4697,7 @@ export interface components {
          * @description Coarse run status, shared by every execution backend.
          *
          *     The launcher's job state and Prefect's StateType each collapse onto these
-         *     six members through the mapping tables in ``services/run_status.py``,
+         *     six members through the mapping tables in ``services/runs/status.py``,
          *     rather than the app tracking either vocabulary's finer-grained states.
          * @enum {string}
          */
@@ -4805,7 +4807,7 @@ export interface components {
          * SourceEntry
          * @description One selectable map source, catalog metadata only - no values.
          *
-         *     See `services.map_sources.SourceEntry`.
+         *     See `services.map.catalog.SourceEntry`.
          */
         SourceEntry: {
             /** Aggregation */
@@ -4837,7 +4839,7 @@ export interface components {
          * SourceValuesResponse
          * @description One source's actual per-member (and, if time-varying, per-step) data.
          *
-         *     See `services.map_sources.network_source_values`.
+         *     See `services.map.catalog.network_source_values`.
          */
         SourceValuesResponse: {
             /** Aggregation */
