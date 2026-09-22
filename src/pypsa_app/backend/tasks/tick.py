@@ -1,0 +1,197 @@
+"""The periodic tick: reconcile runs, evaluate monitors, resume settled turns.
+
+One loop, one process-wide instance, started by the lifespan in both app
+modes (``main.py``). Every tick runs three phases in order, each isolated in
+its own try/except so a failure in one never skips the next: (1)
+``reconcile_runs`` plus firing its callbacks; (2) ``evaluate_monitors`` then
+``claim_deliveries`` — evaluate and claim are isolated from each other too,
+so an evaluation failure still lets this tick claim and deliver whatever was
+already settled and undelivered, this tick's or an earlier one's; (3)
+``start_resume_turn`` per delivery phase 2 claimed. A tick counts as failing,
+and ``TickHealth``'s counter moves, at most once per tick no matter how many
+of the four tries (three phases, the monitor one split in two) raised.
+
+This module, not ``services/runs/reconcile.py``, is what imports the agent
+services (``evaluate_monitors``, ``claim_deliveries``, ``start_resume_turn``,
+``TurnRegistry``) the monitor-delivery phases need — the tasks layer may
+import services, so the eager import here is unremarkable, and it is what
+keeps ``reconcile.py``'s own ``reconcile_runs`` ignorant of the agent
+package, breaking the reconcile-imports-agent cycle this split exists for.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+from pypsa_app.backend.models import utcnow
+from pypsa_app.backend.services.agent.monitors import (
+    Delivery,
+    claim_deliveries,
+    evaluate_monitors,
+)
+from pypsa_app.backend.services.agent.resume import start_resume_turn
+from pypsa_app.backend.services.runs.callback import send_async
+from pypsa_app.backend.services.runs.reconcile import reconcile_runs
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from datetime import datetime
+
+    from pypsa_app.backend.services.agent.turns import TurnRegistry
+
+    # What `run_tick_loop`'s local `_track` closure looks like to the phase
+    # functions it is threaded into, so they can track a fire-and-forget
+    # task without reaching into the loop's own state.
+    _Track = Callable[[asyncio.Task[Any]], None]
+
+logger = logging.getLogger(__name__)
+
+# Consecutive tick failures before escalating from WARNING to ERROR. One
+# minute at the default 10s run_sync_interval.
+_ESCALATION_THRESHOLD = 6
+
+
+@dataclass
+class TickHealth:
+    """The tick loop's consecutive-failure counter, owned by the lifespan.
+
+    One instance per process, constructed by ``_make_lifespan`` and stashed
+    on ``app.state.tick_health`` as well as passed into the loop.
+    """
+
+    consecutive_failures: int = 0
+    total_failures: int = 0
+    passes: int = 0
+    last_failure_at: datetime | None = None
+
+    @property
+    def escalated(self) -> bool:
+        return self.consecutive_failures >= _ESCALATION_THRESHOLD
+
+
+async def _reconcile_phase(track: _Track) -> Exception | None:
+    """Phase 1: reconcile non-terminal runs, fire their callbacks."""
+    try:
+        callbacks = await reconcile_runs()
+    except Exception as exc:  # noqa: BLE001 fault isolation, result read by the caller
+        return exc
+    for cb in callbacks:
+        track(asyncio.create_task(send_async(cb)))
+    return None
+
+
+async def _evaluate_phase() -> Exception | None:
+    """Phase 2a: evaluate armed monitors.
+
+    Isolated from ``_claim_phase`` below (both still "phase 2" of the module
+    docstring), so a failure here still lets whatever is already settled and
+    undelivered — this tick's own earlier monitors, or an earlier tick's —
+    get claimed and delivered.
+    """
+    try:
+        await evaluate_monitors()
+    except Exception as exc:  # noqa: BLE001 fault isolation, result read by the caller
+        return exc
+    return None
+
+
+async def _claim_phase() -> tuple[list[Delivery], Exception | None]:
+    """Phase 2b: claim whatever monitors are settled and undelivered."""
+    try:
+        return await asyncio.to_thread(claim_deliveries), None
+    except Exception as exc:  # noqa: BLE001 fault isolation, result read by the caller
+        return [], exc
+
+
+async def _resume_phase(
+    deliveries: list[Delivery], turns: TurnRegistry, track: _Track
+) -> Exception | None:
+    """Phase 3: carry each claimed delivery into its session as a resume turn."""
+    try:
+        for delivery in deliveries:
+            track(asyncio.create_task(start_resume_turn(delivery, turns)))
+    except Exception as exc:  # noqa: BLE001 fault isolation, result read by the caller
+        return exc
+    return None
+
+
+def _record_tick(health: TickHealth, last_exc: Exception | None) -> None:
+    """Fold one tick's outcome into ``health`` and log it, exactly once.
+
+    WARNING below ``_ESCALATION_THRESHOLD``, ERROR from it on, every failing
+    tick. A success after failures logs the recovery at INFO, naming the
+    streak, before resetting the counter.
+    """
+    if last_exc is not None:
+        health.consecutive_failures += 1
+        health.total_failures += 1
+        health.last_failure_at = utcnow()
+        level = logging.ERROR if health.escalated else logging.WARNING
+        logger.log(
+            level,
+            "Background tick failed (%d consecutive)",
+            health.consecutive_failures,
+            exc_info=last_exc,
+        )
+        return
+    if health.consecutive_failures:
+        logger.info(
+            "Background tick recovered after %d consecutive failure(s)",
+            health.consecutive_failures,
+        )
+    health.consecutive_failures = 0
+    health.passes += 1
+
+
+async def run_tick_loop(
+    interval: float,
+    health: TickHealth,
+    *,
+    turns: TurnRegistry,
+) -> None:
+    """Periodically reconcile non-terminal runs and deliver settled monitors.
+
+    Each of the three phases (``_reconcile_phase``, the pair making up phase
+    2, ``_resume_phase``) isolates its own exception and hands it back
+    instead of raising, so one phase failing never stops the next from
+    running this same tick. Whichever phase(s) failed, the tick counts as one
+    failure against ``health`` — the last exception seen is what
+    ``_record_tick``'s log line carries.
+
+    Owns a local set of fire-and-forget callback/resume tasks so they are not
+    garbage collected mid-flight. On cancellation (shutdown), the ``finally``
+    awaits whatever is still outstanding with ``return_exceptions=True``, so a
+    resume scheduled just before the loop was cancelled still finishes.
+    """
+    tasks: set[asyncio.Task[Any]] = set()
+
+    def _track(task: asyncio.Task[Any]) -> None:
+        tasks.add(task)
+        task.add_done_callback(tasks.discard)
+
+    try:
+        while True:
+            await asyncio.sleep(interval)
+
+            reconcile_exc = await _reconcile_phase(_track)
+            evaluate_exc = await _evaluate_phase()
+            deliveries, claim_exc = await _claim_phase()
+            resume_exc = await _resume_phase(deliveries, turns, _track)
+
+            last_exc = next(
+                (
+                    exc
+                    for exc in (reconcile_exc, evaluate_exc, claim_exc, resume_exc)
+                    if exc is not None
+                ),
+                None,
+            )
+            _record_tick(health, last_exc)
+    finally:
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
+__all__ = ["TickHealth", "run_tick_loop"]

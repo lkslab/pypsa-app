@@ -115,7 +115,7 @@ Filter AST + SQLAlchemy evaluator for list endpoints.
 - `correlation.py`: Correlation ids threaded through a request, a Prefect flow, or a task.
 - `health.py`: Deep health checks, one verdict per dependency, computed at request time.
 - `logging.py`: Log formatting for the `extra={...}` context, in text or one-JSON-line form.
-- `metrics.py`: Prometheus /metrics, everything computed from the DB and ReconcileHealth per scrape, mirroring health.py's stance that nothing here is in-process state. A server-mode run finishes in the worker process, so counting runs in the API process would just be wrong.
+- `metrics.py`: Prometheus /metrics, everything computed from the DB and TickHealth per scrape, mirroring health.py's stance that nothing here is in-process state. A server-mode run finishes in the worker process, so counting runs in the API process would just be wrong.
 - `tracking.py`: Sentry init, opt-in and off unless a DSN is configured.
 
 ### src/pypsa_app/backend/process
@@ -235,7 +235,7 @@ Project lifecycle: creation, membership, registry, workdir and workspace.
 
 ### src/pypsa_app/backend/services/runs
 
-Run lifecycle: dispatch, control, reconciliation, storage and the compute backends.
+Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 
 - `backend_registry.py`: Registry mapping backend IDs to `ComputeBackend` instances, and the startup DB sync that feeds it.
 - `callback.py`: Notifying an external system that a run changed status.
@@ -276,6 +276,7 @@ Background flows, their serving layer, and dispatch helpers.
 - `flows.py`: Prefect flows for long-running PyPSA operations
 - `run_flow.py`: The one Prefect flow every run executes as, local or HPC alike.
 - `serving.py`: Publishing the background flows to a Prefect serve loop.
+- `tick.py`: The periodic tick: reconcile runs, evaluate monitors, resume settled turns.
 
 ### src/pypsa_app/backend/utils
 

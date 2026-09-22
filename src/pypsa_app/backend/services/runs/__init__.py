@@ -1,1 +1,1 @@
-"""Run lifecycle: dispatch, control, reconciliation, storage and the compute backends."""
+"""Run lifecycle: dispatch, control, reconciliation, storage, compute backends."""

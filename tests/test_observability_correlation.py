@@ -18,7 +18,7 @@ from pypsa_app.backend.observability.correlation import (
     current_context,
 )
 from pypsa_app.backend.observability.metrics import build_registry
-from pypsa_app.backend.services.runs.reconcile import ReconcileHealth
+from pypsa_app.backend.tasks.tick import TickHealth
 from tests.test_app_wiring import VERSION_PATH, build
 
 _ACCESS_LOGGER = "pypsa_app.backend.observability.correlation"
@@ -138,7 +138,7 @@ def test_health_and_metrics_produce_no_access_record(
     app = build()
     # Normally stashed by the lifespan; stashed directly here instead of
     # running it, same as test_metrics.py.
-    app.state.metrics_registry = build_registry(ReconcileHealth())
+    app.state.metrics_registry = build_registry(TickHealth())
     client = TestClient(app)
 
     client.get("/health")

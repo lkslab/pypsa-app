@@ -14,21 +14,21 @@ is never moved back to an earlier non-terminal stage, and a terminal row is
 never revisited (it is excluded from the query that feeds this in the first
 place).
 
-Runs in both app modes, on the one loop the lifespan starts either way
-(``main.py``) — in local mode it is the *only* status writer besides the flow
-itself; in server mode the flow already reports itself, so this is purely the
-crash net. The loop also evaluates and delivers agent monitors, a settled
-watch over a run or task needs the same "notice it and act once" treatment,
-so both live here.
+Runs in both app modes, called every tick by the loop the lifespan starts
+either way (``tasks/tick.py``) — in local mode it is the *only* status writer
+besides the flow itself; in server mode the flow already reports itself, so
+this is purely the crash net. Reconciliation itself never touches the agent
+package: the tick's own monitor-evaluation and resume-delivery phases live
+in ``tasks/tick.py`` instead, which is what keeps this module off the
+agent-import graph.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
-from dataclasses import dataclass
-from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any, NamedTuple
+from datetime import timedelta
+from typing import TYPE_CHECKING, NamedTuple
 
 from prefect import get_client
 from prefect.client.schemas.filters import FlowRunFilter, FlowRunFilterId
@@ -40,17 +40,11 @@ if TYPE_CHECKING:
 
     from prefect.client.schemas.objects import FlowRun
 
-    from pypsa_app.backend.services.agent.turns import TurnRegistry
-
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Run, RunStatus, SnakedispatchBackend, utcnow
 from pypsa_app.backend.services.projects.workdir import project_dir
 from pypsa_app.backend.services.runs import backend_registry
-from pypsa_app.backend.services.runs.callback import (
-    PendingCallback,
-    pending_callback,
-    send_async,
-)
+from pypsa_app.backend.services.runs.callback import PendingCallback, pending_callback
 from pypsa_app.backend.services.runs.compute import JobNotFoundError
 from pypsa_app.backend.services.runs.control import cancel_prefect_run
 from pypsa_app.backend.services.runs.dispatch import dispatch_adoption
@@ -66,29 +60,6 @@ from pypsa_app.backend.services.runs.status import (
 from pypsa_app.backend.settings import settings
 
 logger = logging.getLogger(__name__)
-
-# Consecutive loop failures before escalating from WARNING to ERROR. One
-# minute at the default 10s run_sync_interval.
-_ESCALATION_THRESHOLD = 6
-
-
-@dataclass
-class ReconcileHealth:
-    """The loop's consecutive-failure counter, owned by the lifespan.
-
-    One instance per process, constructed by ``_make_lifespan`` and stashed
-    on ``app.state.reconcile_health`` as well as passed into the loop.
-    """
-
-    consecutive_failures: int = 0
-    total_failures: int = 0
-    passes: int = 0
-    last_failure_at: datetime | None = None
-
-    @property
-    def escalated(self) -> bool:
-        return self.consecutive_failures >= _ESCALATION_THRESHOLD
-
 
 # A row this young whose flow run cannot be found at all is not necessarily
 # crashed yet — read consistency lag, not a lost flow. Older than this, a
@@ -483,79 +454,4 @@ async def reconcile_runs() -> list[PendingCallback]:
     return callbacks
 
 
-async def run_reconcile_loop(
-    interval: float,
-    health: ReconcileHealth,
-    *,
-    turns: TurnRegistry,
-) -> None:
-    """Periodically reconcile non-terminal runs and deliver settled monitors.
-
-    ``health`` tracks consecutive failures so a broken loop stays loud in the
-    log rather than fading into one line every tick. WARNING below
-    ``_ESCALATION_THRESHOLD``, ERROR from it on, every failing tick. A
-    success after failures logs the recovery at INFO, naming the streak,
-    before resetting the counter.
-
-    Owns a local set of fire-and-forget callback/resume tasks so they are not
-    garbage collected mid-flight. On cancellation (shutdown), the ``finally``
-    awaits whatever is still outstanding with ``return_exceptions=True``, so a
-    resume scheduled just before the loop was cancelled still finishes.
-    """
-    tasks: set[asyncio.Task[Any]] = set()
-
-    def _track(task: asyncio.Task[Any]) -> None:
-        tasks.add(task)
-        task.add_done_callback(tasks.discard)
-
-    try:
-        while True:
-            await asyncio.sleep(interval)
-            try:
-                # Lazy import breaks the reconcile<->agent cycle. Inside the
-                # try so an import failure cannot kill all reconciliation.
-                # Cached after success.
-                from pypsa_app.backend.services.agent.monitors import (  # noqa: PLC0415
-                    claim_deliveries,
-                    evaluate_monitors,
-                )
-                from pypsa_app.backend.services.agent.resume import (  # noqa: PLC0415
-                    start_resume_turn,
-                )
-
-                callbacks = await reconcile_runs()
-                for cb in callbacks:
-                    _track(asyncio.create_task(send_async(cb)))
-                await evaluate_monitors()
-                deliveries = await asyncio.to_thread(claim_deliveries)
-                for delivery in deliveries:
-                    _track(asyncio.create_task(start_resume_turn(delivery, turns)))
-            except Exception:
-                health.consecutive_failures += 1
-                health.total_failures += 1
-                health.last_failure_at = utcnow()
-                if health.escalated:
-                    logger.exception(
-                        "Background run reconcile failed (%d consecutive)",
-                        health.consecutive_failures,
-                    )
-                else:
-                    logger.warning(
-                        "Background run reconcile failed (%d consecutive)",
-                        health.consecutive_failures,
-                        exc_info=True,
-                    )
-            else:
-                if health.consecutive_failures:
-                    logger.info(
-                        "Background run reconcile recovered after %d consecutive "
-                        "failure(s)",
-                        health.consecutive_failures,
-                    )
-                health.consecutive_failures = 0
-                health.passes += 1
-    finally:
-        await asyncio.gather(*tasks, return_exceptions=True)
-
-
-__all__ = ["ReconcileHealth", "reconcile_runs", "run_reconcile_loop"]
+__all__ = ["reconcile_runs"]

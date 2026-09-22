@@ -2,15 +2,14 @@
 
 reconcile_runs reads a batch of real Prefect flow runs (seeded through the
 session's Prefect test harness, forced into whatever state a test needs) and
-reconciles the matching Run rows against them. run_reconcile_loop wraps that
-plus the agent-resume sweep. It is driven directly rather than through the
-real `while True` by making its `asyncio.sleep` raise after one iteration.
+reconciles the matching Run rows against them. The periodic tick loop that
+wraps it plus the agent monitor-evaluation and resume-delivery sweep lives in
+``tasks/tick.py`` and is covered by ``test_tick.py`` instead; this file is
+pure ``reconcile_runs`` behavior.
 """
 
 from __future__ import annotations
 
-import asyncio
-import logging
 import uuid
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -22,17 +21,12 @@ from prefect import flow
 from prefect.client.orchestration import get_client
 from prefect.client.schemas.objects import StateType
 from prefect.states import State
-from sqlalchemy import select
 
 import pypsa_app.backend.main as main_module
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import (
-    AgentMonitor,
-    AgentSession,
-    MonitorKind,
-    MonitorState,
     Project,
     Run,
     RunStatus,
@@ -42,13 +36,7 @@ from pypsa_app.backend.models import (
     UserStatus,
     utcnow,
 )
-from pypsa_app.backend.services.agent import monitors as monitors_module
-from pypsa_app.backend.services.agent.turns import TurnRegistry
 from pypsa_app.backend.services.runs import reconcile
-from pypsa_app.backend.services.runs.backend_registry import (
-    LOCAL_BACKEND_NAME,
-    BackendRegistry,
-)
 from pypsa_app.backend.services.runs.callback import PendingCallback
 from pypsa_app.backend.services.runs.compute import ComputeError, JobNotFoundError
 from pypsa_app.backend.services.runs.spawners import SpawnerMismatchError
@@ -58,7 +46,6 @@ from pypsa_app.backend.services.runs.status import (
     REASON_TIMED_OUT,
     REASON_WORKER_LOST,
 )
-from pypsa_app.backend.tasks.serving import LocalPrefect
 from snakedispatch.models import HealthResponse, JobStatusResponse
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
 from tests.helpers.flows import new_flow_run
@@ -959,227 +946,7 @@ async def test_reconcile_does_not_overwrite_a_row_settled_between_select_and_wri
         assert fresh.get(Run, run.id).status == RunStatus.COMPLETED
 
 
-# --- run_reconcile_loop: reconcile + monitor delivery -----------------------
-
-
-async def test_run_reconcile_loop_settles_and_delivers_a_run_monitor(
-    db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Once reconcile_runs settles a linked run, the same loop iteration
-    evaluates its monitor, fires it, claims the delivery, and starts the
-    resume turn."""
-    user = add_user(db)
-    project = Project(name="p")
-    db.add(project)
-    db.flush()
-
-    session = AgentSession(user_id=user.id, project_id=project.id)
-    db.add(session)
-    db.commit()
-
-    flow_run_id = _new_flow_run()
-    await _set_state(flow_run_id, StateType.COMPLETED)
-    run = Run(
-        id=flow_run_id,
-        project_id=project.id,
-        workflow="pypsa-eur",
-        status=RunStatus.RUNNING,
-    )
-    db.add(run)
-    db.commit()
-    monitor = monitors_module.arm_monitor(
-        db,
-        session=session,
-        kind=MonitorKind.RUN,
-        subject_id=run.id,
-        name=run.workflow,
-        message="watching",
-    )
-
-    turn_calls: list[dict[str, object]] = []
-    turns = TurnRegistry()
-    monkeypatch.setattr(turns, "start", lambda **kwargs: turn_calls.append(kwargs))
-
-    real_sleep = asyncio.sleep
-    sleep_calls = 0
-
-    async def fake_sleep(_interval: float) -> None:
-        nonlocal sleep_calls
-        sleep_calls += 1
-        if sleep_calls > 1:
-            raise asyncio.CancelledError
-        await real_sleep(0)
-
-    monkeypatch.setattr(reconcile.asyncio, "sleep", fake_sleep)
-
-    with pytest.raises(asyncio.CancelledError):
-        # The loop's own `finally` awaits whatever delivery task it
-        # scheduled just before this cancellation, so it has already
-        # finished by the time this call returns, no separate gather is
-        # needed here.
-        await reconcile.run_reconcile_loop(
-            interval=0,
-            health=reconcile.ReconcileHealth(),
-            turns=turns,
-        )
-
-    assert len(turn_calls) == 1
-    assert turn_calls[0]["session_id"] == session.id
-    with new_session() as fresh:
-        fresh_monitor = fresh.get(AgentMonitor, monitor.id)
-        assert fresh_monitor.state == MonitorState.FIRED
-        assert fresh_monitor.delivered_at is not None
-        row = fresh.get(Run, run.id)
-        assert row.status == RunStatus.COMPLETED
-
-
-# --- run_reconcile_loop: failure escalation ---------------------------------
-#
-# ReconcileHealth is a plain counter the loop mutates in place. Each test
-# drives run_reconcile_loop directly with reconcile_runs monkeypatched and
-# asyncio.sleep raising CancelledError after a fixed number of iterations,
-# same seam as the resume-sweep test above.
-
-
-def _sleep_after(n: int):
-    """Real ``asyncio.sleep(0)`` for ``n`` calls, then stop the loop."""
-    calls = 0
-    real_sleep = asyncio.sleep
-
-    async def _fake(_interval: float) -> None:
-        nonlocal calls
-        calls += 1
-        if calls > n:
-            raise asyncio.CancelledError
-        await real_sleep(0)
-
-    return _fake
-
-
-async def _always_fails() -> list[PendingCallback]:
-    msg = "boom"
-    raise RuntimeError(msg)
-
-
-async def test_run_reconcile_loop_logs_warning_below_escalation_threshold(
-    db: Session, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    below_threshold = reconcile._ESCALATION_THRESHOLD - 1
-    monkeypatch.setattr(reconcile, "reconcile_runs", _always_fails)
-    monkeypatch.setattr(reconcile.asyncio, "sleep", _sleep_after(below_threshold))
-    health = reconcile.ReconcileHealth()
-
-    with (
-        caplog.at_level(logging.WARNING, logger=reconcile.__name__),
-        pytest.raises(asyncio.CancelledError),
-    ):
-        await reconcile.run_reconcile_loop(
-            interval=0, health=health, turns=TurnRegistry()
-        )
-
-    assert health.consecutive_failures == below_threshold
-    assert health.total_failures == below_threshold
-    assert health.escalated is False
-    assert health.last_failure_at is not None
-    records = [r for r in caplog.records if r.name == reconcile.__name__]
-    assert len(records) == below_threshold
-    assert all(r.levelno == logging.WARNING for r in records)
-
-
-async def test_run_reconcile_loop_escalates_at_threshold(
-    db: Session, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    threshold = reconcile._ESCALATION_THRESHOLD
-    monkeypatch.setattr(reconcile, "reconcile_runs", _always_fails)
-    monkeypatch.setattr(reconcile.asyncio, "sleep", _sleep_after(threshold))
-    health = reconcile.ReconcileHealth()
-
-    with (
-        caplog.at_level(logging.WARNING, logger=reconcile.__name__),
-        pytest.raises(asyncio.CancelledError),
-    ):
-        await reconcile.run_reconcile_loop(
-            interval=0, health=health, turns=TurnRegistry()
-        )
-
-    assert health.consecutive_failures == threshold
-    assert health.escalated is True
-    records = [r for r in caplog.records if r.name == reconcile.__name__]
-    error_records = [r for r in records if r.levelno == logging.ERROR]
-    warning_records = [r for r in records if r.levelno == logging.WARNING]
-    assert len(error_records) == 1
-    assert str(threshold) in error_records[0].getMessage()
-    assert len(warning_records) == threshold - 1
-
-
-async def test_run_reconcile_loop_recovers_after_failures_resets_counter(
-    db: Session, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    failures_before_recovery = 3
-    calls = 0
-
-    async def _fails_then_recovers() -> list[PendingCallback]:
-        nonlocal calls
-        calls += 1
-        if calls <= failures_before_recovery:
-            msg = "boom"
-            raise RuntimeError(msg)
-        return []
-
-    monkeypatch.setattr(reconcile, "reconcile_runs", _fails_then_recovers)
-    monkeypatch.setattr(
-        reconcile.asyncio, "sleep", _sleep_after(failures_before_recovery + 1)
-    )
-    health = reconcile.ReconcileHealth()
-
-    with (
-        caplog.at_level(logging.INFO, logger=reconcile.__name__),
-        pytest.raises(asyncio.CancelledError),
-    ):
-        await reconcile.run_reconcile_loop(
-            interval=0, health=health, turns=TurnRegistry()
-        )
-
-    assert health.consecutive_failures == 0
-    assert health.total_failures == failures_before_recovery
-    assert health.passes == 1
-    records = [r for r in caplog.records if r.name == reconcile.__name__]
-    info_records = [r for r in records if r.levelno == logging.INFO]
-    assert len(info_records) == 1
-    assert str(failures_before_recovery) in info_records[0].getMessage()
-
-
 # --- lifespan wiring ---------------------------------------------------------
-
-
-def test_lifespan_exposes_reconcile_health_on_app_state(app_factory) -> None:
-    """create_app's lifespan constructs the ReconcileHealth and stores it on
-    app.state, regardless of whether the reconcile loop actually starts. It
-    also syncs the configured backends into the DB and loads them into
-    app.state.backend_registry (local mode's sentinel here, since the unit
-    suite always runs with the runs deps installed), and exposes the turn
-    registry and the local-serving object every route/health check reaches
-    through app.state too."""
-    app_factory()  # isolated sqlite db, migrated, settings patched onto tmp_path
-
-    real_app = create_app(settings_module.settings)
-    with TestClient(real_app):
-        pass
-
-    assert isinstance(real_app.state.reconcile_health, reconcile.ReconcileHealth)
-    assert isinstance(real_app.state.turns, TurnRegistry)
-    assert isinstance(real_app.state.local_prefect, LocalPrefect)
-
-    registry = real_app.state.backend_registry
-    assert isinstance(registry, BackendRegistry)
-    with new_session() as fresh:
-        local_row = fresh.scalar(
-            select(SnakedispatchBackend).where(
-                SnakedispatchBackend.name == LOCAL_BACKEND_NAME
-            )
-        )
-    assert local_row is not None
-    assert registry.get_name(local_row.id) == LOCAL_BACKEND_NAME
 
 
 def test_lifespan_refuses_to_boot_on_a_spawner_mismatch(
