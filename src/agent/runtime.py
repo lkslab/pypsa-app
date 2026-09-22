@@ -6,6 +6,7 @@
 importing this module never requires the `sandbox` extra.
 """
 
+from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Protocol
 
@@ -51,6 +52,7 @@ class DisabledExecutor:
         output_cap: int,  # noqa: ARG002 Executor protocol, unused when disabled
         *,
         job: JobClass = "tool",  # noqa: ARG002 Executor protocol, unused when disabled
+        readonly_paths: Sequence[Path] = (),  # noqa: ARG002 Executor protocol, unused
     ) -> ExecResult:
         return ExecResult(
             stdout="",

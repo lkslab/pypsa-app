@@ -346,6 +346,30 @@ def test_tool_volumes_every_bind_is_mirror(tmp_path: Path) -> None:
         assert mount.host_permissions == sandbox_module.HostPermissions.MIRROR
 
 
+def test_tool_volumes_adds_one_readonly_noexec_bind_per_record_path(
+    tmp_path: Path,
+) -> None:
+    cwd = tmp_path / "project"
+    (cwd / ".git").mkdir(parents=True)
+    shadow_root = tmp_path / "shadow"
+    shadow_root.mkdir()
+    record_a = tmp_path / "networks" / "a"
+    record_b = tmp_path / "networks" / "b"
+
+    volumes = sandbox_module.tool_volumes(
+        cwd, shadow_root, workdir_quota_mib=512, readonly_paths=[record_a, record_b]
+    )
+
+    # The three base entries (workdir, app dir shadow, .git) plus one per path.
+    assert len(volumes) == 5
+    for record in (record_a, record_b):
+        mount = volumes[str(record)]
+        assert mount.bind == str(record)
+        assert mount.readonly is True
+        assert (mount.noexec, mount.nosuid, mount.nodev) == (True, True, True)
+        assert mount.host_permissions == sandbox_module.HostPermissions.MIRROR
+
+
 def test_dryrun_volumes_adds_the_pixi_cache_bind(tmp_path: Path) -> None:
     cwd = tmp_path / "project"
     cwd.mkdir()
@@ -571,6 +595,33 @@ async def test_tool_run_boots_the_sandbox_image_with_no_network(
     assert call["image"] == f"oci:{runtime.image_ref}"
     assert call["network"] == fake_network.NONE
     assert call["env"] == sandbox_module._SANDBOX_ENV
+
+
+async def test_run_threads_readonly_paths_into_the_sandbox_volumes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    runtime = await _started_runtime(monkeypatch)
+    exec_sdk = _FakeExecutorSandboxSDK()
+    fake_network = _FakeNetwork()
+    monkeypatch.setattr(sandbox_module, "Sandbox", exec_sdk)
+    monkeypatch.setattr(sandbox_module, "Network", fake_network)
+    executor = runtime.executor_for("user-1")
+    record_path = tmp_path / "networks" / "a"
+
+    result = await executor.run(
+        ["echo", "hi"],
+        tmp_path,
+        timeout=5,
+        output_cap=1024,
+        readonly_paths=[record_path],
+    )
+
+    assert result.exit_code == 0
+    [call] = exec_sdk.create_calls
+    mount = call["volumes"][str(record_path)]
+    assert mount.bind == str(record_path)
+    assert mount.readonly is True
+    assert mount.host_permissions == sandbox_module.HostPermissions.MIRROR
 
 
 async def test_dryrun_run_boots_the_runner_image_with_public_network_and_pixi_cache(

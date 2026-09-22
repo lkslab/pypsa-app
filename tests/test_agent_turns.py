@@ -17,6 +17,7 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentSession,
+    Network,
     Project,
     ProjectMember,
     ProjectRole,
@@ -300,7 +301,47 @@ def test_build_payload_project_maps_fields(monkeypatch: pytest.MonkeyPatch) -> N
         "project_id": str(project_id),
         "workflow_url": "https://github.com/PyPSA/pypsa-eur",
         "workdir": "/data/projects/x",
+        "networks": [],
     }
+
+
+def test_build_payload_networks_lists_present_records_and_skips_missing(
+    db: Session, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    project = Project(name="p")
+    db.add(project)
+    db.flush()
+    present_dir = tmp_path / "present"
+    present_dir.mkdir()
+    present = Network(
+        project_id=project.id,
+        filename="a.nc",
+        record_path=str(present_dir),
+        name="Present",
+    )
+    missing = Network(
+        project_id=project.id,
+        filename="b.nc",
+        record_path=str(tmp_path / "missing"),
+        name="Missing",
+    )
+    db.add_all([present, missing])
+    db.commit()
+
+    payload = turns._build_payload(
+        uuid.uuid4(),
+        uuid.uuid4(),
+        uuid.uuid4(),
+        [],
+        project.id,
+        Path("/data/x"),
+        db=db,
+    )
+
+    assert payload["project"]["networks"] == [
+        {"id": str(present.id), "name": "Present", "record_path": str(present_dir)}
+    ]
 
 
 def test_build_payload_model_resolution(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -581,6 +622,7 @@ async def test_start_turn_passes_session_project_into_payload(
         "project_id": str(project.id),
         "workflow_url": "https://github.com/PyPSA/pypsa-eur",
         "workdir": str(project_dir(project)),
+        "networks": [],
     }
 
 

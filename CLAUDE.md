@@ -90,7 +90,10 @@ Raw compose (what the Makefile wraps): `docker compose -f compose/compose.yaml -
 `agent` both read it, and the app refuses to boot on a mismatch with the agent's own report. It
 defaults to `unsafe-process` (tool calls run unsandboxed); the launcher's own `local_runtime`
 (`compose/snakedispatch.config.yaml`, `SNAKEDISPATCH_LOCAL_RUNTIME` overrides it) defaults the same
-way for runs. `compose/compose.sandbox.yaml` is an opt-in overlay switching both to `microvm`,
+way for runs. The `agent` container also bind-mounts `data/networks` read-only, at the same
+absolute path `record_path` stores, so every exec tool call and the figure-script runner can read
+a project's promoted network records without ever writing to them.
+`compose/compose.sandbox.yaml` is an opt-in overlay switching both to `microvm`,
 picked up only on a host with `/dev/kvm`: the Makefile probes
 `KVM_GID := $(shell test -e /dev/kvm && stat -c %g /dev/kvm)` (GNU `stat`; empty, hence no overlay,
 on any host without the device — including a Mac, where `stat -c` isn't even the right flag) and

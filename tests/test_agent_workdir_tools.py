@@ -293,7 +293,16 @@ class RecordingExecutor:
     def __init__(self) -> None:
         self.calls: list[dict] = []
 
-    async def run(self, argv, cwd, timeout, output_cap, *, job="tool"):  # noqa: ASYNC109 matches the Executor protocol
+    async def run(
+        self,
+        argv,
+        cwd,
+        timeout,  # noqa: ASYNC109 matches the Executor protocol
+        output_cap,
+        *,
+        job="tool",
+        readonly_paths=(),
+    ):
         self.calls.append(
             {
                 "argv": argv,
@@ -311,7 +320,16 @@ class RecordingExecutor:
 class BusyExecutor:
     """Always raises SandboxBusyError, simulating admission exhaustion."""
 
-    async def run(self, argv, cwd, timeout, output_cap, *, job="tool"):  # noqa: ASYNC109 matches the Executor protocol
+    async def run(
+        self,
+        argv,
+        cwd,
+        timeout,  # noqa: ASYNC109 matches the Executor protocol
+        output_cap,
+        *,
+        job="tool",
+        readonly_paths=(),
+    ):
         raise SandboxBusyError("no sandbox slot available, try again shortly")
 
 

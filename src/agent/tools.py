@@ -305,8 +305,11 @@ async def _run_exec(
     """Run one exec-tool command, reporting an `ExecutorError` as `{"error": ...}`.
 
     `timeout` defaults to the tool-call timeout. The dry-run job class passes
-    its own (`exec_config.dryrun_timeout`) instead.
+    its own (`exec_config.dryrun_timeout`) instead. The project's network
+    records (if any) are mounted read-only for every call, so a script can
+    read them without the model ever building a `pypsa.Network` itself.
     """
+    readonly_paths = deps.project.record_paths() if deps.project is not None else []
     try:
         result = await deps.executor.run(
             argv,
@@ -314,6 +317,7 @@ async def _run_exec(
             timeout if timeout is not None else exec_config.timeout,
             exec_config.output_cap,
             job=job,
+            readonly_paths=readonly_paths,
         )
     except ExecutorError as e:
         return {"error": e.detail}

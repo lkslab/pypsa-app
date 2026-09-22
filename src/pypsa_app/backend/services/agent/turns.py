@@ -19,7 +19,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import AgentMessage, AgentSession, utcnow
+from pypsa_app.backend.models import AgentMessage, AgentSession, Network, utcnow
 from pypsa_app.backend.services.agent.client import (
     AgentServiceError,
     TurnEvent,
@@ -204,11 +204,23 @@ def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context i
             "default_repo_url": settings.default_workflow_repo,
             "dryrun_timeout": settings.agent_dryrun_timeout,
         }
-    # Every session lives in a project, so this block is never absent.
+    # Every session lives in a project, so this block is never absent. A
+    # session with no db (the resolve-off-loop path always has one; only unit
+    # tests exercise `_build_payload` directly with none) carries no networks
+    # rather than querying one.
+    networks: list[dict[str, Any]] = []
+    if db is not None:
+        rows = db.query(Network).filter(Network.project_id == project_id).all()
+        networks = [
+            {"id": str(n.id), "name": n.name or "", "record_path": n.record_path}
+            for n in rows
+            if not n.record_missing
+        ]
     project_info = {
         "project_id": str(project_id),
         "workflow_url": workflow_url,
         "workdir": str(workdir),
+        "networks": networks,
     }
     payload = {
         "session_id": str(session_id),

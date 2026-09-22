@@ -300,3 +300,23 @@ async def test_missing_binary_is_reported_not_raised(tmp_path: Path) -> None:
     assert result.stdout == ""
     assert "definitely-not-a-real-binary" in result.stderr
     assert result.timed_out is False
+
+
+async def test_readonly_paths_are_accepted_and_ignored(tmp_path: Path) -> None:
+    """Host paths are readable as-is; LocalExecutor takes the kwarg only to
+    satisfy the Executor protocol it shares with MicroVMExecutor."""
+    record_dir = tmp_path / "record"
+    record_dir.mkdir()
+    (record_dir / "data.txt").write_text("hi")
+    executor = LocalExecutor()
+
+    result = await executor.run(
+        [sys.executable, "-c", f"print(open(r'{record_dir}/data.txt').read())"],
+        tmp_path,
+        timeout=5,
+        output_cap=1024,
+        readonly_paths=[record_dir],
+    )
+
+    assert result.exit_code == 0
+    assert result.stdout.strip() == "hi"

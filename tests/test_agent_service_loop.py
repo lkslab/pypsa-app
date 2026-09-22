@@ -49,7 +49,16 @@ class _RecordingExecutor:
     def __init__(self) -> None:
         self.calls: list[list[str]] = []
 
-    async def run(self, argv, cwd, timeout, output_cap, *, job="tool"):  # noqa: ASYNC109 matches the Executor protocol
+    async def run(
+        self,
+        argv,
+        cwd,
+        timeout,  # noqa: ASYNC109 matches the Executor protocol
+        output_cap,
+        *,
+        job="tool",
+        readonly_paths=(),
+    ):
         self.calls.append(argv)
         return ExecResult(
             stdout="ok", stderr="", exit_code=0, truncated=False, timed_out=False
