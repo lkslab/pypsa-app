@@ -1,3 +1,9 @@
+"""Admin routes for inspecting and clearing the Redis cache.
+
+Redis holds one namespace of cached plot renders, so the clear route empties
+all of it rather than a scoped subset.
+"""
+
 import logging
 from typing import Annotated
 

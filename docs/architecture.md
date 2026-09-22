@@ -1,0 +1,335 @@
+# Architecture
+
+Generated from module docstrings and feature-barrel comments; regenerate with `uv run python scripts/generate_architecture_docs.py`.
+
+## src/pypsa_app
+
+### src/pypsa_app
+
+PyPSA App
+
+- `cli.py`: Command-line interface for PyPSA App.
+- `manage.py`: Operator CLI for server-mode maintenance tasks.
+- `worker.py`: Server-mode entrypoint that serves the background flows.
+
+### src/pypsa_app/backend
+
+- `__version__.py`: Package metadata from pyproject.toml
+- `audit.py`: The one logger every client-relevant security event goes through.
+- `cache.py`: Redis cache infrastructure
+- `database.py`: The engine and session factory, built on first use rather than on import.
+- `errors.py`: The one exception type every client-facing refusal is expressed through.
+- `main.py`: The ASGI application and everything that assembles it.
+- `migrations.py`: Runtime Alembic operations: upgrade to head and guard the live schema.
+- `models.py`: SQLAlchemy database models
+- `pagination.py`: Shared pagination and sorting utilities for list endpoints.
+- `permissions.py`: The instance-admin capability table.
+- `policy.py`: Project-membership policy, who can do what on a project and why.
+- `ratelimit.py`: Per route rate limiting, dependency-injected on top of the limits library.
+- `settings.py`: Application configuration using environment variables
+
+### src/pypsa_app/backend/api
+
+- `deps.py`: FastAPI dependencies
+- `error_handlers.py`: The two exception handlers every deployment answers errors through.
+
+### src/pypsa_app/backend/api/routes
+
+- `auth.py`: Authentication routes: setup, register, login, logout, me, password change.
+- `auth_oidc.py`: OIDC login/callback routes, the redirect dance and JIT-provisioning wiring.
+- `network_ingest.py`: Network import routes (upload, from-url).
+- `networks.py`: Network routes.
+- `plots.py`: The plot registry's two synchronous routes: discovery and render.
+- `project_members.py`: Project-membership routes: list, add, change role, remove, and search for a user to add. Mounted alongside `projects.router`, so the guard ladder and 404-before-403 semantics come from the same `require_project` dependency.
+- `projects.py`: Project routes. A project owns its contents, so deleting one takes them with it.
+- `reports.py`: Report CRUD.
+- `runs.py`: Workflow run routes.
+- `settings.py`: Agent LLM settings routes, scoped to the current user.
+- `tasks.py`: Status and listing endpoints for background tasks
+- `version.py`: Version information endpoints
+
+### src/pypsa_app/backend/api/routes/admin
+
+Admin routes (users, networks, projects, runs, backends, cache).
+
+- `backends.py`: Admin Snakedispatch-backend management.
+- `cache.py`: Admin routes for inspecting and clearing the Redis cache.
+- `meta.py`: Admin meta endpoints (permission catalogue).
+- `networks.py`: Admin network management routes (bypasses project-membership rules).
+- `projects.py`: Admin project listing (bypasses project-membership rules).
+- `runs.py`: Admin run management routes (bypasses project-membership rules).
+- `sessions.py`: Admin assistant-session management routes, bypassing session privacy.
+- `users.py`: Admin user management routes.
+
+### src/pypsa_app/backend/api/routes/agent
+
+Agent routes (chat sessions and the service back-channel).
+
+- `sessions.py`: Assistant chat sessions. Private to their creator, everyone else including admins gets 404 on the ordinary routes. A project's other members and editors reach a session's project-scoped side effects through the back channel instead, gated by role rather than ownership.
+
+### src/pypsa_app/backend/api/routes/agent/backchannel
+
+Endpoints the agent service calls with a turn token.
+
+- `artifacts.py`: Agent session artifact read/write/edit.
+- `auth.py`: Shared turn-token dependency for the agent back-channel routes.
+- `baseline.py`: Agent baseline run lookup and creation.
+- `bundle.py`: Agent bundle submission.
+- `configs.py`: Workflow clone config discovery, so the assistant knows what it can run.
+- `figures.py`: Agent figure storage: upload and replace-in-place.
+- `monitors.py`: Explicit monitor arming, for a run or task the model did not itself start.
+- `networks.py`: Agent network listing and promotion.
+- `reports.py`: Agent report creation.
+- `runs.py`: Agent run creation and status.
+- `skills.py`: Model-proposed skill activation, only after the user confirms in chat.
+- `subagents.py`: A parent turn's dispatch call, relayed to spawn a child session and turn.
+- `workspace.py`: Agent workspace creation and status.
+
+### src/pypsa_app/backend/api/utils
+
+- `streaming.py`: Shared HTTP streaming helpers.
+- `task.py`: Task access control for the API layer.
+
+### src/pypsa_app/backend/auth
+
+Authentication module
+
+- `authenticate.py`: Identity resolution: session lookup and auth-disabled mode.
+- `federation.py`: JIT provisioning of a local user from a validated OIDC identity.
+- `oidc.py`: OIDC client adapter for discovery, PKCE code flow, and ID-token validation.
+- `password.py`: Argon2id password hashing for internal accounts.
+- `session.py`: Redis-based session management
+
+### src/pypsa_app/backend/filters
+
+Filter AST + SQLAlchemy evaluator for list endpoints.
+
+- `ast.py`: Filter Abstract Syntax Tree (AST) schema.
+- `sqla.py`: Translate a FilterAst into a SQLAlchemy boolean expression.
+
+### src/pypsa_app/backend/observability
+
+- `correlation.py`: Correlation ids threaded through a request, a Prefect flow, or a task.
+- `health.py`: Deep health checks, one verdict per dependency, computed at request time.
+- `logging.py`: Log formatting for the `extra={...}` context, in text or one-JSON-line form.
+- `metrics.py`: Prometheus /metrics, everything computed from the DB and ReconcileHealth per scrape, mirroring health.py's stance that nothing here is in-process state. A server-mode run finishes in the worker process, so counting runs in the API process would just be wrong.
+- `tracking.py`: Sentry init, opt-in and off unless a DSN is configured.
+
+### src/pypsa_app/backend/process
+
+- `command.py`: The one place a one-shot subprocess runs from in the backend.
+
+### src/pypsa_app/backend/referee
+
+The referee: mechanical oracles that check an agent bundle, not model quality.
+
+- `bundle.py`: The bundle contract: typed Python spec for zygon's contracts/BUNDLE.schema.yaml.
+- `citations.py`: Shared citation resolver: the referee's own allowed edge into the agent package.
+- `config_static.py`: The config-static check: does a bundle's config surface actually exist, type-check, and get read by the model?
+- `extraction.py`: The extraction check: do a bundle's extraction scripts run, and do they emit what they declared?
+- `network_asserts.py`: The network-asserts check: did the folded bundle's cited interventions demonstrably land in the network?
+- `report.py`: The report contract: typed Python spec for zygon's contracts/REPORT.schema.yaml.
+- `tracker.py`: The tracker contract: typed Python spec for zygon's contracts/TRACKER.schema.yaml.
+- `verdict.py`: The referee's result type: a PASS/WARN/FAIL/SKIP collector.
+
+### src/pypsa_app/backend/schemas
+
+Pydantic schemas for API request/response models.
+
+- `agent.py`: Agent chat schemas. Message parts are a discriminated union like report blocks.
+- `artifacts.py`: Schemas for the agent artifact back-channel: report.md, tracker.yaml, bundle.yaml.
+- `auth.py`: Authentication request and response schemas
+- `backend.py`: Backend schemas.
+- `cache.py`: Cache response schemas
+- `common.py`: Common response schemas shared across routes
+- `network.py`: Network response schemas
+- `plots.py`: Plot registry schemas: discovery, render request/response.
+- `project.py`: Project request and response schemas
+- `report.py`: Report schemas: metadata in the row, the markdown body in a workdir file.
+- `run.py`: Run response schemas
+- `settings.py`: Runtime settings request/response schemas.
+- `task.py`: Task response schemas
+- `version.py`: Version response schemas
+
+### src/pypsa_app/backend/services
+
+- `auth.py`: Auth service: setup, register, login, sign-out, and password change.
+- `backend_registry.py`: Registry mapping backend IDs to `ComputeBackend` instances, and the startup DB sync that feeds it.
+- `callback.py`: Notifying an external system that a run changed status.
+- `config_deviations.py`: Semantic config diff. Which knobs a config changes vs the workflow default.
+- `config_snapshot.py`: Capture the config file a run launched with, as a text snapshot.
+- `email.py`: Email notification service using SMTP.
+- `guest_stat.py`: Decode guest-written pseudo-symlinks left behind by a run microVM.
+- `map_frames.py`: The map lens' time-varying metrics: energy balance per bus, flow per branch.
+- `map_geo.py`: The map lens' payload, one bus carrier's locations, branches, units and conversions.
+- `map_metrics.py`: The map lens' capacity metrics, per bus/carrier and per transmission branch.
+- `map_sources.py`: The map lens' source catalog: which columns a component type can be sized/colored by.
+- `map_time.py`: Shared window/step machinery for the map lens' time-varying queries.
+- `network_import.py`: Converting a source file into a record and filing the row for it.
+- `network_info.py`: Pure pypsa -> pandas extraction, no DB, no filesystem.
+- `network_load.py`: Loading a `pypsa.Network` back out of a record.
+- `network_queries.py`: Listing, filtering, and deleting network rows.
+- `network_registration.py`: Registering a network file that already lives on the user's own disk.
+- `project.py`: Project listing, creation and the cascade that empties one on delete.
+- `project_members.py`: Project-membership service: add, promote/demote, remove and search members.
+- `project_registry.py`: Adopting a directory on this machine as a project.
+- `project_workdir.py`: Project workdir store, the one module that owns workdir paths.
+- `record.py`: The app's only door to `datarecord`.
+- `record_sources.py`: Component-agnostic machinery for resolving and reading one record "source".
+- `report.py`: Reports: owns the row+file invariant, plus response assembly.
+- `run_control.py`: Cancel and delete for a run: the Prefect side and the compute-backend side.
+- `run_dispatch.py`: Dispatching a new run onto the one run flow, local or HPC alike.
+- `run_limits.py`: The two Prefect global concurrency limits that meter run VMs.
+- `run_logs.py`: Console-tail generators over a run's app-side log (``services/run_storage.py``).
+- `run_queries.py`: Run listing/filtering, shared by the resource and admin routes.
+- `run_reconcile.py`: Prefect-state reconciliation: the crash net for non-terminal runs.
+- `run_record.py`: Projects the launcher's event stream onto ``run_jobs`` rows.
+- `run_status.py`: Status mapping tables from external vocabularies to the app's coarse RunStatus.
+- `run_storage.py`: App-side per-run console log storage under ``settings.runs_path``.
+- `runtime_settings.py`: Generic runtime settings store and agent LLM config resolution.
+- `spawners.py`: Boot-time verification of both spawners, and the shared health payload shape each one answers with.
+- `tasks.py`: The caller's owned background tasks, listed with a live Prefect state.
+- `uploads.py`: Streaming an incoming network file to disk under a size limit.
+- `users.py`: Users service: admin list/stats/create/role/approve/reset/disable/enable/delete.
+- `workdir_git.py`: Read-only git access to a project's workflow clone.
+- `workspace.py`: Ground-truth pin for a project's workflow clone.
+
+### src/pypsa_app/backend/services/agent
+
+Agent-facing services: sessions, turns, figures, reports, artifacts.
+
+- `artifacts.py`: Artifact service: report.md, tracker.yaml, bundle.yaml under a session dir.
+- `baseline.py`: Baseline runs: finding or dispatching a project's reference run per model.
+- `baseline_profile.py`: Baseline execution profiles: what a baseline run needs to invoke a model the same way its Snakefile does.
+- `bundle.py`: Turning a verified bundle into a normal app run.
+- `capability.py`: Whether the assistant is usable, and which models it may run.
+- `client.py`: HTTP client for the agent service. Mirrors the Snakedispatch client shape.
+- `figure_spec.py`: Validates a figure.json chart artifact: an ECharts option plus its datasets.
+- `figures.py`: Figures a turn drops into chat.
+- `history.py`: Turn a session's message log into the agent service's history entries.
+- `monitors.py`: The monitor state machine (arm, evaluate, expire, claim).
+- `resume.py`: Deliver a settled monitor's outcome into its session as a fresh turn.
+- `session.py`: Agent session lifecycle outside the routes, so the project cascade can reuse it.
+- `subagents.py`: Dispatch a subagent as a child session, one turn deep.
+- `turns.py`: Run agent turns in the background and buffer their events for the browser.
+- `workflow_configs.py`: Config files a workflow clone actually ships, so the assistant knows what it can run.
+
+### src/pypsa_app/backend/services/compute
+
+`ComputeBackend`: the seam between run orchestration and where a job runs.
+
+- `http.py`: `HttpComputeBackend`: `ComputeBackend` over the launcher's six HTTP routes.
+- `local.py`: `LocalComputeBackend`: `ComputeBackend` over an in-process `ShellBackend`.
+
+### src/pypsa_app/backend/services/plots
+
+The plot kind registry: `get_kind`/`all_kinds`, registered by module import.
+
+- `attribute.py`: The `attribute` plot kind: any component's source, over its members or over time.
+- `base.py`: The plot registry's abstract contract: what every registered kind implements.
+- `cache.py`: The plot render cache: an in-process LRU in front of the Redis layer.
+- `capacity.py`: The four capacity kinds: installed, optimal, expanded, capex.
+- `energy.py`: The `energy_balance` plot kind: per-step time series, or a per-total bar.
+- `options.py`: ECharts option builders shared across plot kinds.
+- `price.py`: The `marginal_price` plot kind: mean marginal price of the X buses, per step.
+- `service.py`: The plot registry's service entry points: `render_plot`, `render_batch`, `kind_infos`.
+- `transmission.py`: The `transmission` plot kind: capacity (a bar over branch carriers) or flow (a time series of mean `p0`, summed by carrier).
+
+### src/pypsa_app/backend/tasks
+
+Background flows, their serving layer, and dispatch helpers.
+
+- `dispatch.py`: Submitting background flows and answering status polls.
+- `flows.py`: Prefect flows for long-running PyPSA operations
+- `run_flow.py`: The one Prefect flow every run executes as, local or HPC alike.
+- `serving.py`: Publishing the background flows to a Prefect serve loop.
+
+### src/pypsa_app/backend/utils
+
+- `agent_token.py`: Short lived signed tokens for the agent back-channel.
+- `errors.py`: Error sanitization for user-facing task responses.
+- `serializers.py`: Serialization utilities for converting data structures to JSON
+- `validation.py`: Input validation utilities (paths, URLs) to prevent traversal and SSRF.
+
+## src/agent
+
+### src/agent
+
+Agent service. Runs the assistant loop for pypsa-app.
+
+- `admission.py`: Sandbox admission: bounded, in-process global and per-user concurrency caps.
+- `artifact_tools.py`: Tools over the artifact back-channel: report.md, tracker.yaml, bundle.yaml.
+- `baseline_tools.py`: Tools over the baseline back-channel: list, ensure and read baseline runs.
+- `bundle_tools.py`: The submit_bundle tool, the turn's only way to run a verified bundle.
+- `check_tools.py`: The check_artifacts tool, a read-only self-check over report.md and tracker.yaml.
+- `contract.py`: The one eager backend-to-agent import surface.
+- `deps.py`: Per-turn dependencies threaded through the agent's tools.
+- `executor.py`: Command execution seam for the agent service.
+- `figure_guide.py`: The chart figure guide, appended to the consultant's instructions.
+- `interview.py`: The assistant's instruction text, identity plus the interview method.
+- `knowledge.py`: Resolver for the assistant's knowledge base.
+- `knowledge_tools.py`: Retrieval tools over the assistant's knowledge base.
+- `llm.py`: Build a PydanticAI model from the per-turn config.
+- `loop.py`: Translate one PydanticAI run into the turn event protocol.
+- `main.py`: Agent service FastAPI app.
+- `policy_tools.py`: Policy registry tools over `agent.registry`, ported from zygon's registry.py.
+- `registry.py`: Query the assistant's policy registry, ported from zygon's registry.py.
+- `runtime.py`: The tool-call execution runtime seam.
+- `sandbox.py`: The microVM runtime: `ExecRuntime` and `Executor` over the microsandbox SDK.
+- `schemas.py`: Wire schemas between pypsa-app and the agent service.
+- `settings.py`: The agent service's own environment configuration.
+- `skills.py`: The skill registry, what is available beyond the always-on floor.
+- `subagent_tools.py`: Grant-derived toolsets and the cached Agent builder for subagents.
+- `subagents.py`: Subagent config vocabulary, grants, deps, envelope, and the config registry.
+- `telemetry.py`: OpenTelemetry tracing for assistant turns, gated on the OTLP endpoint env var.
+- `tools.py`: The assistant agent and its tools.
+
+## src/snakedispatch
+
+### src/snakedispatch
+
+snakedispatch - FastAPI microservice for dispatching workflows.
+
+- `backend.py`: `ShellBackend`, the launcher's whole orchestration, over a `Transport`.
+- `caching.py`: Snakemake's between-workflow cache layout, shared with the app's local flow.
+- `config.py`: The launcher's one settings class, env over YAML, env always wins.
+- `control.py`: The control-directory path contract every run's files live under.
+- `deps.py`: FastAPI dependency wiring for the launcher.
+- `events.py`: Parsing helpers for the JSONL event stream the logger plugin writes.
+- `main.py`: The launcher's ASGI app, a small standalone FastAPI service.
+- `models.py`: Pydantic request/response schemas for the launcher's stateless API.
+- `routes.py`: The launcher's six routes and its one error-translation seam.
+- `transport.py`: The abstract execution boundary every launcher command runs through.
+- `vmhost.py`: Pure host facts for the microVM runtime, KVM device access, kernel floor, CPU count and memory.
+- `vmimage.py`: Sandbox image resolution shared by the agent's tool runtime and the launcher's microVM transport, over the microsandbox SDK.
+- `wrapper.py`: The bash wrapper script that launches one Snakemake run.
+
+### src/snakedispatch/plugin
+
+Access to the standalone logger plugin's source, as package data.
+
+- `snakemake_logger_plugin_pypsa_app.py`: Standalone Snakemake logger plugin, turns log records into JSONL events.
+
+### src/snakedispatch/transports
+
+Transport implementations, process execution exposed eagerly, SSH and microVM wired lazily behind their own optional dependency.
+
+- `microvm.py`: Transport that runs each job's wrapper as a named, detached microVM.
+- `process.py`: Transport that runs commands and touches files on the local machine.
+- `ssh.py`: Transport that runs commands and touches files over a persistent SSH connection.
+
+## frontend/app/src/features
+
+- `admin`: The admin domain's public surface is the page. The admin dialogs and confirm stay off this barrel, reached only through the shell's own dynamic import() (AppDialogs.tsx), so that lazy chunk keeps splitting.
+- `assistant`: The assistant domain's public surface is the project workspace's chat panel.
+- `auth`: The auth domain's public surface is the three unauthenticated pages the router mounts.
+- `changes`: The changes domain's public surface is the tab, and the pieces other domains embed.
+- `map`: The map domain's public surface is the lens the network lens toggle lazily mounts.
+- `networks`: The networks domain's public surface is the lens embedded in the workspace. The networks dialogs and confirms stay off this barrel, reached only through the shell's own dynamic import() (AppDialogs.tsx), so that lazy chunk keeps splitting.
+- `projects`: The projects domain's public surface is the routed list page, the workdir tree, and the project data hooks. The project dialogs and the shell's project confirm stay off this barrel, reached only through the shell's own dynamic import() (AppDialogs.tsx), so that lazy chunk keeps splitting.
+- `reports`: The reports domain's public surface is the tab. The shell's report confirms stay off this barrel, reached only through AppDialogs.tsx's own dynamic import(), so that lazy chunk keeps splitting.
+- `runs`: The runs domain's public surface is the runs list page, the chip other domains embed, and run-completion notices. The run tab is reached only through the workspace's own dynamic import (components/shell/editor-content.ts), and the shell's run confirms stay off this barrel too, reached only through the shell's own dynamic import() (AppDialogs.tsx), so those lazy chunks keep splitting.
+- `settings`: The settings domain's public surface is the one routed page.
+- `tables`: The tables domain's public surface is the lens the network lens toggle lazily mounts.
+- `tasks`: The tasks domain's public surface is the background-tasks tool the shell's popover opens.
+- `workspace`: The workspace domain's public surface is the content page a workspace tab renders and the frame the app shell wraps around it. The routed shell stays off this barrel, reached only through App.tsx's own dynamic import(), so that lazy chunk keeps splitting.
