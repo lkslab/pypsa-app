@@ -228,6 +228,17 @@ class MapFramesResponse(BaseModel):
     branches: MapFrameBranches
 
 
+class MapSnapshotsResponse(BaseModel):
+    """The whole snapshot axis, raw values ascending, plus its horizon.
+
+    See `services.statistics.time.network_map_snapshots`.
+    """
+
+    datetime: bool
+    horizon: MapHorizon | None
+    snapshots: list[str]
+
+
 class SourceEntry(BaseModel):
     """One selectable map source, catalog metadata only - no values.
 

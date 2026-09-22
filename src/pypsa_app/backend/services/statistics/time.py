@@ -16,20 +16,25 @@ from typing import TYPE_CHECKING, Literal, TypedDict
 
 import pandas as pd
 
+from pypsa_app.backend.services.record import record_sql
+
 if TYPE_CHECKING:
     from datetime import datetime
+    from pathlib import Path
 
     from pypsa_app.backend.services.record import RecordSQL
 
 __all__ = [
     "MapFrameSteps",
     "MapHorizon",
+    "MapSnapshots",
     "Step",
     "Window",
     "axis",
     "bucketed_axis",
     "effective_step",
     "horizon",
+    "network_map_snapshots",
     "step_expr",
     "steps_metadata",
     "to_naive_utc",
@@ -80,6 +85,32 @@ def horizon(axis: pd.DataFrame, *, is_datetime: bool) -> MapHorizon | None:
     return MapHorizon(
         start=axis_start.isoformat(), end=axis_end.isoformat(), count=count
     )
+
+
+class MapSnapshots(TypedDict):
+    datetime: bool
+    horizon: MapHorizon | None
+    snapshots: list[str]
+
+
+def network_map_snapshots(record_path: Path) -> MapSnapshots:
+    """The record's whole snapshot axis, one entry per snapshot, ascending.
+
+    ISO (`pd.Timestamp.isoformat()`) on a timestamp axis, the 0-based rank
+    (`"0"`, `"1"`, ...) otherwise. `horizon` matches `horizon()` exactly.
+    """
+    with record_sql(record_path) as sql:
+        is_datetime = sql.snapshot_is_timestamp
+        values = axis(sql)
+        map_horizon = horizon(values, is_datetime=is_datetime)
+        snapshots = (
+            [pd.Timestamp(value).isoformat() for value in values["snapshot"]]
+            if is_datetime
+            else [str(rank) for rank in range(len(values))]
+        )
+        return MapSnapshots(
+            datetime=is_datetime, horizon=map_horizon, snapshots=snapshots
+        )
 
 
 def effective_step(step: Step | None, *, is_datetime: bool) -> Step:

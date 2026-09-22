@@ -1506,6 +1506,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/networks/{network_id}/map/snapshots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Network Map Snapshots
+         * @description The whole snapshot axis, raw values ascending, plus its horizon.
+         *
+         *     Read straight from the record, no network built and nothing cached
+         *     server-side.
+         */
+        get: operations["get_network_map_snapshots_api_v1_networks__network_id__map_snapshots_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/networks/{network_id}/map/sources": {
         parameters: {
             query?: never;
@@ -3610,7 +3633,7 @@ export interface components {
              * Step
              * @enum {string}
              */
-            step: "snapshot" | "h" | "D" | "W";
+            step: "all" | "M" | "W" | "D" | "snapshot";
             steps: components["schemas"]["MapFrameSteps"];
             /** Transmission Carriers */
             transmission_carriers: string[];
@@ -3686,6 +3709,19 @@ export interface components {
             units: {
                 [key: string]: string;
             };
+        };
+        /**
+         * MapSnapshotsResponse
+         * @description The whole snapshot axis, raw values ascending, plus its horizon.
+         *
+         *     See `services.statistics.time.network_map_snapshots`.
+         */
+        MapSnapshotsResponse: {
+            /** Datetime */
+            datetime: boolean;
+            horizon: components["schemas"]["MapHorizon"] | null;
+            /** Snapshots */
+            snapshots: string[];
         };
         /**
          * MapSourcesResponse
@@ -4883,7 +4919,7 @@ export interface components {
              * Step
              * @enum {string}
              */
-            step: "snapshot" | "h" | "D" | "W";
+            step: "all" | "M" | "W" | "D" | "snapshot";
             steps: components["schemas"]["MapFrameSteps"] | null;
             /** Time Varying */
             time_varying: boolean;
@@ -7851,7 +7887,7 @@ export interface operations {
         parameters: {
             query?: {
                 carrier?: string | null;
-                step?: ("snapshot" | "h" | "D" | "W") | null;
+                step?: ("all" | "M" | "W" | "D" | "snapshot") | null;
                 start?: string | null;
                 end?: string | null;
             };
@@ -7918,6 +7954,38 @@ export interface operations {
             };
         };
     };
+    get_network_map_snapshots_api_v1_networks__network_id__map_snapshots_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Network UUID */
+                network_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapSnapshotsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_network_map_sources_api_v1_networks__network_id__map_sources_get: {
         parameters: {
             query?: never;
@@ -7955,7 +8023,7 @@ export interface operations {
             query: {
                 component: string;
                 source: string;
-                step?: ("snapshot" | "h" | "D" | "W") | null;
+                step?: ("all" | "M" | "W" | "D" | "snapshot") | null;
                 start?: string | null;
                 end?: string | null;
             };

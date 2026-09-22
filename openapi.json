@@ -3308,6 +3308,39 @@
     "title": "MapMetricsResponse",
     "type": "object"
    },
+   "MapSnapshotsResponse": {
+    "description": "The whole snapshot axis, raw values ascending, plus its horizon.\n\nSee `services.statistics.time.network_map_snapshots`.",
+    "properties": {
+     "datetime": {
+      "title": "Datetime",
+      "type": "boolean"
+     },
+     "horizon": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/MapHorizon"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "snapshots": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Snapshots",
+      "type": "array"
+     }
+    },
+    "required": [
+     "datetime",
+     "horizon",
+     "snapshots"
+    ],
+    "title": "MapSnapshotsResponse",
+    "type": "object"
+   },
    "MapSourcesResponse": {
     "description": "The whole map source catalog for one network: statistics plus columns.\n\nSee `services.map.catalog.network_map_sources`.",
     "properties": {
@@ -11634,6 +11667,52 @@
      }
     },
     "summary": "Get Network Map Metrics",
+    "tags": [
+     "networks"
+    ]
+   }
+  },
+  "/api/v1/networks/{network_id}/map/snapshots": {
+   "get": {
+    "description": "The whole snapshot axis, raw values ascending, plus its horizon.\n\nRead straight from the record, no network built and nothing cached\nserver-side.",
+    "operationId": "get_network_map_snapshots_api_v1_networks__network_id__map_snapshots_get",
+    "parameters": [
+     {
+      "description": "Network UUID",
+      "in": "path",
+      "name": "network_id",
+      "required": true,
+      "schema": {
+       "description": "Network UUID",
+       "format": "uuid",
+       "title": "Network Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MapSnapshotsResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Network Map Snapshots",
     "tags": [
      "networks"
     ]
