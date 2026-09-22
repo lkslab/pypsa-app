@@ -98,10 +98,16 @@ function WorkflowPinControl({
   const canPin = !createWorkspace.isPending && !!workflow
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2">
       <Select value={selected} onValueChange={(v) => v && setSelected(v)}>
         <SelectTrigger aria-label="Workflow to pin" size="sm">
-          <SelectValue />
+          <SelectValue>
+            {(value: string) =>
+              value === CUSTOM_URL
+                ? "Custom URL"
+                : (entries.find((e) => e.model === value)?.display_name ?? value)
+            }
+          </SelectValue>
         </SelectTrigger>
         <SelectContent>
           {entries.map((e) => (
@@ -118,7 +124,7 @@ function WorkflowPinControl({
           placeholder="https://github.com/org/repo"
           value={url}
           onChange={(e) => setUrl(e.target.value)}
-          className="h-7 w-64"
+          className="h-7 w-64 max-w-full"
         />
       )}
       <Button
