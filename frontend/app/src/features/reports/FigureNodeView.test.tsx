@@ -9,9 +9,10 @@
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { EditorContent } from "@tiptap/react"
-import { QueryClientProvider } from "@tanstack/react-query"
+import { QueryClientProvider, type QueryClient } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { FigureSpec } from "@/components/chart"
+import { queryClient } from "@/lib/api/query-client"
 import { stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
 import { editorMarkdown, newReportEditor } from "./doc/editor"
 import { ReportProjectContext } from "./report-context"
@@ -52,9 +53,13 @@ function figureRoute(figureId: string) {
   return `/api/v1/projects/${PROJECT_ID}/figures/${figureId}/figure.json`
 }
 
-function mount(markdown: string, editable = true) {
+function regenerateRoute(figureId: string) {
+  return `/api/v1/projects/${PROJECT_ID}/figures/${figureId}/regenerate`
+}
+
+function mount(markdown: string, editable = true, client?: QueryClient) {
   const editor = newReportEditor({ content: markdown, editable })
-  const qc = testQueryClient()
+  const qc = client ?? testQueryClient()
   const utils = render(
     <QueryClientProvider client={qc}>
       <ReportProjectContext.Provider value={PROJECT_ID}>
@@ -163,7 +168,7 @@ describe("FigureNodeView", () => {
     expect(http.requests).toHaveLength(0)
   })
 
-  it("shows Regenerate, disabled, with the assistant-tools tooltip, in place of Parameters", async () => {
+  it("shows an active Regenerate in place of Parameters", async () => {
     http.route(figureRoute("fig1"), SPEC, 200)
 
     const { editor } = mount('Overview.\n\n::figure{id="fig1"}')
@@ -171,12 +176,49 @@ describe("FigureNodeView", () => {
 
     editor.commands.setNodeSelection(figurePos(editor))
     const regenerate = await screen.findByRole("button", { name: "Regenerate" })
-    expect(regenerate).toHaveAttribute("aria-disabled", "true")
+    expect(regenerate).not.toBeDisabled()
     expect(screen.queryByRole("button", { name: "Parameters" })).not.toBeInTheDocument()
-
-    await userEvent.hover(regenerate)
-    expect(await screen.findByText("regeneration arrives with the assistant tools")).toBeInTheDocument()
   })
+
+  it("Regenerate queues the task, keeps the pill pending, then refetches figure.json once it settles", async () => {
+    // A real poll cycle: `runTask`'s first sleep is 1s of real wall-clock time
+    // before its first status poll, well past vitest's 5s default. And
+    // `regenerateProjectFigure` invalidates through the app's own singleton
+    // query client (`lib/api/query-client.ts`), not a hook-scoped one, so this
+    // test mounts against that same client rather than an isolated
+    // `testQueryClient()`, the only way to see the refetch it triggers.
+    queryClient.clear()
+    http.route(figureRoute("fig1"), SPEC, 200)
+    http.route(
+      regenerateRoute("fig1"),
+      { message: "Task queued. Poll status_url for results.", status_url: "/api/v1/tasks/status/t1", task_id: "t1" },
+      202,
+    )
+    http.route("/api/v1/tasks/status/t1", { task_id: "t1", state: "SUCCESS", result: {} }, 200)
+
+    const { editor } = mount('Overview.\n\n::figure{id="fig1"}', true, queryClient)
+    await waitFor(() => expect(init).toHaveBeenCalled())
+
+    editor.commands.setNodeSelection(figurePos(editor))
+    const regenerate = await screen.findByRole("button", { name: "Regenerate" })
+
+    await userEvent.click(regenerate)
+    await waitFor(() => expect(regenerate).toBeDisabled())
+
+    await waitFor(
+      () => expect(http.requests.some((r) => r.method === "POST" && r.path === regenerateRoute("fig1"))).toBe(true),
+      { timeout: 3000 },
+    )
+    await waitFor(
+      () => {
+        const figureGets = http.requests.filter((r) => r.method === "GET" && r.path === figureRoute("fig1"))
+        expect(figureGets.length).toBeGreaterThanOrEqual(2)
+      },
+      { timeout: 5000 },
+    )
+    await waitFor(() => expect(regenerate).not.toBeDisabled())
+    queryClient.clear()
+  }, 10_000)
 
   it("keeps the full height for a top-level width attr outside a row", () => {
     http.route(figureRoute("fig1"), SPEC, 200)

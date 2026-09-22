@@ -1,22 +1,24 @@
 /**
  * The React view `plotDirective` renders through (attached in
- * `doc/plot-node.ts` via `ReactNodeViewRenderer`), a chart from the plot
- * registry, framed by `ChartFrame`. Node attrs are the frame's own
- * overrides, the plot registry's `frame_defaults` backs whatever an override
- * leaves blank. Theme flips ride `EChart`'s own re-init, nothing here reacts
- * to the theme itself.
+ * `doc/plot-node.ts` via `ReactNodeViewRenderer`), a thin Tiptap wrapper over
+ * `PlotChart`: node attrs become its props, its own `onFrameChange` writes
+ * back through `updateAttributes`, and its `onChart` callback feeds the pill
+ * (PNG export, Fullscreen, the params popover's "last known chart type").
+ * Node attrs are the frame's own overrides, the plot registry's
+ * `frame_defaults` backs whatever an override leaves blank, both folded
+ * inside `PlotChart` itself. Theme flips ride `EChart`'s own re-init,
+ * nothing here reacts to the theme itself.
  */
-import { useMemo, useRef, useState } from "react"
+import { useCallback, useRef, useState } from "react"
 import { NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react"
-import { EChart, type ECharts } from "@/components/chart"
-import { useNetwork, usePlotKinds } from "@/lib/api/queries"
-import { useCarrierColors } from "@/lib/registry/carriers"
-import { bindPlotOption } from "./bind-option"
+import type { ECharts, EChartsOption } from "@/components/chart"
+import type { PlotRenderResponse } from "@/lib/api/client"
+import { usePlotKinds } from "@/lib/api/queries"
+import { PlotChart } from "./PlotChart"
 import { ChartPill } from "./ChartPill"
-import { chartHeight, WIDTH_CLASSES, type WidthClass } from "./chart-heights"
-import { ChartFrame, type ChartFrameAttrs, type ChartFrameDefaults } from "./ChartFrame"
+import { WIDTH_CLASSES, type WidthClass } from "./chart-heights"
+import type { ChartFrameAttrs } from "./ChartFrame"
 import { ROW_NAME } from "./doc/row-node"
-import { usePlotRender } from "./plot-render"
 import { useStacked } from "./use-stacked"
 
 interface PlotAttrs {
@@ -39,13 +41,30 @@ export function PlotNodeView({
   selected,
 }: ReactNodeViewProps) {
   const attrs = node.attrs as PlotAttrs
-  const networkId = attrs.network ?? undefined
+  const networkId = attrs.network ?? ""
 
-  const { data: network } = useNetwork(networkId)
   const { data: kindsData } = usePlotKinds()
-  const { colorFor } = useCarrierColors(networkId)
   const stacked = useStacked()
   const [chart, setChart] = useState<ECharts | null>(null)
+  const [option, setOption] = useState<EChartsOption | null>(null)
+  const [lastData, setLastData] = useState<PlotRenderResponse | undefined>(undefined)
+
+  // The params popover's chart field wants the last render's actual chart,
+  // not a flash back to the static discovery default while a param edit's
+  // new spec is in flight (a fresh spec means a fresh cache entry, so
+  // `usePlotRender` reports loading again, not the previous data). Latched
+  // in a ref rather than state, since this never needs to itself trigger a
+  // re-render.
+  const lastChartRef = useRef<string | null>(null)
+  const onChart = useCallback(
+    (c: ECharts | null, opt: EChartsOption | null, data: PlotRenderResponse | undefined) => {
+      setChart(c)
+      setOption(opt)
+      if (data?.chart) lastChartRef.current = data.chart
+      setLastData(data)
+    },
+    [],
+  )
 
   // Width only comes from the node's own `width` attr when it sits inside a
   // row, a bare `::plot` at the top level always reads the column's full
@@ -54,13 +73,6 @@ export function PlotNodeView({
   const inRow = pos !== undefined && editor.state.doc.resolve(pos).parent.type.name === ROW_NAME
   const width: WidthClass =
     inRow && WIDTH_CLASSES.includes(attrs.width as WidthClass) ? (attrs.width as WidthClass) : "full"
-  const height = chartHeight(width, stacked)
-
-  const render = usePlotRender({
-    kind: attrs.kind ?? "",
-    networkId: networkId ?? "",
-    params: attrs.params ?? {},
-  })
 
   const frame: ChartFrameAttrs = {
     title: attrs.title,
@@ -69,42 +81,8 @@ export function PlotNodeView({
     source: attrs.source,
   }
 
-  // Tiptap re-renders every position-tracked node view on each editor
-  // update (typing anywhere in the document, not just this node), so
-  // rebuilding the bound option inline in JSX would re-clone and re-colour
-  // every chart's option on every keystroke. `bindPlotOption` only needs to
-  // run again when the fetched data or the colour lookup actually changes.
-  const boundOption = useMemo(
-    () => (render.status === "ok" && render.data ? bindPlotOption(render.data.option, colorFor) : null),
-    [render.status, render.data, colorFor],
-  )
-
-  const networkName = network?.name || network?.filename || "network"
-  const frameDefaults = render.status === "ok" ? render.data?.frame_defaults : undefined
-  const defaults: ChartFrameDefaults = frameDefaults
-    ? {
-        title: frameDefaults.title,
-        subtitle: frameDefaults.subtitle,
-        unit: frameDefaults.unit,
-        source: frameDefaults.unit ? `${networkName} — ${frameDefaults.unit}` : networkName,
-      }
-    : {}
-
   const kindInfo = kindsData?.kinds.find((k) => k.name === attrs.kind)
-  const pillTitle = frame.title ?? defaults.title ?? attrs.kind ?? "chart"
-
-  // The params popover's chart field wants the last render's actual chart,
-  // not a flash back to the static discovery default while a param edit's
-  // new spec is in flight (a fresh spec means a fresh cache entry, so
-  // `usePlotRender` reports loading again, not the previous data). Latched
-  // in a ref, updated in place during render, the same pattern
-  // `use-report-doc.ts`'s `saveRef.current = save` uses to always track the
-  // latest value, rather than state, since this never needs to itself
-  // trigger a re-render.
-  const lastChartRef = useRef<string | null>(null)
-  if (render.status === "ok" && render.data?.chart) {
-    lastChartRef.current = render.data.chart
-  }
+  const pillTitle = frame.title ?? lastData?.frame_defaults?.title ?? attrs.kind ?? "chart"
 
   // A cleared field writes "" (an input can't distinguish clearing from setting it to
   // empty), but persisting that would 422 forever, a blank override means something to no
@@ -132,36 +110,24 @@ export function PlotNodeView({
               onParamChange,
               effectiveChart: lastChartRef.current,
               chart,
-              option: boundOption,
+              option,
               title: pillTitle,
               onDelete: deleteNode,
             }}
           />
         )}
-        <ChartFrame
+        <PlotChart
+          kind={attrs.kind ?? ""}
+          networkId={networkId}
+          params={attrs.params ?? {}}
           frame={frame}
-          defaults={defaults}
+          width={width}
+          stacked={stacked}
           selected={selected}
           editable={editor.isEditable}
           onFrameChange={(patch) => updateAttributes(patch)}
-        >
-          {render.status === "loading" && (
-            <div className="animate-pulse rounded-md bg-muted" style={{ height }} />
-          )}
-          {render.status === "error" && (
-            <div
-              className="flex items-center justify-center rounded-md border border-destructive/30 bg-destructive/5 p-4 text-center text-sm text-destructive"
-              style={{ height }}
-            >
-              {render.error}
-            </div>
-          )}
-          {render.status === "ok" && boundOption && (
-            <div style={{ height }}>
-              <EChart option={boundOption} onInit={setChart} />
-            </div>
-          )}
-        </ChartFrame>
+          onChart={onChart}
+        />
       </div>
     </NodeViewWrapper>
   )

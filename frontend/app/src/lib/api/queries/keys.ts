@@ -96,6 +96,13 @@ export const keys = {
     "figure",
     figureId,
   ],
+  projectFigureMeta: (projectId: string | undefined, figureId: string | undefined) => [
+    "project",
+    projectId,
+    "figure",
+    figureId,
+    "meta",
+  ],
   /** One search's results, nested under the member list its own invalidation also covers. */
   memberLookup: (id: string | undefined, q: string) => ["project", id, "members", "lookup", q],
 

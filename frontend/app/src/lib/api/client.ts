@@ -78,6 +78,7 @@ export type PlotFrameDefaults = Schemas["PlotFrameDefaults"]
 export type PlotKindInfo = Schemas["PlotKindInfo"]
 export type PlotKindsResponse = Schemas["PlotKindsResponse"]
 export type PlotParamFieldInfo = Schemas["PlotParamFieldInfo"]
+export type FigureMetaResponse = Schemas["FigureMetaResponse"]
 export type MessagePart = NonNullable<AgentMessageParts["parts"]>[number]
 export type ToolCallPart = Extract<MessagePart, { type: "tool-call" }>
 export type ReportRefPart = Extract<MessagePart, { type: "report-ref" }>

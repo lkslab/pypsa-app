@@ -8,12 +8,14 @@ import { ROLE_LABEL, type ProjectRole } from "@/lib/roles"
 import { revealTasks } from "@/stores/shell"
 import { closeDeletedTab, removeProjectTabs } from "@/stores/tabs"
 import { encodeUrlPath } from "@/lib/url-path"
+import { queryClient } from "../query-client"
 import { runTask } from "../tasks"
 import {
   api,
   ApiError,
   unwrap,
   unwrapVoid,
+  type FigureMetaResponse,
   type MemberLookupResponse,
   type ProjectContentsResponse,
   type ProjectCreate,
@@ -197,6 +199,43 @@ export function useProjectFigure(projectId: string | undefined, figureId: string
     enabled: !!projectId && !!figureId,
     retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 1,
   })
+}
+
+/**
+ * A project figure bundle's `meta.json`: title, subtitle, caption, source and the networks it
+ * was drawn from. Same passthrough-cast and retry rule as `useProjectFigure` above, the two are
+ * always fetched together (`FigureChart`) for the same bundle.
+ */
+export function useProjectFigureMeta(projectId: string | undefined, figureId: string | undefined) {
+  return useQuery({
+    queryKey: keys.projectFigureMeta(projectId, figureId),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/projects/{project_id}/figures/{figure_id}/meta.json", {
+          params: { path: { project_id: projectId!, figure_id: figureId! } },
+        }),
+      ) as FigureMetaResponse,
+    enabled: !!projectId && !!figureId,
+    retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 1,
+  })
+}
+
+/**
+ * Queue a rerun of a bundle's stored script, the human pill's Regenerate. Plain async rather
+ * than a mutation hook, so a caller owns its own pending state (`useMutation` wrapping this),
+ * the same split `useRegisterProject` draws between `runTask` and the hook around it. Once the
+ * task settles, both the bundle's `figure.json` and its `meta.json` are stale.
+ */
+export async function regenerateProjectFigure(projectId: string, figureId: string): Promise<void> {
+  await runTask(async () =>
+    unwrap(
+      await api.POST("/api/v1/projects/{project_id}/figures/{figure_id}/regenerate", {
+        params: { path: { project_id: projectId, figure_id: figureId } },
+      }),
+    ),
+  )
+  queryClient.invalidateQueries({ queryKey: keys.projectFigure(projectId, figureId) })
+  queryClient.invalidateQueries({ queryKey: keys.projectFigureMeta(projectId, figureId) })
 }
 
 /**

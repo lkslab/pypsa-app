@@ -1,11 +1,11 @@
 /**
  * The floating pill above a selected chart node, the row-width segmented control (only
  * inside a row, a full-column chart has no width to pick between), a primary action
- * (`ParamsPopover` for a plot node, a disabled stand-in otherwise, `FigureNodeView` passes
- * `kind: undefined` with its own `disabledPrimary` label/hint to read Regenerate instead of
- * the plot node's Parameters), PNG export, Fullscreen and Delete. `PlotNodeView` and
- * `FigureNodeView` mount it only for a selected node in an editable document and own every
- * callback, this component is pure props in, the same seam `MapPalette`/`MoreEditor` use.
+ * (`ParamsPopover` for a plot node, Regenerate for a figure node — `FigureNodeView` passes
+ * `kind: undefined` with its own `regenerate` action — a disabled stand-in when neither
+ * applies), PNG export, Fullscreen and Delete. `PlotNodeView` and `FigureNodeView` mount it
+ * only for a selected node in an editable document and own every callback, this component is
+ * pure props in, the same seam `MapPalette`/`MoreEditor` use.
  *
  * PNG and Fullscreen mirror `FigureCard`'s convention, export reads whatever live instance
  * is currently mounted (a no-op before the chart has rendered, never a disabled button
@@ -13,7 +13,7 @@
  * than reparenting the on-page one.
  */
 import { useState } from "react"
-import { Download, Maximize2, RefreshCw, SlidersHorizontal, Trash2 } from "lucide-react"
+import { Download, Loader2, Maximize2, RefreshCw, SlidersHorizontal, Trash2 } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import { downloadEChartPng, EChart, type ECharts, type EChartsOption } from "@/components/chart"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
@@ -43,12 +43,11 @@ export interface ChartPillActions {
   /** Filename base for the PNG export and the fullscreen dialog's title. */
   title: string
   onDelete: () => void
-  /** Overrides the disabled stand-in's label and tooltip hint shown when
-   * `kind` is undefined, undefined keeps the plot node's plain Parameters
-   * wording. The only caller today is `FigureNodeView`'s Regenerate action,
-   * whose hint explains regeneration awaits the assistant tools until phase
-   * 3 wires it up for real. Widen this comment once a second caller exists. */
-  disabledPrimary?: { label: string; hint: string }
+  /** The primary action shown in place of Parameters when `kind` is undefined, `FigureNodeView`'s
+   * Regenerate. `run` queues the task, `pending` keeps the button busy (a spinner, no repeat
+   * clicks) until it settles. Undefined falls back to a plain disabled Parameters button, a node
+   * kind that resolves to neither a registered kind nor a figure. */
+  regenerate?: { run: () => void; pending: boolean }
 }
 
 function WidthControl({ value, onChange }: { value: WidthClass; onChange: (w: WidthClass) => void }) {
@@ -101,23 +100,16 @@ export function ChartPill({
           onChange={actions.onParamChange}
           effectiveChart={actions.effectiveChart}
         />
-      ) : actions.disabledPrimary ? (
-        // Soft-disabled (`aria-disabled`, not the native attribute), a natively `disabled`
-        // button never receives a pointer event at all (real browsers, and Base UI's
-        // tooltip trigger, both drop it), which would make its hint permanently
-        // unreachable. `ChatToggle` (`features/workspace/WorkspaceFrame.tsx`) is the
-        // existing case of this same pattern, disabled but still hoverable so the tooltip
-        // stays reachable.
+      ) : actions.regenerate ? (
         <IconButton
-          label={actions.disabledPrimary.label}
-          hint={actions.disabledPrimary.hint}
+          label="Regenerate"
           variant="ghost"
           size="icon-sm"
-          className="cursor-not-allowed rounded-full opacity-50"
-          aria-disabled
-          onClick={() => {}}
+          className="rounded-full"
+          disabled={actions.regenerate.pending}
+          onClick={actions.regenerate.run}
         >
-          <RefreshCw />
+          {actions.regenerate.pending ? <Loader2 className="animate-spin" /> : <RefreshCw />}
         </IconButton>
       ) : (
         <IconButton label="Parameters" variant="ghost" size="icon-sm" className="rounded-full" disabled>

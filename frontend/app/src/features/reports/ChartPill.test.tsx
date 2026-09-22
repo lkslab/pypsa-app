@@ -111,6 +111,54 @@ describe("ChartPill", () => {
     expect(getDataURL).not.toHaveBeenCalled()
   })
 
+  it("shows an active Regenerate in place of Parameters when the node names no kind", () => {
+    const run = vi.fn()
+    render(
+      <ChartPill
+        inRow={false}
+        widthValue="full"
+        onWidth={vi.fn()}
+        actions={actions({ kind: undefined, regenerate: { run, pending: false } })}
+      />,
+    )
+
+    const regenerate = screen.getByRole("button", { name: "Regenerate" })
+    expect(regenerate).not.toBeDisabled()
+    expect(screen.queryByRole("button", { name: "Parameters" })).not.toBeInTheDocument()
+  })
+
+  it("calls regenerate.run when Regenerate is clicked", async () => {
+    const run = vi.fn()
+    render(
+      <ChartPill
+        inRow={false}
+        widthValue="full"
+        onWidth={vi.fn()}
+        actions={actions({ kind: undefined, regenerate: { run, pending: false } })}
+      />,
+    )
+
+    await userEvent.click(screen.getByRole("button", { name: "Regenerate" }))
+    expect(run).toHaveBeenCalledTimes(1)
+  })
+
+  it("disables Regenerate while pending, without calling run again", async () => {
+    const run = vi.fn()
+    render(
+      <ChartPill
+        inRow={false}
+        widthValue="full"
+        onWidth={vi.fn()}
+        actions={actions({ kind: undefined, regenerate: { run, pending: true } })}
+      />,
+    )
+
+    const regenerate = screen.getByRole("button", { name: "Regenerate" })
+    expect(regenerate).toBeDisabled()
+    await userEvent.click(regenerate)
+    expect(run).not.toHaveBeenCalled()
+  })
+
   it("opens a fullscreen dialog hosting a second chart off the same option", async () => {
     render(<ChartPill inRow={false} widthValue="full" onWidth={vi.fn()} actions={actions({ title: "My chart" })} />)
     expect(init).not.toHaveBeenCalled()

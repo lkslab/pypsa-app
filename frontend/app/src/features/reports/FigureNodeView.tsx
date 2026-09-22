@@ -1,20 +1,20 @@
 /**
  * The React view `figureDirective` renders through (attached in `doc/figure-node.ts` via
- * `ReactNodeViewRenderer`), a project figure bundle's `figure.json`, framed by the same
- * `ChartFrame` a plot node uses. Frame text comes only from the directive's own attrs, a
- * bundle's `meta.json` lands in phase 3, not yet, so there is no kind-style default to fold
- * in. The bundle names no network of its own yet either, so carrier colours fall back to
- * the hash palette (`useCarrierColors(undefined)`) rather than a network's real ones.
- * Regenerate stands in for Parameters, disabled until the assistant tools that would drive
- * it land.
+ * `ReactNodeViewRenderer`), a thin Tiptap wrapper over `FigureChart`: node attrs become its
+ * props, its own `onFrameChange` writes back through `updateAttributes`, and its `onChart`
+ * callback feeds the pill (PNG export, Fullscreen). The pill's Regenerate action queues
+ * `POST .../regenerate` (`regenerateProjectFigure`), staying pending until the task settles, at
+ * which point `FigureChart`'s own queries (invalidated by that call) refetch and re-render. A
+ * directive naming no id, or mounted with no project in context (`ReportProjectContext`), never
+ * reaches `FigureChart` at all, both are directive/context problems `FigureChart` itself has no
+ * way to diagnose.
  */
-import { useMemo, useState, type ReactNode } from "react"
+import { useCallback, useState } from "react"
 import { NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react"
-import { ApiError } from "@/lib/api/client"
-import { bindFigure, EChart, type ECharts, type EChartsOption, type FigureSpec } from "@/components/chart"
-import { useProjectFigure } from "@/lib/api/queries"
-import { useCarrierColors } from "@/lib/registry/carriers"
-import { cn } from "@/lib/utils"
+import { useMutation } from "@tanstack/react-query"
+import type { ECharts, EChartsOption } from "@/components/chart"
+import { regenerateProjectFigure, showApiError } from "@/lib/api/queries"
+import { FigureChart, Placeholder } from "./FigureChart"
 import { ChartPill } from "./ChartPill"
 import { chartHeight, WIDTH_CLASSES, type WidthClass } from "./chart-heights"
 import { ChartFrame, type ChartFrameAttrs } from "./ChartFrame"
@@ -31,27 +31,6 @@ interface FigureAttrs {
   source: string | null
 }
 
-const REGENERATE_HINT = "regeneration arrives with the assistant tools"
-
-/** The frame's error/empty slot, in either of its two tones, `error` for
- * something actually wrong (no id, no project, load failed), `muted` for the
- * merely-not-there 404 placeholder. */
-function Placeholder({ height, tone, children }: { height: number; tone: "error" | "muted"; children: ReactNode }) {
-  return (
-    <div
-      className={cn(
-        "flex items-center justify-center rounded-md p-4 text-center text-sm",
-        tone === "error"
-          ? "border border-destructive/30 bg-destructive/5 text-destructive"
-          : "border border-dashed border-border bg-muted/30 text-muted-foreground",
-      )}
-      style={{ height }}
-    >
-      {children}
-    </div>
-  )
-}
-
 export function FigureNodeView({ node, editor, getPos, updateAttributes, deleteNode, selected }: ReactNodeViewProps) {
   const attrs = node.attrs as FigureAttrs
   const figureId = attrs.id ?? undefined
@@ -62,9 +41,19 @@ export function FigureNodeView({ node, editor, getPos, updateAttributes, deleteN
   const missingProject = !missingId && !projectId
   const ready = !missingId && !missingProject
 
-  const { colorFor } = useCarrierColors(undefined)
   const stacked = useStacked()
   const [chart, setChart] = useState<ECharts | null>(null)
+  const [option, setOption] = useState<EChartsOption | null>(null)
+  const onChart = useCallback((c: ECharts | null, opt: EChartsOption | null) => {
+    setChart(c)
+    setOption(opt)
+  }, [])
+
+  // Only ever invoked through the pill's `regenerate.run`, wired up below only once `ready`.
+  const regenerate = useMutation({
+    mutationFn: async () => regenerateProjectFigure(projectId!, figureId!),
+    onError: showApiError,
+  })
 
   // Width only comes from the node's own `width` attr when it sits inside a row, a bare
   // figure at the top level always reads the column's full width regardless of a stray
@@ -74,28 +63,6 @@ export function FigureNodeView({ node, editor, getPos, updateAttributes, deleteN
   const width: WidthClass =
     inRow && WIDTH_CLASSES.includes(attrs.width as WidthClass) ? (attrs.width as WidthClass) : "full"
   const height = chartHeight(width, stacked)
-
-  const query = useProjectFigure(projectId, figureId)
-  const spec = query.data as FigureSpec | undefined
-  const notFound = query.isError && query.error instanceof ApiError && query.error.status === 404
-
-  // `figure.json` is served verbatim, unvalidated until phase 3 writes (and validates) the
-  // bundle for real. `bindFigure` can throw on a shape it doesn't recognize (an
-  // unresolvable dataset id), the same failure mode `FigureCard.tsx` guards against for an
-  // assistant-authored one. Caught here rather than left to escape the bare `useMemo`,
-  // which would white-screen the whole tab instead of showing the frame's own error slot.
-  const { option: boundOption, bindError } = useMemo<{ option: EChartsOption | null; bindError: string | null }>(
-    () => {
-      if (!spec) return { option: null, bindError: null }
-      try {
-        return { option: bindFigure(spec, colorFor), bindError: null }
-      } catch (err) {
-        return { option: null, bindError: err instanceof Error ? err.message : String(err) }
-      }
-    },
-    [spec, colorFor],
-  )
-  const loadFailed = (query.isError && !notFound) || !!bindError
 
   const frame: ChartFrameAttrs = {
     title: attrs.title,
@@ -119,47 +86,46 @@ export function FigureNodeView({ node, editor, getPos, updateAttributes, deleteN
               onParamChange: () => {},
               effectiveChart: null,
               chart,
-              option: boundOption,
+              option,
               title: pillTitle,
               onDelete: deleteNode,
-              disabledPrimary: { label: "Regenerate", hint: REGENERATE_HINT },
+              regenerate: ready ? { run: () => regenerate.mutate(), pending: regenerate.isPending } : undefined,
             }}
           />
         )}
-        <ChartFrame
-          frame={frame}
-          defaults={{}}
-          selected={selected}
-          editable={editor.isEditable}
-          onFrameChange={(patch) => updateAttributes(patch)}
-        >
-          {missingId && (
-            <Placeholder height={height} tone="error">
-              This figure names no id
-            </Placeholder>
-          )}
-          {!missingId && missingProject && (
-            <Placeholder height={height} tone="error">
-              This figure has no project
-            </Placeholder>
-          )}
-          {ready && query.isPending && <div className="animate-pulse rounded-md bg-muted" style={{ height }} />}
-          {ready && notFound && (
-            <Placeholder height={height} tone="muted">
-              This figure is unavailable.
-            </Placeholder>
-          )}
-          {ready && loadFailed && (
-            <Placeholder height={height} tone="error">
-              Could not load this figure.
-            </Placeholder>
-          )}
-          {boundOption && (
-            <div style={{ height }}>
-              <EChart option={boundOption} onInit={setChart} />
-            </div>
-          )}
-        </ChartFrame>
+        {!ready && (
+          <ChartFrame
+            frame={frame}
+            defaults={{}}
+            selected={selected}
+            editable={editor.isEditable}
+            onFrameChange={(patch) => updateAttributes(patch)}
+          >
+            {missingId && (
+              <Placeholder height={height} tone="error">
+                This figure names no id
+              </Placeholder>
+            )}
+            {missingProject && (
+              <Placeholder height={height} tone="error">
+                This figure has no project
+              </Placeholder>
+            )}
+          </ChartFrame>
+        )}
+        {ready && (
+          <FigureChart
+            projectId={projectId!}
+            figureId={figureId!}
+            frame={frame}
+            width={width}
+            stacked={stacked}
+            selected={selected}
+            editable={editor.isEditable}
+            onFrameChange={(patch) => updateAttributes(patch)}
+            onChart={onChart}
+          />
+        )}
       </div>
     </NodeViewWrapper>
   )
