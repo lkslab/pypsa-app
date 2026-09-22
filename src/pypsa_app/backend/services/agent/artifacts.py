@@ -1,10 +1,11 @@
-"""Artifact service: report.md, tracker.yaml, bundle.yaml under a session dir.
+"""Artifact service: report.md (the session's report row), tracker.yaml,
+bundle.yaml (both session-dir files).
 
-Each artifact is a plain file the agent reads, writes, and edits through the
-back-channel. Every write runs the matching referee check, so the returned
-Verdict tells the caller whether the file it just wrote passes -- the write
-itself always persists, even on a failing verdict, so the agent can fix the
-file in a follow-up edit.
+Each artifact is read, written, and edited through the back-channel. Every
+write runs the matching referee check, so the returned Verdict tells the
+caller whether the file it just wrote passes -- the write itself always
+persists, even on a failing verdict, so the agent can fix the file in a
+follow-up edit.
 """
 
 from __future__ import annotations
@@ -19,7 +20,16 @@ from pypsa_app.backend.referee.bundle import check_bundle
 from pypsa_app.backend.referee.config_static import check_config_static
 from pypsa_app.backend.referee.report import check_report, report_scaffold
 from pypsa_app.backend.referee.tracker import check_tracker, tracker_scaffold
-from pypsa_app.backend.services.project_workdir import project_dir, session_dir
+from pypsa_app.backend.services.agent.session_report import (
+    ensure_session_report,
+    session_report,
+)
+from pypsa_app.backend.services.project_workdir import (
+    project_dir,
+    read_report_file,
+    session_dir,
+)
+from pypsa_app.backend.services.report import save_report
 from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
@@ -27,7 +37,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.models import Project
+    from pypsa_app.backend.models import AgentSession
     from pypsa_app.backend.referee.verdict import Stage, Verdict
 
 ARTIFACT_NAMES: frozenset[str] = frozenset({"report.md", "tracker.yaml", "bundle.yaml"})
@@ -49,62 +59,87 @@ def _require_known(name: str) -> None:
         raise ArtifactError(msg)
 
 
-def read_artifact(project: Project, session_id: uuid.UUID, name: str) -> str:
-    """Read an artifact, scaffolding report.md/tracker.yaml on first read.
+def _report_text(db: Session, session: AgentSession) -> str:
+    """report.md's current text: its report row's file, or the scaffold
+    before the session's first write. Never creates a report."""
+    report = session_report(db, session)
+    if report is None:
+        return report_scaffold()
+    return read_report_file(session.project, report.id)
 
-    bundle.yaml has no scaffold -- it does not exist until the agent's first
-    bundle write, so a missing one is an error rather than a blank file.
+
+def read_artifact(db: Session, session: AgentSession, name: str) -> str:
+    """Read an artifact, scaffolding tracker.yaml on first read.
+
+    report.md's scaffold is never written anywhere -- it exists only until
+    the session's first write creates its report row. bundle.yaml has no
+    scaffold, it does not exist until the agent's first bundle write, so a
+    missing one is an error rather than a blank file.
     """
     _require_known(name)
-    path = session_dir(project, session_id) / name
+    if name == "report.md":
+        return _report_text(db, session)
+    path = session_dir(session.project, session.id) / name
     if path.is_file():
         return path.read_text()
     if name == "bundle.yaml":
         msg = "bundle.yaml does not exist yet"
         raise ArtifactError(msg)
-    scaffold = report_scaffold() if name == "report.md" else tracker_scaffold()
-    (session_dir(project, session_id) / name).write_text(scaffold)
+    scaffold = tracker_scaffold()
+    path.write_text(scaffold)
     return scaffold
 
 
-def peek_artifact(project: Project, session_id: uuid.UUID, name: str) -> str | None:
+def peek_artifact(db: Session, session: AgentSession, name: str) -> str | None:
     """Read an artifact without scaffolding. None when the file does not exist.
 
     For an observer, not the model. Unlike `read_artifact`, a fresh
-    session's report.md/tracker.yaml stay unwritten, so a read leaves no
-    trace.
+    session's report/tracker.yaml stay unwritten, so a read leaves no trace.
     """
     _require_known(name)
-    path = session_dir(project, session_id) / name
+    if name == "report.md":
+        report = session_report(db, session)
+        return read_report_file(session.project, report.id) if report else None
+    path = session_dir(session.project, session.id) / name
     return path.read_text() if path.is_file() else None
 
 
-def _check(project: Project, session_id: uuid.UUID, name: str, text: str) -> Verdict:
-    sdir = session_dir(project, session_id)
+def _check(session: AgentSession, name: str, text: str) -> Verdict:
     if name == "report.md":
-        return check_report(sdir, _STAGE, knowledge_root=settings.knowledge_path)
+        return check_report(text, _STAGE, knowledge_root=settings.knowledge_path)
+    sdir = session_dir(session.project, session.id)
     if name == "tracker.yaml":
         return check_tracker(sdir, _STAGE)
     bundle, verdict = check_bundle(text)
     if bundle is not None:
         verdict.merge(
-            check_config_static(bundle, project_dir(project), settings.knowledge_path)
+            check_config_static(
+                bundle, project_dir(session.project), settings.knowledge_path
+            )
         )
     return verdict
 
 
 def write_artifact(
-    project: Project, session_id: uuid.UUID, name: str, content: str
+    db: Session, session: AgentSession, name: str, content: str
 ) -> Verdict:
-    """Write an artifact and return its verdict. Persists even on a failing verdict."""
+    """Write an artifact and return its verdict. Persists even on a failing verdict.
+
+    report.md's first write creates the session's report row (lazily, and
+    never for a subagent's own child session); later writes update it.
+    """
     _require_known(name)
-    (session_dir(project, session_id) / name).write_text(content)
-    return _check(project, session_id, name, content)
+    if name == "report.md":
+        report = ensure_session_report(db, session)
+        save_report(db, report, name=None, markdown=content)
+    else:
+        (session_dir(session.project, session.id) / name).write_text(content)
+    return _check(session, name, content)
 
 
 def edit_artifact(
-    project: Project,
-    session_id: uuid.UUID,
+    db: Session,
+    session: AgentSession,
     name: str,
     old_string: str,
     new_string: str,
@@ -115,7 +150,7 @@ def edit_artifact(
     anything is written.
     """
     _require_known(name)
-    content = read_artifact(project, session_id, name)
+    content = read_artifact(db, session, name)
     count = content.count(old_string)
     if count == 0:
         msg = f"old_string not found in {name}"
@@ -124,7 +159,7 @@ def edit_artifact(
         msg = f"old_string is not unique in {name} ({count} matches), add more context"
         raise ArtifactError(msg)
     new_content = content.replace(old_string, new_string)
-    return write_artifact(project, session_id, name, new_content)
+    return write_artifact(db, session, name, new_content)
 
 
 def latest_bundle_run_id(db: Session, session_id: uuid.UUID) -> str | None:
@@ -147,18 +182,16 @@ def latest_bundle_run_id(db: Session, session_id: uuid.UUID) -> str | None:
 
 
 def check_artifacts(
-    project: Project, session_id: uuid.UUID, stage: Stage
+    db: Session, session: AgentSession, stage: Stage
 ) -> dict[str, Verdict]:
-    """Run the report and tracker checks at stage. Read-only, scaffolds on first read.
-
-    Reads both artifacts through `read_artifact` first, so a fresh session
-    scaffolds them exactly like the artifact routes do, then checks each
-    against the same session dir.
-    """
-    read_artifact(project, session_id, "report.md")
-    read_artifact(project, session_id, "tracker.yaml")
-    sdir = session_dir(project, session_id)
+    """Run the report and tracker checks at stage. Read-only, scaffolds
+    tracker.yaml on first read; report.md's scaffold is never written."""
+    report_text = read_artifact(db, session, "report.md")
+    read_artifact(db, session, "tracker.yaml")
+    sdir = session_dir(session.project, session.id)
     return {
-        "report.md": check_report(sdir, stage, knowledge_root=settings.knowledge_path),
+        "report.md": check_report(
+            report_text, stage, knowledge_root=settings.knowledge_path
+        ),
         "tracker.yaml": check_tracker(sdir, stage),
     }

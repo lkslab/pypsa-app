@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import yaml
 
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.models import Project, Run, RunStatus
+from pypsa_app.backend.models import AgentSession, Project, Run, RunStatus
 from pypsa_app.backend.referee.bundle import Bundle, ConfigChange, check_bundle, fold
 from pypsa_app.backend.referee.config_static import check_config_static
 from pypsa_app.backend.referee.extraction import (
@@ -67,7 +67,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.models import AgentSession, SnakedispatchBackend, User
+    from pypsa_app.backend.models import SnakedispatchBackend, User
     from pypsa_app.backend.referee.bundle import ModelName
 
 logger = logging.getLogger(__name__)
@@ -115,14 +115,15 @@ def _extraction_declared(bundle: Bundle) -> bool:
     return bool(newest.extraction)
 
 
-def gate_bundle(project: Project, session_id: uuid.UUID) -> tuple[Bundle, str]:
+def gate_bundle(db: Session, session: AgentSession) -> tuple[Bundle, str]:
     """Every static check a bundle must pass before it can be submitted.
 
     Raises `BundleError` joining every failing check's fail lines. Nothing is
     written or dispatched here.
     """
-    sdir = session_dir(project, session_id)
-    text = read_artifact(project, session_id, "bundle.yaml")
+    project = session.project
+    sdir = session_dir(project, session.id)
+    text = read_artifact(db, session, "bundle.yaml")
 
     bundle, verdict = check_bundle(text)
     if bundle is None:
@@ -148,22 +149,23 @@ def gate_bundle(project: Project, session_id: uuid.UUID) -> tuple[Bundle, str]:
         )
     verdict.merge(check_extraction_static(bundle, project_dir(project)))
 
+    report_text = read_artifact(db, session, "report.md")
     verdict.merge(
-        check_report(sdir, "pre-bundle", knowledge_root=settings.knowledge_path)
+        check_report(report_text, "pre-bundle", knowledge_root=settings.knowledge_path)
     )
     verdict.merge(check_tracker(sdir, "pre-bundle"))
 
     if verdict.failed:
         raise BundleError(verdict.fail_lines())
 
-    tracker_text = read_artifact(project, session_id, "tracker.yaml")
+    tracker_text = read_artifact(db, session, "tracker.yaml")
     raw_variant = settled_value(tracker_text, "resolution_variant")
     variant = DEFAULT_VARIANT if raw_variant == "default" else str(raw_variant)
     return bundle, variant
 
 
 def build_run_spec(
-    project: Project, session_id: uuid.UUID, knowledge_root: Path
+    db: Session, session: AgentSession, knowledge_root: Path
 ) -> BundleRunSpec:
     """The bundle's run spec, folded config, rendered targets, and verify pairs.
 
@@ -171,7 +173,8 @@ def build_run_spec(
     means a target or verify template names a key absent from the effective
     config, not a bundle-gate failure.
     """
-    bundle, variant = gate_bundle(project, session_id)
+    bundle, variant = gate_bundle(db, session)
+    project = session.project
     profile = load_profile(knowledge_root, bundle.model)
     overlay = yaml.safe_load(read_variant(knowledge_root, bundle.model, variant)) or {}
     for _addr, change in fold(bundle):
@@ -214,7 +217,7 @@ async def submit_bundle(
         msg = "Bundle runs execute on the local backend only in this phase"
         raise BundleError(msg)
 
-    spec = build_run_spec(project, session.id, settings.knowledge_path)
+    spec = build_run_spec(db, session, settings.knowledge_path)
 
     index = next_bundle_run_index(project, session.id)
     run_dir = bundle_run_dir(project, session.id, index)
@@ -243,7 +246,7 @@ async def submit_bundle(
         db, user=user, project=project, backend=backend, params=params
     )
 
-    bundle_text = read_artifact(project, session.id, "bundle.yaml")
+    bundle_text = read_artifact(db, session, "bundle.yaml")
     manifest = {
         "version": 1,
         "run_id": str(run.id),
@@ -333,11 +336,15 @@ def _pick_network(
 
 
 def _settle_completed(
-    project: Project, session_id: uuid.UUID, index: int, manifest: dict[str, Any]
+    db: Session,
+    project: Project,
+    session: AgentSession,
+    index: int,
+    manifest: dict[str, Any],
 ) -> tuple[BundleVerdict, Verdict]:
     """Post-run checks for a completed bundle run, cited asserts against the
     picked network, plus extraction when declared and exec is active."""
-    bundle_text = read_artifact(project, session_id, "bundle.yaml")
+    bundle_text = read_artifact(db, session, "bundle.yaml")
     bundle, _parse_verdict = check_bundle(bundle_text)
     if bundle is None:
         return "infra-error", _one_fail(
@@ -354,7 +361,7 @@ def _settle_completed(
         )
         if _extraction_declared(bundle):
             if settings.agent_exec_active:
-                outdir = bundle_run_dir(project, session_id, index) / "extraction"
+                outdir = bundle_run_dir(project, session.id, index) / "extraction"
                 checks.merge(run_extraction(bundle, workdir, network_path, outdir))
             else:
                 checks.skip(
@@ -383,8 +390,8 @@ def _write_manifest_verdict(
 
 def _resolve_manifest(
     db: Session, run: Run, index: int
-) -> tuple[Project, uuid.UUID, dict[str, Any]] | Verdict:
-    """The bundle run's project, session id, and manifest, or a single-fail
+) -> tuple[Project, AgentSession, dict[str, Any]] | Verdict:
+    """The bundle run's project, session, and manifest, or a single-fail
     Verdict naming what went wrong.
 
     Reading the manifest walks through the project's workdir (a provisioned
@@ -397,9 +404,11 @@ def _resolve_manifest(
     project = db.get(Project, run.project_id)
     if project is None:
         return _one_fail("project-missing", "run's project no longer exists")
-    session_id = run.agent_session_id
+    session = db.get(AgentSession, run.agent_session_id)
+    if session is None:
+        return _one_fail("session-missing", "run's session no longer exists")
     try:
-        manifest = read_manifest(project, session_id, index)
+        manifest = read_manifest(project, session.id, index)
     except Exception:
         logger.warning(
             "Manifest read failed for run %s at index %s", run.id, index, exc_info=True
@@ -407,13 +416,14 @@ def _resolve_manifest(
         return _one_fail(
             "manifest-unreadable", f"manifest unreadable: {_manifest_relpath(index)}"
         )
-    return project, session_id, manifest
+    return project, session, manifest
 
 
 def _settle_resolved(
+    db: Session,
     run: Run,
     project: Project,
-    session_id: uuid.UUID,
+    session: AgentSession,
     index: int,
     manifest: dict[str, Any],
 ) -> str:
@@ -424,7 +434,7 @@ def _settle_resolved(
             verdict: BundleVerdict = _NO_CHECKS_VERDICT[run.status]
             checks = Verdict(checker="bundle-settlement")
         else:
-            verdict, checks = _settle_completed(project, session_id, index, manifest)
+            verdict, checks = _settle_completed(db, project, session, index, manifest)
     except Exception:  # a checker bug must not break the resume
         logger.warning(
             "Bundle settlement checks failed for run %s", run.id, exc_info=True
@@ -435,7 +445,7 @@ def _settle_resolved(
         )
 
     try:
-        _write_manifest_verdict(project, session_id, index, manifest, verdict, checks)
+        _write_manifest_verdict(project, session.id, index, manifest, verdict, checks)
     except Exception:  # the verdict still reaches the chat
         logger.warning("Manifest rewrite failed for run %s", run.id, exc_info=True)
 
@@ -465,9 +475,9 @@ def settle_bundle_run(db: Session, run: Run) -> str:
         resolved = _resolve_manifest(db, run, index)
         if isinstance(resolved, Verdict):
             return _verdict_block("infra-error", resolved, manifest_relpath)
-        project, session_id, manifest = resolved
+        project, session, manifest = resolved
 
-        return _settle_resolved(run, project, session_id, index, manifest)
+        return _settle_resolved(db, run, project, session, index, manifest)
     except Exception:  # the whole settlement body is guarded
         logger.warning("Bundle settlement crashed for run %s", run.id, exc_info=True)
         return _verdict_block(

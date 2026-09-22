@@ -54,9 +54,9 @@ from pypsa_app.backend.services.project_workdir import create_session_dir
 from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.utils.agent_token import mint_turn_token
-from tests.helpers.report import figure_file as _figure
 from tests.helpers.report import fill_todo as _fill_todo
 from tests.helpers.report import filled_bullets as _filled_bullets
+from tests.helpers.report import plot_directive as _plot_directive
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
@@ -249,7 +249,7 @@ async def test_interview_loop_walks_policy_to_post_oracle(
     repo = _local_git_repo(tmp_path)
     token, project, session = _mint_turn_with_registered_project(db, user, repo)
     _add_backend(db)
-    sdir = create_session_dir(project, session.id)
+    create_session_dir(project, session.id)
 
     transport = ASGITransport(app=app)
     async with httpx.AsyncClient(
@@ -277,10 +277,6 @@ async def test_interview_loop_walks_policy_to_post_oracle(
 
         # 2. report.md and tracker.yaml, filled to pre-bundle content.
         report_text = await read_artifact_impl(deps, "report.md")
-        report_text = report_text.replace(
-            "# <what the study is about>",
-            "# Coal phase-out cost impact for DE by 2040",
-        )
         report_text = _fill_todo(
             report_text, "problem-statement", _filled_bullets(3, "problem")
         )
@@ -301,10 +297,7 @@ async def test_interview_loop_walks_policy_to_post_oracle(
             ("grid", "3-grid"),
             ("demand", "4-demand"),
         ):
-            src = _figure(sdir, name)
-            report_text = _fill_todo(
-                report_text, slot_id, f"![fig]({src})\n*validation figure*"
-            )
+            report_text = _fill_todo(report_text, slot_id, _plot_directive(name))
         write_result = await write_artifact_impl(deps, "report.md", report_text)
         assert not any(
             f["level"] == "fail" for f in write_result["verdict"]["findings"]
@@ -372,16 +365,13 @@ async def test_interview_loop_walks_policy_to_post_oracle(
             "- The solved network still clears coal past the 2038 exit\n"
             "- Capacity shifts toward cheaper firm alternatives once it exits\n",
         )
-        for slot_id, name, caption in (
-            ("result", "5-result", "result figure"),
-            ("capacity-map", "6-capacity-map", "capacity map"),
-            ("energy-flows", "7-energy-flows", "energy flows"),
-            ("dispatch-weeks", "8-dispatch-weeks", "dispatch weeks"),
+        for slot_id, name in (
+            ("result", "5-result"),
+            ("capacity-map", "6-capacity-map"),
+            ("energy-flows", "7-energy-flows"),
+            ("dispatch-weeks", "8-dispatch-weeks"),
         ):
-            src = _figure(sdir, name)
-            report_text = _fill_todo(
-                report_text, slot_id, f"![{slot_id}]({src})\n*{caption}*"
-            )
+            report_text = _fill_todo(report_text, slot_id, _plot_directive(name))
         policy_read = (
             f"<!-- refs: regulation.csv {COAL_RECORD_ID} -->\n"
             "- The run still clears coal capacity past the agreed 2038 exit\n"

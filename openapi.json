@@ -8584,7 +8584,7 @@
   },
   "/api/v1/agent/artifacts/{name}": {
    "get": {
-    "description": "Read a session artifact, scaffolding report.md/tracker.yaml on first read.",
+    "description": "Read a session artifact, scaffolding tracker.yaml on first read.",
     "operationId": "get_agent_artifact_api_v1_agent_artifacts__name__get",
     "parameters": [
      {
@@ -9485,7 +9485,7 @@
   },
   "/api/v1/agent/reports": {
    "post": {
-    "description": "Save agent markdown as a regular report, filed where the session is.\n\nA report the agent writes belongs to the same project as the chat that\nasked for it, so it reads like the rest of the project's work. The\nmarkdown is stored verbatim, headings and directives untouched.",
+    "description": "Save agent markdown as the session's own report, filed where the session is.\n\nOne report per session, created lazily on the first call and updated by\nevery later one, so calling this twice in a session updates the same\nreport instead of creating a second one. The markdown is stored verbatim,\nheadings and directives untouched.",
     "operationId": "create_agent_report_api_v1_agent_reports_post",
     "parameters": [
      {

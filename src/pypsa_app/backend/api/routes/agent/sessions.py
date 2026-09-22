@@ -262,7 +262,7 @@ def check_session_artifacts(
         latest_bundle_run_id(db, session.id) if stage == "post-oracle" else None
     )
     try:
-        verdicts = check_artifacts(session.project, session.id, stage)
+        verdicts = check_artifacts(db, session, stage)
     except ArtifactError as exc:
         raise HTTPException(422, str(exc)) from exc
     report = verdicts["report.md"]
@@ -290,7 +290,7 @@ def get_session_artifact(
     """
     session = _own_session(db, user, session_id)
     try:
-        content = peek_artifact(session.project, session.id, name)
+        content = peek_artifact(db, session, name)
     except ArtifactError as exc:
         raise HTTPException(404, "Unknown artifact") from exc
     if content is None:

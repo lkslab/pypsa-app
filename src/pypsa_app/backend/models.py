@@ -383,6 +383,14 @@ class AgentSession(Base):
     # The dispatched subagent's registered name, model-facing, set only on a
     # subagent's own child session.
     subagent_name: Mapped[str | None] = mapped_column(String(255), default=None)
+    # The session's own report, created lazily on first write. SET NULL so
+    # deleting the session leaves the report behind: a report is a project
+    # deliverable, not scratch space that dies with its chat.
+    report_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("reports.id", ondelete="SET NULL"),
+        default=None,
+    )
+    report: Mapped["Report | None"] = relationship(foreign_keys=[report_id])
     # The parent session's message whose dispatch call spawned this child
     # session. No FK (would be circular between agent_sessions and
     # agent_messages in the squashed migration, same as AgentMonitor.subject_id),
