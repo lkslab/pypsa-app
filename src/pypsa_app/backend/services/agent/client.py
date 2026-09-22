@@ -34,9 +34,11 @@ async def _stream_local(payload: dict[str, Any]) -> AsyncIterator[TurnEvent]:
     every event of the turn would land at once, after the model finished.
     """
     # Lazy so the agent package is only required when actually running local.
-    # Sanctioned backend->agent import, alongside referee/citations.py.
+    # agent.loop is a sanctioned edge in the backend-imports-agent-via-contract
+    # contract (pyproject.toml), while TurnRequest comes through agent.contract,
+    # the one eager import surface.
+    from agent.contract import TurnRequest  # noqa: PLC0415
     from agent.loop import turn_events  # noqa: PLC0415
-    from agent.schemas import TurnRequest  # noqa: PLC0415
 
     try:
         request = TurnRequest.model_validate(payload)

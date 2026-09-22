@@ -1,10 +1,17 @@
-"""Structural layering rules, pinned so they cannot drift back.
+"""Structural layering rules the `[tool.importlinter]` contract syntax cannot
+express, pinned so they cannot drift back.
+
+Import-direction rules (which layer may import which, which packages a
+module may never reach into) now live in `[tool.importlinter]` in
+`pyproject.toml`, enforced by the `lint-imports` pre-commit hook. Only rules
+that need something finer than an import edge stay here: a bare-name/attr
+scan for a setting that must be confined to specific files, or a route
+module's own import-allowlist.
 
 `imports_of` is the one primitive every rule here is built from: an AST walk
 over a module's `import`/`from ... import` statements, so a rule is checked
 without actually importing the module (and paying for its side effects, or
-requiring its optional dependencies to be installed) under test. Later tasks
-in this phase add more rules against the same helper.
+requiring its optional dependencies to be installed) under test.
 """
 
 from __future__ import annotations
@@ -17,19 +24,6 @@ SRC_ROOT = Path(__file__).resolve().parent.parent / "src"
 PYPSA_APP_ROOT = SRC_ROOT / "pypsa_app"
 BACKEND_ROOT = SRC_ROOT / "pypsa_app" / "backend"
 SNAKEDISPATCH_ROOT = SRC_ROOT / "snakedispatch"
-
-# Layers below the API: none of them may know FastAPI exists, or reach up into
-# the routing layer that translates a DomainError to HTTP.
-LOWER_LAYERS = (
-    "services",
-    "tasks",
-    "filters",
-    "utils",
-    "schemas",
-    "observability",
-    "referee",
-    "process",
-)
 
 
 def imports_of(path: Path) -> set[str]:
@@ -81,21 +75,6 @@ def _matches(modules: set[str], *prefixes: str) -> set[str]:
     return {
         m for m in modules if any(m == p or m.startswith(f"{p}.") for p in prefixes)
     }
-
-
-def test_lower_layers_never_import_the_api_layer_or_fastapi() -> None:
-    """Services, tasks, filters, utils, schemas, observability, referee and
-    process are below the API: they raise DomainError subclasses and never
-    see fastapi.HTTPException, Request or Depends.
-    """
-    offenders = {
-        str(path.relative_to(BACKEND_ROOT)): hits
-        for package in LOWER_LAYERS
-        for path in _python_files(package)
-        for hits in [_matches(imports_of(path), "fastapi", "pypsa_app.backend.api")]
-        if hits
-    }
-    assert not offenders, offenders
 
 
 # The only route module a route may import: the shared turn-token dependency
@@ -174,48 +153,6 @@ def test_workdir_root_names_are_confined_to_settings_and_project_workdir() -> No
         for path in (sorted(package.rglob("*.py")) if package.is_dir() else [])
         if str(path.relative_to(SRC_ROOT)) not in _WORKDIR_ROOT_ALLOWED_FILES
         for hits in [names_and_attrs_of(path) & _WORKDIR_ROOT_NAMES]
-        if hits
-    }
-    assert not offenders, offenders
-
-
-# Only the local adapter may reach into the launcher's own internals; every
-# other module reaches the launcher through the ComputeBackend seam
-# (snakedispatch.models and snakedispatch.control carry no such internals and
-# are unrestricted).
-_LAUNCHER_INTERNAL_MODULES = (
-    "snakedispatch.backend",
-    "snakedispatch.transports",
-    "snakedispatch.transport",
-    "snakedispatch.config",
-)
-_LOCAL_ADAPTER_FILE = "pypsa_app/backend/services/compute/local.py"
-
-
-def test_launcher_internals_are_confined_to_the_local_adapter() -> None:
-    """`snakedispatch.backend`/`transports`/`transport`/`config` appear only
-    in the local `ComputeBackend` adapter. Everywhere else in `pypsa_app`
-    speaks the launcher only through the `ComputeBackend` protocol.
-    """
-    offenders = {
-        str(path.relative_to(SRC_ROOT)): hits
-        for path in sorted(PYPSA_APP_ROOT.rglob("*.py"))
-        if str(path.relative_to(SRC_ROOT)) != _LOCAL_ADAPTER_FILE
-        for hits in [_matches(imports_of(path), *_LAUNCHER_INTERNAL_MODULES)]
-        if hits
-    }
-    assert not offenders, offenders
-
-
-def test_launcher_never_imports_the_app() -> None:
-    """The launcher (`src/snakedispatch`) is a standalone service. `pypsa_app`
-    imports it, never the other way round, and it never reaches into the
-    assistant's `agent` package either.
-    """
-    offenders = {
-        str(path.relative_to(SRC_ROOT)): hits
-        for path in sorted(SNAKEDISPATCH_ROOT.rglob("*.py"))
-        for hits in [_matches(imports_of(path), "pypsa_app", "agent")]
         if hits
     }
     assert not offenders, offenders

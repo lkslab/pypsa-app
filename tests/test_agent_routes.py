@@ -47,7 +47,11 @@ from pypsa_app.backend.schemas.agent import AgentSessionResponse, MonitorRespons
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services import backend_registry as registry_module
 from pypsa_app.backend.services.agent import monitors as monitors_module
-from pypsa_app.backend.services.agent.artifacts import peek_artifact, write_artifact
+from pypsa_app.backend.services.agent.artifacts import (
+    ArtifactNotFoundError,
+    peek_artifact,
+    write_artifact,
+)
 from pypsa_app.backend.services.project import ensure_personal_project
 from pypsa_app.backend.services.project_workdir import (
     create_session_dir,
@@ -1966,9 +1970,9 @@ def test_peek_artifact_leaves_a_fresh_session_dir_without_report(
     session = db.get(AgentSession, uuid.UUID(session_id))
     assert session is not None
 
-    content = peek_artifact(db, session, "report.md")
+    with pytest.raises(ArtifactNotFoundError):
+        peek_artifact(db, session, "report.md")
 
-    assert content is None
     assert not (session_dir(project, uuid.UUID(session_id)) / "report.md").is_file()
 
 

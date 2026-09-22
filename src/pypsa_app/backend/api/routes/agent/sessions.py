@@ -42,7 +42,6 @@ from pypsa_app.backend.schemas.agent import (
 )
 from pypsa_app.backend.schemas.artifacts import ArtifactContent
 from pypsa_app.backend.services.agent.artifacts import (
-    ArtifactError,
     check_artifacts,
     latest_bundle_run_id,
     peek_artifact,
@@ -261,10 +260,7 @@ def check_session_artifacts(
     run_prefix = (
         latest_bundle_run_id(db, session.id) if stage == "post-oracle" else None
     )
-    try:
-        verdicts = check_artifacts(db, session, stage)
-    except ArtifactError as exc:
-        raise HTTPException(422, str(exc)) from exc
+    verdicts = check_artifacts(db, session, stage)
     report = verdicts["report.md"]
     tracker = verdicts["tracker.yaml"]
     return AgentArtifactCheckResponse(
@@ -289,12 +285,7 @@ def get_session_artifact(
     A fresh report.md/tracker.yaml stay unwritten.
     """
     session = _own_session(db, user, session_id)
-    try:
-        content = peek_artifact(db, session, name)
-    except ArtifactError as exc:
-        raise HTTPException(404, "Unknown artifact") from exc
-    if content is None:
-        raise HTTPException(404, f"{name} does not exist yet")
+    content = peek_artifact(db, session, name)
     return ArtifactContent(name=name, content=content)
 
 

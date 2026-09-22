@@ -69,8 +69,10 @@ dev: knowledge $(SANDBOX_DEP)
 
 # Every check the repo has, run before committing, ordered fastest-to-fail first.
 # One `uv sync` up front, then `--no-sync`, so all three Python steps share one
-# environment. pre-commit is the lint gate, matching CI's Pre-commit + Mypy job.
-# pytest keeps the stack-dependent suites out via the marker in pyproject.toml.
+# environment. pre-commit is the lint gate, matching CI's Pre-commit + Mypy job,
+# and includes the lint-imports hook that enforces [tool.importlinter] in
+# pyproject.toml. pytest keeps the stack-dependent suites out via the marker in
+# pyproject.toml.
 # design-lint.sh runs before the frontend lint step since it is the fastest
 # frontend check (grep, no toolchain).
 check:

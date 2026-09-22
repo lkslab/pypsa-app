@@ -1,3 +1,9 @@
+"""Admin routes for inspecting and clearing the Redis cache.
+
+Redis holds one namespace of cached plot renders, so the clear route empties
+all of it rather than a scoped subset.
+"""
+
 import logging
 from typing import Annotated
 
@@ -24,9 +30,6 @@ def get_redis_stats(
     return RedisStatsResponse.model_validate({"available": True, **service.stats()})
 
 
-# Redis holds one namespace, cached plot renders keyed by record/kind/params,
-# so clearing is all or nothing rather than an endpoint that promises a scope
-# it cannot honour.
 @router.delete("/redis")
 def clear_redis_cache(
     user: Annotated[User, Depends(require_permission(Permission.SYSTEM_MANAGE))],
