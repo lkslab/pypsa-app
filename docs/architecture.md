@@ -339,6 +339,7 @@ snakedispatch - FastAPI microservice for dispatching workflows.
 - `models.py`: Pydantic request/response schemas for the launcher's stateless API.
 - `routes.py`: The launcher's six routes and its one error-translation seam.
 - `transport.py`: The abstract execution boundary every launcher command runs through.
+- `vmguest.py`: The microVM guest environment shared by the run transport and the agent sandbox: the guest env dict, the per-mount constructors, the quota and git-dir constants, and the boot probe.
 - `vmhost.py`: Pure host facts for the microVM runtime, KVM device access, kernel floor, CPU count and memory.
 - `vmimage.py`: Sandbox image resolution shared by the agent's tool runtime and the launcher's microVM transport, over the microsandbox SDK.
 - `wrapper.py`: The bash wrapper script that launches one Snakemake run.

@@ -35,11 +35,10 @@ from microsandbox import (
     ExecEventType,
     ExecHandle,
     ExecTimeoutError,
-    HostPermissions,
+    HostPermissions,  # noqa: F401 re-exported: tests assert mounts against this binding
     Image,
     MicrosandboxError,
     MountConfig,
-    MountKind,
     Network,
     NetworkProfile,
     PullPolicy,
@@ -58,7 +57,16 @@ from agent.executor import (
 )
 from agent.runtime import Runtime, RuntimeHealth, RuntimeUnavailableError
 from snakedispatch.control import APP_DIR
-from snakedispatch.transports.microvm import GUEST_HOME as _RUNNER_HOME
+from snakedispatch.vmguest import (
+    GIT_DIR,
+    GUEST_HOME,
+    app_dir_shadow_mount,
+    boot_probe,
+    cache_mount,
+    guest_env,
+    readonly_mount,
+    workdir_mount,
+)
 from snakedispatch.vmhost import VmHostError, check_vm_host
 from snakedispatch.vmimage import PreparedImage, VmImageError, prepare_image
 
@@ -80,14 +88,6 @@ _SANDBOX_ENV = {
     "PYTHONUNBUFFERED": "1",
     "MPLBACKEND": "Agg",
 }
-
-# Write quota for the throwaway scratch that shadows the app-owned state
-# directory. Small: it only needs to shadow a directory name, never hold real
-# content.
-_APP_DIR_SHADOW_QUOTA_MIB = 16
-
-# Host-side name of the workflow checkout's git directory.
-_GIT_DIR = ".git"
 
 
 def _pixi_cache_dir(settings: "AgentSettings") -> str:
@@ -115,14 +115,7 @@ def dryrun_env(settings: "AgentSettings") -> dict[str, str]:
     depends on `settings.pixi_cache_dir`, so it is built per call rather than
     held as a module constant.
     """
-    pixi_cache_dir = _pixi_cache_dir(settings)
-    return {
-        "HOME": _RUNNER_HOME,
-        "PATH": "/usr/local/bin:/usr/bin:/bin",
-        "LANG": "C.UTF-8",
-        "PIXI_CACHE_DIR": pixi_cache_dir,
-        "PYTHONUNBUFFERED": "1",
-    }
+    return guest_env(_pixi_cache_dir(settings))
 
 
 def tool_volumes(
@@ -149,46 +142,17 @@ def tool_volumes(
     """
     app_dir_shadow = shadow_root / "app_dir"
     app_dir_shadow.mkdir()
-    git_dir = cwd / _GIT_DIR
+    git_dir = cwd / GIT_DIR
     if not git_dir.is_dir():
         git_dir = shadow_root / "git"
         git_dir.mkdir()
     volumes = {
-        str(cwd): MountConfig(
-            kind=MountKind.BIND,
-            bind=str(cwd),
-            quota_mib=workdir_quota_mib,
-            host_permissions=HostPermissions.MIRROR,
-        ),
-        str(cwd / APP_DIR): MountConfig(
-            kind=MountKind.BIND,
-            bind=str(app_dir_shadow),
-            quota_mib=_APP_DIR_SHADOW_QUOTA_MIB,
-            noexec=True,
-            nosuid=True,
-            nodev=True,
-            host_permissions=HostPermissions.MIRROR,
-        ),
-        str(cwd / _GIT_DIR): MountConfig(
-            kind=MountKind.BIND,
-            bind=str(git_dir),
-            readonly=True,
-            noexec=True,
-            nosuid=True,
-            nodev=True,
-            host_permissions=HostPermissions.MIRROR,
-        ),
+        str(cwd): workdir_mount(str(cwd), workdir_quota_mib),
+        str(cwd / APP_DIR): app_dir_shadow_mount(app_dir_shadow),
+        str(cwd / GIT_DIR): readonly_mount(str(git_dir)),
     }
     for record_path in readonly_paths:
-        volumes[str(record_path)] = MountConfig(
-            kind=MountKind.BIND,
-            bind=str(record_path),
-            readonly=True,
-            noexec=True,
-            nosuid=True,
-            nodev=True,
-            host_permissions=HostPermissions.MIRROR,
-        )
+        volumes[str(record_path)] = readonly_mount(str(record_path))
     return volumes
 
 
@@ -212,27 +176,15 @@ def dryrun_volumes(
         cwd, shadow_root, settings.sandbox_workdir_quota_mib, readonly_paths
     )
     pixi_cache_dir = _pixi_cache_dir(settings)
-    volumes[pixi_cache_dir] = MountConfig(
-        kind=MountKind.BIND,
-        bind=pixi_cache_dir,
-        quota_mib=settings.cache_quota_mib,
-        host_permissions=HostPermissions.MIRROR,
-    )
+    volumes[pixi_cache_dir] = cache_mount(pixi_cache_dir, settings.cache_quota_mib)
     if settings.download_cache_dir is not None:
-        volumes[f"{_RUNNER_HOME}/.cache"] = MountConfig(
-            kind=MountKind.BIND,
-            bind=settings.download_cache_dir,
-            quota_mib=settings.cache_quota_mib,
-            host_permissions=HostPermissions.MIRROR,
+        volumes[f"{GUEST_HOME}/.cache"] = cache_mount(
+            settings.download_cache_dir, settings.cache_quota_mib
         )
     if settings.output_cache_dir is not None:
         Path(settings.output_cache_dir).mkdir(parents=True, exist_ok=True)
-        volumes[settings.output_cache_dir] = MountConfig(
-            kind=MountKind.BIND,
-            bind=settings.output_cache_dir,
-            readonly=True,
-            quota_mib=settings.cache_quota_mib,
-            host_permissions=HostPermissions.MIRROR,
+        volumes[settings.output_cache_dir] = cache_mount(
+            settings.output_cache_dir, settings.cache_quota_mib, readonly=True
         )
     return volumes
 
@@ -304,7 +256,8 @@ class MicroVMRuntime:
 
         Shared by the tool-call sandbox and the dry-run runner at `start()`.
         `env_var` only names the setting in a config-bug message that AgentSettings
-        already prevents at construction.
+        already prevents at construction. `prepare_image`'s and `boot_probe`'s
+        own `VmImageError` both translate to `RuntimeUnavailableError` here.
         """
         if image_setting is None:  # pragma: no cover, AgentSettings enforces this
             msg = f"{env_var} is required when AGENT_EXEC_RUNTIME=microvm"
@@ -312,40 +265,11 @@ class MicroVMRuntime:
 
         try:
             prepared = await prepare_image(image_setting, loaded_tag=loaded_tag)
+            return await boot_probe(
+                prepared, rootfs_mib=rootfs_mib, cpus=cpus, memory_mib=memory_mib
+            )
         except VmImageError as e:
             raise RuntimeUnavailableError(str(e)) from e
-
-        image_ref = prepared.ref
-        pull_policy = prepared.pull_policy
-        digest = prepared.digest
-
-        try:
-            probe = await Sandbox.create(
-                name=f"boot-probe-{uuid4().hex[:12]}",
-                image=Image.oci(image_ref, root_disk=RootDisk.managed(rootfs_mib)),
-                cpus=cpus,
-                memory=memory_mib,
-                network=Network.none(),
-                ephemeral=True,
-                pull_policy=pull_policy,
-            )
-            try:
-                await probe.exec("/bin/sh", ["-c", "true"])
-            finally:
-                await probe.destroy(force=True)
-            if digest is None:
-                # prepare_image couldn't report a digest for a registry ref
-                # that wasn't yet local (see vmimage.prepare_image). The probe
-                # above just pulled it, so it is now.
-                digest = (await Image.get(image_ref)).manifest_digest
-        except MicrosandboxError as e:
-            msg = (
-                f"sandbox image {image_ref} could not be loaded or "
-                f"booted: {type(e).__name__}"
-            )
-            raise RuntimeUnavailableError(msg) from e
-
-        return PreparedImage(ref=image_ref, pull_policy=pull_policy, digest=digest)
 
     async def stop(self) -> None:
         # Every sandbox is ephemeral and self-destroys at the end of the call

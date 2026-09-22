@@ -23,9 +23,8 @@ import agent.sandbox as sandbox_module
 from agent.runtime import RuntimeUnavailableError
 from agent.sandbox import MicroVMRuntime
 from agent.settings import AgentSettings
-from snakedispatch.config import LauncherConfig
+from snakedispatch import vmguest
 from snakedispatch.control import APP_DIR
-from snakedispatch.transports import microvm
 from snakedispatch.vmhost import VmHostError
 from snakedispatch.vmimage import PreparedImage, VmImageError
 
@@ -122,10 +121,13 @@ def _patch_healthy_start(
             return runner_prepared
         return prepared
 
+    fake_image = _FakeImage()
     monkeypatch.setattr(sandbox_module, "check_vm_host", lambda: None)
     monkeypatch.setattr(sandbox_module, "prepare_image", fake_prepare_image)
     monkeypatch.setattr(sandbox_module, "Sandbox", fake_sandbox)
-    monkeypatch.setattr(sandbox_module, "Image", _FakeImage())
+    monkeypatch.setattr(sandbox_module, "Image", fake_image)
+    monkeypatch.setattr(vmguest, "Sandbox", fake_sandbox)
+    monkeypatch.setattr(vmguest, "Image", fake_image)
     return fake_sandbox
 
 
@@ -183,7 +185,7 @@ async def test_start_raises_image_message_when_boot_probe_fails(
     _patch_healthy_start(monkeypatch, fail_exec=True)
     runtime = MicroVMRuntime(_settings())
 
-    with pytest.raises(RuntimeUnavailableError, match="could not be loaded or booted"):
+    with pytest.raises(RuntimeUnavailableError, match="could not be booted"):
         await runtime.start()
 
 
@@ -261,7 +263,7 @@ async def test_start_raises_when_late_digest_read_fails(
     monkeypatch.setattr(sandbox_module.Image, "get", fake_get, raising=False)
     runtime = MicroVMRuntime(_settings())
 
-    with pytest.raises(RuntimeUnavailableError, match="could not be loaded or booted"):
+    with pytest.raises(RuntimeUnavailableError, match="could not be booted"):
         await runtime.start()
 
 
@@ -463,35 +465,6 @@ def test_dryrun_env_carries_the_pixi_cache_dir() -> None:
         "PIXI_CACHE_DIR": "/cache/pixi",
         "PYTHONUNBUFFERED": "1",
     }
-
-
-def test_runner_home_matches_the_launchers_guest_home() -> None:
-    """`agent.sandbox` imports its runner-image HOME straight from the
-    launcher's own microVM transport (`_RUNNER_HOME = microvm.GUEST_HOME`),
-    rather than duplicating the constant, so the two guest images can never
-    silently drift apart.
-    """
-    assert sandbox_module._RUNNER_HOME == microvm.GUEST_HOME
-
-
-def test_dryrun_env_keys_match_the_launchers_run_env_keys() -> None:
-    """`dryrun_env` mirrors `run_env`'s shape by hand; this pins the two
-    dicts to the same key set so a future change to one is caught here
-    instead of drifting silently.
-    """
-    agent_settings = _settings(pixi_cache_dir="/cache/pixi")
-    launcher_config = LauncherConfig(
-        transport="process",
-        local_runtime="microvm",
-        image="runner:loaded",
-        pixi_cache_dir="/cache/pixi",
-        vm_cpus=2,
-        vm_memory_mib=2048,
-    )  # type: ignore[call-arg]
-
-    assert set(sandbox_module.dryrun_env(agent_settings)) == set(
-        microvm.run_env(launcher_config)
-    )
 
 
 # --- MicroVMExecutor.run: job-class dispatch -----------------------------------

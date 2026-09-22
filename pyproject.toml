@@ -281,8 +281,7 @@ ignore_imports = [
     "agent.sandbox -> snakedispatch.control",
     "agent.sandbox -> snakedispatch.vmhost",
     "agent.sandbox -> snakedispatch.vmimage",
-    # Replaced by snakedispatch.guest in child 3 (issue #95).
-    "agent.sandbox -> snakedispatch.transports.microvm",
+    "agent.sandbox -> snakedispatch.vmguest",
 ]
 
 [[tool.importlinter.contracts]]
