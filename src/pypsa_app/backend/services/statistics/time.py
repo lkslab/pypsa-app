@@ -4,8 +4,8 @@ Bucketing, windowing and step-selection helpers used by both `frames` and
 `map.catalog`, kept in one module so they share one definition of a step, a
 window and a horizon.
 
-A step is one of `"snapshot"`, `"h"`, `"D"`, `"W"`. A record whose snapshot
-axis is not a timestamp supports only `"snapshot"`.
+A step is one of `"all"`, `"M"`, `"W"`, `"D"`, `"snapshot"`. A record whose
+snapshot axis is not a timestamp supports only `"all"` and `"snapshot"`.
 """
 
 from __future__ import annotations
@@ -22,7 +22,6 @@ if TYPE_CHECKING:
     from pypsa_app.backend.services.record import RecordSQL
 
 __all__ = [
-    "STEP_HOURS",
     "MapFrameSteps",
     "MapHorizon",
     "Step",
@@ -31,40 +30,20 @@ __all__ = [
     "bucketed_axis",
     "effective_step",
     "horizon",
-    "pick_step",
     "step_expr",
     "steps_metadata",
     "to_naive_utc",
     "window_conditions",
 ]
 
-Step = Literal["snapshot", "h", "D", "W"]
+Step = Literal["all", "M", "W", "D", "snapshot"]
 
-STEP_HOURS: dict[Step, float] = {"snapshot": 1.0, "h": 1.0, "D": 24.0, "W": 168.0}
-
-# DuckDB `date_trunc` unit per timestamp step. `snapshot` truncates to nothing.
-_TRUNC_UNIT: dict[Step, str] = {"h": "hour", "D": "day", "W": "week"}
-
-_HOUR_THRESHOLD = 72.0
-_DAY_THRESHOLD = 24.0 * 90.0
+# DuckDB `date_trunc` unit per timestamp step. `snapshot` and `all` truncate
+# to nothing (`all` is instead the constant `0` `step_expr` returns).
+_TRUNC_UNIT: dict[Step, str] = {"M": "month", "W": "week", "D": "day"}
 
 # `end - start`, for a single-snapshot horizon, has no real spacing to read.
 _FALLBACK_SPACING_HOURS = 1.0
-
-
-def pick_step(span_hours: float, *, is_datetime: bool) -> Step:
-    """The default step for a horizon spanning `span_hours`.
-
-    Always `"snapshot"` off a non-timestamp axis. Otherwise hourly up to 72h,
-    daily up to 90 days, weekly beyond.
-    """
-    if not is_datetime:
-        return "snapshot"
-    if span_hours <= _HOUR_THRESHOLD:
-        return "h"
-    if span_hours <= _DAY_THRESHOLD:
-        return "D"
-    return "W"
 
 
 class MapHorizon(TypedDict):
@@ -84,15 +63,13 @@ def axis(sql: RecordSQL) -> pd.DataFrame:
     return sql.query(f"SELECT snapshot FROM {view} ORDER BY snapshot")  # noqa: S608
 
 
-def horizon(
-    axis: pd.DataFrame, *, is_datetime: bool
-) -> tuple[MapHorizon | None, float]:
-    """The whole axis' horizon and its span in hours (0 for a non-timestamp axis)."""
+def horizon(axis: pd.DataFrame, *, is_datetime: bool) -> MapHorizon | None:
+    """The whole axis' horizon: its start, its end and its snapshot count."""
     if axis.empty:
-        return None, 0.0
+        return None
     count = len(axis)
     if not is_datetime:
-        return MapHorizon(start="0", end=str(count), count=count), 0.0
+        return MapHorizon(start="0", end=str(count), count=count)
     snapshots = pd.to_datetime(axis["snapshot"])
     axis_start = snapshots.iloc[0]
     if count > 1:
@@ -100,19 +77,21 @@ def horizon(
     else:
         spacing = pd.Timedelta(hours=_FALLBACK_SPACING_HOURS)
     axis_end = snapshots.iloc[-1] + spacing
-    span_hours = (axis_end - axis_start).total_seconds() / 3600.0
-    horizon = MapHorizon(
+    return MapHorizon(
         start=axis_start.isoformat(), end=axis_end.isoformat(), count=count
     )
-    return horizon, span_hours
 
 
-def effective_step(step: Step | None, *, is_datetime: bool, span_hours: float) -> Step:
-    if not is_datetime:
+def effective_step(step: Step | None, *, is_datetime: bool) -> Step:
+    """`step`, defaulting to `"all"` and coerced off a non-timestamp axis.
+
+    `None` reads as `"all"`. Off a non-timestamp axis `"all"` stays `"all"`
+    and every other step is coerced to `"snapshot"`.
+    """
+    resolved = step if step is not None else "all"
+    if not is_datetime and resolved != "all":
         return "snapshot"
-    if step is not None:
-        return step
-    return pick_step(span_hours, is_datetime=True)
+    return resolved
 
 
 def to_naive_utc(value: datetime) -> datetime:
@@ -138,7 +117,14 @@ class Window:
 
 
 def step_expr(column: str, window: Window) -> str:
-    """DuckDB expression truncating `column` to the window's step bucket start."""
+    """DuckDB expression truncating `column` to the window's step bucket start.
+
+    `"all"` collapses every row into the constant bucket `0`, regardless of
+    axis kind. `M`/`W`/`D` truncate on a timestamp axis; anything else (a
+    non-timestamp axis, or `"snapshot"`) reads the bare column.
+    """
+    if window.step == "all":
+        return "0"
     if window.is_datetime and window.step in _TRUNC_UNIT:
         return f"date_trunc('{_TRUNC_UNIT[window.step]}', {column})"
     return column
@@ -181,19 +167,32 @@ def bucketed_axis(sql: RecordSQL, window: Window) -> pd.DataFrame:
 
 
 def steps_metadata(
-    bucketed: pd.DataFrame, *, is_datetime: bool
+    bucketed: pd.DataFrame, window: Window
 ) -> tuple[MapFrameSteps, dict[object, str]]:
     """Step metadata plus a `step_start -> step label` mapping, steps ascending.
 
     The mapping key is the same `step_start` value a grouped output-sum query
-    groups by (the truncated bucket, or the raw snapshot itself for
-    `step="snapshot"`), so its result can be labelled without touching
-    `snapshot` again.
+    groups by (the truncated bucket, the raw snapshot for `step="snapshot"`,
+    or the constant `0` for `step="all"`), so its result can be labelled
+    without touching `snapshot` again.
+
+    `"all"` is one bucket over the whole of `bucketed`: its label is the
+    axis's first value (ISO of the first snapshot on a timestamp axis, `"0"`
+    otherwise) and its weight the row count.
     """
     if bucketed.empty:
         return MapFrameSteps(start=[], weight=[]), {}
 
-    if is_datetime:
+    if window.step == "all":
+        first_label = (
+            pd.Timestamp(bucketed["snapshot"].iloc[0]).isoformat()
+            if window.is_datetime
+            else "0"
+        )
+        steps_meta = MapFrameSteps(start=[first_label], weight=[float(len(bucketed))])
+        return steps_meta, {0: first_label}
+
+    if window.is_datetime:
         label_of = {
             value: pd.Timestamp(value).isoformat()
             for value in bucketed["step_start"].unique()

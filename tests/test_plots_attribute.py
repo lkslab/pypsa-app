@@ -346,7 +346,7 @@ def test_time_series_of_a_mean_rule_input_matches_the_switchable_frame(
     plots = PlotsClient(TestClient(app), network_id)
 
     body = plots.render(
-        "attribute", component="Load", source="p_set", over="time", step="h"
+        "attribute", component="Load", source="p_set", over="time", step="snapshot"
     )
 
     assert body["frame"]["columns"] == ["step", "value"]
@@ -392,7 +392,7 @@ def test_time_series_of_a_sum_rule_input_matches_the_switchable_frame(
     plots = PlotsClient(TestClient(app), network_id)
 
     body = plots.render(
-        "attribute", component="Store", source="e_set", over="time", step="h"
+        "attribute", component="Store", source="e_set", over="time", step="snapshot"
     )
 
     dense = n.get_switchable_as_dense("Store", "e_set")
@@ -417,7 +417,7 @@ def test_heatmap_frame_carries_every_kept_member_at_every_step(
         source="e_set",
         over="time",
         chart="heatmap",
-        step="h",
+        step="snapshot",
         limit=2,
     )
 

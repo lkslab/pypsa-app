@@ -3059,10 +3059,11 @@
      },
      "step": {
       "enum": [
-       "snapshot",
-       "h",
+       "all",
+       "M",
+       "W",
        "D",
-       "W"
+       "snapshot"
       ],
       "title": "Step",
       "type": "string"
@@ -6335,10 +6336,11 @@
      },
      "step": {
       "enum": [
-       "snapshot",
-       "h",
+       "all",
+       "M",
+       "W",
        "D",
-       "W"
+       "snapshot"
       ],
       "title": "Step",
       "type": "string"
@@ -11497,10 +11499,11 @@
        "anyOf": [
         {
          "enum": [
-          "snapshot",
-          "h",
+          "all",
+          "M",
+          "W",
           "D",
-          "W"
+          "snapshot"
          ],
          "type": "string"
         },
@@ -11725,10 +11728,11 @@
        "anyOf": [
         {
          "enum": [
-          "snapshot",
-          "h",
+          "all",
+          "M",
+          "W",
           "D",
-          "W"
+          "snapshot"
          ],
          "type": "string"
         },

@@ -324,7 +324,9 @@ def test_transmission_incompatible_chart_and_value_is_422(
 def test_marginal_price_matches_resampled_buses_t(
     dispatched: Dispatched, carrier: str
 ) -> None:
-    body = dispatched.solved.render("marginal_price", bus_carrier=carrier, step="h")
+    body = dispatched.solved.render(
+        "marginal_price", bus_carrier=carrier, step="snapshot"
+    )
     assert body["frame"]["columns"] == ["step", "value"]
 
     x_buses = dispatched.network.buses.index[
@@ -368,7 +370,7 @@ def test_a_daily_step_buckets_marginal_price_correctly(
     network_id = write_record_network(solved_network, tmp_path)
     plots = PlotsClient(TestClient(app), network_id)
 
-    hourly = plots.render("marginal_price", bus_carrier="AC", step="h")
+    hourly = plots.render("marginal_price", bus_carrier="AC", step="snapshot")
     daily = plots.render("marginal_price", bus_carrier="AC", step="D")
 
     hour_values = [v for _, v in hourly["frame"]["rows"]]
@@ -497,9 +499,11 @@ def test_a_non_timestamp_axis_renders_position_labels(
 
     plots = PlotsClient(TestClient(app), network_id)
 
-    energy = plots.render("energy_balance", bus_carrier="AC", per="step")
+    energy = plots.render(
+        "energy_balance", bus_carrier="AC", per="step", step="snapshot"
+    )
     steps = sorted({row[0] for row in energy["frame"]["rows"]}, key=int)
     assert steps == [str(i) for i in range(6)]
 
-    price = plots.render("marginal_price", bus_carrier="AC")
+    price = plots.render("marginal_price", bus_carrier="AC", step="snapshot")
     assert [row[0] for row in price["frame"]["rows"]] == [str(i) for i in range(6)]

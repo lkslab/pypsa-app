@@ -324,11 +324,7 @@ def _time_frame(
     rows: list[dict[str, object]],
 ) -> pd.DataFrame:
     is_datetime = sql.snapshot_is_timestamp
-    axis = time.axis(sql)
-    _horizon, span_hours = time.horizon(axis, is_datetime=is_datetime)
-    effective_step = time.effective_step(
-        params.step, is_datetime=is_datetime, span_hours=span_hours
-    )
+    effective_step = time.effective_step(params.step, is_datetime=is_datetime)
     window = Window(is_datetime=is_datetime, step=effective_step, start=None, end=None)
     how = source_aggregation(resolved.unit)
 
@@ -338,7 +334,7 @@ def _time_frame(
         )
     else:
         bucketed = bucketed_axis(sql, window)
-        steps_meta, _label_of = steps_metadata(bucketed, is_datetime=is_datetime)
+        steps_meta, _label_of = steps_metadata(bucketed, window)
         raw = cast(
             "list[float | None]",
             static_values(

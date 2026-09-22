@@ -12,7 +12,7 @@ member contributes at each of its ports on an `X` bus with sign -1, reading
 `p{k}`, `k` being that port's 0-based position by connection `order_key`.
 Members whose own carrier is in `T(X)` are excluded from the bus side.
 
-A step is one of `"snapshot"`, `"h"`, `"D"`, `"W"`. Its `energy` is the sum of
+A step is one of `"all"`, `"M"`, `"W"`, `"D"`, `"snapshot"`. Its `energy` is the sum of
 the bus-side value over its snapshots (MWh under unit snapshot weights, the
 pinned datarecord writing none - see
 https://github.com/lkslab/pypsa-app/issues/234). Its `flow` is the mean of
@@ -120,9 +120,10 @@ def network_map_frames(
     first carrier by name. Raises `UnknownBusCarrierError` when `bus_carrier`
     is given and no bus carries it.
 
-    `step` defaults to `pick_step` of the whole horizon. A timestamp step on a
-    non-timestamp axis is coerced to `"snapshot"`. `start`/`end` window the
-    snapshots (inclusive/exclusive) and are ignored on a non-timestamp axis.
+    `step` defaults to `"all"` (the whole horizon, one bucket). A calendar or
+    `"snapshot"` step on a non-timestamp axis is coerced to `"snapshot"`.
+    `start`/`end` window the snapshots (inclusive/exclusive) and are ignored
+    on a non-timestamp axis.
 
     Unsolved (`"p"` and `"p0"` both absent from outputs) reports `has_results`
     false with empty `steps`/`buses`/`branches`, `horizon` and `step` still
@@ -133,10 +134,8 @@ def network_map_frames(
         has_results = bool(sql.outputs & FLOW_OUTPUTS)
         is_datetime = sql.snapshot_is_timestamp
         axis = time.axis(sql)
-        horizon, span_hours = time.horizon(axis, is_datetime=is_datetime)
-        effective_step = time.effective_step(
-            step, is_datetime=is_datetime, span_hours=span_hours
-        )
+        horizon = time.horizon(axis, is_datetime=is_datetime)
+        effective_step = time.effective_step(step, is_datetime=is_datetime)
 
         if "Bus" not in sql.components:
             return _empty_frames(
@@ -180,9 +179,7 @@ def network_map_frames(
             is_datetime=is_datetime, step=effective_step, start=start, end=end
         )
         bucketed = bucketed_axis(sql, window)
-        steps_meta, step_start_to_label = steps_metadata(
-            bucketed, is_datetime=is_datetime
-        )
+        steps_meta, step_start_to_label = steps_metadata(bucketed, window)
 
         contributions_ = contributions(
             sql, carrier_of_bus, resolved, transmission_carriers, ports

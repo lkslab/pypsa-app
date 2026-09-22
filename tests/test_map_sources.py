@@ -12,7 +12,7 @@ written as a record with `write_network_record`, in the style of
 from __future__ import annotations
 
 import shutil
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -36,7 +36,13 @@ from pypsa_app.backend.services.record import (
     record_sql,
     write_network_record,
 )
-from pypsa_app.backend.services.statistics.sources import UnknownSourceError
+from pypsa_app.backend.services.statistics.sources import (
+    UnknownSourceError,
+    member_rows,
+    resolve_source,
+    time_varying_values,
+)
+from pypsa_app.backend.services.statistics.time import Window
 from tests.helpers.networks import solved, write_record_network
 
 if TYPE_CHECKING:
@@ -599,6 +605,60 @@ def test_bus_marginal_price_daily_means_match_the_resampled_reference(
             )
 
 
+def test_step_all_returns_the_whole_horizon_mean_for_a_mean_source(
+    dispatch_values_record_path: Path, dispatch_values_network: pypsa.Network
+) -> None:
+    result = network_source_values(
+        dispatch_values_record_path,
+        "Link",
+        "p_max_pu",
+        step="all",
+        start=None,
+        end=None,
+    )
+    reference = dispatch_values_network.get_switchable_as_dense(
+        "Link", "p_max_pu"
+    ).mean()
+
+    assert result["aggregation"] == "mean"
+    assert result["steps"] is not None
+    assert result["steps"]["start"] == [
+        dispatch_values_network.snapshots[0].isoformat()
+    ]
+    assert result["steps"]["weight"] == [6.0]
+    for member_idx, name in enumerate(result["name"]):
+        assert result["values"][0][member_idx] == pytest.approx(
+            float(reference[name]), abs=1e-6
+        )
+
+
+def test_step_all_returns_the_whole_horizon_sum_for_a_sum_source(
+    dispatch_values_record_path: Path, dispatch_values_network: pypsa.Network
+) -> None:
+    """`network_source_values`'s catalog gate gives every MAP_COMPONENTS
+    numeric output attribute a mean-rule unit (`MW`), so a sum-rule (`MWh`)
+    source is exercised directly against `time_varying_values` with a
+    forced-`MWh` `ResolvedSource` built from `p0`'s real resolution - the
+    sum-vs-mean branch itself neither knows nor cares what the true unit of
+    `p0` is.
+    """
+    member_names = sorted(dispatch_values_network.links.index)
+    with record_sql(dispatch_values_record_path) as sql:
+        resolved = resolve_source(sql, "Link", "p0")
+        forced = replace(resolved, unit="MWh")
+        rows = member_rows(sql, "Link", forced, member_names)
+        window = Window(is_datetime=True, step="all", start=None, end=None)
+        steps_meta, values = time_varying_values(
+            sql, "p0", forced, member_names, rows, window
+        )
+    reference = dispatch_values_network.links_t.p0.sum()
+
+    assert steps_meta["start"] == [dispatch_values_network.snapshots[0].isoformat()]
+    assert steps_meta["weight"] == [6.0]
+    for member_idx, name in enumerate(member_names):
+        assert values[0][member_idx] == pytest.approx(float(reference[name]), abs=1e-6)
+
+
 def test_a_windowed_request_matches_the_windows_resample(
     dispatch_values_record_path: Path, dispatch_values_network: pypsa.Network
 ) -> None:
@@ -627,7 +687,12 @@ def test_a_member_without_p_max_pu_overrides_reads_the_manifest_default(
     dispatch_values_record_path: Path,
 ) -> None:
     result = network_source_values(
-        dispatch_values_record_path, "Link", "p_max_pu", step="h", start=None, end=None
+        dispatch_values_record_path,
+        "Link",
+        "p_max_pu",
+        step="snapshot",
+        start=None,
+        end=None,
     )
     index = result["name"].index("lk_default")
 
@@ -638,7 +703,12 @@ def test_a_scalar_broadcast_member_reads_its_own_value_at_every_step(
     dispatch_values_record_path: Path,
 ) -> None:
     result = network_source_values(
-        dispatch_values_record_path, "Link", "p_max_pu", step="h", start=None, end=None
+        dispatch_values_record_path,
+        "Link",
+        "p_max_pu",
+        step="snapshot",
+        start=None,
+        end=None,
     )
     index = result["name"].index("lk_scalar")
 
@@ -649,7 +719,12 @@ def test_a_per_snapshot_series_member_matches_its_own_series(
     dispatch_values_record_path: Path, dispatch_values_network: pypsa.Network
 ) -> None:
     result = network_source_values(
-        dispatch_values_record_path, "Link", "p_max_pu", step="h", start=None, end=None
+        dispatch_values_record_path,
+        "Link",
+        "p_max_pu",
+        step="snapshot",
+        start=None,
+        end=None,
     )
     index = result["name"].index("lk_series")
     expected = list(dispatch_values_network.links_t.p_max_pu["lk_series"])
@@ -824,6 +899,14 @@ def test_a_non_timestamp_axis_coerces_the_step_to_snapshot(
     assert result["step"] == "snapshot"
     assert result["horizon"] == {"start": "0", "end": "2", "count": 2}
 
+    all_result = network_source_values(
+        dispatch_record_path, "Bus", "p", step="all", start=None, end=None
+    )
+    assert all_result["step"] == "all"
+    assert all_result["steps"] is not None
+    assert all_result["steps"]["start"] == ["0"]
+    assert all_result["steps"]["weight"] == [2.0]
+
 
 # --- validation: component and source resolution, injection safety ------
 
@@ -983,7 +1066,7 @@ def test_the_values_endpoint_passes_through_step_and_window(
         _record_path_of(http_client.network_id),
         "Link",
         "p0",
-        step="h",
+        step="snapshot",
         start=start,
         end=end,
     )
@@ -991,7 +1074,7 @@ def test_the_values_endpoint_passes_through_step_and_window(
     res = http_client.values(
         component="Link",
         source="p0",
-        step="h",
+        step="snapshot",
         start=start.isoformat(),
         end=end.isoformat(),
     )

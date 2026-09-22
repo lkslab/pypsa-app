@@ -426,9 +426,9 @@ def network_source_values(
     static frame, sorted by name, with no active filter.
 
     Window and step behave exactly like `network_map_frames`: `step` defaults
-    to `pick_step` of the whole horizon, is coerced to `"snapshot"` off a
-    non-timestamp axis, and `start`/`end` window the snapshots
-    inclusive/exclusive.
+    to `"all"` (the whole horizon, one bucket), a calendar or `"snapshot"`
+    step is coerced to `"snapshot"` off a non-timestamp axis, and
+    `start`/`end` window the snapshots inclusive/exclusive.
     """
     with record_sql(record_path) as sql:
         if component not in MAP_COMPONENTS or component not in sql.components:
@@ -441,10 +441,8 @@ def network_source_values(
 
         is_datetime = sql.snapshot_is_timestamp
         axis = time.axis(sql)
-        horizon, span_hours = time.horizon(axis, is_datetime=is_datetime)
-        effective_step = time.effective_step(
-            step, is_datetime=is_datetime, span_hours=span_hours
-        )
+        horizon = time.horizon(axis, is_datetime=is_datetime)
+        effective_step = time.effective_step(step, is_datetime=is_datetime)
 
         if not resolved.time_varying:
             values = static_values(sql, component, source, resolved, member_names, rows)

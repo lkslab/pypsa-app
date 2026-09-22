@@ -219,7 +219,7 @@ class MapFramesResponse(BaseModel):
     carrier: str | None
     has_results: bool
     datetime: bool
-    step: Literal["snapshot", "h", "D", "W"]
+    step: Literal["all", "M", "W", "D", "snapshot"]
     units: dict[str, str]
     horizon: MapHorizon | None
     transmission_carriers: list[str]
@@ -269,7 +269,7 @@ class SourceValuesResponse(BaseModel):
     time_varying: bool
     aggregation: Literal["sum", "mean"] | None
     datetime: bool
-    step: Literal["snapshot", "h", "D", "W"]
+    step: Literal["all", "M", "W", "D", "snapshot"]
     horizon: MapHorizon | None
     steps: MapFrameSteps | None
     name: list[str]

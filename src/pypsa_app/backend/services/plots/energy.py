@@ -169,14 +169,10 @@ def _step_frame(
     is_datetime: bool,
 ) -> pd.DataFrame | None:
     """`None` when the horizon has no steps to bucket into."""
-    axis = time.axis(sql)
-    _horizon, span_hours = time.horizon(axis, is_datetime=is_datetime)
-    effective_step = time.effective_step(
-        params.step, is_datetime=is_datetime, span_hours=span_hours
-    )
+    effective_step = time.effective_step(params.step, is_datetime=is_datetime)
     window = Window(is_datetime=is_datetime, step=effective_step, start=None, end=None)
     bucketed = bucketed_axis(sql, window)
-    steps_meta, step_start_to_label = steps_metadata(bucketed, is_datetime=is_datetime)
+    steps_meta, step_start_to_label = steps_metadata(bucketed, window)
     steps = steps_meta["start"]
     if not steps:
         return None
