@@ -209,6 +209,23 @@ export function useProjectDiff(projectId: string | undefined) {
 }
 
 /**
+ * A project's figure bundles, newest-updated first as the route itself
+ * orders them, for the Figure slash item's picker (`InsertFigureDialog`).
+ */
+export function useProjectFigures(projectId: string | undefined) {
+  return useQuery({
+    queryKey: keys.projectFigures(projectId),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/projects/{project_id}/figures", {
+          params: { path: { project_id: projectId! } },
+        }),
+      ),
+    enabled: !!projectId,
+  })
+}
+
+/**
  * A project figure bundle's `figure.json`. Served verbatim, with no
  * server-side validation until phase 3 writes (and validates) the bundle for
  * real, so the caller casts to `FigureSpec` unchecked, and `FigureNodeView`
@@ -256,7 +273,9 @@ export function useProjectFigureMeta(projectId: string | undefined, figureId: st
  * the same split `useRegisterProject` draws between `runTask` and the hook around it. Once the
  * task settles, both the bundle's `figure.json` and its `meta.json` are stale, and invalidating
  * `projectFigure` alone covers both, `projectFigureMeta`'s key is nested under it, so the
- * default prefix match already reaches it.
+ * default prefix match already reaches it. `projectFigures` is a separate key (list vs. one
+ * bundle), invalidated alongside it since a regenerate can change the title, subtitle or
+ * networks the picker's list shows for this bundle.
  */
 export async function regenerateProjectFigure(projectId: string, figureId: string): Promise<void> {
   await runTask(async () =>
@@ -267,6 +286,7 @@ export async function regenerateProjectFigure(projectId: string, figureId: strin
     ),
   )
   queryClient.invalidateQueries({ queryKey: keys.projectFigure(projectId, figureId) })
+  queryClient.invalidateQueries({ queryKey: keys.projectFigures(projectId) })
 }
 
 /**

@@ -194,8 +194,14 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
       // id has nothing cached yet, so this is free there. Invalidating the
       // figure key alone also covers projectFigureMeta, whose own key extends
       // it with a trailing "meta" segment, matched by the same prefix.
+      // `projectFigures` (the picker's list) is a separate key and gets its
+      // own invalidation, since a new or regenerated bundle changes what that
+      // list shows.
       void queryClient.invalidateQueries({
         queryKey: keys.projectFigure(data.project_id, data.figure_id),
+      })
+      void queryClient.invalidateQueries({
+        queryKey: keys.projectFigures(data.project_id),
       })
       dirty = true
     })

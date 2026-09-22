@@ -144,12 +144,12 @@ afterEach(() => {
 })
 
 describe("SlashMenu", () => {
-  it("shows the eight items for a bare /", async () => {
+  it("shows the nine items for a bare /", async () => {
     setup()
     await openMenu()
 
     const options = screen.getAllByRole("option")
-    expect(options).toHaveLength(8)
+    expect(options).toHaveLength(9)
     for (const label of [
       "Heading",
       "Subheading",
@@ -158,6 +158,7 @@ describe("SlashMenu", () => {
       "Divider",
       "Row",
       "Chart",
+      "Figure",
       "Ask the assistant",
     ]) {
       expect(screen.getByRole("option", { name: label })).toBeTruthy()

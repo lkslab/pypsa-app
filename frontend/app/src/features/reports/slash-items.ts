@@ -1,9 +1,10 @@
 /**
- * The eight blocks the slash menu can insert (and the one action it can run).
+ * The nine blocks the slash menu can insert (and the one action it can run).
  * Each item transforms the current block in place (empty, by the menu's own
  * `shouldShow` gate), except `row` and `chart`, which have no native command
- * and are built from an explicit replace, and `assistant`, which touches no
- * editor content at all.
+ * and are built from an explicit replace, `figure`, which defers its replace
+ * to the `insertFigure` dialog's `insert` callback, and `assistant`, which
+ * touches no editor content at all.
  */
 import type { Editor } from "@tiptap/core"
 import {
@@ -11,6 +12,7 @@ import {
   Columns2,
   Heading2,
   Heading3,
+  ImageIcon,
   List,
   MessageSquare,
   Minus,
@@ -20,9 +22,11 @@ import {
 import type { PlotKindsResponse, ProjectContentsResponse } from "@/lib/api/client"
 import { queryClient } from "@/lib/api/query-client"
 import { keys } from "@/lib/api/queries/keys"
+import { showDialog } from "@/stores/dialogs"
 import { useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { CALLOUT_NAME } from "./doc/callout"
+import { FIGURE_NAME } from "./doc/figure-node"
 import { PLOT_NAME } from "./doc/plot-node"
 import { ROW_NAME } from "./doc/row-node"
 
@@ -116,6 +120,34 @@ export const SLASH_ITEMS: SlashItem[] = [
       // makes `PlotNodeView` render its pill immediately, the same selection state clicking the
       // freshly inserted chart would produce.
       editor.commands.setNodeSelection(from)
+    },
+  },
+  {
+    id: "figure",
+    label: "Figure",
+    icon: ImageIcon,
+    run: (editor) => {
+      const projectId = useTabStore.getState().activeProjectId
+      if (!projectId) return
+
+      // Captured now, while the block is still the empty one the suggestion
+      // plugin cleared the "/figure" text from; the dialog is modal, so
+      // nothing else can move this range before `insert` uses it.
+      const { $from } = editor.state.selection
+      const from = $from.before()
+      const to = $from.after()
+
+      showDialog({
+        kind: "insertFigure",
+        projectId,
+        insert: (figureId) => {
+          editor
+            .chain()
+            .focus()
+            .insertContentAt({ from, to }, { type: FIGURE_NAME, attrs: { id: figureId } })
+            .run()
+        },
+      })
     },
   },
   {
