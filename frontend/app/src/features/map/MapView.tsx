@@ -128,15 +128,29 @@ function payloadFrameKey(steps: MapFrameSteps | null, current: number | undefine
   return frameIndex(steps, current, axis.datetime)
 }
 
+/** A channel's binding identity - `off`/`locked`/`unknown` for a non-active
+ * resolution, else the source it resolves to. Two resolutions compare equal
+ * under this exactly when `useLastDefined` below should keep bridging a
+ * fetch gap between them; anything else (the channel turned off, or got
+ * rebound to a different statistic or column) is a fresh binding, not a gap. */
+function bindingKeyOf(res: ChannelResolution): string {
+  return res.state === "active" ? formatSourceRef(res.ref) : res.state
+}
+
 /**
- * The last non-undefined value seen, for the five `*Table` memos below -
- * keeps the map's last frame drawn while the block containing a newly
- * scrubbed-to bucket is still in flight, instead of blanking mid-scrub.
+ * The last non-undefined value seen for a given `key`, for the five
+ * `*Table` memos below - keeps the map's last frame drawn while the block
+ * containing a newly scrubbed-to bucket is still in flight, instead of
+ * blanking mid-scrub. Scoped to `key` (a channel's `bindingKeyOf`), so a
+ * channel turned off or rebound to a different source resets to its own
+ * fresh (possibly undefined) value immediately, rather than keeping the
+ * previous binding's table on screen.
  */
-function useLastDefined<T>(value: T | undefined): T | undefined {
-  const ref = useRef<T | undefined>(value)
-  if (value !== undefined) ref.current = value
-  return ref.current
+function useLastDefined<T>(value: T | undefined, key: string): T | undefined {
+  const ref = useRef<{ key: string; value: T | undefined }>({ key, value })
+  if (ref.current.key !== key) ref.current = { key, value }
+  else if (value !== undefined) ref.current.value = value
+  return ref.current.value
 }
 
 export default function MapView({ networkId }: { networkId: string }) {
@@ -370,7 +384,7 @@ export default function MapView({ networkId }: { networkId: string }) {
     const k = payloadFrameKey(sizeValuesData.steps, current, axis)
     return k === null ? undefined : valuesBusTable(sizeValuesData.name, frameValues(sizeValuesData, k), geo.carrier ?? "")
   }, [resolutions.size, metrics, frames, current, axis, sizeValuesData, geo])
-  const busTable = useLastDefined(busTableRaw)
+  const busTable = useLastDefined(busTableRaw, bindingKeyOf(resolutions.size))
 
   const busColorTableRaw = useMemo(() => {
     const res = resolutions.buscolor
@@ -388,7 +402,7 @@ export default function MapView({ networkId }: { networkId: string }) {
     const k = payloadFrameKey(buscolorValuesData.steps, current, axis)
     return k === null ? undefined : valuesBusTable(buscolorValuesData.name, frameValues(buscolorValuesData, k), geo.carrier ?? "")
   }, [resolutions.buscolor, metrics, frames, current, axis, buscolorValuesData, geo])
-  const busColorTable = useLastDefined(busColorTableRaw)
+  const busColorTable = useLastDefined(busColorTableRaw, bindingKeyOf(resolutions.buscolor))
 
   const branchTableRaw = useMemo(() => {
     const res = resolutions.width
@@ -408,7 +422,7 @@ export default function MapView({ networkId }: { networkId: string }) {
       ? undefined
       : valuesBranchTable(widthValuesData.component, widthValuesData.name, frameValues(widthValuesData, k))
   }, [resolutions.width, metrics, frames, current, axis, widthValuesData])
-  const branchTable = useLastDefined(branchTableRaw)
+  const branchTable = useLastDefined(branchTableRaw, bindingKeyOf(resolutions.width))
 
   const branchColorTableRaw = useMemo(() => {
     const res = resolutions.branchcolor
@@ -428,7 +442,7 @@ export default function MapView({ networkId }: { networkId: string }) {
       ? undefined
       : valuesBranchTable(branchcolorValuesData.component, branchcolorValuesData.name, frameValues(branchcolorValuesData, k))
   }, [resolutions.branchcolor, metrics, frames, current, axis, branchcolorValuesData])
-  const branchColorTable = useLastDefined(branchColorTableRaw)
+  const branchColorTable = useLastDefined(branchColorTableRaw, bindingKeyOf(resolutions.branchcolor))
 
   const flowTableRaw = useMemo(() => {
     const res = resolutions.flow
@@ -448,7 +462,7 @@ export default function MapView({ networkId }: { networkId: string }) {
       ? undefined
       : valuesBranchTable(flowValuesData.component, flowValuesData.name, frameValues(flowValuesData, k))
   }, [resolutions.flow, metrics, frames, current, axis, flowValuesData])
-  const flowTable = useLastDefined(flowTableRaw)
+  const flowTable = useLastDefined(flowTableRaw, bindingKeyOf(resolutions.flow))
 
   const glyphs = useMemo(
     () => (geo ? busGlyphs(geo, busTable, hiddenCarriers, { split: splitActive, grouped }) : []),
