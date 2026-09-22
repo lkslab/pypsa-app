@@ -1,416 +1,413 @@
 import { describe, expect, it } from "vitest"
-import type { MapFramesResponse, MapHorizon, SourceValuesResponse } from "@/lib/api/client"
+import type { MapFramesResponse, MapFrameSteps, MapSnapshotsResponse, SourceValuesResponse } from "@/lib/api/client"
 import {
-  advance,
-  aggregateFrames,
-  aggregateValues,
-  describeStep,
-  formatRange,
-  horizonSpan,
-  labelAt,
-  parseRange,
-  pickStep,
-  snapRange,
-  STEP_HOURS,
-  stepIndices,
-  windowFor,
+  ALL,
+  axisOf,
+  bucketLabel,
+  bucketStarts,
+  densityText,
+  formatSelection,
+  frameIndex,
+  frameTables,
+  frameValues,
+  medianSpacingHours,
+  offeredSteps,
+  parseSelection,
+  requestFor,
+  tickLayout,
+  type Axis,
 } from "./time"
 
-/** A 10-day hourly horizon, 240 positions (hours), starting at midnight UTC. */
-const datetimeHorizon: MapHorizon = {
-  start: "2024-01-01T00:00:00.000Z",
-  end: "2024-01-11T00:00:00.000Z",
-  count: 240,
+const HOUR = 60 * 60 * 1000
+
+/** A datetime MapSnapshotsResponse of `count` snapshots, `stepHours` apart, starting at `startIso`. */
+function snapshotsResponse(startIso: string, count: number, stepHours: number): MapSnapshotsResponse {
+  const startMs = Date.parse(startIso)
+  const snapshots = Array.from({ length: count }, (_, i) => new Date(startMs + i * stepHours * HOUR).toISOString())
+  const endMs = startMs + count * stepHours * HOUR
+  return {
+    datetime: true,
+    horizon: { start: startIso, end: new Date(endMs).toISOString(), count },
+    snapshots,
+  }
 }
 
-/** A 50-snapshot non-timestamp horizon. */
-const snapshotHorizon: MapHorizon = { start: "0", end: "50", count: 50 }
+/** A non-timestamp (rank) MapSnapshotsResponse of `count` snapshots. */
+function rankResponse(count: number): MapSnapshotsResponse {
+  return {
+    datetime: false,
+    horizon: { start: "0", end: String(count), count },
+    snapshots: Array.from({ length: count }, (_, i) => String(i)),
+  }
+}
 
-describe("pickStep", () => {
-  it("is snapshot when the axis is not a timestamp, regardless of span", () => {
-    expect(pickStep(10, false)).toBe("snapshot")
-    expect(pickStep(10000, false)).toBe("snapshot")
+function axis(startIso: string, count: number, stepHours: number): Axis {
+  return axisOf(snapshotsResponse(startIso, count, stepHours))!
+}
+
+function rankAxis(count: number): Axis {
+  return axisOf(rankResponse(count))!
+}
+
+describe("axisOf", () => {
+  it("is null when the horizon is null", () => {
+    expect(axisOf({ datetime: true, horizon: null, snapshots: [] })).toBeNull()
   })
 
-  it("is h at and below the 72h threshold", () => {
-    expect(pickStep(72, true)).toBe("h")
-    expect(pickStep(1, true)).toBe("h")
+  it("parses a timestamp axis via epoch ms", () => {
+    const a = axis("2013-03-05T00:00:00Z", 3, 1)
+    expect(a.start).toBe(Date.parse("2013-03-05T00:00:00Z"))
+    expect(a.end).toBe(Date.parse("2013-03-05T03:00:00Z"))
+    expect(a.snapshots).toEqual([
+      Date.parse("2013-03-05T00:00:00Z"),
+      Date.parse("2013-03-05T01:00:00Z"),
+      Date.parse("2013-03-05T02:00:00Z"),
+    ])
   })
 
-  it("is D above 72h and at or below the 90d threshold", () => {
-    expect(pickStep(73, true)).toBe("D")
-    expect(pickStep(24 * 90, true)).toBe("D")
-  })
-
-  it("is W above the 90d threshold", () => {
-    expect(pickStep(24 * 90 + 1, true)).toBe("W")
+  it("parses a non-timestamp axis via Number", () => {
+    const a = rankAxis(3)
+    expect(a).toEqual({ datetime: false, snapshots: [0, 1, 2], start: 0, end: 3 })
   })
 })
 
-describe("horizonSpan", () => {
-  it("is hours since start for a timestamp axis", () => {
-    expect(horizonSpan(datetimeHorizon, true)).toBe(240)
+describe("offeredSteps", () => {
+  it("gives all five for an hourly axis", () => {
+    expect(offeredSteps(axis("2013-03-05T00:00:00Z", 5, 1))).toEqual(["all", "M", "W", "D", "snapshot"])
   })
 
-  it("is the snapshot count otherwise", () => {
-    expect(horizonSpan(snapshotHorizon, false)).toBe(50)
+  it("gives all five for a 3-hourly axis", () => {
+    expect(offeredSteps(axis("2013-03-05T00:00:00Z", 5, 3))).toEqual(["all", "M", "W", "D", "snapshot"])
+  })
+
+  it("keeps only M for a 4-weekly (672h) axis", () => {
+    expect(offeredSteps(axis("2013-03-05T00:00:00Z", 5, 672))).toEqual(["all", "M", "snapshot"])
+  })
+
+  it("gives only all/snapshot off a non-timestamp axis", () => {
+    expect(offeredSteps(rankAxis(5))).toEqual(["all", "snapshot"])
+  })
+
+  it("gives all five for a single snapshot (median spacing defaults to 1h)", () => {
+    expect(offeredSteps(axis("2013-03-05T00:00:00Z", 1, 1))).toEqual(["all", "M", "W", "D", "snapshot"])
   })
 })
 
-describe("parseRange / formatRange round trip", () => {
-  it("formats the whole horizon as an empty string", () => {
-    expect(formatRange({ start: 0, end: 240 }, datetimeHorizon, true)).toBe("")
-    expect(formatRange({ start: 0, end: 50 }, snapshotHorizon, false)).toBe("")
+describe("medianSpacingHours", () => {
+  it("is 1 with fewer than two snapshots", () => {
+    expect(medianSpacingHours(axis("2013-03-05T00:00:00Z", 1, 1))).toBe(1)
+    expect(medianSpacingHours(axis("2013-03-05T00:00:00Z", 0, 1))).toBe(1)
   })
 
-  it("parses an empty field as the whole horizon", () => {
-    expect(parseRange("", datetimeHorizon, true, "h")).toEqual({ start: 0, end: 240 })
-    expect(parseRange("", snapshotHorizon, false, "snapshot")).toEqual({ start: 0, end: 50 })
+  it("is the gap between snapshots", () => {
+    expect(medianSpacingHours(axis("2013-03-05T00:00:00Z", 5, 3))).toBe(3)
+  })
+})
+
+describe("bucketStarts", () => {
+  // Tuesday 5 Mar 2013 00:00, 10 hourly days: crosses one week boundary (Monday 4 -> Monday 11)
+  // and stays inside March, so exactly one month bucket.
+  const a = axis("2013-03-05T00:00:00Z", 240, 1)
+
+  it("gives 10 D starts", () => {
+    const starts = bucketStarts(a, "D")
+    expect(starts).toHaveLength(10)
+    expect(starts[0]).toBe(Date.UTC(2013, 2, 5))
+    expect(starts[9]).toBe(Date.UTC(2013, 2, 14))
   })
 
-  it("parses garbage as the whole horizon", () => {
-    expect(parseRange("not-a-range", datetimeHorizon, true, "h")).toEqual({ start: 0, end: 240 })
-    expect(parseRange("only-one-part", snapshotHorizon, false, "snapshot")).toEqual({ start: 0, end: 50 })
-    expect(parseRange("abc/def", snapshotHorizon, false, "snapshot")).toEqual({ start: 0, end: 50 })
+  it("gives 2 W starts, the first on the Monday before the axis start", () => {
+    const starts = bucketStarts(a, "W")
+    expect(starts).toEqual([Date.UTC(2013, 2, 4), Date.UTC(2013, 2, 11)])
   })
 
-  it("rejects a field with an empty side instead of treating it as a real range", () => {
-    // on a non-timestamp axis Number("") is 0, so a naive split would read these as {10,0} and {0,1}
-    expect(parseRange("10/", snapshotHorizon, false, "snapshot")).toEqual({ start: 0, end: 50 })
-    expect(parseRange("/10", snapshotHorizon, false, "snapshot")).toEqual({ start: 0, end: 50 })
-    expect(parseRange("/", snapshotHorizon, false, "snapshot")).toEqual({ start: 0, end: 50 })
-    expect(parseRange(" /10", snapshotHorizon, false, "snapshot")).toEqual({ start: 0, end: 50 })
+  it("gives 1 M start", () => {
+    expect(bucketStarts(a, "M")).toEqual([Date.UTC(2013, 2, 1)])
   })
 
-  it("round trips on ISO timestamps", () => {
-    const r = { start: 24, end: 96 }
-    const field = formatRange(r, datetimeHorizon, true)
-    expect(field).toBe("2024-01-02T00:00:00.000Z/2024-01-05T00:00:00.000Z")
-    expect(parseRange(field, datetimeHorizon, true, "h")).toEqual(r)
+  it("returns the raw snapshots for snapshot", () => {
+    expect(bucketStarts(a, "snapshot")).toEqual(a.snapshots)
   })
 
-  it("round trips on positions", () => {
-    const r = { start: 10, end: 30 }
-    const field = formatRange(r, snapshotHorizon, false)
-    expect(field).toBe("10/30")
-    expect(parseRange(field, snapshotHorizon, false, "snapshot")).toEqual(r)
+  it("returns [axis.start] for all", () => {
+    expect(bucketStarts(a, "all")).toEqual([a.start])
+  })
+})
+
+describe("bucketLabel", () => {
+  it("labels a month bucket", () => {
+    expect(bucketLabel("M", Date.UTC(2013, 2, 1), true)).toBe("Mar 2013")
   })
 
-  it("clamps a parsed range into [0, span]", () => {
-    const field = "2023-12-01T00:00:00.000Z/2024-02-01T00:00:00.000Z"
-    expect(parseRange(field, datetimeHorizon, true, "h")).toEqual({ start: 0, end: 240 })
+  it("labels a week bucket with 'Week of'", () => {
+    expect(bucketLabel("W", Date.UTC(2013, 2, 4), true)).toBe("Week of 4 Mar 2013")
   })
 
-  it("widens a range narrower than one step", () => {
-    // one-hour range at step D (24h) should widen to a full 24h step
-    expect(parseRange("2024-01-02T00:00:00.000Z/2024-01-02T01:00:00.000Z", datetimeHorizon, true, "D")).toEqual({
-      start: 24,
-      end: 48,
+  it("labels a day bucket", () => {
+    expect(bucketLabel("D", Date.UTC(2013, 2, 4), true)).toBe("4 Mar 2013")
+  })
+
+  it("labels a snapshot bucket with 24h time", () => {
+    expect(bucketLabel("snapshot", Date.UTC(2013, 2, 4, 15, 0), true)).toBe("4 Mar 2013 15:00")
+  })
+
+  it("labels a non-timestamp bucket by rank", () => {
+    expect(bucketLabel("snapshot", 12, false)).toBe("#12")
+  })
+
+  it("labels all as the whole horizon", () => {
+    expect(bucketLabel("all", 0, true)).toBe("Whole horizon")
+  })
+})
+
+describe("parseSelection / formatSelection round trip", () => {
+  const a = axis("2013-03-05T00:00:00Z", 240, 1)
+
+  it("reads an empty field as ALL", () => {
+    expect(parseSelection("", a)).toEqual(ALL)
+  })
+
+  it("round trips every offered step", () => {
+    for (const step of offeredSteps(a)) {
+      const sel = { step, index: 0 }
+      const field = formatSelection(sel, a)
+      expect(parseSelection(field, a)).toEqual(sel)
+    }
+  })
+
+  it("round trips a non-zero index", () => {
+    const sel = { step: "D" as const, index: 3 }
+    const field = formatSelection(sel, a)
+    expect(field).toBe(`D/${new Date(bucketStarts(a, "D")[3]!).toISOString()}`)
+    expect(parseSelection(field, a)).toEqual(sel)
+  })
+
+  it("round trips on a non-timestamp axis", () => {
+    const r = rankAxis(5)
+    const sel = { step: "snapshot" as const, index: 2 }
+    const field = formatSelection(sel, r)
+    expect(field).toBe("snapshot/2")
+    expect(parseSelection(field, r)).toEqual(sel)
+  })
+
+  it("formats all as an empty string", () => {
+    expect(formatSelection(ALL, a)).toBe("")
+  })
+
+  it("reads garbage as ALL", () => {
+    expect(parseSelection("not-a-field", a)).toEqual(ALL)
+  })
+
+  it("reads an unoffered step as ALL", () => {
+    const fourWeekly = axis("2013-03-05T00:00:00Z", 5, 672)
+    const monthStart = bucketStarts(fourWeekly, "M")[0]!
+    expect(parseSelection(`D/${new Date(monthStart).toISOString()}`, fourWeekly)).toEqual(ALL)
+  })
+
+  it("reads a start off the bucket grid as ALL", () => {
+    expect(parseSelection("D/2013-03-05T12:00:00.000Z", a)).toEqual(ALL)
+  })
+
+  it("reads a start from another network as ALL", () => {
+    expect(parseSelection("D/2020-01-01T00:00:00.000Z", a)).toEqual(ALL)
+  })
+})
+
+describe("requestFor", () => {
+  const a = axis("2013-03-05T00:00:00Z", 60, 1)
+
+  it("is null for all", () => {
+    expect(requestFor({ step: "all", index: 0 }, a)).toEqual({ step: "all", window: null })
+  })
+
+  it("is null for M", () => {
+    expect(requestFor({ step: "M", index: 0 }, a)).toEqual({ step: "M", window: null })
+  })
+
+  it("is null for W", () => {
+    expect(requestFor({ step: "W", index: 0 }, a)).toEqual({ step: "W", window: null })
+  })
+
+  it("gives the [0, 48) block for indices 0..47 at snapshot", () => {
+    const starts = bucketStarts(a, "snapshot")
+    const expected = { step: "snapshot", window: { start: new Date(starts[0]!).toISOString(), end: new Date(starts[48]!).toISOString() } }
+    expect(requestFor({ step: "snapshot", index: 0 }, a)).toEqual(expected)
+    expect(requestFor({ step: "snapshot", index: 47 }, a)).toEqual(expected)
+  })
+
+  it("gives the [48, n) block, ending at axis.end, for index 48 at snapshot", () => {
+    const starts = bucketStarts(a, "snapshot")
+    const result = requestFor({ step: "snapshot", index: 48 }, a)
+    expect(result).toEqual({
+      step: "snapshot",
+      window: { start: new Date(starts[48]!).toISOString(), end: new Date(a.end).toISOString() },
     })
   })
 
-  it("widens a range that would overflow to end exactly at the horizon", () => {
-    // last hour of the horizon, widened at step D, cannot extend past the horizon end
-    expect(parseRange("2024-01-10T23:00:00.000Z/2024-01-11T00:00:00.000Z", datetimeHorizon, true, "D")).toEqual({
-      start: 216,
-      end: 240,
+  it("ends the sole block at axis.end when a step has fewer than one window's worth of buckets", () => {
+    const small = axis("2013-03-05T00:00:00Z", 10, 24) // 10 D starts, well under 48
+    const starts = bucketStarts(small, "D")
+    const result = requestFor({ step: "D", index: 5 }, small)
+    expect(result).toEqual({
+      step: "D",
+      window: { start: new Date(starts[0]!).toISOString(), end: new Date(small.end).toISOString() },
     })
   })
+
+  it("is null on a non-timestamp axis regardless of step", () => {
+    expect(requestFor({ step: "snapshot", index: 0 }, rankAxis(60))).toEqual({ step: "snapshot", window: null })
+  })
 })
 
-describe("offset-less timestamps (naive UTC)", () => {
-  // the server's snapshot axis is a naive TIMESTAMP - map_frames emits offset-less ISO
-  // strings like "2024-01-01T00:00:00" with no Z, which must parse as UTC, never local time
-  const naiveHorizon: MapHorizon = {
-    start: "2024-01-01T00:00:00",
-    end: "2024-07-01T00:00:00",
-    count: 4368,
+describe("frameIndex", () => {
+  const steps: MapFrameSteps = {
+    start: ["2013-03-04T00:00:00", "2013-03-05T00:00:00", "2013-03-06T00:00:00"],
+    weight: [24, 24, 24],
   }
 
-  it("spans the offset-less horizon in whole UTC hours", () => {
-    expect(horizonSpan(naiveHorizon, true)).toBe(4368)
+  it("finds the matching index", () => {
+    expect(frameIndex(steps, Date.parse("2013-03-05T00:00:00Z"), true)).toBe(1)
   })
 
-  it("round trips a range through parseRange/formatRange on an offset-less horizon", () => {
-    const r = { start: 24, end: 48 }
-    const field = formatRange(r, naiveHorizon, true)
-    expect(parseRange(field, naiveHorizon, true, "h")).toEqual(r)
+  it("returns null when nothing matches", () => {
+    expect(frameIndex(steps, Date.parse("2020-01-01T00:00:00Z"), true)).toBeNull()
   })
 
-  it("selects step indices from offset-less step labels", () => {
-    const steps = {
-      start: ["2024-01-01T00:00:00", "2024-01-02T00:00:00", "2024-01-03T00:00:00"],
-      weight: [24, 24, 24],
-    }
-    expect(stepIndices(steps, { start: 24, end: 72 }, naiveHorizon, true)).toEqual([1, 2])
-  })
-
-  it("labels an offset-less position in UTC, not the local timezone", () => {
-    expect(labelAt(24, naiveHorizon, true)).toBe("2 Jan 2024, 00:00")
+  it("matches ranks on a non-timestamp axis", () => {
+    const rankSteps: MapFrameSteps = { start: ["0", "1", "2"], weight: [1, 1, 1] }
+    expect(frameIndex(rankSteps, 2, false)).toBe(2)
+    expect(frameIndex(rankSteps, 5, false)).toBeNull()
   })
 })
 
-describe("snapRange", () => {
-  it("floors start and ceils end to step multiples", () => {
-    expect(snapRange({ start: 5, end: 20 }, "D", 240)).toEqual({ start: 0, end: 24 })
-    expect(snapRange({ start: 25, end: 47 }, "D", 240)).toEqual({ start: 24, end: 48 })
-  })
-
-  it("clamps into [0, span]", () => {
-    expect(snapRange({ start: -10, end: 250 }, "D", 240)).toEqual({ start: 0, end: 240 })
-  })
-})
-
-describe("windowFor", () => {
-  it("is null for every step but h", () => {
-    expect(windowFor({ start: 0, end: 100 }, "D", datetimeHorizon)).toBeNull()
-    expect(windowFor({ start: 0, end: 100 }, "W", datetimeHorizon)).toBeNull()
-    expect(windowFor({ start: 0, end: 50 }, "snapshot", datetimeHorizon)).toBeNull()
-  })
-
-  it("snaps to whole days and pads 72h each side for h", () => {
-    // range within day 2 (hours 24-48), snapped to [24, 48), padded to [-48, 120) -> clamped to [0, 120)
-    const w = windowFor({ start: 30, end: 40 }, "h", datetimeHorizon)
-    expect(w).toEqual({ start: "2024-01-01T00:00:00.000Z", end: "2024-01-06T00:00:00.000Z" })
-  })
-
-  it("clamps the padded window to the horizon", () => {
-    // snapped [0, 24), padded to [-72, 96) -> clamped to [0, 96)
-    const w = windowFor({ start: 0, end: 24 }, "h", datetimeHorizon)
-    expect(w).toEqual({ start: "2024-01-01T00:00:00.000Z", end: "2024-01-05T00:00:00.000Z" })
-  })
-})
-
-describe("stepIndices", () => {
-  const steps = {
-    start: ["2024-01-01T00:00:00.000Z", "2024-01-02T00:00:00.000Z", "2024-01-03T00:00:00.000Z", "2024-01-04T00:00:00.000Z"],
-    weight: [24, 24, 24, 24],
-  }
-
-  it("selects exactly the steps starting inside the range", () => {
-    expect(stepIndices(steps, { start: 24, end: 72 }, datetimeHorizon, true)).toEqual([1, 2])
-  })
-
-  it("excludes a step starting exactly at the range end", () => {
-    expect(stepIndices(steps, { start: 0, end: 24 }, datetimeHorizon, true)).toEqual([0])
-  })
-
-  it("returns an empty list when nothing matches", () => {
-    expect(stepIndices(steps, { start: 1000, end: 2000 }, datetimeHorizon, true)).toEqual([])
-  })
-
-  it("includes a leading calendar-anchored bucket whose start lies before the horizon", () => {
-    // Jan 1 2013 is a Tuesday, so a weekly date_trunc bucket truncates to the
-    // prior Monday, Dec 31 2012 - a negative position on a horizon starting
-    // Jan 1. The whole-horizon range must still pick it up.
-    const weeklyHorizon: MapHorizon = { start: "2013-01-01T00:00:00.000Z", end: "2013-01-15T00:00:00.000Z", count: 336 }
-    const weeklySteps = {
-      start: ["2012-12-31T00:00:00.000Z", "2013-01-07T00:00:00.000Z", "2013-01-14T00:00:00.000Z"],
-      weight: [168, 168, 168],
-    }
-    expect(stepIndices(weeklySteps, { start: 0, end: 336 }, weeklyHorizon, true)).toEqual([0, 1, 2])
-  })
-})
-
-describe("aggregateFrames", () => {
+describe("frameTables", () => {
   const frames: MapFramesResponse = {
     carrier: "AC",
     has_results: true,
     datetime: true,
-    step: "h",
+    step: "D",
     units: { energy_balance: "MWh", flow: "MW" },
-    horizon: datetimeHorizon,
+    horizon: { start: "2013-03-04T00:00:00", end: "2013-03-07T00:00:00", count: 3 },
     transmission_carriers: [],
-    steps: { start: ["s0", "s1", "s2"], weight: [1, 2, 3] },
+    steps: { start: ["s0", "s1", "s2"], weight: [24, 24, 24] },
     buses: {
       bus: ["b1", "b2"],
       carrier: ["AC", "AC"],
       energy: [
-        [1, null],
-        [2, 10],
-        [3, 20],
+        [1, 2],
+        [3, 4],
+        [5, 6],
       ],
     },
     branches: {
       name: ["l1"],
       component: ["Line"],
       carrier: ["AC"],
-      flow: [[10], [null], [30]],
+      flow: [[10], [20], [30]],
     },
   }
 
-  it("sums energy per row over the given indices", () => {
-    const { buses } = aggregateFrames(frames, [0, 1, 2])
-    expect(buses.value).toEqual([6, 30])
-    expect(buses.bus).toEqual(["b1", "b2"])
-    expect(buses.carrier).toEqual(["AC", "AC"])
-  })
-
-  it("keeps a row null when every selected frame is null for it", () => {
-    const { buses } = aggregateFrames(frames, [0])
-    expect(buses.value).toEqual([1, null])
-  })
-
-  it("weights the flow mean by the step weight, skipping null frames", () => {
-    const { branches } = aggregateFrames(frames, [0, 1, 2])
-    // (10*1 + 30*3) / (1+3) = 100/4 = 25, index 1 is null and excluded
-    expect(branches.value).toEqual([25])
-    expect(branches.component).toEqual(["Line"])
-    expect(branches.name).toEqual(["l1"])
-  })
-
-  it("gives all-null values for an empty index list, keeping the row labels", () => {
-    const { buses, branches } = aggregateFrames(frames, [])
-    expect(buses.value).toEqual([null, null])
-    expect(buses.bus).toEqual(["b1", "b2"])
-    expect(branches.value).toEqual([null])
-    expect(branches.name).toEqual(["l1"])
-  })
-
-  it("gives a null flow, not a fabricated zero, when the selected weights sum to zero", () => {
-    const zeroWeightFrames: MapFramesResponse = {
-      ...frames,
-      steps: { start: ["s0"], weight: [0] },
-      branches: { ...frames.branches, flow: [[10]] },
-    }
-    const { branches } = aggregateFrames(zeroWeightFrames, [0])
-    expect(branches.value).toEqual([null])
+  it("picks column k untouched, with no arithmetic", () => {
+    const { buses, branches } = frameTables(frames, 1)
+    expect(buses).toEqual({ bus: ["b1", "b2"], carrier: ["AC", "AC"], value: [3, 4] })
+    expect(branches).toEqual({ component: ["Line"], name: ["l1"], value: [20] })
   })
 })
 
-describe("aggregateValues", () => {
-  it("passes a static (non-time-varying) payload's single row through, coerced to numbers", () => {
+describe("frameValues", () => {
+  it("returns row 0 for a non-time-varying (steps: null) payload, ignoring k", () => {
     const values: SourceValuesResponse = {
       aggregation: null,
       component: "Bus",
       datetime: true,
       dtype: "numeric",
-      horizon: datetimeHorizon,
+      horizon: null,
       name: ["b1", "b2", "b3"],
       source: "installed_capacity",
-      step: "h",
+      step: "all",
       steps: null,
       time_varying: false,
       unit: "MW",
       values: [[10, null, 30]],
     }
-    expect(aggregateValues(values, [0])).toEqual([10, null, 30])
+    expect(frameValues(values, 5)).toEqual([10, null, 30])
   })
 
-  it("treats a string cell as null defensively, since pickers are numeric-only", () => {
+  it("returns column k for a time-varying payload", () => {
+    const values: SourceValuesResponse = {
+      aggregation: "sum",
+      component: "Bus",
+      datetime: true,
+      dtype: "numeric",
+      horizon: null,
+      name: ["b1", "b2"],
+      source: "energy_balance",
+      step: "D",
+      steps: { start: ["s0", "s1", "s2"], weight: [24, 24, 24] },
+      time_varying: true,
+      unit: "MWh",
+      values: [
+        [1, 2],
+        [3, 4],
+        [5, 6],
+      ],
+    }
+    expect(frameValues(values, 1)).toEqual([3, 4])
+  })
+
+  it("treats a string cell as null defensively", () => {
     const values: SourceValuesResponse = {
       aggregation: null,
       component: "Bus",
       datetime: true,
       dtype: "numeric",
-      horizon: datetimeHorizon,
+      horizon: null,
       name: ["b1"],
       source: "installed_capacity",
-      step: "h",
+      step: "all",
       steps: null,
       time_varying: false,
       unit: "MW",
       values: [["not-a-number"]],
     }
-    expect(aggregateValues(values, [0])).toEqual([null])
-  })
-
-  it("sums an energy row over the selected steps, matching aggregateFrames' hand-computed sum", () => {
-    // same fixture as aggregateFrames' "sums energy per row" case, b1 = 1+2+3 = 6, b2 = null+10+20 = 30
-    const values: SourceValuesResponse = {
-      aggregation: "sum",
-      component: "Bus",
-      datetime: true,
-      dtype: "numeric",
-      horizon: datetimeHorizon,
-      name: ["b1", "b2"],
-      source: "energy_balance",
-      step: "h",
-      steps: { start: ["s0", "s1", "s2"], weight: [1, 2, 3] },
-      time_varying: true,
-      unit: "MWh",
-      values: [
-        [1, null],
-        [2, 10],
-        [3, 20],
-      ],
-    }
-    expect(aggregateValues(values, [0, 1, 2])).toEqual([6, 30])
-  })
-
-  it("weight-averages a mean row over the selected steps, matching aggregateFrames' hand-computed mean", () => {
-    // same fixture as aggregateFrames' "weights the flow mean" case, (10*1 + 30*3) / (1+3) = 25
-    const values: SourceValuesResponse = {
-      aggregation: "mean",
-      component: "Line",
-      datetime: true,
-      dtype: "numeric",
-      horizon: datetimeHorizon,
-      name: ["l1"],
-      source: "flow",
-      step: "h",
-      steps: { start: ["s0", "s1", "s2"], weight: [1, 2, 3] },
-      time_varying: true,
-      unit: "MW",
-      values: [[10], [null], [30]],
-    }
-    expect(aggregateValues(values, [0, 1, 2])).toEqual([25])
-  })
-
-  it("is null for a member whose every selected step is null", () => {
-    const values: SourceValuesResponse = {
-      aggregation: "sum",
-      component: "Bus",
-      datetime: true,
-      dtype: "numeric",
-      horizon: datetimeHorizon,
-      name: ["b1"],
-      source: "energy_balance",
-      step: "h",
-      steps: { start: ["s0", "s1"], weight: [1, 1] },
-      time_varying: true,
-      unit: "MWh",
-      values: [[null], [null]],
-    }
-    expect(aggregateValues(values, [0, 1])).toEqual([null])
+    expect(frameValues(values, 0)).toEqual([null])
   })
 })
 
-describe("advance", () => {
-  it("shifts both ends by one step, keeping the width", () => {
-    expect(advance({ start: 0, end: 24 }, "D", 240)).toEqual({ start: 24, end: 48 })
+describe("tickLayout", () => {
+  const a: Axis = { datetime: false, snapshots: [], start: 0, end: 1000 }
+
+  it("gives ticks when width/n is not below BAND_PX", () => {
+    const times = Array.from({ length: 200 }, (_, i) => i * 5)
+    expect(tickLayout(times, a, 600).kind).toBe("ticks")
   })
 
-  it("wraps to start = 0 when end would pass the span, keeping the width", () => {
-    expect(advance({ start: 216, end: 240 }, "D", 240)).toEqual({ start: 0, end: 24 })
+  it("gives a band at the exact threshold width/n < 3", () => {
+    const times = Array.from({ length: 300 }, (_, i) => i * 3)
+    expect(tickLayout(times, a, 600)).toEqual({ kind: "band" })
   })
 
-  it("does not wrap when the shifted end lands exactly on the span", () => {
-    expect(advance({ start: 192, end: 216 }, "D", 240)).toEqual({ start: 216, end: 240 })
-  })
-})
-
-describe("describeStep", () => {
-  it("has the exact wording for every step", () => {
-    expect(describeStep("h")).toBe("1 frame = 1 hour")
-    expect(describeStep("D")).toBe("1 day")
-    expect(describeStep("W")).toBe("1 week")
-    expect(describeStep("snapshot")).toBe("1 snapshot")
+  it("clamps x for a time before the horizon start", () => {
+    const result = tickLayout([-500, 500], a, 600)
+    expect(result).toEqual({ kind: "ticks", x: [0, 0.5] })
   })
 })
 
-describe("labelAt", () => {
-  it("formats a timestamp axis position as a human date", () => {
-    expect(labelAt(0, datetimeHorizon, true)).toBe("1 Jan 2024, 00:00")
+describe("densityText", () => {
+  it("reports hours under a day", () => {
+    expect(densityText(axis("2013-03-05T00:00:00Z", 5, 1))).toBe("5 snapshots · every 1 h")
+    expect(densityText(axis("2013-03-05T00:00:00Z", 5, 3))).toBe("5 snapshots · every 3 h")
   })
 
-  it("formats a non-timestamp axis position as a snapshot index", () => {
-    expect(labelAt(12, snapshotHorizon, false)).toBe("#12")
+  it("reports whole days under a week", () => {
+    expect(densityText(axis("2013-03-05T00:00:00Z", 5, 24))).toBe("5 snapshots · every 1 d")
   })
-})
 
-describe("STEP_HOURS", () => {
-  it("matches the shared step-to-hours mapping", () => {
-    expect(STEP_HOURS).toEqual({ snapshot: 1, h: 1, D: 24, W: 168 })
+  it("reports whole weeks", () => {
+    expect(densityText(axis("2013-03-05T00:00:00Z", 5, 672))).toBe("5 snapshots · every 4 wk")
+  })
+
+  it("drops the spacing on a non-timestamp axis", () => {
+    expect(densityText(rankAxis(5))).toBe("5 snapshots")
   })
 })
