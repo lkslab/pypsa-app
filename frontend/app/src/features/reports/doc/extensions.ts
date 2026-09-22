@@ -11,7 +11,10 @@
  * not mean unrecognized HTML survives as literal text, the markdown parser runs source HTML
  * through the browser's own HTML parser and keeps only what the schema recognizes, dropping
  * both the tag and, where the schema has no home for it either, the content of an unmatched
- * element, never executed and never rendered.
+ * element, never executed and never rendered. `HtmlComment` is the one exception: a study
+ * report's `<!-- refs: ... -->`/`<!-- z:extra ... -->` marker lines need to survive a human
+ * edit, so that one raw-HTML shape gets its own verbatim carrier, the same
+ * `unknownDirective` pattern one level up in the directive grammar.
  *
  * `slashMenu` is the only extension gated behind an option, since it's interactive machinery
  * with nothing to do in the read-only renderer `newReportEditor({editable: false})` also
@@ -33,6 +36,7 @@ import { SlashMenu, type SlashMenuProps } from "../SlashMenu"
 import { SLASH_ITEMS, type SlashItem } from "../slash-items"
 import { CalloutNode } from "./callout"
 import { FigureDirective } from "./figure-node"
+import { HtmlComment } from "./html-comment"
 import { PlotDirective } from "./plot-node"
 import { RowContainer } from "./row-node"
 import { UnknownDirective } from "./unknown-directive"
@@ -49,6 +53,7 @@ export function reportExtensions(opts: { placeholder?: string; slashMenu?: boole
     FigureDirective,
     RowContainer,
     UnknownDirective,
+    HtmlComment,
     Markdown,
     Placeholder.configure({ placeholder: opts.placeholder }),
     ...(opts.slashMenu ? [SlashCommand] : []),

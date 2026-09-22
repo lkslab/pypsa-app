@@ -9,7 +9,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import type { Editor } from "@tiptap/core"
 import { EditorContent } from "@tiptap/react"
 import { DragHandle } from "@tiptap/extension-drag-handle-react"
-import { Check, CloudOff, GripVertical, Loader2, MoreHorizontal, Trash2 } from "lucide-react"
+import { ArrowRightLeft, Check, CloudOff, GripVertical, Loader2, MoreHorizontal, Trash2 } from "lucide-react"
 import { DetailSkeleton } from "@/components/skeletons"
 import { IconButton } from "@/components/icon-button"
 import { IdentityBar } from "@/components/shell/IdentityBar"
@@ -25,6 +25,7 @@ import { formatRelative } from "@/lib/format"
 import { canEdit } from "@/lib/roles"
 import { showDialog } from "@/stores/dialogs"
 import { ReportProjectContext } from "./report-context"
+import { plotNetworks } from "./swap-network"
 import { Toc } from "./Toc"
 import { useReportDoc } from "./use-report-doc"
 
@@ -133,6 +134,13 @@ export default function ReportEditor({
                   <MoreHorizontal className="size-4" />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
+                  <DropdownMenuItem
+                    disabled={!editable || plotNetworks(editor).length === 0}
+                    onClick={() => showDialog({ kind: "swapNetwork", reportId: report.id })}
+                  >
+                    <ArrowRightLeft className="size-4" />
+                    Swap network...
+                  </DropdownMenuItem>
                   <DropdownMenuItem
                     variant="destructive"
                     disabled={!editable}

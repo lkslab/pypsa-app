@@ -31,6 +31,9 @@ const CancelTaskConfirm = lazy(() =>
 const DeleteReportConfirm = lazy(() =>
   import("@/features/reports/confirms").then((m) => ({ default: m.DeleteReportConfirm })),
 )
+const SwapNetworkDialog = lazy(() =>
+  import("@/features/reports/SwapNetworkDialog").then((m) => ({ default: m.SwapNetworkDialog })),
+)
 const DiscardEditsConfirm = lazy(() =>
   import("@/features/reports/confirms").then((m) => ({ default: m.DiscardEditsConfirm })),
 )
@@ -86,6 +89,9 @@ export function AppDialogs() {
       {open?.kind === "cancelTask" && <CancelTaskConfirm request={open} onOpenChange={onOpenChange} />}
       {open?.kind === "deleteReport" && (
         <DeleteReportConfirm request={open} onOpenChange={onOpenChange} />
+      )}
+      {open?.kind === "swapNetwork" && (
+        <SwapNetworkDialog reportId={open.reportId} open onOpenChange={onOpenChange} />
       )}
       {open?.kind === "discardTab" && (
         <DiscardEditsConfirm request={open} onOpenChange={onOpenChange} />
