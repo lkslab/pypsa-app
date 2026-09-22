@@ -9,6 +9,9 @@
  * `onChart` fires whenever the live chart instance, its bound option, or the raw render data
  * changes, a caller building a pill (PNG export, Fullscreen, the params popover's "last known
  * chart type") reads its own state off of it rather than reaching back into this component.
+ *
+ * A known kind with no network yet shows a muted "Choose a network" placeholder instead of
+ * `usePlotRender`'s own directed error, that state isn't wrong, it just hasn't been picked.
  */
 import { useEffect, useMemo, useState } from "react"
 import type { PlotRenderResponse } from "@/lib/api/client"
@@ -50,6 +53,12 @@ export function PlotChart({
   const height = chartHeight(width, stacked)
 
   const render = usePlotRender({ kind, networkId, params })
+  // A kind with no network yet (freshly inserted, or an attr the reader
+  // cleared) is not an error, it just needs a pick, so it gets its own
+  // muted placeholder instead of `usePlotRender`'s directed error message.
+  // `usePlotRender` already never fires the render request for it (`valid`
+  // gates on a non-empty `networkId`).
+  const needsNetwork = !!kind && !networkId
 
   // Tiptap re-renders every position-tracked node view on each editor
   // update (typing anywhere in the document, not just this node), so
@@ -85,13 +94,20 @@ export function PlotChart({
       editable={editable}
       onFrameChange={(patch) => onFrameChange?.(patch)}
     >
-      {render.status === "loading" && <div className="animate-pulse rounded-md bg-muted" style={{ height }} />}
-      {render.status === "error" && (
+      {needsNetwork && (
+        <Placeholder height={height} tone="muted">
+          Choose a network
+        </Placeholder>
+      )}
+      {!needsNetwork && render.status === "loading" && (
+        <div className="animate-pulse rounded-md bg-muted" style={{ height }} />
+      )}
+      {!needsNetwork && render.status === "error" && (
         <Placeholder height={height} tone="error">
           {render.error}
         </Placeholder>
       )}
-      {render.status === "ok" && boundOption && (
+      {!needsNetwork && render.status === "ok" && boundOption && (
         <div style={{ height }}>
           <EChart option={boundOption} onInit={setChart} />
         </div>
