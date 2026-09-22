@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.models import SnakedispatchBackend
-from pypsa_app.backend.services.compute import (
+from pypsa_app.backend.services.runs.compute import (
     ComputeBackend,
     ComputeError,
     compute_backend_for,

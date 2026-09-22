@@ -58,7 +58,6 @@ from pypsa_app.backend.schemas.project import (
 )
 from pypsa_app.backend.schemas.run import ConfigDeviationsResponse
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
-from pypsa_app.backend.services.backend_registry import BackendRegistry
 from pypsa_app.backend.services.figure_bundles import FigureBundleError, read_bundle
 from pypsa_app.backend.services.networks.importer import commit_imported_network
 from pypsa_app.backend.services.networks.queries import network_response
@@ -101,6 +100,7 @@ from pypsa_app.backend.services.projects.workspace import (
     record_workspace_failure,
     workspace_status,
 )
+from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks import (
     create_workspace_flow,

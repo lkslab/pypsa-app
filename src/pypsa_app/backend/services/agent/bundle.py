@@ -47,7 +47,6 @@ from pypsa_app.backend.services.agent.baseline_profile import (
     run_targets,
     verify_pairs,
 )
-from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
 from pypsa_app.backend.services.projects.workdir import (
     SESSION_RUNS_DIR,
     bundle_run_dir,
@@ -57,7 +56,8 @@ from pypsa_app.backend.services.projects.workdir import (
     project_dir,
     session_dir,
 )
-from pypsa_app.backend.services.run_dispatch import RunCreateParams, dispatch_run
+from pypsa_app.backend.services.runs.backend_registry import LOCAL_BACKEND_URL
+from pypsa_app.backend.services.runs.dispatch import RunCreateParams, dispatch_run
 from pypsa_app.backend.settings import settings
 from snakedispatch.control import APP_DIR
 

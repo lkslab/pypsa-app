@@ -66,7 +66,7 @@ class SnakedispatchBackend(Base):
 
     A backend with no ``allowlist_users`` rows is open to every active
     member; one or more rows restrict it to admins plus the listed users
-    (see ``services/run_dispatch.get_user_backends``).
+    (see ``services/runs/dispatch.get_user_backends``).
     """
 
     __tablename__ = "snakedispatch_backends"
@@ -544,7 +544,7 @@ class RunStatus(enum.StrEnum):
     """Coarse run status, shared by every execution backend.
 
     The launcher's job state and Prefect's StateType each collapse onto these
-    six members through the mapping tables in ``services/run_status.py``,
+    six members through the mapping tables in ``services/runs/status.py``,
     rather than the app tracking either vocabulary's finer-grained states.
     """
 
@@ -569,7 +569,7 @@ class RunJob(Base):
     """One Snakemake job within a run, projected from the launcher's event stream.
 
     Rows are keyed by ``(run_id, snakemake_job_id)`` and written only by
-    ``services/run_record.py``'s ``apply_events``, which upserts them as the
+    ``services/runs/record.py``'s ``apply_events``, which upserts them as the
     run's event stream is tailed rather than the launcher or plugin writing
     them directly.
     """
@@ -614,7 +614,7 @@ class Run(Base):
     """Persists run metadata for statistics.
 
     Job metadata is projected from the launcher's event stream onto
-    ``run_jobs`` rows (``services/run_record.py``) and survives after the
+    ``run_jobs`` rows (``services/runs/record.py``) and survives after the
     launcher itself garbage collects the job.
     """
 
@@ -709,14 +709,14 @@ class Run(Base):
     def failed_job(self) -> "RunJob | None":
         """The run's earliest failed job, over the already-loaded ``jobs``.
 
-        Delegates to ``run_record.failed_job_of`` rather than duplicating its
-        tie-break rule. Imported lazily: ``services/run_record.py`` imports
+        Delegates to ``record.failed_job_of`` rather than duplicating its
+        tie-break rule. Imported lazily: ``services/runs/record.py`` imports
         this module at its own top level, so a top-level import back the
         other way would be a cycle.
         """
-        from pypsa_app.backend.services import run_record  # noqa: PLC0415
+        from pypsa_app.backend.services.runs import record  # noqa: PLC0415
 
-        return run_record.failed_job_of(self)
+        return record.failed_job_of(self)
 
 
 class TaskOwner(Base):

@@ -20,7 +20,7 @@ from pypsa_app.backend.schemas.agent import (
     AgentRunStatusResponse,
 )
 from pypsa_app.backend.services.agent.monitors import arm_monitor
-from pypsa_app.backend.services.run_dispatch import (
+from pypsa_app.backend.services.runs.dispatch import (
     RunCreateParams,
     dispatch_run,
     resolve_run_target,

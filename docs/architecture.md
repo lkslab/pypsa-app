@@ -158,25 +158,12 @@ Pydantic schemas for API request/response models.
 ### src/pypsa_app/backend/services
 
 - `auth.py`: Auth service: setup, register, login, sign-out, and password change.
-- `backend_registry.py`: Registry mapping backend IDs to `ComputeBackend` instances, and the startup DB sync that feeds it.
-- `callback.py`: Notifying an external system that a run changed status.
 - `email.py`: Email notification service using SMTP.
 - `figure_bundles.py`: Custom figure bundles: `.pypsa-app/figures/<id>/` dirs holding `figure.json`, `generate.py` and `meta.json`, written and validated only by the api.
 - `figure_spec.py`: Validates a figure.json chart artifact: an ECharts option plus its datasets.
 - `record.py`: The app's only door to `datarecord`.
 - `report.py`: Reports: owns the row+file invariant, plus response assembly.
-- `run_control.py`: Cancel and delete for a run: the Prefect side and the compute-backend side.
-- `run_dispatch.py`: Dispatching a new run onto the one run flow, local or HPC alike.
-- `run_limits.py`: The two Prefect global concurrency limits that meter run VMs.
-- `run_logs.py`: Console-tail generators over a run's app-side log (``services/run_storage.py``).
-- `run_queries.py`: Run listing/filtering, shared by the resource and admin routes.
-- `run_reconcile.py`: Prefect-state reconciliation: the crash net for non-terminal runs.
-- `run_record.py`: Projects the launcher's event stream onto ``run_jobs`` rows.
-- `run_status.py`: Status mapping tables from external vocabularies to the app's coarse RunStatus.
-- `run_storage.py`: App-side per-run console log storage under ``settings.runs_path``.
 - `runtime_settings.py`: Generic runtime settings store and agent LLM config resolution.
-- `spawners.py`: Boot-time verification of both spawners, and the shared health payload shape each one answers with.
-- `tasks.py`: The caller's owned background tasks, listed with a live Prefect state.
 - `users.py`: Users service: admin list/stats/create/role/approve/reset/disable/enable/delete.
 
 ### src/pypsa_app/backend/services/agent
@@ -199,13 +186,6 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `subagents.py`: Dispatch a subagent as a child session, one turn deep.
 - `turns.py`: Run agent turns in the background and buffer their events for the browser.
 - `workflow_configs.py`: Config files a workflow clone actually ships, so the assistant knows what it can run.
-
-### src/pypsa_app/backend/services/compute
-
-`ComputeBackend`: the seam between run orchestration and where a job runs.
-
-- `http.py`: `HttpComputeBackend`: `ComputeBackend` over the launcher's six HTTP routes.
-- `local.py`: `LocalComputeBackend`: `ComputeBackend` over an in-process `ShellBackend`.
 
 ### src/pypsa_app/backend/services/map
 
@@ -252,6 +232,31 @@ Project lifecycle: creation, membership, registry, workdir and workspace.
 - `registry.py`: Adopting a directory on this machine as a project.
 - `workdir.py`: Project workdir store, the one module that owns workdir paths.
 - `workspace.py`: Ground-truth pin for a project's workflow clone.
+
+### src/pypsa_app/backend/services/runs
+
+Run lifecycle: dispatch, control, reconciliation, storage and the compute backends.
+
+- `backend_registry.py`: Registry mapping backend IDs to `ComputeBackend` instances, and the startup DB sync that feeds it.
+- `callback.py`: Notifying an external system that a run changed status.
+- `control.py`: Cancel and delete for a run: the Prefect side and the compute-backend side.
+- `dispatch.py`: Dispatching a new run onto the one run flow, local or HPC alike.
+- `limits.py`: The two Prefect global concurrency limits that meter run VMs.
+- `logs.py`: Console-tail generators over a run's app-side log (``services/runs/storage.py``).
+- `queries.py`: Run listing/filtering, shared by the resource and admin routes.
+- `reconcile.py`: Prefect-state reconciliation: the crash net for non-terminal runs.
+- `record.py`: Projects the launcher's event stream onto ``run_jobs`` rows.
+- `spawners.py`: Boot-time verification of both spawners, and the shared health payload shape each one answers with.
+- `status.py`: Status mapping tables from external vocabularies to the app's coarse RunStatus.
+- `storage.py`: App-side per-run console log storage under ``settings.runs_path``.
+- `tasks.py`: The caller's owned background tasks, listed with a live Prefect state.
+
+### src/pypsa_app/backend/services/runs/compute
+
+`ComputeBackend`: the seam between run orchestration and where a job runs.
+
+- `http.py`: `HttpComputeBackend`: `ComputeBackend` over the launcher's six HTTP routes.
+- `local.py`: `LocalComputeBackend`: `ComputeBackend` over an in-process `ShellBackend`.
 
 ### src/pypsa_app/backend/services/statistics
 

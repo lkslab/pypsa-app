@@ -33,9 +33,9 @@ from pypsa_app.backend.models import (
     backend_allowlist,
 )
 from pypsa_app.backend.permissions import is_admin
-from pypsa_app.backend.services.backend_registry import is_local_backend
 from pypsa_app.backend.services.projects.config_snapshot import run_config_snapshot
 from pypsa_app.backend.services.projects.workdir import has_workflow_clone
+from pypsa_app.backend.services.runs.backend_registry import is_local_backend
 from pypsa_app.backend.tasks.run_flow import ADOPT_FLOW_NAME, RUN_FLOW_NAME
 from pypsa_app.backend.tasks.serving import RUN_DEPLOYMENT_NAME
 

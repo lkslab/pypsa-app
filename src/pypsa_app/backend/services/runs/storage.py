@@ -2,7 +2,7 @@
 
 The flow (``tasks/run_flow.py``) is the only writer: it appends the compute
 backend's console tail to a run's ``stdout.log`` as it monitors the job.
-Everything else reads it, ``services/run_logs.py``'s two tail generators and
+Everything else reads it, ``services/runs/logs.py``'s two tail generators and
 the agent's failed-run resume context. The only module in the app allowed to
 read ``settings.runs_path`` directly (``tests/test_layering.py`` pins it), so
 a caller always goes through a run id, never a raw path.

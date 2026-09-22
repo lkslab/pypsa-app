@@ -6,7 +6,7 @@ from fastapi import APIRouter, FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.services.compute import ComputeError
+from pypsa_app.backend.services.runs.compute import ComputeError
 from pypsa_app.backend.utils.errors import sanitize_task_error
 from pypsa_app.backend.utils.validation import InvalidPathError
 

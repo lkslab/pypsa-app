@@ -44,17 +44,17 @@ if TYPE_CHECKING:
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Run, RunStatus, SnakedispatchBackend, utcnow
-from pypsa_app.backend.services import backend_registry
-from pypsa_app.backend.services.callback import (
+from pypsa_app.backend.services.projects.workdir import project_dir
+from pypsa_app.backend.services.runs import backend_registry
+from pypsa_app.backend.services.runs.callback import (
     PendingCallback,
     pending_callback,
     send_async,
 )
-from pypsa_app.backend.services.compute import JobNotFoundError
-from pypsa_app.backend.services.projects.workdir import project_dir
-from pypsa_app.backend.services.run_control import cancel_prefect_run
-from pypsa_app.backend.services.run_dispatch import dispatch_adoption
-from pypsa_app.backend.services.run_status import (
+from pypsa_app.backend.services.runs.compute import JobNotFoundError
+from pypsa_app.backend.services.runs.control import cancel_prefect_run
+from pypsa_app.backend.services.runs.dispatch import dispatch_adoption
+from pypsa_app.backend.services.runs.status import (
     REASON_NO_WORKER,
     REASON_RECORD_LOST,
     REASON_TIMED_OUT,

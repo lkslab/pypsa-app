@@ -23,10 +23,10 @@ from prefect.exceptions import ObjectNotFound
 from prefect.states import Cancelling
 
 from pypsa_app.backend.models import RunStatus, utcnow
-from pypsa_app.backend.services.callback import PendingCallback, pending_callback
 from pypsa_app.backend.services.projects.workdir import project_dir
-from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
-from pypsa_app.backend.services.run_storage import delete_run_storage
+from pypsa_app.backend.services.runs.callback import PendingCallback, pending_callback
+from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
+from pypsa_app.backend.services.runs.storage import delete_run_storage
 
 if TYPE_CHECKING:
     import uuid
@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import Run
-    from pypsa_app.backend.services.backend_registry import BackendRegistry
+    from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 
 logger = logging.getLogger(__name__)
 

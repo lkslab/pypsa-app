@@ -5,7 +5,7 @@ RunStatus members here rather than in the callers that read them:
 
 - The launcher's job state (``queued``/``running``/``exited``), read by the
   one run flow (``tasks/run_flow.py``) at launch and on every monitor tick.
-- Prefect's StateType, for ``services/run_reconcile.py``'s crash-net poller,
+- Prefect's StateType, for ``services/runs/reconcile.py``'s crash-net poller,
   which reads every run as a Prefect flow run. Forward-only: a terminal row
   is never re-derived from a state read after the fact.
 
@@ -17,7 +17,7 @@ member below.
 launcher's ``JobStatusResponse`` into row mutations, used by the run flow
 (``tasks/run_flow.py``) at launch and on each monitor tick. Job counts
 (``total_job_count``/``jobs_finished``) come from ``apply_events`` instead
-(``services/run_record.py``), projected off the same events tail the flow
+(``services/runs/record.py``), projected off the same events tail the flow
 already drains, so there is no separate progress-application entry point here.
 
 ``bump_heartbeat`` is the liveness signal the run flow (``tasks/run_flow.py``)
@@ -108,7 +108,7 @@ def coarse_from_prefect_state(
 
 # --- launcher status application ---------------------------------------------
 
-# Rank of the two non-terminal coarse statuses, mirroring run_reconcile's own
+# Rank of the two non-terminal coarse statuses, mirroring reconcile's own
 # _RANK. Forward-only applies between them too, not just terminal-vs-not.
 _NON_TERMINAL_RANK = {RunStatus.QUEUED: 0, RunStatus.RUNNING: 1}
 

@@ -18,7 +18,7 @@ from pypsa_app.backend.observability.correlation import (
     current_context,
 )
 from pypsa_app.backend.observability.metrics import build_registry
-from pypsa_app.backend.services.run_reconcile import ReconcileHealth
+from pypsa_app.backend.services.runs.reconcile import ReconcileHealth
 from tests.test_app_wiring import VERSION_PATH, build
 
 _ACCESS_LOGGER = "pypsa_app.backend.observability.correlation"

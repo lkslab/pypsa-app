@@ -20,12 +20,12 @@ from typing import TYPE_CHECKING, Literal, NamedTuple
 import httpx
 from pydantic import BaseModel, ConfigDict
 
-from pypsa_app.backend.services.compute import ComputeBackend
+from pypsa_app.backend.services.runs.compute import ComputeBackend
 from pypsa_app.backend.settings import Settings
 from snakedispatch.models import vm_headroom_mib
 
 if TYPE_CHECKING:
-    from pypsa_app.backend.services.backend_registry import BackendRegistry
+    from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 
 logger = logging.getLogger(__name__)
 

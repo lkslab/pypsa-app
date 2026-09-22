@@ -15,8 +15,8 @@ from typing import Any
 import httpx
 import pytest
 
-from pypsa_app.backend.services.compute import ComputeError, JobNotFoundError
-from pypsa_app.backend.services.compute.http import HttpComputeBackend
+from pypsa_app.backend.services.runs.compute import ComputeError, JobNotFoundError
+from pypsa_app.backend.services.runs.compute.http import HttpComputeBackend
 from snakedispatch.models import JobCreate
 
 BASE_URL = "http://sd.local:9000"

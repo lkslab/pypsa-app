@@ -21,8 +21,8 @@ from sqlalchemy import Row, func, select
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Run, RunStatus, utcnow
-from pypsa_app.backend.services.run_reconcile import ReconcileHealth
-from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
+from pypsa_app.backend.services.runs.reconcile import ReconcileHealth
+from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 
 logger = logging.getLogger(__name__)
 

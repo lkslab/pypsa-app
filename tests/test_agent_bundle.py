@@ -53,7 +53,6 @@ from pypsa_app.backend.services.agent.bundle import (
 )
 from pypsa_app.backend.services.agent.resume import start_resume_turn
 from pypsa_app.backend.services.agent.session_report import ensure_session_report
-from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
 from pypsa_app.backend.services.projects.workdir import (
     bundle_run_dir,
     bundle_run_reldir,
@@ -62,6 +61,7 @@ from pypsa_app.backend.services.projects.workdir import (
     read_report_file,
 )
 from pypsa_app.backend.services.report import save_report
+from pypsa_app.backend.services.runs.backend_registry import LOCAL_BACKEND_URL
 from pypsa_app.backend.settings import API_V1_PREFIX, settings
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 from tests.helpers.report import fill_todo as _fill_todo

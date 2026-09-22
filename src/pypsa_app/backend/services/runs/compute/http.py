@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
-from pypsa_app.backend.services.compute import (
+from pypsa_app.backend.services.runs.compute import (
     ComputeError,
     JobNotFoundError,
     validate_workdir,

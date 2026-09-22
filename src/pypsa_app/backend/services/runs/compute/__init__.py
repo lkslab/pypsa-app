@@ -3,9 +3,9 @@
 The protocol's vocabulary is the launcher's own pydantic models
 (`JobCreate`, `JobStatusResponse`, `TailResponse`) and its `Stream` literal,
 so a caller (the run flow, later phases) speaks one language regardless of
-which adapter answers: `services/compute/local.py`'s `LocalComputeBackend`
+which adapter answers: `services/runs/compute/local.py`'s `LocalComputeBackend`
 wraps `snakedispatch.backend.ShellBackend` over `ProcessTransport` in-process
-for local mode, `services/compute/http.py`'s `HttpComputeBackend` speaks the
+for local mode, `services/runs/compute/http.py`'s `HttpComputeBackend` speaks the
 launcher's six HTTP routes for server mode. `compute_backend_for` is the one
 place a `SnakedispatchBackend` row becomes one or the other.
 """
@@ -120,18 +120,18 @@ def compute_backend_for(row: SnakedispatchBackend) -> ComputeBackend:
     body: `backend_registry` imports this module at the top level, so a
     top-level import back the other way would be a cycle.
     """
-    from pypsa_app.backend.services.backend_registry import (  # noqa: PLC0415
+    from pypsa_app.backend.services.runs.backend_registry import (  # noqa: PLC0415
         LOCAL_BACKEND_URL,
     )
 
     if row.url == LOCAL_BACKEND_URL:
-        from pypsa_app.backend.services.compute.local import (  # noqa: PLC0415
+        from pypsa_app.backend.services.runs.compute.local import (  # noqa: PLC0415
             LocalComputeBackend,
         )
 
         return LocalComputeBackend.from_settings()
 
-    from pypsa_app.backend.services.compute.http import (  # noqa: PLC0415
+    from pypsa_app.backend.services.runs.compute.http import (  # noqa: PLC0415
         HttpComputeBackend,
     )
 

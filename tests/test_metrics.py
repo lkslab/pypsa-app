@@ -31,7 +31,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.observability import metrics as metrics_module
 from pypsa_app.backend.observability.metrics import RUN_DURATION_BUCKETS, build_registry
-from pypsa_app.backend.services.run_reconcile import ReconcileHealth
+from pypsa_app.backend.services.runs.reconcile import ReconcileHealth
 from tests.test_app_wiring import build, build_authenticated
 
 

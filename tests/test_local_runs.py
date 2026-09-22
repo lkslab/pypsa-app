@@ -1,6 +1,6 @@
 """How a run executes in local mode, end to end through the real seam.
 
-`LocalComputeBackend` (`services/compute/local.py`) wraps a genuine
+`LocalComputeBackend` (`services/runs/compute/local.py`) wraps a genuine
 `ShellBackend` over `ProcessTransport`: a real detached subprocess, a real
 process group, real control-directory files, with only `pixi` faked
 (`tests/snakedispatch/fakes.py`'s `write_fake_pixi`) so no real snakemake
@@ -32,11 +32,11 @@ from sqlalchemy import select
 from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Project, Run, RunStatus, SnakedispatchBackend
-from pypsa_app.backend.services import run_storage
-from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
 from pypsa_app.backend.services.projects.workdir import project_dir, snakemake_cache_dir
-from pypsa_app.backend.services.run_record import job_rows
-from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
+from pypsa_app.backend.services.runs import storage
+from pypsa_app.backend.services.runs.backend_registry import LOCAL_BACKEND_URL
+from pypsa_app.backend.services.runs.record import job_rows
+from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from pypsa_app.backend.settings import settings
 from snakedispatch import control
 from snakedispatch.caching import output_cache_path, storage_prefix_path
@@ -189,7 +189,7 @@ def test_local_run_completes_end_to_end_through_the_api(
     assert row.git_sha == _head_sha(origin_repo)
     assert row.git_dirty is False
 
-    log_text = run_storage.read_console_tail(run_id, 1 << 20)
+    log_text = storage.read_console_tail(run_id, 1 << 20)
     assert "snakemake starting" in log_text
     assert "snakemake done" in log_text
 

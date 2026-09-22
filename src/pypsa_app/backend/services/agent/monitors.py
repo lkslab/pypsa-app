@@ -48,8 +48,8 @@ from pypsa_app.backend.models import (
     utcnow,
 )
 from pypsa_app.backend.schemas.agent import MonitorResponse
-from pypsa_app.backend.services import run_storage
 from pypsa_app.backend.services.agent.bundle import settle_bundle_run
+from pypsa_app.backend.services.runs import storage
 from pypsa_app.backend.tasks.dispatch import status_from_flow_run
 
 if TYPE_CHECKING:
@@ -64,7 +64,7 @@ RUN_FIRE_STATUSES = frozenset(
 )
 
 # read_flow_runs is capped by the server's own default page limit, chunking
-# mirrors run_reconcile's own batching for the same reason.
+# mirrors reconcile's own batching for the same reason.
 _FLOW_RUN_QUERY_BATCH = 200
 
 _LOG_TAIL_LINES = 100
@@ -367,7 +367,7 @@ def _select_armed_monitors() -> list[tuple[uuid.UUID, MonitorKind, uuid.UUID]]:
 async def _read_flow_runs(ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, FlowRun]:
     """Every id's flow run, batched under the server's page cap.
 
-    Mirrors ``run_reconcile._read_flow_runs``, no DB session is open while
+    Mirrors ``reconcile._read_flow_runs``, no DB session is open while
     this awaits.
     """
     by_id: dict[uuid.UUID, FlowRun] = {}
@@ -669,7 +669,7 @@ def _log_tail(run: Run) -> str:
     before it ever launched) or a read fails outright.
     """
     try:
-        text = run_storage.read_console_tail(run.id, _LOG_READ_WINDOW)
+        text = storage.read_console_tail(run.id, _LOG_READ_WINDOW)
     except OSError:
         logger.warning("Log tail read failed for run %s", run.id, exc_info=True)
         return _LOGS_UNAVAILABLE

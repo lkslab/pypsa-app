@@ -37,11 +37,11 @@ from pypsa_app.backend.schemas.auth import (
     UserResponse,
 )
 from pypsa_app.backend.schemas.common import ListMeta
-from pypsa_app.backend.services.backend_registry import BackendRegistry
 from pypsa_app.backend.services.projects.project import (
     delete_project_cascade,
     ensure_personal_project,
 )
+from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 
 logger = logging.getLogger(__name__)
 

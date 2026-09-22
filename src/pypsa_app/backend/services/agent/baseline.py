@@ -22,7 +22,6 @@ from pypsa_app.backend.services.agent.baseline_profile import (
     render_templates,
     solved_network_path,
 )
-from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
 from pypsa_app.backend.services.projects.workdir import (
     baseline_config_relpath,
     has_workflow_clone,
@@ -31,8 +30,9 @@ from pypsa_app.backend.services.projects.workdir import (
     resolve_workdir_file,
     write_baseline_config,
 )
-from pypsa_app.backend.services.run_dispatch import RunCreateParams, dispatch_run
-from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
+from pypsa_app.backend.services.runs.backend_registry import LOCAL_BACKEND_URL
+from pypsa_app.backend.services.runs.dispatch import RunCreateParams, dispatch_run
+from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.validation import InvalidPathError
 

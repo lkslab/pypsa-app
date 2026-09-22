@@ -19,12 +19,12 @@ import threading
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
-from pypsa_app.backend.services.compute import (
+from pypsa_app.backend.services.projects.workdir import snakemake_cache_dir
+from pypsa_app.backend.services.runs.compute import (
     ComputeError,
     JobNotFoundError,
     validate_workdir,
 )
-from pypsa_app.backend.services.projects.workdir import snakemake_cache_dir
 from pypsa_app.backend.settings import settings
 from snakedispatch.backend import JobNotFoundError as LauncherJobNotFoundError
 from snakedispatch.backend import LaunchError, ShellBackend, WorkdirBusyError

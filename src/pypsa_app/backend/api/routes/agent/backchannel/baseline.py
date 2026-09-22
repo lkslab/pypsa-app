@@ -26,8 +26,8 @@ from pypsa_app.backend.services.agent.baseline import (
 )
 from pypsa_app.backend.services.agent.baseline_profile import list_variants
 from pypsa_app.backend.services.agent.monitors import arm_monitor
-from pypsa_app.backend.services.run_dispatch import get_user_backends
-from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
+from pypsa_app.backend.services.runs.dispatch import get_user_backends
+from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from pypsa_app.backend.settings import settings
 
 logger = logging.getLogger(__name__)

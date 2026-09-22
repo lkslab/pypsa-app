@@ -42,22 +42,22 @@ from pypsa_app.backend.models import (
     UserStatus,
     utcnow,
 )
-from pypsa_app.backend.services import run_reconcile
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent.turns import TurnRegistry
-from pypsa_app.backend.services.backend_registry import (
+from pypsa_app.backend.services.runs import reconcile
+from pypsa_app.backend.services.runs.backend_registry import (
     LOCAL_BACKEND_NAME,
     BackendRegistry,
 )
-from pypsa_app.backend.services.callback import PendingCallback
-from pypsa_app.backend.services.compute import ComputeError, JobNotFoundError
-from pypsa_app.backend.services.run_status import (
+from pypsa_app.backend.services.runs.callback import PendingCallback
+from pypsa_app.backend.services.runs.compute import ComputeError, JobNotFoundError
+from pypsa_app.backend.services.runs.spawners import SpawnerMismatchError
+from pypsa_app.backend.services.runs.status import (
     REASON_NO_WORKER,
     REASON_RECORD_LOST,
     REASON_TIMED_OUT,
     REASON_WORKER_LOST,
 )
-from pypsa_app.backend.services.spawners import SpawnerMismatchError
 from pypsa_app.backend.tasks.serving import LocalPrefect
 from snakedispatch.models import HealthResponse, JobStatusResponse
 from tests.helpers.compute import FakeComputeBackend, install_fake_backend
@@ -171,7 +171,7 @@ async def test_reconcile_forward_only_transitions(
     await _set_state(flow_run_id, state_type)
     run = add_run(db, run_id=flow_run_id, status=current)
 
-    await run_reconcile.reconcile_runs()
+    await reconcile.reconcile_runs()
 
     with new_session() as fresh:
         assert fresh.get(Run, run.id).status == expected
@@ -189,7 +189,7 @@ async def test_reconcile_missing_flow_run_marks_crashed_after_grace_period(
     run.created_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=200)
     db.commit()
 
-    callbacks = await run_reconcile.reconcile_runs()
+    callbacks = await reconcile.reconcile_runs()
 
     assert len(callbacks) == 1
     assert callbacks[0].payload == {"run_id": str(run.id), "status": "CRASHED"}
@@ -206,7 +206,7 @@ async def test_reconcile_missing_flow_run_within_grace_period_is_skipped(
     """A row this young might just be waiting out Prefect's own read lag."""
     run = add_run(db)  # created_at defaults to "now"
 
-    callbacks = await run_reconcile.reconcile_runs()
+    callbacks = await reconcile.reconcile_runs()
 
     assert callbacks == []
     with new_session() as fresh:
@@ -224,7 +224,7 @@ async def test_reconcile_flow_run_reporting_crashed_ignores_the_grace_period(
         db, run_id=flow_run_id, callback_url="http://listener.invalid/hook"
     )  # freshly created, well within the grace window
 
-    callbacks = await run_reconcile.reconcile_runs()
+    callbacks = await reconcile.reconcile_runs()
 
     assert len(callbacks) == 1
     assert callbacks[0].payload["status"] == "CRASHED"
@@ -252,7 +252,7 @@ async def test_reconcile_stale_heartbeat_on_running_row_marks_crashed(
     run.heartbeat_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=200)
     db.commit()
 
-    callbacks = await run_reconcile.reconcile_runs()
+    callbacks = await reconcile.reconcile_runs()
 
     assert len(callbacks) == 1
     assert callbacks[0].payload == {"run_id": str(run.id), "status": "CRASHED"}
@@ -275,7 +275,7 @@ async def test_reconcile_fresh_heartbeat_on_running_row_is_untouched(
     run.heartbeat_at = datetime.now(UTC).replace(tzinfo=None)
     db.commit()
 
-    callbacks = await run_reconcile.reconcile_runs()
+    callbacks = await reconcile.reconcile_runs()
 
     assert callbacks == []
     with new_session() as fresh:
@@ -299,7 +299,7 @@ async def test_reconcile_fresh_heartbeat_overrides_stale_started_and_created_at(
     run.heartbeat_at = datetime.now(UTC).replace(tzinfo=None)
     db.commit()
 
-    callbacks = await run_reconcile.reconcile_runs()
+    callbacks = await reconcile.reconcile_runs()
 
     assert callbacks == []
     with new_session() as fresh:
@@ -317,7 +317,7 @@ async def test_reconcile_queued_row_with_stale_everything_is_untouched(
     run.created_at = datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=200)
     db.commit()
 
-    callbacks = await run_reconcile.reconcile_runs()
+    callbacks = await reconcile.reconcile_runs()
 
     assert callbacks == []
     with new_session() as fresh:
@@ -348,7 +348,7 @@ async def test_reconcile_queued_row_past_queue_age_cap_with_no_worker_fails(
         db.commit()
         run_id = run.id
 
-    callbacks = await run_reconcile.reconcile_runs()
+    callbacks = await reconcile.reconcile_runs()
 
     assert len(callbacks) == 1
     assert callbacks[0].payload == {"run_id": str(run_id), "status": "FAILED"}
@@ -381,7 +381,7 @@ async def test_reconcile_queued_row_past_cap_untouched_with_another_fresh_worker
         db.commit()
         queued_id = queued.id
 
-    callbacks = await run_reconcile.reconcile_runs()
+    callbacks = await reconcile.reconcile_runs()
 
     assert callbacks == []
     with new_session() as fresh:
@@ -422,7 +422,7 @@ async def test_reconcile_queued_and_its_only_stale_worker_both_force_terminal(
         db.commit()
         queued_id, running_id = queued.id, running.id
 
-    callbacks = await run_reconcile.reconcile_runs()
+    callbacks = await reconcile.reconcile_runs()
 
     assert {cb.payload["run_id"]: cb.payload["status"] for cb in callbacks} == {
         str(queued_id): "FAILED",
@@ -456,7 +456,7 @@ async def test_reconcile_running_row_past_duration_cap_with_fresh_heartbeat_time
         db.commit()
         run_id = run.id
 
-    callbacks = await run_reconcile.reconcile_runs()
+    callbacks = await reconcile.reconcile_runs()
 
     assert len(callbacks) == 1
     assert callbacks[0].payload == {"run_id": str(run_id), "status": "FAILED"}
@@ -485,7 +485,7 @@ async def test_reconcile_running_row_without_started_at_is_never_timed_out(
         db.commit()
         run_id = run.id
 
-    callbacks = await run_reconcile.reconcile_runs()
+    callbacks = await reconcile.reconcile_runs()
 
     assert callbacks == []
     with new_session() as fresh:
@@ -515,7 +515,7 @@ async def test_reconcile_running_row_past_duration_cap_with_stale_heartbeat_cras
         db.commit()
         run_id = run.id
 
-    callbacks = await run_reconcile.reconcile_runs()
+    callbacks = await reconcile.reconcile_runs()
 
     assert len(callbacks) == 1
     assert callbacks[0].payload == {"run_id": str(run_id), "status": "CRASHED"}
@@ -536,8 +536,8 @@ async def test_reconcile_forced_terminal_row_is_excluded_from_the_next_pass(
         db.commit()
         run_id = run.id
 
-    first = await run_reconcile.reconcile_runs()
-    second = await run_reconcile.reconcile_runs()
+    first = await reconcile.reconcile_runs()
+    second = await reconcile.reconcile_runs()
 
     assert len(first) == 0  # no callback_url, but still forced FAILED
     assert second == []
@@ -573,7 +573,7 @@ async def test_reconcile_cancel_failure_for_one_id_does_not_drop_others(
         id_a, id_b = run_a.id, run_b.id
 
     cancelled: list[uuid.UUID] = []
-    real_cancel = run_reconcile.cancel_prefect_run
+    real_cancel = reconcile.cancel_prefect_run
 
     async def _flaky(flow_run_id: uuid.UUID) -> None:
         cancelled.append(flow_run_id)
@@ -582,9 +582,9 @@ async def test_reconcile_cancel_failure_for_one_id_does_not_drop_others(
             raise RuntimeError(msg)
         await real_cancel(flow_run_id)
 
-    monkeypatch.setattr(run_reconcile, "cancel_prefect_run", _flaky)
+    monkeypatch.setattr(reconcile, "cancel_prefect_run", _flaky)
 
-    callbacks = await run_reconcile.reconcile_runs()
+    callbacks = await reconcile.reconcile_runs()
 
     assert {cb.payload["run_id"] for cb in callbacks} == {str(id_a), str(id_b)}
     assert set(cancelled) == {id_a, id_b}
@@ -604,7 +604,7 @@ def _record_dispatches(monkeypatch: pytest.MonkeyPatch) -> list[uuid.UUID]:
     async def _dispatch(run_id: uuid.UUID) -> None:
         dispatched.append(run_id)
 
-    monkeypatch.setattr(run_reconcile, "dispatch_adoption", _dispatch)
+    monkeypatch.setattr(reconcile, "dispatch_adoption", _dispatch)
     return dispatched
 
 
@@ -630,7 +630,7 @@ async def test_reconcile_stale_heartbeat_with_live_probe_adopts_instead_of_crash
     )
     dispatched = _record_dispatches(monkeypatch)
 
-    callbacks = await run_reconcile.reconcile_runs()
+    callbacks = await reconcile.reconcile_runs()
 
     assert callbacks == []
     assert dispatched == [run.id]
@@ -663,7 +663,7 @@ async def test_reconcile_exited_probe_also_adopts_for_the_final_drain(
     )
     dispatched = _record_dispatches(monkeypatch)
 
-    callbacks = await run_reconcile.reconcile_runs()
+    callbacks = await reconcile.reconcile_runs()
 
     assert callbacks == []
     assert dispatched == [run.id]
@@ -691,7 +691,7 @@ async def test_reconcile_stale_heartbeat_with_dead_probe_crashes_worker_lost(
     )
     dispatched = _record_dispatches(monkeypatch)
 
-    callbacks = await run_reconcile.reconcile_runs()
+    callbacks = await reconcile.reconcile_runs()
 
     assert dispatched == []
     assert len(callbacks) == 1
@@ -731,7 +731,7 @@ async def test_reconcile_transient_probe_error_leaves_the_row_for_the_next_pass(
     )
     dispatched = _record_dispatches(monkeypatch)
 
-    callbacks = await run_reconcile.reconcile_runs()
+    callbacks = await reconcile.reconcile_runs()
 
     assert callbacks == []
     assert dispatched == []
@@ -754,7 +754,7 @@ async def test_reconcile_missing_flow_run_with_fresh_heartbeat_is_adopted_state(
     db.commit()
     dispatched = _record_dispatches(monkeypatch)
 
-    callbacks = await run_reconcile.reconcile_runs()
+    callbacks = await reconcile.reconcile_runs()
 
     assert callbacks == []
     assert dispatched == []
@@ -775,7 +775,7 @@ async def test_reconcile_missing_flow_run_queued_row_still_crashes_without_probe
     db.commit()
     dispatched = _record_dispatches(monkeypatch)
 
-    await run_reconcile.reconcile_runs()
+    await reconcile.reconcile_runs()
 
     assert dispatched == []
     with new_session() as fresh:
@@ -803,9 +803,9 @@ async def test_reconcile_failed_adoption_dispatch_leaves_the_row_for_the_next_pa
         msg = "run backend starting up"
         raise RuntimeError(msg)
 
-    monkeypatch.setattr(run_reconcile, "dispatch_adoption", _boom)
+    monkeypatch.setattr(reconcile, "dispatch_adoption", _boom)
 
-    callbacks = await run_reconcile.reconcile_runs()
+    callbacks = await reconcile.reconcile_runs()
 
     assert callbacks == []
     with new_session() as fresh:
@@ -851,7 +851,7 @@ async def test_reconcile_dead_path_does_not_clobber_a_row_settled_between_passes
     install_fake_backend(monkeypatch, _SettlesRowThenRaises(run.id))
     dispatched = _record_dispatches(monkeypatch)
 
-    callbacks = await run_reconcile.reconcile_runs()
+    callbacks = await reconcile.reconcile_runs()
 
     assert callbacks == []
     assert dispatched == []
@@ -869,8 +869,8 @@ async def test_reconcile_fires_callback_once_on_fresh_terminal(db: Session) -> N
     await _set_state(flow_run_id, StateType.COMPLETED)
     run = add_run(db, run_id=flow_run_id, callback_url="http://listener.invalid/hook")
 
-    first = await run_reconcile.reconcile_runs()
-    second = await run_reconcile.reconcile_runs()
+    first = await reconcile.reconcile_runs()
+    second = await reconcile.reconcile_runs()
 
     assert len(first) == 1
     assert isinstance(first[0], PendingCallback)
@@ -886,7 +886,7 @@ async def test_reconcile_no_callback_without_a_callback_url(db: Session) -> None
     await _set_state(flow_run_id, StateType.COMPLETED)
     run = add_run(db, run_id=flow_run_id, callback_url=None)
 
-    callbacks = await run_reconcile.reconcile_runs()
+    callbacks = await reconcile.reconcile_runs()
 
     assert callbacks == []
     with new_session() as fresh:
@@ -896,7 +896,7 @@ async def test_reconcile_no_callback_without_a_callback_url(db: Session) -> None
 async def test_reconcile_no_non_terminal_runs_returns_empty(db: Session) -> None:
     add_run(db, status=RunStatus.COMPLETED)
 
-    callbacks = await run_reconcile.reconcile_runs()
+    callbacks = await reconcile.reconcile_runs()
 
     assert callbacks == []
 
@@ -909,14 +909,14 @@ async def test_reconcile_batches_flow_run_queries_past_the_page_cap(
 ) -> None:
     """A page cap smaller than the id count must not silently drop the tail
     into "missing" and falsely mark it CRASHED; chunking must cover every id."""
-    monkeypatch.setattr(run_reconcile, "_FLOW_RUN_QUERY_BATCH", 2)
+    monkeypatch.setattr(reconcile, "_FLOW_RUN_QUERY_BATCH", 2)
     runs = []
     for _ in range(5):
         flow_run_id = _new_flow_run()
         await _set_state(flow_run_id, StateType.RUNNING)
         runs.append(add_run(db, run_id=flow_run_id, status=RunStatus.QUEUED))
 
-    await run_reconcile.reconcile_runs()
+    await reconcile.reconcile_runs()
 
     with new_session() as fresh:
         for run in runs:
@@ -938,7 +938,7 @@ async def test_reconcile_does_not_overwrite_a_row_settled_between_select_and_wri
         callback_url="http://listener.invalid/hook",
     )
 
-    real_select = run_reconcile._select_non_terminal_ids
+    real_select = reconcile._select_non_terminal_ids
 
     def _select_then_settle() -> list[uuid.UUID]:
         ids = real_select()
@@ -950,9 +950,9 @@ async def test_reconcile_does_not_overwrite_a_row_settled_between_select_and_wri
             fresh.commit()
         return ids
 
-    monkeypatch.setattr(run_reconcile, "_select_non_terminal_ids", _select_then_settle)
+    monkeypatch.setattr(reconcile, "_select_non_terminal_ids", _select_then_settle)
 
-    callbacks = await run_reconcile.reconcile_runs()
+    callbacks = await reconcile.reconcile_runs()
 
     assert callbacks == []
     with new_session() as fresh:
@@ -1010,16 +1010,16 @@ async def test_run_reconcile_loop_settles_and_delivers_a_run_monitor(
             raise asyncio.CancelledError
         await real_sleep(0)
 
-    monkeypatch.setattr(run_reconcile.asyncio, "sleep", fake_sleep)
+    monkeypatch.setattr(reconcile.asyncio, "sleep", fake_sleep)
 
     with pytest.raises(asyncio.CancelledError):
         # The loop's own `finally` awaits whatever delivery task it
         # scheduled just before this cancellation, so it has already
         # finished by the time this call returns, no separate gather is
         # needed here.
-        await run_reconcile.run_reconcile_loop(
+        await reconcile.run_reconcile_loop(
             interval=0,
-            health=run_reconcile.ReconcileHealth(),
+            health=reconcile.ReconcileHealth(),
             turns=turns,
         )
 
@@ -1064,16 +1064,16 @@ async def _always_fails() -> list[PendingCallback]:
 async def test_run_reconcile_loop_logs_warning_below_escalation_threshold(
     db: Session, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    below_threshold = run_reconcile._ESCALATION_THRESHOLD - 1
-    monkeypatch.setattr(run_reconcile, "reconcile_runs", _always_fails)
-    monkeypatch.setattr(run_reconcile.asyncio, "sleep", _sleep_after(below_threshold))
-    health = run_reconcile.ReconcileHealth()
+    below_threshold = reconcile._ESCALATION_THRESHOLD - 1
+    monkeypatch.setattr(reconcile, "reconcile_runs", _always_fails)
+    monkeypatch.setattr(reconcile.asyncio, "sleep", _sleep_after(below_threshold))
+    health = reconcile.ReconcileHealth()
 
     with (
-        caplog.at_level(logging.WARNING, logger=run_reconcile.__name__),
+        caplog.at_level(logging.WARNING, logger=reconcile.__name__),
         pytest.raises(asyncio.CancelledError),
     ):
-        await run_reconcile.run_reconcile_loop(
+        await reconcile.run_reconcile_loop(
             interval=0, health=health, turns=TurnRegistry()
         )
 
@@ -1081,7 +1081,7 @@ async def test_run_reconcile_loop_logs_warning_below_escalation_threshold(
     assert health.total_failures == below_threshold
     assert health.escalated is False
     assert health.last_failure_at is not None
-    records = [r for r in caplog.records if r.name == run_reconcile.__name__]
+    records = [r for r in caplog.records if r.name == reconcile.__name__]
     assert len(records) == below_threshold
     assert all(r.levelno == logging.WARNING for r in records)
 
@@ -1089,22 +1089,22 @@ async def test_run_reconcile_loop_logs_warning_below_escalation_threshold(
 async def test_run_reconcile_loop_escalates_at_threshold(
     db: Session, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    threshold = run_reconcile._ESCALATION_THRESHOLD
-    monkeypatch.setattr(run_reconcile, "reconcile_runs", _always_fails)
-    monkeypatch.setattr(run_reconcile.asyncio, "sleep", _sleep_after(threshold))
-    health = run_reconcile.ReconcileHealth()
+    threshold = reconcile._ESCALATION_THRESHOLD
+    monkeypatch.setattr(reconcile, "reconcile_runs", _always_fails)
+    monkeypatch.setattr(reconcile.asyncio, "sleep", _sleep_after(threshold))
+    health = reconcile.ReconcileHealth()
 
     with (
-        caplog.at_level(logging.WARNING, logger=run_reconcile.__name__),
+        caplog.at_level(logging.WARNING, logger=reconcile.__name__),
         pytest.raises(asyncio.CancelledError),
     ):
-        await run_reconcile.run_reconcile_loop(
+        await reconcile.run_reconcile_loop(
             interval=0, health=health, turns=TurnRegistry()
         )
 
     assert health.consecutive_failures == threshold
     assert health.escalated is True
-    records = [r for r in caplog.records if r.name == run_reconcile.__name__]
+    records = [r for r in caplog.records if r.name == reconcile.__name__]
     error_records = [r for r in records if r.levelno == logging.ERROR]
     warning_records = [r for r in records if r.levelno == logging.WARNING]
     assert len(error_records) == 1
@@ -1126,24 +1126,24 @@ async def test_run_reconcile_loop_recovers_after_failures_resets_counter(
             raise RuntimeError(msg)
         return []
 
-    monkeypatch.setattr(run_reconcile, "reconcile_runs", _fails_then_recovers)
+    monkeypatch.setattr(reconcile, "reconcile_runs", _fails_then_recovers)
     monkeypatch.setattr(
-        run_reconcile.asyncio, "sleep", _sleep_after(failures_before_recovery + 1)
+        reconcile.asyncio, "sleep", _sleep_after(failures_before_recovery + 1)
     )
-    health = run_reconcile.ReconcileHealth()
+    health = reconcile.ReconcileHealth()
 
     with (
-        caplog.at_level(logging.INFO, logger=run_reconcile.__name__),
+        caplog.at_level(logging.INFO, logger=reconcile.__name__),
         pytest.raises(asyncio.CancelledError),
     ):
-        await run_reconcile.run_reconcile_loop(
+        await reconcile.run_reconcile_loop(
             interval=0, health=health, turns=TurnRegistry()
         )
 
     assert health.consecutive_failures == 0
     assert health.total_failures == failures_before_recovery
     assert health.passes == 1
-    records = [r for r in caplog.records if r.name == run_reconcile.__name__]
+    records = [r for r in caplog.records if r.name == reconcile.__name__]
     info_records = [r for r in records if r.levelno == logging.INFO]
     assert len(info_records) == 1
     assert str(failures_before_recovery) in info_records[0].getMessage()
@@ -1166,7 +1166,7 @@ def test_lifespan_exposes_reconcile_health_on_app_state(app_factory) -> None:
     with TestClient(real_app):
         pass
 
-    assert isinstance(real_app.state.reconcile_health, run_reconcile.ReconcileHealth)
+    assert isinstance(real_app.state.reconcile_health, reconcile.ReconcileHealth)
     assert isinstance(real_app.state.turns, TurnRegistry)
     assert isinstance(real_app.state.local_prefect, LocalPrefect)
 

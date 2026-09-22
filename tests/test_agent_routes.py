@@ -45,7 +45,6 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.schemas.agent import AgentSessionResponse, MonitorResponse
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
-from pypsa_app.backend.services import backend_registry as registry_module
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent.artifacts import (
     ArtifactNotFoundError,
@@ -60,6 +59,7 @@ from pypsa_app.backend.services.projects.workdir import (
     session_dir,
 )
 from pypsa_app.backend.services.record import write_network_record
+from pypsa_app.backend.services.runs import backend_registry as registry_module
 from pypsa_app.backend.settings import API_V1_PREFIX, settings
 from pypsa_app.backend.tasks import run_flow
 from pypsa_app.backend.utils.agent_token import mint_turn_token
@@ -1486,7 +1486,7 @@ def test_agent_run_local_backend_dispatches_the_flow(
     agent_client: TestClient, db: Session
 ) -> None:
     """The local branch maps targets and links the session same as the HPC
-    branch, but dispatches through run_dispatch onto the run-workflow-local
+    branch, but dispatches through dispatch onto the run-workflow-local
     flow instead of a ComputeBackend."""
     user = add_user(db, UserRole.ADMIN)
     origin = local_git_origin()

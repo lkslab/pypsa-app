@@ -1,6 +1,6 @@
 """Run listing/filtering, shared by the resource and admin routes.
 
-Read-only reporting on the runs table; deletion lives in ``run_control.py``.
+Read-only reporting on the runs table; deletion lives in ``control.py``.
 """
 
 from __future__ import annotations

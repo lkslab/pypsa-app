@@ -21,7 +21,7 @@ from pypsa_app.backend.services.agent.monitors import (
     armed_subject_ids,
     clear_subject_monitors,
 )
-from pypsa_app.backend.services.run_control import cancel_prefect_run
+from pypsa_app.backend.services.runs.control import cancel_prefect_run
 from pypsa_app.backend.tasks.dispatch import (
     OWNERSHIP_RETENTION,
     read_flow_runs_by_ids,

@@ -52,14 +52,17 @@ from pypsa_app.backend.observability.tracking import init_error_tracking
 from pypsa_app.backend.ratelimit import build_rate_limiter, rate_limit_default
 from pypsa_app.backend.services.agent.resume import heal_orphaned_streaming
 from pypsa_app.backend.services.agent.turns import TurnRegistry
-from pypsa_app.backend.services.backend_registry import (
+from pypsa_app.backend.services.runs.backend_registry import (
     BackendRegistry,
     sync_backends,
     sync_local_backend,
 )
-from pypsa_app.backend.services.run_limits import ensure_run_vm_limits
-from pypsa_app.backend.services.run_reconcile import ReconcileHealth, run_reconcile_loop
-from pypsa_app.backend.services.spawners import (
+from pypsa_app.backend.services.runs.limits import ensure_run_vm_limits
+from pypsa_app.backend.services.runs.reconcile import (
+    ReconcileHealth,
+    run_reconcile_loop,
+)
+from pypsa_app.backend.services.runs.spawners import (
     verify_agent_runtime,
     verify_launcher_runtimes,
 )
@@ -241,12 +244,12 @@ def _make_lifespan(
 
         # Refuses to boot on a mismatch between this process's own runtime
         # setting and what the agent service itself reports (an unreachable
-        # agent only warns; see services/spawners.py), the same RuntimeError
+        # agent only warns; see services/runs/spawners.py), the same RuntimeError
         # idiom the rate-limit storage check above already uses.
         await verify_agent_runtime(settings)
 
         # Refuses to boot when a compute backend's own reported capacity
-        # cannot honor RUN_VM_SLOTS (see services/spawners.py). An
+        # cannot honor RUN_VM_SLOTS (see services/runs/spawners.py). An
         # unreachable backend only warns, the same RuntimeError idiom as
         # the check above.
         await asyncio.to_thread(

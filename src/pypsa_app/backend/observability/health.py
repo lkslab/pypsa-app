@@ -18,8 +18,8 @@ from sqlalchemy import text
 from pypsa_app.backend.__version__ import __version__
 from pypsa_app.backend.cache import get_cache_service
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.services.backend_registry import BackendRegistry
-from pypsa_app.backend.services.spawners import (
+from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
+from pypsa_app.backend.services.runs.spawners import (
     SpawnerHealth,
     SpawnerProbe,
     probe_agent,

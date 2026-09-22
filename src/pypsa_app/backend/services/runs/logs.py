@@ -1,4 +1,4 @@
-"""Console-tail generators over a run's app-side log (``services/run_storage.py``).
+"""Console-tail generators over a run's app-side log (``services/runs/storage.py``).
 
 Both ``console_sse`` and ``console_text`` share one polling loop
 (``_tail_chunks``): read ``stdout.log`` by byte offset, yield whatever is
@@ -18,8 +18,8 @@ from typing import TYPE_CHECKING
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Run
-from pypsa_app.backend.services import run_storage
-from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
+from pypsa_app.backend.services.runs import storage
+from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 
 if TYPE_CHECKING:
     import uuid
@@ -67,7 +67,7 @@ async def _tail_chunks(run_id: uuid.UUID) -> AsyncIterator[bytes]:
     offset = 0
     while True:
         chunk = await asyncio.to_thread(
-            run_storage.read_console, run_id, offset, _CHUNK_SIZE
+            storage.read_console, run_id, offset, _CHUNK_SIZE
         )
         if chunk:
             offset += len(chunk)
@@ -75,7 +75,7 @@ async def _tail_chunks(run_id: uuid.UUID) -> AsyncIterator[bytes]:
             continue
         if await asyncio.to_thread(_row_terminal, run_id):
             while chunk := await asyncio.to_thread(
-                run_storage.read_console, run_id, offset, _CHUNK_SIZE
+                storage.read_console, run_id, offset, _CHUNK_SIZE
             ):
                 offset += len(chunk)
                 yield chunk

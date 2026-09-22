@@ -118,14 +118,14 @@ _RUNS_PATH_NAME = frozenset({"runs_path"})
 _RUNS_PATH_ALLOWED_FILES = frozenset(
     {
         "pypsa_app/backend/settings.py",
-        "pypsa_app/backend/services/run_storage.py",
+        "pypsa_app/backend/services/runs/storage.py",
     }
 )
 
 
 def test_runs_path_is_confined_to_settings_and_run_storage() -> None:
     """`runs_path` never appears outside the two modules allowed to read it:
-    `run_storage.py` is the only reader, every caller goes through a run id
+    `runs/storage.py` is the only reader, every caller goes through a run id
     instead (`run_dir`, `console_log_path`, ...)."""
     offenders = {
         str(path.relative_to(SRC_ROOT)): hits

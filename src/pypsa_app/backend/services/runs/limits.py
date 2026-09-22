@@ -95,7 +95,7 @@ def ensure_run_vm_limits_sync(
     The flow engine runs `prepare`/`launch`/`monitor` on a plain worker
     thread with no event loop of its own, so `asyncio.run` is the common
     path. The thread fallback covers a caller that somehow already has one
-    running, mirroring `run_control._cancel_prefect_run_blocking`.
+    running, mirroring `control._cancel_prefect_run_blocking`.
     """
     coro = ensure_run_vm_limits(
         slots=slots, per_project=per_project, project_id=project_id

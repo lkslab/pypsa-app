@@ -26,9 +26,9 @@ from pypsa_app.backend.models import (
     RunStatus,
     SnakedispatchBackend,
 )
-from pypsa_app.backend.services import run_reconcile, run_storage
-from pypsa_app.backend.services.compute.local import LocalComputeBackend
-from pypsa_app.backend.services.run_status import (
+from pypsa_app.backend.services.runs import reconcile, storage
+from pypsa_app.backend.services.runs.compute.local import LocalComputeBackend
+from pypsa_app.backend.services.runs.status import (
     REASON_WORKER_LOST,
     TERMINAL_STATUSES,
 )
@@ -147,18 +147,18 @@ async def test_reconcile_readopts_a_live_job_and_finishes_completed(
         lambda p: p is not None and callbacks_fired.append(p.payload["status"]),
     )
 
-    reconcile_callbacks = await run_reconcile.reconcile_runs()
+    reconcile_callbacks = await reconcile.reconcile_runs()
     row = _wait_until_terminal(run.id)
 
     assert reconcile_callbacks == []  # the poller adopted, it settled nothing
     assert row.status is RunStatus.COMPLETED
     assert row.exit_code == 0
-    log_text = run_storage.read_console_tail(run.id, 1 << 20)
+    log_text = storage.read_console_tail(run.id, 1 << 20)
     assert "adopted-line" in log_text
     # One fresh terminal transition, no duplicate write: the adoption flow's
     # monitor fired the callback once and finalize's guard held.
     assert callbacks_fired == [RunStatus.COMPLETED.value]
-    assert await run_reconcile.reconcile_runs() == []
+    assert await reconcile.reconcile_runs() == []
 
 
 async def test_reconcile_crashes_worker_lost_when_no_process_exists(
@@ -168,7 +168,7 @@ async def test_reconcile_crashes_worker_lost_when_no_process_exists(
     install_fake_backend(monkeypatch, backend)
     run = _stale_running_run(db, workdir)  # no job ever created in the workdir
 
-    callbacks = await run_reconcile.reconcile_runs()
+    callbacks = await reconcile.reconcile_runs()
 
     assert [cb.payload for cb in callbacks] == [
         {"run_id": str(run.id), "status": "CRASHED"}

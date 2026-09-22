@@ -20,7 +20,7 @@ from pypsa_app.backend.services.agent.bundle import (
 )
 from pypsa_app.backend.services.agent.monitors import arm_monitor
 from pypsa_app.backend.services.projects.workdir import SESSION_RUNS_DIR
-from pypsa_app.backend.services.run_dispatch import get_user_backends
+from pypsa_app.backend.services.runs.dispatch import get_user_backends
 
 logger = logging.getLogger(__name__)
 
