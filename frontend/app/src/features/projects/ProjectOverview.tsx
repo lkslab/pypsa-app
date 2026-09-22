@@ -221,9 +221,7 @@ export default function ProjectOverview({ projectId }: { projectId: string }) {
             ) : (
               <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span>{workflowUrl}</span>
-                <Badge variant="secondary" className="text-xs font-normal">
-                  Custom
-                </Badge>
+                <Badge variant="secondary">Custom</Badge>
               </span>
             )
           ) : editable ? (
