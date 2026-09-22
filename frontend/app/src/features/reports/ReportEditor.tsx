@@ -114,9 +114,9 @@ export default function ReportEditor({
 
   const editable = canEdit(report.effective_role)
   // Read fresh at render time rather than memoized: the body's working truth
-  // is the editor itself (see the module doc comment above), not React
-  // state, so this is only ever as fresh as the next re-render — good enough
-  // for a menu item's disabled state, which isn't on the hot edit path.
+  // is the editor itself (see use-report-doc.ts's module doc comment), not
+  // React state, so this is only ever as fresh as the next re-render — good
+  // enough for a menu item's disabled state, which isn't on the hot edit path.
   const referencedNetworks = plotNetworks(editor)
 
   const onTitleChange = (value: string) => {
@@ -146,7 +146,11 @@ export default function ReportEditor({
                         kind: "swapNetwork",
                         projectId: report.project_id,
                         plotNetworks: referencedNetworks,
-                        swap: (from, to) => swapPlotNetwork(editor, from, to),
+                        // The dialog can outlive the editor it targets (a save's
+                        // conflict adoption, the tab closing while it's open), so
+                        // this guards against dispatching a transaction into a
+                        // destroyed ProseMirror view.
+                        swap: (from, to) => (editor.isDestroyed ? 0 : swapPlotNetwork(editor, from, to)),
                       })
                     }
                   >

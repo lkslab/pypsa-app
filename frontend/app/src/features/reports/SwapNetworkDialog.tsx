@@ -7,6 +7,7 @@
  * work, no separate save path of this dialog's own.
  */
 import { useEffect, useMemo, useState } from "react"
+import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -65,7 +66,14 @@ export function SwapNetworkDialog({
 
   const apply = () => {
     if (!canApply) return
-    swap(from, to)
+    // `swap` returns how many `::plot` nodes it rewrote; 0 means the editor
+    // moved out from under this dialog (a save's conflict adoption replaced
+    // the document, or the editor was torn down) between opening the dialog
+    // and clicking Swap, not that the swap silently succeeded.
+    const changed = swap(from, to)
+    if (changed === 0) {
+      toast.error("Nothing to swap — the report changed")
+    }
     onOpenChange(false)
   }
 
