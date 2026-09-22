@@ -37,7 +37,6 @@ from pypsa_app.backend.schemas.agent import (
     AgentSessionCreate,
     AgentSessionResponse,
     AgentSessionUpdate,
-    FigureRenderFailure,
     SkillActivate,
     TurnStartedResponse,
 )
@@ -48,11 +47,7 @@ from pypsa_app.backend.services.agent.artifacts import (
     peek_artifact,
 )
 from pypsa_app.backend.services.agent.capability import agent_capability
-from pypsa_app.backend.services.agent.figures import (
-    FIGURE_MEDIA,
-    figure_path,
-    record_render_failure,
-)
+from pypsa_app.backend.services.agent.figures import FIGURE_MEDIA, figure_path
 from pypsa_app.backend.services.agent.monitors import active_monitors
 from pypsa_app.backend.services.agent.session import (
     activate_skill as activate_skill_service,
@@ -249,22 +244,6 @@ def get_agent_figure(
     return FileResponse(path, media_type=media_type, headers=headers)
 
 
-@router.post(
-    "/sessions/{session_id}/figures/{figure_id}/render-failure", status_code=204
-)
-def report_figure_render_failure(
-    session_id: uuid.UUID,
-    figure_id: str,
-    body: FigureRenderFailure,
-    db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User, Depends(get_active_user)],
-) -> None:
-    """The browser couldn't render a `figure.json`. Post an event so the next
-    turn's history carries the failure. Owner only, like every other write here."""
-    session = _own_session(db, user, session_id)
-    record_render_failure(db, session, figure_id, body.error)
-
-
 @router.get("/sessions/{session_id}/artifacts/check")
 def check_session_artifacts(
     session_id: uuid.UUID,
@@ -281,7 +260,7 @@ def check_session_artifacts(
     run_prefix = (
         latest_bundle_run_id(db, session.id) if stage == "post-oracle" else None
     )
-    verdicts = check_artifacts(session.project, session.id, stage)
+    verdicts = check_artifacts(db, session, stage)
     report = verdicts["report.md"]
     tracker = verdicts["tracker.yaml"]
     return AgentArtifactCheckResponse(
@@ -306,7 +285,7 @@ def get_session_artifact(
     A fresh report.md/tracker.yaml stay unwritten.
     """
     session = _own_session(db, user, session_id)
-    content = peek_artifact(session.project, session.id, name)
+    content = peek_artifact(db, session, name)
     return ArtifactContent(name=name, content=content)
 
 

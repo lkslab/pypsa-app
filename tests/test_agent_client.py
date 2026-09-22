@@ -1,11 +1,18 @@
 """Agent service SSE client."""
 
+import json
+import sys
+
 import httpx
 import pytest
 import respx
 
 import pypsa_app.backend.settings as settings_module
-from pypsa_app.backend.services.agent.client import AgentServiceError, stream_turn
+from pypsa_app.backend.services.agent.client import (
+    AgentServiceError,
+    run_figure_script,
+    stream_turn,
+)
 
 SSE_BODY = 'event: text-delta\ndata: {"delta": "Hi"}\n\nevent: done\ndata: {}\n\n'
 
@@ -63,4 +70,64 @@ async def test_upstream_error_maps_to_502() -> None:
     )
     with pytest.raises(AgentServiceError) as err:
         _ = [e async for e in stream_turn({})]
+    assert err.value.status_code == 502
+
+
+def _figure_payload(tmp_path, script: str) -> dict:
+    return {
+        "user_id": "u1",
+        "script": script,
+        "exec": {
+            "python": sys.executable,
+            "timeout": 30,
+            "output_cap": 100_000,
+            "default_repo_url": "https://example.com/wf.git",
+            "dryrun_timeout": 30,
+        },
+        "project": {
+            "project_id": "p1",
+            "workflow_url": None,
+            "workdir": str(tmp_path),
+            "networks": [],
+        },
+    }
+
+
+async def test_run_figure_script_local_runs_a_real_script_through_local_executor(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    monkeypatch.setattr(settings_module.settings, "mode", "local")
+    script = (
+        "import json\nimport sys\n"
+        "with open(sys.argv[1], 'w') as f:\n"
+        "    json.dump({'version': 1, 'option': {}, 'datasets': {}}, f)\n"
+    )
+
+    result = await run_figure_script(_figure_payload(tmp_path, script))
+
+    assert result["ok"] is True
+    assert json.loads(result["figure_json"]) == {
+        "version": 1,
+        "option": {},
+        "datasets": {},
+    }
+
+
+@respx.mock
+async def test_run_figure_script_unreachable_maps_to_503() -> None:
+    respx.post("http://agent:8000/figures/run").mock(
+        side_effect=httpx.ConnectError("boom")
+    )
+    with pytest.raises(AgentServiceError) as err:
+        await run_figure_script({})
+    assert err.value.status_code == 503
+
+
+@respx.mock
+async def test_run_figure_script_upstream_error_maps_to_502() -> None:
+    respx.post("http://agent:8000/figures/run").mock(
+        return_value=httpx.Response(500, text="boom")
+    )
+    with pytest.raises(AgentServiceError) as err:
+        await run_figure_script({})
     assert err.value.status_code == 502

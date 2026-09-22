@@ -22,6 +22,10 @@ export interface ChartFrameAttrs {
 export interface ChartFrameDefaults {
   title?: string | null
   subtitle?: string | null
+  /** A figure bundle's own `meta.json` caption, a plot kind has no equivalent
+   * (the registry's `frame_defaults` carries no caption), so a plot chart's
+   * defaults never set this. */
+  caption?: string | null
   /** The plot registry's own unit for the rendered frame, not shown by
    * name here, kept only so a caller can pass `frame_defaults` straight
    * through without picking it apart. */
@@ -110,6 +114,7 @@ export function ChartFrame({
 }) {
   const title = frame.title ?? defaults.title
   const subtitle = frame.subtitle ?? defaults.subtitle
+  const caption = frame.caption ?? defaults.caption
   const source = frame.source ?? defaults.source
 
   const patch = (key: FieldKey) => (value: string) => onFrameChange({ [key]: value || null })
@@ -139,7 +144,7 @@ export function ChartFrame({
       <Field
         field="caption"
         rawValue={frame.caption}
-        resolvedValue={frame.caption}
+        resolvedValue={caption}
         editable={editable}
         selected={selected}
         className="text-muted-foreground"

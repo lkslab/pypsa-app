@@ -9,7 +9,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import type { Editor } from "@tiptap/core"
 import { EditorContent } from "@tiptap/react"
 import { DragHandle } from "@tiptap/extension-drag-handle-react"
-import { Check, CloudOff, GripVertical, Loader2, MoreHorizontal, Trash2 } from "lucide-react"
+import { ArrowRightLeft, Check, CloudOff, GripVertical, Loader2, MoreHorizontal, Trash2 } from "lucide-react"
 import { DetailSkeleton } from "@/components/skeletons"
 import { IconButton } from "@/components/icon-button"
 import { IdentityBar } from "@/components/shell/IdentityBar"
@@ -25,6 +25,7 @@ import { formatRelative } from "@/lib/format"
 import { canEdit } from "@/lib/roles"
 import { showDialog } from "@/stores/dialogs"
 import { ReportProjectContext } from "./report-context"
+import { plotNetworks, swapPlotNetwork } from "./swap-network"
 import { Toc } from "./Toc"
 import { useReportDoc } from "./use-report-doc"
 
@@ -112,6 +113,11 @@ export default function ReportEditor({
   if (!report || !editor) return <DetailSkeleton />
 
   const editable = canEdit(report.effective_role)
+  // Read fresh at render time rather than memoized: the body's working truth
+  // is the editor itself (see use-report-doc.ts's module doc comment), not
+  // React state, so this is only ever as fresh as the next re-render, good
+  // enough for a menu item's disabled state, which isn't on the hot edit path.
+  const referencedNetworks = plotNetworks(editor)
 
   const onTitleChange = (value: string) => {
     setTitleDraft(value)
@@ -133,6 +139,24 @@ export default function ReportEditor({
                   <MoreHorizontal className="size-4" />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
+                  <DropdownMenuItem
+                    disabled={!editable || referencedNetworks.length === 0}
+                    onClick={() =>
+                      showDialog({
+                        kind: "swapNetwork",
+                        projectId: report.project_id,
+                        plotNetworks: referencedNetworks,
+                        // The dialog can outlive the editor it targets (a save's
+                        // conflict adoption, the tab closing while it's open), so
+                        // this guards against dispatching a transaction into a
+                        // destroyed ProseMirror view.
+                        swap: (from, to) => (editor.isDestroyed ? 0 : swapPlotNetwork(editor, from, to)),
+                      })
+                    }
+                  >
+                    <ArrowRightLeft className="size-4" />
+                    Swap network...
+                  </DropdownMenuItem>
                   <DropdownMenuItem
                     variant="destructive"
                     disabled={!editable}

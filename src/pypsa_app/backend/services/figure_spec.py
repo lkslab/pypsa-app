@@ -130,7 +130,7 @@ def render_findings(findings: list[Finding]) -> str:
 def _load_function_keys() -> frozenset[str]:
     global _keys_cache  # noqa: PLW0603
     if _keys_cache is None:
-        package = "pypsa_app.backend.services.agent"
+        package = "pypsa_app.backend.services"
         text = importlib.resources.files(package).joinpath(_KEYS_RESOURCE).read_text()
         payload = json.loads(text)
         _keys_cache = frozenset(payload["keys"])

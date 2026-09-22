@@ -1,7 +1,9 @@
-"""Agent network listing and promotion."""
+"""Agent network listing, ad hoc SQL query, and promotion."""
 
 import logging
+from pathlib import Path
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
@@ -14,9 +16,15 @@ from pypsa_app.backend.api.routes.agent.backchannel.auth import (
     require_editor,
 )
 from pypsa_app.backend.models import Network
-from pypsa_app.backend.schemas.agent import AgentNetworkPromotedResponse
+from pypsa_app.backend.schemas.agent import (
+    AgentNetworkListItem,
+    AgentNetworkPromotedResponse,
+    AgentNetworkQuery,
+    AgentNetworkQueryResponse,
+)
 from pypsa_app.backend.schemas.project import PromoteRequest
 from pypsa_app.backend.services.network_import import commit_imported_network
+from pypsa_app.backend.services.network_query import query_record
 from pypsa_app.backend.services.project_workdir import promote_network
 
 logger = logging.getLogger(__name__)
@@ -28,12 +36,44 @@ router = APIRouter()
 def list_agent_networks(
     db: Annotated[Session, Depends(get_db)],
     context: Annotated[TurnContext, Depends(get_turn_context)],
-) -> list[dict[str, str]]:
-    """Minimal network listing for the agent, scoped to the session's project."""
+) -> list[AgentNetworkListItem]:
+    """Network listing for the agent, scoped to the session's project.
+
+    A network whose record has gone from disk is omitted - it would 404 the
+    moment a query tried to reach it anyway.
+    """
     networks = db.scalars(
         select(Network).where(Network.project_id == context.project.id)
     ).all()
-    return [{"id": str(n.id), "name": n.name or ""} for n in networks]
+    return [
+        AgentNetworkListItem(id=n.id, name=n.name or "", record_path=n.record_path)
+        for n in networks
+        if not n.record_missing
+    ]
+
+
+@router.post("/networks/{network_id}/query")
+def query_agent_network(
+    network_id: UUID,
+    body: AgentNetworkQuery,
+    db: Annotated[Session, Depends(get_db)],
+    context: Annotated[TurnContext, Depends(get_turn_context)],
+) -> AgentNetworkQueryResponse:
+    """Run a read-only SQL query against a network's record.
+
+    404, same message either way, when the network is not in the session's
+    project or its record has gone from disk - a listing mismatch should not
+    let the model tell "not mine" apart from "record gone".
+    """
+    network = db.get(Network, network_id)
+    if (
+        network is None
+        or network.project_id != context.project.id
+        or network.record_missing
+    ):
+        raise HTTPException(404, "Network not found")
+    result = query_record(Path(network.record_path), body.sql)
+    return AgentNetworkQueryResponse(**result)
 
 
 @router.post("/networks/promote", status_code=201)

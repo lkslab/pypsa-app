@@ -17,6 +17,7 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentSession,
+    Network,
     Project,
     ProjectMember,
     ProjectRole,
@@ -300,7 +301,47 @@ def test_build_payload_project_maps_fields(monkeypatch: pytest.MonkeyPatch) -> N
         "project_id": str(project_id),
         "workflow_url": "https://github.com/PyPSA/pypsa-eur",
         "workdir": "/data/projects/x",
+        "networks": [],
     }
+
+
+def test_build_payload_networks_lists_present_records_and_skips_missing(
+    db: Session, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    project = Project(name="p")
+    db.add(project)
+    db.flush()
+    present_dir = tmp_path / "present"
+    present_dir.mkdir()
+    present = Network(
+        project_id=project.id,
+        filename="a.nc",
+        record_path=str(present_dir),
+        name="Present",
+    )
+    missing = Network(
+        project_id=project.id,
+        filename="b.nc",
+        record_path=str(tmp_path / "missing"),
+        name="Missing",
+    )
+    db.add_all([present, missing])
+    db.commit()
+
+    payload = turns._build_payload(
+        uuid.uuid4(),
+        uuid.uuid4(),
+        uuid.uuid4(),
+        [],
+        project.id,
+        Path("/data/x"),
+        db=db,
+    )
+
+    assert payload["project"]["networks"] == [
+        {"id": str(present.id), "name": "Present", "record_path": str(present_dir)}
+    ]
 
 
 def test_build_payload_model_resolution(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -510,6 +551,75 @@ def test_accumulator_replaces_figure_part_with_same_figure_id() -> None:
     ]
 
 
+def test_accumulator_folds_plot_event_into_plot_part() -> None:
+    acc = turns._PartsAccumulator()
+    acc.take(
+        TurnEvent(
+            "plot",
+            {
+                "kind": "capacity_mix",
+                "network_id": "n1",
+                "chart": "bar",
+                "params": {"step": "2030"},
+                "option": {},
+                "frame": {"columns": [], "rows": []},
+                "frame_defaults": {},
+                "directive": '::plot{kind="capacity_mix" network=n1}',
+            },
+        )
+    )
+
+    assert acc.parts == [
+        {
+            "type": "plot",
+            "kind": "capacity_mix",
+            "network_id": "n1",
+            "params": {"step": "2030"},
+            "directive": '::plot{kind="capacity_mix" network=n1}',
+        }
+    ]
+
+
+def test_accumulator_folds_custom_figure_regenerate_into_one_part() -> None:
+    """`create_figure` then `regenerate_figure` on the same figure_id (the
+    same rule the `figure` part already follows) replaces in place instead
+    of appending a second chip for the same bundle."""
+    acc = turns._PartsAccumulator()
+    acc.take(
+        TurnEvent(
+            "custom-figure",
+            {
+                "figure_id": "deadbeef",
+                "project_id": "p1",
+                "title": "Capacity mix",
+                "directive": '::figure{id="deadbeef"}',
+            },
+        )
+    )
+    acc.take(
+        TurnEvent(
+            "custom-figure",
+            {
+                "figure_id": "deadbeef",
+                "project_id": "p1",
+                "title": "Capacity mix (refreshed)",
+                "directive": '::figure{id="deadbeef"}',
+            },
+        )
+    )
+
+    custom_figure_parts = [p for p in acc.parts if p["type"] == "custom-figure"]
+    assert custom_figure_parts == [
+        {
+            "type": "custom-figure",
+            "figure_id": "deadbeef",
+            "project_id": "p1",
+            "title": "Capacity mix (refreshed)",
+            "directive": '::figure{id="deadbeef"}',
+        }
+    ]
+
+
 def test_accumulator_folds_output_event_into_output_part() -> None:
     """A subagent's `output` event carries its envelope verbatim into a part,
     letting the parent turn render or re-hydrate the child's structured
@@ -581,6 +691,7 @@ async def test_start_turn_passes_session_project_into_payload(
         "project_id": str(project.id),
         "workflow_url": "https://github.com/PyPSA/pypsa-eur",
         "workdir": str(project_dir(project)),
+        "networks": [],
     }
 
 

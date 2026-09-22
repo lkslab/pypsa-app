@@ -1,17 +1,20 @@
 """The report contract: typed Python spec for zygon's contracts/REPORT.schema.yaml.
 
-report.md is a session's deliverable: one title plus five sections, always in
-the same order, prose filled as capped bullets. `SECTIONS` transcribes the
-schema (section order, bullet limits, figure specs, stage gates) so it exists
-exactly once. `report_scaffold` renders the empty skeleton a fresh session
-starts from, `check_report` is the pure oracle (session dir in, `Verdict`
+report.md is a session's deliverable: one report row, five sections filled in
+a fixed order, prose capped as bullets. `SECTIONS` transcribes the schema
+(section order, bullet limits, figure specs, stage gates) so it exists
+exactly once. `report_scaffold` renders the empty skeleton a fresh session's
+report starts from, `check_report` is the pure oracle (text in, `Verdict`
 out), and `repair_report` restores a missing heading without touching prose.
 
 Ported from zygon's referee/check_report.py, replacing the loaded YAML dict
 with the SECTIONS spec below and the print-based Report with Verdict.
 
 Not ported from zygon, the --init/--repair CLI (callers own writing
-report_scaffold()'s output to disk).
+report_scaffold()'s output to the report row).
+
+The report's title lives on the `Report` row's own `name`, never in the
+markdown body, so there is no H1 to check here.
 
 Sections are matched by exact H2 heading text, never by an anchor. A slot's
 only identity while unfilled is its `*TODO (<slot-id>): ...*` line (see
@@ -19,6 +22,11 @@ only identity while unfilled is its `*TODO (<slot-id>): ...*` line (see
 in the section. Bullet counts and figure counts are checked at section level,
 not per slot, since nothing marks where inside a section one slot ends and
 the next begins once the TODO line is gone.
+
+A required figure is satisfied only by a `::plot{...}` or `::figure{...}`
+directive line (Tasks 2/3's deterministic plot and custom-figure syntax),
+deduped on the stripped line. A markdown image embed is not a figure, just
+prose -- it carries no special exemption from the bullets-only check either.
 """
 
 import re
@@ -35,8 +43,6 @@ from pypsa_app.backend.referee.citations import (
 )
 from pypsa_app.backend.referee.verdict import Stage, Verdict
 
-_TITLE_PLACEHOLDER = "<what the study is about>"
-_TITLE_SCAFFOLD = f"# {_TITLE_PLACEHOLDER}"
 _SCAFFOLD_NOTE = (
     "the five sections below are the report contract. Bullets only; "
     "confirmed content lands in its section the turn it is confirmed "
@@ -46,18 +52,12 @@ _SCAFFOLD_NOTE = (
 )
 _EXTRA_MARKER = '<!-- z:extra reason="..." -->'
 
-_EMBED_RE = re.compile(r"!\[[^\]]*\]\(([^)\s]+)\)")
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
 _FENCE_RE = re.compile(r"^\s*```")
 _BULLET_RE = re.compile(r"^- \S")
 _EXTRA_RE = re.compile(r'<!--\s*z:extra\s+reason\s*=\s*"([^"]*)"\s*-->')
 _TODO_RE = re.compile(r"^\*TODO \(([a-z0-9-]+)\): .*\*$")
 _DIRECTIVE_RE = re.compile(r"^::(plot|figure)\{.*\}\s*$")
-# A figure's own italic caption line, e.g. `*the run's solved network*`. The
-# scaffold's figure TODO asks for exactly one of these directly after each
-# embed or directive, and only in that position does it carry no bullet
-# content to check.
-_CAPTION_RE = re.compile(r"^\*[^*].*\*$")
 _STAGE_ORDER: tuple[Stage, ...] = ("scoping", "pre-bundle", "post-oracle")
 _H2_LEVEL = 2
 
@@ -102,7 +102,7 @@ class SlotSpec(BaseModel):
 
 
 class FigureSpec(BaseModel):
-    """One required figure: embedded in its section, or given as a directive."""
+    """One required figure: a `::plot{...}`/`::figure{...}` directive line."""
 
     id: str
     shows: str = ""
@@ -256,10 +256,9 @@ def _todo_line(slot_id: str, text: str) -> str:
 def _figure_todo(fig: FigureSpec) -> str:
     """The scaffold's instruction for one required figure slot."""
     return (
-        f"{fig.shows} -- write figure.json and call attach_figure, embed "
-        f"the figure here as `![<what it shows>](figures/<figure_id>)` "
-        f"using the figure_id it returns, and follow it with one italic "
-        f"caption line."
+        f"{fig.shows} -- put one `::plot{{...}}` line here (render_plot "
+        f'returns the exact line) or one `::figure{{id="..."}}` line from '
+        f'create_figure, with a caption="..." attribute.'
     )
 
 
@@ -273,10 +272,13 @@ def _section_todos(sec: SectionSpec) -> list[tuple[str, str]]:
     return todos
 
 
-def report_scaffold(title: str | None = None) -> str:
-    """Render the empty skeleton a fresh session's report.md starts from."""
-    out = [f"# {title}" if title else _TITLE_SCAFFOLD]
-    out += _comment(f"z:scaffold -- {_SCAFFOLD_NOTE}")
+def report_scaffold() -> str:
+    """Render the empty skeleton a fresh session's report starts from.
+
+    No title line: the report's name lives on the `Report` row, not in the
+    markdown body.
+    """
+    out = _comment(f"z:scaffold -- {_SCAFFOLD_NOTE}")
     for sec in SECTIONS:
         out += ["", sec.heading, ""]
         out += [_todo_line(slot_id, text) for slot_id, text in _section_todos(sec)]
@@ -352,89 +354,50 @@ def _section_bullets(
 ) -> tuple[list[int], list[str]]:
     """(per-bullet word counts, offending lines) for a section's whole body.
 
-    TODO lines and directive lines are transparent to this scan, exactly as
-    an image embed already was. They carry no prose to check. An italic
-    caption line is transparent too, but only directly after the embed or
-    directive line it captions. A blank line between the two still counts
-    as directly after (the idiomatic `![...]`, blank line, `*caption*`
-    form), so `prev` tracks the last non-blank line, not the literal
-    previous one. A free-floating italic paragraph elsewhere is still prose
-    where bullets belong.
+    TODO lines and directive lines are transparent to this scan, they carry
+    no prose to check. Anything else, including a markdown image embed, is
+    prose where bullets belong.
     """
     bullets: list[int] = []
     bad: list[str] = []
     fenced = False
-    prev = ""
     for line in _strip_comments(lines[span[0] + 1 : span[1]]):
         if _FENCE_RE.match(line):
             fenced = not fenced
-            if line.strip():
-                prev = line
             continue
-        is_caption = _CAPTION_RE.match(line) and (
-            _EMBED_RE.search(prev) or _DIRECTIVE_RE.match(prev)
-        )
         skip = (
             fenced
             or _HEADING_RE.match(line)
             or _TODO_RE.match(line)
             or _DIRECTIVE_RE.match(line)
-            or is_caption
         )
-        if not skip:
-            text = _EMBED_RE.sub(" ", line)
-            if text.strip():
-                if _BULLET_RE.match(line):
-                    bullets.append(len(text.strip()[1:].split()))
-                elif line[:1] in (" ", "\t") and bullets:
-                    bullets[-1] += len(text.split())
-                else:
-                    bad.append(line.strip())
-        if line.strip():
-            prev = line
+        if not skip and line.strip():
+            if _BULLET_RE.match(line):
+                bullets.append(len(line.strip()[1:].split()))
+            elif line[:1] in (" ", "\t") and bullets:
+                bullets[-1] += len(line.split())
+            else:
+                bad.append(line.strip())
     return bullets, bad
 
 
 # ── figure checks ────────────────────────────────────────────────────────────
-def _figure_satisfactions(body: list[str], sdir: Path) -> tuple[int, list[str]]:
-    """(distinct satisfying figures, reasons a candidate embed fell short).
+def _figure_satisfactions(body: list[str]) -> int:
+    """Count of distinct due figures satisfied in a section's body.
 
-    A line satisfies a due figure either as a `::plot{...}`/`::figure{...}`
-    directive, or as a markdown embed resolving under sdir/figures/ (today's
-    attach_figure flow). A src that resolves outside sdir/figures (`../`
-    traversal, an absolute path, or another session file such as
-    report.md) never counts, only an attached figure does. A TODO line is
-    never scanned, since its own instructional text names the embed pattern
-    (`![<what it shows>](figures/<figure_id>)`) as an example, not a real
-    embed. Two identical embeds or directive lines count once, not twice,
-    since dedup is on the resolved figure path or the directive text, not
-    the line. Reasons may echo the model-authored src verbatim, and no
-    server-side path is ever included.
+    A line satisfies a due figure only as a `::plot{...}`/`::figure{...}`
+    directive; a markdown image embed is not a figure, just prose. Two
+    identical directive lines count once, not twice, dedup is on the
+    stripped line. A TODO line is never scanned, since its own instructional
+    text names the directive syntax as an example, not a real one.
     """
-    figures_root = (sdir / "figures").resolve()
     satisfied: set[str] = set()
-    reasons: list[str] = []
     for line in _strip_comments(body):
         if _TODO_RE.match(line):
             continue
         if _DIRECTIVE_RE.match(line):
             satisfied.add(line.strip())
-            continue
-        embeds = _EMBED_RE.findall(line)
-        for src in embeds:
-            if src.startswith(("http://", "https://")):
-                reasons.append(f"{src} is an external link, not an attached figure")
-                continue
-            path = (sdir / src).resolve()
-            if not path.is_relative_to(figures_root):
-                reasons.append(f"{src} does not resolve under the session's figures/")
-                continue
-            if not path.is_file():
-                reasons.append(f"{src} has no file there")
-                continue
-            satisfied.add(str(path))
-            break
-    return len(satisfied), reasons
+    return len(satisfied)
 
 
 # ── the survey: per-section facts, computed once ────────────────────────────
@@ -477,14 +440,12 @@ class _SectionEntry:
     bullets: list[int] = field(default_factory=list)
     bad: list[str] = field(default_factory=list)
     fig_hits: int = 0
-    fig_reasons: list[str] = field(default_factory=list)
 
 
 def _survey_sections(
     lines: list[str],
     spans: dict[str, tuple[int, int]],
     todo_idx: dict[str, int],
-    sdir: Path,
 ) -> list[_SectionEntry]:
     """Per-section facts: open TODOs, bullet counts, figure satisfactions."""
     out: list[_SectionEntry] = []
@@ -502,12 +463,12 @@ def _survey_sections(
         entry.bullets, entry.bad = _section_bullets(lines, span)
         if sec.figures:
             body = lines[span[0] + 1 : span[1]]
-            hits, entry.fig_reasons = _figure_satisfactions(body, sdir)
+            hits = _figure_satisfactions(body)
             open_figs = sum(1 for fig in sec.figures if fig.id in entry.open_todos)
             # each figure slot whose TODO line is still there is guaranteed
-            # unfilled, whatever embeds/directives happen to sit elsewhere in
-            # the section. Per-figure identity is gone, but a forgotten
-            # TODO line still blocks that one slot.
+            # unfilled, whatever directives happen to sit elsewhere in the
+            # section. Per-figure identity is gone, but a forgotten TODO
+            # line still blocks that one slot.
             entry.fig_hits = min(hits, len(sec.figures) - open_figs)
     return out
 
@@ -560,25 +521,6 @@ def _incomplete_detail(entry: _SectionEntry) -> str:
 
 
 # ── the check ────────────────────────────────────────────────────────────────
-def _check_title(
-    heads: list[tuple[int, int, str]], stage: Stage, verdict: Verdict
-) -> None:
-    h1 = next((t for _, level, t in heads if level == 1), None)
-    if h1 is None:
-        verdict.fail("title", "no H1 -- the first line names what the study is about")
-    elif _TITLE_PLACEHOLDER in h1:
-        if stage == "scoping":
-            verdict.warn("title", f"title is still the scaffold placeholder ({h1!r})")
-        else:
-            verdict.fail(
-                "title",
-                f"title is still the scaffold placeholder ({h1!r}) -- "
-                f"replace it with what the study is about",
-            )
-    else:
-        verdict.ok("title", f"{h1!r}")
-
-
 def _check_headings(
     spans: dict[str, tuple[int, int]],
     order: list[str],
@@ -633,7 +575,7 @@ def _check_format(survey: list[_SectionEntry], verdict: Verdict) -> None:
     """Bullets only, capped, holds wherever content exists, at every stage.
 
     A section with no text slot of its own (Validation) carries no bullet
-    contract at all. Its figures and captions are never scanned here.
+    contract at all. Its figures are never scanned here.
     """
     for entry in survey:
         if entry.span is None or not _section_text_slots(entry.sec):
@@ -728,28 +670,20 @@ def _check_due_figures(
     if due == 0:
         return
     if entry.fig_hits >= due:
-        verdict.ok(f"figures-{sec.id}", f"{entry.fig_hits}/{due} figures embedded")
+        verdict.ok(f"figures-{sec.id}", f"{entry.fig_hits}/{due} figures satisfied")
         return
     shows = "; ".join(fig.shows or fig.id for fig in sec.figures)
     open_fig_ids = sorted(fig.id for fig in sec.figures if fig.id in entry.open_todos)
-    parts = []
-    if entry.fig_reasons:
-        parts.append("; ".join(dict.fromkeys(entry.fig_reasons)))
-    if open_fig_ids:
-        parts.append(
-            f"{len(open_fig_ids)} TODO line(s) still there: {', '.join(open_fig_ids)}"
-        )
     detail = (
-        "; ".join(parts)
-        if parts
-        else "no image embedded and no ::plot/::figure directive line found"
+        f"{len(open_fig_ids)} TODO line(s) still there: {', '.join(open_fig_ids)}"
+        if open_fig_ids
+        else "no ::plot/::figure directive line found"
     )
     verdict.fail(
         f"figures-{sec.id}",
-        f"{sec.heading} needs {due} figures embedded ({shows}) -- markdown "
-        f"image syntax pointing at a file that exists under the session's "
-        f"figures/, or a `::plot{{...}}` / `::figure{{...}}` directive "
-        f"line; found {entry.fig_hits}: {detail}",
+        f"{sec.heading} needs {due} figures ({shows}) -- one `::plot{{...}}` "
+        f"/ `::figure{{...}}` directive line per figure; found "
+        f"{entry.fig_hits}: {detail}",
     )
 
 
@@ -774,8 +708,7 @@ def _check_closing_paragraph(
             (
                 span[0] + 1 + k
                 for k, ln in enumerate(body)
-                if not _TODO_RE.match(ln)
-                and (_EMBED_RE.search(ln) or _DIRECTIVE_RE.match(ln))
+                if not _TODO_RE.match(ln) and _DIRECTIVE_RE.match(ln)
             ),
             default=-1,
         )
@@ -876,35 +809,27 @@ def _check_refs(text: str, knowledge_root: Path | None, verdict: Verdict) -> Non
 
 
 def check_report(
-    sdir: Path,
+    text: str,
     stage: Stage,
     knowledge_root: Path | None = None,
 ) -> Verdict:
-    """Validate sdir/report.md against SECTIONS for the given stage.
+    """Validate a report's markdown text against SECTIONS for the given stage.
 
-    knowledge_root=None turns the refs-unresolvable check into a SKIP.
+    knowledge_root=None turns the refs-unresolvable check into a SKIP. An
+    empty string is checked like any other text -- there is no "report
+    missing" case, the report row always has a body, even if it is "".
     """
     verdict = Verdict(checker="report")
-    report_path = sdir / "report.md"
-    if not report_path.is_file():
-        verdict.fail(
-            "report-missing",
-            "report.md does not exist -- write report_scaffold()'s output there first",
-        )
-        return verdict
-
-    text = report_path.read_text()
     lines = text.split("\n")
     heads = _headings_of(lines)
     spans, order = _sections_of(lines, heads)
     contract = [sec.heading for sec in SECTIONS]
 
-    _check_title(heads, stage, verdict)
     _check_headings(spans, order, contract, verdict)
     _check_stray_headings(lines, heads, contract, verdict)
 
     todo_idx = _todo_index(lines)
-    survey = _survey_sections(lines, spans, todo_idx, sdir)
+    survey = _survey_sections(lines, spans, todo_idx)
 
     _check_format(survey, verdict)
     _check_fill_order(survey, verdict)
@@ -932,22 +857,21 @@ def _ensure_heading(lines: list[str], sec: SectionSpec, contract: list[str]) -> 
     return True
 
 
-def repair_report(sdir: Path) -> Verdict:
-    """Restore a section's missing heading into sdir/report.md. Never touches prose."""
-    verdict = Verdict(checker="report")
-    report_path = sdir / "report.md"
-    if not report_path.is_file():
-        verdict.fail("report-missing", "report.md does not exist")
-        return verdict
+def repair_report(text: str) -> tuple[str, Verdict]:
+    """Restore a section's missing heading in ``text``. Never touches prose.
 
-    lines = report_path.read_text().split("\n")
+    Returns the repaired text alongside the verdict -- the caller owns
+    writing it back (to the report row, via `save_report`).
+    """
+    verdict = Verdict(checker="report")
+    lines = text.split("\n")
     contract = [sec.heading for sec in SECTIONS]
     added = [sec.heading for sec in SECTIONS if _ensure_heading(lines, sec, contract)]
 
     if not added:
         verdict.ok("repair", "nothing missing")
-        return verdict
+        return text, verdict
 
-    report_path.write_text("\n".join(lines).rstrip() + "\n")
+    repaired = "\n".join(lines).rstrip() + "\n"
     verdict.ok("repair", "restored " + ", ".join(added))
-    return verdict
+    return repaired, verdict

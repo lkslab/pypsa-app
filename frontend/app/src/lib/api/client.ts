@@ -78,12 +78,15 @@ export type PlotFrameDefaults = Schemas["PlotFrameDefaults"]
 export type PlotKindInfo = Schemas["PlotKindInfo"]
 export type PlotKindsResponse = Schemas["PlotKindsResponse"]
 export type PlotParamFieldInfo = Schemas["PlotParamFieldInfo"]
+export type FigureMetaResponse = Schemas["FigureMetaResponse"]
 export type MessagePart = NonNullable<AgentMessageParts["parts"]>[number]
 export type ToolCallPart = Extract<MessagePart, { type: "tool-call" }>
 export type ReportRefPart = Extract<MessagePart, { type: "report-ref" }>
 export type RunRefPart = Extract<MessagePart, { type: "run-ref" }>
 export type ChangeCardPart = Extract<MessagePart, { type: "change-card" }>
 export type FigurePart = Extract<MessagePart, { type: "figure" }>
+export type PlotPart = Extract<MessagePart, { type: "plot" }>
+export type CustomFigurePart = Extract<MessagePart, { type: "custom-figure" }>
 export type SubagentRefPart = Extract<MessagePart, { type: "subagent-ref" }>
 
 export class ApiError extends Error {

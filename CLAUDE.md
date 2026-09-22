@@ -92,7 +92,10 @@ Raw compose (what the Makefile wraps): `docker compose -f compose/compose.yaml -
 `agent` both read it, and the app refuses to boot on a mismatch with the agent's own report. It
 defaults to `unsafe-process` (tool calls run unsandboxed); the launcher's own `local_runtime`
 (`compose/snakedispatch.config.yaml`, `SNAKEDISPATCH_LOCAL_RUNTIME` overrides it) defaults the same
-way for runs. `compose/compose.sandbox.yaml` is an opt-in overlay switching both to `microvm`,
+way for runs. The `agent` container also bind-mounts `data/networks` read-only, at the same
+absolute path `record_path` stores, so every exec tool call and the figure-script runner can read
+a project's promoted network records without ever writing to them.
+`compose/compose.sandbox.yaml` is an opt-in overlay switching both to `microvm`,
 picked up only on a host with `/dev/kvm`: the Makefile probes
 `KVM_GID := $(shell test -e /dev/kvm && stat -c %g /dev/kvm)` (GNU `stat`; empty, hence no overlay,
 on any host without the device — including a Mac, where `stat -c` isn't even the right flag) and
@@ -224,10 +227,14 @@ datarecord; `backend/services/project_workdir.py` is the only module allowed to 
 Import direction is a mechanical gate, not just a stated rule: `[tool.importlinter]` in
 `pyproject.toml` holds the layering and cross-package contracts, enforced by the `lint-imports`
 pre-commit hook. The backend imports the agent package only through `agent/contract.py`, the one
-eager import surface, plus a lazy edge and a sanctioned referee exception: `services/agent/client.py`'s
-local-mode transport lazily imports `agent.loop`, and `referee/citations.py` imports `agent.knowledge`
-and `agent.registry` at module scope so citations resolve through the same loaders and policy registry
-as retrieval. The
+eager import surface, plus lazy edges and sanctioned referee exceptions: `referee/citations.py`
+imports `agent.knowledge` and `agent.registry` at module scope so citations resolve through the same
+loaders and policy registry as retrieval; `services/agent/client.py`'s local-mode transport lazily
+imports `agent.loop` (iterating the turn generator directly) and `agent.figure_run` (driving the
+shared figure-script runner with a `LocalExecutor`); `services/agent/session.py` imports
+`agent.skills.is_known_skill` so the session route and the back channel share one validation
+identity; `services/agent/subagents.py` imports `agent.subagents.DEPTH_CAP` so the dispatch service
+and the dispatcher tool agree on one nesting bound. The
 agent package imports the launcher only through its control, host and image modules
 (`snakedispatch.control`, `snakedispatch.vmhost`, `snakedispatch.vmimage`) and, until issue #95
 lands, the microVM transport's home constant (`snakedispatch.transports.microvm.GUEST_HOME`).
@@ -275,9 +282,13 @@ are `.pypsa-app/` content plus an idempotent `.pypsa-app/` line in `.git/info/ex
 only unregisters. Identity lives in `.pypsa-app/project.json`, so a moved directory reattaches to
 the same project row on re-registration. App-owned
 state lives in a git-excluded `.pypsa-app/` inside it (`project.json`, promoted networks, the run
-control files snakedispatch writes). For a provisioned project the `.pypsa-app/` container is created
+control files snakedispatch writes, and project-owned figure bundles under `figures/<id>/`, each
+holding `figure.json`, `generate.py` and `meta.json`). A session's own figures — opaque uploads a
+tool call drops into chat, `.png`/`.svg` only — live under its own session dir instead, distinct
+from a project-owned bundle. For a provisioned project the `.pypsa-app/` container is created
 eagerly at project creation (and the session dir at session creation), so the assistant's artifacts
-(report.md, tracker.yaml) work before any workflow clone; the workflow checkout is cloned lazily
+(the `report.md` artifact, which is the session's report row rather than a bare session-dir file;
+tracker.yaml) work before any workflow clone; the workflow checkout is cloned lazily
 (`create_workspace`, an init+fetch into the pre-existing container) and only runs and config writes
 gate on it via `has_workflow_clone`, never artifact or figure ops. Listings and file resolution hide
 every dot-prefixed segment, so `.pypsa-app/`, `.git/` and `.snakemake/` never surface through the API.

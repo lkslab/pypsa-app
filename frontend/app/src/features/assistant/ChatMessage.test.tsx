@@ -8,12 +8,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { MessagePart } from "@/lib/api/client"
 import { useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
-import { LIST_META, RUN, stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
+import { LIST_META, RUN, stubClipboard, stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
+import { PlotDataProvider } from "@/features/reports"
 import { ChatMessage } from "./ChatMessage"
 import type { TurnView } from "./turn"
 
-// A json figure part renders FigureCard, which mounts an EChart. Stand in for
-// the real module the same way EChart.test.tsx does, since jsdom cannot render one.
+// A plot or custom-figure part renders through ChartPartCard, which mounts an
+// EChart. Stand in for the real module the same way EChart.test.tsx does,
+// since jsdom cannot render one.
 vi.mock("echarts", () => ({
   init: vi.fn(() => ({ setOption: vi.fn(), dispose: vi.fn(), resize: vi.fn(), dispatchAction: vi.fn() })),
 }))
@@ -26,19 +28,30 @@ function assistantTurn(parts: MessagePart[]): TurnView {
 }
 
 function renderTurn(view: TurnView) {
-  return render(<ChatMessage view={view} />, { wrapper: wrapper(testQueryClient()) })
+  return render(
+    <PlotDataProvider>
+      <ChatMessage view={view} />
+    </PlotDataProvider>,
+    { wrapper: wrapper(testQueryClient()) },
+  )
 }
 
 function eventTurn(parts: MessagePart[]): TurnView {
   return { id: "e2", sessionId: "s1", role: "event", status: "complete", parts }
 }
 
+let restoreClipboard: (() => void) | undefined
+
 beforeEach(() => {
   useTabStore.setState({ projects: {}, activeProjectId: "p1" })
   useWorkspaceLayout.setState({ subagentSessions: {} })
 })
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  restoreClipboard?.()
+  restoreClipboard = undefined
+})
 
 describe("ChatMessage parts", () => {
   it("renders a run-ref part as a chip linking to the run", async () => {
@@ -149,7 +162,7 @@ describe("ChatMessage parts", () => {
     expect(open).toHaveAttribute("rel", "noreferrer")
   })
 
-  it("renders an html figure part as a sandboxed iframe", () => {
+  it("renders nothing for a non-image figure part", () => {
     stubFetch()
     renderTurn(
       assistantTurn([
@@ -163,56 +176,99 @@ describe("ChatMessage parts", () => {
       ]),
     )
 
-    const iframe = document.querySelector("iframe")
-    expect(iframe).not.toBeNull()
-    expect(iframe).toHaveAttribute("src", "/api/v1/agent/sessions/s1/figures/def456.html")
-    expect(iframe).toHaveAttribute("sandbox", "allow-scripts")
+    expect(document.querySelector("iframe")).toBeNull()
+    expect(screen.queryByRole("img")).not.toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: "Open" })).not.toBeInTheDocument()
   })
 
-  it("offers an Open link for an html figure too", () => {
-    stubFetch()
-    renderTurn(
-      assistantTurn([
-        {
-          type: "figure",
-          figure_id: "def456.html",
-          name: "Interactive map",
-          caption: "",
-          media_type: "text/html",
-        },
-      ]),
-    )
+  const NETWORK_ID = "44444444-4444-4444-4444-444444444444"
 
-    const open = screen.getByRole("link", { name: "Open" })
-    expect(open).toHaveAttribute("href", "/api/v1/agent/sessions/s1/figures/def456.html")
-    expect(open).toHaveAttribute("target", "_blank")
-  })
-
-  it("routes a json figure part to FigureCard instead of the image/iframe path", async () => {
+  it("renders a plot part as a chart from the batch response and copies its directive", async () => {
     const fetch = stubFetch()
-    fetch.route("/api/v1/agent/sessions/s1/figures/fig1", {
+    fetch.route("/api/v1/plots/batch", {
+      results: {
+        "0": {
+          ok: {
+            kind: "capacity",
+            network_id: NETWORK_ID,
+            chart: "bar",
+            params: {},
+            option: { series: [{ type: "bar", name: "Gas", data: [1] }] },
+            frame: { columns: ["a"], rows: [[1]] },
+            frame_defaults: { title: "capacity default title", subtitle: null, unit: "MW" },
+          },
+        },
+      },
+    })
+    fetch.route(`/api/v1/networks/${NETWORK_ID}`, {
+      id: NETWORK_ID,
+      filename: "base.nc",
+      name: "Base case",
+      created_at: "2026-01-01T00:00:00Z",
+      project_id: "p1",
+      effective_role: "editor",
+      record_missing: false,
+    })
+    fetch.route(`/api/v1/networks/${NETWORK_ID}/components/Carrier`, {
+      columns: [],
+      component: "Carrier",
+      data: [],
+      dtypes: {},
+      index: [],
+      limit: 500,
+      offset: 0,
+      total: 0,
+    })
+    const user = userEvent.setup()
+    renderTurn(
+      assistantTurn([
+        {
+          type: "plot",
+          kind: "capacity",
+          network_id: NETWORK_ID,
+          params: {},
+          directive: "::plot{kind=capacity network=base}",
+        },
+      ]),
+    )
+
+    expect(await screen.findByText("capacity default title")).toBeInTheDocument()
+    // Stubbed only now: `userEvent.setup()` installs its own clipboard stub on
+    // first use, which would otherwise clobber this one.
+    const { writeText, restore } = stubClipboard()
+    restoreClipboard = restore
+    await user.click(screen.getByRole("button", { name: "Copy directive" }))
+    expect(writeText).toHaveBeenCalledWith("::plot{kind=capacity network=base}")
+  })
+
+  it("renders a custom-figure part as the project figure bundle", async () => {
+    const fetch = stubFetch()
+    fetch.route("/api/v1/projects/p1/figures/fig1/figure.json", {
       version: 1,
-      option: { series: [] },
+      option: { series: [{ type: "bar", name: "Gas", data: [1, 2] }] },
       datasets: {},
+    })
+    fetch.route("/api/v1/projects/p1/figures/fig1/meta.json", {
+      title: "Custom bundle",
+      networks: "custom",
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
     })
     renderTurn(
       assistantTurn([
         {
-          type: "figure",
+          type: "custom-figure",
           figure_id: "fig1",
-          name: "Load duration curve",
-          caption: "2023 vs 2024",
-          media_type: "application/json",
+          project_id: "p1",
+          title: "Custom bundle",
+          directive: "::figure{id=fig1 project=p1}",
         },
       ]),
     )
 
-    expect(screen.getByText("Load duration curve")).toBeInTheDocument()
-    expect(screen.getByText("2023 vs 2024")).toBeInTheDocument()
-    expect(document.querySelector("iframe")).toBeNull()
-    expect(screen.queryByRole("img")).not.toBeInTheDocument()
+    expect(await screen.findByText("Custom bundle")).toBeInTheDocument()
     await waitFor(() =>
-      expect(fetch.requests.some((r) => r.path === "/api/v1/agent/sessions/s1/figures/fig1")).toBe(
+      expect(fetch.requests.some((r) => r.path === "/api/v1/projects/p1/figures/fig1/figure.json")).toBe(
         true,
       ),
     )

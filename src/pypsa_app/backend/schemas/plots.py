@@ -68,6 +68,13 @@ class PlotRenderResponse(BaseModel):
     frame_defaults: PlotFrameDefaults
 
 
+class AgentPlotRenderResponse(PlotRenderResponse):
+    """`PlotRenderResponse` plus the `::plot{...}` directive text the agent
+    can quote back into a chat message or a report."""
+
+    directive: str
+
+
 class PlotBatchSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

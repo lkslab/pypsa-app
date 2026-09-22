@@ -15,7 +15,7 @@ opens a socket), so `-m eval` alone still reports real skips instead of
 racing a turn against an unconfigured provider. One test in
 `test_figure_prompts.py` is deliberately exempted from the `eval` mark (by
 name, below) so it keeps running in the default suite: it is the structural
-proof that the other nine stay out.
+proof that the other cases stay out.
 """
 
 import asyncio
@@ -30,6 +30,7 @@ import uvicorn
 from sqlalchemy import select
 
 from pypsa_app.backend.api.routes.agent import router as agent_router
+from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.models import Project, ProjectMember, ProjectRole, User
 from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.settings import API_V1_PREFIX
@@ -67,18 +68,21 @@ def eval_model_env() -> tuple[str, str, str]:
 
 @pytest.fixture
 def app(app_factory) -> "FastAPI":
-    """The agent router in local mode, the app_factory default.
+    """The agent router plus the projects router, in local mode.
 
     The bundled knowledge tree is package data a bare checkout may not carry;
     every other in-process agent test points at this fixture tree instead.
     `agent_service_secret` signs the turn token the agent's own tool calls
-    (`write_file`, `attach_figure`, ...) carry back to this same app over the
+    (`write_file`, `create_figure`, ...) carry back to this same app over the
     back-channel; local mode never needs the agent-service URL, but the
     token signing key is unconditional, the same as every other in-process
-    agent test that actually runs a turn.
+    agent test that actually runs a turn. The projects router is mounted
+    too, so a case can fetch a created bundle's `figure.json` back to
+    validate it.
     """
     return app_factory(
         (agent_router, AGENT_PREFIX),
+        (projects_router, f"{API_V1_PREFIX}/projects"),
         knowledge_root=KNOWLEDGE_ROOT,
         agent_service_secret="eval-turn-secret",
     )

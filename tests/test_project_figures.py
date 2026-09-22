@@ -19,6 +19,7 @@ from pypsa_app.backend.models import Project, ProjectRole, User
 from pypsa_app.backend.services.project_workdir import (
     PROJECT_FIGURES_DIR,
     ensure_app_dir,
+    project_figure_dir,
     project_figure_json_path,
 )
 from pypsa_app.backend.utils.validation import InvalidPathError
@@ -32,6 +33,10 @@ from tests.helpers.users import (
 
 VALID_ID = "0123456789abcdef0123456789abcdef"
 FIGURE_JSON = b'{"version": 1, "option": {}, "datasets": {}}'
+META_JSON = (
+    b'{"title": "t", "networks": "custom", '
+    b'"created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:00:00Z"}'
+)
 
 
 @pytest.fixture
@@ -65,8 +70,22 @@ def place_figure(
     return path
 
 
+def place_meta(
+    project: Project, figure_id: str = VALID_ID, body: bytes = META_JSON
+) -> Path:
+    """Hand-place a bundle's meta.json alongside its figure.json."""
+    path = ensure_app_dir(project) / PROJECT_FIGURES_DIR / figure_id / "meta.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(body)
+    return path
+
+
 def url(project: Project, figure_id: str) -> str:
     return f"/projects/{project.id}/figures/{figure_id}/figure.json"
+
+
+def meta_url(project: Project, figure_id: str) -> str:
+    return f"/projects/{project.id}/figures/{figure_id}/meta.json"
 
 
 # ---------------------------------------------------------------------------
@@ -169,5 +188,53 @@ def test_malformed_id_is_404_over_http(
     client: TestClient, project: Project, figure_id: str
 ) -> None:
     res = client.get(url(project, figure_id))
+
+    assert res.status_code == 404
+
+
+def test_malformed_id_404s_out_of_project_figure_dir_without_touching_the_filesystem(
+    project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def _boom(self: Path) -> bool:
+        msg = "filesystem touched during id validation"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr(Path, "is_file", _boom)
+    monkeypatch.setattr(Path, "exists", _boom)
+    monkeypatch.setattr(Path, "stat", _boom)
+
+    with pytest.raises(InvalidPathError, match="Figure not found"):
+        project_figure_dir(project, "not-hex-at-all-not-hex-at-all-x")
+
+
+# ---------------------------------------------------------------------------
+# meta.json
+# ---------------------------------------------------------------------------
+
+
+def test_hand_placed_meta_is_served_with_security_headers(
+    client: TestClient, project: Project
+) -> None:
+    place_meta(project)
+
+    res = client.get(meta_url(project, VALID_ID))
+
+    assert res.status_code == 200
+    assert res.content == META_JSON
+    assert res.headers["content-type"].startswith("application/json")
+    assert res.headers["content-disposition"] == "inline"
+    assert res.headers["x-content-type-options"] == "nosniff"
+
+
+def test_absent_meta_is_404(client: TestClient, project: Project) -> None:
+    res = client.get(meta_url(project, VALID_ID))
+
+    assert res.status_code == 404
+
+
+def test_meta_malformed_id_is_404_over_http(
+    client: TestClient, project: Project
+) -> None:
+    res = client.get(meta_url(project, f"{VALID_ID}.json"))
 
     assert res.status_code == 404

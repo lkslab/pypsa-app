@@ -16,6 +16,7 @@ import {
   ME,
   recordInvalidations,
   RUN,
+  stubClipboard,
   stubFetch,
   testQueryClient,
   VERSION,
@@ -69,18 +70,6 @@ const holdBack = (path: string, ms = 150) => {
     }
     return inner(input, init)
   })
-}
-
-/** Swaps in a recording clipboard and registers the original for restoring. */
-const stubClipboard = () => {
-  const writeText = vi.fn(() => Promise.resolve())
-  const original = Object.getOwnPropertyDescriptor(navigator, "clipboard")
-  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true })
-  restoreClipboard = () => {
-    if (original) Object.defineProperty(navigator, "clipboard", original)
-    else Reflect.deleteProperty(navigator, "clipboard")
-  }
-  return writeText
 }
 
 type AgentMessage = components["schemas"]["AgentMessageResponse"]
@@ -662,7 +651,8 @@ describe("ChatPane turn controls", () => {
   })
 
   it("shows when the turn landed and copies its text", async () => {
-    const writeText = stubClipboard()
+    const { writeText, restore } = stubClipboard()
+    restoreClipboard = restore
     setup({ messages: [answered] })
 
     expect(await screen.findByText(/17 Aug/)).toBeTruthy()
@@ -687,7 +677,8 @@ describe("ChatPane turn controls", () => {
   })
 
   it("copies what a stopped turn managed to write", async () => {
-    const writeText = stubClipboard()
+    const { writeText, restore } = stubClipboard()
+    restoreClipboard = restore
     setup({
       messages: [
         assistantMessage({

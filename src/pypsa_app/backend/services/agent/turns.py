@@ -19,7 +19,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import AgentMessage, AgentSession, utcnow
+from pypsa_app.backend.models import AgentMessage, AgentSession, Network, utcnow
 from pypsa_app.backend.services.agent.client import (
     AgentServiceError,
     TurnEvent,
@@ -171,6 +171,39 @@ def _model_block(
     return {"model": resolved_model, "api_key": api_key, "base_url": base_url}
 
 
+def exec_payload() -> dict[str, Any] | None:
+    """The turn payload's `exec` block, absent when exec is disabled instance-wide.
+
+    Shared with the figure-regeneration flow, which needs the same block to
+    hand the agent service's `/figures/run` route.
+    """
+    if not settings.agent_exec_active:
+        return None
+    return {
+        "python": settings.agent_exec_python,
+        "timeout": settings.agent_exec_timeout,
+        "output_cap": settings.agent_exec_output_cap,
+        "default_repo_url": settings.default_workflow_repo,
+        "dryrun_timeout": settings.agent_dryrun_timeout,
+    }
+
+
+def project_networks_payload(
+    db: Session, project_id: uuid.UUID
+) -> list[dict[str, str]]:
+    """A project's present networks (record on disk), as the agent-facing list.
+
+    Shared with the figure-regeneration flow, which needs the same list to
+    hand a bundle's script its read-only record mounts.
+    """
+    rows = db.query(Network).filter(Network.project_id == project_id).all()
+    return [
+        {"id": str(n.id), "name": n.name or "", "record_path": n.record_path}
+        for n in rows
+        if not n.record_missing
+    ]
+
+
 def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context into one payload
     session_id: uuid.UUID,
     message_id: uuid.UUID,
@@ -195,20 +228,19 @@ def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context i
         app_base_url = app_url
     else:
         app_base_url = settings.agent_app_url or settings.base_url
-    exec_config = None
-    if settings.agent_exec_active:
-        exec_config = {
-            "python": settings.agent_exec_python,
-            "timeout": settings.agent_exec_timeout,
-            "output_cap": settings.agent_exec_output_cap,
-            "default_repo_url": settings.default_workflow_repo,
-            "dryrun_timeout": settings.agent_dryrun_timeout,
-        }
-    # Every session lives in a project, so this block is never absent.
+    exec_config = exec_payload()
+    # Every session lives in a project, so this block is never absent. A
+    # session with no db (the resolve-off-loop path always has one, only unit
+    # tests exercise `_build_payload` directly with none) carries no networks
+    # rather than querying one.
+    networks: list[dict[str, str]] = []
+    if db is not None:
+        networks = project_networks_payload(db, project_id)
     project_info = {
         "project_id": str(project_id),
         "workflow_url": workflow_url,
         "workdir": str(workdir),
+        "networks": networks,
     }
     payload = {
         "session_id": str(session_id),
@@ -234,12 +266,17 @@ def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context i
     return payload
 
 
-# Event name -> (part type, fields copied from the event data). These three
-# events all just wrap a tool's back-channel reference into a display part.
+# Event name -> (part type, fields copied from the event data). These events
+# all just wrap a tool's back-channel reference into a display part.
 _REF_PARTS: dict[str, tuple[str, tuple[str, ...]]] = {
     "report-created": ("report-ref", ("report_id", "name")),
     "run-created": ("run-ref", ("run_id", "name")),
     "figure": ("figure", ("figure_id", "name", "caption", "media_type")),
+    "plot": ("plot", ("kind", "network_id", "params", "directive")),
+    "custom-figure": (
+        "custom-figure",
+        ("figure_id", "project_id", "title", "directive"),
+    ),
 }
 
 
@@ -290,13 +327,14 @@ class _PartsAccumulator:
             self.parts.append({"type": "output", "envelope": event.data})
 
     def _take_ref_part(self, event: TurnEvent) -> None:
-        """Append a `_REF_PARTS` chip, replacing a `figure` part sharing its
-        `figure_id` instead of appending a second chip for the same edit."""
+        """Append a `_REF_PARTS` chip, replacing a `figure`/`custom-figure`
+        part sharing its `figure_id` instead of appending a second chip for
+        the same edit or regenerate."""
         part_type, fields = _REF_PARTS[event.event]
         part = {"type": part_type} | {f: event.data.get(f, "") for f in fields}
-        if event.event == "figure":
+        if event.event in ("figure", "custom-figure"):
             for i, existing in enumerate(self.parts):
-                if existing["type"] == "figure" and existing.get(
+                if existing["type"] == part_type and existing.get(
                     "figure_id"
                 ) == part.get("figure_id"):
                     self.parts[i] = part

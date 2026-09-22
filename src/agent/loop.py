@@ -68,6 +68,9 @@ _REF_EVENTS: dict[str, tuple[str, str, str | None]] = {
     "ensure_baseline": ("run-created", "run_id", "created"),
     "attach_figure": ("figure", "figure_id", None),
     "submit_bundle": ("run-created", "run_id", None),
+    "render_plot": ("plot", "kind", None),
+    "create_figure": ("custom-figure", "figure_id", None),
+    "regenerate_figure": ("custom-figure", "figure_id", None),
 }
 
 

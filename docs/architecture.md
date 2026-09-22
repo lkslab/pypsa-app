@@ -76,9 +76,11 @@ Endpoints the agent service calls with a turn token.
 - `baseline.py`: Agent baseline run lookup and creation.
 - `bundle.py`: Agent bundle submission.
 - `configs.py`: Workflow clone config discovery, so the assistant knows what it can run.
-- `figures.py`: Agent figure storage: upload and replace-in-place.
+- `figure_bundles.py`: Custom figure bundles, uploaded over the back channel and served by the project route (`api/routes/projects.py`) and here alike.
+- `figures.py`: Agent figure storage: session-scoped `.png`/`.svg` uploads.
 - `monitors.py`: Explicit monitor arming, for a run or task the model did not itself start.
-- `networks.py`: Agent network listing and promotion.
+- `networks.py`: Agent network listing, ad hoc SQL query, and promotion.
+- `plots.py`: Agent plot discovery and render, over the same registry the public route uses (`api/routes/plots.py`).
 - `reports.py`: Agent report creation.
 - `runs.py`: Agent run creation and status.
 - `skills.py`: Model-proposed skill activation, only after the user confirms in chat.
@@ -87,6 +89,7 @@ Endpoints the agent service calls with a turn token.
 
 ### src/pypsa_app/backend/api/utils
 
+- `plots.py`: Shared HTTP-shape helper for the plot registry's render routes.
 - `streaming.py`: Shared HTTP streaming helpers.
 - `task.py`: Task access control for the API layer.
 
@@ -142,6 +145,7 @@ Pydantic schemas for API request/response models.
 - `backend.py`: Backend schemas.
 - `cache.py`: Cache response schemas
 - `common.py`: Common response schemas shared across routes
+- `figures.py`: Custom figure bundle schemas: what the project route and the agent's project-figure back channel serve for a `.pypsa-app/figures/<id>/` bundle.
 - `network.py`: Network response schemas
 - `plots.py`: Plot registry schemas: discovery, render request/response.
 - `project.py`: Project request and response schemas
@@ -159,6 +163,8 @@ Pydantic schemas for API request/response models.
 - `config_deviations.py`: Semantic config diff. Which knobs a config changes vs the workflow default.
 - `config_snapshot.py`: Capture the config file a run launched with, as a text snapshot.
 - `email.py`: Email notification service using SMTP.
+- `figure_bundles.py`: Custom figure bundles: `.pypsa-app/figures/<id>/` dirs holding `figure.json`, `generate.py` and `meta.json`, written and validated only by the api.
+- `figure_spec.py`: Validates a figure.json chart artifact: an ECharts option plus its datasets.
 - `guest_stat.py`: Decode guest-written pseudo-symlinks left behind by a run microVM.
 - `map_frames.py`: The map lens' time-varying metrics: energy balance per bus, flow per branch.
 - `map_geo.py`: The map lens' payload, one bus carrier's locations, branches, units and conversions.
@@ -169,6 +175,7 @@ Pydantic schemas for API request/response models.
 - `network_info.py`: Pure pypsa -> pandas extraction, no DB, no filesystem.
 - `network_load.py`: Loading a `pypsa.Network` back out of a record.
 - `network_queries.py`: Listing, filtering, and deleting network rows.
+- `network_query.py`: Read-only ad hoc SQL over a record, for the agent's `query_network` tool.
 - `network_registration.py`: Registering a network file that already lives on the user's own disk.
 - `project.py`: Project listing, creation and the cascade that empties one on delete.
 - `project_members.py`: Project-membership service: add, promote/demote, remove and search members.
@@ -198,18 +205,19 @@ Pydantic schemas for API request/response models.
 
 Agent-facing services: sessions, turns, figures, reports, artifacts.
 
-- `artifacts.py`: Artifact service: report.md, tracker.yaml, bundle.yaml under a session dir.
+- `artifacts.py`: Artifact service: report.md (the session's report row), tracker.yaml, bundle.yaml (both session-dir files).
 - `baseline.py`: Baseline runs: finding or dispatching a project's reference run per model.
 - `baseline_profile.py`: Baseline execution profiles: what a baseline run needs to invoke a model the same way its Snakefile does.
 - `bundle.py`: Turning a verified bundle into a normal app run.
 - `capability.py`: Whether the assistant is usable, and which models it may run.
 - `client.py`: HTTP client for the agent service. Mirrors the Snakedispatch client shape.
-- `figure_spec.py`: Validates a figure.json chart artifact: an ECharts option plus its datasets.
+- `errors.py`: Agent-session errors shared across modules that would otherwise cycle.
 - `figures.py`: Figures a turn drops into chat.
 - `history.py`: Turn a session's message log into the agent service's history entries.
 - `monitors.py`: The monitor state machine (arm, evaluate, expire, claim).
 - `resume.py`: Deliver a settled monitor's outcome into its session as a fresh turn.
 - `session.py`: Agent session lifecycle outside the routes, so the project cascade can reuse it.
+- `session_report.py`: A session's own report: one row, created lazily on first write.
 - `subagents.py`: Dispatch a subagent as a child session, one turn deep.
 - `turns.py`: Run agent turns in the background and buffer their events for the browser.
 - `workflow_configs.py`: Config files a workflow clone actually ships, so the assistant knows what it can run.
@@ -266,13 +274,17 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `deps.py`: Per-turn dependencies threaded through the agent's tools.
 - `executor.py`: Command execution seam for the agent service.
 - `figure_guide.py`: The chart figure guide, appended to the consultant's instructions.
+- `figure_run.py`: The figure-script runner: one script, one JSON output, shared by the `create_figure`/`regenerate_figure` tools and the human pill's regenerate flow.
+- `figure_tools.py`: Custom figure bundle tools plus the plain static-image attach.
 - `interview.py`: The assistant's instruction text, identity plus the interview method.
 - `knowledge.py`: Resolver for the assistant's knowledge base.
 - `knowledge_tools.py`: Retrieval tools over the assistant's knowledge base.
 - `llm.py`: Build a PydanticAI model from the per-turn config.
 - `loop.py`: Translate one PydanticAI run into the turn event protocol.
 - `main.py`: Agent service FastAPI app.
+- `plot_tools.py`: Plot registry tools: discovery and deterministic render, over the same registry the report page's own plot component draws from. Both only reach the app's back channel, so they need a project but no exec config.
 - `policy_tools.py`: Policy registry tools over `agent.registry`, ported from zygon's registry.py.
+- `project_dir.py`: Project-directory readiness: the exec/project prepare-gates and the "workspace not ready" refusal every project-scoped tool shares.
 - `registry.py`: Query the assistant's policy registry, ported from zygon's registry.py.
 - `runtime.py`: The tool-call execution runtime seam.
 - `sandbox.py`: The microVM runtime: `ExecRuntime` and `Executor` over the microsandbox SDK.

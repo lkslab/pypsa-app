@@ -96,6 +96,13 @@ export const keys = {
     "figure",
     figureId,
   ],
+  projectFigureMeta: (projectId: string | undefined, figureId: string | undefined) => [
+    "project",
+    projectId,
+    "figure",
+    figureId,
+    "meta",
+  ],
   /** One search's results, nested under the member list its own invalidation also covers. */
   memberLookup: (id: string | undefined, q: string) => ["project", id, "members", "lookup", q],
 
@@ -138,11 +145,6 @@ export const keys = {
   // site also covers a single session's own detail fetch.
   agentSession: (id: string | undefined) => ["agent-sessions", "detail", id],
   agentMessages: (sessionId: string | undefined) => ["agent-messages", sessionId],
-  agentFigure: (sessionId: string | undefined, figureId: string | undefined) => [
-    "agent-figure",
-    sessionId,
-    figureId,
-  ],
 
   agentLLMSettings: () => ["settings", "agent-llm"],
 }

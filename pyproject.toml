@@ -29,6 +29,10 @@ dependencies = [
     # are read by pandas, which needs openpyxl and pytables to do it.
     "pypsa[excel,hdf5]>=1.2.3,<2",
     "datarecord[pypsa] @ git+https://github.com/energy-models/datarecord@fb2640a11305522df801f3f4c8222329b45e38b6",
+    # Already installed transitively via datarecord; declared directly since
+    # services/network_query.py's `SET allowed_directories` lockdown needs
+    # >=1.2.
+    "duckdb>=1.2,<2",
     # datarecord collects non-DuckDB frames through narwhals' pyarrow backend
     # but does not declare pyarrow; only pypsa happens to pull it in today.
     "pyarrow>=21,<26",
@@ -126,7 +130,7 @@ where = ["src"]
 [tool.setuptools.package-data]
 "pypsa_app" = ["knowledge/**/*"]
 "pypsa_app.backend" = ["static/**/*"]
-"pypsa_app.backend.services.agent" = ["echarts_function_keys.json"]
+"pypsa_app.backend.services" = ["echarts_function_keys.json"]
 
 [tool.setuptools_scm]
 version_scheme = "no-guess-dev"
@@ -253,12 +257,15 @@ source_modules = ["pypsa_app"]
 forbidden_modules = ["agent"]
 # The sanctioned backend->agent edges. agent.contract is the one eager import
 # surface (session.py, subagents.py, client.py), client.py's local-mode
-# transport also takes agent.loop lazily, and referee/citations.py resolves
-# citations through the same knowledge loaders and policy registry as
-# retrieval.
+# transport also takes agent.loop lazily (and agent.figure_run/agent.executor
+# to drive the shared figure-script runner in-process), and
+# referee/citations.py resolves citations through the same knowledge loaders
+# and policy registry as retrieval.
 ignore_imports = [
     "pypsa_app.backend.services.agent.client -> agent.loop",
     "pypsa_app.backend.services.agent.client -> agent.contract",
+    "pypsa_app.backend.services.agent.client -> agent.executor",
+    "pypsa_app.backend.services.agent.client -> agent.figure_run",
     "pypsa_app.backend.services.agent.session -> agent.contract",
     "pypsa_app.backend.services.agent.subagents -> agent.contract",
     "pypsa_app.backend.referee.citations -> agent.knowledge",

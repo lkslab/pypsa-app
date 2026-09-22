@@ -49,7 +49,16 @@ class _RecordingExecutor:
     def __init__(self) -> None:
         self.calls: list[list[str]] = []
 
-    async def run(self, argv, cwd, timeout, output_cap, *, job="tool"):  # noqa: ASYNC109 matches the Executor protocol
+    async def run(
+        self,
+        argv,
+        cwd,
+        timeout,  # noqa: ASYNC109 matches the Executor protocol
+        output_cap,
+        *,
+        job="tool",
+        readonly_paths=(),
+    ):
         self.calls.append(argv)
         return ExecResult(
             stdout="ok", stderr="", exit_code=0, truncated=False, timed_out=False
@@ -914,6 +923,127 @@ async def test_attach_figure_emits_figure_event(tmp_path: Path) -> None:
     assert created["media_type"] == "image/png"
 
 
+@respx.mock
+async def test_render_plot_emits_plot_event() -> None:
+    network_id = "22222222-3333-4444-5555-666666666666"
+    directive = f'::plot{{kind="capacity_mix" network={network_id}}}'
+    respx.post("http://app:8000/api/v1/agent/plots/render").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "kind": "capacity_mix",
+                "network_id": network_id,
+                "chart": "bar",
+                "params": {},
+                "option": {},
+                "frame": {"columns": [], "rows": []},
+                "frame_defaults": {
+                    "title": "Capacity mix",
+                    "subtitle": None,
+                    "unit": None,
+                },
+                "directive": directive,
+            },
+        )
+    )
+
+    async def stream_model(messages, info: AgentInfo):
+        if len(messages) == 1:
+            args = json.dumps({"kind": "capacity_mix", "network": network_id})
+            yield {0: DeltaToolCall(name="render_plot", json_args=args)}
+        else:
+            yield "Here is the chart."
+
+    project = ProjectDirInfo(
+        project_id="dead0000-0000-0000-0000-000000000000",
+        workflow_url="http://repo",
+        workdir="/nonexistent",
+    )
+    turn_request = TurnRequest(
+        session_id="s1",
+        message_id="m1",
+        user_id="u1",
+        prompt="show me the capacity mix",
+        model=ModelConfig(
+            model="claude-sonnet-4-5",
+            api_key="k",
+            base_url="https://api.anthropic.com/v1/",
+        ),
+        app=AppConfig(base_url="http://app:8000", turn_token="tok"),
+        project=project,
+    )
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        events = [e async for e in turn_events(turn_request)]
+
+    created = next(d for n, d in events if n == "plot")
+    assert created["kind"] == "capacity_mix"
+    assert created["network_id"] == network_id
+    assert created["directive"] == directive
+
+
+@respx.mock
+async def test_create_figure_emits_custom_figure_event(tmp_path: Path) -> None:
+    project_id = "dead0000-0000-0000-0000-000000000000"
+    project_dir = tmp_path / "projects" / project_id
+    project_dir.mkdir(parents=True)
+    figure_id = "deadbeef" * 4
+    script = (
+        "import json, sys\n"
+        "json.dump({'version': 1, 'option': {}}, open(sys.argv[1], 'w'))\n"
+    )
+
+    respx.post("http://app:8000/api/v1/agent/project-figures").mock(
+        return_value=httpx.Response(
+            201,
+            json={
+                "figure_id": figure_id,
+                "project_id": project_id,
+                "title": "Capacity mix",
+                "directive": f'::figure{{id="{figure_id}"}}',
+            },
+        )
+    )
+
+    async def stream_model(messages, info: AgentInfo):
+        if len(messages) == 1:
+            args = json.dumps({"script": script, "title": "Capacity mix"})
+            yield {0: DeltaToolCall(name="create_figure", json_args=args)}
+        else:
+            yield "Here is the chart."
+
+    request = TurnRequest(
+        session_id="s1",
+        message_id="m1",
+        user_id="u1",
+        prompt="chart the capacity mix",
+        model=ModelConfig(
+            model="claude-sonnet-4-5",
+            api_key="k",
+            base_url="https://api.anthropic.com/v1/",
+        ),
+        app=AppConfig(base_url="http://app:8000", turn_token="tok"),
+        exec=ExecConfig(
+            python="python3",
+            timeout=30,
+            output_cap=4096,
+            default_repo_url="http://repo",
+            dryrun_timeout=300,
+        ),
+        project=ProjectDirInfo(
+            project_id=project_id, workflow_url="http://repo", workdir=str(project_dir)
+        ),
+    )
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        events = [e async for e in turn_events(request)]
+
+    created = next(d for n, d in events if n == "custom-figure")
+    assert created["figure_id"] == figure_id
+    assert created["title"] == "Capacity mix"
+    assert created["directive"] == f'::figure{{id="{figure_id}"}}'
+
+
 async def test_provider_error_becomes_error_event() -> None:
     async def stream_boom(messages, info: AgentInfo):
         msg = "rate limited"
@@ -1239,6 +1369,8 @@ async def test_subagent_agent_info_carries_only_granted_tools() -> None:
             "write_artifact",
             "edit_artifact",
             "attach_figure",
+            "create_figure",
+            "regenerate_figure",
         }
     finally:
         unregister(config.name)
