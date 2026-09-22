@@ -174,11 +174,15 @@ async def test_artifacts_grant_exposes_the_three_artifact_tools(turn: TurnDeps) 
     assert names == {"read_artifact", "write_artifact", "edit_artifact"}
 
 
-async def test_figures_grant_exposes_attach_figure(turn: TurnDeps) -> None:
+async def test_figures_grant_exposes_the_three_figure_tools(turn: TurnDeps) -> None:
     config = fixture_config(name="scout-figures", grants=(FiguresGrant(),))
     agent = build_agent(config)
 
-    assert await _function_tool_names(agent, _sub_deps(turn)) == {"attach_figure"}
+    assert await _function_tool_names(agent, _sub_deps(turn)) == {
+        "attach_figure",
+        "create_figure",
+        "regenerate_figure",
+    }
 
 
 async def test_dispatch_grant_exposes_other_registered_configs_dispatcher(

@@ -496,7 +496,7 @@ export interface paths {
         };
         /**
          * Get Agent Artifact
-         * @description Read a session artifact, scaffolding report.md/tracker.yaml on first read.
+         * @description Read a session artifact, scaffolding tracker.yaml on first read.
          */
         get: operations["get_agent_artifact_api_v1_agent_artifacts__name__get"];
         /**
@@ -617,9 +617,6 @@ export interface paths {
         /**
          * Create Agent Figure
          * @description Store a figure a turn produced, under the session's app-owned dir.
-         *
-         *     `figure_id` replaces that chart artifact in place instead of minting a
-         *     new id, the edit path for a `figure.json` re-attach.
          */
         post: operations["create_agent_figure_api_v1_agent_figures_post"];
         delete?: never;
@@ -659,7 +656,10 @@ export interface paths {
         };
         /**
          * List Agent Networks
-         * @description Minimal network listing for the agent, scoped to the session's project.
+         * @description Network listing for the agent, scoped to the session's project.
+         *
+         *     A network whose record has gone from disk is omitted - it would 404 the
+         *     moment a query tried to reach it anyway.
          */
         get: operations["list_agent_networks_api_v1_agent_networks_get"];
         put?: never;
@@ -690,6 +690,123 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent/networks/{network_id}/query": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Query Agent Network
+         * @description Run a read-only SQL query against a network's record.
+         *
+         *     404, same message either way, when the network is not in the session's
+         *     project or its record has gone from disk - a listing mismatch should not
+         *     let the model tell "not mine" apart from "record gone".
+         */
+        post: operations["query_agent_network_api_v1_agent_networks__network_id__query_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/plots/kinds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Agent Plot Kinds
+         * @description Every registered plot kind, exactly as the public discovery route lists it.
+         */
+        get: operations["list_agent_plot_kinds_api_v1_agent_plots_kinds_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/plots/render": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Render Agent Plot
+         * @description Render one chart for a network in the turn's project.
+         *
+         *     The response is what the model sees: the frame rows are the numbers it
+         *     may quote, and `directive` is the `::plot{...}` text it can paste
+         *     verbatim into a chat message or a report.
+         */
+        post: operations["render_agent_plot_api_v1_agent_plots_render_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/project-figures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Project Figure Bundle
+         * @description Store a new bundle under the session's project.
+         *
+         *     `meta` is the `AgentFigureBundleCreate` shape as a JSON string (a plain
+         *     multipart field can't carry a nested object). `file` is the figure.json
+         *     bytes, capped independently of the network-upload limit -- see
+         *     `FIGURE_JSON_MAX_BYTES`.
+         */
+        post: operations["create_project_figure_bundle_api_v1_agent_project_figures_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/project-figures/{figure_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Project Figure Bundle
+         * @description A bundle's script and meta, viewer access.
+         */
+        get: operations["get_project_figure_bundle_api_v1_agent_project_figures__figure_id__get"];
+        /**
+         * Replace Project Figure Bundle
+         * @description Replace a bundle's figure.json in place, keeping its script and id.
+         */
+        put: operations["replace_project_figure_bundle_api_v1_agent_project_figures__figure_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/reports": {
         parameters: {
             query?: never;
@@ -701,11 +818,12 @@ export interface paths {
         put?: never;
         /**
          * Create Agent Report
-         * @description Save agent markdown as a regular report, filed where the session is.
+         * @description Save agent markdown as the session's own report, filed where the session is.
          *
-         *     A report the agent writes belongs to the same project as the chat that
-         *     asked for it, so it reads like the rest of the project's work. The
-         *     markdown is stored verbatim, headings and directives untouched.
+         *     One report per session, created lazily on the first call and updated by
+         *     every later one, so calling this twice in a session updates the same
+         *     report instead of creating a second one. The markdown is stored verbatim,
+         *     headings and directives untouched.
          */
         post: operations["create_agent_report_api_v1_agent_reports_post"];
         delete?: never;
@@ -942,27 +1060,6 @@ export interface paths {
         get: operations["get_agent_figure_api_v1_agent_sessions__session_id__figures__figure_id__get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/sessions/{session_id}/figures/{figure_id}/render-failure": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Report Figure Render Failure
-         * @description The browser couldn't render a `figure.json`. Post an event so the next
-         *     turn's history carries the failure. Owner only, like every other write here.
-         */
-        post: operations["report_figure_render_failure_api_v1_agent_sessions__session_id__figures__figure_id__render_failure_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1739,6 +1836,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/figures/{figure_id}/meta.json": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Project Figure Meta
+         * @description Serve a bundle's meta.json, the same inline-with-nosniff shape as the
+         *     figure.json route above.
+         */
+        get: operations["get_project_figure_meta_api_v1_projects__project_id__figures__figure_id__meta_json_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/figures/{figure_id}/regenerate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Regenerate Project Figure
+         * @description Queue a rerun of a bundle's stored script, the human pill's Regenerate.
+         *
+         *     404s an unknown bundle before ever queuing, the same check the tools use
+         *     to read one back.
+         */
+        post: operations["regenerate_project_figure_api_v1_projects__project_id__figures__figure_id__regenerate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/members": {
         parameters: {
             query?: never;
@@ -2472,6 +2613,28 @@ export interface components {
             /** Variant */
             variant: string;
         };
+        /** AgentFigureBundleDetail */
+        AgentFigureBundleDetail: {
+            /** Figure Id */
+            figure_id: string;
+            meta: components["schemas"]["FigureMetaResponse"];
+            /** Script */
+            script: string;
+        };
+        /** AgentFigureBundleResponse */
+        AgentFigureBundleResponse: {
+            /** Directive */
+            directive: string;
+            /** Figure Id */
+            figure_id: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Title */
+            title: string;
+        };
         /** AgentFigureCreatedResponse */
         AgentFigureCreatedResponse: {
             /** Caption */
@@ -2514,7 +2677,7 @@ export interface components {
          */
         AgentMessageParts: {
             /** Parts */
-            parts?: (components["schemas"]["TextPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["FigurePart"] | components["schemas"]["SubagentInputPart"] | components["schemas"]["SubagentOutputPart"] | components["schemas"]["SubagentRefPart"])[];
+            parts?: (components["schemas"]["TextPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["FigurePart"] | components["schemas"]["PlotPart"] | components["schemas"]["CustomFigurePart"] | components["schemas"]["SubagentInputPart"] | components["schemas"]["SubagentOutputPart"] | components["schemas"]["SubagentRefPart"])[];
             /**
              * Version
              * @default 1
@@ -2569,6 +2732,24 @@ export interface components {
             /** Timeout */
             timeout?: number | null;
         };
+        /**
+         * AgentNetworkListItem
+         * @description One network the agent may query, scoped to the session's project.
+         *
+         *     `record_path` is the one deliberate path exposure in the agent-facing
+         *     surface, a sandboxed script needs it.
+         */
+        AgentNetworkListItem: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Record Path */
+            record_path: string;
+        };
         /** AgentNetworkPromotedResponse */
         AgentNetworkPromotedResponse: {
             /** Name */
@@ -2578,6 +2759,55 @@ export interface components {
              * Format: uuid
              */
             network_id: string;
+        };
+        /** AgentNetworkQuery */
+        AgentNetworkQuery: {
+            /** Sql */
+            sql: string;
+        };
+        /** AgentNetworkQueryResponse */
+        AgentNetworkQueryResponse: {
+            /** Columns */
+            columns: string[];
+            /** Row Count */
+            row_count: number;
+            /** Rows */
+            rows: unknown[][];
+            /** Truncated */
+            truncated: boolean;
+            /** Views */
+            views: string[];
+        };
+        /**
+         * AgentPlotRenderResponse
+         * @description `PlotRenderResponse` plus the `::plot{...}` directive text the agent
+         *     can quote back into a chat message or a report.
+         */
+        AgentPlotRenderResponse: {
+            /**
+             * Chart
+             * @enum {string}
+             */
+            chart: "bar" | "horizontal_bar" | "stacked_bar" | "line" | "area" | "heatmap";
+            /** Directive */
+            directive: string;
+            frame: components["schemas"]["PlotFramePayload"];
+            frame_defaults: components["schemas"]["PlotFrameDefaults"];
+            /** Kind */
+            kind: string;
+            /**
+             * Network Id
+             * Format: uuid
+             */
+            network_id: string;
+            /** Option */
+            option: {
+                [key: string]: unknown;
+            };
+            /** Params */
+            params: {
+                [key: string]: unknown;
+            };
         };
         /** AgentReportCreate */
         AgentReportCreate: {
@@ -2901,8 +3131,6 @@ export interface components {
              * @default
              */
             caption: string;
-            /** Figure Id */
-            figure_id?: string | null;
             /** File */
             file: string;
             /** Name */
@@ -2917,6 +3145,20 @@ export interface components {
              * Format: uri
              */
             url: string;
+        };
+        /** Body_create_project_figure_bundle_api_v1_agent_project_figures_post */
+        Body_create_project_figure_bundle_api_v1_agent_project_figures_post: {
+            /** File */
+            file: string;
+            /** Meta */
+            meta: string;
+            /** Script */
+            script: string;
+        };
+        /** Body_replace_project_figure_bundle_api_v1_agent_project_figures__figure_id__put */
+        Body_replace_project_figure_bundle_api_v1_agent_project_figures__figure_id__put: {
+            /** File */
+            file: string;
         };
         /** Body_upload_network_api_v1_networks__post */
         Body_upload_network_api_v1_networks__post: {
@@ -3021,6 +3263,29 @@ export interface components {
             deviations: components["schemas"]["ConfigDeviation"][];
         };
         /**
+         * CustomFigurePart
+         * @description A custom figure bundle a turn created or regenerated, rendered inline
+         *     in chat and reused from a report alike.
+         */
+        CustomFigurePart: {
+            /** Directive */
+            directive: string;
+            /** Figure Id */
+            figure_id: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Title */
+            title: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "custom-figure";
+        };
+        /**
          * DiffFileEntry
          * @description One changed file in a workflow diff, with its rename origin and counts.
          */
@@ -3103,6 +3368,34 @@ export interface components {
             path: string;
         };
         /**
+         * FigureMetaResponse
+         * @description A bundle's `meta.json`, as served back to a client.
+         */
+        FigureMetaResponse: {
+            /** Caption */
+            caption?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Networks */
+            networks: string[] | "custom";
+            /** Session Id */
+            session_id?: string | null;
+            /** Source */
+            source?: string | null;
+            /** Subtitle */
+            subtitle?: string | null;
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
          * FigurePart
          * @description A figure a turn stored under the session, rendered inline in chat.
          */
@@ -3123,15 +3416,6 @@ export interface components {
              * @enum {string}
              */
             type: "figure";
-        };
-        /**
-         * FigureRenderFailure
-         * @description The browser's report that a `figure.json` failed to render, e.g. a
-         *     `showTip` probe throwing. Posted back so the next turn's history carries it.
-         */
-        FigureRenderFailure: {
-            /** Error */
-            error: string;
         };
         /**
          * Finding
@@ -3687,6 +3971,31 @@ export interface components {
              * @enum {string}
              */
             type: "string" | "number" | "boolean" | "enum";
+        };
+        /**
+         * PlotPart
+         * @description A deterministic chart a turn rendered, drawn by the report page's own
+         *     plot component from the same registry the render came from.
+         */
+        PlotPart: {
+            /** Directive */
+            directive: string;
+            /** Kind */
+            kind: string;
+            /**
+             * Network Id
+             * Format: uuid
+             */
+            network_id: string;
+            /** Params */
+            params?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "plot";
         };
         /** PlotRenderRequest */
         PlotRenderRequest: {
@@ -6068,9 +6377,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: string;
-                    }[];
+                    "application/json": components["schemas"]["AgentNetworkListItem"][];
                 };
             };
             /** @description Validation Error */
@@ -6106,6 +6413,203 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentNetworkPromotedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    query_agent_network_api_v1_agent_networks__network_id__query_post: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path: {
+                network_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentNetworkQuery"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentNetworkQueryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_agent_plot_kinds_api_v1_agent_plots_kinds_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlotKindsResponse"];
+                };
+            };
+        };
+    };
+    render_agent_plot_api_v1_agent_plots_render_post: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlotRenderRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentPlotRenderResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_project_figure_bundle_api_v1_agent_project_figures_post: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_create_project_figure_bundle_api_v1_agent_project_figures_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentFigureBundleResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_project_figure_bundle_api_v1_agent_project_figures__figure_id__get: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path: {
+                figure_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentFigureBundleDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    replace_project_figure_bundle_api_v1_agent_project_figures__figure_id__put: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path: {
+                figure_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_replace_project_figure_bundle_api_v1_agent_project_figures__figure_id__put"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentFigureBundleResponse"];
                 };
             };
             /** @description Validation Error */
@@ -6570,40 +7074,6 @@ export interface operations {
                 content: {
                     "application/json": unknown;
                 };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    report_figure_render_failure_api_v1_agent_sessions__session_id__figures__figure_id__render_failure_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                session_id: string;
-                figure_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["FigureRenderFailure"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -7952,6 +8422,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_project_figure_meta_api_v1_projects__project_id__figures__figure_id__meta_json_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                figure_id: string;
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    regenerate_project_figure_api_v1_projects__project_id__figures__figure_id__regenerate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                figure_id: string;
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskQueuedResponse"];
                 };
             };
             /** @description Validation Error */

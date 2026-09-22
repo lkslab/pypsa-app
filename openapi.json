@@ -498,8 +498,10 @@
        "discriminator": {
         "mapping": {
          "change-card": "#/components/schemas/ChangeCardPart",
+         "custom-figure": "#/components/schemas/CustomFigurePart",
          "figure": "#/components/schemas/FigurePart",
          "output": "#/components/schemas/SubagentOutputPart",
+         "plot": "#/components/schemas/PlotPart",
          "report-ref": "#/components/schemas/ReportRefPart",
          "run-ref": "#/components/schemas/RunRefPart",
          "subagent-input": "#/components/schemas/SubagentInputPart",
@@ -527,6 +529,12 @@
         },
         {
          "$ref": "#/components/schemas/FigurePart"
+        },
+        {
+         "$ref": "#/components/schemas/PlotPart"
+        },
+        {
+         "$ref": "#/components/schemas/CustomFigurePart"
         },
         {
          "$ref": "#/components/schemas/SubagentInputPart"
@@ -1995,6 +2003,42 @@
      "deviations"
     ],
     "title": "ConfigDeviationsResponse",
+    "type": "object"
+   },
+   "CustomFigurePart": {
+    "description": "A custom figure bundle a turn created or regenerated, rendered inline\nin chat and reused from a report alike.",
+    "properties": {
+     "directive": {
+      "title": "Directive",
+      "type": "string"
+     },
+     "figure_id": {
+      "title": "Figure Id",
+      "type": "string"
+     },
+     "project_id": {
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "type": {
+      "const": "custom-figure",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "type",
+     "figure_id",
+     "project_id",
+     "title",
+     "directive"
+    ],
+    "title": "CustomFigurePart",
     "type": "object"
    },
    "DiffFileEntry": {
@@ -4093,6 +4137,42 @@
      "required"
     ],
     "title": "PlotParamFieldInfo",
+    "type": "object"
+   },
+   "PlotPart": {
+    "description": "A deterministic chart a turn rendered, drawn by the report page's own\nplot component from the same registry the render came from.",
+    "properties": {
+     "directive": {
+      "title": "Directive",
+      "type": "string"
+     },
+     "kind": {
+      "title": "Kind",
+      "type": "string"
+     },
+     "network_id": {
+      "format": "uuid",
+      "title": "Network Id",
+      "type": "string"
+     },
+     "params": {
+      "additionalProperties": true,
+      "title": "Params",
+      "type": "object"
+     },
+     "type": {
+      "const": "plot",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "type",
+     "kind",
+     "network_id",
+     "directive"
+    ],
+    "title": "PlotPart",
     "type": "object"
    },
    "PlotRenderRequest": {

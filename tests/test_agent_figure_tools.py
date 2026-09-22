@@ -1,5 +1,8 @@
-"""attach_figure: figure_id replace-in-place, 422 findings as a retry."""
+"""Figure tools: attach_figure (plain static image), create_figure and
+regenerate_figure (a model-authored script run through the sandbox and
+handed to the project-figures back channel)."""
 
+import json
 from pathlib import Path
 
 import httpx
@@ -10,13 +13,24 @@ from pydantic_ai import ModelRetry
 from agent import tools
 from agent.executor import LocalExecutor
 from agent.figure_guide import FIGURE_GUIDE
+from agent.figure_tools import (
+    attach_figure_impl,
+    create_figure_impl,
+    regenerate_figure_impl,
+)
 from agent.schemas import ExecConfig, ProjectDirInfo
 from agent.tools import TurnDeps
 from tests.helpers.agent import run_context, tool_names
 
 FIGURES_BACKCHANNEL = "http://app:8000/api/v1/agent/figures"
+PROJECT_FIGURES_BACKCHANNEL = "http://app:8000/api/v1/agent/project-figures"
 
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
+
+_WRITE_SPEC_SCRIPT = (
+    "import json, sys\n"
+    "json.dump({'version': 1, 'option': {}}, open(sys.argv[1], 'w'))\n"
+)
 
 
 @pytest.fixture
@@ -56,78 +70,269 @@ def _project_path(deps: TurnDeps) -> Path:
     return Path(deps.project.workdir)
 
 
-@respx.mock
-async def test_attach_figure_posts_figure_id_when_given(deps: TurnDeps) -> None:
-    path = _project_path(deps)
-    (path / "figure.json").write_bytes(b'{"version": 1}')
-    route = respx.post(FIGURES_BACKCHANNEL).mock(
-        return_value=httpx.Response(
-            201,
-            json={
-                "figure_id": "1-chart.json",
-                "name": "Chart",
-                "caption": "",
-                "media_type": "application/json",
-            },
-        )
-    )
-
-    result = await tools.attach_figure_impl(
-        deps, "figure.json", "Chart", figure_id="1-chart.json"
-    )
-
-    assert route.called
-    body = route.calls[0].request.read()
-    assert b'name="figure_id"' in body
-    assert b"1-chart.json" in body
-    assert result["figure_id"] == "1-chart.json"
+# --- attach_figure -------------------------------------------------------------
 
 
 @respx.mock
-async def test_attach_figure_omits_figure_id_when_not_given(deps: TurnDeps) -> None:
-    path = _project_path(deps)
-    (path / "figure.json").write_bytes(b'{"version": 1}')
-    route = respx.post(FIGURES_BACKCHANNEL).mock(
-        return_value=httpx.Response(
-            201,
-            json={
-                "figure_id": "1-chart.json",
-                "name": "Chart",
-                "caption": "",
-                "media_type": "application/json",
-            },
-        )
-    )
-
-    await tools.attach_figure_impl(deps, "figure.json", "Chart")
-
-    body = route.calls[0].request.read()
-    assert b'name="figure_id"' not in body
-
-
-@respx.mock
-async def test_attach_figure_422_raises_model_retry_with_findings(
+async def test_attach_figure_posts_multipart_and_returns_reference(
     deps: TurnDeps,
 ) -> None:
     path = _project_path(deps)
-    (path / "figure.json").write_bytes(b'{"version": 1}')
-    findings = (
-        "option.tooltip.valueFormatter: functions are not allowed, "
-        "use tooltip.formatter with a template string instead"
+    (path / "chart.png").write_bytes(b"\x89PNGdata")
+    route = respx.post(FIGURES_BACKCHANNEL).mock(
+        return_value=httpx.Response(
+            201,
+            json={
+                "figure_id": "abc123.png",
+                "name": "Chart",
+                "caption": "a caption",
+                "media_type": "image/png",
+            },
+        )
     )
+
+    result = await attach_figure_impl(deps, "chart.png", "Chart", "a caption")
+
+    assert route.called
+    body = route.calls[0].request.read()
+    assert b'name="figure_id"' not in body
+    assert b"chart.png" in body
+    assert b"\x89PNGdata" in body
+    assert b'name="name"' in body
+    assert b"Chart" in body
+    assert b'name="caption"' in body
+    assert b"a caption" in body
+    assert result == {
+        "figure_id": "abc123.png",
+        "name": "Chart",
+        "caption": "a caption",
+        "media_type": "image/png",
+    }
+
+
+async def test_attach_figure_missing_file_is_retryable(deps: TurnDeps) -> None:
+    with pytest.raises(ModelRetry):
+        await attach_figure_impl(deps, "missing.png", "Chart")
+
+
+@pytest.mark.parametrize("bad_path", ["../escape.png", "/etc/passwd"])
+async def test_attach_figure_rejects_escapes(deps: TurnDeps, bad_path: str) -> None:
+    with pytest.raises(ModelRetry):
+        await attach_figure_impl(deps, bad_path, "Chart")
+
+
+@respx.mock
+async def test_attach_figure_surfaces_backend_error_as_retry(deps: TurnDeps) -> None:
+    path = _project_path(deps)
+    (path / "chart.txt").write_bytes(b"not an image")
     respx.post(FIGURES_BACKCHANNEL).mock(
+        return_value=httpx.Response(422, json={"detail": "unsupported figure type"})
+    )
+
+    with pytest.raises(ModelRetry, match="unsupported figure type"):
+        await attach_figure_impl(deps, "chart.txt", "Chart")
+
+
+# --- create_figure ---------------------------------------------------------
+
+
+@respx.mock
+async def test_create_figure_runs_script_and_posts_the_bundle(deps: TurnDeps) -> None:
+    route = respx.post(PROJECT_FIGURES_BACKCHANNEL).mock(
+        return_value=httpx.Response(
+            201,
+            json={
+                "figure_id": "deadbeef" * 4,
+                "project_id": PROJECT_ID,
+                "title": "Capacity mix",
+                "directive": '::figure{id="deadbeefdeadbeefdeadbeefdeadbeef"}',
+            },
+        )
+    )
+
+    result = await create_figure_impl(
+        deps, _WRITE_SPEC_SCRIPT, "Capacity mix", caption="a caption"
+    )
+
+    assert route.called
+    request = route.calls[0].request
+    body = request.read()
+    assert b'name="script"' in body
+    assert _WRITE_SPEC_SCRIPT.encode() in body
+    assert b'name="meta"' in body
+    meta_field = next(
+        part
+        for part in body.split(b"--")
+        if b'name="meta"' in part and b"filename=" not in part
+    )
+    meta_json = meta_field.split(b"\r\n\r\n", 1)[1].rsplit(b"\r\n", 1)[0]
+    meta = json.loads(meta_json)
+    assert meta == {
+        "title": "Capacity mix",
+        "subtitle": "",
+        "caption": "a caption",
+        "source": "",
+        "networks": [],
+    }
+    assert b'filename="figure.json"' in body
+    assert b'{"version": 1, "option": {}}' in body
+    assert result["figure_id"] == "deadbeef" * 4
+    assert result["directive"].startswith("::figure{")
+
+
+async def test_create_figure_failing_script_is_retryable_and_never_posts(
+    deps: TurnDeps,
+) -> None:
+    script = "import sys\nsys.stderr.write('boom')\nsys.exit(3)\n"
+
+    with respx.mock:
+        route = respx.post(PROJECT_FIGURES_BACKCHANNEL)
+        with pytest.raises(ModelRetry, match="exited with 3"):
+            await create_figure_impl(deps, script, "Broken chart")
+        assert not route.called
+
+
+@respx.mock
+async def test_create_figure_422_is_model_retry_with_findings(deps: TurnDeps) -> None:
+    findings = "option.series: at least one series is required"
+    respx.post(PROJECT_FIGURES_BACKCHANNEL).mock(
         return_value=httpx.Response(422, json={"detail": findings})
     )
 
-    with pytest.raises(ModelRetry, match="valueFormatter"):
-        await tools.attach_figure_impl(deps, "figure.json", "Chart")
+    with pytest.raises(ModelRetry, match="at least one series"):
+        await create_figure_impl(deps, _WRITE_SPEC_SCRIPT, "Bad chart")
 
 
-async def test_toolset_no_longer_exposes_plot(deps: TurnDeps) -> None:
+# --- regenerate_figure -------------------------------------------------------
+
+
+@respx.mock
+async def test_regenerate_figure_fetches_reruns_and_puts(deps: TurnDeps) -> None:
+    figure_id = "deadbeef" * 4
+    get_route = respx.get(f"{PROJECT_FIGURES_BACKCHANNEL}/{figure_id}").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "figure_id": figure_id,
+                "script": _WRITE_SPEC_SCRIPT,
+                "meta": {
+                    "title": "Capacity mix",
+                    "subtitle": None,
+                    "caption": None,
+                    "source": None,
+                    "networks": "custom",
+                    "session_id": None,
+                    "created_at": "2026-01-01T00:00:00Z",
+                    "updated_at": "2026-01-01T00:00:00Z",
+                },
+            },
+        )
+    )
+    put_route = respx.put(f"{PROJECT_FIGURES_BACKCHANNEL}/{figure_id}").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "figure_id": figure_id,
+                "project_id": PROJECT_ID,
+                "title": "Capacity mix",
+                "directive": f'::figure{{id="{figure_id}"}}',
+            },
+        )
+    )
+
+    result = await regenerate_figure_impl(deps, figure_id)
+
+    assert get_route.called
+    assert put_route.called
+    put_body = put_route.calls[0].request.read()
+    assert b'{"version": 1, "option": {}}' in put_body
+    assert result["figure_id"] == figure_id
+    assert result["directive"] == f'::figure{{id="{figure_id}"}}'
+
+
+@respx.mock
+async def test_regenerate_figure_failing_script_is_retryable_and_never_puts(
+    deps: TurnDeps,
+) -> None:
+    figure_id = "deadbeef" * 4
+    script = "import sys\nsys.stderr.write('boom')\nsys.exit(3)\n"
+    respx.get(f"{PROJECT_FIGURES_BACKCHANNEL}/{figure_id}").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "figure_id": figure_id,
+                "script": script,
+                "meta": {
+                    "title": "Capacity mix",
+                    "subtitle": None,
+                    "caption": None,
+                    "source": None,
+                    "networks": "custom",
+                    "session_id": None,
+                    "created_at": "2026-01-01T00:00:00Z",
+                    "updated_at": "2026-01-01T00:00:00Z",
+                },
+            },
+        )
+    )
+    put_route = respx.put(f"{PROJECT_FIGURES_BACKCHANNEL}/{figure_id}")
+
+    with pytest.raises(ModelRetry, match="exited with 3"):
+        await regenerate_figure_impl(deps, figure_id)
+
+    assert not put_route.called
+
+
+@respx.mock
+async def test_regenerate_figure_422_is_model_retry_with_findings(
+    deps: TurnDeps,
+) -> None:
+    figure_id = "deadbeef" * 4
+    findings = "option.series: at least one series is required"
+    respx.get(f"{PROJECT_FIGURES_BACKCHANNEL}/{figure_id}").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "figure_id": figure_id,
+                "script": _WRITE_SPEC_SCRIPT,
+                "meta": {
+                    "title": "Capacity mix",
+                    "subtitle": None,
+                    "caption": None,
+                    "source": None,
+                    "networks": "custom",
+                    "session_id": None,
+                    "created_at": "2026-01-01T00:00:00Z",
+                    "updated_at": "2026-01-01T00:00:00Z",
+                },
+            },
+        )
+    )
+    respx.put(f"{PROJECT_FIGURES_BACKCHANNEL}/{figure_id}").mock(
+        return_value=httpx.Response(422, json={"detail": findings})
+    )
+
+    with pytest.raises(ModelRetry, match="at least one series"):
+        await regenerate_figure_impl(deps, figure_id)
+
+
+# --- gating and instructions --------------------------------------------------
+
+
+async def test_figure_tools_exposed_with_exec_config_and_project(
+    deps: TurnDeps,
+) -> None:
     names = await tool_names(deps)
 
-    assert "plot" not in names
-    assert "attach_figure" in names
+    assert {"attach_figure", "create_figure", "regenerate_figure"} <= names
+
+
+async def test_figure_tools_hidden_without_exec_config(deps: TurnDeps) -> None:
+    deps.exec_config = None
+
+    names = await tool_names(deps)
+
+    assert names & {"attach_figure", "create_figure", "regenerate_figure"} == set()
 
 
 async def test_instructions_contain_the_figure_guide(deps: TurnDeps) -> None:

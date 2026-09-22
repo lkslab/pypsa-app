@@ -1,0 +1,128 @@
+"""Project-directory readiness: the exec/project prepare-gates and the
+"workspace not ready" refusal every project-scoped tool shares.
+
+Split out of `agent.tools` so `agent.plot_tools` and `agent.figure_tools` can
+import these without importing `agent.tools` itself, which would cycle back
+(`tools.py` imports `plot_toolset`/`figure_toolset` to assemble the
+consultant `Agent`). Nothing here imports `agent.tools`.
+"""
+
+from pathlib import Path
+from typing import Any
+
+import httpx
+from pydantic_ai import ModelRetry, RunContext
+from pydantic_ai.tools import ToolDefinition
+
+from agent.deps import TurnDeps, back_channel_error, halt_turn, json_dict
+from agent.deps import headers as _headers
+from agent.schemas import ExecConfig, ProjectDirInfo
+
+# The 409 detail the backend raises (project_workdir.py, workflow_configs.py)
+# when a route needs the workflow checkout and it is not there yet.
+WORKSPACE_NOT_READY_DETAIL = "workspace not ready"
+
+# The fixed name arm_monitor gives the workspace clone's own task monitor
+# (backchannel/workspace.py), so a not-ready site can pick it out of
+# deps.monitors.armed instead of treating any armed task monitor as it.
+WORKSPACE_CLONE_TASK_NAME = "workspace clone"
+
+
+async def exec_enabled(
+    ctx: RunContext[TurnDeps], tool_def: ToolDefinition
+) -> ToolDefinition | None:
+    """Hide the exec tools unless the turn has an exec config and a project."""
+    deps = ctx.deps
+    active = deps.exec_config is not None and deps.project is not None
+    return tool_def if active else None
+
+
+async def project_present(
+    ctx: RunContext[TurnDeps], tool_def: ToolDefinition
+) -> ToolDefinition | None:
+    """Hide create_workspace, list_workflow_configs and run_config unless the
+    turn has a project.
+
+    Unlike the other exec tools, all three only reach the app's own back
+    channel (a queued Prefect git clone, a config listing, or a run dispatch
+    over it), so none needs an exec config to be safe to expose. run_config
+    is available in light mode as well as study.
+    """
+    return tool_def if ctx.deps.project is not None else None
+
+
+def project_dir_path(project: ProjectDirInfo) -> Path:
+    """The project directory the session's exec tools operate in."""
+    return Path(project.workdir)
+
+
+def safe_path(root: Path, user_path: str) -> Path:
+    """Resolve a model-supplied path inside the project dir, rejecting escapes."""
+    if Path(user_path).is_absolute():
+        msg = f"Path must be relative to the project directory, got {user_path!r}."
+        raise ModelRetry(msg)
+    resolved = (root / user_path).resolve()
+    if not resolved.is_relative_to(root.resolve()):
+        msg = f"Path {user_path!r} escapes the project directory."
+        raise ModelRetry(msg)
+    return resolved
+
+
+async def workspace_not_ready(deps: TurnDeps) -> dict[str, Any]:
+    """The shared not-ready result, read live off GET /agent/workspace.
+
+    `failed` names the last clone attempt's error and points back at
+    create_workspace. `absent` with an armed clone-task monitor in
+    `deps.monitors` halts the turn, the session resumes once that monitor
+    fires. `absent` with no such monitor just points at create_workspace,
+    nothing to wait on yet.
+    """
+    try:
+        response = await deps.http.get(
+            f"{deps.app_base_url}/api/v1/agent/workspace", headers=_headers(deps)
+        )
+    except httpx.HTTPError as e:
+        return {"error": f"Could not read the workspace status: {e}"}
+    if not response.is_success:
+        detail = back_channel_error(response)
+        return {"error": f"Could not read the workspace status: {detail}"}
+    body = json_dict(response)
+    status = body["status"]
+    if status == "failed":
+        return {
+            "error": f"workspace clone failed: {body['error']}. "
+            "Call create_workspace to retry."
+        }
+    if status == "ready":  # pragma: no cover, callers only reach this when not ready
+        return {"error": WORKSPACE_NOT_READY_DETAIL}
+    armed = deps.monitors.armed if deps.monitors is not None else []
+    task_monitor = next(
+        (m for m in armed if m.kind == "task" and m.name == WORKSPACE_CLONE_TASK_NAME),
+        None,
+    )
+    if task_monitor is not None:
+        halt_turn(deps, f"monitor {task_monitor.id} armed on task {task_monitor.name}")
+        return {
+            "error": (
+                f"workspace not ready: monitor {task_monitor.id} on the clone "
+                "task is armed, the session resumes when it lands"
+            )
+        }
+    return {"error": "workspace not ready, call create_workspace first"}
+
+
+async def require_project_dir(deps: TurnDeps) -> tuple[ExecConfig, Path]:
+    """The active project directory, or a retryable error the model can act on."""
+    if deps.exec_config is None:  # pragma: no cover, tools hidden without exec config
+        msg = "Code execution is disabled."
+        raise ModelRetry(msg)
+    if deps.project is None:  # pragma: no cover, tools hidden without a project
+        msg = "This session has no project."
+        raise ModelRetry(msg)
+    root = project_dir_path(deps.project)
+    # Also keeps the write tools from planting a directory tree outside any
+    # git checkout before create_workspace has materialized the workdir.
+    if not root.is_dir():
+        result = await workspace_not_ready(deps)
+        raise ModelRetry(result["error"])
+    return deps.exec_config, root

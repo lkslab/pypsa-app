@@ -29,6 +29,11 @@ from agent.artifact_tools import (
     read_artifact_impl,
     write_artifact_impl,
 )
+from agent.figure_tools import (
+    attach_figure_impl,
+    create_figure_impl,
+    regenerate_figure_impl,
+)
 from agent.knowledge import Model, RecipeBook
 from agent.knowledge_tools import (
     DEFAULT_MODEL,
@@ -52,7 +57,6 @@ from agent.subagents import (
     subagent_dispatch_toolset,
 )
 from agent.tools import (
-    attach_figure_impl,
     edit_file_impl,
     monitor_notice,
     read_file_impl,
@@ -258,24 +262,51 @@ def _figures_toolset() -> FunctionToolset[Deps]:
 
     @toolset.tool(retries=2)
     async def attach_figure(
-        ctx: RunContext[Deps],
-        path: str,
-        name: str,
-        caption: str = "",
-        figure_id: str | None = None,
+        ctx: RunContext[Deps], path: str, name: str, caption: str = ""
     ) -> dict[str, Any]:
-        """Attach a figure file from the project dir to the chat.
+        """Attach a project-dir image file (`.png` or `.svg`) to the chat.
 
-        A `.json` file is a chart following the figure.json contract (see the
-        figure guide in your instructions); `.png`, `.svg` and `.html` files are
-        shown as static files. The path is relative to the project directory.
-        Pass `figure_id` from a prior attach to update that chart in place
-        instead of creating a new one, the edit path for a revised chart. A
-        rejected chart lists every finding with its JSON path and the fix;
-        correct them and retry. Returns the created figure's reference, which is
-        shown inline in the conversation.
+        The path is relative to the project directory. A chart artifact belongs
+        to create_figure instead: this tool is for a plain static image. Returns
+        the created figure's reference, shown inline in the conversation.
         """
-        return await attach_figure_impl(ctx.deps.turn, path, name, caption, figure_id)
+        return await attach_figure_impl(ctx.deps.turn, path, name, caption)
+
+    @toolset.tool(retries=1)
+    async def create_figure(
+        ctx: RunContext[Deps],
+        script: str,
+        title: str,
+        subtitle: str = "",
+        caption: str = "",
+        source: str = "",
+        networks: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Run a Python script that writes a figure.json chart, and store it as a
+        project figure bundle referenced from chat and reports alike.
+
+        The script reads a network's record at its `record_path` (parquet, via
+        pandas, pyarrow or duckdb) read-only, and must write the figure.json
+        result to sys.argv[1]. A failing script or a chart the validator rejects
+        gets one retry round with the findings; fix the script and call this
+        again. Returns the created figure's id and the `::figure{...}` directive
+        to paste into a chat message or a report.
+        """
+        return await create_figure_impl(
+            ctx.deps.turn, script, title, subtitle, caption, source, networks
+        )
+
+    @toolset.tool(retries=1)
+    async def regenerate_figure(
+        ctx: RunContext[Deps], figure_id: str
+    ) -> dict[str, Any]:
+        """Rerun a figure bundle's stored script in place, refreshing its chart.
+
+        Every chat message and report referencing this figure_id updates to the
+        new output. Use this instead of create_figure when the script itself is
+        unchanged and only the underlying data may have moved.
+        """
+        return await regenerate_figure_impl(ctx.deps.turn, figure_id)
 
     return toolset
 

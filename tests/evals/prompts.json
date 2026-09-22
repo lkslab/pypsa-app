@@ -3,8 +3,7 @@
     {
       "name": "stacked_area_week",
       "prompt": "Chart one week of hourly electricity load in GW as a stacked area chart, broken down by three carriers: wind, solar and gas, with total load also drawn as a line on top. Make up plausible hourly values for 168 hours (7 days x 24 hours) yourself.",
-      "expected_series_type": "line",
-      "edit_prompt": "make the load line dashed and black, add a zoom slider"
+      "expected_series_type": "line"
     },
     {
       "name": "grouped_bar",

@@ -266,12 +266,17 @@ def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context i
     return payload
 
 
-# Event name -> (part type, fields copied from the event data). These three
-# events all just wrap a tool's back-channel reference into a display part.
+# Event name -> (part type, fields copied from the event data). These events
+# all just wrap a tool's back-channel reference into a display part.
 _REF_PARTS: dict[str, tuple[str, tuple[str, ...]]] = {
     "report-created": ("report-ref", ("report_id", "name")),
     "run-created": ("run-ref", ("run_id", "name")),
     "figure": ("figure", ("figure_id", "name", "caption", "media_type")),
+    "plot": ("plot", ("kind", "network_id", "params", "directive")),
+    "custom-figure": (
+        "custom-figure",
+        ("figure_id", "project_id", "title", "directive"),
+    ),
 }
 
 
@@ -322,13 +327,14 @@ class _PartsAccumulator:
             self.parts.append({"type": "output", "envelope": event.data})
 
     def _take_ref_part(self, event: TurnEvent) -> None:
-        """Append a `_REF_PARTS` chip, replacing a `figure` part sharing its
-        `figure_id` instead of appending a second chip for the same edit."""
+        """Append a `_REF_PARTS` chip, replacing a `figure`/`custom-figure`
+        part sharing its `figure_id` instead of appending a second chip for
+        the same edit or regenerate."""
         part_type, fields = _REF_PARTS[event.event]
         part = {"type": part_type} | {f: event.data.get(f, "") for f in fields}
-        if event.event == "figure":
+        if event.event in ("figure", "custom-figure"):
             for i, existing in enumerate(self.parts):
-                if existing["type"] == "figure" and existing.get(
+                if existing["type"] == part_type and existing.get(
                     "figure_id"
                 ) == part.get("figure_id"):
                     self.parts[i] = part

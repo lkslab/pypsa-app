@@ -28,10 +28,20 @@ from agent.deps import TurnDeps, back_channel_error, halt_turn, json_dict, json_
 from agent.deps import headers as _headers
 from agent.executor import ExecResult, ExecutorError, JobClass
 from agent.figure_guide import FIGURE_GUIDE
+from agent.figure_tools import figure_toolset
 from agent.interview import CONSULTANT, study_instructions
 from agent.knowledge_tools import knowledge_toolset
+from agent.plot_tools import plot_toolset
 from agent.policy_tools import policy_toolset
-from agent.schemas import ExecConfig, ProjectDirInfo
+from agent.project_dir import WORKSPACE_CLONE_TASK_NAME as _WORKSPACE_CLONE_TASK_NAME
+from agent.project_dir import WORKSPACE_NOT_READY_DETAIL as _WORKSPACE_NOT_READY_DETAIL
+from agent.project_dir import exec_enabled as _exec_enabled
+from agent.project_dir import project_dir_path as _project_dir_path
+from agent.project_dir import project_present as _project_present
+from agent.project_dir import require_project_dir as _require_project_dir
+from agent.project_dir import safe_path as _safe_path
+from agent.project_dir import workspace_not_ready
+from agent.schemas import ExecConfig
 from agent.skills import skill_descriptions, study_active
 from agent.subagents import dispatch_toolset
 
@@ -42,15 +52,6 @@ INSTRUCTIONS = CONSULTANT + "\nSkills the user can activate:\n" + skill_descript
 # Per-turn ceiling on tool calls (loop.py wires this into UsageLimits), a
 # backstop against a model stuck re-calling tools instead of ending its turn.
 TOOL_CALL_BUDGET = 25
-
-# The 409 detail the backend raises (project_workdir.py, workflow_configs.py)
-# when a route needs the workflow checkout and it is not there yet.
-_WORKSPACE_NOT_READY_DETAIL = "workspace not ready"
-
-# The fixed name arm_monitor gives the workspace clone's own task monitor
-# (backchannel/workspace.py), so a not-ready site can pick it out of
-# deps.monitors.armed instead of treating any armed task monitor as it.
-_WORKSPACE_CLONE_TASK_NAME = "workspace clone"
 
 _EXEC_WORKFLOW_GUIDANCE = """\
 Check `git status` and `git diff` first, the tree may carry edits from
@@ -63,9 +64,9 @@ it. After a failed run, diagnose
 it, then prepare and dry-run-validate a fix, and wait for the user's
 confirmation before redispatching. Once a run has solved a network,
 `promote_network` turns its output file (.nc, .h5 or .xlsx) into a saved
-network in the app. `attach_figure` shows a figure file from the project
-directory in the chat: a `.json` file is a chart following the figure
-guide below, a `.png`, `.svg` or `.html` file is shown as a static file.
+network in the app. `attach_figure` shows a `.png` or `.svg` file from the
+project directory in the chat as a static image; a chart instead follows
+the figure guide below, through `create_figure`.
 """
 
 
@@ -100,6 +101,8 @@ agent: Agent[TurnDeps, str] = Agent(
             bundle_toolset,
             check_toolset,
             dispatch_toolset,
+            plot_toolset,
+            figure_toolset,
         )
     ],
 )
@@ -115,27 +118,25 @@ async def list_networks(ctx: RunContext[TurnDeps]) -> list[dict[str, Any]]:
     return json_list(response)
 
 
-async def _exec_enabled(
-    ctx: RunContext[TurnDeps], tool_def: ToolDefinition
-) -> ToolDefinition | None:
-    """Hide the exec tools unless the turn has an exec config and a project."""
-    deps = ctx.deps
-    active = deps.exec_config is not None and deps.project is not None
-    return tool_def if active else None
+@core_toolset.tool(prepare=_project_present)
+async def query_network(
+    ctx: RunContext[TurnDeps], network: str, sql: str
+) -> dict[str, Any]:
+    """Run a read-only SQL SELECT against a network's record.
 
-
-async def _project_present(
-    ctx: RunContext[TurnDeps], tool_def: ToolDefinition
-) -> ToolDefinition | None:
-    """Hide create_workspace, list_workflow_configs and run_config unless the
-    turn has a project.
-
-    Unlike the other exec tools, all three only reach the app's own back
-    channel (a queued Prefect git clone, a config listing, or a run dispatch
-    over it), so none needs an exec config to be safe to expose. run_config
-    is available in light mode as well as study.
+    Call this before quoting any number from a network in prose: it is the
+    same record the report page itself draws from. network is the network's
+    id from list_networks.
     """
-    return tool_def if ctx.deps.project is not None else None
+    response = await ctx.deps.http.post(
+        f"{ctx.deps.app_base_url}/api/v1/agent/networks/{network}/query",
+        headers=_headers(ctx.deps),
+        json={"sql": sql},
+    )
+    if response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY:
+        raise ModelRetry(back_channel_error(response))
+    response.raise_for_status()
+    return json_dict(response)
 
 
 @agent.instructions
@@ -235,40 +236,6 @@ def monitor_instructions(ctx: RunContext[TurnDeps]) -> str:
     return monitor_notice(ctx.deps)
 
 
-def _project_dir_path(project: ProjectDirInfo) -> Path:
-    """The project directory the session's exec tools operate in."""
-    return Path(project.workdir)
-
-
-async def _require_project_dir(deps: TurnDeps) -> tuple[ExecConfig, Path]:
-    """The active project directory, or a retryable error the model can act on."""
-    if deps.exec_config is None:  # pragma: no cover, tools hidden without exec config
-        msg = "Code execution is disabled."
-        raise ModelRetry(msg)
-    if deps.project is None:  # pragma: no cover, tools hidden without a project
-        msg = "This session has no project."
-        raise ModelRetry(msg)
-    root = _project_dir_path(deps.project)
-    # Also keeps the write tools from planting a directory tree outside any
-    # git checkout before create_workspace has materialized the workdir.
-    if not root.is_dir():
-        result = await workspace_not_ready(deps)
-        raise ModelRetry(result["error"])
-    return deps.exec_config, root
-
-
-def _safe_path(root: Path, user_path: str) -> Path:
-    """Resolve a model-supplied path inside the project dir, rejecting escapes."""
-    if Path(user_path).is_absolute():
-        msg = f"Path must be relative to the project directory, got {user_path!r}."
-        raise ModelRetry(msg)
-    resolved = (root / user_path).resolve()
-    if not resolved.is_relative_to(root.resolve()):
-        msg = f"Path {user_path!r} escapes the project directory."
-        raise ModelRetry(msg)
-    return resolved
-
-
 def _check_scope(
     target: Path, root: Path, scope: tuple[str, ...], *, kind: Literal["read", "write"]
 ) -> None:
@@ -327,49 +294,6 @@ async def _run_exec(
 # Re-exported for this module's other call sites. Canonical helper lives in
 # agent.deps beside headers().
 _back_channel_error = back_channel_error
-
-
-async def workspace_not_ready(deps: TurnDeps) -> dict[str, Any]:
-    """The shared not-ready result, read live off GET /agent/workspace.
-
-    `failed` names the last clone attempt's error and points back at
-    create_workspace. `absent` with an armed clone-task monitor in
-    `deps.monitors` halts the turn, the session resumes once that monitor
-    fires. `absent` with no such monitor just points at create_workspace,
-    nothing to wait on yet.
-    """
-    try:
-        response = await deps.http.get(
-            f"{deps.app_base_url}/api/v1/agent/workspace", headers=_headers(deps)
-        )
-    except httpx.HTTPError as e:
-        return {"error": f"Could not read the workspace status: {e}"}
-    if not response.is_success:
-        detail = _back_channel_error(response)
-        return {"error": f"Could not read the workspace status: {detail}"}
-    body = json_dict(response)
-    status = body["status"]
-    if status == "failed":
-        return {
-            "error": f"workspace clone failed: {body['error']}. "
-            "Call create_workspace to retry."
-        }
-    if status == "ready":  # pragma: no cover, callers only reach this when not ready
-        return {"error": _WORKSPACE_NOT_READY_DETAIL}
-    armed = deps.monitors.armed if deps.monitors is not None else []
-    task_monitor = next(
-        (m for m in armed if m.kind == "task" and m.name == _WORKSPACE_CLONE_TASK_NAME),
-        None,
-    )
-    if task_monitor is not None:
-        halt_turn(deps, f"monitor {task_monitor.id} armed on task {task_monitor.name}")
-        return {
-            "error": (
-                f"workspace not ready: monitor {task_monitor.id} on the clone "
-                "task is armed, the session resumes when it lands"
-            )
-        }
-    return {"error": "workspace not ready, call create_workspace first"}
 
 
 async def create_workspace_impl(
@@ -713,41 +637,6 @@ async def promote_network_impl(
     return {"error": _back_channel_error(response)}
 
 
-async def attach_figure_impl(
-    deps: TurnDeps,
-    path: str,
-    name: str,
-    caption: str = "",
-    figure_id: str | None = None,
-) -> dict[str, Any]:
-    """Post a project-dir figure file to the back-channel, returning its reference."""
-    _, root = await _require_project_dir(deps)
-    target = _safe_path(root, path)
-    try:
-        data = target.read_bytes()
-    except OSError as e:
-        msg = f"Could not read {path!r}: {e}"
-        raise ModelRetry(msg) from e
-    form_data = {"name": name, "caption": caption}
-    if figure_id is not None:
-        form_data["figure_id"] = figure_id
-    try:
-        response = await deps.http.post(
-            f"{deps.app_base_url}/api/v1/agent/figures",
-            headers=_headers(deps),
-            data=form_data,
-            files={"file": (Path(path).name, data)},
-        )
-    except httpx.HTTPError as e:
-        msg = f"Could not attach the figure: {e}"
-        raise ModelRetry(msg) from e
-    if not response.is_success:
-        # A 422 here carries one rejection finding per line (JSON path plus
-        # fix), the figure.json validator's output verbatim.
-        raise ModelRetry(_back_channel_error(response))
-    return json_dict(response)
-
-
 @core_toolset.tool
 async def save_report(
     ctx: RunContext[TurnDeps], name: str, markdown: str
@@ -898,25 +787,3 @@ async def edit_file(
 ) -> dict[str, Any]:
     """Replace one exact, unique occurrence of old_string in a project-dir file."""
     return await edit_file_impl(ctx.deps, path, old_string, new_string)
-
-
-@core_toolset.tool(prepare=_exec_enabled, retries=2)
-async def attach_figure(
-    ctx: RunContext[TurnDeps],
-    path: str,
-    name: str,
-    caption: str = "",
-    figure_id: str | None = None,
-) -> dict[str, Any]:
-    """Attach a figure file from the project dir to the chat.
-
-    A `.json` file is a chart following the figure.json contract (see the
-    figure guide in your instructions); `.png`, `.svg` and `.html` files are
-    shown as static files. The path is relative to the project directory.
-    Pass `figure_id` from a prior attach to update that chart in place
-    instead of creating a new one, the edit path for a revised chart. A
-    rejected chart lists every finding with its JSON path and the fix;
-    correct them and retry. Returns the created figure's reference, which is
-    shown inline in the conversation.
-    """
-    return await attach_figure_impl(ctx.deps, path, name, caption, figure_id)

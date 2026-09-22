@@ -5,22 +5,20 @@ EVAL_MODEL (see its docstring). Each family case drives one turn through the
 app's real HTTP surface -- POST /sessions, POST /sessions/{id}/messages, then
 the SSE stream at GET /sessions/{id}/events -- the same path a browser takes,
 in process (`app_factory`, local mode). A model that reaches for
-`attach_figure` exercises the real back-channel upload and `validate_figure`
-call, so a pass here means the whole authoring loop works against that
-provider, not just the plumbing.
+`create_figure` runs its own script through the real sandbox and the real
+`/project-figures` back channel's `validate_figure` call, so a pass here
+means the whole authoring loop works against that provider, not just the
+plumbing.
 
-Each case asserts: exactly one `figure` SSE event, `media_type` "application/
-json", the stored artifact passes `validate_figure`, its first series' type
-matches the family's expectation, and the tool needed at most two
-`attach_figure` attempts (pydantic-ai's own retry budget on that tool, so a
-third attempt would have meant the model exhausted the retries validation
-gives it). The stacked-area family gets a follow-up edit turn in the same
-session, asserting the figure_id survives the re-attach and the new option
-grew a `dataZoom` entry.
+Each case asserts: exactly one `custom-figure` SSE event, the stored bundle's
+figure.json passes `validate_figure`, its first series' type matches the
+family's expectation, and the tool needed at most two `create_figure`
+attempts (pydantic-ai's own retry budget on that tool -- one retry round --
+so a third attempt would have meant the model exhausted it).
 
 The one test that must survive the directory's `eval` auto-mark
 (`test_eval_suite_is_skipped_without_credentials`) is a structural check, not
-a prompt case: it proves the other nine stay out of a plain `uv run pytest`
+a prompt case: it proves the other cases stay out of a plain `uv run pytest`
 by actually running them in a subprocess with no credentials and reading
 back "skipped" from the result, rather than trusting the marker wiring by
 inspection alone.
@@ -41,7 +39,8 @@ from pypsa_app.backend.services.figure_spec import SERIES_TYPES, validate_figure
 from pypsa_app.backend.settings import API_V1_PREFIX
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
-MAX_ATTACH_ATTEMPTS = 2
+PROJECTS_PREFIX = f"{API_V1_PREFIX}/projects"
+MAX_CREATE_ATTEMPTS = 2
 # A family whose prompt does not pin one chart form (see the "vague" case in
 # prompts.json) uses this sentinel instead of a specific ECharts series type.
 # The assertion loosens to "any real series type", not a coin flip on taste.
@@ -50,7 +49,6 @@ ANY_SERIES_TYPE = "any"
 FAMILIES: list[dict[str, Any]] = json.loads(
     (Path(__file__).parent / "prompts.json").read_text()
 )["families"]
-_STACKED_AREA = next(f for f in FAMILIES if f["name"] == "stacked_area_week")
 
 TurnEvent = tuple[str, dict[str, Any]]
 
@@ -109,16 +107,18 @@ def _events_named(events: list[TurnEvent], name: str) -> list[dict[str, Any]]:
     return [data for event_name, data in events if event_name == name]
 
 
-def _attach_figure_attempts(events: list[TurnEvent]) -> int:
+def _create_figure_attempts(events: list[TurnEvent]) -> int:
     return sum(
         1
         for event_name, data in events
-        if event_name == "tool-call" and data.get("name") == "attach_figure"
+        if event_name == "tool-call" and data.get("name") == "create_figure"
     )
 
 
-async def _fetch_and_validate(http: httpx.AsyncClient, session_id: str, figure_id: str):
-    got = await http.get(f"{AGENT_PREFIX}/sessions/{session_id}/figures/{figure_id}")
+async def _fetch_and_validate(http: httpx.AsyncClient, project_id: str, figure_id: str):
+    got = await http.get(
+        f"{PROJECTS_PREFIX}/{project_id}/figures/{figure_id}/figure.json"
+    )
     assert got.status_code == 200, got.text
     return validate_figure(got.content, max_bytes=FIGURE_JSON_MAX_BYTES)
 
@@ -133,17 +133,18 @@ async def test_family_produces_a_valid_figure(
     errors = _events_named(events, "error")
     assert not errors, f"turn errored: {errors}"
 
-    figures = _events_named(events, "figure")
-    assert len(figures) == 1, f"expected exactly one figure event, got {len(figures)}"
-    assert figures[0]["media_type"] == "application/json"
-
-    attempts = _attach_figure_attempts(events)
-    assert attempts <= MAX_ATTACH_ATTEMPTS, (
-        f"attach_figure needed {attempts} attempts, "
-        f"more than the {MAX_ATTACH_ATTEMPTS} budget"
+    figures = _events_named(events, "custom-figure")
+    assert len(figures) == 1, (
+        f"expected exactly one custom-figure event, got {len(figures)}"
     )
 
-    spec = await _fetch_and_validate(http, session_id, figures[0]["figure_id"])
+    attempts = _create_figure_attempts(events)
+    assert attempts <= MAX_CREATE_ATTEMPTS, (
+        f"create_figure needed {attempts} attempts, "
+        f"more than the {MAX_CREATE_ATTEMPTS} budget"
+    )
+
+    spec = await _fetch_and_validate(http, str(project.id), figures[0]["figure_id"])
     raw_series = spec.option.get("series")
     # `series` may be a single object rather than an array (both are valid
     # ECharts shapes, and validate_figure accepts either) -- wrap it so
@@ -153,7 +154,7 @@ async def test_family_produces_a_valid_figure(
     actual_type = series[0].get("type")
 
     print(
-        f"[eval] {family['name']}: attach_figure attempts={attempts}, "
+        f"[eval] {family['name']}: create_figure attempts={attempts}, "
         f"series[0].type={actual_type!r} (expected {family['expected_series_type']!r})"
     )
     if family["expected_series_type"] == ANY_SERIES_TYPE:
@@ -162,38 +163,6 @@ async def test_family_produces_a_valid_figure(
         )
     else:
         assert actual_type == family["expected_series_type"]
-
-
-async def test_stacked_area_edit_keeps_the_figure_id(
-    http: httpx.AsyncClient, project: Project
-) -> None:
-    session_id = await _create_session(http, str(project.id))
-
-    first_events = await _post_turn(http, session_id, _STACKED_AREA["prompt"])
-    assert not _events_named(first_events, "error")
-    first_figures = _events_named(first_events, "figure")
-    assert len(first_figures) == 1
-    figure_id = first_figures[0]["figure_id"]
-
-    edit_events = await _post_turn(http, session_id, _STACKED_AREA["edit_prompt"])
-    assert not _events_named(edit_events, "error")
-    edit_figures = _events_named(edit_events, "figure")
-    assert len(edit_figures) == 1, (
-        f"expected exactly one figure event on the edit turn, got {len(edit_figures)}"
-    )
-    assert edit_figures[0]["figure_id"] == figure_id, (
-        "the edit re-attached under a new figure_id instead of replacing in place"
-    )
-
-    attempts = _attach_figure_attempts(edit_events)
-    assert attempts <= MAX_ATTACH_ATTEMPTS
-
-    spec = await _fetch_and_validate(http, session_id, figure_id)
-    print(
-        f"[eval] stacked_area_week edit: figure_id kept, "
-        f"dataZoom present={bool(spec.option.get('dataZoom'))}"
-    )
-    assert spec.option.get("dataZoom"), "edited option has no dataZoom entry"
 
 
 def test_eval_suite_is_skipped_without_credentials(
@@ -224,6 +193,6 @@ def test_eval_suite_is_skipped_without_credentials(
         check=False,
     )
 
-    expected_skips = len(FAMILIES) + 1  # one case per family, plus the edit case
+    expected_skips = len(FAMILIES)  # one case per family
     assert result.returncode == 0, result.stdout + result.stderr
     assert f"{expected_skips} skipped" in result.stdout, result.stdout
