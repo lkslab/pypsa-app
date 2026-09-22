@@ -145,6 +145,7 @@ export function parseSelection(field: string, axis: Axis): TimeSelection {
   const step = field.slice(0, slash) as Step
   if (!offeredSteps(axis).includes(step)) return ALL
   const raw = field.slice(slash + 1)
+  if (!raw.trim()) return ALL
   const start = axis.datetime ? epochOf(raw) : Number(raw)
   if (Number.isNaN(start)) return ALL
   const index = bucketStarts(axis, step).indexOf(start)

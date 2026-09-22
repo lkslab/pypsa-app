@@ -264,23 +264,28 @@ export default function MapView({ networkId }: { networkId: string }) {
   // or (before the axis loads) unresolvable field. `live` tracks it while
   // scrubbing, following it whenever it changes (a fresh `t`, a new axis)
   // rather than only on mount.
-  const committed = axis ? parseSelection(t, axis) : ALL
+  const committed = useMemo(() => (axis ? parseSelection(t, axis) : ALL), [t, axis])
   const [live, setLive] = useState<TimeSelection>(committed)
   useEffect(() => {
     setLive(committed)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [committed.step, committed.index])
 
-  // A `networkId` change after mount clears `t`, so a bucket selected on one
-  // network's axis is never carried over and applied to another's.
+  // A `networkId` change after mount clears `t` and resets `live` directly -
+  // when `t` was already "" on both networks, `committed` stays ALL on both
+  // and the effect above never fires, so a stale `live` (mid-scrub or
+  // mid-play) would otherwise survive the switch. TimeStrip is keyed on
+  // `networkId` below for the same reason: its own `playing` state must not
+  // keep ticking onto the new axis.
   const prevNetworkId = useRef(networkId)
   useEffect(() => {
     if (prevNetworkId.current === networkId) return
     prevNetworkId.current = networkId
     setT("")
+    setLive(ALL)
   }, [networkId, setT])
 
-  const request = axis ? requestFor(live, axis) : { step: undefined, window: null }
+  const request = axis ? requestFor(live, axis) : { step: "all" as const, window: null }
 
   const { data: frames, error: framesError } = useMapFrames(networkId, carrier, request.step, request.window, framesEnabled)
 
@@ -1115,6 +1120,7 @@ export default function MapView({ networkId }: { networkId: string }) {
 
       {timeVarying && (
         <TimeStrip
+          key={networkId}
           axis={axis}
           value={live}
           onChange={setLive}

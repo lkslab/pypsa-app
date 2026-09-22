@@ -1,8 +1,37 @@
-import { act, render, screen } from "@testing-library/react"
+import { useState } from "react"
+import { act, fireEvent, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Axis, TimeSelection } from "./time"
 import { PLAY_INTERVAL_MS, TimeStrip } from "./time-strip"
+
+/** A controlled wrapper mirroring how MapView actually wires the strip
+ * (`value={live} onChange={setLive}`) - `TimeStrip` alone with a fixed
+ * `value` prop can't exercise a fix whose effect depends on the new value
+ * flowing back down within the same render pass. */
+function ControlledTimeStrip({
+  initial,
+  onChangeSpy,
+  onCommitSpy,
+}: {
+  initial: TimeSelection
+  onChangeSpy: (sel: TimeSelection) => void
+  onCommitSpy: (sel: TimeSelection) => void
+}) {
+  const [value, setValue] = useState(initial)
+  return (
+    <TimeStrip
+      axis={axis}
+      value={value}
+      onChange={(sel) => {
+        setValue(sel)
+        onChangeSpy(sel)
+      }}
+      onCommit={onCommitSpy}
+      locked={false}
+    />
+  )
+}
 
 const HOUR = 60 * 60 * 1000
 const DAY = 24 * HOUR
@@ -157,6 +186,27 @@ describe("TimeStrip", () => {
     expect(onCommit).toHaveBeenCalledWith({ step: "D", index: 4 })
   })
 
+  it("releasing a non-arrow key on the slider does not commit", () => {
+    const onChange = vi.fn()
+    const onCommit = vi.fn()
+    render(
+      <TimeStrip
+        axis={axis}
+        value={{ step: "D", index: 3 }}
+        onChange={onChange}
+        onCommit={onCommit}
+        locked={false}
+      />,
+    )
+    const input = screen.getByRole("slider")
+    input.focus()
+    // A Tab landing focus on the slider fires a keyup too - it must not
+    // commit a selection nobody actually chose.
+    fireEvent.keyUp(input, { key: "Tab" })
+
+    expect(onCommit).not.toHaveBeenCalled()
+  })
+
   it("play is disabled at all", () => {
     render(
       <TimeStrip
@@ -201,6 +251,31 @@ describe("TimeStrip", () => {
       await vi.advanceTimersByTimeAsync(PLAY_INTERVAL_MS * 2)
     })
     expect(onChange).toHaveBeenCalledTimes(1)
+  })
+
+  it("play at the last bucket wraps to the first and keeps ticking", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const onChange = vi.fn()
+    const onCommit = vi.fn()
+    // Controlled like MapView actually wires it - the wrap's own `onChange`
+    // call must flow back into `value` before the interval's own next tick.
+    render(
+      <ControlledTimeStrip initial={{ step: "D", index: 9 }} onChangeSpy={onChange} onCommitSpy={onCommit} />,
+    )
+
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByRole("button", { name: "Play" }))
+
+    // Wraps to the first bucket right away, instead of ticking once and
+    // immediately stopping back where it started.
+    expect(onChange).toHaveBeenCalledWith({ step: "D", index: 0 })
+    expect(screen.getByRole("button", { name: "Pause" })).toBeEnabled()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(PLAY_INTERVAL_MS)
+    })
+
+    expect(onChange).toHaveBeenCalledWith({ step: "D", index: 1 })
+    expect(screen.getByRole("button", { name: "Pause" })).toBeEnabled()
   })
 
   it("play stays enabled and ticking when the strip re-renders with new props mid-play", async () => {

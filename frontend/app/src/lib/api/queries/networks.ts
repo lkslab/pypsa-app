@@ -322,8 +322,12 @@ export function useMapSources(networkId: string | undefined) {
 
 /**
  * One source's values for one component, at a step and window the caller
- * picks. Cached forever like useMapFrames, and keepPreviousData for the same
- * reason: a step or window change never blanks the map while the new values load.
+ * picks. Cached forever like useMapFrames. `placeholderData` bridges a step
+ * or window change (a scrub) with the last payload so it never blanks the
+ * map mid-fetch, but scoped to the same network/component/source - a rebind
+ * to a different column must not draw the old binding's numbers under the
+ * new one while its own fetch is in flight (MapView's useLastDefined then
+ * has nothing stale to paper over on a genuine rebind).
  */
 export function useMapValues(
   networkId: string | undefined,
@@ -346,6 +350,12 @@ export function useMapValues(
       ),
     enabled: !!networkId && !!component && !!source && enabled,
     staleTime: Infinity,
-    placeholderData: keepPreviousData,
+    placeholderData: (previousData, previousQuery) =>
+      previousQuery &&
+      previousQuery.queryKey[1] === networkId &&
+      previousQuery.queryKey[2] === (component ?? "") &&
+      previousQuery.queryKey[3] === (source ?? "")
+        ? previousData
+        : undefined,
   })
 }

@@ -32,10 +32,9 @@ function clamp(value: number, lo: number, hi: number): number {
   return Math.min(Math.max(value, lo), hi)
 }
 
-/** The fraction (0-1) along the axis for a single position - a one-element `tickLayout` call always resolves to `"ticks"`. */
-function fracOf(time: number, axis: Axis, widthPx: number): number {
-  const layout = tickLayout([time], axis, widthPx)
-  return layout.kind === "ticks" ? layout.x[0]! : 0
+/** The fraction (0-1) along the axis for a single position, clamped to the axis span. */
+function fracOf(time: number, axis: Axis): number {
+  return clamp((time - axis.start) / (axis.end - axis.start), 0, 1)
 }
 
 /** One tick/band layer, individual ticks above (`bucket`) or below (`snapshot`) the baseline, or a single density band once ticks would sit too close together. */
@@ -170,12 +169,19 @@ export function TimeStrip(props: {
     onCommit({ step: value.step, index: pendingIndexRef.current })
   }
 
+  /** Commits on release of the arrow keys `onSliderKeyDown` handles - a Tab
+   * landing focus on the slider must not commit a selection nobody chose. */
+  const onSliderKeyUp = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "ArrowRight" || e.key === "ArrowUp" || e.key === "ArrowLeft" || e.key === "ArrowDown") {
+      commitPending()
+    }
+  }
+
   const label = bucketLabel(value.step, starts[value.index] ?? axis.start, axis.datetime)
   const showsBuckets = value.step !== "all"
-  const bucketPositions = showsBuckets ? starts : []
-  const bucketLayout = showsBuckets ? tickLayout(bucketPositions, axis, width) : null
+  const bucketLayout = showsBuckets ? tickLayout(starts, axis, width) : null
   const snapshotLayout = tickLayout(axis.snapshots, axis, width)
-  const currentX = showsBuckets ? fracOf(starts[value.index] ?? axis.start, axis, width) * width : 0
+  const currentX = showsBuckets ? fracOf(starts[value.index] ?? axis.start, axis) * width : 0
 
   return (
     <div className="flex shrink-0 flex-col border-t bg-background">
@@ -202,9 +208,17 @@ export function TimeStrip(props: {
             if (playing) {
               setPlaying(false)
               commitPending()
-            } else {
-              setPlaying(true)
+              return
             }
+            // Starting from the last bucket has nowhere to advance to - wrap
+            // to the first one instead of ticking once and immediately
+            // stopping again.
+            if (pendingIndexRef.current >= n - 1) {
+              const next: TimeSelection = { step: value.step, index: 0 }
+              pendingIndexRef.current = 0
+              onChange(next)
+            }
+            setPlaying(true)
           }}
           disabled={value.step === "all" || n <= 1}
         >
@@ -250,7 +264,7 @@ export function TimeStrip(props: {
               className="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0 outline-none"
               onChange={onSliderChange}
               onKeyDown={onSliderKeyDown}
-              onKeyUp={commitPending}
+              onKeyUp={onSliderKeyUp}
               onPointerUp={commitPending}
             />
           )}

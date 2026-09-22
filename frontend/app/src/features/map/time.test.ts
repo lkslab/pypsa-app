@@ -132,6 +132,12 @@ describe("bucketStarts", () => {
   it("returns [axis.start] for all", () => {
     expect(bucketStarts(a, "all")).toEqual([a.start])
   })
+
+  it("truncates a Sunday snapshot to the Monday before it (getUTCDay() === 0 branch)", () => {
+    // Sunday 10 Mar 2013 15:00.
+    const sunday = axis("2013-03-10T15:00:00Z", 1, 1)
+    expect(bucketStarts(sunday, "W")).toEqual([Date.UTC(2013, 2, 4)])
+  })
 })
 
 describe("bucketLabel", () => {
@@ -210,6 +216,11 @@ describe("parseSelection / formatSelection round trip", () => {
 
   it("reads a start from another network as ALL", () => {
     expect(parseSelection("D/2020-01-01T00:00:00.000Z", a)).toEqual(ALL)
+  })
+
+  it("reads a blank rank as ALL, not bucket 0 (Number('') coerces to 0)", () => {
+    const r = rankAxis(5)
+    expect(parseSelection("snapshot/", r)).toEqual(ALL)
   })
 })
 
