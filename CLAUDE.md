@@ -224,9 +224,10 @@ datarecord; `backend/services/project_workdir.py` is the only module allowed to 
 Import direction is a mechanical gate, not just a stated rule: `[tool.importlinter]` in
 `pyproject.toml` holds the layering and cross-package contracts, enforced by the `lint-imports`
 pre-commit hook. The backend imports the agent package only through `agent/contract.py`, the one
-eager import surface, plus two narrow lazy edges: `services/agent/client.py`'s local-mode transport
-lazily imports `agent.loop`, and `referee/citations.py` imports `agent.knowledge` and
-`agent.registry` so citations resolve through the same loaders and policy registry as retrieval. The
+eager import surface, plus a lazy edge and a sanctioned referee exception: `services/agent/client.py`'s
+local-mode transport lazily imports `agent.loop`, and `referee/citations.py` imports `agent.knowledge`
+and `agent.registry` at module scope so citations resolve through the same loaders and policy registry
+as retrieval. The
 agent package imports the launcher only through its control, host and image modules
 (`snakedispatch.control`, `snakedispatch.vmhost`, `snakedispatch.vmimage`) and, until issue #95
 lands, the microVM transport's home constant (`snakedispatch.transports.microvm.GUEST_HOME`).
