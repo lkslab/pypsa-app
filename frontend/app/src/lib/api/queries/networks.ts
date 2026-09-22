@@ -247,6 +247,25 @@ export function useMapMetrics(networkId: string | undefined, carrier: string | u
   })
 }
 
+/**
+ * The whole snapshot axis for the map lens' time strip: raw snapshots plus
+ * the horizon, cached forever like useMapGeo - the axis itself never changes
+ * shape mid-session.
+ */
+export function useMapSnapshots(networkId: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: keys.mapSnapshots(networkId),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/networks/{network_id}/map/snapshots", {
+          params: { path: { network_id: networkId! } },
+        }),
+      ),
+    enabled: !!networkId && enabled,
+    staleTime: Infinity,
+  })
+}
+
 /** Inclusive start, exclusive end, in the record's own timestamp or position string form. */
 export interface FramesWindow {
   start: string
@@ -261,7 +280,7 @@ export interface FramesWindow {
 export function useMapFrames(
   networkId: string | undefined,
   carrier: string | undefined,
-  step: "snapshot" | "h" | "D" | "W" | undefined,
+  step: "all" | "M" | "W" | "D" | "snapshot" | undefined,
   window: FramesWindow | null,
   enabled: boolean,
 ) {
@@ -310,7 +329,7 @@ export function useMapValues(
   networkId: string | undefined,
   component: string | undefined,
   source: string | undefined,
-  step: "snapshot" | "h" | "D" | "W" | undefined,
+  step: "all" | "M" | "W" | "D" | "snapshot" | undefined,
   window: FramesWindow | null,
   enabled: boolean,
 ) {

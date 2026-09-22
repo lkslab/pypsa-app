@@ -40,15 +40,16 @@ export const keys = {
   mapFrames: (
     networkId: string | undefined,
     carrier: string | undefined,
-    step: "snapshot" | "h" | "D" | "W" | undefined,
+    step: "all" | "M" | "W" | "D" | "snapshot" | undefined,
     window: FramesWindow | null,
   ) => ["map-frames", networkId, carrier ?? "", step ?? "", window?.start ?? "", window?.end ?? ""],
+  mapSnapshots: (networkId: string | undefined) => ["map-snapshots", networkId],
   mapSources: (networkId: string | undefined) => ["map-sources", networkId],
   mapValues: (
     networkId: string | undefined,
     component: string | undefined,
     source: string | undefined,
-    step: "snapshot" | "h" | "D" | "W" | undefined,
+    step: "all" | "M" | "W" | "D" | "snapshot" | undefined,
     window: FramesWindow | null,
   ) => [
     "map-values",
