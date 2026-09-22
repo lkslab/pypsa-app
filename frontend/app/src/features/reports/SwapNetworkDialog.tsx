@@ -32,7 +32,7 @@ export function SwapNetworkDialog({
   projectId: string
   /** The document's distinct plot network ids, in order, as the caller's editor sees them. */
   plotNetworks: string[]
-  /** Applies the swap to the caller's own editor; returns how many nodes changed. */
+  /** Applies the swap to the caller's own editor. Returns how many nodes changed. */
   swap: (from: string, to: string) => number
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -45,7 +45,7 @@ export function SwapNetworkDialog({
   )
 
   const soleFrom = referenced.length === 1 ? referenced[0] : undefined
-  // The project's own network list resolves almost every reference; a
+  // The project's own network list resolves almost every reference. A
   // network the report points at but that list doesn't carry (deleted,
   // foreign) gets one direct-by-id attempt before falling back to the raw id.
   const unresolvedSole = soleFrom && !nameById.has(soleFrom) ? soleFrom : undefined
@@ -66,7 +66,7 @@ export function SwapNetworkDialog({
 
   const apply = () => {
     if (!canApply) return
-    // `swap` returns how many `::plot` nodes it rewrote; 0 means the editor
+    // `swap` returns how many `::plot` nodes it rewrote. 0 means the editor
     // moved out from under this dialog (a save's conflict adoption replaced
     // the document, or the editor was torn down) between opening the dialog
     // and clicking Swap, not that the swap silently succeeded.

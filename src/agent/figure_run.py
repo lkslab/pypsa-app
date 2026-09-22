@@ -17,7 +17,7 @@ from pydantic import BaseModel
 from agent.executor import Executor
 from agent.schemas import ExecConfig, ProjectDirInfo
 
-# The figure guide caps a chart's own data; this is a hard ceiling on the
+# The figure guide caps a chart's own data. This is a hard ceiling on the
 # whole output file so a runaway script can't hand the model (or the API,
 # which stores the result) an unbounded blob.
 FIGURE_JSON_MAX_BYTES = 8 * 1024 * 1024

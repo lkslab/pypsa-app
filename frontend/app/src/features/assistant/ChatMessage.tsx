@@ -290,7 +290,7 @@ function PartView({
   }
 }
 
-/** A session figure a tool attached to the turn — a static `.png`/`.svg` file,
+/** A session figure a tool attached to the turn, a static `.png`/`.svg` file,
  * rendered inline, image media types only. A chat bubble can render one too
  * narrow to read, so it also links out to the full-size figure in a new tab. */
 function FigureView({ sessionId, part }: { sessionId: string; part: FigurePart }) {

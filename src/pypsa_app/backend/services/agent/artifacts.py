@@ -185,7 +185,7 @@ def check_artifacts(
     db: Session, session: AgentSession, stage: Stage
 ) -> dict[str, Verdict]:
     """Run the report and tracker checks at stage. Read-only, scaffolds
-    tracker.yaml on first read; report.md's scaffold is never written."""
+    tracker.yaml on first read. report.md's scaffold is never written."""
     report_text = read_artifact(db, session, "report.md")
     read_artifact(db, session, "tracker.yaml")
     sdir = session_dir(session.project, session.id)

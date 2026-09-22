@@ -4,7 +4,7 @@
  * `swap` are bound to (see `stores/dialogs.ts`'s `swapNetwork` request and
  * `ReportEditor`'s More menu). `Harness` mirrors that plus `AppDialogs`' own
  * conditional render, so confirming lands on the exact live editor, not a
- * second, detached one — undo reverts it, and the tab's existing autosave
+ * second, detached one. Undo reverts it, and the tab's existing autosave
  * debounce persists it, no bespoke save path of the dialog's own.
  */
 import { useState } from "react"

@@ -624,7 +624,7 @@ async def test_promoted_record_under_app_dir_is_readable_via_nested_bind(
 ) -> None:
     """A record promoted into `<workdir>/.pypsa-app/networks/<id>` still
     surfaces despite the app-dir shadow, since the nested read-only bind
-    layers on top of it; the rest of `.pypsa-app` stays empty."""
+    layers on top of it. The rest of `.pypsa-app` stays empty."""
     import pyarrow as pa
     import pyarrow.parquet as pq
 

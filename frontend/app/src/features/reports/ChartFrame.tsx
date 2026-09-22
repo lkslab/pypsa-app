@@ -24,7 +24,7 @@ export interface ChartFrameDefaults {
   subtitle?: string | null
   /** A figure bundle's own `meta.json` caption, a plot kind has no equivalent
    * (the registry's `frame_defaults` carries no caption), so a plot chart's
-   * defaults simply never set this. */
+   * defaults never set this. */
   caption?: string | null
   /** The plot registry's own unit for the rendered frame, not shown by
    * name here, kept only so a caller can pass `frame_defaults` straight

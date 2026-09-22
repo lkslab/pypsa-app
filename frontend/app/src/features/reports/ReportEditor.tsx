@@ -115,7 +115,7 @@ export default function ReportEditor({
   const editable = canEdit(report.effective_role)
   // Read fresh at render time rather than memoized: the body's working truth
   // is the editor itself (see use-report-doc.ts's module doc comment), not
-  // React state, so this is only ever as fresh as the next re-render — good
+  // React state, so this is only ever as fresh as the next re-render, good
   // enough for a menu item's disabled state, which isn't on the hot edit path.
   const referencedNetworks = plotNetworks(editor)
 

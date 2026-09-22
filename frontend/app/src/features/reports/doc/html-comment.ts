@@ -6,7 +6,7 @@
  * has no rule for, so it silently vanishes without this node claiming the
  * token first - the same `unknownDirective` verbatim-carrier shape, one level
  * up from the directive grammar. Single-line only, the shape every marker
- * this app writes actually takes; a comment spanning multiple lines falls
+ * this app writes actually takes. A comment spanning multiple lines falls
  * through to plain HTML stripping like any other raw HTML.
  */
 import { Node } from "@tiptap/core"

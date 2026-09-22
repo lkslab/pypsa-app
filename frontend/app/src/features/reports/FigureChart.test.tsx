@@ -1,7 +1,7 @@
 /**
  * `FigureChart` in isolation, a plain render (no Tiptap editor around it), the
  * frame plus canvas `FigureNodeView` wraps. `FigureNodeView.test.tsx` covers the
- * same rendering behaviour mounted through a real node view; this file pins the
+ * same rendering behaviour mounted through a real node view. This file pins the
  * component's own meta-defaults and source-fallback contract, the one Task 10's
  * chat figure part also mounts against. echarts is mocked the same way
  * `EChart.test.tsx` does it, since jsdom cannot render a real chart.
@@ -209,8 +209,8 @@ describe("FigureChart", () => {
 
     mount()
 
-    // The meta query retries once with backoff (same rule `useProjectFigure` uses), the figure
-    // itself can render briefly in the meantime; the error slot winning once meta's retry
+    // The meta query retries once with backoff (same rule `useProjectFigure` uses), so the figure
+    // itself can render briefly in the meantime. The error slot winning once meta's retry
     // exhausts is the behaviour under test, not the absence of any earlier flash.
     expect(await screen.findByText("Could not load this figure.", {}, { timeout: 3000 })).toBeInTheDocument()
   })

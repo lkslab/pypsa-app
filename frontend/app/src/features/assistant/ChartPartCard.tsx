@@ -2,7 +2,7 @@
  * A `plot` or `custom-figure` part in a chat turn: the same `PlotChart`/`FigureChart` the
  * report page renders, mounted read-only (no frame editing, nothing ever selected) at half
  * width so it fits the chat column, inside a `Card` the same way a session figure or change
- * card gets one. The directive is opaque to the reader here — the "Copy directive" action is
+ * card gets one. The directive is opaque to the reader here, the "Copy directive" action is
  * how a chart drawn in chat makes it into a report, by hand, through the same directive
  * syntax the editor's slash menu writes.
  */
@@ -35,8 +35,8 @@ export function ChartPartCard({ part }: { part: PlotPart | CustomFigurePart }) {
             kind={part.kind}
             networkId={part.network_id}
             // The registry's own directive attrs are always string-valued (the
-            // same values a report's ::plot directive would parse them as); the
-            // schema types this generically since a bundle can carry any JSON.
+            // same values a report's ::plot directive would parse them as), but
+            // the schema types this generically since a bundle can carry any JSON.
             params={(part.params ?? {}) as Record<string, string>}
             frame={{}}
             width="1/2"

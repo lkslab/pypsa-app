@@ -291,7 +291,7 @@ def test_report_is_readable_and_writable_on_an_unmaterialized_provisioned_projec
 ) -> None:
     """No clone has ever been materialized, but the session (created at
     session-create) is all report.md/tracker.yaml need. Reading report.md
-    creates no report row; writing it does."""
+    creates no report row, writing it does."""
     user = add_user(db)
     project = _add_project(db, user)
     token, session = mint_turn(db, user, project)

@@ -230,7 +230,7 @@ def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context i
         app_base_url = settings.agent_app_url or settings.base_url
     exec_config = exec_payload()
     # Every session lives in a project, so this block is never absent. A
-    # session with no db (the resolve-off-loop path always has one; only unit
+    # session with no db (the resolve-off-loop path always has one, only unit
     # tests exercise `_build_payload` directly with none) carries no networks
     # rather than querying one.
     networks: list[dict[str, str]] = []

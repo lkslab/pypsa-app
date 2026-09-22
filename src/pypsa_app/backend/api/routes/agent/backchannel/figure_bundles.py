@@ -43,7 +43,7 @@ router = APIRouter()
 def _resolve_networks(
     db: Session, project_id: UUID, network_ids: list[UUID]
 ) -> list[UUID] | str:
-    """Every id must belong to the caller's project; an empty list is the
+    """Every id must belong to the caller's project. An empty list is the
     "custom" sentinel a script-authored figure with no source network uses."""
     if not network_ids:
         return "custom"

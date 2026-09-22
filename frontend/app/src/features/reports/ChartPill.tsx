@@ -1,11 +1,11 @@
 /**
  * The floating pill above a selected chart node, the row-width segmented control (only
  * inside a row, a full-column chart has no width to pick between), a primary action
- * (`ParamsPopover` for a plot node, Regenerate for a figure node — `FigureNodeView` passes
- * `kind: undefined` with its own `regenerate` action — a disabled stand-in when neither
- * applies), PNG export, Fullscreen and Delete. `PlotNodeView` and `FigureNodeView` mount it
- * only for a selected node in an editable document and own every callback, this component is
- * pure props in, the same seam `MapPalette`/`MoreEditor` use.
+ * (`ParamsPopover` for a plot node, Regenerate for a figure node, or a disabled stand-in when
+ * neither applies, which is what `FigureNodeView` gets when it passes `kind: undefined` with
+ * its own `regenerate` action), PNG export, Fullscreen and Delete. `PlotNodeView` and
+ * `FigureNodeView` mount it only for a selected node in an editable document and own every
+ * callback, this component is pure props in, the same seam `MapPalette`/`MoreEditor` use.
  *
  * PNG export reads whatever live instance is currently mounted (a no-op before the chart has
  * rendered, never a disabled button waiting on it), and Fullscreen mounts a *second* `EChart`

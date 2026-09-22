@@ -2,7 +2,7 @@
  * `ChartPartCard` in isolation: it must mount `PlotChart`/`FigureChart` at
  * half width, read-only, and copy the part's own directive text. The
  * underlying components' own rendering contracts (frame defaults, error
- * slots) are `PlotChart.test.tsx`/`FigureChart.test.tsx`'s job; this file
+ * slots) are `PlotChart.test.tsx`/`FigureChart.test.tsx`'s job. This file
  * only pins the card's own routing and the copy action.
  */
 import { render, screen, waitFor } from "@testing-library/react"

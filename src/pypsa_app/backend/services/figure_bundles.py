@@ -45,8 +45,8 @@ BUNDLE_FILES = ("figure.json", "generate.py", "meta.json")
 # the spec's 200k-cell dataset cap (a few MB of JSON) with headroom.
 FIGURE_JSON_MAX_BYTES = 8 * 1024 * 1024
 
-# generate.py is a Python source file the agent writes and a human may edit;
-# well beyond any real script, this is a sanity cap, not a quota.
+# generate.py is a Python source file the agent writes and a human may edit.
+# Well beyond any real script, this is a sanity cap, not a quota.
 SCRIPT_MAX_CHARS = 100_000
 
 
@@ -203,7 +203,7 @@ async def regenerate_bundle(
     if not result.get("ok"):
         error = result.get("error") or "The script failed"
         # The host workdir path is filesystem detail a DomainError detail
-        # must not carry (see backend/errors.py); a traceback line naming it
+        # must not carry (see backend/errors.py). A traceback line naming it
         # is relativised to "." before the tail is kept.
         stderr = (result.get("stderr") or "").replace(workdir, ".")
         tail = stderr[-STDERR_TAIL_CHARS:]

@@ -49,7 +49,7 @@ QUERY_SQL_MAX_CHARS = 4000
 # keyword, which the first-keyword allowlist below already excludes, and all
 # four are otherwise ordinary column aliases over a PyPSA record (`AS load`,
 # `AS import`, ...). The connection-level lockdown in `query_record` is what
-# actually stops file access; this list is the guard that produces a
+# actually stops file access. This list is the guard that produces a
 # friendly 422 instead of a raw DuckDB permission error for the common cases.
 DENIED_WORDS = frozenset(
     {

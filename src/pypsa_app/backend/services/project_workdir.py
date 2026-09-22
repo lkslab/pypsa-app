@@ -103,7 +103,7 @@ def dir_holds_only_app_dir(path: Path) -> bool:
 
 
 # The exclude lines. `.pypsa-app/` is directory-anchored so it never matches a
-# file; `.figure-*` hides the figure runner's temp script and output files
+# file. `.figure-*` hides the figure runner's temp script and output files
 # (`agent.figure_run.run_figure_script`), which live directly in the workdir
 # rather than under `.pypsa-app/` since the sandbox mounts them by real path.
 _EXCLUDE_LINES = (f"{APP_DIR}/", ".figure-*")

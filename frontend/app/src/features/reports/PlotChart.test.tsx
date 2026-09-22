@@ -1,7 +1,7 @@
 /**
  * `PlotChart` in isolation, a plain render (no Tiptap editor around it), the
  * frame plus canvas `PlotNodeView` wraps. `PlotNodeView.test.tsx` covers the
- * same rendering behaviour mounted through a real node view; this file pins
+ * same rendering behaviour mounted through a real node view. This file pins
  * the component's own props contract, the one Task 10's chat plot part also
  * mounts against. echarts is mocked the same way `EChart.test.tsx` does it,
  * since jsdom cannot render a real chart.

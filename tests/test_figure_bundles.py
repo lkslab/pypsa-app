@@ -222,7 +222,7 @@ def test_write_bundle_restores_the_old_dir_when_the_swap_fails(
         nonlocal call_count
         call_count += 1
         # The first call in the swap moves the live bundle dir aside (`dest`
-        # -> `old`); the second is the new dir landing (`tmp` -> `dest`),
+        # -> `old`). The second is the new dir landing (`tmp` -> `dest`),
         # which is the one this test fails to reproduce the mid-swap crash.
         if call_count == 2:
             msg = "simulated rename failure"

@@ -303,7 +303,7 @@ async def test_missing_binary_is_reported_not_raised(tmp_path: Path) -> None:
 
 
 async def test_readonly_paths_are_accepted_and_ignored(tmp_path: Path) -> None:
-    """Host paths are readable as-is; LocalExecutor takes the kwarg only to
+    """Host paths are readable as-is. LocalExecutor takes the kwarg only to
     satisfy the Executor protocol it shares with MicroVMExecutor."""
     record_dir = tmp_path / "record"
     record_dir.mkdir()

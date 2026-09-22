@@ -25,7 +25,7 @@ export type DialogRequest =
    * `plotNetworks` and `swap` are handed over by the report's own open tab
    * (`ReportEditor`, off its one `useReportDoc` instance) rather than
    * refetched here, so the dialog acts on the exact live editor driving
-   * what's on screen — undo and the existing autosave debounce just work —
+   * what's on screen, where undo and the existing autosave debounce just work,
    * instead of a second, detached editor of its own.
    */
   | {

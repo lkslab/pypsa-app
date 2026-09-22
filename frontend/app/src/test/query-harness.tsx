@@ -367,7 +367,7 @@ export function stubFetch(): FetchStub {
 
 /**
  * Swaps in a recording clipboard and returns the write spy plus a restore
- * function — call `restore` in `afterEach`, since `vi.unstubAllGlobals()`
+ * function. Call `restore` in `afterEach`, since `vi.unstubAllGlobals()`
  * doesn't undo an `Object.defineProperty` override. `userEvent.setup()`
  * installs its own clipboard stub on first use, which would otherwise
  * clobber this one, so call `stubClipboard` after setup/render, right

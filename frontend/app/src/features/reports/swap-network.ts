@@ -1,6 +1,6 @@
 /**
  * Report-level "Swap network..." action. Every `::plot` directive node carries
- * one `network` attr; repointing a study at a different network means
+ * one `network` attr. Repointing a study at a different network means
  * rewriting all of them at once, in the one ProseMirror transaction that
  * makes Ctrl+Z treat it as a single edit and the editor's own `onUpdate` arm
  * the existing autosave exactly like a keystroke would. Figure nodes carry no
@@ -27,8 +27,8 @@ export function plotNetworks(editor: Editor): string[] {
 
 /**
  * Rewrites `network` from `from` to `to` on every `::plot` node currently set
- * to `from`, in one transaction. Returns how many nodes changed; dispatches
- * nothing (and leaves undo history untouched) when nothing matches.
+ * to `from`, in one transaction. Returns how many nodes changed, dispatching
+ * nothing (and leaving undo history untouched) when nothing matches.
  */
 export function swapPlotNetwork(editor: Editor, from: string, to: string): number {
   const { state } = editor
