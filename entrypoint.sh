@@ -1,9 +1,19 @@
 #!/bin/bash
 set -e
 
-# Fix /data ownership for bind mounts created by Docker as root
+# Fix /data ownership for bind mounts created by Docker as root. Recursing
+# into a read-only bind (e.g. the agent's data/networks:ro mount) would fail
+# under set -e, so skip any direct child /proc/mounts reports read-only; a
+# real chown failure elsewhere still aborts.
 mkdir -p /data
-chown -R appuser:appuser /data
+chown appuser:appuser /data
+for entry in /data/*; do
+  [ -e "$entry" ] || continue
+  if awk -v p="$entry" '$2 == p && $4 ~ /(^|,)ro(,|$)/ { found=1 } END { exit !found }' /proc/mounts; then
+    continue
+  fi
+  chown -R appuser:appuser "$entry"
+done
 
 # On a KVM host (compose/compose.sandbox.yaml sets KVM_GID from the host's
 # /dev/kvm group), let appuser open the device without running as root:
