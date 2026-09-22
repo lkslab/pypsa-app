@@ -76,10 +76,10 @@ async def _reconcile_phase(track: _Track) -> Exception | None:
     """Phase 1: reconcile non-terminal runs, fire their callbacks."""
     try:
         callbacks = await reconcile_runs()
+        for cb in callbacks:
+            track(asyncio.create_task(send_async(cb)))
     except Exception as exc:  # noqa: BLE001 fault isolation, result read by the caller
         return exc
-    for cb in callbacks:
-        track(asyncio.create_task(send_async(cb)))
     return None
 
 
@@ -184,7 +184,7 @@ async def run_tick_loop(
             last_exc = next(
                 (
                     exc
-                    for exc in (reconcile_exc, evaluate_exc, claim_exc, resume_exc)
+                    for exc in (resume_exc, claim_exc, evaluate_exc, reconcile_exc)
                     if exc is not None
                 ),
                 None,
