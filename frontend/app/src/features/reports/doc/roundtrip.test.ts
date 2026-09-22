@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { editorMarkdown, newReportEditor } from "./editor"
+import { PLOT_NAME } from "./plot-node"
 import { ROW_NAME } from "./row-node"
 
 /** The seam every test in this file exercises, markdown in, markdown out. */
@@ -91,6 +92,26 @@ describe("plot directive", () => {
     const md =
       '::plot{kind="capacity" network="base" width="1/2" title="Capacity" subtitle="By carrier" caption="Fig. 1" source="pypsa-eur" carrier="AC" year="2030"}'
     expect(roundtrip(md)).toBe(md)
+  })
+
+  /** `fresh` is what the slash menu's Chart item sets to open the pill's params popover on
+   *  insertion, editor-only state rather than a directive attr, so it must never round trip
+   *  into a saved report (which would reopen the popover on every reload). */
+  it("drops fresh from serialized markdown and reparses it as false", () => {
+    const editor = newReportEditor({ content: "", editable: true })
+    editor.commands.insertContentAt(0, {
+      type: PLOT_NAME,
+      attrs: { kind: "capacity", network: "base", fresh: true },
+    })
+    const saved = editorMarkdown(editor)
+    editor.destroy()
+
+    expect(saved).toBe('::plot{kind="capacity" network="base"}')
+
+    const reloaded = newReportEditor({ content: saved, editable: true })
+    const node = reloaded.getJSON().content?.[0]
+    expect(node?.attrs?.fresh).toBe(false)
+    reloaded.destroy()
   })
 })
 

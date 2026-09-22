@@ -1,12 +1,13 @@
 /**
- * The seven blocks the slash menu can insert (and the one action it can run).
+ * The eight blocks the slash menu can insert (and the one action it can run).
  * Each item transforms the current block in place (empty, by the menu's own
- * `shouldShow` gate), except `row`, which has no native command and is
- * built from an explicit replace, and `assistant`, which touches no editor
- * content at all.
+ * `shouldShow` gate), except `row` and `chart`, which have no native command
+ * and are built from an explicit replace, and `assistant`, which touches no
+ * editor content at all.
  */
 import type { Editor } from "@tiptap/core"
 import {
+  BarChart3,
   Columns2,
   Heading2,
   Heading3,
@@ -16,8 +17,13 @@ import {
   StickyNote,
   type LucideIcon,
 } from "lucide-react"
+import type { PlotKindsResponse, ProjectContentsResponse } from "@/lib/api/client"
+import { queryClient } from "@/lib/api/query-client"
+import { keys } from "@/lib/api/queries/keys"
+import { useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { CALLOUT_NAME } from "./doc/callout"
+import { PLOT_NAME } from "./doc/plot-node"
 import { ROW_NAME } from "./doc/row-node"
 
 export interface SlashItem {
@@ -87,6 +93,28 @@ export const SLASH_ITEMS: SlashItem[] = [
         type: ROW_NAME,
         content: [{ type: "paragraph" }, { type: "paragraph" }],
       })
+    },
+  },
+  {
+    id: "chart",
+    label: "Chart",
+    icon: BarChart3,
+    run: (editor) => {
+      const { $from } = editor.state.selection
+      const from = $from.before()
+
+      const kindsData = queryClient.getQueryData<PlotKindsResponse>(keys.plotKinds())
+      const kind = kindsData?.kinds[0]?.name ?? "installed_capacity"
+
+      const projectId = useTabStore.getState().activeProjectId
+      const contents = queryClient.getQueryData<ProjectContentsResponse>(keys.projectContents(projectId ?? undefined))
+      const network = contents?.networks[0]?.id ?? null
+
+      replaceCurrentBlock(editor, { type: PLOT_NAME, attrs: { kind, network, fresh: true } })
+      // A `NodeSelection` (rather than leaving the cursor wherever the replace left it) is what
+      // makes `PlotNodeView` render its pill immediately, the same selection state clicking the
+      // freshly inserted chart would produce.
+      editor.commands.setNodeSelection(from)
     },
   },
   {

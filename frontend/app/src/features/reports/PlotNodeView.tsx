@@ -40,6 +40,7 @@ interface PlotAttrs {
   caption: string | null
   source: string | null
   params: Record<string, string>
+  fresh: boolean
 }
 
 export function PlotNodeView({
@@ -137,6 +138,7 @@ export function PlotNodeView({
               networks: contents?.networks ?? [],
               onKindChange,
               onNetworkChange,
+              defaultOpen: attrs.fresh,
               chart,
               option,
               title: pillTitle,
