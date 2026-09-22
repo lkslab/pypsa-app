@@ -296,12 +296,12 @@ modules = [
     "pypsa_app.backend.services.projects",
 ]
 # The delete cascade (project -> run control, project -> network queries) is
-# the one sanctioned cross-domain cycle; the workdir<->networks edges below
+# the one sanctioned cross-domain cycle. The workdir<->networks edges below
 # are the deliberate exceptions to an otherwise independent package. The
 # remaining lines are indirect bridges grimp resolves through modules outside
-# these five packages (services/agent, tasks, schemas/agent, backend.models) —
-# orchestration and shared-infra layers that legitimately reach into more than
-# one domain — plus one TYPE_CHECKING-only edge.
+# these five packages (services/agent, tasks, schemas/agent, backend.models),
+# orchestration and shared-infra layers that legitimately reach into more
+# than one domain, plus one TYPE_CHECKING-only edge.
 ignore_imports = [
     "pypsa_app.backend.services.projects.project -> pypsa_app.backend.services.runs.control",
     "pypsa_app.backend.services.projects.project -> pypsa_app.backend.services.networks.queries",
@@ -320,15 +320,16 @@ ignore_imports = [
     # TYPE_CHECKING-only: projects.project hints its return type against
     # BackendRegistry without importing it at runtime.
     "pypsa_app.backend.services.projects.project -> pypsa_app.backend.services.runs.backend_registry",
-    # backend.models is shared ORM infrastructure below all five packages; Run's
-    # failed_job property imports runs.record lazily (see its docstring) to
-    # avoid a cycle the other way, which still makes every projects/networks
-    # module that imports backend.models transitively reach runs.record.
+    # backend.models is shared ORM infrastructure below all five packages.
+    # Run's failed_job property imports runs.record lazily (see its
+    # docstring) to avoid a cycle the other way, which still makes every
+    # projects/networks module that imports backend.models transitively
+    # reach runs.record.
     "pypsa_app.backend.models -> pypsa_app.backend.services.runs.record",
     # Prefect flows (tasks/serving.py, tasks/run_flow.py) and the agent
     # services package (services/agent/session.py, monitors.py) are
-    # orchestration hubs that legitimately reach into every domain by design;
-    # each internally fans out to several of the five packages, so the edge
+    # orchestration hubs that legitimately reach into every domain by design.
+    # Each internally fans out to several of the five packages, so the edge
     # ignored here is the single point where one of the five hands off into
     # the hub, not each of the hub's many internal destinations.
     "pypsa_app.backend.services.projects.project -> pypsa_app.backend.services.agent.session",

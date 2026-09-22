@@ -1,22 +1,23 @@
 """The periodic tick: reconcile runs, evaluate monitors, resume settled turns.
 
 One loop, one process-wide instance, started by the lifespan in both app
-modes (``main.py``). Every tick runs three phases in order, each isolated in
-its own try/except so a failure in one never skips the next: (1)
-``reconcile_runs`` plus firing its callbacks; (2) ``evaluate_monitors`` then
-``claim_deliveries`` — evaluate and claim are isolated from each other too,
-so an evaluation failure still lets this tick claim and deliver whatever was
-already settled and undelivered, this tick's or an earlier one's; (3)
-``start_resume_turn`` per delivery phase 2 claimed. A tick counts as failing,
-and ``TickHealth``'s counter moves, at most once per tick no matter how many
-of the four tries (three phases, the monitor one split in two) raised.
+modes (``main.py``). Each tick runs three phases in order, each isolated in
+its own try/except so a failure in one never skips the next. Phase 1 runs
+``reconcile_runs`` and fires its callbacks. Phase 2 runs
+``evaluate_monitors`` then ``claim_deliveries``, isolated from each other
+too, so an evaluation failure still lets this tick claim and deliver
+whatever was already settled and undelivered, this tick's or an earlier
+one's. Phase 3 runs ``start_resume_turn`` per delivery phase 2 claimed. A
+tick counts as failing, and ``TickHealth``'s counter moves, at most once per
+tick no matter how many of the four tries (three phases, the monitor one
+split in two) raised.
 
-This module, not ``services/runs/reconcile.py``, is what imports the agent
-services (``evaluate_monitors``, ``claim_deliveries``, ``start_resume_turn``,
-``TurnRegistry``) the monitor-delivery phases need — the tasks layer may
-import services, so the eager import here is unremarkable, and it is what
-keeps ``reconcile.py``'s own ``reconcile_runs`` ignorant of the agent
-package, breaking the reconcile-imports-agent cycle this split exists for.
+This module, not ``services/runs/reconcile.py``, imports the agent services
+(``evaluate_monitors``, ``claim_deliveries``, ``start_resume_turn``,
+``TurnRegistry``) the monitor-delivery phases need. The tasks layer may
+import services, so the eager import here is unremarkable, and it keeps
+``reconcile.py``'s own ``reconcile_runs`` ignorant of the agent package,
+breaking the reconcile-imports-agent cycle this split exists for.
 """
 
 from __future__ import annotations
@@ -86,10 +87,10 @@ async def _reconcile_phase(track: _Track) -> Exception | None:
 async def _evaluate_phase() -> Exception | None:
     """Phase 2a: evaluate armed monitors.
 
-    Isolated from ``_claim_phase`` below (both still "phase 2" of the module
+    Isolated from ``_claim_phase`` below (both still phase 2 of the module
     docstring), so a failure here still lets whatever is already settled and
-    undelivered — this tick's own earlier monitors, or an earlier tick's —
-    get claimed and delivered.
+    undelivered, this tick's own earlier monitors or an earlier tick's, get
+    claimed and delivered.
     """
     try:
         await evaluate_monitors()
@@ -158,7 +159,7 @@ async def run_tick_loop(
     2, ``_resume_phase``) isolates its own exception and hands it back
     instead of raising, so one phase failing never stops the next from
     running this same tick. Whichever phase(s) failed, the tick counts as one
-    failure against ``health`` — the last exception seen is what
+    failure against ``health``, and the last exception seen is what
     ``_record_tick``'s log line carries.
 
     Owns a local set of fire-and-forget callback/resume tasks so they are not

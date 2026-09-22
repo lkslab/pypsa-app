@@ -15,12 +15,11 @@ never revisited (it is excluded from the query that feeds this in the first
 place).
 
 Runs in both app modes, called every tick by the loop the lifespan starts
-either way (``tasks/tick.py``) — in local mode it is the *only* status writer
-besides the flow itself; in server mode the flow already reports itself, so
+either way (``tasks/tick.py``). In local mode it is the *only* status writer
+besides the flow itself. In server mode the flow already reports itself, so
 this is purely the crash net. Reconciliation itself never touches the agent
-package: the tick's own monitor-evaluation and resume-delivery phases live
-in ``tasks/tick.py`` instead, which is what keeps this module off the
-agent-import graph.
+package, its own monitor-evaluation and resume-delivery phases live in
+``tasks/tick.py`` instead, keeping this module off the agent-import graph.
 """
 
 from __future__ import annotations
