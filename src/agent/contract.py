@@ -6,7 +6,7 @@ in-function import (`services/agent/client.py`'s local-mode transport) or one
 of referee/citations.py's two sanctioned edges, which resolve citations
 through the same knowledge loaders and policy registry as retrieval.
 `[tool.importlinter]`'s `backend-imports-agent-via-contract` contract in
-pyproject.toml is what enforces this; this module is what makes it true.
+pyproject.toml enforces this, and this module is what makes it true.
 """
 
 from __future__ import annotations

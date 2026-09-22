@@ -35,8 +35,8 @@ async def _stream_local(payload: dict[str, Any]) -> AsyncIterator[TurnEvent]:
     """
     # Lazy so the agent package is only required when actually running local.
     # agent.loop is a sanctioned edge in the backend-imports-agent-via-contract
-    # contract (pyproject.toml); TurnRequest comes through agent.contract, the
-    # one eager import surface.
+    # contract (pyproject.toml), while TurnRequest comes through agent.contract,
+    # the one eager import surface.
     from agent.contract import TurnRequest  # noqa: PLC0415
     from agent.loop import turn_events  # noqa: PLC0415
 
