@@ -50,6 +50,22 @@ describe("TimeStrip", () => {
     expect(container.firstChild).toBeNull()
   })
 
+  it("measures the track width once the container mounts, not just at the initial (axis-null) render", () => {
+    const original = Object.getOwnPropertyDescriptor(Element.prototype, "clientWidth")!
+    Object.defineProperty(Element.prototype, "clientWidth", { configurable: true, get: () => 240 })
+    try {
+      const { container, rerender } = render(
+        <TimeStrip axis={null} value={{ step: "D", index: 0 }} onChange={vi.fn()} onCommit={vi.fn()} locked={false} />,
+      )
+      rerender(
+        <TimeStrip axis={axis} value={{ step: "D", index: 0 }} onChange={vi.fn()} onCommit={vi.fn()} locked={false} />,
+      )
+      expect(container.querySelector('[data-slot="time-track"]')?.getAttribute("width")).toBe("240")
+    } finally {
+      Object.defineProperty(Element.prototype, "clientWidth", original)
+    }
+  })
+
   it("resolution toggle to Day emits onChange and onCommit with step D index 0", async () => {
     const onChange = vi.fn()
     const onCommit = vi.fn()

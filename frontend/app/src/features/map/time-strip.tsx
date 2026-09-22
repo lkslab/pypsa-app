@@ -78,12 +78,19 @@ export function TimeStrip(props: {
   const [width, setWidth] = useState(FALLBACK_WIDTH)
   const containerRef = useRef<HTMLDivElement>(null)
 
+  // The container only mounts once past the locked/no-axis early returns
+  // below, so this must key on the props that gate them - not just run once
+  // at mount, when the ref is still unattached. A ResizeObserver, not a
+  // window resize listener, also catches container-only size changes.
   useLayoutEffect(() => {
-    const measure = () => setWidth(containerRef.current?.clientWidth || FALLBACK_WIDTH)
+    const el = containerRef.current
+    if (!el) return
+    const measure = () => setWidth(el.clientWidth || FALLBACK_WIDTH)
     measure()
-    window.addEventListener("resize", measure)
-    return () => window.removeEventListener("resize", measure)
-  }, [])
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [locked, axis])
 
   // Refs so the playback interval and the keyboard/pointer commit handlers
   // always read the latest callbacks and pending index without tearing the
@@ -204,8 +211,11 @@ export function TimeStrip(props: {
         >
           {playing ? <Pause /> : <Play />}
         </IconButton>
-        <div ref={containerRef} className="relative h-8 min-w-32 flex-1">
-          <svg width={width} height={TRACK_HEIGHT} className="absolute inset-0">
+        <div
+          ref={containerRef}
+          className="relative h-8 min-w-32 flex-1 rounded-sm has-focus-visible:ring-2 has-focus-visible:ring-ring/50"
+        >
+          <svg data-slot="time-track" width={width} height={TRACK_HEIGHT} className="absolute inset-0">
             {bucketLayout && <TickLayer layout={bucketLayout} kind="bucket" width={width} />}
             <TickLayer layout={snapshotLayout} kind="snapshot" width={width} />
             <line x1={0} x2={width} y1={BASELINE_Y} y2={BASELINE_Y} className="stroke-border" />
@@ -224,7 +234,7 @@ export function TimeStrip(props: {
                   cx={currentX}
                   cy={BASELINE_Y}
                   r={5}
-                  className="fill-primary peer-focus-visible:ring-2 peer-focus-visible:ring-ring/50"
+                  className="fill-primary"
                 />
               </>
             )}
@@ -238,7 +248,7 @@ export function TimeStrip(props: {
               value={value.index}
               aria-label="Time"
               aria-valuetext={label}
-              className="peer absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0"
+              className="absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0 outline-none"
               onChange={onSliderChange}
               onKeyDown={onSliderKeyDown}
               onKeyUp={commitPending}
