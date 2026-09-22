@@ -205,10 +205,14 @@ async def regenerate_bundle(
         # The host workdir path and each network's record path are
         # filesystem detail a DomainError detail must not carry (see
         # backend/errors.py). A traceback line naming either is relativised
-        # before the tail is kept.
-        stderr = (result.get("stderr") or "").replace(workdir, ".")
+        # before the tail is kept. Record paths first: a promoted network's
+        # record lives under the workdir itself (.pypsa-app/networks/<id>),
+        # so relativising the workdir first would swallow its prefix and the
+        # record_path replace below would never match.
+        stderr = result.get("stderr") or ""
         for net in networks:
             stderr = stderr.replace(net["record_path"], f"<record {net['id']}>")
+        stderr = stderr.replace(workdir, ".")
         tail = stderr[-STDERR_TAIL_CHARS:]
         detail = f"{error}\n{tail}"
         raise FigureBundleError(detail)

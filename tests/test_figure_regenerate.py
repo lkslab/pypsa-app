@@ -5,7 +5,6 @@ result through `replace_figure_json`, and the route that queues it.
 
 import json
 import uuid
-from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
@@ -145,18 +144,28 @@ def test_flow_with_a_failing_result_yields_an_error_carrying_the_scripts_text(
 
 
 def test_flow_with_a_failing_result_relativises_the_workdir_and_record_paths(
-    db: Session, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A traceback naming the host workdir or a network's record path must
-    not leak either into the client-facing error (see backend/errors.py)."""
+    not leak either into the client-facing error (see backend/errors.py).
+
+    A promoted network's record lives under the workdir itself
+    (`.pypsa-app/networks/<id>`), so the record_path replace must run before
+    the workdir is relativised to ".": relativising the workdir first would
+    already swallow the record path's prefix and the record_path replace
+    would never match.
+    """
     user = add_user(db)
     project = add_project(db, user)
     figure_id = create_bundle(
         project, figure_json=VALID_FIGURE_JSON, script=SCRIPT, meta=_meta()
     )
-    record_dir = tmp_path / "records" / "net"
+    network = add_network(db, project)
+    record_dir = app_dir(project) / "networks" / str(network.id)
     record_dir.mkdir(parents=True)
-    network = add_network(db, project, record_path=str(record_dir))
+    network.record_path = str(record_dir)
+    db.add(network)
+    db.commit()
 
     async def fake(_payload: dict) -> dict:
         return _canned_result(
@@ -178,6 +187,7 @@ def test_flow_with_a_failing_result_relativises_the_workdir_and_record_paths(
     assert result["status"] == "error"
     assert str(record_dir) not in result["error"]
     assert f"<record {network.id}>" in result["error"]
+    assert "networks/" not in result["error"]
 
 
 def test_flow_with_an_invalid_canned_figure_json_yields_validator_findings(
