@@ -822,12 +822,9 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_default_workflow(self) -> Self:
-        # `pypsa_app.backend.utils.validation` imports `settings` from this
-        # module at module scope, so importing `is_http_git_url` from there
-        # would raise ImportError during `Settings()` construction (`settings`
-        # is not yet bound, the last line of this file). `workflow_catalog` is
-        # pure and settings-free, so importing it at module scope (below) is
-        # safe; the http(s) check here is inlined with urllib.parse instead.
+        # is_http_git_url (utils.validation) imports settings at module scope,
+        # so calling it here would circular-import during construction.
+        # Inlined with urllib.parse instead.
         if get_entry(self.default_workflow) is not None:
             return self
         parsed = urllib.parse.urlparse(self.default_workflow)

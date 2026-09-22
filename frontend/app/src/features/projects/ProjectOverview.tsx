@@ -41,7 +41,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-/** A trailing `.git` is cosmetic; two URLs differing only by it are the same repo. */
+/** A trailing `.git` is cosmetic, two URLs differing only by it are the same repo. */
 const stripDotGit = (url: string) => url.replace(/\.git$/, "")
 
 function matchCatalogEntry(
@@ -72,8 +72,8 @@ function WorkflowPinControl({
   // choice the user has already made.
   const preselected = useRef(false)
 
-  // Preselect once the default arrives: the default model if it names a catalog
-  // entry, otherwise Custom URL (prefilled when the default is itself a URL).
+  // Preselect once the default arrives, the default model if it names a
+  // catalog entry, otherwise Custom URL prefilled with it.
   useEffect(() => {
     if (preselected.current || defaultWorkflow === undefined) return
     preselected.current = true

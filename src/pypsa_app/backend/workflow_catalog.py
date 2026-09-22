@@ -1,6 +1,6 @@
 """The workflow catalog, which model ids map to a repo, ref and token setting.
 
-Pure data plus lookup, no settings import, no I/O: this is the only place a
+Pure data plus lookup, no settings import, no I/O. This is the only place a
 model id maps to a repo. Keyed by ``ModelName`` but deliberately not total
 over it, ``pypsa-earth`` has no entry yet.
 """

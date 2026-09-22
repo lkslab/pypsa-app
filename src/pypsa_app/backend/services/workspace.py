@@ -184,21 +184,12 @@ def resolve_workflow_selection(
 ) -> tuple[str, str | None]:
     """The (url, ref) a `workflow`/`ref` request pair resolves to, project-independent.
 
-    The one choke point every workspace-pinning path routes through, shared by
-    the project route, the agent back-channel and local registration. In order:
-
-    1. A falsy `workflow` substitutes `settings.default_workflow`, remembering
-       that the selection came from the default (a local flag) rather than the
-       caller.
-    2. A catalog id resolves to the entry's `repo_url`; the caller's own `ref`
-       overrides the entry's `pinned_ref` when given, but `default_workflow_ref`
-       never applies to a catalog id even on the default path.
-    3. An http(s) URL passes through as-is; its ref is the caller's own `ref`
-       when given, else `default_workflow_ref` but only when this URL came from
-       the default-substitution path (a raw URL the caller typed themselves
-       never picks up the default ref).
-    4. Anything else is a 422 naming the supported catalog ids and stating that
-       an http(s) git URL is also accepted.
+    The one choke point every workspace-pinning path routes through, so the
+    project route, the agent back-channel and local registration all validate
+    identically. `default_workflow_ref` only applies to a raw URL that reached
+    here via the default substitution, never to a catalog id or a
+    caller-supplied URL. Anything unresolvable raises `WorkspaceRequestError`
+    (422).
     """
     selection = workflow
     from_default = False
@@ -239,14 +230,9 @@ def pin_workspace_workflow(
     that field has to be true for the whole clone window, not just at the end
     of it. `clone_workspace` still owns `workflow_sha`.
 
-    An explicit `workflow` is resolved and compared against a pinned project's
-    `workflow_url` — so a catalog id resolving to the pinned url is accepted (a
-    no-op) and a different resolved url 409s. A falsy `workflow` on an already-
-    pinned project skips resolution entirely and returns the existing pin
-    as-is, a requeue rather than a fresh default-substitution: the default only
-    ever applies to an unpinned project. An unpinned project resolves the
-    request (falling back to the default when `workflow` is falsy) and writes
-    the resolved (url, ref).
+    A pinned project keeps its existing pin, only comparing an explicit
+    `workflow`'s resolved url against it and 409ing on a mismatch. The default
+    substitution applies only to an unpinned project.
 
     Returns the effective (url, ref) pin — the one just written, or the one
     already on the row — so a caller queues the clone for exactly that pin

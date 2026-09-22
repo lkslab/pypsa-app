@@ -165,14 +165,14 @@ def origin_url(path: Path) -> str | None:
 def clone_auth_env(url: str) -> dict[str, str]:
     """Git env carrying a read token for `url`, scoped to its catalog entry alone.
 
-    Empty unless `url` matches a catalog entry exactly (scheme, netloc, path; a
+    Empty unless `url` matches a catalog entry exactly (scheme, netloc, path, a
     trailing ".git" ignored) that names a token setting and that setting is
-    set, never just the same host: the workflow url is user input, so a
-    host-only match would let any user borrow the token for a different
-    private repo on that host. A bring-your-own url never matches a catalog
-    entry, so it never gets a token either. The token never reaches argv,
-    .git/config, or a log; it rides the process env as an
-    http.<url>/.extraheader override (GIT_CONFIG_*) with a Basic auth header
+    set. Matching stops at the exact url, not just the host, since the
+    workflow url is user input and a host-only match would let any user borrow
+    the token for a different private repo on that host. A bring-your-own url
+    never matches a catalog entry, so it never gets a token either. The token
+    never reaches argv, .git/config, or a log. It rides the process env as an
+    http.<url>/.extraheader override (GIT_CONFIG_*), a Basic auth header built
     from "x-access-token:<token>".
     """
     entry = entry_for_url(url)

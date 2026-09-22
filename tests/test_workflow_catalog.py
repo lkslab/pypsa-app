@@ -53,8 +53,7 @@ def test_get_entry_returns_none_for_an_unknown_id() -> None:
 
 
 def test_get_entry_returns_none_for_pypsa_earth() -> None:
-    # The catalog is keyed by ModelName but is not total over it: pypsa-earth
-    # deliberately has no entry yet.
+    # Catalog is keyed by ModelName but deliberately not total over it.
     assert get_entry("pypsa-earth") is None
 
 

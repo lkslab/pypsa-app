@@ -525,7 +525,7 @@ def test_clone_auth_env_is_empty_for_a_bring_your_own_url(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A repo that isn't in the catalog must never see the token, even when
-    it sits on the same host: the workflow url is user input in server mode,
+    it sits on the same host. The workflow url is user input in server mode,
     so a host-only match would let any user clone a different private repo
     with the app's own token."""
     monkeypatch.setattr(settings, "pypsa_eur_workflow_token", "secret-token")
