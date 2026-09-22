@@ -26,6 +26,7 @@ from pypsa_app.backend.services.projects.workdir import (
     project_dir,
 )
 from pypsa_app.backend.settings import settings
+from pypsa_app.backend.workflow_catalog import entry_for_url
 
 if TYPE_CHECKING:
     from pypsa_app.backend.models import Project
@@ -162,27 +163,25 @@ def origin_url(path: Path) -> str | None:
 
 
 def clone_auth_env(url: str) -> dict[str, str]:
-    """Git env carrying a read token for `url`, scoped to the default repo alone.
+    """Git env carrying a read token for `url`, scoped to its catalog entry alone.
 
-    Empty unless workflow_repo_token is set and url matches default_workflow_repo
-    exactly (scheme, netloc, path; a trailing ".git" ignored), never just the
-    same host: the workflow url is user input, so a host-only match would let any
-    user borrow the token for a different private repo on that host. The token
-    never reaches argv, .git/config, or a log; it rides the process env as an
-    http.<url>/.extraheader override (GIT_CONFIG_*) with a Basic auth header from
-    "x-access-token:<token>".
+    Empty unless `url` matches a catalog entry exactly (scheme, netloc, path, a
+    trailing ".git" ignored) that names a token setting and that setting is
+    set. Matching stops at the exact url, not just the host, since the
+    workflow url is user input and a host-only match would let any user borrow
+    the token for a different private repo on that host. A bring-your-own url
+    never matches a catalog entry, so it never gets a token either. The token
+    never reaches argv, .git/config, or a log. It rides the process env as an
+    http.<url>/.extraheader override (GIT_CONFIG_*), a Basic auth header built
+    from "x-access-token:<token>".
     """
-    token = settings.workflow_repo_token
+    entry = entry_for_url(url)
+    if entry is None or entry.token_setting is None:
+        return {}
+    token = getattr(settings, entry.token_setting)
     if not token:
         return {}
     parsed = urllib.parse.urlparse(url)
-    default_parsed = urllib.parse.urlparse(settings.default_workflow_repo)
-    if (parsed.scheme, parsed.netloc, parsed.path.removesuffix(".git")) != (
-        default_parsed.scheme,
-        default_parsed.netloc,
-        default_parsed.path.removesuffix(".git"),
-    ):
-        return {}
     basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
     return {
         "GIT_CONFIG_COUNT": "1",

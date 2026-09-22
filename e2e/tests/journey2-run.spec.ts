@@ -63,7 +63,7 @@ async function launchRun(page: Page, configfile: string): Promise<{ projectId: s
   // browser. Provision the workspace and submit the run through the API, then
   // hand back to the browser to watch the run itself. The Accept header keeps
   // the SPA catch-all from answering these API calls with HTML. An empty body
-  // clones DEFAULT_WORKFLOW_REPO (the fixture, set in compose/compose.test.yaml).
+  // clones DEFAULT_WORKFLOW (the fixture, set in compose/compose.test.yaml).
   const json = { Accept: "application/json", "Content-Type": "application/json" }
   const provision = await page.request.post(`/api/v1/projects/${projectId}/workspace`, {
     headers: json,

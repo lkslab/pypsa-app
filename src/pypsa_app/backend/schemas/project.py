@@ -133,8 +133,9 @@ class PromoteRequest(BaseModel):
 class WorkspaceCreateRequest(BaseModel):
     """Create a project workspace by cloning ``workflow`` at ``ref``.
 
-    A falsy ``workflow`` (absent or empty) falls back to the app's default
-    workflow on an unpinned project.
+    ``workflow`` accepts a catalog model id or an http(s) git URL (unambiguous
+    since a URL has a scheme). A falsy value (absent or empty) falls back to
+    the app's default workflow on an unpinned project.
     """
 
     workflow: str | None = None
@@ -275,3 +276,23 @@ class AdminProjectResponse(BaseModel):
 class AdminProjectListResponse(BaseModel):
     data: list[AdminProjectResponse]
     meta: ListMeta
+
+
+class WorkflowCatalogEntryResponse(BaseModel):
+    """One curated workflow, as the model dropdown shows it.
+
+    Never carries a token value, only the ``private`` flag.
+    """
+
+    model: str
+    display_name: str
+    repo_url: str
+    pinned_ref: str
+    private: bool
+
+
+class WorkflowCatalogResponse(BaseModel):
+    """The curated catalog plus the instance's default workflow."""
+
+    entries: list[WorkflowCatalogEntryResponse]
+    default: str

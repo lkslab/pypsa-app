@@ -58,7 +58,7 @@ export function OpenLocalDialog({ open, onOpenChange }: DialogProps) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="md:max-w-2xl h-[85vh] md:h-[80vh] flex flex-col">
+      <DialogContent className="md:max-w-2xl h-viewport-85 md:h-viewport-80 flex flex-col">
         <DialogHeader>
           <DialogTitle>Import project</DialogTitle>
           <DialogDescription>

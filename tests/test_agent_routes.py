@@ -58,11 +58,13 @@ from pypsa_app.backend.services.projects.workdir import (
     read_report_file,
     session_dir,
 )
+from pypsa_app.backend.services.projects.workspace import default_workflow_url
 from pypsa_app.backend.services.record import write_network_record
 from pypsa_app.backend.services.runs import backend_registry as registry_module
-from pypsa_app.backend.settings import API_V1_PREFIX, settings
+from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.tasks import run_flow
 from pypsa_app.backend.utils.agent_token import mint_turn_token
+from pypsa_app.backend.workflow_catalog import CATALOG
 from snakedispatch.models import JobStatusResponse
 from tests.helpers.flows import local_git_origin
 from tests.helpers.users import add_member, authenticate_as
@@ -2113,16 +2115,16 @@ def test_agent_workspace_without_workflow_falls_back_to_the_default_workflow(
         {
             "label": "Workspace clone",
             "project_id": str(project.id),
-            "workflow_url": settings.default_workflow_repo,
-            "ref": settings.default_workflow_ref,
+            "workflow_url": default_workflow_url(),
+            "ref": CATALOG["pypsa-eur"].pinned_ref,
         }
     ]
     # Recorded at request time, not once the (never-run, here) clone
     # finishes: the agent's own narration keys on this field for the whole
     # materializing window.
     db.refresh(project)
-    assert project.workflow_url == settings.default_workflow_repo
-    assert project.workflow_ref == settings.default_workflow_ref
+    assert project.workflow_url == default_workflow_url()
+    assert project.workflow_ref == CATALOG["pypsa-eur"].pinned_ref
 
 
 def test_agent_workspace_second_post_with_a_different_url_is_a_pin_conflict(

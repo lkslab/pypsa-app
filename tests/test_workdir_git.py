@@ -406,8 +406,8 @@ def test_clone_repo_cleans_up_git_dir_on_failure_and_keeps_app_dir(
 def test_clone_repo_on_a_local_path_origin_works_with_a_token_configured(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The token env is inert for a url that isn't the default repo's host."""
-    monkeypatch.setattr(settings, "workflow_repo_token", "secret-token")
+    """The token env is inert for a url that isn't a catalog url."""
+    monkeypatch.setattr(settings, "pypsa_eur_workflow_token", "secret-token")
     origin = tmp_path / "origin"
     origin.mkdir()
     git("init", "-b", "main", cwd=origin)
@@ -421,13 +421,13 @@ def test_clone_repo_on_a_local_path_origin_works_with_a_token_configured(
     assert git("rev-parse", "HEAD", cwd=dest) == git("rev-parse", "HEAD", cwd=origin)
 
 
+CATALOG_URL = "https://github.com/lkslab/pypsa-eur"
+
+
 def test_clone_repo_passes_the_auth_env_to_run_git_for_a_matching_url(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr(
-        settings, "default_workflow_repo", "https://example.com/org/repo"
-    )
-    monkeypatch.setattr(settings, "workflow_repo_token", "secret-token")
+    monkeypatch.setattr(settings, "pypsa_eur_workflow_token", "secret-token")
     calls: list[tuple[tuple[str, ...], dict[str, str] | None]] = []
 
     def fake_run_git(
@@ -448,13 +448,13 @@ def test_clone_repo_passes_the_auth_env_to_run_git_for_a_matching_url(
     monkeypatch.setattr(workdir_git, "run_git", fake_run_git)
     dest = tmp_path / "clone"
 
-    clone_repo("https://example.com/org/repo", dest, "abc123")
+    clone_repo(CATALOG_URL, dest, "abc123")
 
-    expected_env = clone_auth_env("https://example.com/org/repo")
+    expected_env = clone_auth_env(CATALOG_URL)
     assert expected_env
     assert calls[0] == (("init",), None)
     assert calls[1] == (
-        ("remote", "add", "origin", "https://example.com/org/repo"),
+        ("remote", "add", "origin", CATALOG_URL),
         None,
     )
     assert calls[2] == (("fetch", "origin", "abc123"), expected_env)
@@ -466,10 +466,7 @@ def test_clone_repo_passes_the_auth_env_to_the_default_branch_lookup(
 ) -> None:
     """Without a ref, the default-branch lookup is itself a network call
     (`git ls-remote`) and must carry the same auth env as the fetch."""
-    monkeypatch.setattr(
-        settings, "default_workflow_repo", "https://example.com/org/repo"
-    )
-    monkeypatch.setattr(settings, "workflow_repo_token", "secret-token")
+    monkeypatch.setattr(settings, "pypsa_eur_workflow_token", "secret-token")
     calls: list[tuple[tuple[str, ...], dict[str, str] | None]] = []
 
     def fake_run_git(
@@ -490,17 +487,17 @@ def test_clone_repo_passes_the_auth_env_to_the_default_branch_lookup(
     monkeypatch.setattr(workdir_git, "run_git", fake_run_git)
     dest = tmp_path / "clone"
 
-    clone_repo("https://example.com/org/repo", dest)
+    clone_repo(CATALOG_URL, dest)
 
-    expected_env = clone_auth_env("https://example.com/org/repo")
+    expected_env = clone_auth_env(CATALOG_URL)
     assert expected_env
     assert calls[0] == (("init",), None)
     assert calls[1] == (
-        ("remote", "add", "origin", "https://example.com/org/repo"),
+        ("remote", "add", "origin", CATALOG_URL),
         None,
     )
     assert calls[2] == (
-        ("ls-remote", "--symref", "https://example.com/org/repo", "HEAD"),
+        ("ls-remote", "--symref", CATALOG_URL, "HEAD"),
         expected_env,
     )
     assert calls[3] == (("fetch", "origin", "main"), expected_env)
@@ -513,41 +510,36 @@ def test_clone_repo_passes_the_auth_env_to_the_default_branch_lookup(
 def test_clone_auth_env_is_empty_without_a_token(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(settings, "workflow_repo_token", None)
-    assert clone_auth_env(settings.default_workflow_repo) == {}
+    monkeypatch.setattr(settings, "pypsa_eur_workflow_token", None)
+    assert clone_auth_env(CATALOG_URL) == {}
 
 
 def test_clone_auth_env_is_empty_for_a_url_on_another_host(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(settings, "workflow_repo_token", "secret-token")
+    monkeypatch.setattr(settings, "pypsa_eur_workflow_token", "secret-token")
     assert clone_auth_env("https://example.com/other/repo") == {}
 
 
-def test_clone_auth_env_is_empty_for_a_different_repo_on_the_same_host(
+def test_clone_auth_env_is_empty_for_a_bring_your_own_url(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A same-host repo other than the default one must never see the token:
-    the workflow url is user input in server mode, so a host-only match would
-    let any user clone a different private repo with the app's own token."""
-    monkeypatch.setattr(
-        settings, "default_workflow_repo", "https://github.com/lkslab/pypsa-eur"
-    )
-    monkeypatch.setattr(settings, "workflow_repo_token", "secret-token")
+    """A repo that isn't in the catalog must never see the token, even when
+    it sits on the same host. The workflow url is user input in server mode,
+    so a host-only match would let any user clone a different private repo
+    with the app's own token."""
+    monkeypatch.setattr(settings, "pypsa_eur_workflow_token", "secret-token")
 
     assert clone_auth_env("https://github.com/lkslab/other-repo") == {}
     assert clone_auth_env("https://github.com/someone-else/pypsa-eur") == {}
 
 
-def test_clone_auth_env_is_scoped_to_the_default_repos_origin(
+def test_clone_auth_env_is_scoped_to_the_catalog_url(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(
-        settings, "default_workflow_repo", "https://github.com/lkslab/pypsa-eur"
-    )
-    monkeypatch.setattr(settings, "workflow_repo_token", "secret-token")
+    monkeypatch.setattr(settings, "pypsa_eur_workflow_token", "secret-token")
 
-    env = clone_auth_env("https://github.com/lkslab/pypsa-eur")
+    env = clone_auth_env(CATALOG_URL)
 
     assert env == {
         "GIT_CONFIG_COUNT": "1",
@@ -564,17 +556,8 @@ def test_clone_auth_env_is_scoped_to_the_default_repos_origin(
 def test_clone_auth_env_ignores_a_trailing_dot_git_on_either_side(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(
-        settings, "default_workflow_repo", "https://github.com/lkslab/pypsa-eur"
-    )
-    monkeypatch.setattr(settings, "workflow_repo_token", "secret-token")
+    monkeypatch.setattr(settings, "pypsa_eur_workflow_token", "secret-token")
 
-    with_suffix = clone_auth_env("https://github.com/lkslab/pypsa-eur.git")
+    with_suffix = clone_auth_env(f"{CATALOG_URL}.git")
     assert with_suffix
     assert with_suffix["GIT_CONFIG_KEY_0"] == "http.https://github.com/.extraheader"
-
-    monkeypatch.setattr(
-        settings, "default_workflow_repo", "https://github.com/lkslab/pypsa-eur.git"
-    )
-    without_suffix = clone_auth_env("https://github.com/lkslab/pypsa-eur")
-    assert without_suffix

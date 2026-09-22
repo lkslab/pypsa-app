@@ -163,7 +163,7 @@ function Tab({
               "group relative flex h-full max-w-52 shrink-0 cursor-pointer select-none items-center gap-1.5 border-r border-chrome-border px-3 text-panel",
               active
                 ? focused
-                  ? "bg-editor text-foreground shadow-[inset_0_1px_0_0_var(--primary)]"
+                  ? "bg-editor text-foreground shadow-tab-active"
                   : "bg-editor text-muted-foreground"
                 : "bg-chrome text-muted-foreground hover:text-foreground",
               dragging && "opacity-40",

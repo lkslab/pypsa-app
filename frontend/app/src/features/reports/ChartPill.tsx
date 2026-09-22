@@ -147,7 +147,7 @@ export function ChartPill({
       {/* The on-page chart's own slot stays mounted underneath, fullscreen's
           dialog holds a second, viewport-height instance off the same option. */}
       <Dialog open={fullscreen} onOpenChange={setFullscreen}>
-        <DialogContent className="flex h-[85vh] flex-col md:max-w-[85vw]">
+        <DialogContent className="flex h-viewport-85 flex-col md:max-w-viewport-85">
           <DialogTitle>{actions.title}</DialogTitle>
           <div className="min-h-0 flex-1">
             {fullscreen && actions.option && <EChart option={actions.option} />}

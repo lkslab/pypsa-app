@@ -57,6 +57,15 @@ export function useProjects(params: ProjectListParams = PROJECT_NAME_LOOKUP) {
   })
 }
 
+/** The curated workflow catalog plus the instance's default, for the pin control. */
+export function useWorkflowCatalog() {
+  return useQuery({
+    queryKey: keys.workflowCatalog(),
+    queryFn: async () => unwrap(await api.GET("/api/v1/workflows/")),
+    staleTime: 60_000,
+  })
+}
+
 export function useProject(id: string | undefined) {
   return useQuery({
     queryKey: keys.project(id),
@@ -154,6 +163,28 @@ export function usePromoteNetwork(projectId: string) {
       qc.invalidateQueries({ queryKey: keys.projectContents(projectId) })
       // The promoted .nc lands under networks/, so the tree it came from is now stale.
       qc.invalidateQueries({ queryKey: keys.projectWorkdirRoot(projectId) })
+    },
+    onError: showApiError,
+  })
+}
+
+/**
+ * Pin an unpinned project's workspace to a workflow. `workflow` is a catalog
+ * model id or a git URL, mirroring `usePromoteNetwork`'s shape. The project
+ * query is invalidated on success so the new pin renders.
+ */
+export function useCreateWorkspace(projectId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (body: { workflow: string; ref?: string }) =>
+      unwrap(
+        await api.POST("/api/v1/projects/{project_id}/workspace", {
+          params: { path: { project_id: projectId } },
+          body,
+        }),
+      ),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: keys.project(projectId) })
     },
     onError: showApiError,
   })

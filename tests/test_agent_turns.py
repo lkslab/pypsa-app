@@ -30,6 +30,7 @@ from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent.client import TurnEvent
 from pypsa_app.backend.services.agent.turns import TurnBuffer, TurnRegistry
 from pypsa_app.backend.services.projects.workdir import project_dir
+from pypsa_app.backend.services.projects.workspace import default_workflow_url
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.utils.agent_token import verify_turn_token
 
@@ -254,7 +255,7 @@ def test_build_payload_exec_present_when_enabled(
     monkeypatch.setattr(turns.settings, "agent_dryrun_timeout", 300)
     monkeypatch.setattr(
         turns.settings,
-        "default_workflow_repo",
+        "default_workflow",
         "https://github.com/PyPSA/pypsa-eur",
     )
     payload = turns._build_payload(*_build_payload_args())
@@ -262,9 +263,10 @@ def test_build_payload_exec_present_when_enabled(
         "python": "/usr/bin/python3",
         "timeout": 120,
         "output_cap": 32768,
-        "default_repo_url": "https://github.com/PyPSA/pypsa-eur",
+        "default_repo_url": default_workflow_url(),
         "dryrun_timeout": 300,
     }
+    assert payload["exec"]["default_repo_url"] == "https://github.com/PyPSA/pypsa-eur"
 
 
 def test_build_payload_carries_the_user_id(monkeypatch: pytest.MonkeyPatch) -> None:

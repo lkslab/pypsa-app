@@ -12,7 +12,7 @@ repos:
     exclude: ^compose/compose\.(headless|preview)\.yaml$
   - id: check-json
     # JSONC by design (tsconfig comments, oxlint's schema allows them too).
-    exclude: ^frontend/app/(tsconfig\.(node|app)\.json|\.oxlintrc\.json)$
+    exclude: ^frontend/app/(tsconfig\.(node|app)\.json|\.oxlintrc(\.fixtures)?\.json)$
   - id: check-toml
   - id: check-merge-conflict
   - id: check-case-conflict

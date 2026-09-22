@@ -9,7 +9,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 /** Centered fading bars, the fallback while a route chunk loads. */
 export function PageSkeleton() {
   return (
-    <div className="flex h-[60vh] flex-col items-center justify-center gap-3">
+    <div className="flex h-viewport-60 flex-col items-center justify-center gap-3">
       <Skeleton className="h-4 w-48" />
       <Skeleton className="h-3 w-32 opacity-60" />
       <Skeleton className="h-3 w-56 opacity-40" />

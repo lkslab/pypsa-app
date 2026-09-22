@@ -25,8 +25,11 @@ from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.schemas.project import DirectoryEntry, DirectoryListingResponse
 from pypsa_app.backend.services.projects import git as workdir_git
 from pypsa_app.backend.services.projects.workdir import ensure_app_dir, exclude_app_dir
+from pypsa_app.backend.services.projects.workspace import (
+    WorkspaceRequestError,
+    resolve_workflow_selection,
+)
 from pypsa_app.backend.services.record import SUPPORTED_SOURCE_SUFFIXES
-from pypsa_app.backend.utils.validation import is_http_git_url
 from snakedispatch.control import APP_DIR
 
 if TYPE_CHECKING:
@@ -76,18 +79,21 @@ def clone_and_register(
 ) -> str:
     """Clone ``workflow_url`` into ``path`` and register it, returning its id.
 
-    The flow body behind the clone-and-register task. Runs in a worker with its
-    own DB session, and refuses a target that holds anything, so a mistyped path
-    can never land a clone on top of the user's files.
+    ``workflow_url`` takes a catalog id or an http(s) URL; it is resolved via
+    `resolve_workflow_selection` before cloning. The flow body behind the
+    clone-and-register task. Runs in a worker with its own DB session, and
+    refuses a target that holds anything, so a mistyped path can never land a
+    clone on top of the user's files.
     """
     target = Path(path)
     _validate_clone_target(target)
-    if not is_http_git_url(workflow_url):
-        msg = "workflow must be an http(s) git URL"
-        raise RegistrationError(422, msg)
+    try:
+        resolved_url, resolved_ref = resolve_workflow_selection(workflow_url, ref)
+    except WorkspaceRequestError as exc:
+        raise RegistrationError(exc.status_code, exc.detail) from exc
 
     try:
-        workdir_git.clone_repo(workflow_url, target, ref)
+        workdir_git.clone_repo(resolved_url, target, resolved_ref)
     except GitError as exc:
         raise RegistrationError(422, f"clone failed: {exc}") from exc
 

@@ -161,7 +161,7 @@ export default function TablesView({ networkId }: { networkId: string }) {
           </div>
         ) : (
           <TableComponent className="tabular-nums">
-            <TableHeader className="sticky top-0 z-20 bg-card shadow-[0_1px_0_0_var(--border)]">
+            <TableHeader className="sticky top-0 z-20 bg-card shadow-header-rule">
               <TableRow className="group/row">
                 <TableHead className={cn(PINNED_CELL, "z-30")}>
                   <SortButton field="index" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort}>
@@ -214,7 +214,7 @@ export default function TablesView({ networkId }: { networkId: string }) {
                     <TableCell
                       className={cn(
                         PINNED_CELL,
-                        "bg-background font-medium group-hover/row:bg-[color-mix(in_oklab,var(--muted)_50%,var(--background))]",
+                        "bg-background font-medium group-hover/row:bg-row-hover-canvas",
                         selected && "bg-accent group-hover/row:bg-accent",
                       )}
                     >
