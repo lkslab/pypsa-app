@@ -7,10 +7,9 @@
  * only for a selected node in an editable document and own every callback, this component is
  * pure props in, the same seam `MapPalette`/`MoreEditor` use.
  *
- * PNG and Fullscreen mirror `FigureCard`'s convention, export reads whatever live instance
- * is currently mounted (a no-op before the chart has rendered, never a disabled button
- * waiting on it), and Fullscreen mounts a *second* `EChart` off the same bound option rather
- * than reparenting the on-page one.
+ * PNG export reads whatever live instance is currently mounted (a no-op before the chart has
+ * rendered, never a disabled button waiting on it), and Fullscreen mounts a *second* `EChart`
+ * off the same bound option rather than reparenting the on-page one.
  */
 import { useState } from "react"
 import { Download, Loader2, Maximize2, RefreshCw, SlidersHorizontal, Trash2 } from "lucide-react"

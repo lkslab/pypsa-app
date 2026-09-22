@@ -41,8 +41,8 @@ const SPEC: FigureSpec = {
 }
 
 /** References a dataset that isn't in `datasets`, `bindFigure` throws on
- * this shape, the same failure mode `FigureCard.test.tsx`'s `BAD_SPEC`
- * exercises for an assistant-authored figure. */
+ * this shape, the same failure mode `FigureChart.test.tsx`'s `BAD_SPEC`
+ * exercises. */
 const BAD_SPEC: FigureSpec = {
   version: 1,
   option: { dataset: [{ id: "missing" }], series: [] },

@@ -178,14 +178,13 @@ export function useProjectDiff(projectId: string | undefined) {
 }
 
 /**
- * A project figure bundle's `figure.json`, the same passthrough shape
- * `useFigureSpec` (`queries/agent.ts`) reads for an assistant-authored one.
- * Served verbatim, with no server-side validation until phase 3 writes (and
- * validates) the bundle for real, so the caller casts to `FigureSpec`
- * unchecked, and `FigureNodeView` wraps its `bindFigure` call accordingly.
- * Bundles are hand-placed until then, so 404 is a real, non-retried outcome
- * (`FigureNodeView`'s "unavailable" placeholder) rather than a transient
- * failure, same retry rule as `useProjectDiff` above.
+ * A project figure bundle's `figure.json`. Served verbatim, with no
+ * server-side validation until phase 3 writes (and validates) the bundle for
+ * real, so the caller casts to `FigureSpec` unchecked, and `FigureNodeView`
+ * wraps its `bindFigure` call accordingly. Bundles are hand-placed until
+ * then, so 404 is a real, non-retried outcome (`FigureNodeView`'s
+ * "unavailable" placeholder) rather than a transient failure, same retry
+ * rule as `useProjectDiff` above.
  */
 export function useProjectFigure(projectId: string | undefined, figureId: string | undefined) {
   return useQuery({

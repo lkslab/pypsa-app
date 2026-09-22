@@ -19,7 +19,7 @@ import { ChangeCard } from "@/features/changes"
 import { RunChip } from "@/features/runs"
 import { useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
-import { FigureCard } from "./FigureCard"
+import { ChartPartCard } from "./ChartPartCard"
 import { FieldLines, OutputCard } from "./OutputCard"
 import { SubagentChip } from "./SubagentChip"
 import { dispatchTarget, parseEnvelope } from "./subagent"
@@ -270,6 +270,9 @@ function PartView({
       return <ChangeCard part={part} />
     case "figure":
       return <FigureView sessionId={sessionId} part={part} />
+    case "plot":
+    case "custom-figure":
+      return <ChartPartCard part={part} />
     case "output":
       return <OutputCard envelope={parseEnvelope(part.envelope)} />
     case "report-ref":
@@ -287,29 +290,18 @@ function PartView({
   }
 }
 
-/** A figure a tool attached to the turn. A `figure.json` chart artifact renders
- * live through FigureCard, a static image renders inline, and HTML runs
- * sandboxed in an iframe so an agent-authored script cannot read the app's
- * cookies or DOM. A chat bubble can render an image too narrow to read, so
- * both of those kinds link out to the full-size figure in a new tab. */
+/** A session figure a tool attached to the turn — a static `.png`/`.svg` file,
+ * rendered inline, image media types only. A chat bubble can render one too
+ * narrow to read, so it also links out to the full-size figure in a new tab. */
 function FigureView({ sessionId, part }: { sessionId: string; part: FigurePart }) {
-  if (part.media_type === "application/json") return <FigureCard sessionId={sessionId} part={part} />
+  if (!part.media_type.startsWith("image/")) return null
 
   const src = `/api/v1/agent/sessions/${sessionId}/figures/${part.figure_id}`
   return (
     <div className="flex flex-col gap-1">
-      {part.media_type.startsWith("image/") ? (
-        <a href={src} target="_blank" rel="noreferrer">
-          <img src={src} alt={part.name} className="max-w-full rounded-md border border-border" />
-        </a>
-      ) : (
-        <iframe
-          src={src}
-          title={part.name}
-          sandbox="allow-scripts"
-          className="h-96 w-full rounded-md border border-border"
-        />
-      )}
+      <a href={src} target="_blank" rel="noreferrer">
+        <img src={src} alt={part.name} className="max-w-full rounded-md border border-border" />
+      </a>
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
         {part.caption && <span>{part.caption}</span>}
         <a

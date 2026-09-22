@@ -145,11 +145,6 @@ export const keys = {
   // site also covers a single session's own detail fetch.
   agentSession: (id: string | undefined) => ["agent-sessions", "detail", id],
   agentMessages: (sessionId: string | undefined) => ["agent-messages", sessionId],
-  agentFigure: (sessionId: string | undefined, figureId: string | undefined) => [
-    "agent-figure",
-    sessionId,
-    figureId,
-  ],
 
   agentLLMSettings: () => ["settings", "agent-llm"],
 }

@@ -89,9 +89,8 @@ export function FigureChart({
 
   // `figure.json` is served verbatim, unvalidated until phase 3 writes (and validates) the
   // bundle for real. `bindFigure` can throw on a shape it doesn't recognize (an unresolvable
-  // dataset id), the same failure mode `FigureCard.tsx` guards against for an assistant-authored
-  // one. Caught here rather than left to escape the bare `useMemo`, which would white-screen the
-  // whole tab instead of showing the frame's own error slot.
+  // dataset id), caught here rather than left to escape the bare `useMemo`, which would
+  // white-screen the whole tab instead of showing the frame's own error slot.
   const { option: boundOption, bindError } = useMemo<{ option: EChartsOption | null; bindError: string | null }>(
     () => {
       if (!spec) return { option: null, bindError: null }

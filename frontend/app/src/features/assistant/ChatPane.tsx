@@ -23,6 +23,7 @@ import {
   useUpdateAgentSession,
   projectFilterQ,
 } from "@/lib/api/queries"
+import { PlotDataProvider } from "@/features/reports"
 import { useAuth } from "@/stores/auth"
 
 // The server commits the resume turn a beat after the run flips terminal, and
@@ -332,32 +333,34 @@ export function ChatPane({
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <Conversation>
-        <ConversationContent className="mx-auto w-full max-w-3xl gap-4 px-6 py-6">
-          {persisted.map((m, i) => (
-            <ChatMessage
-              key={m.id}
-              view={toTurnView(m, sessionId, liveErrorsRef.current.get(m.id))}
-              onRetry={retryHandler(m, i)}
-              isLast={!liveMessageId && i === persisted.length - 1}
-            />
-          ))}
-          {liveMessageId && (
-            <ChatMessage
-              view={{
-                id: liveMessageId,
-                sessionId,
-                role: "assistant",
-                parts: turn.parts,
-                status: liveStatus(turn.status),
-                usage: turn.usage,
-                error: turn.error,
-              }}
-              isLast
-            />
-          )}
-        </ConversationContent>
-      </Conversation>
+      <PlotDataProvider>
+        <Conversation>
+          <ConversationContent className="mx-auto w-full max-w-3xl gap-4 px-6 py-6">
+            {persisted.map((m, i) => (
+              <ChatMessage
+                key={m.id}
+                view={toTurnView(m, sessionId, liveErrorsRef.current.get(m.id))}
+                onRetry={retryHandler(m, i)}
+                isLast={!liveMessageId && i === persisted.length - 1}
+              />
+            ))}
+            {liveMessageId && (
+              <ChatMessage
+                view={{
+                  id: liveMessageId,
+                  sessionId,
+                  role: "assistant",
+                  parts: turn.parts,
+                  status: liveStatus(turn.status),
+                  usage: turn.usage,
+                  error: turn.error,
+                }}
+                isLast
+              />
+            )}
+          </ConversationContent>
+        </Conversation>
+      </PlotDataProvider>
       <div className="px-6 pb-4">
         {!streaming && (
           <MonitorCard
