@@ -133,7 +133,6 @@
       // fixture path matches the same exemption.
       "files": [
         "**/features/map/**",
-        "**/features/reports/ChartFrame.tsx",
         "**/features/reports/FigureChart.tsx",
         "**/features/reports/PlotChart.tsx",
         "**/features/runs/detail/JobTimeline.tsx",
