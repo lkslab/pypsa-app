@@ -91,7 +91,13 @@ export function AppDialogs() {
         <DeleteReportConfirm request={open} onOpenChange={onOpenChange} />
       )}
       {open?.kind === "swapNetwork" && (
-        <SwapNetworkDialog reportId={open.reportId} open onOpenChange={onOpenChange} />
+        <SwapNetworkDialog
+          projectId={open.projectId}
+          plotNetworks={open.plotNetworks}
+          swap={open.swap}
+          open
+          onOpenChange={onOpenChange}
+        />
       )}
       {open?.kind === "discardTab" && (
         <DiscardEditsConfirm request={open} onOpenChange={onOpenChange} />

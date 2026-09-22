@@ -1,13 +1,12 @@
 /**
  * Report-level "Swap network...": repoints every `::plot` directive from one
- * referenced network to another, in the one transaction `useReportDoc`'s own
- * `swapNetwork` applies to the live editor. Self-contained like every other
- * app dialog (`DialogRequest` carries only `reportId`), so it fetches the
- * report through its own `useReportDoc` call rather than reaching across
- * `AppDialogs`' mount boundary for the one already open behind it.
+ * referenced network to another. `plotNetworks` and `swap` are handed over by
+ * the report's own open tab (see `stores/dialogs.ts`'s `swapNetwork` request),
+ * already bound to the live editor on screen, so applying here goes through
+ * that exact instance - Ctrl+Z and the tab's existing autosave debounce just
+ * work, no separate save path of this dialog's own.
  */
 import { useEffect, useMemo, useState } from "react"
-import { Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -21,36 +20,29 @@ import {
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { projectFilterQ, useNetwork, useNetworks } from "@/lib/api/queries"
-import { plotNetworks } from "./swap-network"
-import { useReportDoc } from "./use-report-doc"
 
 export function SwapNetworkDialog({
-  reportId,
+  projectId,
+  plotNetworks: referenced,
+  swap,
   open,
   onOpenChange,
 }: {
-  reportId: string
+  projectId: string
+  /** The document's distinct plot network ids, in order, as the caller's editor sees them. */
+  plotNetworks: string[]
+  /** Applies the swap to the caller's own editor; returns how many nodes changed. */
+  swap: (from: string, to: string) => number
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
-  const { report, editor, swapNetwork } = useReportDoc(reportId)
-  const projectId = report?.project_id
-
-  const { data: networksList } = useNetworks(
-    { filter_q: projectId ? projectFilterQ(projectId) : undefined, limit: 100 },
-    !!projectId,
-  )
+  const { data: networksList } = useNetworks({ filter_q: projectFilterQ(projectId), limit: 100 })
   const projectNetworks = useMemo(() => networksList?.data ?? [], [networksList])
   const nameById = useMemo(
     () => new Map(projectNetworks.map((n) => [n.id, n.name || n.filename])),
     [projectNetworks],
   )
 
-  // Read fresh on every render rather than memoized on the editor's own
-  // identity: the editor is created once per report arrival and never
-  // re-created while this dialog is open, so its identity alone is already
-  // the right memo key.
-  const referenced = useMemo(() => (editor ? plotNetworks(editor) : []), [editor])
   const soleFrom = referenced.length === 1 ? referenced[0] : undefined
   // The project's own network list resolves almost every reference; a
   // network the report points at but that list doesn't carry (deleted,
@@ -69,12 +61,11 @@ export function SwapNetworkDialog({
     if (soleFrom) setFrom((prev) => prev || soleFrom)
   }, [soleFrom])
 
-  const ready = !!report && !!editor
   const canApply = !!from && !!to && from !== to
 
   const apply = () => {
     if (!canApply) return
-    swapNetwork(from, to)
+    swap(from, to)
     onOpenChange(false)
   }
 
@@ -87,11 +78,7 @@ export function SwapNetworkDialog({
             Repoints every plot in this report from one network to another.
           </DialogDescription>
         </DialogHeader>
-        {!ready ? (
-          <div className="flex justify-center py-6">
-            <Loader2 className="size-4 animate-spin text-muted-foreground" />
-          </div>
-        ) : referenced.length === 0 ? (
+        {referenced.length === 0 ? (
           <p className="text-sm text-muted-foreground">This report has no plots to swap.</p>
         ) : (
           <form

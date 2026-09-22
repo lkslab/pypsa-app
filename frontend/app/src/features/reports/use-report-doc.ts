@@ -34,7 +34,6 @@ import { clearDirty, markDirty } from "@/stores/dirty"
 import { clearStash, peekStash, stashDraft } from "@/stores/report-drafts"
 import { tabKey } from "@/stores/tabs"
 import { editorMarkdown, newReportEditor } from "./doc/editor"
-import { swapPlotNetwork } from "./swap-network"
 
 const SAVE_DEBOUNCE_MS = 800
 const PLACEHOLDER = "Write, press / for blocks, or ask the assistant"
@@ -51,13 +50,6 @@ export interface ReportDoc {
   retry: () => void
   /** Rewrite the title. Schedules the save on the same beat as a body edit. */
   rename: (name: string) => void
-  /**
-   * Report-level "Swap network...": rewrites `network` on every `::plot` node
-   * currently set to `from`, in one transaction on the live editor. That
-   * transaction's own `onUpdate` arms the same debounced save a keystroke
-   * would, so this needs no save call of its own.
-   */
-  swapNetwork: (from: string, to: string) => void
   isLoading: boolean
   error: unknown
   refetch: () => void
@@ -252,12 +244,6 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
 
   const rename = useCallback((name: string) => patchMeta((report) => ({ ...report, name })), [patchMeta])
 
-  const swapNetwork = useCallback((from: string, to: string) => {
-    const liveEditor = editorRef.current
-    if (!liveEditor || liveEditor.isDestroyed) return
-    swapPlotNetwork(liveEditor, from, to)
-  }, [])
-
   // Seed on arrival, by identity rather than by value, the server's own copy
   // of the report already being edited must not clobber the draft mid-edit.
   // Creation is deliberately its own effect, with no cleanup tied to
@@ -352,5 +338,5 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
     void flush()
   }, [flush])
 
-  return { report: meta, editor, saveState, saveError, retry, rename, swapNetwork, isLoading, error, refetch }
+  return { report: meta, editor, saveState, saveError, retry, rename, isLoading, error, refetch }
 }

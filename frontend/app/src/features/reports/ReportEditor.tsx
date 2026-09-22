@@ -25,7 +25,7 @@ import { formatRelative } from "@/lib/format"
 import { canEdit } from "@/lib/roles"
 import { showDialog } from "@/stores/dialogs"
 import { ReportProjectContext } from "./report-context"
-import { plotNetworks } from "./swap-network"
+import { plotNetworks, swapPlotNetwork } from "./swap-network"
 import { Toc } from "./Toc"
 import { useReportDoc } from "./use-report-doc"
 
@@ -113,6 +113,11 @@ export default function ReportEditor({
   if (!report || !editor) return <DetailSkeleton />
 
   const editable = canEdit(report.effective_role)
+  // Read fresh at render time rather than memoized: the body's working truth
+  // is the editor itself (see the module doc comment above), not React
+  // state, so this is only ever as fresh as the next re-render — good enough
+  // for a menu item's disabled state, which isn't on the hot edit path.
+  const referencedNetworks = plotNetworks(editor)
 
   const onTitleChange = (value: string) => {
     setTitleDraft(value)
@@ -135,8 +140,15 @@ export default function ReportEditor({
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
                   <DropdownMenuItem
-                    disabled={!editable || plotNetworks(editor).length === 0}
-                    onClick={() => showDialog({ kind: "swapNetwork", reportId: report.id })}
+                    disabled={!editable || referencedNetworks.length === 0}
+                    onClick={() =>
+                      showDialog({
+                        kind: "swapNetwork",
+                        projectId: report.project_id,
+                        plotNetworks: referencedNetworks,
+                        swap: (from, to) => swapPlotNetwork(editor, from, to),
+                      })
+                    }
                   >
                     <ArrowRightLeft className="size-4" />
                     Swap network...
