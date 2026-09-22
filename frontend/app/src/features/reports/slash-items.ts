@@ -130,17 +130,22 @@ export const SLASH_ITEMS: SlashItem[] = [
       const projectId = useTabStore.getState().activeProjectId
       if (!projectId) return
 
-      // Captured now, while the block is still the empty one the suggestion
-      // plugin cleared the "/figure" text from; the dialog is modal, so
-      // nothing else can move this range before `insert` uses it.
-      const { $from } = editor.state.selection
-      const from = $from.before()
-      const to = $from.after()
-
       showDialog({
         kind: "insertFigure",
         projectId,
         insert: (figureId) => {
+          // Re-resolved fresh here, at apply time, rather than captured back
+          // in `run` - the dialog awaits a fetch and a user pick, and the doc
+          // can change under it in the meantime (`use-report-doc.ts`'s
+          // save-conflict path calls `setContent` on this same live editor).
+          // A numeric range captured earlier could then point past the new
+          // doc's end or land inside unrelated content; re-reading
+          // `editor.state` now instead is the same "current state, not a
+          // stale snapshot" shape `swapPlotNetwork` (swap-network.ts) uses.
+          if (editor.isDestroyed) return
+          const { $from } = editor.state.selection
+          const from = $from.before()
+          const to = $from.after()
           editor
             .chain()
             .focus()

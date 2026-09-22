@@ -17,6 +17,7 @@ import type { NetworkResponse, PlotKindsResponse, PlotRenderResponse, ProjectCon
 import { queryClient } from "@/lib/api/query-client"
 import { keys } from "@/lib/api/queries/keys"
 import { stubFetch, type FetchStub } from "@/test/query-harness"
+import { useDialogStore } from "@/stores/dialogs"
 import { useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { editorMarkdown, newReportEditor } from "./doc/editor"
@@ -141,6 +142,7 @@ beforeEach(() => {
 afterEach(() => {
   queryClient.clear()
   useTabStore.setState({ projects: {}, activeProjectId: null })
+  useDialogStore.setState({ open: null })
 })
 
 describe("SlashMenu", () => {
@@ -247,6 +249,37 @@ describe("SlashMenu", () => {
 
     await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull())
     expect(editorMarkdown(editor)).toBe('::plot{kind="installed_capacity"}')
+  })
+
+  it("picking Figure with no active project does nothing", async () => {
+    setup()
+    await openMenu()
+    await userEvent.click(screen.getByRole("option", { name: "Figure" }))
+
+    await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull())
+    expect(useDialogStore.getState().open).toBeNull()
+  })
+
+  it("picking Figure opens the insertFigure dialog, whose insert re-resolves the block fresh, surviving a doc replace while the dialog was open", async () => {
+    useTabStore.setState({ activeProjectId: PROJECT_ID })
+    setup()
+    await openMenu()
+    await userEvent.click(screen.getByRole("option", { name: "Figure" }))
+
+    await waitFor(() => expect(useDialogStore.getState().open?.kind).toBe("insertFigure"))
+    const request = useDialogStore.getState().open
+    if (request?.kind !== "insertFigure") throw new Error("expected an insertFigure request")
+    expect(request.projectId).toBe(PROJECT_ID)
+
+    // Mirrors `use-report-doc.ts`'s save-conflict path, which calls
+    // `setContent` on this same live editor while a dialog awaiting a pick
+    // (a fetch, a user filtering) is still open above it. A range captured
+    // back when the item was picked would now point at a doc that no longer
+    // exists in that shape; `insert` has to re-resolve fresh instead.
+    editor.commands.setContent("Some other paragraph", { contentType: "markdown", emitUpdate: false })
+
+    expect(() => request.insert("fig-1")).not.toThrow()
+    expect(editorMarkdown(editor)).toContain('::figure{id="fig-1"}')
   })
 
   it("picking Ask the assistant opens the workspace chat panel, with no prefill", async () => {
