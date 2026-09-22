@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# Grep-based lint for the class-name rules in DESIGN.md (palette, spacing,
-# typography). Uses an ERE over the raw source instead of an AST, so it stays
-# fast and catches drift a reviewer's eye would miss. Exits 1 and prints
-# `rule name` then `file:line:match` per hit if anything fires.
+# Grep-based lint for the typographic DESIGN.md opinions that @shadcn/lint has no
+# rule for (uppercase, heavy weights and shadows, oversized text/radii, forbidden
+# breakpoints). Colour, arbitrary values, inline styles and component restyling
+# are owned by the AST-based @shadcn/lint gate inside `npm run lint`; this script
+# no longer double-covers them. Uses an ERE over the raw source instead of an AST,
+# so it stays fast and catches drift a reviewer's eye would miss. Exits 1 and
+# prints `rule name` then `file:line:match` per hit if anything fires.
 #
 # SRC overrides the tree it scans (default frontend/app/src), for pointing it
 # at a scratch copy in tests.
@@ -32,9 +35,6 @@ rule() {
   fi
 }
 
-rule "raw palette class" '\b([a-z-]+:)*(text|bg|border|ring|fill|stroke|outline|decoration|from|to|via)-(slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|white|black)(-[0-9]+)?(/[0-9]+)?\b'
-rule "hex or oklch in className" 'className=[^>]*(#[0-9a-fA-F]{3,8}\b|oklch\()'
-rule "arbitrary px/rem size" '-\[[0-9.]+(px|rem)\]'
 rule "uppercase" '\buppercase\b'
 rule "shadow-md and up" '\bshadow-(md|lg|xl|2xl)\b'
 rule "font-bold outside auth" '\bfont-bold\b' 'features/auth/'
