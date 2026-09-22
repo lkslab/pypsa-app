@@ -133,9 +133,8 @@ async def query_network(
         headers=_headers(ctx.deps),
         json={"sql": sql},
     )
-    if response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY:
+    if not response.is_success:
         raise ModelRetry(back_channel_error(response))
-    response.raise_for_status()
     return json_dict(response)
 
 

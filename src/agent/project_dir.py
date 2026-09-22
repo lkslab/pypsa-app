@@ -40,13 +40,15 @@ async def exec_enabled(
 async def project_present(
     ctx: RunContext[TurnDeps], tool_def: ToolDefinition
 ) -> ToolDefinition | None:
-    """Hide create_workspace, list_workflow_configs and run_config unless the
-    turn has a project.
+    """Hide create_workspace, list_workflow_configs, run_config, query_network,
+    list_plots and render_plot unless the turn has a project.
 
-    Unlike the other exec tools, all three only reach the app's own back
-    channel (a queued Prefect git clone, a config listing, or a run dispatch
-    over it), so none needs an exec config to be safe to expose. run_config
-    is available in light mode as well as study.
+    Unlike the other exec tools, none of these needs an exec config to be
+    safe to expose: create_workspace, list_workflow_configs and run_config
+    only reach the app's own back channel (a queued Prefect git clone, a
+    config listing, or a run dispatch over it), and query_network/list_plots/
+    render_plot only read a network's record through the app's own back
+    channel too. run_config is available in light mode as well as study.
     """
     return tool_def if ctx.deps.project is not None else None
 

@@ -931,6 +931,22 @@ async def test_query_network_422_is_model_retry_with_detail(deps: TurnDeps) -> N
         )
 
 
+@respx.mock
+async def test_query_network_404_is_model_retry_with_detail(deps: TurnDeps) -> None:
+    """A network outside the project or whose record has gone from disk is an
+    ordinary model mistake, not a turn-ending error: it must retry the model
+    the same way the 422 case does, not raise_for_status past a ModelRetry."""
+    network_id = "22222222-3333-4444-5555-666666666666"
+    respx.post(f"http://app:8000/api/v1/agent/networks/{network_id}/query").mock(
+        return_value=httpx.Response(404, json={"detail": "Network not found"})
+    )
+
+    with pytest.raises(ModelRetry, match="Network not found"):
+        await tools.query_network(
+            run_context(deps), network_id, "SELECT 1 FROM static_generators"
+        )
+
+
 async def test_query_network_visible_with_project_regardless_of_exec(
     deps: TurnDeps,
 ) -> None:
