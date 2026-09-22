@@ -48,6 +48,7 @@ PyPSA App
 - `settings.py`: Agent LLM settings routes, scoped to the current user.
 - `tasks.py`: Status and listing endpoints for background tasks
 - `version.py`: Version information endpoints
+- `workflows.py`: The curated workflow catalog, for the frontend's model dropdown
 
 ### src/pypsa_app/backend/api/routes/admin
 
