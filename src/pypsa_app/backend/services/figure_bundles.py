@@ -202,10 +202,13 @@ async def regenerate_bundle(
     result = await client.run_figure_script(payload)
     if not result.get("ok"):
         error = result.get("error") or "The script failed"
-        # The host workdir path is filesystem detail a DomainError detail
-        # must not carry (see backend/errors.py). A traceback line naming it
-        # is relativised to "." before the tail is kept.
+        # The host workdir path and each network's record path are
+        # filesystem detail a DomainError detail must not carry (see
+        # backend/errors.py). A traceback line naming either is relativised
+        # before the tail is kept.
         stderr = (result.get("stderr") or "").replace(workdir, ".")
+        for net in networks:
+            stderr = stderr.replace(net["record_path"], f"<record {net['id']}>")
         tail = stderr[-STDERR_TAIL_CHARS:]
         detail = f"{error}\n{tail}"
         raise FigureBundleError(detail)

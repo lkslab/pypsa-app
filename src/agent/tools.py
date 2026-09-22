@@ -128,11 +128,15 @@ async def query_network(
     same record the report page itself draws from. network is the network's
     id from list_networks.
     """
-    response = await ctx.deps.http.post(
-        f"{ctx.deps.app_base_url}/api/v1/agent/networks/{network}/query",
-        headers=_headers(ctx.deps),
-        json={"sql": sql},
-    )
+    try:
+        response = await ctx.deps.http.post(
+            f"{ctx.deps.app_base_url}/api/v1/agent/networks/{network}/query",
+            headers=_headers(ctx.deps),
+            json={"sql": sql},
+        )
+    except httpx.HTTPError as e:
+        msg = f"Could not query the network: {e}"
+        raise ModelRetry(msg) from e
     if not response.is_success:
         raise ModelRetry(back_channel_error(response))
     return json_dict(response)

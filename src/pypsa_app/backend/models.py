@@ -383,9 +383,11 @@ class AgentSession(Base):
     # The dispatched subagent's registered name, model-facing, set only on a
     # subagent's own child session.
     subagent_name: Mapped[str | None] = mapped_column(String(255), default=None)
-    # The session's own report, created lazily on first write. SET NULL so
-    # deleting the session leaves the report behind: a report is a project
-    # deliverable, not scratch space that dies with its chat.
+    # The session's own report, created lazily on first write. Deleting the
+    # session leaves the report behind (a report is a project deliverable,
+    # not scratch space that dies with its chat) since nothing cascades that
+    # direction; SET NULL instead fires the other way, clearing this column
+    # when the report itself is deleted.
     report_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("reports.id", ondelete="SET NULL"),
         index=True,

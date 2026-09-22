@@ -18,10 +18,15 @@ plot_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
 
 async def list_plots_impl(deps: TurnDeps) -> dict[str, Any]:
     """List every registered plot kind through the app's back channel."""
-    response = await deps.http.get(
-        f"{deps.app_base_url}/api/v1/agent/plots/kinds", headers=_headers(deps)
-    )
-    response.raise_for_status()
+    try:
+        response = await deps.http.get(
+            f"{deps.app_base_url}/api/v1/agent/plots/kinds", headers=_headers(deps)
+        )
+    except httpx.HTTPError as e:
+        msg = f"Could not list plot kinds: {e}"
+        raise ModelRetry(msg) from e
+    if not response.is_success:
+        raise ModelRetry(back_channel_error(response))
     return json_dict(response)
 
 

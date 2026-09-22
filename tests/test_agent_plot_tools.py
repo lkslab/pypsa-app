@@ -71,6 +71,14 @@ async def test_list_plots_returns_the_registry(deps: TurnDeps) -> None:
 
 
 @respx.mock
+async def test_list_plots_transport_error_is_model_retry(deps: TurnDeps) -> None:
+    respx.get(PLOT_KINDS_BACKCHANNEL).mock(side_effect=httpx.ConnectError("boom"))
+
+    with pytest.raises(ModelRetry, match="Could not list plot kinds"):
+        await list_plots_impl(deps)
+
+
+@respx.mock
 async def test_render_plot_posts_kind_network_and_params(deps: TurnDeps) -> None:
     directive = f'::plot{{kind="capacity_mix" network={NETWORK_ID}}}'
     route = respx.post(PLOT_RENDER_BACKCHANNEL).mock(

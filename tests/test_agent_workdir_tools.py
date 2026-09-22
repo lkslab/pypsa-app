@@ -947,6 +947,19 @@ async def test_query_network_404_is_model_retry_with_detail(deps: TurnDeps) -> N
         )
 
 
+@respx.mock
+async def test_query_network_transport_error_is_model_retry(deps: TurnDeps) -> None:
+    network_id = "22222222-3333-4444-5555-666666666666"
+    respx.post(f"http://app:8000/api/v1/agent/networks/{network_id}/query").mock(
+        side_effect=httpx.ConnectError("boom")
+    )
+
+    with pytest.raises(ModelRetry, match="Could not query the network"):
+        await tools.query_network(
+            run_context(deps), network_id, "SELECT 1 FROM static_generators"
+        )
+
+
 async def test_query_network_visible_with_project_regardless_of_exec(
     deps: TurnDeps,
 ) -> None:

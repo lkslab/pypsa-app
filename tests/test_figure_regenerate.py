@@ -5,6 +5,7 @@ result through `replace_figure_json`, and the route that queues it.
 
 import json
 import uuid
+from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
@@ -20,6 +21,7 @@ from pypsa_app.backend.services.figure_bundles import (
 )
 from pypsa_app.backend.services.project_workdir import app_dir
 from pypsa_app.backend.tasks import flows
+from tests.helpers.networks import add_network
 from tests.helpers.users import add_member, add_project, add_user, authenticate_as
 
 pytestmark = pytest.mark.prefect
@@ -140,6 +142,42 @@ def test_flow_with_a_failing_result_yields_an_error_carrying_the_scripts_text(
         (_figure_bundle_dir(project, figure_id) / "figure.json").read_bytes()
     )
     assert on_disk == json.loads(VALID_FIGURE_JSON)
+
+
+def test_flow_with_a_failing_result_relativises_the_workdir_and_record_paths(
+    db: Session, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A traceback naming the host workdir or a network's record path must
+    not leak either into the client-facing error (see backend/errors.py)."""
+    user = add_user(db)
+    project = add_project(db, user)
+    figure_id = create_bundle(
+        project, figure_json=VALID_FIGURE_JSON, script=SCRIPT, meta=_meta()
+    )
+    record_dir = tmp_path / "records" / "net"
+    record_dir.mkdir(parents=True)
+    network = add_network(db, project, record_path=str(record_dir))
+
+    async def fake(_payload: dict) -> dict:
+        return _canned_result(
+            ok=False,
+            figure_json=None,
+            error="The script exited with 1",
+            stderr=(
+                "Traceback (most recent call last):\n"
+                f"ValueError: boom reading {record_dir}/network.nc"
+            ),
+        )
+
+    monkeypatch.setattr(agent_client_module, "run_figure_script", fake)
+
+    result = flows.regenerate_figure_flow(
+        project_id=str(project.id), figure_id=figure_id, user_id=str(user.id)
+    )
+
+    assert result["status"] == "error"
+    assert str(record_dir) not in result["error"]
+    assert f"<record {network.id}>" in result["error"]
 
 
 def test_flow_with_an_invalid_canned_figure_json_yields_validator_findings(

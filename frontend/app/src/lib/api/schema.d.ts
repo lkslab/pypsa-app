@@ -1870,8 +1870,10 @@ export interface paths {
          * Regenerate Project Figure
          * @description Queue a rerun of a bundle's stored script, the human pill's Regenerate.
          *
-         *     404s an unknown bundle before ever queuing, the same check the tools use
-         *     to read one back.
+         *     Refuses up front, before queuing, when code execution is disabled
+         *     instance-wide, rather than queue a flow that is doomed to fail. 404s an
+         *     unknown bundle before ever queuing too, the same check the tools use to
+         *     read one back.
          */
         post: operations["regenerate_project_figure_api_v1_projects__project_id__figures__figure_id__regenerate_post"];
         delete?: never;
