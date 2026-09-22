@@ -219,7 +219,7 @@ export default function ProjectOverview({ projectId }: { projectId: string }) {
             ) : catalogEntry ? (
               <span>{catalogEntry.display_name}</span>
             ) : (
-              <span className="flex items-center gap-2">
+              <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span>{workflowUrl}</span>
                 <Badge variant="secondary" className="text-xs font-normal">
                   Custom
