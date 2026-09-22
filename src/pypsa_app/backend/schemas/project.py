@@ -276,3 +276,23 @@ class AdminProjectResponse(BaseModel):
 class AdminProjectListResponse(BaseModel):
     data: list[AdminProjectResponse]
     meta: ListMeta
+
+
+class WorkflowCatalogEntryResponse(BaseModel):
+    """One curated workflow, as the model dropdown shows it.
+
+    Never carries a token value, only the ``private`` flag.
+    """
+
+    model: str
+    display_name: str
+    repo_url: str
+    pinned_ref: str
+    private: bool
+
+
+class WorkflowCatalogResponse(BaseModel):
+    """The curated catalog plus the instance's default workflow."""
+
+    entries: list[WorkflowCatalogEntryResponse]
+    default: str
