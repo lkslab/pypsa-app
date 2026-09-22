@@ -12,8 +12,11 @@ src_dir="$repo_root/tests/integration/fixtures/workflow"
 out_dir="$repo_root/data/fixture-repo"
 bare_repo="$out_dir/workflow.git"
 
-rm -rf "$out_dir"
+# Rebuild the bare repo only, never out_dir itself. gitserver bind-mounts
+# out_dir, so removing it invalidates the container's mount (stale inode, 404s
+# until recreate). Keeping out_dir stable lets a rebuild go live with no restart.
 mkdir -p "$out_dir"
+rm -rf "$bare_repo"
 
 work_dir=$(mktemp -d)
 trap 'rm -rf "$work_dir"' EXIT
