@@ -162,11 +162,10 @@ _MONITOR_WRITER_ALLOWED_FILE = "pypsa_app/backend/services/agent/monitors.py"
 
 
 def _monitor_write_calls(path: Path) -> set[str]:
-    """Every `ast.Call` in `path` that is `AgentMonitor(...)` or
-    `update(AgentMonitor)` / `delete(AgentMonitor)` / `insert(AgentMonitor)`:
-    a call whose func name is one of those three and whose first positional
-    arg is the bare name `AgentMonitor`. A `select(AgentMonitor)` read is not
-    one of the three names, so it is never caught here.
+    """The `ast.Call` sites in `path` that construct or write an `AgentMonitor`,
+    either `AgentMonitor(...)` or `update`, `delete` or `insert` called with
+    the bare name `AgentMonitor` as first positional argument. A
+    `select(AgentMonitor)` read never matches.
     """
     tree = ast.parse(path.read_text(), filename=str(path))
     hits: set[str] = set()
@@ -187,10 +186,9 @@ def _monitor_write_calls(path: Path) -> set[str]:
 
 def test_monitor_rows_are_written_only_by_monitors() -> None:
     """`services/agent/monitors.py` is the only module allowed to construct or
-    write an `AgentMonitor` row: every other writer moved into it (Task 1 of
-    the architecture-consolidation plan), so a new one anywhere else, or one
-    that regresses back to `resume.py`, is caught here instead of drifting
-    back silently. A `select(AgentMonitor)` read stays allowed everywhere.
+    write an `AgentMonitor` row. A new writer elsewhere, or one that regresses
+    back to `resume.py`, is caught here instead of drifting back silently. A
+    `select(AgentMonitor)` read stays allowed everywhere.
     """
     offenders = {
         str(path.relative_to(SRC_ROOT)): hits
@@ -226,12 +224,11 @@ def _agent_message_constructor_calls(path: Path) -> set[str]:
 
 
 def test_agent_messages_are_created_only_by_turn_openers() -> None:
-    """`AgentMessage(...)` is constructed only where a turn is opened: `turns.py`
-    (a posted turn), `resume.py` (a resume turn) and `subagents.py` (a child
-    dispatch). A new construction site anywhere else, or one that regresses
-    back to `session.py` now that `open_turn` moved out of it (Task 2 of the
-    architecture-consolidation plan), is caught here instead of drifting back
-    silently.
+    """`AgentMessage(...)` is constructed only where a turn is opened, in
+    `turns.py` (a posted turn), `resume.py` (a resume turn) and `subagents.py`
+    (a child dispatch). A new construction site anywhere else, or one that
+    regresses back to `session.py` now that `open_turn` moved out of it, is
+    caught here instead of drifting back silently.
     """
     offenders = {
         str(path.relative_to(SRC_ROOT)): hits

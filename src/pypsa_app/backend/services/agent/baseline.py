@@ -1,6 +1,6 @@
-"""Baseline execution profiles and runs: what a baseline run needs to invoke a
-model the same way its Snakefile does, and finding or dispatching a project's
-reference run per model.
+"""Baseline execution profiles (what a baseline run needs to invoke a model
+the same way its Snakefile does) and baseline runs (finding or dispatching a
+project's reference run per model).
 
 Profile code is a pure port of zygon's `referee/workspace.py` (`load_profile`,
 `deep_merge`, `effective_config`, `render_templates`, `_render_one`,
@@ -32,8 +32,9 @@ from sqlalchemy import select
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import Run, RunStatus
 
-# ModelName is eager, not TYPE_CHECKING-only: BaselineProfile is a pydantic
-# model and resolves its field annotations at class-definition time.
+# ModelName must import eagerly, not under TYPE_CHECKING, because
+# BaselineProfile is a pydantic model that resolves its field annotations at
+# class-definition time.
 from pypsa_app.backend.referee.bundle import ModelName  # noqa: TC001
 from pypsa_app.backend.services.projects.workdir import (
     baseline_config_relpath,
@@ -400,11 +401,10 @@ async def ensure_baseline(
     Mirrors `create_agent_run`'s workflow handling: a registered project runs
     in place, a provisioned one runs its pinned workflow.
     """
-    # Lazy: services.runs.dispatch reaches tasks -> tasks.flows ->
-    # services.agent.turns -> services.agent.monitors -> services.agent.bundle,
-    # which imports the pure profile helpers back out of this module. An
-    # eager import here closes that cycle and breaks a cold import of this
-    # module; ensure_baseline is the only function that needs dispatch_run.
+    # Local import. Eager import of services.runs.dispatch would cycle back to
+    # this module through tasks -> tasks.flows -> turns -> monitors -> bundle,
+    # which imports these profile helpers from here. Only ensure_baseline
+    # needs dispatch_run.
     from pypsa_app.backend.services.runs.dispatch import (  # noqa: PLC0415
         RunCreateParams,
         dispatch_run,

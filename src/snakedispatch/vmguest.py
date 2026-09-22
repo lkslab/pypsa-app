@@ -1,13 +1,14 @@
-"""The microVM guest environment shared by the run transport and the agent
-sandbox: the guest env dict, the per-mount constructors, the quota and git-dir
-constants, and the boot probe.
+"""The guest env dict, per-mount constructors, quota and git-dir constants,
+and boot probe that make up the microVM guest environment shared by the run
+transport and the agent sandbox.
 
 Both `snakedispatch.transports.microvm` and `agent.sandbox` import from here
 and compose their own mount tables out of these constructors, since which
-paths get mounted (and under what guest path) is caller-specific. `microsandbox`
-is imported eagerly, like `transports/microvm.py`: both of this module's
-importers already depend on the `sandbox` extra, unlike `vmimage.py`, which
-stays import-light for settings and launcher modules loaded in every install.
+paths get mounted, and under what guest path, is caller-specific. `microsandbox`
+is imported eagerly here, as in `transports/microvm.py`, because both of this
+module's importers already depend on the `sandbox` extra, unlike `vmimage.py`,
+which stays import-light for settings and launcher modules loaded in every
+install.
 """
 
 from __future__ import annotations
@@ -34,8 +35,8 @@ if TYPE_CHECKING:
 GUEST_HOME = "/home/appuser"
 
 # Write quota for the throwaway scratch that shadows the app-owned state
-# directory. Small: it only needs to shadow a directory name, never hold real
-# content.
+# directory, small since it only needs to hide a directory name, never hold
+# real content.
 APP_DIR_SHADOW_QUOTA_MIB = 16
 
 # Host-side name of a workflow checkout's git directory.
@@ -71,9 +72,9 @@ def workdir_mount(host_path: str, quota_mib: int) -> MountConfig:
 
 
 def app_dir_shadow_mount(shadow_dir: Path) -> MountConfig:
-    """A read-write bind of a throwaway scratch dir over the app-owned state
-    directory, non-executable: it only has to hide a directory name from the
-    guest, never hold real content.
+    """A read-write, non-executable bind of a throwaway scratch dir over the
+    app-owned state directory, hiding only a directory name from the guest,
+    never holding real content.
     """
     return MountConfig(
         kind=MountKind.BIND,
@@ -88,7 +89,7 @@ def app_dir_shadow_mount(shadow_dir: Path) -> MountConfig:
 
 def readonly_mount(host_path: str) -> MountConfig:
     """A read-only, non-executable bind of `host_path` onto itself in the
-    guest (`.git`, a project's network records): the guest may read but
+    guest (`.git`, a project's network records), so the guest may read but
     never write, execute or plant a device node there.
     """
     return MountConfig(
@@ -125,9 +126,9 @@ async def boot_probe(
 
     Returns `image`, its `digest` filled in from `Image.get(image.ref)` when
     `prepare_image` reported none (a registry ref not yet in the local store
-    when it ran; this probe's own pull, under the same pull policy, just put
-    it there). Any `MicrosandboxError` -- from create, exec or the digest
-    lookup -- becomes a `VmImageError` naming `image.ref`.
+    when it ran, this probe's own pull, under the same pull policy, just put
+    it there). Any `MicrosandboxError` from create, exec or the digest lookup
+    becomes a `VmImageError` naming `image.ref`.
     """
     probe_name = f"boot-probe-{uuid4().hex[:12]}"
     try:

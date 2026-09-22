@@ -32,16 +32,13 @@ def test_baseline_module_imports_without_the_runs_dispatch_cycle(
 ) -> None:
     """A cold import of baseline.py must not need services.runs.dispatch.
 
-    dispatch reaches tasks -> tasks.flows -> services.agent.turns ->
-    services.agent.monitors -> services.agent.bundle, which imports the pure
-    profile helpers (DEFAULT_VARIANT, BaselineProfile, ...) back out of this
-    module. An eager top-level import of dispatch here would close that cycle
-    and break any import of baseline.py that happens before something else
-    has already warmed the chain (this suite's own conftest does, which is
-    why a regression here would pass every other test and only bite a fresh
-    interpreter). Simulates that by dropping the whole cycle's modules from
-    sys.modules and reimporting baseline fresh, with the rest of the already
-    warmed app left in place.
+    dispatch reaches back to baseline through tasks -> tasks.flows ->
+    services.agent.turns -> services.agent.monitors -> services.agent.bundle,
+    which imports these profile helpers. An eager top-level import of dispatch
+    here would close that cycle and break an import of baseline.py that
+    happens before something else has already warmed the chain, which is why
+    a regression here would pass every other test and only bite a fresh
+    interpreter.
     """
     cycle_modules = [
         "pypsa_app.backend.services.agent.baseline",

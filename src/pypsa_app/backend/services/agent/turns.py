@@ -557,12 +557,10 @@ def _persist(message_id: uuid.UUID, acc: _PartsAccumulator) -> None:
         db.commit()
 
 
-# Deferred past every name `monitor_context`'s own import chain needs back from
-# this module (`exec_payload`, `project_networks_payload`, both already defined
-# above): monitors -> bundle -> runs.dispatch -> tasks.dispatch requires the
-# `tasks` package's __init__ to run, which eagerly imports tasks.flows, which
-# imports those two names from this module. Importing monitor_context any
-# earlier in this file re-enters this module mid-initialization and fails.
+# Must follow exec_payload and project_networks_payload. monitor_context's own
+# import chain (monitors -> bundle -> runs.dispatch -> tasks -> tasks.flows)
+# imports those two names back from this module, so an earlier import here
+# re-enters this module mid-initialization and fails.
 from pypsa_app.backend.services.agent.monitors import monitor_context  # noqa: E402
 
 TITLE_MAX_LENGTH = 80
