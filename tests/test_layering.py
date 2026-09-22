@@ -158,6 +158,50 @@ def test_workdir_root_names_are_confined_to_settings_and_projects_workdir() -> N
     assert not offenders, offenders
 
 
+_MONITOR_WRITER_ALLOWED_FILE = "pypsa_app/backend/services/agent/monitors.py"
+
+
+def _monitor_write_calls(path: Path) -> set[str]:
+    """Every `ast.Call` in `path` that is `AgentMonitor(...)` or
+    `update(AgentMonitor)` / `delete(AgentMonitor)` / `insert(AgentMonitor)`:
+    a call whose func name is one of those three and whose first positional
+    arg is the bare name `AgentMonitor`. A `select(AgentMonitor)` read is not
+    one of the three names, so it is never caught here.
+    """
+    tree = ast.parse(path.read_text(), filename=str(path))
+    hits: set[str] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name):
+            continue
+        if node.func.id == "AgentMonitor":
+            hits.add("AgentMonitor(...)")
+        elif (
+            node.func.id in ("update", "delete", "insert")
+            and node.args
+            and isinstance(node.args[0], ast.Name)
+            and node.args[0].id == "AgentMonitor"
+        ):
+            hits.add(f"{node.func.id}(AgentMonitor)")
+    return hits
+
+
+def test_monitor_rows_are_written_only_by_monitors() -> None:
+    """`services/agent/monitors.py` is the only module allowed to construct or
+    write an `AgentMonitor` row: every other writer moved into it (Task 1 of
+    the architecture-consolidation plan), so a new one anywhere else, or one
+    that regresses back to `resume.py`, is caught here instead of drifting
+    back silently. A `select(AgentMonitor)` read stays allowed everywhere.
+    """
+    offenders = {
+        str(path.relative_to(SRC_ROOT)): hits
+        for path in sorted(PYPSA_APP_ROOT.rglob("*.py"))
+        if str(path.relative_to(SRC_ROOT)) != _MONITOR_WRITER_ALLOWED_FILE
+        for hits in [_monitor_write_calls(path)]
+        if hits
+    }
+    assert not offenders, offenders
+
+
 def test_plugin_module_is_standalone() -> None:
     """The logger plugin is copied into a run's control directory and
     imported by Snakemake under the workflow's own pixi environment, which

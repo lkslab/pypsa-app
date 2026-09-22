@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
 
 from prefect import get_client
 from prefect.client.schemas.filters import FlowRunFilter, FlowRunFilterId
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 
 if TYPE_CHECKING:
     import uuid
@@ -607,6 +607,42 @@ def _claim_delivered(db: Session, monitor_id: uuid.UUID, now: datetime) -> bool:
     return cast("CursorResult[Any]", result).rowcount > 0
 
 
+def reset_delivered(db: Session, monitor_ids: list[uuid.UUID]) -> None:
+    """Reset ``delivered_at`` back to NULL for exactly ``monitor_ids``, the
+    failure-path mirror of ``_claim_delivered``.
+
+    Narrowed to this delivery's own ids, same as the claim it undoes, so a
+    monitor another delivery has since claimed in the meantime is left
+    alone. Caller commits.
+    """
+    db.execute(
+        update(AgentMonitor)
+        .where(AgentMonitor.id.in_(monitor_ids))
+        .values(delivered_at=None)
+    )
+
+
+def unclaim_delivery(
+    monitor_ids: list[uuid.UUID], message_ids: list[uuid.UUID] | None = None
+) -> None:
+    """Un-claim ``monitor_ids`` from a fresh session, run in a thread, one
+    transaction so a tick between calls never observes a half state.
+
+    ``start_resume_turn`` makes this call after ``turns.start`` itself fails,
+    the one failure mode ``_prepare_delivery`` cannot absorb on its own since
+    it already returned by then. ``message_ids`` (the event and assistant
+    rows ``_prepare_delivery`` committed) are deleted in the same transaction
+    as the ``delivered_at`` reset: leaving that pair behind, or merely
+    interrupting the assistant row, would have a retry re-claim and then
+    append a second, duplicate pair on top of it.
+    """
+    with new_session() as db:
+        reset_delivered(db, monitor_ids)
+        if message_ids:
+            db.execute(delete(AgentMessage).where(AgentMessage.id.in_(message_ids)))
+        db.commit()
+
+
 def claim_deliveries() -> list[Delivery]:
     """Claim every session's settled, undelivered monitors as one delivery.
 
@@ -861,5 +897,7 @@ __all__ = [
     "evaluate_monitors",
     "monitor_context",
     "outcome_text",
+    "reset_delivered",
     "to_response",
+    "unclaim_delivery",
 ]
