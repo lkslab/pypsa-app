@@ -30,6 +30,7 @@ from agent.executor import ExecResult, ExecutorError, JobClass
 from agent.figure_guide import FIGURE_GUIDE
 from agent.figure_tools import figure_toolset
 from agent.interview import CONSULTANT, study_instructions
+from agent.knowledge import Model
 from agent.knowledge_tools import knowledge_toolset
 from agent.plot_tools import plot_toolset
 from agent.policy_tools import policy_toolset
@@ -300,14 +301,19 @@ _back_channel_error = back_channel_error
 
 
 async def create_workspace_impl(
-    deps: TurnDeps, workflow: str | None = None, ref: str | None = None
+    deps: TurnDeps,
+    model: Model | None = None,
+    workflow: str | None = None,
+    ref: str | None = None,
 ) -> dict[str, Any]:
     """Clone and pin the project's workflow through the app, in the background."""
+    if model is not None and workflow is not None:
+        return {"error": "pass model or workflow, not both"}
     try:
         response = await deps.http.post(
             f"{deps.app_base_url}/api/v1/agent/workspace",
             headers=_headers(deps),
-            json={"workflow": workflow, "ref": ref},
+            json={"workflow": model or workflow, "ref": ref},
         )
     except httpx.HTTPError as e:
         return {"error": f"Could not create the workspace: {e}"}
@@ -667,17 +673,23 @@ async def activate_skill(ctx: RunContext[TurnDeps], skill: str) -> dict[str, Any
 
 @core_toolset.tool(prepare=_project_present)
 async def create_workspace(
-    ctx: RunContext[TurnDeps], workflow: str | None = None, ref: str | None = None
+    ctx: RunContext[TurnDeps],
+    model: Model | None = None,
+    workflow: str | None = None,
+    ref: str | None = None,
 ) -> dict[str, Any]:
     """Clone the project's workflow into the project directory to work on.
 
-    Omit workflow to use the project's pinned one, or the app's default
-    workflow when the project has no pin yet. Returns {"status": "pending"}
-    while the clone runs in the background, or {"status": "ready"} when the
-    workspace already exists. Call this before reading or editing files when the
-    checkout is not there yet.
+    Pass model for a supported model matching the study's KB model (e.g.
+    "pypsa-eur"). Pass workflow only for a custom http(s) git URL. model and
+    workflow are mutually exclusive; passing both returns an error and makes
+    no call. Omit both to use the project's pinned workflow, or the app's
+    default workflow when the project has no pin yet. Returns
+    {"status": "pending"} while the clone runs in the background, or
+    {"status": "ready"} when the workspace already exists. Call this before
+    reading or editing files when the checkout is not there yet.
     """
-    return await create_workspace_impl(ctx.deps, workflow, ref)
+    return await create_workspace_impl(ctx.deps, model, workflow, ref)
 
 
 @core_toolset.tool(prepare=_project_present)

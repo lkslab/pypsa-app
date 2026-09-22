@@ -147,6 +147,8 @@ export const keys = {
   agentMessages: (sessionId: string | undefined) => ["agent-messages", sessionId],
 
   agentLLMSettings: () => ["settings", "agent-llm"],
+
+  workflowCatalog: () => ["workflow-catalog"],
 }
 
 export const invalidateNetworkLists = (qc: QueryClient) => {

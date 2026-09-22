@@ -39,9 +39,11 @@ from pypsa_app.backend.services.project_workdir import (
 )
 from pypsa_app.backend.services.workspace import (
     clone_workspace,
+    default_workflow_url,
     record_workspace_failure,
 )
 from pypsa_app.backend.settings import settings
+from pypsa_app.backend.workflow_catalog import CATALOG
 from tests.helpers.git import git
 from tests.helpers.networks import add_network as _add_network_row
 from tests.helpers.users import (
@@ -661,16 +663,16 @@ def test_create_workspace_with_empty_body_falls_back_to_the_default_workflow(
         {
             "label": "Workspace clone",
             "project_id": str(project.id),
-            "workflow_url": settings.default_workflow_repo,
-            "ref": settings.default_workflow_ref,
+            "workflow_url": default_workflow_url(),
+            "ref": CATALOG["pypsa-eur"].pinned_ref,
         }
     ]
     # The pin lands at request time, not once the (never-run, here) clone
     # finishes: the agent's narration keys on this field for the whole
     # materializing window.
     db.refresh(project)
-    assert project.workflow_url == settings.default_workflow_repo
-    assert project.workflow_ref == settings.default_workflow_ref
+    assert project.workflow_url == default_workflow_url()
+    assert project.workflow_ref == CATALOG["pypsa-eur"].pinned_ref
 
 
 def test_create_workspace_with_explicit_workflow_and_no_ref_queues_ref_none(

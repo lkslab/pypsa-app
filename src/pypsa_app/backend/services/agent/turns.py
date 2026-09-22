@@ -33,6 +33,7 @@ from pypsa_app.backend.services.workdir_git import (
     diff_summary,
     snapshot_tree,
 )
+from pypsa_app.backend.services.workspace import default_workflow_url
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 
@@ -183,7 +184,7 @@ def exec_payload() -> dict[str, Any] | None:
         "python": settings.agent_exec_python,
         "timeout": settings.agent_exec_timeout,
         "output_cap": settings.agent_exec_output_cap,
-        "default_repo_url": settings.default_workflow_repo,
+        "default_repo_url": default_workflow_url(),
         "dryrun_timeout": settings.agent_dryrun_timeout,
     }
 

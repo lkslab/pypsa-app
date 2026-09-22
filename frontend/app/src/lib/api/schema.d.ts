@@ -2444,6 +2444,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workflows/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Workflows
+         * @description The curated catalog plus the instance's default workflow.
+         */
+        get: operations["list_workflows_api_v1_workflows__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -3007,8 +3027,9 @@ export interface components {
          * AgentWorkspaceCreate
          * @description Create the session project's workspace, cloning ``workflow`` at ``ref``.
          *
-         *     A null ``workflow`` falls back to the project's pinned workflow, or the
-         *     app's default workflow when the project has no pin yet.
+         *     ``workflow`` accepts a catalog model id or an http(s) git URL (unambiguous
+         *     since a URL has a scheme). A null value falls back to the project's pinned
+         *     workflow, or the app's default workflow when the project has no pin yet.
          */
         AgentWorkspaceCreate: {
             /** Ref */
@@ -5239,11 +5260,40 @@ export interface components {
             path: string;
         };
         /**
+         * WorkflowCatalogEntryResponse
+         * @description One curated workflow, as the model dropdown shows it.
+         *
+         *     Never carries a token value, only the ``private`` flag.
+         */
+        WorkflowCatalogEntryResponse: {
+            /** Display Name */
+            display_name: string;
+            /** Model */
+            model: string;
+            /** Pinned Ref */
+            pinned_ref: string;
+            /** Private */
+            private: boolean;
+            /** Repo Url */
+            repo_url: string;
+        };
+        /**
+         * WorkflowCatalogResponse
+         * @description The curated catalog plus the instance's default workflow.
+         */
+        WorkflowCatalogResponse: {
+            /** Default */
+            default: string;
+            /** Entries */
+            entries: components["schemas"]["WorkflowCatalogEntryResponse"][];
+        };
+        /**
          * WorkspaceCreateRequest
          * @description Create a project workspace by cloning ``workflow`` at ``ref``.
          *
-         *     A falsy ``workflow`` (absent or empty) falls back to the app's default
-         *     workflow on an unpinned project.
+         *     ``workflow`` accepts a catalog model id or an http(s) git URL (unambiguous
+         *     since a URL has a scheme). A falsy value (absent or empty) falls back to
+         *     the app's default workflow on an unpinned project.
          */
         WorkspaceCreateRequest: {
             /** Ref */
@@ -9554,6 +9604,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VersionResponse"];
+                };
+            };
+        };
+    };
+    list_workflows_api_v1_workflows__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowCatalogResponse"];
                 };
             };
         };
