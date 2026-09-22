@@ -444,6 +444,37 @@ describe("PlotNodeView", () => {
     expect(screen.queryByLabelText("bus_carrier")).not.toBeInTheDocument()
   })
 
+  it("keeps the fresh-clear out of history, so one undo after insert removes the node instead of just re-flipping fresh", async () => {
+    routeNetwork("11111111-1111-1111-1111-111111111111", "Base case")
+    http.route("/api/v1/plots/batch", {
+      results: { "0": { ok: renderResponse("capacity", "11111111-1111-1111-1111-111111111111") } },
+    })
+
+    const { editor } = mount("Overview.")
+    editor.commands.insertContentAt(editor.state.doc.content.size, {
+      type: "plotDirective",
+      attrs: { kind: "capacity", network: "11111111-1111-1111-1111-111111111111", fresh: true },
+    })
+    editor.commands.setNodeSelection(plotPos(editor))
+
+    // Wait for the fresh-clear effect to actually fire, the same signal the test above uses.
+    await waitFor(() => {
+      let attrs: Record<string, unknown> | undefined
+      editor.state.doc.descendants((node) => {
+        if (node.type.name === "plotDirective") attrs = node.attrs
+      })
+      expect(attrs?.fresh).toBe(false)
+    })
+
+    editor.commands.undo()
+
+    let found = false
+    editor.state.doc.descendants((node) => {
+      if (node.type.name === "plotDirective") found = true
+    })
+    expect(found).toBe(false)
+  })
+
   it("clearing a param deletes the key instead of persisting an empty override, and re-renders without it", async () => {
     routeNetwork("11111111-1111-1111-1111-111111111111", "Base case")
     http.route("/api/v1/plots/batch", {

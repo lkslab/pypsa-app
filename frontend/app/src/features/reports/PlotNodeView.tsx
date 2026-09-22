@@ -131,9 +131,20 @@ export function PlotNodeView({
   // here removes the only condition that could re-trigger it, so this can't loop.
   useEffect(() => {
     if (selected && kindInfo && attrs.fresh) {
-      updateAttributes({ fresh: false })
+      // Bypasses `updateAttributes`, which offers no way to mark the transaction
+      // non-undoable: going through it would let Ctrl+Z revert just this flip
+      // instead of removing the node, and would re-fire `use-report-doc.ts`'s
+      // `onUpdate` for a save with nothing new to persist.
+      const clearPos = getPos()
+      if (!editor.isDestroyed && clearPos !== undefined) {
+        editor.view.dispatch(
+          editor.state.tr
+            .setNodeMarkup(clearPos, undefined, { ...node.attrs, fresh: false })
+            .setMeta("addToHistory", false),
+        )
+      }
     }
-  }, [selected, kindInfo, attrs.fresh, updateAttributes])
+  }, [selected, kindInfo, attrs.fresh, editor, getPos, node])
 
   return (
     <NodeViewWrapper data-type="plotDirective" data-width={inRow ? width : undefined}>
