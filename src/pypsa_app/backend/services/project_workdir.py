@@ -341,7 +341,7 @@ def project_figure_json_path(project: Project, figure_id: str) -> Path:
     """The bundle figure.json path a `figure_id` names, validated but not
     checked for existence.
     """
-    return project_figure_dir(project, figure_id) / "figure.json"
+    return project_figure_file_path(project, figure_id, "figure.json")
 
 
 def write_project_figure_bundle(

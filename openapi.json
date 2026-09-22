@@ -12615,7 +12615,7 @@
   },
   "/api/v1/projects/{project_id}/figures/{figure_id}/regenerate": {
    "post": {
-    "description": "Queue a rerun of a bundle's stored script, the human pill's Regenerate.\n\n404s an unknown bundle before ever queuing, the same check the tools use\nto read one back.",
+    "description": "Queue a rerun of a bundle's stored script, the human pill's Regenerate.\n\nRefuses up front, before queuing, when code execution is disabled\ninstance-wide, rather than queue a flow that is doomed to fail. 404s an\nunknown bundle before ever queuing too, the same check the tools use to\nread one back.",
     "operationId": "regenerate_project_figure_api_v1_projects__project_id__figures__figure_id__regenerate_post",
     "parameters": [
      {

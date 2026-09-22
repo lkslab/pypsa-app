@@ -357,7 +357,7 @@ def test_get_with_card_shaped_id_is_404(agent_client: TestClient, db: Session) -
 # --- render-failure is gone ---------------------------------------------------
 
 
-def test_render_failure_route_is_gone(app: FastAPI, db: Session) -> None:
+def test_old_figure_render_error_route_answers_405(app: FastAPI, db: Session) -> None:
     """No POST handler answers this path any more. The session figure route's
     `{figure_id:path}` converter still matches the URL shape (it swallows the
     trailing segment), so the framework reports the usual "path matched, no

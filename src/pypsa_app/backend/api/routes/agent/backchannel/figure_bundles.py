@@ -80,8 +80,15 @@ def create_project_figure_bundle(
         # A malformed `meta` field is a client error like any other body
         # validation failure, not an uncaught exception -- raising the same
         # type FastAPI itself raises for a bad request body gets the usual
-        # 422 shape instead of a 500.
-        raise RequestValidationError(exc.errors()) from exc
+        # 422 shape instead of a 500. The loc is prefixed with ("body",
+        # "meta", ...) so it names the multipart field that actually failed,
+        # not a bare top-level field name that doesn't exist in this request.
+        raise RequestValidationError(
+            [
+                {**e, "loc": ("body", "meta", *e["loc"])}
+                for e in exc.errors(include_url=False)
+            ]
+        ) from exc
     networks = _resolve_networks(db, context.project.id, body.networks)
     figure_json = file.file.read(FIGURE_JSON_MAX_BYTES + 1)
     figure_id = create_bundle(

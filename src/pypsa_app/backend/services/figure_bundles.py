@@ -74,7 +74,10 @@ class FigureBundle(NamedTuple):
 
 
 class FigureBundleError(DomainError):
-    """figure.json failed validation. The detail is the rendered findings."""
+    """A bundle write or rerun was refused: figure.json failed validation, a
+    regenerate script run failed, or code execution is disabled
+    instance-wide. The detail is the rendered findings, or for a failed run,
+    the error message and a stderr tail."""
 
     status_code = 422
 
@@ -184,6 +187,7 @@ async def regenerate_bundle(
     pydantic model from the agent package.
     """
     bundle = read_bundle(project, figure_id)
+    workdir = str(project_dir(project))
     payload = {
         "user_id": user_id,
         "script": bundle.script,
@@ -191,14 +195,18 @@ async def regenerate_bundle(
         "project": {
             "project_id": str(project.id),
             "workflow_url": project.workflow_url,
-            "workdir": str(project_dir(project)),
+            "workdir": workdir,
             "networks": networks,
         },
     }
     result = await client.run_figure_script(payload)
     if not result.get("ok"):
         error = result.get("error") or "The script failed"
-        tail = (result.get("stderr") or "")[-STDERR_TAIL_CHARS:]
+        # The host workdir path is filesystem detail a DomainError detail
+        # must not carry (see backend/errors.py); a traceback line naming it
+        # is relativised to "." before the tail is kept.
+        stderr = (result.get("stderr") or "").replace(workdir, ".")
+        tail = stderr[-STDERR_TAIL_CHARS:]
         detail = f"{error}\n{tail}"
         raise FigureBundleError(detail)
     figure_json = (result.get("figure_json") or "").encode()

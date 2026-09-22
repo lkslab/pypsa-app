@@ -34,7 +34,7 @@ async def _stream_local(payload: dict[str, Any]) -> AsyncIterator[TurnEvent]:
     every event of the turn would land at once, after the model finished.
     """
     # Lazy so the agent package is only required when actually running local.
-    # Sanctioned backend->agent import (2nd, alongside referee/citations.py).
+    # Sanctioned backend->agent import, alongside referee/citations.py.
     from agent.loop import turn_events  # noqa: PLC0415
     from agent.schemas import TurnRequest  # noqa: PLC0415
 
@@ -90,8 +90,8 @@ async def _run_figure_local(payload: dict[str, Any]) -> dict[str, Any]:
     """Drive the figure-script runner in-process, the local-mode counterpart
     of `_stream_local` above."""
     # Lazy so the agent package is only required when actually running local.
-    # Sanctioned backend->agent import (2nd site, alongside this module's own
-    # agent.loop import).
+    # Sanctioned backend->agent import, alongside this module's own agent.loop
+    # import.
     from agent.executor import LocalExecutor  # noqa: PLC0415
     from agent.figure_run import FigureRunRequest as _FigureRunRequest  # noqa: PLC0415
     from agent.figure_run import run_figure_script as _run_script  # noqa: PLC0415

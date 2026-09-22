@@ -65,6 +65,9 @@ def render_agent_plot(
     result = render_plot(Path(network.record_path), body.kind, body.params)
     base = to_render_response(result, body.network_id)
     return AgentPlotRenderResponse(
-        **base.model_dump(),
+        # dict(base), not base.model_dump(): the fields are already validated
+        # model instances, so this widening skips a redundant O(rows)
+        # re-validation of the frame payload.
+        **dict(base),
         directive=plot_directive(result["kind"], body.network_id, result["params"]),
     )

@@ -266,9 +266,13 @@ are `.pypsa-app/` content plus an idempotent `.pypsa-app/` line in `.git/info/ex
 only unregisters. Identity lives in `.pypsa-app/project.json`, so a moved directory reattaches to
 the same project row on re-registration. App-owned
 state lives in a git-excluded `.pypsa-app/` inside it (`project.json`, promoted networks, the run
-control files snakedispatch writes). For a provisioned project the `.pypsa-app/` container is created
+control files snakedispatch writes, and project-owned figure bundles under `figures/<id>/`, each
+holding `figure.json`, `generate.py` and `meta.json`). A session's own figures — opaque uploads a
+tool call drops into chat, `.png`/`.svg` only — live under its own session dir instead, distinct
+from a project-owned bundle. For a provisioned project the `.pypsa-app/` container is created
 eagerly at project creation (and the session dir at session creation), so the assistant's artifacts
-(report.md, tracker.yaml) work before any workflow clone; the workflow checkout is cloned lazily
+(the `report.md` artifact, which is the session's report row rather than a bare session-dir file;
+tracker.yaml) work before any workflow clone; the workflow checkout is cloned lazily
 (`create_workspace`, an init+fetch into the pre-existing container) and only runs and config writes
 gate on it via `has_workflow_clone`, never artifact or figure ops. Listings and file resolution hide
 every dot-prefixed segment, so `.pypsa-app/`, `.git/` and `.snakemake/` never surface through the API.

@@ -91,6 +91,20 @@ def test_check_readonly_double_quoted_identifier_does_not_desync_the_scan() -> N
     assert "read_csv" in str(exc_info.value).lower()
 
 
+def test_check_readonly_double_quoted_identifier_hides_dashdash() -> None:
+    """A `--` inside a `"..."` identifier is ordinary text, not a comment
+    marker, so the query passes through unchanged."""
+    sql = 'SELECT 1 AS "a--b"'
+    assert check_readonly(sql) == sql
+
+
+def test_check_readonly_strips_comment_after_escaped_double_quote() -> None:
+    """The identifier's doubled `""` escape must not desync the comment scan:
+    the trailing `-- comment` past it is still stripped."""
+    sql = 'SELECT \'x\' AS "y""z" -- trailing'
+    assert check_readonly(sql) == 'SELECT \'x\' AS "y""z"'
+
+
 # --- HTTP back channel -------------------------------------------------
 
 

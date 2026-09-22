@@ -10,7 +10,11 @@ so no keyword allowlist can be airtight against reading the filesystem.
 is created up front on a fresh connection, then that connection is locked to
 the record's own directory (`allowed_directories`, `enable_external_access`,
 `lock_configuration`), so a query that slips past the guard still cannot
-reach a file outside the record.
+reach a file outside the record. `allowed_directories` grants read *and*
+write to that directory, not read-only - an in-record write (`COPY ... TO`
+under the record path, an in-memory `ATTACH`/`CREATE`) is still possible on a
+locked-down connection, so keeping those out is squarely `DENIED_WORDS`' job,
+not the lockdown's.
 """
 
 from __future__ import annotations
