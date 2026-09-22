@@ -41,9 +41,18 @@ npm install          # Install dependencies
 npm run dev          # Dev server at :5173 (proxies /api to :8000)
 npm run build        # Checked build: tsc + vitest + vite (output to src/pypsa_app/backend/static/app)
 npm run test         # vitest only
-npm run lint         # oxlint
+npm run lint         # oxlint, incl. the @shadcn/lint design-system gate
 npx tsc -b           # typecheck (bare `tsc --noEmit` fails on a pre-existing TS5101 config error)
 ```
+
+The design system is enforced by `@shadcn/lint`, an AST-based gate folded into
+`npm run lint` (its rules and contracts live in `.oxlintrc.json`; `scripts/design-lint.sh`
+keeps only the typographic opinions it cannot express). Its errors name the offending
+class and the token or variant to use instead, so **run `npm run lint` after any frontend
+edit and fix what it reports** rather than waiting for CI. Fixtures under
+`design-lint-fixtures/` lock the config via `scripts/design-lint-config.sh` (in `make check`).
+The gate runs through oxlint's JS-plugin host; a dedicated `@shadcn/lint`-under-ESLint pass
+is the documented fallback if that host ever stops honouring `settings.shadcn`/`contracts`.
 
 Regenerate API types after backend route/schema changes:
 `uv run python scripts/dump_openapi.py` (merges server + local mode into repo-root `openapi.json`), then from `frontend/app/`:
