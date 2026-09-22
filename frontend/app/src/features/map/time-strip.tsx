@@ -1,5 +1,5 @@
 /**
- * The map lens' docked time strip: a single-point bucket scrubber. Data
+ * The map lens' docked time strip, a single-point bucket scrubber. Data
  * props only, no query wiring - MapView owns the axis and selection state
  * and drives it through onChange/onCommit.
  */
@@ -38,7 +38,7 @@ function fracOf(time: number, axis: Axis, widthPx: number): number {
   return layout.kind === "ticks" ? layout.x[0]! : 0
 }
 
-/** One tick/band layer: individual ticks above (`bucket`) or below (`snapshot`) the baseline, or a single density band once ticks would sit too close together. */
+/** One tick/band layer, individual ticks above (`bucket`) or below (`snapshot`) the baseline, or a single density band once ticks would sit too close together. */
 function TickLayer({ layout, kind, width }: { layout: TickLayout; kind: "bucket" | "snapshot"; width: number }) {
   const above = kind === "bucket"
   const y1 = above ? BASELINE_Y - TICK_LEN : BASELINE_Y
@@ -66,7 +66,7 @@ function TickLayer({ layout, kind, width }: { layout: TickLayout; kind: "bucket"
 export function TimeStrip(props: {
   axis: Axis | null
   value: TimeSelection
-  /** Live: every drag move, arrow key, play tick, toggle change. */
+  /** Live, on every drag move, arrow key, play tick, toggle change. */
   onChange: (sel: TimeSelection) => void
   /** Drag end, key release, pause, play reaching the last bucket, toggle change. */
   onCommit: (sel: TimeSelection) => void
@@ -78,10 +78,9 @@ export function TimeStrip(props: {
   const [width, setWidth] = useState(FALLBACK_WIDTH)
   const containerRef = useRef<HTMLDivElement>(null)
 
-  // The container only mounts once past the locked/no-axis early returns
-  // below, so this must key on the props that gate them - not just run once
-  // at mount, when the ref is still unattached. A ResizeObserver, not a
-  // window resize listener, also catches container-only size changes.
+  // Keyed on the props gating the locked/no-axis early returns below, since
+  // the container only mounts past them. A ResizeObserver, not a window
+  // listener, also catches container-only size changes.
   useLayoutEffect(() => {
     const el = containerRef.current
     if (!el) return

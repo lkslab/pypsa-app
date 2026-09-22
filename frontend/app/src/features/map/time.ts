@@ -1,8 +1,8 @@
 /**
- * The map lens' time axis: bucket resolutions, labels and request windows for
- * a single-point scrubber selection, plus frame lookup by bucket start. Axis
- * positions are epoch ms on a timestamp axis and integer ranks otherwise.
- * Pure module, no side effects.
+ * The map lens' time axis, bucket resolutions, labels and request windows
+ * for a single-point scrubber selection, plus frame lookup by bucket start.
+ * Axis positions are epoch ms on a timestamp axis and integer ranks
+ * otherwise. Pure module, no side effects.
  */
 
 import type { MapFramesResponse, MapFrameSteps, MapSnapshotsResponse, SourceValuesResponse } from "@/lib/api/client"
@@ -21,7 +21,7 @@ export const STEP_LABEL: Record<Step, string> = {
   snapshot: "Snapshot",
 }
 
-/** A single bucket selection: the resolution and its index into `bucketStarts(axis, step)`. */
+/** A single bucket selection, the resolution and its index into `bucketStarts(axis, step)`. */
 export interface TimeSelection {
   step: Step
   index: number
@@ -167,7 +167,7 @@ export interface TimeRequest {
 
 /**
  * The request for a selection - `all`, `M` and `W` (and every step off a
- * non-timestamp axis) fetch the whole horizon; `D` and `snapshot` fetch the
+ * non-timestamp axis) fetch the whole horizon. `D` and `snapshot` fetch the
  * `WINDOW_BUCKETS`-bucket block containing the selected index, its last block
  * ending at the horizon end rather than the next block's start.
  */
@@ -224,7 +224,7 @@ export function tickLayout(times: number[], axis: Axis, widthPx: number): TickLa
   return { kind: "ticks", x: times.map((t) => clamp((t - axis.start) / span, 0, 1)) }
 }
 
-/** A short "N snapshots · every <spacing>" summary - spacing dropped on a non-timestamp axis. */
+/** A short `N snapshots · every <spacing>` summary - spacing dropped on a non-timestamp axis. */
 export function densityText(axis: Axis): string {
   const count = axis.snapshots.length
   if (!axis.datetime) return `${count} snapshots`

@@ -189,7 +189,7 @@ def test_energy_balance_option_has_no_title(dispatched: Dispatched) -> None:
 def test_energy_balance_automatic_step_gives_per_snapshot_buckets(
     dispatched: Dispatched,
 ) -> None:
-    """No `step` (the client's "Automatic" option) on the 6-hour fixture must
+    """No `step` (the client's `Automatic` option) on the 6-hour fixture must
     still bucket per snapshot, not collapse to the map lens' `"all"` default.
     """
     body = dispatched.solved.render("energy_balance", bus_carrier="AC", per="step")

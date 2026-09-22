@@ -1,4 +1,4 @@
-"""The map snapshots endpoint: the raw axis plus its timestamp flag.
+"""The map snapshots endpoint, the raw axis plus its timestamp flag.
 
 Asserted through HTTP, in the style of `tests/test_map_frames.py`, whose
 `dispatched` fixture, `write_record_network` and integer-axis rewrite helper

@@ -69,7 +69,7 @@ def axis(sql: RecordSQL) -> pd.DataFrame:
 
 
 def horizon(axis: pd.DataFrame, *, is_datetime: bool) -> MapHorizon | None:
-    """The whole axis' horizon: its start, its end and its snapshot count."""
+    """The whole axis' horizon, its start, end and snapshot count."""
     if axis.empty:
         return None
     count = len(axis)
@@ -151,7 +151,7 @@ def step_expr(column: str, window: Window) -> str:
     """DuckDB expression truncating `column` to the window's step bucket start.
 
     `"all"` collapses every row into the constant bucket `0`, regardless of
-    axis kind. `M`/`W`/`D` truncate on a timestamp axis; anything else (a
+    axis kind. `M`/`W`/`D` truncate on a timestamp axis. Anything else (a
     non-timestamp axis, or `"snapshot"`) reads the bare column.
     """
     if window.step == "all":
@@ -207,9 +207,9 @@ def steps_metadata(
     or the constant `0` for `step="all"`), so its result can be labelled
     without touching `snapshot` again.
 
-    `"all"` is one bucket over the whole of `bucketed`: its label is the
+    `"all"` is one bucket over the whole of `bucketed`, labelled with the
     axis's first value (ISO of the first snapshot on a timestamp axis, `"0"`
-    otherwise) and its weight the row count.
+    otherwise) and weighted by the row count.
     """
     if bucketed.empty:
         return MapFrameSteps(start=[], weight=[]), {}

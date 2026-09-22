@@ -105,7 +105,7 @@ describe("medianSpacingHours", () => {
 })
 
 describe("bucketStarts", () => {
-  // Tuesday 5 Mar 2013 00:00, 10 hourly days: crosses one week boundary (Monday 4 -> Monday 11)
+  // Tuesday 5 Mar 2013 00:00, 10 hourly days, crosses one week boundary (Monday 4 -> Monday 11)
   // and stays inside March, so exactly one month bucket.
   const a = axis("2013-03-05T00:00:00Z", 240, 1)
 

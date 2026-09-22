@@ -248,7 +248,7 @@ export function useMapMetrics(networkId: string | undefined, carrier: string | u
 }
 
 /**
- * The whole snapshot axis for the map lens' time strip: raw snapshots plus
+ * The whole snapshot axis for the map lens' time strip, raw snapshots plus
  * the horizon, cached forever like useMapGeo - the axis itself never changes
  * shape mid-session.
  */

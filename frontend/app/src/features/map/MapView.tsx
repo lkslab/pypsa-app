@@ -117,7 +117,7 @@ function columnRefOf(res: ChannelResolution): { component: string; name: string 
 /**
  * The frame index to read from a frames/values payload for the shared
  * `current` bucket start. Always row 0 for a static (non-time-varying)
- * values payload, since `frameValues` ignores the index there too; null
+ * values payload, since `frameValues` ignores the index there too. Null
  * when there's no bucket selected yet or the fetched block doesn't cover
  * `current`, telling the caller to keep drawing its last table instead of
  * blanking.
@@ -131,7 +131,7 @@ function payloadFrameKey(steps: MapFrameSteps | null, current: number | undefine
 /** A channel's binding identity - `off`/`locked`/`unknown` for a non-active
  * resolution, else the source it resolves to. Two resolutions compare equal
  * under this exactly when `useLastDefined` below should keep bridging a
- * fetch gap between them; anything else (the channel turned off, or got
+ * fetch gap between them. Anything else (the channel turned off, or got
  * rebound to a different statistic or column) is a fresh binding, not a gap. */
 function bindingKeyOf(res: ChannelResolution): string {
   return res.state === "active" ? formatSourceRef(res.ref) : res.state

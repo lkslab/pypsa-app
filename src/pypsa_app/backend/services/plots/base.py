@@ -43,8 +43,7 @@ __all__ = [
 
 ChartType = Literal["bar", "horizontal_bar", "stacked_bar", "line", "area", "heatmap"]
 
-# `automatic_step`'s own span thresholds - the old `map_time.pick_step`'s,
-# with the deleted `"h"` step mapped to its successor `"snapshot"`.
+# `automatic_step` owns these thresholds, no longer shared with `time.py`.
 _HOUR_THRESHOLD = 72.0
 _DAY_THRESHOLD = 24.0 * 90.0
 
@@ -54,11 +53,11 @@ def automatic_step(horizon: MapHorizon | None, *, is_datetime: bool) -> Step:
 
     The map lens' `time.effective_step` reads a missing step as `"all"` (one
     whole-horizon bucket) because the map's own scrubber always names a
-    resolution explicitly. A plot kind's "Automatic" option
+    resolution explicitly. A plot kind's `Automatic` option
     (`frontend/.../ParamsPopover.tsx`) instead omits `step` to ask the
     backend to pick a sensible resolution for the horizon - a client-facing
     default a plot keeps and the map does not. Always `"snapshot"` off a
-    non-timestamp axis; otherwise `"snapshot"` up to 72h, `"D"` up to 90
+    non-timestamp axis, otherwise `"snapshot"` up to 72h, `"D"` up to 90
     days, `"W"` beyond (an empty `horizon` reads as a zero-hour span, so it
     resolves to `"snapshot"` too).
     """
