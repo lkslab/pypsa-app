@@ -17,7 +17,8 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import Project
 from pypsa_app.backend.process.command import GitError
-from pypsa_app.backend.services import project_workdir, workdir_git
+from pypsa_app.backend.services.projects import git as workdir_git
+from pypsa_app.backend.services.projects import workdir as project_workdir
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.validation import is_http_git_url
 

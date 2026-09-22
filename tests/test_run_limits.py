@@ -29,7 +29,7 @@ from pypsa_app.backend.models import (
     RunStatus,
     SnakedispatchBackend,
 )
-from pypsa_app.backend.services.project_workdir import project_dir
+from pypsa_app.backend.services.projects.workdir import project_dir
 from pypsa_app.backend.services.run_limits import (
     RUN_VM_SLOTS_LIMIT,
     ensure_run_vm_limits,

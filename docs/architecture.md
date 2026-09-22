@@ -160,15 +160,9 @@ Pydantic schemas for API request/response models.
 - `auth.py`: Auth service: setup, register, login, sign-out, and password change.
 - `backend_registry.py`: Registry mapping backend IDs to `ComputeBackend` instances, and the startup DB sync that feeds it.
 - `callback.py`: Notifying an external system that a run changed status.
-- `config_deviations.py`: Semantic config diff. Which knobs a config changes vs the workflow default.
-- `config_snapshot.py`: Capture the config file a run launched with, as a text snapshot.
 - `email.py`: Email notification service using SMTP.
 - `figure_bundles.py`: Custom figure bundles: `.pypsa-app/figures/<id>/` dirs holding `figure.json`, `generate.py` and `meta.json`, written and validated only by the api.
 - `figure_spec.py`: Validates a figure.json chart artifact: an ECharts option plus its datasets.
-- `project.py`: Project listing, creation and the cascade that empties one on delete.
-- `project_members.py`: Project-membership service: add, promote/demote, remove and search members.
-- `project_registry.py`: Adopting a directory on this machine as a project.
-- `project_workdir.py`: Project workdir store, the one module that owns workdir paths.
 - `record.py`: The app's only door to `datarecord`.
 - `report.py`: Reports: owns the row+file invariant, plus response assembly.
 - `run_control.py`: Cancel and delete for a run: the Prefect side and the compute-backend side.
@@ -184,8 +178,6 @@ Pydantic schemas for API request/response models.
 - `spawners.py`: Boot-time verification of both spawners, and the shared health payload shape each one answers with.
 - `tasks.py`: The caller's owned background tasks, listed with a live Prefect state.
 - `users.py`: Users service: admin list/stats/create/role/approve/reset/disable/enable/delete.
-- `workdir_git.py`: Read-only git access to a project's workflow clone.
-- `workspace.py`: Ground-truth pin for a project's workflow clone.
 
 ### src/pypsa_app/backend/services/agent
 
@@ -247,6 +239,19 @@ The plot kind registry: `get_kind`/`all_kinds`, registered by module import.
 - `price.py`: The `marginal_price` plot kind: mean marginal price of the X buses, per step.
 - `service.py`: The plot registry's service entry points: `render_plot`, `render_batch`, `kind_infos`.
 - `transmission.py`: The `transmission` plot kind: capacity (a bar over branch carriers) or flow (a time series of mean `p0`, summed by carrier).
+
+### src/pypsa_app/backend/services/projects
+
+Project lifecycle: creation, membership, registry, workdir and workspace.
+
+- `config_deviations.py`: Semantic config diff. Which knobs a config changes vs the workflow default.
+- `config_snapshot.py`: Capture the config file a run launched with, as a text snapshot.
+- `git.py`: Read-only git access to a project's workflow clone.
+- `members.py`: Project-membership service: add, promote/demote, remove and search members.
+- `project.py`: Project listing, creation and the cascade that empties one on delete.
+- `registry.py`: Adopting a directory on this machine as a project.
+- `workdir.py`: Project workdir store, the one module that owns workdir paths.
+- `workspace.py`: Ground-truth pin for a project's workflow clone.
 
 ### src/pypsa_app/backend/services/statistics
 

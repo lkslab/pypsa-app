@@ -48,7 +48,7 @@ from pypsa_app.backend.services.compute import (
     JobNotFoundError,
     compute_backend_for,
 )
-from pypsa_app.backend.services.project_workdir import exclude_app_dir, project_dir
+from pypsa_app.backend.services.projects.workdir import exclude_app_dir, project_dir
 from pypsa_app.backend.services.run_limits import (
     ensure_run_vm_limits_sync,
     hold_run_vm_slot,

@@ -23,8 +23,8 @@ from pypsa_app.backend.errors import RegistrationError
 from pypsa_app.backend.models import Project, ProjectMember, ProjectRole, User
 from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.schemas.project import DirectoryEntry, DirectoryListingResponse
-from pypsa_app.backend.services import workdir_git
-from pypsa_app.backend.services.project_workdir import ensure_app_dir, exclude_app_dir
+from pypsa_app.backend.services.projects import git as workdir_git
+from pypsa_app.backend.services.projects.workdir import ensure_app_dir, exclude_app_dir
 from pypsa_app.backend.services.record import SUPPORTED_SOURCE_SUFFIXES
 from pypsa_app.backend.utils.validation import is_http_git_url
 from snakedispatch.control import APP_DIR
@@ -47,7 +47,7 @@ def register_project_dir(db: Session, path: Path, user: User) -> Project:
 
     project = _reattach(db, path, user)
     if project is None:
-        # This bypasses services.project.create_project because that signature
+        # This bypasses services.projects.project.create_project because that signature
         # has no room for workflow_url/sha, and a second commit to set them
         # afterward would let a poller see the row before they land.
         project = Project(

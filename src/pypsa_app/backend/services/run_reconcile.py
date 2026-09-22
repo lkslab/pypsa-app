@@ -51,7 +51,7 @@ from pypsa_app.backend.services.callback import (
     send_async,
 )
 from pypsa_app.backend.services.compute import JobNotFoundError
-from pypsa_app.backend.services.project_workdir import project_dir
+from pypsa_app.backend.services.projects.workdir import project_dir
 from pypsa_app.backend.services.run_control import cancel_prefect_run
 from pypsa_app.backend.services.run_dispatch import dispatch_adoption
 from pypsa_app.backend.services.run_status import (

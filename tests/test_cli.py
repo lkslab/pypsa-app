@@ -53,7 +53,7 @@ def cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         patch("pypsa_app.backend.database.new_session", MagicMock()),
         patch("pypsa_app.backend.auth.authenticate.ensure_system_user"),
         patch(
-            "pypsa_app.backend.services.project_registry.register_project_dir"
+            "pypsa_app.backend.services.projects.registry.register_project_dir"
         ) as register_dir,
         patch(
             "pypsa_app.backend.services.networks.registration.register_network_path"
@@ -245,7 +245,7 @@ def test_project_registration_error_reports_and_does_not_serve(cli, tmp_path: Pa
         raise RegistrationError(422, f"not a git repository: {workdir}")
 
     with patch(
-        "pypsa_app.backend.services.project_registry.register_project_dir", boom
+        "pypsa_app.backend.services.projects.registry.register_project_dir", boom
     ):
         calls = cli(workdir, exit_code=1)
     assert "not a git repository" in calls.result.output

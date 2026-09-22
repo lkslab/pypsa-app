@@ -48,7 +48,7 @@ from pypsa_app.backend.services.agent.baseline_profile import (
     verify_pairs,
 )
 from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
-from pypsa_app.backend.services.project_workdir import (
+from pypsa_app.backend.services.projects.workdir import (
     SESSION_RUNS_DIR,
     bundle_run_dir,
     bundle_run_reldir,

@@ -32,7 +32,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.services import run_storage
 from pypsa_app.backend.services.compute import ComputeError, JobNotFoundError
-from pypsa_app.backend.services.project_workdir import project_dir
+from pypsa_app.backend.services.projects.workdir import project_dir
 from pypsa_app.backend.services.run_record import job_rows
 from pypsa_app.backend.services.run_status import (
     REASON_BACKEND_UNREACHABLE,

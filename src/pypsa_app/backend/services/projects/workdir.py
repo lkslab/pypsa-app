@@ -155,7 +155,7 @@ def app_dir(project: Project) -> Path:
 def ensure_app_dir(project: Project) -> Path:
     """Create the app-owned dir with its identity file and return it.
 
-    Called eagerly by `services.project.create_project` for a provisioned
+    Called eagerly by `services.projects.project.create_project` for a provisioned
     project, so the container exists the moment the row does, with no
     workflow checkout required.
     """

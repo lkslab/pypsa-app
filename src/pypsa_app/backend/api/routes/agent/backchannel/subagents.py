@@ -21,7 +21,7 @@ from pypsa_app.backend.services.agent.subagents import (
     settle_dispatch_failure,
 )
 from pypsa_app.backend.services.agent.turns import TurnRegistry
-from pypsa_app.backend.services.project_workdir import project_dir
+from pypsa_app.backend.services.projects.workdir import project_dir
 
 logger = logging.getLogger(__name__)
 

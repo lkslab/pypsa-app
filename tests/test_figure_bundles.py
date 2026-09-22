@@ -33,7 +33,7 @@ from pypsa_app.backend.services.figure_bundles import (
     read_bundle,
     replace_figure_json,
 )
-from pypsa_app.backend.services.project_workdir import (
+from pypsa_app.backend.services.projects.workdir import (
     app_dir,
     write_project_figure_bundle,
 )

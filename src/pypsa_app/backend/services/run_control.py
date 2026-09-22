@@ -24,7 +24,7 @@ from prefect.states import Cancelling
 
 from pypsa_app.backend.models import RunStatus, utcnow
 from pypsa_app.backend.services.callback import PendingCallback, pending_callback
-from pypsa_app.backend.services.project_workdir import project_dir
+from pypsa_app.backend.services.projects.workdir import project_dir
 from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
 from pypsa_app.backend.services.run_storage import delete_run_storage
 

@@ -31,13 +31,13 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
-from pypsa_app.backend.services import workdir_git
-from pypsa_app.backend.services.project_workdir import (
+from pypsa_app.backend.services.projects import git as workdir_git
+from pypsa_app.backend.services.projects.workdir import (
     project_dir,
     report_file_path,
     write_report_file,
 )
-from pypsa_app.backend.services.workspace import (
+from pypsa_app.backend.services.projects.workspace import (
     clone_workspace,
     record_workspace_failure,
 )

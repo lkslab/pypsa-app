@@ -45,7 +45,7 @@ from pypsa_app.backend.services.agent.baseline import (
 )
 from pypsa_app.backend.services.agent.baseline_profile import read_variant
 from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
-from pypsa_app.backend.services.project_workdir import (
+from pypsa_app.backend.services.projects.workdir import (
     baseline_config_relpath,
     project_dir,
     write_baseline_config,

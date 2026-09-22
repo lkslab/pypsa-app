@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 import pypsa_app.backend.services.report as report_service
 from pypsa_app.backend.api.routes.reports import router as reports_router
 from pypsa_app.backend.models import Project, ProjectRole, Report, User
-from pypsa_app.backend.services.project_workdir import (
+from pypsa_app.backend.services.projects.workdir import (
     read_report_file,
     report_file_path,
 )

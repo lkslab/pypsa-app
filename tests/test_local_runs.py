@@ -34,7 +34,7 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Project, Run, RunStatus, SnakedispatchBackend
 from pypsa_app.backend.services import run_storage
 from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
-from pypsa_app.backend.services.project_workdir import project_dir, snakemake_cache_dir
+from pypsa_app.backend.services.projects.workdir import project_dir, snakemake_cache_dir
 from pypsa_app.backend.services.run_record import job_rows
 from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
 from pypsa_app.backend.settings import settings

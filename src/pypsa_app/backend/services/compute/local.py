@@ -24,7 +24,7 @@ from pypsa_app.backend.services.compute import (
     JobNotFoundError,
     validate_workdir,
 )
-from pypsa_app.backend.services.project_workdir import snakemake_cache_dir
+from pypsa_app.backend.services.projects.workdir import snakemake_cache_dir
 from pypsa_app.backend.settings import settings
 from snakedispatch.backend import JobNotFoundError as LauncherJobNotFoundError
 from snakedispatch.backend import LaunchError, ShellBackend, WorkdirBusyError

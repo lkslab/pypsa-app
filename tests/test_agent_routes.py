@@ -52,8 +52,8 @@ from pypsa_app.backend.services.agent.artifacts import (
     peek_artifact,
     write_artifact,
 )
-from pypsa_app.backend.services.project import ensure_personal_project
-from pypsa_app.backend.services.project_workdir import (
+from pypsa_app.backend.services.projects.project import ensure_personal_project
+from pypsa_app.backend.services.projects.workdir import (
     create_session_dir,
     project_dir,
     read_report_file,
@@ -1992,7 +1992,7 @@ def local_agent_client(
     """
     import subprocess
 
-    from pypsa_app.backend.services import workspace as workspace_module
+    from pypsa_app.backend.services.projects import workspace as workspace_module
 
     def _fake_clone(_url: str, dest: Path, _ref: str | None = None) -> None:
         dest.mkdir(parents=True, exist_ok=True)

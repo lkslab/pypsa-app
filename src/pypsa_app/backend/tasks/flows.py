@@ -35,8 +35,8 @@ from pypsa_app.backend.services.networks.uploads import (
     make_temp_path,
     stream_to_file_with_limit,
 )
-from pypsa_app.backend.services.project_registry import clone_and_register
-from pypsa_app.backend.services.workspace import (
+from pypsa_app.backend.services.projects.registry import clone_and_register
+from pypsa_app.backend.services.projects.workspace import (
     clone_workspace,
     record_workspace_failure,
 )

@@ -13,13 +13,8 @@ import pytest
 
 from pypsa_app.backend.models import Project
 from pypsa_app.backend.process.command import GitError
-from pypsa_app.backend.services import workdir_git
-from pypsa_app.backend.services.project_workdir import (
-    app_dir,
-    has_workflow_clone,
-    project_dir,
-)
-from pypsa_app.backend.services.workdir_git import (
+from pypsa_app.backend.services.projects import git as workdir_git
+from pypsa_app.backend.services.projects.git import (
     ChangedFile,
     anchor_ref,
     clone_auth_env,
@@ -32,6 +27,11 @@ from pypsa_app.backend.services.workdir_git import (
     origin_url,
     show_file,
     snapshot_tree,
+)
+from pypsa_app.backend.services.projects.workdir import (
+    app_dir,
+    has_workflow_clone,
+    project_dir,
 )
 from pypsa_app.backend.settings import settings
 from snakedispatch.control import APP_DIR

@@ -27,7 +27,7 @@ from pypsa_app.backend.permissions import has_permission
 from pypsa_app.backend.policy import Access, effective_role, satisfies
 from pypsa_app.backend.services.agent.turns import TurnRegistry
 from pypsa_app.backend.services.backend_registry import BackendRegistry
-from pypsa_app.backend.services.project import ensure_personal_project
+from pypsa_app.backend.services.projects.project import ensure_personal_project
 from pypsa_app.backend.settings import settings
 
 

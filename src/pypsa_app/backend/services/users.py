@@ -38,7 +38,7 @@ from pypsa_app.backend.schemas.auth import (
 )
 from pypsa_app.backend.schemas.common import ListMeta
 from pypsa_app.backend.services.backend_registry import BackendRegistry
-from pypsa_app.backend.services.project import (
+from pypsa_app.backend.services.projects.project import (
     delete_project_cascade,
     ensure_personal_project,
 )

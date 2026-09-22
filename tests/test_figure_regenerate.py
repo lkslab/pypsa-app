@@ -18,7 +18,7 @@ from pypsa_app.backend.services.figure_bundles import (
     create_bundle,
     read_bundle,
 )
-from pypsa_app.backend.services.project_workdir import app_dir
+from pypsa_app.backend.services.projects.workdir import app_dir
 from pypsa_app.backend.tasks import flows
 from tests.helpers.networks import add_network
 from tests.helpers.users import add_member, add_project, add_user, authenticate_as

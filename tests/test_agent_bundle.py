@@ -54,7 +54,7 @@ from pypsa_app.backend.services.agent.bundle import (
 from pypsa_app.backend.services.agent.resume import start_resume_turn
 from pypsa_app.backend.services.agent.session_report import ensure_session_report
 from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
-from pypsa_app.backend.services.project_workdir import (
+from pypsa_app.backend.services.projects.workdir import (
     bundle_run_dir,
     bundle_run_reldir,
     create_session_dir,

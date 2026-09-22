@@ -24,8 +24,8 @@ from pypsa_app.backend.auth.authenticate import _auth_disabled_user_id
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import Project, SnakedispatchBackend
-from pypsa_app.backend.services import workdir_git
-from pypsa_app.backend.services.project_workdir import project_dir
+from pypsa_app.backend.services.projects import git as workdir_git
+from pypsa_app.backend.services.projects.workdir import project_dir
 from snakedispatch.models import JobStatusResponse
 from tests.helpers.compute import (
     FakeComputeBackend,

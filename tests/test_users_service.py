@@ -28,8 +28,8 @@ from pypsa_app.backend.pagination import FilteredListParams
 from pypsa_app.backend.schemas.auth import UserCreate
 from pypsa_app.backend.services import users as users_service
 from pypsa_app.backend.services.backend_registry import BackendRegistry
-from pypsa_app.backend.services.project import ensure_personal_project
-from pypsa_app.backend.services.project_workdir import project_dir
+from pypsa_app.backend.services.projects.project import ensure_personal_project
+from pypsa_app.backend.services.projects.workdir import project_dir
 from pypsa_app.backend.settings import settings
 from tests.helpers.networks import add_network
 from tests.helpers.users import add_member, add_project

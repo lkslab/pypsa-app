@@ -40,7 +40,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services import run_dispatch, run_logs, run_storage
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
-from pypsa_app.backend.services.project_workdir import project_dir
+from pypsa_app.backend.services.projects.workdir import project_dir
 from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
 from pypsa_app.backend.tasks import run_flow
 from snakedispatch.models import JobCreate, JobStatusResponse

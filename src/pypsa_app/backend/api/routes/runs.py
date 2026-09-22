@@ -40,11 +40,13 @@ from pypsa_app.backend.services import run_control
 from pypsa_app.backend.services.agent.monitors import armed_subject_ids
 from pypsa_app.backend.services.backend_registry import BackendRegistry
 from pypsa_app.backend.services.callback import send_pending
-from pypsa_app.backend.services.config_deviations import compute_deviations
-from pypsa_app.backend.services.project_workdir import (
+from pypsa_app.backend.services.projects.config_deviations import compute_deviations
+from pypsa_app.backend.services.projects.git import show_file
+from pypsa_app.backend.services.projects.workdir import (
     has_workflow_clone,
     resolve_workdir_file,
 )
+from pypsa_app.backend.services.projects.workspace import ensure_ground_truth
 from pypsa_app.backend.services.run_dispatch import (
     RunCreateParams,
     dispatch_run,
@@ -54,8 +56,6 @@ from pypsa_app.backend.services.run_dispatch import (
 from pypsa_app.backend.services.run_logs import console_sse, console_text
 from pypsa_app.backend.services.run_queries import list_runs_page, run_response
 from pypsa_app.backend.services.run_record import jobs_response
-from pypsa_app.backend.services.workdir_git import show_file
-from pypsa_app.backend.services.workspace import ensure_ground_truth
 from pypsa_app.backend.settings import settings
 
 router = APIRouter()

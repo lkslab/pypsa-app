@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from pypsa_app.backend.process.command import CLONE_TIMEOUT, GitError, run_git
-from pypsa_app.backend.services.project_workdir import (
+from pypsa_app.backend.services.projects.workdir import (
     has_workflow_clone,
     project_dir,
 )
