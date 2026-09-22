@@ -391,8 +391,8 @@ def _inject_marginal_price_coverage_gap(
 
     `a0`=10, `a2`=90 at every snapshot, `a1`=20 at every snapshot except the
     first, where its row is dropped entirely - the record's own encoding of
-    an unassigned dual (see `map_frames`'s module docstring and
-    `record_sources.covered_grouped`). Asymmetric prices so dropping `a1`
+    an unassigned dual (see `statistics.frames`'s module docstring and
+    `statistics.sources.covered_grouped`). Asymmetric prices so dropping `a1`
     actually shifts the per-snapshot mean, not just its row count.
     """
     path = record_path / "outputs" / "marginal_price.parquet"

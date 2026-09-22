@@ -1,6 +1,6 @@
 """The `energy_balance` plot kind: per-step time series, or a per-total bar.
 
-Reuses `map_frames`' own contribution machinery (`contributions`,
+Reuses `statistics.frames`' own contribution machinery (`contributions`,
 `grouped_output_sum`, `energy_unit`) - the same bus-side one-port/branch
 contributions and transmission-carrier exclusion `network_map_frames` builds
 its per-bus energy table from, aggregated to `carrier` alone rather than
@@ -31,22 +31,25 @@ from pydantic import (
     model_validator,
 )
 
-from pypsa_app.backend.services import map_time
-from pypsa_app.backend.services.map_frames import (
+from pypsa_app.backend.services.plots.base import ChartType, FrameDefaults, PlotKind
+from pypsa_app.backend.services.plots.options import categorical_bar, time_series
+from pypsa_app.backend.services.statistics import time
+from pypsa_app.backend.services.statistics.frames import (
     contributions,
     energy_unit,
     grouped_output_sum,
 )
-from pypsa_app.backend.services.map_geo import resolve_bus_carrier
-from pypsa_app.backend.services.map_metrics import branch_ports, member_port_counts
-from pypsa_app.backend.services.map_time import (
+from pypsa_app.backend.services.statistics.geo import resolve_bus_carrier
+from pypsa_app.backend.services.statistics.metrics import (
+    branch_ports,
+    member_port_counts,
+)
+from pypsa_app.backend.services.statistics.time import (
     Step,
     Window,
     bucketed_axis,
     steps_metadata,
 )
-from pypsa_app.backend.services.plots.base import ChartType, FrameDefaults, PlotKind
-from pypsa_app.backend.services.plots.options import categorical_bar, time_series
 
 if TYPE_CHECKING:
     from pypsa_app.backend.services.record import RecordSQL
@@ -166,9 +169,9 @@ def _step_frame(
     is_datetime: bool,
 ) -> pd.DataFrame | None:
     """`None` when the horizon has no steps to bucket into."""
-    axis = map_time.axis(sql)
-    _horizon, span_hours = map_time.horizon(axis, is_datetime=is_datetime)
-    effective_step = map_time.effective_step(
+    axis = time.axis(sql)
+    _horizon, span_hours = time.horizon(axis, is_datetime=is_datetime)
+    effective_step = time.effective_step(
         params.step, is_datetime=is_datetime, span_hours=span_hours
     )
     window = Window(is_datetime=is_datetime, step=effective_step, start=None, end=None)

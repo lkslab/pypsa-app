@@ -140,7 +140,10 @@ class MapConversion(BaseModel):
 
 
 class MapGeoResponse(BaseModel):
-    """The map lens' payload for one bus carrier. See `services.map_geo.network_map`."""
+    """The map lens' payload for one bus carrier.
+
+    See `services.statistics.geo.network_map`.
+    """
 
     carrier: str | None
     carriers: list[MapCarrier]
@@ -172,7 +175,7 @@ class MapBranchMetrics(BaseModel):
 class MapMetricsResponse(BaseModel):
     """Capacity statistics for one bus carrier.
 
-    See `services.map_metrics.network_map_metrics`.
+    See `services.statistics.metrics.network_map_metrics`.
     """
 
     carrier: str | None
@@ -210,7 +213,7 @@ class MapFrameBranches(BaseModel):
 class MapFramesResponse(BaseModel):
     """Time-varying energy balance and flow for one bus carrier, per step.
 
-    See `services.map_frames.network_map_frames`.
+    See `services.statistics.frames.network_map_frames`.
     """
 
     carrier: str | None
@@ -228,7 +231,7 @@ class MapFramesResponse(BaseModel):
 class SourceEntry(BaseModel):
     """One selectable map source, catalog metadata only - no values.
 
-    See `services.map_sources.SourceEntry`.
+    See `services.map.catalog.SourceEntry`.
     """
 
     name: str
@@ -245,7 +248,7 @@ class SourceEntry(BaseModel):
 class MapSourcesResponse(BaseModel):
     """The whole map source catalog for one network: statistics plus columns.
 
-    See `services.map_sources.network_map_sources`.
+    See `services.map.catalog.network_map_sources`.
     """
 
     has_results: bool
@@ -256,7 +259,7 @@ class MapSourcesResponse(BaseModel):
 class SourceValuesResponse(BaseModel):
     """One source's actual per-member (and, if time-varying, per-step) data.
 
-    See `services.map_sources.network_source_values`.
+    See `services.map.catalog.network_source_values`.
     """
 
     component: str

@@ -27,12 +27,12 @@ from typing import TYPE_CHECKING, TypedDict
 import numpy as np
 import pandas as pd
 
-from pypsa_app.backend.services.map_geo import (
+from pypsa_app.backend.services.record import record_sql
+from pypsa_app.backend.services.statistics.geo import (
     BRANCH_COMPONENTS,
     UnknownBusCarrierError,
     resolve_bus_carrier,
 )
-from pypsa_app.backend.services.record import record_sql
 from pypsa_app.backend.utils.serializers import clean_float
 
 if TYPE_CHECKING:

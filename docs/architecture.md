@@ -166,11 +166,6 @@ Pydantic schemas for API request/response models.
 - `figure_bundles.py`: Custom figure bundles: `.pypsa-app/figures/<id>/` dirs holding `figure.json`, `generate.py` and `meta.json`, written and validated only by the api.
 - `figure_spec.py`: Validates a figure.json chart artifact: an ECharts option plus its datasets.
 - `guest_stat.py`: Decode guest-written pseudo-symlinks left behind by a run microVM.
-- `map_frames.py`: The map lens' time-varying metrics: energy balance per bus, flow per branch.
-- `map_geo.py`: The map lens' payload, one bus carrier's locations, branches, units and conversions.
-- `map_metrics.py`: The map lens' capacity metrics, per bus/carrier and per transmission branch.
-- `map_sources.py`: The map lens' source catalog: which columns a component type can be sized/colored by.
-- `map_time.py`: Shared window/step machinery for the map lens' time-varying queries.
 - `network_import.py`: Converting a source file into a record and filing the row for it.
 - `network_info.py`: Pure pypsa -> pandas extraction, no DB, no filesystem.
 - `network_load.py`: Loading a `pypsa.Network` back out of a record.
@@ -182,7 +177,6 @@ Pydantic schemas for API request/response models.
 - `project_registry.py`: Adopting a directory on this machine as a project.
 - `project_workdir.py`: Project workdir store, the one module that owns workdir paths.
 - `record.py`: The app's only door to `datarecord`.
-- `record_sources.py`: Component-agnostic machinery for resolving and reading one record "source".
 - `report.py`: Reports: owns the row+file invariant, plus response assembly.
 - `run_control.py`: Cancel and delete for a run: the Prefect side and the compute-backend side.
 - `run_dispatch.py`: Dispatching a new run onto the one run flow, local or HPC alike.
@@ -229,6 +223,12 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `http.py`: `HttpComputeBackend`: `ComputeBackend` over the launcher's six HTTP routes.
 - `local.py`: `LocalComputeBackend`: `ComputeBackend` over an in-process `ShellBackend`.
 
+### src/pypsa_app/backend/services/map
+
+The map lens: what is lens-specific and nothing shared.
+
+- `catalog.py`: The map lens' source catalog: which columns a component type can be sized/colored by.
+
 ### src/pypsa_app/backend/services/plots
 
 The plot kind registry: `get_kind`/`all_kinds`, registered by module import.
@@ -242,6 +242,16 @@ The plot kind registry: `get_kind`/`all_kinds`, registered by module import.
 - `price.py`: The `marginal_price` plot kind: mean marginal price of the X buses, per step.
 - `service.py`: The plot registry's service entry points: `render_plot`, `render_batch`, `kind_infos`.
 - `transmission.py`: The `transmission` plot kind: capacity (a bar over branch carriers) or flow (a time series of mean `p0`, summed by carrier).
+
+### src/pypsa_app/backend/services/statistics
+
+Record-backed statistics shared by the plot registry and the map lens.
+
+- `frames.py`: The map lens' time-varying metrics: energy balance per bus, flow per branch.
+- `geo.py`: The map lens' payload, one bus carrier's locations, branches, units and conversions.
+- `metrics.py`: The map lens' capacity metrics, per bus/carrier and per transmission branch.
+- `sources.py`: Component-agnostic machinery for resolving and reading one record "source".
+- `time.py`: Shared window/step machinery for the map lens' time-varying queries.
 
 ### src/pypsa_app/backend/tasks
 

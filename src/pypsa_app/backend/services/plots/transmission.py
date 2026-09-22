@@ -1,9 +1,9 @@
 """The `transmission` plot kind: capacity (a bar over branch carriers) or flow
 (a time series of mean `p0`, summed by carrier).
 
-Reuses `map_metrics.branch_ports`/`member_port_counts` for the transmission
+Reuses `statistics.metrics.branch_ports`/`member_port_counts` for the transmission
 branch set - members with more than one port on the resolved bus carrier,
-`x_ports > 1` - the same set `map_frames`'s own branch table draws from.
+`x_ports > 1` - the same set `statistics.frames`'s own branch table draws from.
 `value="flow"` needs optimization results even though the kind's own
 `needs_results` is False (`value="capacity"` never does), so an unsolved
 record only fails once a caller actually asks for flow.
@@ -23,16 +23,6 @@ from pydantic import (
     model_validator,
 )
 
-from pypsa_app.backend.services import map_time
-from pypsa_app.backend.services.map_frames import FLOW_OUTPUTS, grouped_output_sum
-from pypsa_app.backend.services.map_geo import resolve_bus_carrier
-from pypsa_app.backend.services.map_metrics import branch_ports, member_port_counts
-from pypsa_app.backend.services.map_time import (
-    Step,
-    Window,
-    bucketed_axis,
-    steps_metadata,
-)
 from pypsa_app.backend.services.plots.base import (
     ChartType,
     FrameDefaults,
@@ -40,6 +30,22 @@ from pypsa_app.backend.services.plots.base import (
     ResultsRequiredError,
 )
 from pypsa_app.backend.services.plots.options import categorical_bar, time_series
+from pypsa_app.backend.services.statistics import time
+from pypsa_app.backend.services.statistics.frames import (
+    FLOW_OUTPUTS,
+    grouped_output_sum,
+)
+from pypsa_app.backend.services.statistics.geo import resolve_bus_carrier
+from pypsa_app.backend.services.statistics.metrics import (
+    branch_ports,
+    member_port_counts,
+)
+from pypsa_app.backend.services.statistics.time import (
+    Step,
+    Window,
+    bucketed_axis,
+    steps_metadata,
+)
 
 if TYPE_CHECKING:
     from pypsa_app.backend.services.record import RecordSQL
@@ -149,9 +155,9 @@ def _flow_frame(sql: RecordSQL, params: TransmissionParams) -> pd.DataFrame:
         return frame
 
     is_datetime = sql.snapshot_is_timestamp
-    axis = map_time.axis(sql)
-    _horizon, span_hours = map_time.horizon(axis, is_datetime=is_datetime)
-    effective_step = map_time.effective_step(
+    axis = time.axis(sql)
+    _horizon, span_hours = time.horizon(axis, is_datetime=is_datetime)
+    effective_step = time.effective_step(
         params.step, is_datetime=is_datetime, span_hours=span_hours
     )
     window = Window(is_datetime=is_datetime, step=effective_step, start=None, end=None)

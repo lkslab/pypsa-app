@@ -3020,7 +3020,7 @@
     "type": "object"
    },
    "MapFramesResponse": {
-    "description": "Time-varying energy balance and flow for one bus carrier, per step.\n\nSee `services.map_frames.network_map_frames`.",
+    "description": "Time-varying energy balance and flow for one bus carrier, per step.\n\nSee `services.statistics.frames.network_map_frames`.",
     "properties": {
      "branches": {
       "$ref": "#/components/schemas/MapFrameBranches"
@@ -3101,7 +3101,7 @@
     "type": "object"
    },
    "MapGeoResponse": {
-    "description": "The map lens' payload for one bus carrier. See `services.map_geo.network_map`.",
+    "description": "The map lens' payload for one bus carrier.\n\nSee `services.statistics.geo.network_map`.",
     "properties": {
      "carrier": {
       "anyOf": [
@@ -3258,7 +3258,7 @@
     "type": "object"
    },
    "MapMetricsResponse": {
-    "description": "Capacity statistics for one bus carrier.\n\nSee `services.map_metrics.network_map_metrics`.",
+    "description": "Capacity statistics for one bus carrier.\n\nSee `services.statistics.metrics.network_map_metrics`.",
     "properties": {
      "branches": {
       "$ref": "#/components/schemas/MapBranchMetrics"
@@ -3308,7 +3308,7 @@
     "type": "object"
    },
    "MapSourcesResponse": {
-    "description": "The whole map source catalog for one network: statistics plus columns.\n\nSee `services.map_sources.network_map_sources`.",
+    "description": "The whole map source catalog for one network: statistics plus columns.\n\nSee `services.map.catalog.network_map_sources`.",
     "properties": {
      "columns": {
       "additionalProperties": {
@@ -6184,7 +6184,7 @@
     "type": "object"
    },
    "SourceEntry": {
-    "description": "One selectable map source, catalog metadata only - no values.\n\nSee `services.map_sources.SourceEntry`.",
+    "description": "One selectable map source, catalog metadata only - no values.\n\nSee `services.map.catalog.SourceEntry`.",
     "properties": {
      "aggregation": {
       "anyOf": [
@@ -6279,7 +6279,7 @@
     "type": "object"
    },
    "SourceValuesResponse": {
-    "description": "One source's actual per-member (and, if time-varying, per-step) data.\n\nSee `services.map_sources.network_source_values`.",
+    "description": "One source's actual per-member (and, if time-varying, per-step) data.\n\nSee `services.map.catalog.network_source_values`.",
     "properties": {
      "aggregation": {
       "anyOf": [

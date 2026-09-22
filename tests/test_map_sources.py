@@ -25,7 +25,7 @@ from fastapi.testclient import TestClient
 from pypsa_app.backend.api.routes.networks import router as networks_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Network
-from pypsa_app.backend.services.map_sources import (
+from pypsa_app.backend.services.map.catalog import (
     _static_entry,
     network_map_sources,
     network_source_values,
@@ -36,7 +36,7 @@ from pypsa_app.backend.services.record import (
     record_sql,
     write_network_record,
 )
-from pypsa_app.backend.services.record_sources import UnknownSourceError
+from pypsa_app.backend.services.statistics.sources import UnknownSourceError
 from tests.helpers.networks import solved, write_record_network
 
 if TYPE_CHECKING:
@@ -904,7 +904,7 @@ def test_an_output_source_on_an_unsolved_record_is_unknown(record_path: Path) ->
 # Thin-adapter checks only: the route mounts, parses its query params, applies
 # the shared `record_missing` 404 guard, and serializes exactly what the
 # service already returns. The service's own behavior (catalog contents,
-# value semantics) is covered above and in `services/map_sources.py`'s other
+# value semantics) is covered above and in `services/map/catalog.py`'s other
 # test sections - not re-verified here.
 
 

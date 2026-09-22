@@ -10,7 +10,7 @@ below then read the actual per-member (and, for a time-varying source,
 per-step) data.
 
 No component-type restriction lives here - which types a caller exposes is
-its own job. `map_sources.py` gates on `MAP_COMPONENTS` before ever calling
+its own job. `map/catalog.py` gates on `MAP_COMPONENTS` before ever calling
 in, so this module stays reusable for a caller with a different (or no) gate.
 """
 
@@ -23,14 +23,14 @@ import pandas as pd
 import pypsa
 
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.services import map_time
-from pypsa_app.backend.services.map_time import (
+from pypsa_app.backend.services.record import ComponentNotFoundError
+from pypsa_app.backend.services.statistics import time
+from pypsa_app.backend.services.statistics.time import (
     MapFrameSteps,
     Window,
     bucketed_axis,
     steps_metadata,
 )
-from pypsa_app.backend.services.record import ComponentNotFoundError
 from pypsa_app.backend.utils.serializers import clean_float
 
 if TYPE_CHECKING:
@@ -90,7 +90,7 @@ class ResolvedSource:
     component's own static frame, `"input"` for a manifest attribute that only
     lives in the long `input_<name>` view, `"output"` for a numeric output
     attribute. Statistics never resolve here - their values keep coming from
-    `map_metrics`/`map_frames`.
+    `metrics`/`frames`.
     """
 
     location: Literal["static", "input", "output"]
@@ -164,7 +164,7 @@ def resolve_source(sql: RecordSQL, component: str, source: str) -> ResolvedSourc
 
     Raises `ComponentNotFoundError` for a component the record does not hold,
     `UnknownSourceError` for a component it holds but names no such source.
-    Never resolves a statistic - those are `map_metrics`/`map_frames`' own
+    Never resolves a statistic - those are `metrics`/`frames`' own
     values, not a column the record door can hand back by name. Carries no
     component-type restriction of its own; a caller exposing only some
     component types (the map lens' `MAP_COMPONENTS`) gates before calling in.
@@ -288,7 +288,7 @@ def broadcast_values(
     A broadcast row is a scalar override applying to every snapshot rather
     than a genuine per-snapshot series. Restricted to `rows`' own members
     (and their canonical port bus, when connection-scoped), and duplicate
-    rows for one member are summed, mirroring `map_metrics._opt_column`.
+    rows for one member are summed, mirroring `metrics._opt_column`.
     """
     cte, params = _member_rows_cte(rows, connection=resolved.connection)
     bus_join = " AND o.bus = m.bus" if resolved.connection else ""
@@ -310,7 +310,7 @@ def covered_grouped(
 ) -> pd.DataFrame:
     """`(step_start, name, sum_value, cnt)` of `view`'s per-snapshot, non-null rows.
 
-    Window-filtered and bucketed exactly like `map_frames`' own grouped-sum
+    Window-filtered and bucketed exactly like `frames`' own grouped-sum
     queries: grouped to `(name, step_start)` in DuckDB rather than pulled
     whole into pandas, restricted to `rows`' own members (and their canonical
     port bus, when connection-scoped). A NULL `value` (pypsa's own encoding
@@ -322,8 +322,8 @@ def covered_grouped(
     """
     cte, params = _member_rows_cte(rows, connection=resolved.connection)
     bus_join = " AND o.bus = m.bus" if resolved.connection else ""
-    step_expr = map_time.step_expr("o.snapshot", window)
-    where, window_params = map_time.window_conditions("o.snapshot", window)
+    step_expr = time.step_expr("o.snapshot", window)
+    where, window_params = time.window_conditions("o.snapshot", window)
     params.update(window_params)
     null_guard = "o.snapshot IS NOT NULL AND o.value IS NOT NULL"
     condition = f"{where} AND {null_guard}" if where else f"WHERE {null_guard}"

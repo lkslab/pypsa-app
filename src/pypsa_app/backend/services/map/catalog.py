@@ -2,15 +2,15 @@
 
 Pure metadata, built from the record's manifest (`RecordSQL.attribute_specs`,
 `RecordSQL.static_columns`) and pypsa's own component-attrs registry, reached
-through `record_sources.py`'s component-agnostic resolution and value
+through `statistics/sources.py`'s component-agnostic resolution and value
 machinery. A "source" is one column a map layer can bind to: a fixed
-capacity/flow statistic (still served by `map_metrics`/`map_frames`), a
+capacity/flow statistic (still served by `statistics.metrics`/`statistics.frames`), a
 static or manifest-declared input attribute, or a numeric output attribute
 the record actually holds.
 
 This module owns the map lens' own restriction to `MAP_COMPONENTS` - the
 node type and its three branch types, the only ones the map renders - gating
-on it before ever delegating to `record_sources`, which carries no such
+on it before ever delegating to `statistics.sources`, which carries no such
 restriction itself.
 
 `resolve_source` and `source_aggregation` back `network_source_values`, which
@@ -24,11 +24,10 @@ from typing import TYPE_CHECKING, Any, Literal, TypedDict
 
 import pandas as pd
 
-from pypsa_app.backend.services import map_time
-from pypsa_app.backend.services.map_metrics import RESULT_OUTPUTS, UNITS
-from pypsa_app.backend.services.map_time import MapFrameSteps, MapHorizon, Step, Window
 from pypsa_app.backend.services.record import ComponentNotFoundError, record_sql
-from pypsa_app.backend.services.record_sources import (
+from pypsa_app.backend.services.statistics import time
+from pypsa_app.backend.services.statistics.metrics import RESULT_OUTPUTS, UNITS
+from pypsa_app.backend.services.statistics.sources import (
     TOPOLOGY_ATTRIBUTE,
     RegistryAttr,
     duckdb_kind,
@@ -40,6 +39,12 @@ from pypsa_app.backend.services.record_sources import (
     source_aggregation,
     static_values,
     time_varying_values,
+)
+from pypsa_app.backend.services.statistics.time import (
+    MapFrameSteps,
+    MapHorizon,
+    Step,
+    Window,
 )
 from pypsa_app.backend.utils.serializers import clean_float
 
@@ -435,9 +440,9 @@ def network_source_values(
         rows = member_rows(sql, component, resolved, member_names)
 
         is_datetime = sql.snapshot_is_timestamp
-        axis = map_time.axis(sql)
-        horizon, span_hours = map_time.horizon(axis, is_datetime=is_datetime)
-        effective_step = map_time.effective_step(
+        axis = time.axis(sql)
+        horizon, span_hours = time.horizon(axis, is_datetime=is_datetime)
+        effective_step = time.effective_step(
             step, is_datetime=is_datetime, span_hours=span_hours
         )
 

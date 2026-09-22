@@ -1,6 +1,6 @@
 """The `attribute` plot kind: any component's source, over its members or over time.
 
-Generic over `record_sources.resolve_source`'s whole vocabulary rather than a
+Generic over `statistics.sources.resolve_source`'s whole vocabulary rather than a
 fixed statistic - a static column, a manifest input attribute or a numeric
 output attribute, for any component type the record holds (no `MAP_COMPONENTS`
 gate; that restriction is the map lens' own, not this kind's).
@@ -13,7 +13,7 @@ every member per step with the same sum/mean rule, `heatmap` keeps the top
 `limit` members (by the same horizon-wide ranking) per step. `over="time"`'s
 sparse-row coalesce (a member's own broadcast value, else the source's
 default, filling in for snapshots a per-snapshot row doesn't cover) reuses
-`record_sources.time_varying_values` unchanged, only reducing its per-step,
+`statistics.sources.time_varying_values` unchanged, only reducing its per-step,
 per-member output further. `over="member"`'s own `_member_time_varying_values`
 below reimplements that coalesce over the whole horizon, with one deliberate
 divergence: a NaN-default member contributes nothing at all rather than
@@ -36,14 +36,6 @@ from pydantic import (
     model_validator,
 )
 
-from pypsa_app.backend.services import map_time
-from pypsa_app.backend.services.map_metrics import RESULT_OUTPUTS
-from pypsa_app.backend.services.map_time import (
-    Step,
-    Window,
-    bucketed_axis,
-    steps_metadata,
-)
 from pypsa_app.backend.services.plots.base import (
     ChartType,
     FrameDefaults,
@@ -56,7 +48,9 @@ from pypsa_app.backend.services.plots.options import (
     heatmap,
     time_series,
 )
-from pypsa_app.backend.services.record_sources import (
+from pypsa_app.backend.services.statistics import time
+from pypsa_app.backend.services.statistics.metrics import RESULT_OUTPUTS
+from pypsa_app.backend.services.statistics.sources import (
     ResolvedSource,
     broadcast_values,
     covered_grouped,
@@ -66,6 +60,12 @@ from pypsa_app.backend.services.record_sources import (
     source_aggregation,
     static_values,
     time_varying_values,
+)
+from pypsa_app.backend.services.statistics.time import (
+    Step,
+    Window,
+    bucketed_axis,
+    steps_metadata,
 )
 from pypsa_app.backend.utils.serializers import clean_float
 
@@ -324,9 +324,9 @@ def _time_frame(
     rows: list[dict[str, object]],
 ) -> pd.DataFrame:
     is_datetime = sql.snapshot_is_timestamp
-    axis = map_time.axis(sql)
-    _horizon, span_hours = map_time.horizon(axis, is_datetime=is_datetime)
-    effective_step = map_time.effective_step(
+    axis = time.axis(sql)
+    _horizon, span_hours = time.horizon(axis, is_datetime=is_datetime)
+    effective_step = time.effective_step(
         params.step, is_datetime=is_datetime, span_hours=span_hours
     )
     window = Window(is_datetime=is_datetime, step=effective_step, start=None, end=None)

@@ -1,6 +1,6 @@
 """The map lens' time-varying metrics: energy balance per bus, flow per branch.
 
-Pure pandas over `services.record.record_sql`, mirroring `map_metrics`'s
+Pure pandas over `services.record.record_sql`, mirroring `metrics`'s
 port-table pattern and reusing its `branch_ports`/`member_port_counts` so the
 transmission branch set stays one definition. Never builds a `pypsa.Network`.
 
@@ -26,17 +26,18 @@ from typing import TYPE_CHECKING, TypedDict
 
 import pandas as pd
 
-from pypsa_app.backend.services import map_time
-from pypsa_app.backend.services.map_geo import (
+from pypsa_app.backend.services.record import record_sql
+from pypsa_app.backend.services.statistics import time
+from pypsa_app.backend.services.statistics.geo import (
     UnknownBusCarrierError,
     resolve_bus_carrier,
 )
-from pypsa_app.backend.services.map_metrics import (
+from pypsa_app.backend.services.statistics.metrics import (
     ONE_PORT_COMPONENTS,
     branch_ports,
     member_port_counts,
 )
-from pypsa_app.backend.services.map_time import (
+from pypsa_app.backend.services.statistics.time import (
     MapFrameSteps,
     MapHorizon,
     Step,
@@ -44,7 +45,6 @@ from pypsa_app.backend.services.map_time import (
     bucketed_axis,
     steps_metadata,
 )
-from pypsa_app.backend.services.record import record_sql
 from pypsa_app.backend.utils.serializers import clean_float
 
 if TYPE_CHECKING:
@@ -70,12 +70,12 @@ __all__ = [
 
 # A record holding either output means it was solved: `p` for one-port
 # members, `p0` for branch ports. Deliberately narrower than
-# `map_metrics.RESULT_OUTPUTS` (which also covers `*_nom_opt`) - never merge
+# `metrics.RESULT_OUTPUTS` (which also covers `*_nom_opt`) - never merge
 # the two, they answer different questions ("was it solved at all" here vs.
 # "does it carry an optimized nominal value" there).
 FLOW_OUTPUTS = frozenset({"p", "p0"})
 
-# `map_metrics.ONE_PORT_COMPONENTS` omits Load, which has no nominal-capacity
+# `metrics.ONE_PORT_COMPONENTS` omits Load, which has no nominal-capacity
 # attribute, but energy balance needs it, with its own `sign` of -1.
 _ONE_PORT_COMPONENTS = (*ONE_PORT_COMPONENTS, "Load")
 
@@ -132,9 +132,9 @@ def network_map_frames(
     with record_sql(record_path) as sql:
         has_results = bool(sql.outputs & FLOW_OUTPUTS)
         is_datetime = sql.snapshot_is_timestamp
-        axis = map_time.axis(sql)
-        horizon, span_hours = map_time.horizon(axis, is_datetime=is_datetime)
-        effective_step = map_time.effective_step(
+        axis = time.axis(sql)
+        horizon, span_hours = time.horizon(axis, is_datetime=is_datetime)
+        effective_step = time.effective_step(
             step, is_datetime=is_datetime, span_hours=span_hours
         )
 
@@ -262,8 +262,8 @@ def grouped_output_sum(
     member_columns = list(dict.fromkeys(("name", "sign", *group_columns)))
     struct_select = ", ".join(f"r.{column} AS {column}" for column in member_columns)
     group_select = ", ".join(f"m.{column}" for column in group_columns)
-    step_expr = map_time.step_expr("o.snapshot", window)
-    where, params = map_time.window_conditions("o.snapshot", window)
+    step_expr = time.step_expr("o.snapshot", window)
+    where, params = time.window_conditions("o.snapshot", window)
     params["rows"] = members[member_columns].to_dict("records")
     query = (
         f"WITH members AS (SELECT {struct_select} "  # noqa: S608
