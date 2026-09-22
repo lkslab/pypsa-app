@@ -80,6 +80,7 @@ from pypsa_app.backend.services.project_workdir import (
     list_workdir,
     project_figure_json_path,
     promote_network,
+    read_workdir_text,
     resolve_workdir_file,
     write_workdir_file,
 )
@@ -105,7 +106,6 @@ from pypsa_app.backend.tasks import (
     register_cloned_workflow_flow,
 )
 from pypsa_app.backend.utils.errors import sanitize_task_error
-from pypsa_app.backend.utils.validation import InvalidPathError
 
 router = APIRouter()
 local_router = APIRouter()
@@ -395,11 +395,9 @@ def get_project_config_deviations(
     default_yaml = show_file(project, pin, settings.workflow_default_config)
     if default_yaml is None:
         raise HTTPException(404, "default config is absent at the pinned commit")
-    try:
-        user_path = resolve_workdir_file(project, configfile)
-        user_yaml = user_path.read_text()
-    except (InvalidPathError, OSError) as exc:
-        raise HTTPException(404, "configfile not found in the workspace") from exc
+    user_yaml = read_workdir_text(
+        project, configfile, missing_detail="configfile not found in the workspace"
+    )
     deviations = compute_deviations(default_yaml, user_yaml)
     return ConfigDeviationsResponse(
         base_sha=pin,

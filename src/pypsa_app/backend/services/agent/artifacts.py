@@ -43,6 +43,12 @@ class ArtifactError(DomainError):
     status_code = 422
 
 
+class ArtifactNotFoundError(DomainError):
+    """An observer peeked an unknown artifact name or one never written."""
+
+    status_code = 404
+
+
 def _require_known(name: str) -> None:
     if name not in ARTIFACT_NAMES:
         msg = f"unknown artifact: {name}"
@@ -67,16 +73,22 @@ def read_artifact(project: Project, session_id: uuid.UUID, name: str) -> str:
     return scaffold
 
 
-def peek_artifact(project: Project, session_id: uuid.UUID, name: str) -> str | None:
-    """Read an artifact without scaffolding. None when the file does not exist.
+def peek_artifact(project: Project, session_id: uuid.UUID, name: str) -> str:
+    """Read an artifact without scaffolding.
 
     For an observer, not the model. Unlike `read_artifact`, a fresh
     session's report.md/tracker.yaml stay unwritten, so a read leaves no
-    trace.
+    trace. Raises ArtifactNotFoundError for a name outside ARTIFACT_NAMES or
+    one that has never been written.
     """
-    _require_known(name)
+    if name not in ARTIFACT_NAMES:
+        msg = "Unknown artifact"
+        raise ArtifactNotFoundError(msg)
     path = session_dir(project, session_id) / name
-    return path.read_text() if path.is_file() else None
+    if not path.is_file():
+        msg = f"{name} does not exist yet"
+        raise ArtifactNotFoundError(msg)
+    return path.read_text()
 
 
 def _check(project: Project, session_id: uuid.UUID, name: str, text: str) -> Verdict:

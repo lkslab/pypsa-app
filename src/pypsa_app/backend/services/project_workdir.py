@@ -508,6 +508,16 @@ def resolve_workdir_file(project: Project, rel_path: str) -> Path:
     return _resolve_visible(project_dir(project), rel_path, must_exist=True)
 
 
+def read_workdir_text(project: Project, rel_path: str, *, missing_detail: str) -> str:
+    """Read a workdir file's text, collapsing any resolution failure into one
+    caller-supplied detail instead of the resolver's own path-specific one.
+    """
+    try:
+        return resolve_workdir_file(project, rel_path).read_text()
+    except (InvalidPathError, OSError) as exc:
+        raise InvalidPathError(404, missing_detail) from exc
+
+
 def write_workdir_file(
     project: Project, rel_path: str, chunks: Iterable[bytes], max_bytes: int
 ) -> WorkdirEntry:
