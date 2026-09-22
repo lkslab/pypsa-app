@@ -119,7 +119,7 @@ export default function SettingsPage() {
           {mode === "authenticated" && <ChangePasswordSection />}
 
           <SettingsSection title="About" description="Build and session details.">
-            <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-sm">
+            <dl className="grid grid-cols-fields gap-x-6 gap-y-1.5 text-sm">
               <dt className="text-muted-foreground">App version</dt>
               <dd>{version?.version ?? "–"}</dd>
               <dt className="text-muted-foreground">PyPSA version</dt>

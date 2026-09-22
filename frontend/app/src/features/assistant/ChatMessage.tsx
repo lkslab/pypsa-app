@@ -56,7 +56,7 @@ export function ChatMessage({
     const text = partsText(view.parts)
     return (
       <Message from="user">
-        <div className="group flex max-w-[80%] flex-col items-end gap-1">
+        <div className="group flex max-w-80p flex-col items-end gap-1">
           <MessageContent className="max-w-full whitespace-pre-wrap">{text}</MessageContent>
           <TurnActions view={view} isLast={isLast} />
         </div>
@@ -143,7 +143,7 @@ function EventMessage({ view }: { view: TurnView }) {
   const showText = firstLine && !(subagentRefs.length > 0 && runRefs.length === 0)
 
   return (
-    <div className="mx-auto flex w-fit max-w-[80%] flex-col items-center gap-1.5 py-1 text-xs text-muted-foreground">
+    <div className="mx-auto flex w-fit max-w-80p flex-col items-center gap-1.5 py-1 text-xs text-muted-foreground">
       {showText && <span>{firstLine}</span>}
       {runRefs.map((p, i) => (
         <RunChip key={`${p.run_id}-${i}`} runId={p.run_id} name={p.name} />

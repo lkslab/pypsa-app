@@ -208,7 +208,7 @@ export default function ProjectOverview({ projectId }: { projectId: string }) {
         )
       }
     >
-      <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-sm">
+      <dl className="grid grid-cols-fields gap-x-6 gap-y-1.5 text-sm">
         <dt className="text-muted-foreground">Workflow</dt>
         <dd>
           {workflowUrl ? (
@@ -221,9 +221,7 @@ export default function ProjectOverview({ projectId }: { projectId: string }) {
             ) : (
               <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span>{workflowUrl}</span>
-                <Badge variant="secondary" className="text-xs font-normal">
-                  Custom
-                </Badge>
+                <Badge variant="secondary">Custom</Badge>
               </span>
             )
           ) : editable ? (

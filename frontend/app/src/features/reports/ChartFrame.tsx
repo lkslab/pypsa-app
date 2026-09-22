@@ -136,8 +136,7 @@ export function ChartFrame({
         resolvedValue={subtitle}
         editable={editable}
         selected={selected}
-        className="text-muted-foreground"
-        style={{ fontSize: "12.5px" }}
+        className="text-muted-foreground text-caption"
         onChange={patch("subtitle")}
       />
       <div className="my-1">{children}</div>
@@ -147,8 +146,7 @@ export function ChartFrame({
         resolvedValue={caption}
         editable={editable}
         selected={selected}
-        className="text-muted-foreground"
-        style={{ fontSize: "12.5px" }}
+        className="text-muted-foreground text-caption"
         onChange={patch("caption")}
       />
       <Field
@@ -157,8 +155,7 @@ export function ChartFrame({
         resolvedValue={source}
         editable={editable}
         selected={selected}
-        className="text-muted-foreground"
-        style={{ fontSize: "12.5px" }}
+        className="text-muted-foreground text-caption"
         prefix="Source: "
         onChange={patch("source")}
       />

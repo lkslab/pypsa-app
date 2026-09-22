@@ -25,8 +25,8 @@ describe("IdentityBar", () => {
   })
 
   it("merges className onto the row", () => {
-    const { container } = render(<IdentityBar className="custom-row">Title</IdentityBar>)
-    expect(container.firstElementChild).toHaveClass("custom-row")
+    const { container } = render(<IdentityBar className="mt-4">Title</IdentityBar>)
+    expect(container.firstElementChild).toHaveClass("mt-4")
     expect(container.firstElementChild).toHaveClass("border-b")
   })
 })

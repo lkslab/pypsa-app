@@ -125,7 +125,7 @@ export function MapLegend(props: {
   const overflow = entries.length - visibleEntries.length
 
   return (
-    <div className="absolute bottom-4 left-4 flex max-h-[50%] w-48 flex-col gap-1.5 rounded-lg border border-border bg-popover p-2.5 text-popover-foreground shadow-sm ring-1 ring-foreground/10">
+    <div className="absolute bottom-4 left-4 flex max-h-50p w-48 flex-col gap-1.5 rounded-lg border border-border bg-popover p-2.5 text-popover-foreground shadow-sm ring-1 ring-foreground/10">
       <div className="shrink-0">
         <div className="text-xs font-medium">{title}</div>
         <div className="text-2xs text-muted-foreground">{unit}</div>
