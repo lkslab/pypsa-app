@@ -60,6 +60,7 @@ from pypsa_app.backend.schemas.run import ConfigDeviationsResponse
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services.backend_registry import BackendRegistry
 from pypsa_app.backend.services.config_deviations import compute_deviations
+from pypsa_app.backend.services.figure_bundles import read_bundle
 from pypsa_app.backend.services.network_import import commit_imported_network
 from pypsa_app.backend.services.network_queries import network_response
 from pypsa_app.backend.services.project import (
@@ -103,6 +104,7 @@ from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks import (
     create_workspace_flow,
     queue_task,
+    regenerate_figure_flow,
     register_cloned_workflow_flow,
 )
 from pypsa_app.backend.utils.errors import sanitize_task_error
@@ -499,6 +501,30 @@ def get_project_figure_meta(
             "Content-Disposition": "inline",
             "X-Content-Type-Options": "nosniff",
         },
+    )
+
+
+@router.post("/{project_id}/figures/{figure_id}/regenerate", status_code=202)
+async def regenerate_project_figure(
+    figure_id: str,
+    auth: Annotated[Authorized[Project], Depends(require_project(ProjectRole.EDITOR))],
+    db: Annotated[Session, Depends(get_db)],
+) -> TaskQueuedResponse:
+    """Queue a rerun of a bundle's stored script, the human pill's Regenerate.
+
+    404s an unknown bundle before ever queuing, the same check the tools use
+    to read one back.
+    """
+    project = auth.model
+    read_bundle(project, figure_id)
+    return await queue_task(
+        regenerate_figure_flow,
+        owner=auth.user,
+        db=db,
+        label="Figure regeneration",
+        project_id=str(project.id),
+        figure_id=figure_id,
+        user_id=str(auth.user.id),
     )
 
 

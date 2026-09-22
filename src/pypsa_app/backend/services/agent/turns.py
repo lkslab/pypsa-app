@@ -171,6 +171,39 @@ def _model_block(
     return {"model": resolved_model, "api_key": api_key, "base_url": base_url}
 
 
+def exec_payload() -> dict[str, Any] | None:
+    """The turn payload's `exec` block, absent when exec is disabled instance-wide.
+
+    Shared with the figure-regeneration flow, which needs the same block to
+    hand the agent service's `/figures/run` route.
+    """
+    if not settings.agent_exec_active:
+        return None
+    return {
+        "python": settings.agent_exec_python,
+        "timeout": settings.agent_exec_timeout,
+        "output_cap": settings.agent_exec_output_cap,
+        "default_repo_url": settings.default_workflow_repo,
+        "dryrun_timeout": settings.agent_dryrun_timeout,
+    }
+
+
+def project_networks_payload(
+    db: Session, project_id: uuid.UUID
+) -> list[dict[str, str]]:
+    """A project's present networks (record on disk), as the agent-facing list.
+
+    Shared with the figure-regeneration flow, which needs the same list to
+    hand a bundle's script its read-only record mounts.
+    """
+    rows = db.query(Network).filter(Network.project_id == project_id).all()
+    return [
+        {"id": str(n.id), "name": n.name or "", "record_path": n.record_path}
+        for n in rows
+        if not n.record_missing
+    ]
+
+
 def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context into one payload
     session_id: uuid.UUID,
     message_id: uuid.UUID,
@@ -195,27 +228,14 @@ def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context i
         app_base_url = app_url
     else:
         app_base_url = settings.agent_app_url or settings.base_url
-    exec_config = None
-    if settings.agent_exec_active:
-        exec_config = {
-            "python": settings.agent_exec_python,
-            "timeout": settings.agent_exec_timeout,
-            "output_cap": settings.agent_exec_output_cap,
-            "default_repo_url": settings.default_workflow_repo,
-            "dryrun_timeout": settings.agent_dryrun_timeout,
-        }
+    exec_config = exec_payload()
     # Every session lives in a project, so this block is never absent. A
     # session with no db (the resolve-off-loop path always has one; only unit
     # tests exercise `_build_payload` directly with none) carries no networks
     # rather than querying one.
-    networks: list[dict[str, Any]] = []
+    networks: list[dict[str, str]] = []
     if db is not None:
-        rows = db.query(Network).filter(Network.project_id == project_id).all()
-        networks = [
-            {"id": str(n.id), "name": n.name or "", "record_path": n.record_path}
-            for n in rows
-            if not n.record_missing
-        ]
+        networks = project_networks_payload(db, project_id)
     project_info = {
         "project_id": str(project_id),
         "workflow_url": workflow_url,

@@ -1,0 +1,245 @@
+"""The human pill's regeneration flow: `regenerate_figure_flow` reruns a
+bundle's stored script through `client.run_figure_script` and re-validates the
+result through `replace_figure_json`, and the route that queues it.
+"""
+
+import json
+import uuid
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+from pypsa_app.backend.api.routes.projects import router as projects_router
+from pypsa_app.backend.services.agent import client as agent_client_module
+from pypsa_app.backend.services.figure_bundles import (
+    FigureMeta,
+    create_bundle,
+    read_bundle,
+)
+from pypsa_app.backend.services.project_workdir import app_dir
+from pypsa_app.backend.tasks import flows
+from tests.helpers.users import add_member, add_project, add_user, authenticate_as
+
+pytestmark = pytest.mark.prefect
+
+SCRIPT = "print('hello')\n"
+
+VALID_FIGURE_JSON = json.dumps(
+    {
+        "version": 1,
+        "option": {"series": [{"type": "bar", "data": [1, 2, 3]}]},
+        "datasets": {},
+    }
+).encode()
+
+OTHER_VALID_FIGURE_JSON = json.dumps(
+    {
+        "version": 1,
+        "option": {"series": [{"type": "line", "data": [4, 5, 6]}]},
+        "datasets": {},
+    }
+)
+
+INVALID_FIGURE_JSON = json.dumps(
+    {
+        "version": 1,
+        "option": {"backgroundColor": "red", "series": [{"type": "line"}]},
+        "datasets": {},
+    }
+)
+
+
+def _meta(**overrides: object) -> FigureMeta:
+    defaults: dict[str, object] = {"title": "Chart", "networks": "custom"}
+    defaults.update(overrides)
+    return FigureMeta(**defaults)
+
+
+def _canned_result(**overrides: object) -> dict[str, object]:
+    defaults: dict[str, object] = {
+        "ok": True,
+        "figure_json": OTHER_VALID_FIGURE_JSON,
+        "stdout": "",
+        "stderr": "",
+        "exit_code": 0,
+        "timed_out": False,
+        "error": None,
+    }
+    defaults.update(overrides)
+    return defaults
+
+
+def _figure_bundle_dir(project, figure_id: str):
+    return app_dir(project) / "figures" / figure_id
+
+
+# ---------------------------------------------------------------------------
+# The flow, called directly (canned client.run_figure_script)
+# ---------------------------------------------------------------------------
+
+
+def test_flow_with_an_ok_result_rewrites_figure_json_and_bumps_updated_at(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    figure_id = create_bundle(
+        project, figure_json=VALID_FIGURE_JSON, script=SCRIPT, meta=_meta()
+    )
+    before = read_bundle(project, figure_id)
+
+    async def fake(_payload: dict) -> dict:
+        return _canned_result()
+
+    monkeypatch.setattr(agent_client_module, "run_figure_script", fake)
+
+    result = flows.regenerate_figure_flow(
+        project_id=str(project.id), figure_id=figure_id, user_id=str(user.id)
+    )
+
+    assert result["status"] == "success", result
+    on_disk = json.loads(
+        (_figure_bundle_dir(project, figure_id) / "figure.json").read_bytes()
+    )
+    assert on_disk == json.loads(OTHER_VALID_FIGURE_JSON)
+    after = read_bundle(project, figure_id)
+    assert after.meta.updated_at > before.meta.updated_at
+    assert after.meta.created_at == before.meta.created_at
+
+
+def test_flow_with_a_failing_result_yields_an_error_carrying_the_scripts_text(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    figure_id = create_bundle(
+        project, figure_json=VALID_FIGURE_JSON, script=SCRIPT, meta=_meta()
+    )
+
+    async def fake(_payload: dict) -> dict:
+        return _canned_result(
+            ok=False,
+            figure_json=None,
+            error="The script exited with 1",
+            stderr="Traceback (most recent call last):\nValueError: boom",
+        )
+
+    monkeypatch.setattr(agent_client_module, "run_figure_script", fake)
+
+    result = flows.regenerate_figure_flow(
+        project_id=str(project.id), figure_id=figure_id, user_id=str(user.id)
+    )
+
+    assert result["status"] == "error"
+    assert "The script exited with 1" in result["error"]
+    assert "ValueError: boom" in result["error"]
+    # The stored bundle is untouched by a failed run.
+    on_disk = json.loads(
+        (_figure_bundle_dir(project, figure_id) / "figure.json").read_bytes()
+    )
+    assert on_disk == json.loads(VALID_FIGURE_JSON)
+
+
+def test_flow_with_an_invalid_canned_figure_json_yields_validator_findings(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+    figure_id = create_bundle(
+        project, figure_json=VALID_FIGURE_JSON, script=SCRIPT, meta=_meta()
+    )
+
+    async def fake(_payload: dict) -> dict:
+        return _canned_result(figure_json=INVALID_FIGURE_JSON)
+
+    monkeypatch.setattr(agent_client_module, "run_figure_script", fake)
+
+    result = flows.regenerate_figure_flow(
+        project_id=str(project.id), figure_id=figure_id, user_id=str(user.id)
+    )
+
+    assert result["status"] == "error"
+    assert "backgroundColor" in result["error"]
+    on_disk = json.loads(
+        (_figure_bundle_dir(project, figure_id) / "figure.json").read_bytes()
+    )
+    assert on_disk == json.loads(VALID_FIGURE_JSON)
+
+
+def test_flow_of_an_unknown_figure_is_an_error(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = add_user(db)
+    project = add_project(db, user)
+
+    async def fake(_payload: dict) -> dict:  # pragma: no cover - never reached
+        raise AssertionError("client.run_figure_script must not be called")
+
+    monkeypatch.setattr(agent_client_module, "run_figure_script", fake)
+
+    result = flows.regenerate_figure_flow(
+        project_id=str(project.id), figure_id=uuid.uuid4().hex, user_id=str(user.id)
+    )
+
+    assert result["status"] == "error"
+    assert result["error"] == "Figure not found"
+
+
+# ---------------------------------------------------------------------------
+# The route
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def app(app_factory) -> FastAPI:
+    return app_factory((projects_router, "/projects"))
+
+
+def test_route_queues_a_task(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = add_user(db)
+    project = add_project(db, owner)
+    figure_id = create_bundle(
+        project, figure_json=VALID_FIGURE_JSON, script=SCRIPT, meta=_meta()
+    )
+    authenticate_as(app, owner)
+
+    async def fake(_payload: dict) -> dict:
+        return _canned_result()
+
+    monkeypatch.setattr(agent_client_module, "run_figure_script", fake)
+
+    res = TestClient(app).post(f"/projects/{project.id}/figures/{figure_id}/regenerate")
+
+    assert res.status_code == 202, res.text
+    assert res.json()["task_id"]
+
+
+def test_route_404s_an_unknown_bundle(app: FastAPI, db: Session) -> None:
+    owner = add_user(db)
+    project = add_project(db, owner)
+    authenticate_as(app, owner)
+
+    res = TestClient(app).post(
+        f"/projects/{project.id}/figures/{uuid.uuid4().hex}/regenerate"
+    )
+
+    assert res.status_code == 404
+
+
+def test_route_is_403_for_a_viewer(app: FastAPI, db: Session) -> None:
+    owner = add_user(db)
+    project = add_project(db, owner)
+    figure_id = create_bundle(
+        project, figure_json=VALID_FIGURE_JSON, script=SCRIPT, meta=_meta()
+    )
+    viewer = add_user(db)
+    add_member(db, project, viewer)
+    authenticate_as(app, viewer)
+
+    res = TestClient(app).post(f"/projects/{project.id}/figures/{figure_id}/regenerate")
+
+    assert res.status_code == 403

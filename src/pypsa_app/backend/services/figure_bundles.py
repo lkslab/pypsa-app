@@ -9,19 +9,21 @@ it, with the project's records bound read-only.
 
 import uuid
 from datetime import datetime
-from typing import TYPE_CHECKING, Literal, NamedTuple
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 from uuid import UUID
 
 from pydantic import BaseModel, Field
 
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import utcnow
+from pypsa_app.backend.services.agent import client
 from pypsa_app.backend.services.figure_spec import (
     FigureSpecError,
     render_findings,
     validate_figure,
 )
 from pypsa_app.backend.services.project_workdir import (
+    project_dir,
     project_figure_dir,
     read_project_figure_file,
     write_project_figure_bundle,
@@ -29,6 +31,10 @@ from pypsa_app.backend.services.project_workdir import (
 
 if TYPE_CHECKING:
     from pypsa_app.backend.models import Project
+
+# How much of a failing script's stderr rides along with its error text, so
+# a traceback stays legible without the flow's result growing unbounded.
+STDERR_TAIL_CHARS = 4000
 
 BUNDLE_FILES = ("figure.json", "generate.py", "meta.json")
 
@@ -159,3 +165,41 @@ def replace_figure_json(
         },
     )
     return updated
+
+
+async def regenerate_bundle(
+    project: "Project",
+    figure_id: str,
+    *,
+    user_id: str,
+    exec_config: dict[str, Any],
+    networks: list[dict[str, str]],
+) -> FigureMeta:
+    """Rerun a bundle's stored script and re-validate its output.
+
+    The human pill's path: `create_figure`/`regenerate_figure` run the same
+    script through their own executor instead, but both re-validate through
+    `replace_figure_json`. The result dict crosses the backend->agent
+    boundary as plain data (`client.run_figure_script`'s contract), never a
+    pydantic model from the agent package.
+    """
+    bundle = read_bundle(project, figure_id)
+    payload = {
+        "user_id": user_id,
+        "script": bundle.script,
+        "exec": exec_config,
+        "project": {
+            "project_id": str(project.id),
+            "workflow_url": project.workflow_url,
+            "workdir": str(project_dir(project)),
+            "networks": networks,
+        },
+    }
+    result = await client.run_figure_script(payload)
+    if not result.get("ok"):
+        error = result.get("error") or "The script failed"
+        tail = (result.get("stderr") or "")[-STDERR_TAIL_CHARS:]
+        detail = f"{error}\n{tail}"
+        raise FigureBundleError(detail)
+    figure_json = (result.get("figure_json") or "").encode()
+    return replace_figure_json(project, figure_id, figure_json)

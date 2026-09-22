@@ -12533,6 +12533,61 @@
     ]
    }
   },
+  "/api/v1/projects/{project_id}/figures/{figure_id}/regenerate": {
+   "post": {
+    "description": "Queue a rerun of a bundle's stored script, the human pill's Regenerate.\n\n404s an unknown bundle before ever queuing, the same check the tools use\nto read one back.",
+    "operationId": "regenerate_project_figure_api_v1_projects__project_id__figures__figure_id__regenerate_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "figure_id",
+      "required": true,
+      "schema": {
+       "title": "Figure Id",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "202": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TaskQueuedResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Regenerate Project Figure",
+    "tags": [
+     "projects"
+    ]
+   }
+  },
   "/api/v1/projects/{project_id}/members": {
    "get": {
     "description": "List every membership row on a project, owners first.",
