@@ -119,7 +119,7 @@ workflow's conda env than a warm one in the spike this replaced. Warm it once wi
 `docker compose exec snakedispatch pixi install --manifest-path <workdir>/pyproject.toml`, or by
 running a workflow once under `local_runtime: unsafe-process` first. microsandbox itself keeps no
 state outside the spawner container (`/home/appuser/.microsandbox`), so restarting `agent` or
-`snakedispatch` silently ends every run VM it held; the reconcile poller (`run_sync_interval`) is
+`snakedispatch` silently ends every run VM it held; the tick loop (`run_sync_interval`) is
 what notices and marks those runs crashed. `RUN_VM_SLOTS`/`RUN_VM_PER_PROJECT` (`Settings`, both
 server-only) cap concurrent run VMs host-wide and per project, mirrored into Prefect global
 concurrency limits (`services/run_limits.py`) the run flow acquires before launching.
@@ -222,7 +222,7 @@ here.
 Placement rules the inventory doesn't carry: new agent-facing services go in `services/agent/`; new
 back-channel resources get their own module under `routes/agent/backchannel/` and take the shared
 `get_turn_context` turn-token dependency; `services/record.py` is the only module allowed to import
-datarecord; `backend/services/project_workdir.py` is the only module allowed to touch workdir paths.
+datarecord; `backend/services/projects/workdir.py` is the only module allowed to touch workdir paths.
 
 Import direction is a mechanical gate, not just a stated rule: `[tool.importlinter]` in
 `pyproject.toml` holds the layering and cross-package contracts, enforced by the `lint-imports`
@@ -292,7 +292,7 @@ tracker.yaml) work before any workflow clone; the workflow checkout is cloned la
 (`create_workspace`, an init+fetch into the pre-existing container) and only runs and config writes
 gate on it via `has_workflow_clone`, never artifact or figure ops. Listings and file resolution hide
 every dot-prefixed segment, so `.pypsa-app/`, `.git/` and `.snakemake/` never surface through the API.
-`backend/services/project_workdir.py` is the only module allowed to touch workdir paths. The app
+`backend/services/projects/workdir.py` is the only module allowed to touch workdir paths. The app
 hands snakedispatch and the agent the resolved absolute path (`workdir_path`, `ProjectDirInfo.workdir`);
 neither derives a project directory from an id.
 
@@ -305,12 +305,12 @@ finalize) over a synchronous `ComputeBackend` protocol (`services/compute/`) who
 the launcher's own pydantic models: `LocalComputeBackend` wraps Snakedispatch's `ShellBackend` over
 its in-process `ProcessTransport` for local mode, `HttpComputeBackend` speaks the launcher's six HTTP routes
 for server mode. `monitor` tails the backend's console and event streams by byte offset, appending
-console text to the app-side log (`services/run_storage.py`) and projecting events onto `run_jobs`
-rows (`services/run_record.py`); `finalize` is the catch-all for every non-monitor way the flow
-ends (a forced crash, a preparation or submit failure, Prefect's own cancellation). A reconcile
-poller (`run_sync_interval`) is the crash net. The same poller also enforces `RUN_MAX_QUEUE_AGE`
+console text to the app-side log (`services/runs/storage.py`) and projecting events onto `run_jobs`
+rows (`services/runs/record.py`); `finalize` is the catch-all for every non-monitor way the flow
+ends (a forced crash, a preparation or submit failure, Prefect's own cancellation). The tick loop
+(`run_sync_interval`) is the crash net. The same loop also enforces `RUN_MAX_QUEUE_AGE`
 and `RUN_MAX_DURATION`, writing `status_reason` on the forced terminal it produces, and its health
-(consecutive-failure escalation) lives on `app.state.reconcile_health`.
+(consecutive-failure escalation) lives on `app.state.tick_health`.
 
 ## Config
 
