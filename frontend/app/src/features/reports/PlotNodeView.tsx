@@ -132,15 +132,18 @@ export function PlotNodeView({
   useEffect(() => {
     if (selected && kindInfo && attrs.fresh) {
       // Bypasses `updateAttributes`, which offers no way to mark the transaction
-      // non-undoable: going through it would let Ctrl+Z revert just this flip
-      // instead of removing the node, and would re-fire `use-report-doc.ts`'s
-      // `onUpdate` for a save with nothing new to persist.
+      // non-undoable or update-suppressing: going through it would let Ctrl+Z
+      // revert just this flip instead of removing the node (`addToHistory: false`
+      // keeps it out of prosemirror-history), and would re-fire `use-report-doc.ts`'s
+      // `onUpdate` for a save with nothing new to persist (`preventUpdate: true` is
+      // the meta Tiptap's own dispatch handler checks before emitting `update`).
       const clearPos = getPos()
       if (!editor.isDestroyed && clearPos !== undefined) {
         editor.view.dispatch(
           editor.state.tr
             .setNodeMarkup(clearPos, undefined, { ...node.attrs, fresh: false })
-            .setMeta("addToHistory", false),
+            .setMeta("addToHistory", false)
+            .setMeta("preventUpdate", true),
         )
       }
     }
