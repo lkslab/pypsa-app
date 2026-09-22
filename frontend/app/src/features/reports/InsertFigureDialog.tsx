@@ -69,7 +69,7 @@ export function InsertFigureDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="md:max-w-md">
         <DialogHeader>
           <DialogTitle>Insert figure</DialogTitle>
           <DialogDescription>Pick one of this project's figures to insert.</DialogDescription>
