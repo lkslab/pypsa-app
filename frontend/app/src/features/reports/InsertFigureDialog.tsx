@@ -1,5 +1,5 @@
 /**
- * The Figure slash item's picker: lists a project's figure bundles (Task 1's
+ * The Figure slash item's picker: lists a project's figure bundles (the
  * `GET .../figures` route, `useProjectFigures`) newest first, filterable by
  * title and subtitle. Picking a row hands the bundle's id to the caller's own
  * `insert` (see `stores/dialogs.ts`'s `insertFigure` request, raised by
