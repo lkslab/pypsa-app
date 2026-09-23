@@ -68,7 +68,11 @@ export function ChatHistoryPopover({
       }
       rowsByLabel.get(label)?.push(s)
     }
-    return order.map((label) => ({ label, rows: rowsByLabel.get(label) ?? [] }))
+    return order.map((label, index) => ({
+      label,
+      id: `chat-history-group-${index}`,
+      rows: rowsByLabel.get(label) ?? [],
+    }))
   }, [filtered])
 
   const select = (id: string) => {
@@ -119,11 +123,8 @@ export function ChatHistoryPopover({
             <li className="px-2 py-4 text-center text-sm text-muted-foreground">No chats match</li>
           ) : (
             groups.map((group) => (
-              <li key={group.label} role="group" aria-labelledby={`chat-history-group-${group.label}`}>
-                <div
-                  id={`chat-history-group-${group.label}`}
-                  className="px-2 py-1 text-xs font-medium text-muted-foreground"
-                >
+              <li key={group.label} role="group" aria-labelledby={group.id}>
+                <div id={group.id} className="px-2 py-1 text-xs font-medium text-muted-foreground">
                   {group.label}
                 </div>
                 <ul>

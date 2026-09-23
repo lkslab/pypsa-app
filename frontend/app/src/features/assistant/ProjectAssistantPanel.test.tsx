@@ -785,8 +785,7 @@ describe("shell header chat toggle", () => {
     routes({ sessions: [session("s1", "Grid capacity", ALPHA)] })
     renderShell(`/projects/${ALPHA}`)
 
-    // Scoped to the main landmark: the sidebar's Chats category carries its own
-    // "New chat" control now, same accessible name as the panel's.
+    // Scoped to the main landmark, since other regions may share the "New chat" name.
     const main = (await screen.findAllByRole("main"))[0]
     await within(main).findByRole("button", { name: "New chat" })
     const toggle = await screen.findByRole("button", { name: /hide chat/i })
