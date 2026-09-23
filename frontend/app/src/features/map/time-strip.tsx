@@ -193,12 +193,14 @@ export function TimeStrip(props: {
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
-        <span className="font-mono">{label}</span>
-        {showsBuckets && (
-          <span className="font-mono">
-            {value.index + 1} / {n}
-          </span>
-        )}
+        <span className="flex items-center gap-3">
+          <span className="font-mono">{label}</span>
+          {showsBuckets && (
+            <span className="font-mono">
+              {value.index + 1} / {n}
+            </span>
+          )}
+        </span>
         <span className="text-muted-foreground">{densityText(axis)}</span>
       </div>
       <div className="flex items-center gap-2 px-3 py-2">
@@ -228,7 +230,12 @@ export function TimeStrip(props: {
           ref={containerRef}
           className="relative h-8 min-w-32 flex-1 rounded-sm has-focus-visible:ring-2 has-focus-visible:ring-ring/50"
         >
-          <svg data-slot="time-track" width={width} height={TRACK_HEIGHT} className="absolute inset-0">
+          <svg
+            data-slot="time-track"
+            width={width}
+            height={TRACK_HEIGHT}
+            className="absolute inset-0 overflow-visible"
+          >
             {bucketLayout && <TickLayer layout={bucketLayout} kind="bucket" width={width} />}
             <TickLayer layout={snapshotLayout} kind="snapshot" width={width} />
             <line x1={0} x2={width} y1={BASELINE_Y} y2={BASELINE_Y} className="stroke-border" />
