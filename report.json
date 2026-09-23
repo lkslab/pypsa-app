@@ -1,0 +1,138 @@
+[
+ {
+  "route": "/projects/0f3574fc-2b55-4f55-bf5e-e567f40d14d1/runs/f6b25942-6c21-4e5c-bdd5-6897873066ad?section=jobs&job=1",
+  "viewport": 1280,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/projects/0f3574fc-2b55-4f55-bf5e-e567f40d14d1/runs/f6b25942-6c21-4e5c-bdd5-6897873066ad?section=jobs&job=1",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_0f3574fc_2b55_4f55_bf5e_e567f40d14d1_runs_f6b25942_6c21_4e5c_bdd5_6897873066ad_section_jobs_job_1-1280-light.png"
+ },
+ {
+  "route": "/projects/0f3574fc-2b55-4f55-bf5e-e567f40d14d1/runs/f6b25942-6c21-4e5c-bdd5-6897873066ad?section=jobs&job=1",
+  "viewport": 1280,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/projects/0f3574fc-2b55-4f55-bf5e-e567f40d14d1/runs/f6b25942-6c21-4e5c-bdd5-6897873066ad?section=jobs&job=1",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "projects_0f3574fc_2b55_4f55_bf5e_e567f40d14d1_runs_f6b25942_6c21_4e5c_bdd5_6897873066ad_section_jobs_job_1-1280-dark.png"
+ },
+ {
+  "route": "/projects/0f3574fc-2b55-4f55-bf5e-e567f40d14d1/runs/f6b25942-6c21-4e5c-bdd5-6897873066ad?section=jobs&job=1",
+  "viewport": 375,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/projects/0f3574fc-2b55-4f55-bf5e-e567f40d14d1/runs/f6b25942-6c21-4e5c-bdd5-6897873066ad?section=jobs&job=1",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [
+    "table.w-full.caption-bottom",
+    "thead.[&_tr]:border-b",
+    "tr.border-b.transition-colors",
+    "th.h-10.text-left",
+    "div.relative.mr-3"
+   ],
+   "count": 29
+  },
+  "file": "projects_0f3574fc_2b55_4f55_bf5e_e567f40d14d1_runs_f6b25942_6c21_4e5c_bdd5_6897873066ad_section_jobs_job_1-375-light.png"
+ },
+ {
+  "route": "/projects/0f3574fc-2b55-4f55-bf5e-e567f40d14d1/runs/f6b25942-6c21-4e5c-bdd5-6897873066ad?section=jobs&job=1",
+  "viewport": 375,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/projects/0f3574fc-2b55-4f55-bf5e-e567f40d14d1/runs/f6b25942-6c21-4e5c-bdd5-6897873066ad?section=jobs&job=1",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [
+    "table.w-full.caption-bottom",
+    "thead.[&_tr]:border-b",
+    "tr.border-b.transition-colors",
+    "th.h-10.text-left",
+    "div.relative.mr-3"
+   ],
+   "count": 29
+  },
+  "file": "projects_0f3574fc_2b55_4f55_bf5e_e567f40d14d1_runs_f6b25942_6c21_4e5c_bdd5_6897873066ad_section_jobs_job_1-375-dark.png"
+ },
+ {
+  "route": "/runs",
+  "viewport": 1280,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/runs",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "runs-1280-light.png"
+ },
+ {
+  "route": "/runs",
+  "viewport": 1280,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/runs",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [],
+   "count": 0
+  },
+  "file": "runs-1280-dark.png"
+ },
+ {
+  "route": "/runs",
+  "viewport": 375,
+  "scheme": "light",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/runs",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [
+    "table.w-full.caption-bottom",
+    "thead.[&_tr]:border-b",
+    "tr.border-b.transition-colors",
+    "th.h-10.text-left",
+    "tbody.[&_tr:last-child]:border-0"
+   ],
+   "count": 9
+  },
+  "file": "runs-375-light.png"
+ },
+ {
+  "route": "/runs",
+  "viewport": 375,
+  "scheme": "dark",
+  "status": 200,
+  "finalUrl": "http://localhost:8000/runs",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "elements": [
+    "table.w-full.caption-bottom",
+    "thead.[&_tr]:border-b",
+    "tr.border-b.transition-colors",
+    "th.h-10.text-left",
+    "tbody.[&_tr:last-child]:border-0"
+   ],
+   "count": 9
+  },
+  "file": "runs-375-dark.png"
+ }
+]
