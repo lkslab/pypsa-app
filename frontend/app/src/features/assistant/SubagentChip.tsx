@@ -1,9 +1,10 @@
 import type { SubagentRefPart } from "@/lib/api/client"
+import { MonitorChip } from "@/components/MonitorChip"
+import { OutcomeDot } from "@/components/run-status"
 import { formatDuration } from "@/lib/format"
-import { OUTCOME_LABEL, OutcomeDot } from "@/lib/monitor-status"
+import { OUTCOME_LABEL } from "@/lib/monitor-status"
 import { useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
-import { MonitorChip } from "./MonitorChip"
 
 /**
  * A dispatched subagent call, inline in the parent's event stream. Shows a

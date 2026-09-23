@@ -361,7 +361,7 @@ Transport implementations, process execution exposed eagerly, SSH and microVM wi
 ## frontend/app/src/features
 
 - `admin`: The admin domain's public surface is the page. The admin dialogs and confirm stay off this barrel, reached only through the shell's own dynamic import() (AppDialogs.tsx), so that lazy chunk keeps splitting.
-- `assistant`: The assistant domain's public surface is the project workspace's chat panel, plus the settled-monitor chip the runs domain reuses for RunChip so the two chip families share one look.
+- `assistant`: The assistant domain's public surface is the project workspace's chat panel.
 - `auth`: The auth domain's public surface is the three unauthenticated pages the router mounts.
 - `changes`: The changes domain's public surface is the tab, and the pieces other domains embed.
 - `map`: The map domain's public surface is the lens the network lens toggle lazily mounts.

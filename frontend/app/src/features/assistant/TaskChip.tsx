@@ -1,7 +1,8 @@
 import type { TaskRefPart } from "@/lib/api/client"
+import { MonitorChip } from "@/components/MonitorChip"
+import { OutcomeDot } from "@/components/run-status"
 import { formatDuration } from "@/lib/format"
-import { OUTCOME_LABEL, OutcomeDot } from "@/lib/monitor-status"
-import { MonitorChip } from "./MonitorChip"
+import { OUTCOME_LABEL } from "@/lib/monitor-status"
 
 /**
  * A watched background task's settled outcome, inline in the parent's event

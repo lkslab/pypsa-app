@@ -4,7 +4,7 @@ import { formatDuration } from "@/lib/format"
 import { projectPath } from "@/lib/open"
 import { RUN_STATUS_LABEL } from "@/lib/run-status"
 import { useTick } from "@/lib/use-tick"
-import { MonitorChip } from "@/features/assistant"
+import { MonitorChip } from "@/components/MonitorChip"
 
 /**
  * Inline run reference in chat. Status comes from the polled active-run list
