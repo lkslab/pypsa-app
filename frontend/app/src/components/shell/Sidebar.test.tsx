@@ -44,6 +44,7 @@ vi.mock("@/lib/api/queries", () => ({
   }),
   useProject: () => ({ data: undefined }),
   useProjectContents: () => ({ data: undefined }),
+  usePendingImports: () => [],
   useCreateProject: () => ({ mutateAsync: async () => ({}), isPending: false }),
   useUpdateAgentSession: () => ({ mutate: () => {} }),
   useDeleteAgentSession: () => ({ mutate: () => {} }),

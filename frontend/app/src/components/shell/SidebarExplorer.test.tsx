@@ -1,7 +1,8 @@
 /**
- * The project explorer: three always-present categories fed by a project's
- * contents. These tests pin the fixed category set, folding, the ported
- * network/run rows, and the missing Files category.
+ * The project explorer: an Overview row, three foldable categories fed by a
+ * project's contents, a filter box, and pending-import rows. These tests pin
+ * the fixed category set, folding, filtering and caps, the ported
+ * network/report rows, runs opening the pane, and the missing Files category.
  */
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
@@ -10,6 +11,7 @@ import { QueryClientProvider } from "@tanstack/react-query"
 import { beforeEach, describe, expect, it } from "vitest"
 import { ProjectUrlSync } from "@/features/workspace/WorkspaceShell"
 import { queryClient } from "@/lib/api/query-client"
+import { NETWORK_IMPORT_KEY } from "@/lib/api/queries/networks"
 import { groupsOf, useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { EMPTY_CONTENTS, LIST_META, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
@@ -34,19 +36,26 @@ const projectList = (id: string, name: string, effective_role: "owner" | "editor
   meta: { ...LIST_META, total: 1, count: 1 },
 })
 
+const run = (id: string, configfile: string) => ({
+  id,
+  workflow: "https://github.com/PyPSA/pypsa-eur",
+  configfile,
+  status: "RUNNING" as const,
+})
+
 let fetchStub: FetchStub
 
 beforeEach(() => {
   fetchStub = stubFetch()
   useTabStore.setState({ projects: {}, activeProjectId: "A" })
-  useWorkspaceLayout.setState({ foldedCategories: [], activeSessions: {} })
+  useWorkspaceLayout.setState({ foldedCategories: [], activeSessions: {}, runs: false, paneRuns: {} })
   fetchStub.route(PROJECTS, projectList("A", "Alpha"))
   fetchStub.route("/api/v1/projects/A/contents", EMPTY_CONTENTS)
 })
 
 function Probe() {
-  const { pathname } = useLocation()
-  return <div data-testid="path">{pathname}</div>
+  const { pathname, search } = useLocation()
+  return <div data-testid="path">{`${pathname}${search}`}</div>
 }
 
 const path = () => screen.getByTestId("path").textContent
@@ -77,6 +86,16 @@ describe("SidebarExplorer categories", () => {
 
     await screen.findByText("Networks")
     expect(screen.queryByRole("button", { name: "New chat" })).not.toBeInTheDocument()
+  })
+
+  it("each category is a labelled group carrying aria-expanded", async () => {
+    renderExplorer()
+
+    const heading = await screen.findByRole("button", { name: /networks/i })
+    const group = heading.closest("[role='group']")
+    expect(group).not.toBeNull()
+    expect(group).toHaveAttribute("aria-labelledby", heading.id)
+    expect(heading).toHaveAttribute("aria-expanded", "true")
   })
 
   it("shows 0 on a folded empty category", async () => {
@@ -116,6 +135,39 @@ describe("SidebarExplorer categories", () => {
     expect(screen.queryByText("Networks")).not.toBeInTheDocument()
     expect(fetchStub.requests.some((r) => r.path.includes("/contents"))).toBe(false)
   })
+
+  it("renders no Files category even when the workdir has entries", async () => {
+    fetchStub.route("/api/v1/projects/A/workdir", {
+      path: "",
+      entries: [{ name: "results", path: "results", kind: "dir", size: null }],
+    })
+    renderExplorer()
+
+    await screen.findByText("Networks")
+    expect(screen.queryByText("Files")).not.toBeInTheDocument()
+    expect(fetchStub.requests.some((r) => r.path.includes("/workdir"))).toBe(false)
+  })
+})
+
+describe("SidebarExplorer Overview row", () => {
+  it("navigates to the overview route", async () => {
+    renderExplorer()
+
+    await userEvent.click(await screen.findByRole("button", { name: "Overview" }))
+    expect(path()).toBe("/projects/A/overview")
+  })
+
+  it("is active on the overview page", async () => {
+    renderExplorer("/projects/A/overview")
+
+    expect(await screen.findByRole("button", { name: "Overview" })).toHaveAttribute("aria-current", "true")
+  })
+
+  it("is active on the bare project route with an empty editor", async () => {
+    renderExplorer("/projects/A")
+
+    expect(await screen.findByRole("button", { name: "Overview" })).toHaveAttribute("aria-current", "true")
+  })
 })
 
 describe("SidebarExplorer rows", () => {
@@ -129,24 +181,11 @@ describe("SidebarExplorer rows", () => {
     expect(screen.getByRole("button", { name: /base case/i })).toHaveAttribute("aria-current", "true")
   })
 
-  it("labels a run by its config file and navigates to its own page on click", async () => {
-    fetchStub.route("/api/v1/projects/A/contents", {
-      ...EMPTY_CONTENTS,
-      runs: [
-        {
-          id: "j1",
-          workflow: "https://github.com/PyPSA/pypsa-eur",
-          configfile: "config/test/config.validator.yaml",
-          status: "RUNNING",
-        },
-      ],
-    })
+  it("labels a run by its config file", async () => {
+    fetchStub.route("/api/v1/projects/A/contents", { ...EMPTY_CONTENTS, runs: [run("j1", "config/test/config.validator.yaml")] })
     renderExplorer()
 
-    await userEvent.click(await screen.findByText("config.validator.yaml"))
-
-    // A run is a routed page, not a tab, so the URL itself is what marks it current.
-    expect(path()).toBe("/projects/A/runs/j1")
+    expect(await screen.findByText("config.validator.yaml")).toBeInTheDocument()
   })
 
   it("falls back to the repo name when a run has no config file", async () => {
@@ -159,16 +198,149 @@ describe("SidebarExplorer rows", () => {
     expect(await screen.findByText("pypsa-eur")).toBeInTheDocument()
   })
 
-  it("renders no Files category even when the workdir has entries", async () => {
-    fetchStub.route("/api/v1/projects/A/workdir", {
-      path: "",
-      entries: [{ name: "results", path: "results", kind: "dir", size: null }],
+  it("opens a run's pane on click and marks it active while the pane shows it", async () => {
+    fetchStub.route("/api/v1/projects/A/contents", { ...EMPTY_CONTENTS, runs: [run("j1", "config/test/config.validator.yaml")] })
+    renderExplorer()
+
+    await userEvent.click(await screen.findByText("config.validator.yaml"))
+
+    // A run opens in the dockable pane rather than navigating away.
+    expect(path()).toBe("/projects/A")
+    expect(useWorkspaceLayout.getState().paneRuns.A?.active).toBe("j1")
+    expect(useWorkspaceLayout.getState().runs).toBe(true)
+    expect(screen.getByRole("button", { name: /config.validator.yaml/i })).toHaveAttribute("aria-current", "true")
+  })
+})
+
+describe("SidebarExplorer caps", () => {
+  it("shows the first 4 runs and a Show all N link that navigates to the overview's runs section", async () => {
+    fetchStub.route("/api/v1/projects/A/contents", {
+      ...EMPTY_CONTENTS,
+      runs: [1, 2, 3, 4, 5, 6].map((i) => run(`j${i}`, `config/run${i}.yaml`)),
     })
     renderExplorer()
 
+    await screen.findByText("run1.yaml")
+    for (const i of [1, 2, 3, 4]) expect(screen.getByText(`run${i}.yaml`)).toBeInTheDocument()
+    for (const i of [5, 6]) expect(screen.queryByText(`run${i}.yaml`)).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole("button", { name: "Show all 6" }))
+    expect(path()).toBe("/projects/A/overview?section=runs")
+  })
+})
+
+describe("SidebarExplorer filter", () => {
+  it("narrows rows across all three categories to case-insensitive matches, highlighted", async () => {
+    fetchStub.route("/api/v1/projects/A/contents", {
+      networks: [
+        { id: "n1", name: "lv1-scenario" },
+        { id: "n2", name: "Base case" },
+      ],
+      runs: [run("j1", "config/lv1-validator.yaml"), run("j2", "config/other.yaml")],
+      reports: [
+        { id: "r1", name: "LV1 summary" },
+        { id: "r2", name: "Other report" },
+      ],
+      sessions: [],
+    })
+    renderExplorer()
+
+    await screen.findByText("Base case")
+    await userEvent.type(screen.getByLabelText("Filter project"), "lv1")
+
+    // The match splits a label's text across a <mark> and its siblings, so a
+    // row's own (unhighlighted) title attribute is what asserts on the whole label.
+    expect(screen.getByTitle("lv1-scenario")).toBeInTheDocument()
+    expect(screen.queryByText("Base case")).not.toBeInTheDocument()
+    expect(screen.getByTitle("lv1-validator.yaml")).toBeInTheDocument()
+    expect(screen.queryByTitle("other.yaml")).not.toBeInTheDocument()
+    expect(screen.getByTitle("LV1 summary")).toBeInTheDocument()
+    expect(screen.queryByTitle("Other report")).not.toBeInTheDocument()
+
+    // The match itself is wrapped in a <mark>.
+    const marks = document.querySelectorAll("mark")
+    expect(marks.length).toBeGreaterThan(0)
+    expect([...marks].some((m) => m.textContent?.toLowerCase() === "lv1")).toBe(true)
+  })
+
+  it("shows a count of 0 on a category with no match, folded, without touching the stored fold", async () => {
+    fetchStub.route("/api/v1/projects/A/contents", {
+      ...EMPTY_CONTENTS,
+      networks: [{ id: "n1", name: "lv1-scenario" }],
+    })
+    renderExplorer()
+
+    await screen.findByText("lv1-scenario")
+    await userEvent.type(screen.getByLabelText("Filter project"), "lv1")
+
+    // Runs has no match: folded with a count of 0.
+    const runsHeading = screen.getByRole("button", { name: /runs/i })
+    expect(runsHeading).toHaveAttribute("aria-expanded", "false")
+    expect(runsHeading.parentElement).toHaveTextContent("0")
+    expect(useWorkspaceLayout.getState().foldedCategories).toEqual([])
+  })
+
+  it("shows every match uncapped, past EXPLORER_CAP", async () => {
+    fetchStub.route("/api/v1/projects/A/contents", {
+      ...EMPTY_CONTENTS,
+      runs: [1, 2, 3, 4, 5, 6].map((i) => run(`j${i}`, `config/run${i}.yaml`)),
+    })
+    renderExplorer()
+
+    await screen.findByText("run1.yaml")
+    await userEvent.type(screen.getByLabelText("Filter project"), "run")
+
+    for (const i of [1, 2, 3, 4, 5, 6]) expect(screen.getByTitle(`run${i}.yaml`)).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /show all/i })).not.toBeInTheDocument()
+  })
+
+  it("/ focuses the filter and Escape clears it", async () => {
+    renderExplorer()
     await screen.findByText("Networks")
-    expect(screen.queryByText("Files")).not.toBeInTheDocument()
-    expect(fetchStub.requests.some((r) => r.path.includes("/workdir"))).toBe(false)
+
+    await userEvent.keyboard("/")
+    const input = screen.getByLabelText("Filter project")
+    expect(input).toHaveFocus()
+
+    await userEvent.type(input, "lv1")
+    expect(input).toHaveValue("lv1")
+
+    await userEvent.keyboard("{Escape}")
+    expect(input).toHaveValue("")
+    expect(input).not.toHaveFocus()
+  })
+})
+
+describe("SidebarExplorer pending imports", () => {
+  it("shows a spinner row labelled with the file name for this project, not another", async () => {
+    renderExplorer()
+    await screen.findByText("Networks")
+
+    const mutationA = queryClient.getMutationCache().build(queryClient, {
+      mutationKey: NETWORK_IMPORT_KEY,
+      mutationFn: () => new Promise(() => {}),
+    })
+    void mutationA.execute({ file: new File(["x"], "network-a.nc"), projectId: "A" })
+
+    const mutationB = queryClient.getMutationCache().build(queryClient, {
+      mutationKey: NETWORK_IMPORT_KEY,
+      mutationFn: () => new Promise(() => {}),
+    })
+    void mutationB.execute({ file: new File(["x"], "network-b.nc"), projectId: "other" })
+
+    render(
+      <MemoryRouter initialEntries={["/projects/A"]}>
+        <QueryClientProvider client={queryClient}>
+          <SidebarExplorer expanded />
+        </QueryClientProvider>
+      </MemoryRouter>,
+    )
+
+    await waitFor(() => expect(screen.getAllByText("network-a.nc").length).toBeGreaterThan(0))
+    expect(screen.queryByText("network-b.nc")).not.toBeInTheDocument()
+    expect(screen.getAllByText("Importing…").length).toBeGreaterThan(0)
+    queryClient.getMutationCache().clear()
+    queryClient.clear()
   })
 })
 
