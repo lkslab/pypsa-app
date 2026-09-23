@@ -18,6 +18,7 @@ that cannot be drawn raises `ChartDataError`, client-facing text.
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -566,6 +567,22 @@ def _flows_cte(sql: RecordSQL) -> str | None:
 
 
 _NAMED_FLOWS = f"{_is_name_sql('carrier')} AND {_is_name_sql('bus_carrier')}"
+# A bus unit in tonnes (`t`, `t_co2`, `Mt`): mass, not energy.
+_TONNE_UNIT = re.compile(r"[kMG]?t(?:$|[_\W])", re.IGNORECASE)
+
+
+def _non_energy_bus_carriers(sql: RecordSQL) -> dict[str, str]:
+    """The bus carriers carrying mass rather than energy, with their unit."""
+    bus = sql.static("Bus")
+    columns = sql.query(f"SELECT * FROM {bus} LIMIT 0").columns  # noqa: S608 our own view name
+    if "unit" not in columns:
+        return {}
+    rows = sql.query(f"SELECT DISTINCT carrier, unit FROM {bus}")  # noqa: S608 our own view name
+    return {
+        str(carrier): str(unit).strip()
+        for carrier, unit in rows.itertuples(index=False)
+        if isinstance(unit, str) and _TONNE_UNIT.match(unit.strip())
+    }
 
 
 def _flow_balance(sql: RecordSQL) -> pd.Series:
@@ -638,66 +655,144 @@ def _find_cycle(edges: dict[tuple[str, str], float]) -> list[tuple[str, str]] | 
 Flows = dict[tuple[str, str], float]
 
 
+def _flow_node(component: str, carrier: str, bus: str, twh: float) -> str | None:
+    """The node a member's `twh` on `bus` belongs to, None for a link's port
+    on the bus it is named after (see `_flow_edges`)."""
+    if component in {"Store", "StorageUnit"}:
+        return f"{carrier} {'discharging' if twh > 0 else 'charging'}"
+    if carrier != bus:
+        return carrier
+    if component == "Link":
+        return None
+    return f"{carrier} {'supply' if twh > 0 else 'load'}"
+
+
 def _flow_edges(balance: pd.Series) -> tuple[Flows, dict[str, float]]:
     """Directed flows `(source, target) -> TWh` and each bus carrier's supply,
-    from a balance in MWh indexed by (component, bus_carrier, carrier)."""
-    flows: Flows = {}
+    from a balance in MWh indexed by (component, bus_carrier, carrier).
+
+    A member is a node next to its bus carrier's node, supplying into it or
+    drawing from it. A member named like its bus is that bus's own: a link
+    (pypsa-eur's `land transport oil` link feeds the `land transport oil`
+    bus) is the bus node itself, so its port there is no flow and its other
+    ports hang off the bus; a one-port member is the bus's primary supply
+    (the fossil `gas` generator) or its demand (the `rural heat` load),
+    named `X supply` or `X load` by its sign; a bus fed by nothing but its
+    own supply is the source itself (`uranium`, `oil primary`). A store is
+    two nodes, its charging and discharging halves. A member moving energy both ways
+    across one bus (a distribution link between two electricity carriers)
+    keeps only the net, a draw named `X losses`, so a pass-through never
+    shows as a sink of everything it carried.
+    """
+    supplied: Flows = {}
+    drawn: Flows = {}
     supply: dict[str, float] = {}
     for (component, bus_carrier, carrier), value in balance.items():
         twh = float(value) / _TWH
         if not math.isfinite(twh) or abs(twh) < _EPS:
             continue
         bus = _fold_electricity(str(bus_carrier))
-        node = str(carrier)
-        if component in {"Store", "StorageUnit"}:
-            node = f"{node} {'discharging' if twh > 0 else 'charging'}"
-        elif node == bus:
-            node = f"{node} load"
-        edge = (node, bus) if twh > 0 else (bus, node)
-        flows[edge] = flows.get(edge, 0.0) + abs(twh)
-        if twh > 0:
-            supply[bus] = supply.get(bus, 0.0) + twh
+        node = _flow_node(str(component), str(carrier), bus, twh)
+        if node is None:
+            # The bus's own link: what it puts in is the bus's supply still.
+            if twh > 0:
+                supply[bus] = supply.get(bus, 0.0) + twh
+            continue
+        side = supplied if twh > 0 else drawn
+        side[node, bus] = side.get((node, bus), 0.0) + abs(twh)
+    flows: Flows = {}
+    for node, bus in sorted(set(supplied) | set(drawn)):
+        net = supplied.get((node, bus), 0.0) - drawn.get((node, bus), 0.0)
+        if abs(net) < _EPS:
+            continue
+        if net > 0:
+            flows[node, bus] = net
+            supply[bus] = supply.get(bus, 0.0) + net
+        elif (node, bus) in supplied:
+            flows[bus, f"{node} losses"] = -net
+        else:
+            flows[bus, node] = -net
+    fed_by: dict[str, set[str]] = {}
+    for source, target in flows:
+        fed_by.setdefault(target, set()).add(source)
+    for bus, sources in fed_by.items():
+        if sources == {f"{bus} supply"}:
+            del flows[f"{bus} supply", bus]
     return flows, supply
 
 
-def _fold_small(flows: Flows, supply: dict[str, float]) -> tuple[Flows, int]:
-    """`flows` with every one under `MIN_FLOW_SHARE` of its bus' supply in other."""
+def _drop_small(flows: Flows, supply: dict[str, float]) -> tuple[Flows, int, float]:
+    """`flows` without those under `MIN_FLOW_SHARE` of their bus's supply,
+    with how many were left out and the TWh they carried."""
     kept: Flows = {}
-    folded = 0
+    dropped, twh = 0, 0.0
     for (source, target), value in flows.items():
         bus = target if target in supply else source
-        edge = (source, target)
         if value < MIN_FLOW_SHARE * supply.get(bus, 0.0):
-            edge = ("other", target) if target == bus else (source, "other")
-            folded += 1
-        kept[edge] = kept.get(edge, 0.0) + value
-    return kept, folded
+            dropped += 1
+            twh += value
+            continue
+        kept[source, target] = value
+    return kept, dropped, twh
 
 
-def energy_flows_data(record_path: Path) -> ChartPayload:
-    """The year's energy balance as flows between carriers, in TWh."""
-    with record_sql(record_path) as sql:
-        _require_results(sql)
-        balance = _flow_balance(sql)
-        hours = _snapshot_hours(sql)
-    edges, supply = _flow_edges(balance * hours)
-    if not edges:
-        msg = "the network moves no energy"
-        raise ChartDataError(msg)
-    kept, folded = _fold_small(edges, supply)
-    notes = [f"{folded} small flows folded into other"] if folded else []
+def _sankey_links(
+    edges: Flows, supply: dict[str, float]
+) -> tuple[Flows, list[dict[str, Any]], list[str]]:
+    """`edges` as a sankey's links, biggest first: the small flows left out
+    and every loop broken at its weakest edge, each noted. A broken loop's
+    flow stays visible, ending in a leaf that names where it returns to (a
+    battery's discharge, `back to electricity`)."""
+    notes: list[str] = []
+    kept, dropped, dropped_twh = _drop_small(edges, supply)
+    if dropped:
+        notes.append(
+            f"{dropped} flows under {MIN_FLOW_SHARE:.1%} of their bus's supply "
+            f"left out ({_round(dropped_twh)} TWh)"
+        )
     while (cycle := _find_cycle(kept)) is not None:
         # Rounded to a MWh with the edge as tie-break: a member whose supply
         # into a bus equals its withdrawal is a tie the summation order must
         # not decide.
-        weakest = min(cycle, key=lambda e: (round(kept[e], 6), e))
-        notes.append(f"loop broken at {weakest[0]} -> {weakest[1]}")
-        del kept[weakest]
+        source, target = min(cycle, key=lambda e: (round(kept[e], 6), e))
+        back = f"back to {target}"
+        kept[source, back] = kept.get((source, back), 0.0) + kept.pop((source, target))
+        notes.append(f"loop broken at {source} -> {target}, drawn as {back!r}")
     links = [
         {"source": s, "target": t, "value": _round(v)}
         for (s, t), v in sorted(kept.items(), key=lambda kv: -kv[1])
         if v > 0
     ]
+    return kept, links, notes
+
+
+def energy_flows_data(record_path: Path) -> ChartPayload:
+    """The year's energy balance as flows between carriers, in TWh.
+
+    Only energy buses take part: a bus in tonnes (co2, steel) is mass, so
+    the emissions a link vents and the steel a furnace makes are no flows
+    here, and the note says which carriers were left out. Nor is a flow
+    under `MIN_FLOW_SHARE` of its bus's supply drawn: left out, counted in
+    the note, never folded into a shared "other" node that would tie every
+    bus to every other.
+    """
+    with record_sql(record_path) as sql:
+        _require_results(sql)
+        balance = _flow_balance(sql)
+        hours = _snapshot_hours(sql)
+        non_energy = _non_energy_bus_carriers(sql)
+    notes: list[str] = []
+    if non_energy:
+        on_mass = balance.index.get_level_values("bus_carrier").isin(non_energy)
+        balance = balance[~on_mass]
+        listed = ", ".join(f"{c} ({u})" for c, u in sorted(non_energy.items()))
+        notes.append(f"mass carriers left out, not energy: {listed}")
+    edges, supply = _flow_edges(balance * hours)
+    if not edges:
+        msg = "the network moves no energy"
+        raise ChartDataError(msg)
+    kept, links, link_notes = _sankey_links(edges, supply)
+    notes.extend(link_notes)
     top_sources: dict[str, dict[str, float]] = {}
     for (source, target), value in kept.items():
         if target in supply:

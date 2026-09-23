@@ -106,7 +106,9 @@ scenario and horizon series. Rules worth knowing before changing one:
   otherwise improvise. Each node gets an explicit column (`depth`): the longest
   path from a source, sinks in the last column, except the leak sinks
   `curtailment` and `losses`, which sit right after the deepest of their
-  sources so their ribbons do not cross the plot. Within a column the data
+  sources so their ribbons do not cross the plot. A node that would draw
+  under 3 px keeps its name for the tooltip only, so a dense chart's thin
+  flows do not stack labels over each other. Within a column the data
   order holds, then the leak nodes, then a store's `<store> charging` /
   `<store> discharging` halves, so both halves end at the same bottom edge
   (ECharts 6.1 has no circular links; a store stays two nodes). ECharts gives

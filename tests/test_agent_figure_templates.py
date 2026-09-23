@@ -294,6 +294,34 @@ def test_sankey_lays_out_links_and_reserves_a_margin_for_sink_labels() -> None:
     assert figure["option"]["tooltip"]["formatter"] == "{b}: {c} TWh"
 
 
+def test_sankey_hides_the_label_of_a_node_too_thin_to_carry_one() -> None:
+    figure = ft.draw(
+        "sankey",
+        {
+            "links": [
+                {"source": "onwind", "target": "electricity", "value": 1000},
+                {"source": "sewage sludge", "target": "electricity", "value": 0.1},
+                {"source": "electricity", "target": "residential demand", "value": 999},
+                {"source": "electricity", "target": "a wisp of demand", "value": 0.1},
+            ]
+        },
+    )
+
+    _valid(figure)
+    labelled = {
+        n["name"]: n.get("label", {}).get("show", True)
+        for n in figure["option"]["series"][0]["data"]
+        if not n["name"].startswith("\u200b")
+    }
+    assert labelled == {
+        "onwind": True,
+        "sewage sludge": False,
+        "electricity": True,
+        "residential demand": True,
+        "a wisp of demand": False,
+    }
+
+
 def test_sankey_refuses_a_cycle_and_names_it() -> None:
     with pytest.raises(
         ft.FigureTemplateError, match=r"electricity -> battery -> electricity"

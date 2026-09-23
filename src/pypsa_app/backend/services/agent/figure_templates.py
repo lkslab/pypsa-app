@@ -927,6 +927,10 @@ def sankey(data: SankeyData) -> dict[str, Any]:
         items.extend(_column_items(column, names, widest - len(names)))
     sinks = [n for n in nodes if n not in edges]
     right_margin = min(180, max(60, 12 + 7 * max((len(n) for n in sinks), default=0)))
+    height = _height(300 + 12 * max(0, len(nodes) - 10))
+    for item in items:
+        if item["name"] in _thin_nodes(data.links, columns, widest, height):
+            item["label"] = {"show": False}
     option: dict[str, Any] = {
         "tooltip": {"trigger": "item", "formatter": "{b}: {c} " + data.unit},
         "series": [
@@ -935,11 +939,11 @@ def sankey(data: SankeyData) -> dict[str, Any]:
                 "name": "flows",
                 "left": 8,
                 "right": right_margin,
-                "top": 12,
-                "bottom": 12,
+                "top": _SANKEY_MARGIN,
+                "bottom": _SANKEY_MARGIN,
                 "nodeAlign": "justify",
                 "nodeWidth": 14,
-                "nodeGap": 10,
+                "nodeGap": _SANKEY_NODE_GAP,
                 "layoutIterations": 0,
                 "draggable": False,
                 "data": items,
@@ -957,7 +961,41 @@ def sankey(data: SankeyData) -> dict[str, Any]:
             }
         ],
     }
-    return _finish(option, {}, height=_height(300 + 12 * max(0, len(nodes) - 10)))
+    return _finish(option, {}, height=height)
+
+
+_SANKEY_MARGIN = 12
+_SANKEY_NODE_GAP = 10
+# Under this a node's label is dropped: with `_SANKEY_NODE_GAP` between
+# nodes, every label of a node this tall still has a line of its own.
+_SANKEY_LABEL_MIN_PX = 3
+
+
+def _thin_nodes(
+    links: list[SankeyLink], columns: dict[int, list[str]], widest: int, height: int
+) -> set[str]:
+    """The nodes too thin to carry a label: ECharts scales every column to
+    the tallest one's total over the height left after the gaps between
+    `widest` nodes, so a node under `_SANKEY_LABEL_MIN_PX` on that scale
+    keeps its name for the tooltip only, and a dense chart's thin flows
+    stop stacking labels over each other."""
+    inflow: dict[str, float] = {}
+    outflow: dict[str, float] = {}
+    for link in links:
+        outflow[link.source] = outflow.get(link.source, 0.0) + link.value
+        inflow[link.target] = inflow.get(link.target, 0.0) + link.value
+    size = {
+        name: max(inflow.get(name, 0.0), outflow.get(name, 0.0))
+        for names in columns.values()
+        for name in names
+    }
+    totals = [sum(size[n] for n in names) for names in columns.values()]
+    tallest = max(totals, default=0.0)
+    if tallest <= 0:
+        return set()
+    room = height - 2 * _SANKEY_MARGIN - (widest - 1) * _SANKEY_NODE_GAP
+    px_per_unit = max(room, 1) / tallest
+    return {n for n, v in size.items() if v * px_per_unit < _SANKEY_LABEL_MIN_PX}
 
 
 # ── capacity map ──────────────────────────────────────────────────────────

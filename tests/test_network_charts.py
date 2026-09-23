@@ -16,6 +16,8 @@ import pytest
 from pypsa_app.backend.services.agent.figure_templates import draw
 from pypsa_app.backend.services.agent.network_charts import (
     ChartDataError,
+    _flow_edges,
+    _sankey_links,
     capacity_bars_data,
     capacity_map_data,
     conversion_graph_data,
@@ -320,3 +322,116 @@ def test_cost_bars_keep_every_carrier_of_size_apart(solved_record: Path) -> None
 def test_cost_bars_refuse_an_unsolved_network(unsolved: Path) -> None:
     with pytest.raises(ChartDataError):
         cost_bars_data(unsolved, "unsolved")
+
+
+def test_flow_edges_name_a_bus_own_members_by_their_role() -> None:
+    twh = 1e6
+    balance = pd.Series(
+        {
+            # The fossil gas generator next to biogas: the bus's own supply.
+            ("Generator", "gas", "gas"): 2 * twh,
+            ("Link", "gas", "biogas to gas"): 1 * twh,
+            # Uranium fed by nothing but itself: the bus is the source.
+            ("Generator", "uranium", "uranium"): 3 * twh,
+            ("Link", "uranium", "nuclear"): -3 * twh,
+            # pypsa-eur's `land transport oil` link feeds the bus of its name.
+            ("Link", "oil", "land transport oil"): -5 * twh,
+            ("Link", "land transport oil", "land transport oil"): 5 * twh,
+            ("Load", "land transport oil", "land transport oil"): -5 * twh,
+            # A distribution link between two electricity carriers: net losses.
+            ("Link", "AC", "electricity distribution grid"): -10 * twh,
+            ("Link", "low voltage", "electricity distribution grid"): 9.7 * twh,
+            # A store's half.
+            ("Store", "battery", "battery"): 0.5 * twh,
+        }
+    )
+    balance.index = balance.index.set_names(["component", "bus_carrier", "carrier"])
+
+    flows, supply = _flow_edges(balance)
+
+    assert {edge: round(v, 6) for edge, v in flows.items()} == {
+        ("gas supply", "gas"): 2.0,
+        ("biogas to gas", "gas"): 1.0,
+        ("uranium", "nuclear"): 3.0,
+        ("oil", "land transport oil"): 5.0,
+        ("land transport oil", "land transport oil load"): 5.0,
+        ("electricity", "electricity distribution grid losses"): 0.3,
+        ("battery discharging", "battery"): 0.5,
+    }
+    assert supply == pytest.approx(
+        {"gas": 3.0, "uranium": 3.0, "land transport oil": 5.0, "battery": 0.5}
+    )
+
+
+def test_sankey_links_draw_a_broken_loop_as_a_return() -> None:
+    edges = {
+        ("wind", "electricity"): 100.0,
+        ("electricity", "electricity load"): 91.0,
+        ("electricity", "battery charger"): 10.0,
+        ("battery charger", "battery"): 9.5,
+        ("battery", "battery discharger"): 9.5,
+        ("battery discharger", "electricity"): 9.0,
+        ("electricity", "a wisp"): 0.01,
+    }
+    supply = {"electricity": 109.0, "battery": 9.5}
+
+    kept, links, notes = _sankey_links(edges, supply)
+
+    assert ("battery discharger", "electricity") not in kept
+    assert kept["battery discharger", "back to electricity"] == 9.0
+    assert ("electricity", "a wisp") not in kept
+    assert links[0] == {"source": "wind", "target": "electricity", "value": 100.0}
+    assert notes == [
+        "1 flows under 0.5% of their bus's supply left out (0.01 TWh)",
+        (
+            "loop broken at battery discharger -> electricity, drawn as "
+            "'back to electricity'"
+        ),
+    ]
+
+
+def test_energy_flows_leave_mass_buses_out(tmp_path: Path) -> None:
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2024-01-01", periods=2, freq="h"))
+    n.add("Carrier", ["gas", "AC", "co2", "CCGT", "electricity"])
+    # Bus and member names apart from carrier names: the record suffixes a clash.
+    n.add("Bus", "EU gas", carrier="gas", unit="MWh_LHV")
+    n.add("Bus", "a", carrier="AC", unit="MWh_el")
+    n.add("Bus", "atmosphere", carrier="co2", unit="t_co2")
+    n.add(
+        "Generator",
+        "gas well",
+        bus="EU gas",
+        carrier="gas",
+        p_nom=5e4,
+        marginal_cost=10.0,
+    )
+    n.add(
+        "Link",
+        "ccgt",
+        bus0="EU gas",
+        bus1="a",
+        bus2="atmosphere",
+        carrier="CCGT",
+        p_nom=5e4,
+        efficiency=0.5,
+        efficiency2=0.2,
+    )
+    n.add("Store", "co2 stock", bus="atmosphere", carrier="co2", e_nom=1e9)
+    n.add("Load", "demand", bus="a", carrier="electricity", p_set=2e4)
+    path = tmp_path / "ccgt"
+    write_network_record(solved(n), path)
+
+    payload = energy_flows_data(path)
+
+    edges = {
+        (link["source"], link["target"]): link["value"]
+        for link in payload.data["links"]
+    }
+    assert edges == {
+        ("gas", "CCGT"): pytest.approx(0.08),
+        ("CCGT", "electricity"): pytest.approx(0.04),
+        ("electricity", "electricity load"): pytest.approx(0.04),
+    }
+    assert payload.notes[0] == "mass carriers left out, not energy: co2 (t_co2)"
+    draw("sankey", payload.data)
