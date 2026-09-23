@@ -7,8 +7,6 @@
  * this file is not.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { Map as MaplibreMap } from "maplibre-gl"
-import { MapboxOverlay, type MapboxOverlayProps } from "@deck.gl/mapbox"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Spinner } from "@/components/ui/spinner"
 import { errorMessage } from "@/lib/api/client"
@@ -18,7 +16,7 @@ import { useIsDark } from "@/stores/theme"
 import { useSetTabState, useTabField, useTabState } from "@/stores/tab-context"
 import { colorScale } from "./color-scale"
 import { channelLabel, channelUnit } from "./encoding"
-import { bounds, lassoHits, type LngLat } from "./geometry"
+import { lassoHits, type LngLat } from "./geometry"
 import { branchKeys, buildLayers, maxAbs, type BranchKey } from "./layers"
 import { MapHoverCard, type HoverTarget } from "./hover"
 import { MapInspector, type InspectorTarget } from "./inspector"
@@ -29,13 +27,11 @@ import { MapPalette, type Basemap } from "./palette"
 import { branchKeyOf, clear, click, lasso, parseBranch, type MapMode, type Selection } from "./selection"
 import { TimeStrip } from "./time-strip"
 import { MapToolbar } from "./toolbar"
-import { basemapStyle } from "./use-basemap"
+import { useBasemapStyle } from "./use-basemap"
 import { useMapEncoding } from "./use-map-encoding"
+import { type ClickHandler, type HoverHandler, useMaplibre, useOverlayProps } from "./use-maplibre"
 import { useMapTables } from "./use-map-tables"
 import { useMapTime } from "./use-map-time"
-
-type ClickHandler = NonNullable<MapboxOverlayProps["onClick"]>
-type HoverHandler = NonNullable<MapboxOverlayProps["onHover"]>
 
 /** A row deck.gl hands back from a pick: a glyph index for the pies/dots layers, an edge index for edges. */
 interface PickedRow {
@@ -46,18 +42,6 @@ interface HoverState {
   target: HoverTarget
   x: number
   y: number
-}
-
-/** The app's ground colour resolved to an actual rgb(), since a CSS custom
- * property read directly off :root comes back as the unresolved `oklch(...)`
- * source text rather than a colour maplibre's style parser accepts. */
-function resolveThemeColor(varName: string): string {
-  const probe = document.createElement("div")
-  probe.style.backgroundColor = `var(${varName})`
-  document.body.appendChild(probe)
-  const color = getComputedStyle(probe).backgroundColor
-  probe.remove()
-  return color
 }
 
 // A pick on the "flows" layer (the arrow triangles drawn under the flow
@@ -196,26 +180,11 @@ export default function MapView({ networkId }: { networkId: string }) {
 
   const basemap: Basemap = mapState.basemap || (isDark ? "dark" : "light")
   const setBasemap = useCallback((b: Basemap) => setMapState({ basemap: b }), [setMapState])
+  const style = useBasemapStyle(basemap, isDark, version)
 
-  // Measuring the DOM is an effect, not a render computation. The lazy
-  // initializer covers the first paint, the effect re-measures once the
-  // `.dark` class the theme store toggles has actually landed.
-  const [ground, setGround] = useState(() => resolveThemeColor("--canvas"))
-  useEffect(() => {
-    setGround(resolveThemeColor("--canvas"))
-  }, [isDark])
-  const urls = useMemo(
-    () => ({ light: version?.map_style_url ?? "", dark: version?.map_style_url_dark ?? "" }),
-    [version?.map_style_url, version?.map_style_url_dark],
-  )
-  const style = useMemo(() => basemapStyle(basemap, isDark, urls, ground), [basemap, isDark, urls, ground])
-
-  const containerRef = useRef<HTMLDivElement>(null)
   /** The map + lasso surface, made focusable so Escape can be scoped to it. */
   const surfaceRef = useRef<HTMLDivElement>(null)
-  const mapRef = useRef<MaplibreMap | null>(null)
-  const overlayRef = useRef<MapboxOverlay | null>(null)
-  const [mapReady, setMapReady] = useState(false)
+  const map = useMaplibre({ version, style, mode, geo })
 
   const [hover, setHover] = useState<HoverState | null>(null)
   const hoverCardRef = useRef<HTMLDivElement>(null)
@@ -226,7 +195,7 @@ export default function MapView({ networkId }: { networkId: string }) {
   // fixed three lines) is accounted for rather than an assumed constant.
   const [cardOffset, setCardOffset] = useState<{ left: number; top: number }>({ left: 0, top: 0 })
   useLayoutEffect(() => {
-    const container = containerRef.current
+    const container = map.containerRef.current
     const card = hoverCardRef.current
     if (!hover || !container || !card) return
     const containerWidth = container.clientWidth
@@ -234,79 +203,14 @@ export default function MapView({ networkId }: { networkId: string }) {
     const left = hover.x + 12 + card.offsetWidth > containerWidth ? hover.x - 12 - card.offsetWidth : hover.x + 12
     const top = hover.y + 12 + card.offsetHeight > containerHeight ? hover.y - 12 - card.offsetHeight : hover.y + 12
     setCardOffset({ left: Math.max(0, left), top: Math.max(0, top) })
-  }, [hover])
-  const [zoom, setZoom] = useState(0)
-  const [viewBounds, setViewBounds] = useState<[[number, number], [number, number]] | null>(null)
+  }, [hover, map.containerRef])
   const [query, setQuery] = useState("")
   const [lassoPoints, setLassoPoints] = useState<[number, number][]>([])
   const lassoDragging = useRef(false)
-  const firstFit = useRef(false)
-
-  // One map per mount. `version` gates creation since the style URLs it
-  // carries are needed up front. If `version` changes identity later (e.g. an
-  // admin settings save), this effect's cleanup removes the old map before
-  // the body below builds a new one.
-  useEffect(() => {
-    if (!containerRef.current || !version) return
-    const map = new MaplibreMap({
-      container: containerRef.current,
-      style,
-      attributionControl: { compact: true },
-    })
-    // Swallowed, an offline user still gets the network drawn on the ground
-    // colour, tiles or no tiles.
-    map.on("error", () => {})
-    const overlay = new MapboxOverlay({ interleaved: false, layers: [] })
-    map.addControl(overlay)
-    mapRef.current = map
-    overlayRef.current = overlay
-    setMapReady(true)
-    return () => {
-      map.remove()
-      mapRef.current = null
-      overlayRef.current = null
-      setMapReady(false)
-      firstFit.current = false
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [version])
-
-  // Style changes (basemap pick, theme change while untouched) reload the
-  // base map in place, independent of the deck.gl overlay sitting above it.
-  useEffect(() => {
-    if (!mapReady || !mapRef.current) return
-    mapRef.current.setStyle(style)
-  }, [mapReady, style])
-
-  useEffect(() => {
-    if (!mapReady || !mapRef.current) return
-    if (mode === "lasso") mapRef.current.dragPan.disable()
-    else mapRef.current.dragPan.enable()
-  }, [mode, mapReady])
-
-  useEffect(() => {
-    if (!mapReady || !containerRef.current) return
-    const observer = new ResizeObserver(() => mapRef.current?.resize())
-    observer.observe(containerRef.current)
-    return () => observer.disconnect()
-  }, [mapReady])
-
-  // Zoom (for the pies' degrees-per-pixel) and the viewport's own bounds (for
-  // `maxVisibleTotal`) both come off the live map, not a render computation.
-  useEffect(() => {
-    if (!mapReady || !mapRef.current) return
-    const map = mapRef.current
-    const syncZoom = () => setZoom(map.getZoom())
-    const syncBounds = () => setViewBounds(map.getBounds().toArray() as [[number, number], [number, number]])
-    map.on("move", syncZoom)
-    map.on("moveend", syncBounds)
-    syncZoom()
-    syncBounds()
-  }, [mapReady])
 
   const maxTotal = useMemo(
-    () => maxVisibleTotal(glyphs.map((g) => ({ x: g.x, y: g.y, total: glyphSize(g) })), viewBounds),
-    [glyphs, viewBounds],
+    () => maxVisibleTotal(glyphs.map((g) => ({ x: g.x, y: g.y, total: glyphSize(g) })), map.viewBounds),
+    [glyphs, map.viewBounds],
   )
   // Edge width is a magnitude source - a signed value's width uses |value|
   // unconditionally, scaled against the largest magnitude in view. Shares
@@ -323,7 +227,7 @@ export default function MapView({ networkId }: { networkId: string }) {
             branchValues: branchVals,
             maxTotal,
             scale,
-            zoom,
+            zoom: map.zoom,
             selection,
             selectedBranch,
             hidden,
@@ -344,7 +248,7 @@ export default function MapView({ networkId }: { networkId: string }) {
       branchVals,
       maxTotal,
       scale,
-      zoom,
+      map.zoom,
       selection,
       selectedBranch,
       hidden,
@@ -400,24 +304,7 @@ export default function MapView({ networkId }: { networkId: string }) {
     [mode, geo, selection, glyphs, setMapState],
   )
 
-  useEffect(() => {
-    if (!mapReady || !overlayRef.current) return
-    overlayRef.current.setProps({ layers, onHover: onMapHover, onClick: onMapClick })
-  }, [mapReady, layers, onMapHover, onMapClick])
-
-  const fit = useCallback(() => {
-    if (!geo || !mapRef.current) return
-    const b = bounds(geo)
-    if (!b) return
-    mapRef.current.fitBounds(b, { padding: 48, duration: 0 })
-  }, [geo])
-
-  useEffect(() => {
-    if (geo && mapReady && !firstFit.current) {
-      fit()
-      firstFit.current = true
-    }
-  }, [geo, mapReady, fit])
+  useOverlayProps(map, layers, onMapHover, onMapClick)
 
   // A carrier switch (or any refetch) swaps `geo` for a payload with its own
   // index space. A hover card's `index` would otherwise point at whatever row
@@ -438,7 +325,7 @@ export default function MapView({ networkId }: { networkId: string }) {
   const focusSurface = () => surfaceRef.current?.focus()
 
   const screenPoint = (e: { clientX: number; clientY: number }): [number, number] => {
-    const rect = containerRef.current!.getBoundingClientRect()
+    const rect = map.containerRef.current!.getBoundingClientRect()
     return [e.clientX - rect.left, e.clientY - rect.top]
   }
 
@@ -461,15 +348,15 @@ export default function MapView({ networkId }: { networkId: string }) {
   }
 
   const onLassoUp = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (!lassoDragging.current || !mapRef.current || !geo) {
+    if (!lassoDragging.current || !map.mapRef.current || !geo) {
       lassoDragging.current = false
       setLassoPoints([])
       return
     }
     lassoDragging.current = false
-    const map = mapRef.current
+    const mapInstance = map.mapRef.current
     const polygon: LngLat[] = lassoPoints.map(([x, y]) => {
-      const ll = map.unproject([x, y])
+      const ll = mapInstance.unproject([x, y])
       return [ll.lng, ll.lat]
     })
     setLassoPoints([])
@@ -493,13 +380,13 @@ export default function MapView({ networkId }: { networkId: string }) {
   const onSearchPick = useCallback(
     (loc: string) => {
       setMapState({ selection: [...click(clear(), loc, false)] })
-      if (!geo || !mapRef.current) return
+      if (!geo || !map.mapRef.current) return
       const idx = geo.locations.name.indexOf(loc)
       if (idx < 0) return
-      const map = mapRef.current
-      map.flyTo({ center: [geo.locations.x[idx], geo.locations.y[idx]], zoom: Math.max(map.getZoom(), 7) })
+      const mapInstance = map.mapRef.current
+      mapInstance.flyTo({ center: [geo.locations.x[idx], geo.locations.y[idx]], zoom: Math.max(mapInstance.getZoom(), 7) })
     },
-    [geo, setMapState],
+    [geo, setMapState, map.mapRef],
   )
 
   const toggleHiddenLayer = useCallback(
@@ -653,7 +540,7 @@ export default function MapView({ networkId }: { networkId: string }) {
         >
           {/* maplibre's stylesheet forces position relative on its container,
               which beats the absolute class, so size it explicitly. */}
-          <div ref={containerRef} className="h-full w-full" />
+          <div ref={map.containerRef} className="h-full w-full" />
 
           {mode === "lasso" && (
             <svg
@@ -727,7 +614,7 @@ export default function MapView({ networkId }: { networkId: string }) {
               <MapPalette
                 mode={mode}
                 onMode={(m) => setMapState({ mode: m })}
-                onFit={fit}
+                onFit={map.fit}
                 search={{ query, onQuery: setQuery, hits, onPick: onSearchPick }}
                 layers={{
                   keys: branchKeys(geo),

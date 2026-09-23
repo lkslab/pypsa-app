@@ -1,0 +1,136 @@
+/**
+ * The map lens' imperative maplibre-gl + deck.gl lifecycle: one map and
+ * overlay per mount, style swaps, the lasso mode's drag-pan toggle, resize,
+ * the zoom and viewport bounds it publishes back to render code, and the
+ * first fit-to-bounds once data and the map are both ready. Neither library
+ * is a React citizen, so this stays a set of refs and effects rather than
+ * derived state.
+ */
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
+import type { Layer } from "@deck.gl/core"
+import { MapboxOverlay, type MapboxOverlayProps } from "@deck.gl/mapbox"
+import { Map as MaplibreMap } from "maplibre-gl"
+import type { MapGeoResponse, VersionResponse } from "@/lib/api/client"
+import { bounds } from "./geometry"
+import type { MapMode } from "./selection"
+import type { StyleSpecification } from "./use-basemap"
+
+export type ClickHandler = NonNullable<MapboxOverlayProps["onClick"]>
+export type HoverHandler = NonNullable<MapboxOverlayProps["onHover"]>
+
+export interface Maplibre {
+  containerRef: RefObject<HTMLDivElement | null>
+  mapRef: RefObject<MaplibreMap | null>
+  overlayRef: RefObject<MapboxOverlay | null> // read by useOverlayProps only
+  mapReady: boolean
+  zoom: number
+  viewBounds: [[number, number], [number, number]] | null
+  fit(): void
+}
+
+export function useMaplibre(args: {
+  version: VersionResponse | undefined // gates creation; a new identity recreates the map
+  style: string | StyleSpecification
+  mode: MapMode // lasso disables dragPan
+  geo: MapGeoResponse | undefined // first-fit target
+}): Maplibre {
+  const { version, style, mode, geo } = args
+  const containerRef = useRef<HTMLDivElement>(null)
+  const mapRef = useRef<MaplibreMap | null>(null)
+  const overlayRef = useRef<MapboxOverlay | null>(null)
+  const [mapReady, setMapReady] = useState(false)
+  const [zoom, setZoom] = useState(0)
+  const [viewBounds, setViewBounds] = useState<[[number, number], [number, number]] | null>(null)
+  const firstFit = useRef(false)
+  // Read by the creation effect below, which intentionally excludes `style`
+  // from its own deps (a style change reloads in place via the next effect
+  // rather than recreating the map) - kept current every render so the
+  // effect still opens with whatever style is live if `version` changes.
+  const styleRef = useRef(style)
+  styleRef.current = style
+
+  // One map per mount. `version` gates creation since the style URLs it
+  // carries are needed up front. If `version` changes identity later (e.g. an
+  // admin settings save), this effect's cleanup removes the old map before
+  // the body below builds a new one.
+  useEffect(() => {
+    if (!containerRef.current || !version) return
+    const map = new MaplibreMap({
+      container: containerRef.current,
+      style: styleRef.current,
+      attributionControl: { compact: true },
+    })
+    // Swallowed, an offline user still gets the network drawn on the ground
+    // colour, tiles or no tiles.
+    map.on("error", () => {})
+    const overlay = new MapboxOverlay({ interleaved: false, layers: [] })
+    map.addControl(overlay)
+    mapRef.current = map
+    overlayRef.current = overlay
+    setMapReady(true)
+    return () => {
+      map.remove()
+      mapRef.current = null
+      overlayRef.current = null
+      setMapReady(false)
+      firstFit.current = false
+    }
+  }, [version])
+
+  // Style changes (basemap pick, theme change while untouched) reload the
+  // base map in place, independent of the deck.gl overlay sitting above it.
+  useEffect(() => {
+    if (!mapReady || !mapRef.current) return
+    mapRef.current.setStyle(style)
+  }, [mapReady, style])
+
+  useEffect(() => {
+    if (!mapReady || !mapRef.current) return
+    if (mode === "lasso") mapRef.current.dragPan.disable()
+    else mapRef.current.dragPan.enable()
+  }, [mode, mapReady])
+
+  useEffect(() => {
+    if (!mapReady || !containerRef.current) return
+    const observer = new ResizeObserver(() => mapRef.current?.resize())
+    observer.observe(containerRef.current)
+    return () => observer.disconnect()
+  }, [mapReady])
+
+  // Zoom (for the pies' degrees-per-pixel) and the viewport's own bounds (for
+  // `maxVisibleTotal`) both come off the live map, not a render computation.
+  useEffect(() => {
+    if (!mapReady || !mapRef.current) return
+    const map = mapRef.current
+    const syncZoom = () => setZoom(map.getZoom())
+    const syncBounds = () => setViewBounds(map.getBounds().toArray() as [[number, number], [number, number]])
+    map.on("move", syncZoom)
+    map.on("moveend", syncBounds)
+    syncZoom()
+    syncBounds()
+  }, [mapReady])
+
+  const fit = useCallback(() => {
+    if (!geo || !mapRef.current) return
+    const b = bounds(geo)
+    if (!b) return
+    mapRef.current.fitBounds(b, { padding: 48, duration: 0 })
+  }, [geo])
+
+  useEffect(() => {
+    if (geo && mapReady && !firstFit.current) {
+      fit()
+      firstFit.current = true
+    }
+  }, [geo, mapReady, fit])
+
+  return { containerRef, mapRef, overlayRef, mapReady, zoom, viewBounds, fit }
+}
+
+/** Pushes layers and pick handlers onto the overlay once the map is ready. Separate from useMaplibre so the layers, which need zoom and viewBounds, can be computed after the map exists. */
+export function useOverlayProps(map: Maplibre, layers: Layer[], onHover: HoverHandler, onClick: ClickHandler): void {
+  useEffect(() => {
+    if (!map.mapReady || !map.overlayRef.current) return
+    map.overlayRef.current.setProps({ layers, onHover, onClick })
+  }, [map.mapReady, map.overlayRef, layers, onHover, onClick])
+}
