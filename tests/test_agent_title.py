@@ -1,0 +1,74 @@
+"""clean_title's normalization rules and generate_title's truncation seam."""
+
+from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
+from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.models.test import TestModel
+
+from agent.schemas import ModelConfig
+from agent.title import (
+    TITLE_INPUT_BUDGET,
+    TitleRequest,
+    clean_title,
+    generate_title,
+    title_agent,
+)
+
+
+def _model_config() -> ModelConfig:
+    return ModelConfig(model="test-model", api_key="k", base_url="http://unused")
+
+
+def test_strips_straight_quotes_and_trailing_period() -> None:
+    assert clean_title('"Storage Capacity Comparison."') == (
+        "Storage Capacity Comparison"
+    )
+
+
+def test_strips_curly_quotes_and_trailing_ellipsis() -> None:
+    assert clean_title("“Grid Expansion Options…”") == "Grid Expansion Options"
+
+
+def test_keeps_only_the_first_line() -> None:
+    assert clean_title("Storage Duration Study\nfollowed by more text") == (
+        "Storage Duration Study"
+    )
+
+
+def test_whitespace_only_output_returns_the_empty_string() -> None:
+    assert clean_title("   \n\t  ") == ""
+
+
+async def test_generate_title_cleans_the_model_output() -> None:
+    request = TitleRequest(
+        model=_model_config(),
+        user_text="How much storage do we need?",
+        assistant_text="It depends on the resolution.",
+    )
+
+    with title_agent.override(model=TestModel(custom_output_text='"Storage Needs."')):
+        title = await generate_title(request)
+
+    assert title == "Storage Needs"
+
+
+async def test_long_inputs_are_truncated_before_reaching_the_model() -> None:
+    captured: list[list[ModelMessage]] = []
+
+    def capture(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        captured.append(messages)
+        return ModelResponse(parts=[TextPart(content="Title")])
+
+    request = TitleRequest(
+        model=_model_config(),
+        user_text="u" * (TITLE_INPUT_BUDGET + 500),
+        assistant_text="a" * (TITLE_INPUT_BUDGET + 500),
+    )
+
+    with title_agent.override(model=FunctionModel(capture)):
+        await generate_title(request)
+
+    prompt = captured[0][-1].parts[-1].content
+    assert "u" * TITLE_INPUT_BUDGET in prompt
+    assert "u" * (TITLE_INPUT_BUDGET + 1) not in prompt
+    assert "a" * TITLE_INPUT_BUDGET in prompt
+    assert "a" * (TITLE_INPUT_BUDGET + 1) not in prompt
