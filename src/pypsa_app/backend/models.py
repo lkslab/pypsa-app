@@ -566,6 +566,13 @@ class RunJobStatus(enum.StrEnum):
     FAILED = "FAILED"
 
 
+class RunJobCache(enum.StrEnum):
+    """Whether a completed job reused or populated Snakemake's job cache."""
+
+    HIT = "HIT"
+    STORED = "STORED"
+
+
 class RunJob(Base):
     """One Snakemake job within a run, projected from the launcher's event stream.
 
@@ -609,6 +616,10 @@ class RunJob(Base):
     cpu_seconds: Mapped[float | None] = mapped_column(Float)
     io_in_mb: Mapped[float | None] = mapped_column(Float)
     io_out_mb: Mapped[float | None] = mapped_column(Float)
+    cache: Mapped[RunJobCache | None] = mapped_column(
+        str_enum(RunJobCache, "run_job_cache"), nullable=True
+    )
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class Run(Base):

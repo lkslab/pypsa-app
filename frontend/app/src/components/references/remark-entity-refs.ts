@@ -2,6 +2,7 @@ import type { Root, Text } from "mdast"
 import type { Node } from "unist"
 import { visit } from "unist-util-visit"
 import { parseAttrs } from "@/lib/directive-attrs"
+import { REF_KINDS } from "./kinds"
 
 /**
  * An mdast node standing in for one `:run{…}` / `:network{…}` / `:report{…}` directive.
@@ -24,7 +25,7 @@ declare module "mdast" {
   }
 }
 
-const REF_PATTERN = /:(run|network|report)\{([^}\n]*)\}/g
+const REF_PATTERN = new RegExp(`:(${REF_KINDS.join("|")})\\{([^}\\n]*)\\}`, "g")
 
 /** Split one text node's value on directives that carry a non-empty `id`. `null` when the
  * text has nothing to split, so the caller can leave the original node in place. */
