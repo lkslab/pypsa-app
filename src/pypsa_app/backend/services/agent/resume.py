@@ -65,26 +65,18 @@ def heal_orphaned_streaming() -> int:
         return cast("CursorResult[Any]", result).rowcount
 
 
-def _task_ref_failed(outcome: dict[str, Any]) -> bool:
-    """Whether a fired task-kind outcome counts as failed, the same rule
-    ``_task_outcome_text`` applies."""
+def _task_failure(outcome: dict[str, Any]) -> tuple[bool, str | None]:
+    """Whether a fired task-kind outcome counts as failed, and its error, the
+    same rule ``_task_outcome_text`` applies: the top-level ``error`` on the
+    FAILURE path, ``result.error`` on the result-status path (a Prefect task
+    that caught its own exception into a ``TaskResultResponse`` while the
+    flow run itself completed)."""
     if outcome.get("state") == "FAILURE":
-        return True
-    result = outcome.get("result")
-    return isinstance(result, dict) and result.get("status") == "error"
-
-
-def _task_ref_error(outcome: dict[str, Any]) -> Any:
-    """The task-kind outcome's error, mirroring ``_task_outcome_text``: the
-    top-level ``error`` on the FAILURE path, ``result.error`` on the
-    result-status path (a Prefect task that caught its own exception into a
-    ``TaskResultResponse`` while the flow run itself completed)."""
-    if outcome.get("state") == "FAILURE":
-        return outcome.get("error")
+        return True, outcome.get("error")
     result = outcome.get("result")
     if isinstance(result, dict) and result.get("status") == "error":
-        return result.get("error")
-    return None
+        return True, result.get("error")
+    return False, None
 
 
 def _subagent_ref_failed(outcome: dict[str, Any]) -> bool:
@@ -118,13 +110,14 @@ def _ref_part(monitor: AgentMonitor) -> dict[str, Any]:
     started_at = monitor.created_at.isoformat()
     finished_at = monitor.settled_at.isoformat() if monitor.settled_at else None
     if monitor.kind == MonitorKind.TASK:
-        status = _ref_status(monitor, failed=_task_ref_failed(outcome))
+        failed, error = _task_failure(outcome)
+        status = _ref_status(monitor, failed=failed)
         return {
             "type": "task-ref",
             "task_id": str(monitor.subject_id),
             "name": monitor.name,
             "status": status,
-            "error": _task_ref_error(outcome),
+            "error": error,
             "started_at": started_at,
             "finished_at": finished_at,
         }
