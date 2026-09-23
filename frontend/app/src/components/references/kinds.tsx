@@ -19,7 +19,7 @@ export function isRefKind(s: string): s is RefKind {
 
 /**
  * Everything a reference chip needs to resolve, label and render one kind of
- * entity: the query that fetches it, how to check it belongs to the active
+ * entity. The query that fetches it, how to check it belongs to the active
  * project, its inline label and icon, where it opens, and its hover-card body.
  */
 export interface RefKindSpec<T> {

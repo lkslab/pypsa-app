@@ -24,12 +24,12 @@ const controls = {
 const remarkPlugins = [...Object.values(defaultRemarkPlugins), remarkEntityRefs]
 
 // `allowedTags` only takes effect while `rehypePlugins` stays the streamdown
-// default - passing that prop here would silently drop entity-ref sanitization.
+// default. Passing that prop here would silently drop entity-ref sanitization.
 const allowedTags = { "entity-ref": ["kind", "refid"] }
 
 /** The `entity-ref` custom element `remarkEntityRefs` produces, once sanitized back into
- * JSX. Renders the chip for the three known kinds, falls back to its (normally absent)
- * children otherwise - defensive, since the plugin only ever emits a known kind. */
+ * JSX. Renders the chip for the three known kinds, falling back to its (normally absent)
+ * children otherwise, since the plugin only ever emits a known kind. */
 function EntityRefElement({ kind, refid, children }: Record<string, unknown> & ExtraProps) {
   if (typeof kind === "string" && typeof refid === "string" && isRefKind(kind)) {
     return <ReferenceChip kind={kind} id={refid} />

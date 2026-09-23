@@ -9,7 +9,7 @@ import { runLabel } from "@/lib/run-label"
 import { RUN_STATUS_LABEL } from "@/lib/run-status"
 import { useTick } from "@/lib/use-tick"
 
-/** One key/value line in a hover card's detail grid: a fixed-width label, a flexible value. */
+/** One key/value line in a hover card's detail grid, a fixed-width label and a flexible value. */
 function KvRow({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex gap-2 text-xs">

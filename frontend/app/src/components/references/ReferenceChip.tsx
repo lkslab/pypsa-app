@@ -11,14 +11,13 @@ const CHIP_CLASS =
 
 /**
  * An inline `:run{id="…"}` / `:network{…}` / `:report{…}` reference, resolved
- * against the active project. Pending while its query is in flight, a link
- * with a hover card once resolved, or a plain not-found span - never a bare
- * id, since that would send the reader nowhere.
+ * against the active project. A link with a hover card once resolved, a
+ * not-found span once resolution fails, or a pending placeholder while the
+ * query runs, never a bare id, since that would send the reader nowhere.
  *
  * `kind` picks the spec out of `KINDS` and hands it to `ReferenceChipFor`,
- * which is generic over the entity type - indexing `KINDS` by the union
- * `RefKind` itself would collapse each spec's methods to an unusable
- * intersection, so the entity type is pinned per call instead.
+ * generic over the entity type. Indexing `KINDS` by the union `RefKind`
+ * itself would collapse each spec's methods to an unusable intersection.
  */
 export function ReferenceChip({ kind, id }: { kind: RefKind; id: string }) {
   if (kind === "run") return <ReferenceChipFor spec={KINDS.run} id={id} />

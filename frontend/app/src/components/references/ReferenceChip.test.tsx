@@ -1,7 +1,7 @@
 /**
- * The inline chip an entity reference directive renders as: a link with a
- * hover card once the id resolves against the active project, a plain span
- * once it clearly does not.
+ * The inline chip an entity reference directive renders as, a link with a
+ * hover card once the id resolves against the active project, or a plain
+ * span once it clearly does not.
  */
 import { act, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
@@ -80,8 +80,8 @@ describe("ReferenceChip", () => {
     const { container } = setup("network", "n1")
 
     expect(await screen.findByText("Base network")).toBeInTheDocument()
-    // The PyPSA mark is drawn by hand as a triangle with a node at each corner -
-    // the three <circle> nodes are unique to it among the icons a chip can show.
+    // The PyPSA mark is drawn by hand as a triangle with a node at each corner.
+    // The three <circle> nodes are unique to it among the icons a chip can show.
     expect(container.querySelectorAll("svg circle")).toHaveLength(3)
   })
 

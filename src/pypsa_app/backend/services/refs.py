@@ -1,8 +1,5 @@
-"""Inline reference directives: `:run{id="..."}`-shaped text the frontend's
-inline-directive parser turns into a chip, distinct from the block `::plot{...}`
-directive family in `services/plots/service.py`. A uuid needs no escaping, so
-each helper is a one-line format, not a route change - response models expose
-the result through a `ref` computed field instead.
+"""Builders for inline reference directives like `:run{id="..."}`, distinct
+from the block `::plot{...}` directives in `services/plots/service.py`.
 """
 
 from __future__ import annotations
