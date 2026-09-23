@@ -98,7 +98,6 @@
         "src/App.tsx",
         "src/components/shell/AppDialogs.tsx",
         "src/components/shell/EditorArea.tsx",
-        "src/components/shell/TasksPopover.tsx",
         "src/components/shell/editor-content.ts",
         "src/features/networks/NetworkLens.tsx",
         "src/features/workspace/WorkspaceShell.tsx"

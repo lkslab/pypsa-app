@@ -8,7 +8,7 @@ import { useNavigate } from "react-router"
 import { Row } from "@/components/list-rows"
 import { ROLE_LABEL } from "@/lib/roles"
 import { useAuth } from "@/stores/auth"
-import { useRecentProjects, type RecentProject } from "./recent-projects"
+import { initials, useRecentProjects, type RecentProject } from "./recent-projects"
 
 /** Initials tile, the switcher trigger's tile at row size. */
 function Tile({ name }: { name: string }) {
@@ -17,7 +17,7 @@ function Tile({ name }: { name: string }) {
       aria-hidden
       className="flex size-6 shrink-0 items-center justify-center rounded-md bg-sidebar-accent text-2xs font-medium text-sidebar-accent-foreground"
     >
-      {name.slice(0, 2).toUpperCase()}
+      {initials(name)}
     </div>
   )
 }

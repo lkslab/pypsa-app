@@ -18,6 +18,10 @@ export interface RecentProject {
 
 const RECENTS_CAP = 5
 
+/** First two letters of a project's name, for its initials tile — the switcher
+ *  trigger's and RecentProjects' rows alike. */
+export const initials = (name: string) => name.slice(0, 2).toUpperCase()
+
 export function useRecentProjects(urlProjectId?: string): {
   projects: RecentProject[]
   isPending: boolean

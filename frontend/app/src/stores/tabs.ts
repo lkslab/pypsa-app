@@ -170,18 +170,19 @@ export function tabPath(projectId: string, entry: TabEntry): string {
 /** The project overview's tabbed sections, mirroring its rendered order. */
 export type OverviewSection = "networks" | "runs" | "reports"
 
-const OVERVIEW_SECTIONS = new Set<OverviewSection>(["networks", "runs", "reports"])
+const isOverviewSection = (v: string | null): v is OverviewSection =>
+  v === "networks" || v === "runs" || v === "reports"
 
 /**
  * A workspace page, a project-scoped route the URL sync never turns into a
- * tab, rendered by EditorArea in place of the editor groups instead.
+ * tab, rendered by EditorArea in place of the editor groups instead. Named
+ * PageRoute, not WorkspacePage, so it does not collide with the
+ * WorkspacePage component (features/workspace/WorkspacePage.tsx).
  */
-export type WorkspacePage =
-  | { kind: "overview"; section: OverviewSection | null }
-  | { kind: "run"; runId: string }
+export type PageRoute = { kind: "overview"; section: OverviewSection | null } | { kind: "run"; runId: string }
 
 /** Resolve a location to the workspace page it addresses, or null for a tab route. */
-export function resolvePage(pathname: string, search = ""): { projectId: string; page: WorkspacePage } | null {
+export function resolvePage(pathname: string, search = ""): { projectId: string; page: PageRoute } | null {
   const overview = matchPath("/projects/:projectId/overview", pathname)
   if (overview?.params.projectId) {
     const section = new URLSearchParams(search).get("section")
@@ -189,7 +190,7 @@ export function resolvePage(pathname: string, search = ""): { projectId: string;
       projectId: overview.params.projectId,
       page: {
         kind: "overview",
-        section: OVERVIEW_SECTIONS.has(section as OverviewSection) ? (section as OverviewSection) : null,
+        section: isOverviewSection(section) ? section : null,
       },
     }
   }
