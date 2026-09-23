@@ -68,7 +68,7 @@ export function useMapLayers(args: {
     if (resolutions.flow.state !== "active" || !geo) return null
     return branchValues(geo, flowTable)
   }, [resolutions.flow, geo, flowTable])
-  // Hover-only view of branchVals: null when the width channel is off,
+  // Hover-only view of branchVals, null when the width channel is off,
   // mirroring flowVals above, so hover never renders a bogus width dash for
   // an unbound channel. Layers/legend below still draw every edge at its
   // baseline width off the always-populated branchVals.
@@ -186,7 +186,7 @@ export function useMapLayers(args: {
   )
   // The legend cell clamps the glyph scale to [0.5, 1], since a larger card
   // outgrows its fixed reference cell and below half scale the two reference
-  // labels collide. The drawn sizes stay true to the map: capping the max
+  // labels collide. The drawn sizes stay true to the map, capping the max
   // totals by (legendScale/scale)^2 picks reference values whose map-scale
   // radii fit the cell, since both encodings are sqrt-scaled.
   const legendScale = Math.min(Math.max(scale, 0.5), 1)

@@ -29,7 +29,7 @@ export interface Maplibre {
 }
 
 export function useMaplibre(args: {
-  version: VersionResponse | undefined // gates creation; a new identity recreates the map
+  version: VersionResponse | undefined // gates creation, a new identity recreates the map
   style: string | StyleSpecification
   mode: MapMode // lasso disables dragPan
   geo: MapGeoResponse | undefined // first-fit target

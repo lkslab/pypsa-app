@@ -42,12 +42,11 @@ export function useMapTime(networkId: string, timeVarying: boolean): MapTime {
     setLive({ step: committed.step, index: committed.index })
   }, [committed.step, committed.index])
 
-  // A `networkId` change after mount clears `t` and resets `live` directly -
-  // when `t` was already "" on both networks, `committed` stays ALL on both
-  // and the effect above never fires, so a stale `live` (mid-scrub or
-  // mid-play) would otherwise survive the switch. The component keys
-  // TimeStrip on `networkId` for the same reason: its own `playing` state
-  // must not keep ticking onto the new axis.
+  // A `networkId` change after mount clears `t` and resets `live` directly,
+  // because if `t` was already "" on both networks, `committed` stays ALL on
+  // both and the effect above never fires, leaving a stale `live` from a
+  // mid-scrub or mid-play. MapView also keys `TimeStrip` on `networkId`, so
+  // its `playing` state doesn't carry over to the new axis either.
   const prevNetworkId = useRef(networkId)
   useEffect(() => {
     if (prevNetworkId.current === networkId) return

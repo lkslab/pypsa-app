@@ -17,7 +17,7 @@ import type { Basemap } from "./palette"
 import { branchKeyOf, clear, click, lasso, parseBranch, type MapMode, type Selection, type SelectedBranch } from "./selection"
 import type { ClickHandler, HoverHandler, Maplibre } from "./use-maplibre"
 
-/** A row deck.gl hands back from a pick: a glyph index for the pies/dots layers, an edge index for edges. */
+/** A row deck.gl hands back from a pick, a glyph index for the pies/dots layers or an edge index for edges. */
 interface PickedRow {
   i: number
 }
@@ -81,10 +81,9 @@ export function useMapSelection(args: {
   setMapState(patch: Partial<MapTabState>): void
   setTabState: ReturnType<typeof useSetTabState>
   geo: MapGeoResponse | undefined
-  // The single ref MapView writes `layers.glyphs` into after useMapLayers
-  // runs - read (not depended on) inside onMapClick, since layers.glyphs is
-  // only known once useMapLayers runs, after this hook, so a shared ref
-  // resolves a pick without forcing a call-order cycle between the two hooks.
+  // MapView writes `layers.glyphs` here after useMapLayers runs (after this
+  // hook), and onMapClick reads `.current` at click time, avoiding a
+  // call-order cycle between the two hooks.
   glyphsRef: React.RefObject<BusGlyph[]>
   map: Pick<Maplibre, "mapRef" | "containerRef">
 }): MapSelection {

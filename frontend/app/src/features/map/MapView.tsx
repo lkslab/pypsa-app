@@ -103,8 +103,8 @@ export default function MapView({ networkId }: { networkId: string }) {
   const map = useMaplibre({ version, style, mode, geo })
 
   // layers.glyphs is only known once useMapLayers runs, after this hook, so
-  // onMapClick (inside useMapSelection) resolves a pick off this shared ref
-  // instead of a plain value - written below, current by click time.
+  // onMapClick (inside useMapSelection) resolves a pick off this shared ref,
+  // written below but current by click time.
   const glyphsRef = useRef<BusGlyph[]>([])
   const selection = useMapSelection({ mapState, setMapState, setTabState, geo, glyphsRef, map })
 
@@ -125,9 +125,7 @@ export default function MapView({ networkId }: { networkId: string }) {
 
   useOverlayProps(map, layers.layers, selection.onMapHover, selection.onMapClick)
 
-  const busUnit = layers.legend.busUnit
-  const branchUnit = layers.legend.branchUnit
-  const flowUnit = layers.legend.flowUnit
+  const { busUnit, branchUnit, flowUnit } = layers.legend
 
   const focusSurface = () => surfaceRef.current?.focus()
 

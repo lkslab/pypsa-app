@@ -83,12 +83,11 @@ export function useMapTables(args: {
 
   const { data: frames, error: framesError } = useMapFrames(networkId, carrier, request.step, request.window, framesEnabled)
 
-  // Three fixed hooks - size, width, flow - each enabled only when its
-  // channel resolves to an active column. Hooks stay unconditional, gating
-  // happens through the `enabled` argument. A static column (its entry not
-  // time-varying) always gets undefined/null in place of the shared
-  // step/window, so its cache key stays put across every time-window shift
-  // instead of refetching the same single row on every scroll/playback tick.
+  // Five fixed hooks, size/buscolor/width/branchcolor/flow, always run since
+  // hooks can't be conditional, gating instead through the `enabled`
+  // argument. A static column passes undefined/null for step/window so its
+  // cache key stays fixed across every time-window shift, instead of
+  // refetching the same row on each scroll or playback tick.
   const sizeValuesStep = columnTimeVarying(resolutions.size) ? request.step : undefined
   const sizeValuesWindow = columnTimeVarying(resolutions.size) ? request.window : null
   const { data: sizeValuesData, error: sizeValuesError } = useMapValues(
@@ -140,16 +139,12 @@ export function useMapTables(args: {
     !!flowColumn,
   )
 
-  // Locked, unknown and off channels produce undefined tables (plain
-  // topology). An active statistic draws from the metrics payload when
-  // static, one frame of the frames payload when time-varying - but the
-  // frames payload only ever carries energy_balance/flow (see the comment
-  // above), so a time-varying statistic under any other name resolves to no
-  // table rather than silently drawing the wrong data. An active column
-  // draws from its own values payload, one frame the same way. Each memo's
-  // raw result runs through `useLastDefined` so a bucket the fetch for its
-  // window hasn't landed yet keeps drawing the last table instead of
-  // blanking the map mid-scrub.
+  // A time-varying statistic resolves to no table unless it's energy_balance
+  // or flow, the only two the frames payload carries (see `framesEnabled` in
+  // use-map-encoding.ts), rather than silently drawing the wrong data. Each
+  // memo's raw result runs through `useLastDefined` so a bucket whose fetch
+  // hasn't landed yet keeps drawing the last table instead of blanking the
+  // map mid-scrub.
   const busTableRaw = useMemo(() => {
     const res = resolutions.size
     if (res.state !== "active") return undefined

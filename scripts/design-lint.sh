@@ -43,9 +43,9 @@ rule "text-3xl and up" '\btext-[3-9]xl\b'
 rule "rounded-xl and up in feature code" '\brounded-(xl|[2-9]xl)\b'
 rule "bare rounded" "[\"' ]rounded[\"' ]"
 rule "sm/xl/2xl breakpoint" '\b(sm|xl|2xl):[a-z-]'
-# react-hooks/exhaustive-deps is enforced (not off) outside niko-table, so these
-# seven pragmas are load-bearing: npm run lint fails without them. Excluded here
-# rather than deleted; see the architecture-consolidation task-4 follow-up.
+# react-hooks/exhaustive-deps is enforced outside niko-table, so these seven
+# pragmas are load-bearing, npm run lint fails without them, and are excluded
+# here rather than deleted.
 PRAGMA_SITES='components/shell/UrlSync\.tsx|features/assistant/ChatPane\.tsx|features/reports/use-report-doc\.ts|features/reports/FigureChart\.tsx|features/reports/PlotChart\.tsx|lib/api/queries/runs\.ts|stores/use-list-state\.ts'
 rule "eslint-disable outside niko-table" '\beslint-disable\b' "$PRAGMA_SITES"
 
