@@ -450,15 +450,15 @@ class TestCacheOutcome:
     """`job_finished` gains a `cache` field classifying a job's cache outcome.
 
     A hit's cache file predates the job's `job_started` reference (fetched by
-    symlink, never touched); a store's postdates it (moved into the cache and
+    symlink, never touched). A store's postdates it (moved into the cache and
     chmod'd during the job). A 10ms sleep separates the two timestamps
     wherever their order matters, since both come from the same filesystem.
     """
 
     def _store(self, cache_file: Path) -> None:
-        """Simulate Snakemake's cache `store`: write the file, then chmod it.
+        """Simulate Snakemake's cache store, writing the file then chmodding it.
 
-        The chmod is what bumps ctime in the real cache; writing alone would
+        The chmod is what bumps ctime in the real cache. Writing alone would
         already set it, so the fixture chmods explicitly to match the
         behavior `_classify` relies on.
         """
@@ -603,10 +603,10 @@ class TestCacheOutcome:
         path = tmp_path / "events.jsonl"
         handler = _handler(path)
         handler.emit(_record("job_info", jobid=1, output=["out.txt"]))
-        # Patched to a value no real ctime can exceed *before* job_started:
-        # a mtime-based reference is untouched by this and still yields
-        # "stored"; a reference that read `time.time()` at job_started would
-        # record infinity and wrongly yield "hit" instead.
+        # Patched to a value no real ctime can exceed before job_started. A
+        # mtime-based reference stays untouched and still yields `"stored"`,
+        # while one that read `time.time()` at job_started would record
+        # infinity and wrongly yield `"hit"`.
         monkeypatch.setattr(time, "time", lambda: float("inf"))
         handler.emit(_record("job_started", jobs=[1]))
         time.sleep(0.01)

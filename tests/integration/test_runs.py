@@ -204,7 +204,7 @@ def test_second_project_run_obtains_the_shared_step_from_the_cache(
     very first time anything ever populates the shared cache, `"HIT"`
     thereafter, including here whenever an earlier test in this file already
     warmed it). The second project's run is the one with a guaranteed
-    outcome: by the time it starts, the first run above has already left
+    outcome. By the time it starts, the first run above has already left
     `build_shared` cached one way or another, so it always symlinks the file
     back rather than rebuilding it, reporting `cache == "HIT"`, which proves
     the launcher's `cache_dir` is shared across projects rather than

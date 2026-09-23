@@ -30,9 +30,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from logging import LogRecord
 
-# Duplicated from `snakedispatch.caching`: this module cannot import
-# `snakedispatch` (see the module docstring), so the wrapper script's env var
-# name for the output-cache directory is spelled out here too.
+# Duplicated from `snakedispatch.caching`, since this module cannot import
+# `snakedispatch`, the env var name for the output-cache directory is spelled
+# out here too.
 OUTPUT_CACHE_ENV = "SNAKEMAKE_OUTPUT_CACHE"
 
 
@@ -164,22 +164,17 @@ def _parse_benchmark_row(path: Path) -> dict[str, float | None] | None:
     return {name: _num(name) for name in _BENCHMARK_FIELDS}
 
 
-# The regular file Snakemake's `_IOFile.touch()` drops inside a recreated
-# `directory()` output right after a cache fetch, to record the postprocess
-# timestamp. It sorts before every real entry (`.` precedes alphanumerics),
-# so `_cache_ctime` must skip it when picking the first sorted entry.
+# Snakemake's `_IOFile.touch()` drops this file into a recreated `directory()`
+# output after a cache fetch. `_cache_ctime` skips it when picking the first
+# sorted entry, since `.` sorts before every real entry.
 _SNAKEMAKE_TIMESTAMP = ".snakemake_timestamp"
 
 
 def _cache_ctime(output: str, cache_root: Path) -> float | None:
     """The ctime of `output`'s cache file, or None when it isn't cached.
 
-    A `directory()` output resolves to its first entry in sorted order first,
-    skipping `_SNAKEMAKE_TIMESTAMP` (a hit recreates the directory with
-    per-entry symlinks plus that marker file; a directory with no other
-    entries reads as uncached). Anything else — a regular file, a symlink
-    outside `cache_root`, or a missing path — is uncached too. Never raises:
-    any `OSError` reading the filesystem falls through to `None`.
+    A `directory()` output resolves to its first sorted entry, since a hit
+    recreates the directory with per-entry symlinks.
     """
     try:
         path = Path(output)
@@ -321,7 +316,7 @@ class LogHandler(LogHandlerBase):
         """Classify one job's cache outcome from its first output path.
 
         A hit's cache file predates `_started[jobid]` (fetched by symlink,
-        never touched); a store's postdates it (moved into the cache and
+        never touched). A store's postdates it (moved into the cache and
         chmod'd during the job).
         """
         if self._cache_root is None:

@@ -37,9 +37,8 @@ if TYPE_CHECKING:
 # over it).
 _EPOCH = datetime(1970, 1, 1)  # noqa: DTZ001 naive, matching the TIMESTAMP columns
 
-# Lowercase wire values (the plugin's `cache` field) to the upper-case StrEnum
-# members the row stores; any other value (including a missing key) is left
-# for the caller to treat as "leave the column untouched".
+# Maps the plugin's lowercase wire values to the StrEnum members. Any other
+# value, including a missing key, is left for the caller to leave untouched.
 _CACHE_OUTCOMES = {"hit": RunJobCache.HIT, "stored": RunJobCache.STORED}
 
 
