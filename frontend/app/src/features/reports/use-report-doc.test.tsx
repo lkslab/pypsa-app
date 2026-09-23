@@ -550,10 +550,10 @@ describe("useReportDoc", () => {
     // A stash from an earlier lost-conflict edit, carrying an older token
     // (T0). The GET this mount issues returns a strictly newer token (T2) —
     // the assistant saved again while the tab was closed. The seed effect
-    // restores the stash and calls `setSaveError`, but that state hasn't
-    // flushed by the time the idle-adoption effect runs in the same pass, so
-    // only a synchronous check (peeking the stash directly) can stop it from
-    // clobbering the just-restored content with the fresher fetch.
+    // restores the stash and sets `handledFetch` to this exact `fetched`
+    // object, which is what stops the idle-adoption effect running in the
+    // same pass from clobbering the just-restored content with the fresher
+    // fetch.
     stashDraft("r1", {
       report: report({ markdown: "Mine, unsaved.", updated_at: "2026-08-04T10:30:00" }),
       error: "This report changed elsewhere. Your edit was not saved.",
