@@ -269,6 +269,58 @@ describe("ProjectOverview", () => {
     expect(groupsOf(useTabStore.getState())[0].entries.map((e) => e.key)).toEqual(["changes"])
   })
 
+  it("renames the project when an owner edits the title and presses Enter", async () => {
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
+    renderOverview()
+
+    await userEvent.click(await screen.findByRole("button", { name: "Alpha" }))
+    const input = await screen.findByRole("textbox", { name: "Project name" })
+    await userEvent.clear(input)
+    await userEvent.type(input, "Renamed project{Enter}")
+
+    await waitFor(() =>
+      expect(
+        fetchStub.requests.find((r) => r.method === "PATCH" && r.path === `/api/v1/projects/${ALPHA}`)
+          ?.body,
+      ).toEqual({ name: "Renamed project" }),
+    )
+  })
+
+  it("sends nothing when Escape cancels a title edit", async () => {
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
+    renderOverview()
+
+    await userEvent.click(await screen.findByRole("button", { name: "Alpha" }))
+    const input = await screen.findByRole("textbox", { name: "Project name" })
+    await userEvent.type(input, "Never mind")
+    await userEvent.keyboard("{Escape}")
+
+    await screen.findByRole("button", { name: "Alpha" })
+    expect(fetchStub.requests.some((r) => r.method === "PATCH")).toBe(false)
+  })
+
+  it("shows a hint and no rename control for a personal project", async () => {
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project({ is_personal: true }))
+    renderOverview()
+
+    await screen.findByRole("heading", { name: "Alpha" })
+    expect(screen.queryByRole("button", { name: "Alpha" })).not.toBeInTheDocument()
+    await userEvent.hover(screen.getByText("Alpha"))
+    expect(
+      await screen.findByText(
+        "A personal project is named after its account and cannot be renamed",
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it("shows the title as plain text for a non-owner", async () => {
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project({ effective_role: "editor" }))
+    renderOverview()
+
+    await screen.findByRole("heading", { name: "Alpha" })
+    expect(screen.queryByRole("button", { name: "Alpha" })).not.toBeInTheDocument()
+  })
+
   it("hides all three actions for a viewer", async () => {
     fetchStub.route(`/api/v1/projects/${ALPHA}`, project({ effective_role: "viewer" }))
     renderOverview()

@@ -19,7 +19,7 @@ export function ListShell({
   actions,
   children,
 }: {
-  title: string
+  title: ReactNode
   description?: string
   actions?: ReactNode
   children: ReactNode

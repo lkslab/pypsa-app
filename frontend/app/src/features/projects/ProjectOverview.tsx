@@ -12,26 +12,29 @@ import { toast } from "sonner"
 import { EmptyList, ErrorState, Row } from "@/components/list-rows"
 import { ListShell } from "@/components/list-page"
 import { PypsaIcon } from "@/components/PypsaIcon"
+import { RenameInput } from "@/components/rename-input"
 import { RunStatusDot } from "@/components/run-status"
 import { DetailSkeleton } from "@/components/skeletons"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { requestNewChat } from "@/features/assistant"
 import { openRunInPane } from "@/features/runs"
-import type { WorkflowCatalogEntryResponse } from "@/lib/api/client"
+import type { ProjectResponse, WorkflowCatalogEntryResponse } from "@/lib/api/client"
 import {
   createProjectReport,
   useCreateWorkspace,
   useProject,
   useProjectContents,
   useProjectDiff,
+  useUpdateProject,
   useWorkflowCatalog,
 } from "@/lib/api/queries"
 import { useOpenInProject } from "@/lib/open"
 import { runLabel } from "@/lib/run-label"
-import { canEdit, ROLE_LABEL } from "@/lib/roles"
+import { canEdit, canOwn, ROLE_LABEL } from "@/lib/roles"
 import { useAuth } from "@/stores/auth"
 import { showDialog } from "@/stores/dialogs"
 import { openTab, tabKey, useVisibleTabKeys, type OverviewSection, type TabDescriptor } from "@/stores/tabs"
@@ -158,6 +161,56 @@ function WorkflowPinControl({
   )
 }
 
+/**
+ * The overview's title. An owner of a non-personal project can click it to
+ * rename in place; a personal project explains why it can't be renamed; a
+ * non-owner just reads it.
+ */
+function ProjectTitle({ project }: { project: ProjectResponse }) {
+  const [renaming, setRenaming] = useState(false)
+  const update = useUpdateProject(project.id)
+
+  if (renaming) {
+    return (
+      <RenameInput
+        initial={project.name}
+        label="Project name"
+        className="text-2xl font-semibold tracking-tight"
+        onDone={(value) => {
+          setRenaming(false)
+          const name = value?.trim()
+          if (name && name !== project.name) update.mutate({ name })
+        }}
+      />
+    )
+  }
+
+  if (canOwn(project.effective_role) && !project.is_personal) {
+    return (
+      <button
+        type="button"
+        onClick={() => setRenaming(true)}
+        className="rounded-sm px-1 -mx-1 outline-hidden hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50"
+      >
+        {project.name}
+      </button>
+    )
+  }
+
+  if (project.is_personal) {
+    return (
+      <Tooltip>
+        <TooltipTrigger render={<span />}>{project.name}</TooltipTrigger>
+        <TooltipContent>
+          A personal project is named after its account and cannot be renamed
+        </TooltipContent>
+      </Tooltip>
+    )
+  }
+
+  return <>{project.name}</>
+}
+
 export default function ProjectOverview({
   projectId,
   section,
@@ -222,7 +275,7 @@ export default function ProjectOverview({
 
   return (
     <ListShell
-      title={project.name}
+      title={<ProjectTitle project={project} />}
       description={project.description ?? undefined}
       actions={
         editable && (

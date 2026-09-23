@@ -187,6 +187,7 @@ function EditProjectForm({
           value={form.name}
           disabled={!canRename}
           onChange={(e) => set({ name: e.target.value })}
+          onFocus={(e) => e.target.select()}
         />
       </Field>
       <Field>

@@ -86,6 +86,19 @@ describe("EditProjectDialog", () => {
     ).not.toBeInTheDocument()
   })
 
+  it("selects the name field's text on mount, so typing replaces it", async () => {
+    const http = stubFetch()
+    http.route("/api/v1/version/", VERSION)
+    http.route(`/api/v1/projects/${PROJECT_ID}`, { ...PROJECT, effective_role: "owner", name: "Untitled project 1" })
+    renderDialog(<EditProjectDialog projectId={PROJECT_ID} open onOpenChange={vi.fn()} />)
+
+    const input = await screen.findByLabelText("Name")
+    await waitFor(() => expect(input).toHaveFocus())
+    await userEvent.keyboard("Nordics 2040")
+
+    expect(input).toHaveValue("Nordics 2040")
+  })
+
   it("disables rename for a personal project", async () => {
     const http = stubFetch()
     http.route("/api/v1/version/", VERSION)

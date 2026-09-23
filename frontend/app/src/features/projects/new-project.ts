@@ -1,12 +1,15 @@
 /**
  * Names a project and navigates there, leaving no session behind so the
  * workspace opens on the launch page. The workspace stays empty, the
- * assistant clones a workflow into it on request.
+ * assistant clones a workflow into it on request. Opens the edit-project
+ * dialog on General right after, since "Untitled project N" is a placeholder
+ * the caller almost always wants to replace immediately.
  */
 import { useState } from "react"
 import { useNavigate } from "react-router"
 import type { ProjectResponse } from "@/lib/api/client"
 import { PROJECT_NAME_LOOKUP, useCreateProject, useProjects } from "@/lib/api/queries"
+import { showDialog } from "@/stores/dialogs"
 
 /** Lowest N such that `Untitled project N` is not already in the list, starting at 1. */
 function untitledName(projects: ProjectResponse[]): string {
@@ -39,6 +42,7 @@ export function useNewProject(): { start: () => void; starting: boolean } {
         return
       }
       navigate(`/projects/${project.id}`)
+      showDialog({ kind: "edit-project", projectId: project.id, tab: "general" })
     })()
   }
 

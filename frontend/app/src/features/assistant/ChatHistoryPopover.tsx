@@ -13,13 +13,13 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { IconButton } from "@/components/icon-button"
+import { RenameInput } from "@/components/rename-input"
 import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { useUpdateAgentSession } from "@/lib/api/queries"
 import { dayGroupLabel } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { showDialog } from "@/stores/dialogs"
-import { RenameInput } from "./RenameInput"
 
 export interface ChatHistorySession {
   id: string
@@ -193,6 +193,7 @@ function HistoryRow({
         >
           <RenameInput
             initial={session.name}
+            label="Session name"
             onDone={(value) => {
               setRenaming(false)
               const name = value?.trim()
