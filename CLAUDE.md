@@ -244,9 +244,8 @@ shared figure-script runner with a `LocalExecutor`); `services/agent/session.py`
 `agent.skills.is_known_skill` so the session route and the back channel share one validation
 identity; `services/agent/subagents.py` imports `agent.subagents.DEPTH_CAP` so the dispatch service
 and the dispatcher tool agree on one nesting bound. The
-agent package imports the launcher only through its control, host and image modules
-(`snakedispatch.control`, `snakedispatch.vmhost`, `snakedispatch.vmimage`) and, until issue #95
-lands, the microVM transport's home constant (`snakedispatch.transports.microvm.GUEST_HOME`).
+agent package imports the launcher only through its control, host, image and guest modules
+(`snakedispatch.control`, `snakedispatch.vmhost`, `snakedispatch.vmimage`, `snakedispatch.vmguest`).
 `src/agent/subagents.py`'s registry is empty on main by design; real subagents land in a later
 phase, so an empty registry is not dead code.
 

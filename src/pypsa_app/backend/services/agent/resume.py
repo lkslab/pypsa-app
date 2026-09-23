@@ -19,7 +19,6 @@ if TYPE_CHECKING:
     import uuid
 
     from sqlalchemy.engine import CursorResult
-    from sqlalchemy.orm import Session
 
     from pypsa_app.backend.services.agent.monitors import Delivery
     from pypsa_app.backend.services.agent.turns import TurnRegistry
@@ -34,7 +33,12 @@ from pypsa_app.backend.models import (
     utcnow,
 )
 from pypsa_app.backend.services.agent.history import build_history
-from pypsa_app.backend.services.agent.monitors import monitor_context, outcome_text
+from pypsa_app.backend.services.agent.monitors import (
+    monitor_context,
+    outcome_text,
+    reset_delivered,
+    unclaim_delivery,
+)
 from pypsa_app.backend.services.agent.subagents import subagent_block
 from pypsa_app.backend.services.projects.workdir import project_dir
 
@@ -75,42 +79,6 @@ class _Prepared(NamedTuple):
     event_message_id: uuid.UUID
 
 
-def _reset_delivered(db: Session, monitor_ids: list[uuid.UUID]) -> None:
-    """Reset ``delivered_at`` back to NULL for exactly ``monitor_ids``, the
-    failure-path mirror of ``_claim_delivered``.
-
-    Narrowed to this delivery's own ids, same as the claim it undoes, so a
-    monitor another delivery has since claimed in the meantime is left
-    alone. Caller commits.
-    """
-    db.execute(
-        update(AgentMonitor)
-        .where(AgentMonitor.id.in_(monitor_ids))
-        .values(delivered_at=None)
-    )
-
-
-def _unclaim(
-    monitor_ids: list[uuid.UUID], message_ids: list[uuid.UUID] | None = None
-) -> None:
-    """Un-claim ``monitor_ids`` from a fresh session, run in a thread, one
-    transaction so a tick between calls never observes a half state.
-
-    ``start_resume_turn`` makes this call after ``turns.start`` itself fails,
-    the one failure mode ``_prepare_delivery`` cannot absorb on its own since
-    it already returned by then. ``message_ids`` (the event and assistant
-    rows ``_prepare_delivery`` committed) are deleted in the same transaction
-    as the ``delivered_at`` reset: leaving that pair behind, or merely
-    interrupting the assistant row, would have a retry re-claim and then
-    append a second, duplicate pair on top of it.
-    """
-    with new_session() as db:
-        _reset_delivered(db, monitor_ids)
-        if message_ids:
-            db.execute(delete(AgentMessage).where(AgentMessage.id.in_(message_ids)))
-        db.commit()
-
-
 def _prepare_delivery(delivery: Delivery) -> _Prepared | None:
     """Build the event message and turn-start kwargs for one delivery, run in
     a thread.
@@ -129,7 +97,7 @@ def _prepare_delivery(delivery: Delivery) -> _Prepared | None:
         if session is None:
             return None
         if any(m.status == "streaming" for m in session.messages):
-            _reset_delivered(db, delivery.monitor_ids)
+            reset_delivered(db, delivery.monitor_ids)
             db.commit()
             return None
 
@@ -214,7 +182,7 @@ def _prepare_delivery(delivery: Delivery) -> _Prepared | None:
                     AgentMessage.id.in_([event_message_id, assistant_message_id])
                 )
             )
-            _reset_delivered(db, delivery.monitor_ids)
+            reset_delivered(db, delivery.monitor_ids)
             db.commit()
             return None
 
@@ -258,7 +226,7 @@ async def start_resume_turn(delivery: Delivery, turns: TurnRegistry) -> None:
             delivery.session_id,
             exc_info=True,
         )
-        await asyncio.to_thread(_unclaim, delivery.monitor_ids)
+        await asyncio.to_thread(unclaim_delivery, delivery.monitor_ids)
         return
     if prepared is None:
         return
@@ -271,7 +239,7 @@ async def start_resume_turn(delivery: Delivery, turns: TurnRegistry) -> None:
             exc_info=True,
         )
         await asyncio.to_thread(
-            _unclaim,
+            unclaim_delivery,
             delivery.monitor_ids,
             [prepared.event_message_id, prepared.kwargs["message_id"]],
         )

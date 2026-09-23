@@ -14,7 +14,7 @@ from pypsa_app.backend.models import (
     ProjectRole,
     User,
 )
-from pypsa_app.backend.services.agent.session import (
+from pypsa_app.backend.services.agent.turns import (
     AssistantUnavailableError,
     TurnInProgressError,
     open_turn,

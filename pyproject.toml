@@ -281,8 +281,7 @@ ignore_imports = [
     "agent.sandbox -> snakedispatch.control",
     "agent.sandbox -> snakedispatch.vmhost",
     "agent.sandbox -> snakedispatch.vmimage",
-    # Replaced by snakedispatch.guest in child 3 (issue #95).
-    "agent.sandbox -> snakedispatch.transports.microvm",
+    "agent.sandbox -> snakedispatch.vmguest",
 ]
 
 [[tool.importlinter.contracts]]
@@ -326,14 +325,14 @@ ignore_imports = [
     # projects/networks module that imports backend.models transitively
     # reach runs.record.
     "pypsa_app.backend.models -> pypsa_app.backend.services.runs.record",
-    # Prefect flows (tasks/serving.py, tasks/run_flow.py) and the agent
+    # Prefect flows (tasks/dispatch.py, tasks/run_flow.py) and the agent
     # services package (services/agent/session.py, monitors.py) are
     # orchestration hubs that legitimately reach into every domain by design.
     # Each internally fans out to several of the five packages, so the edge
     # ignored here is the single point where one of the five hands off into
     # the hub, not each of the hub's many internal destinations.
     "pypsa_app.backend.services.projects.project -> pypsa_app.backend.services.agent.session",
-    "pypsa_app.backend.services.runs.dispatch -> pypsa_app.backend.tasks.serving",
+    "pypsa_app.backend.services.runs.dispatch -> pypsa_app.backend.tasks.dispatch",
     "pypsa_app.backend.services.runs.dispatch -> pypsa_app.backend.tasks.run_flow",
     "pypsa_app.backend.services.runs.queries -> pypsa_app.backend.services.agent.monitors",
     "pypsa_app.backend.services.runs.tasks -> pypsa_app.backend.services.agent.monitors",

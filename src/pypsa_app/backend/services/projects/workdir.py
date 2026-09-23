@@ -224,7 +224,7 @@ def next_bundle_run_index(project: Project, session_id: uuid.UUID) -> int:
 
 BASELINES_DIR = "baselines"
 
-# Shaped like baseline_profile.VARIANT_RE, kept as its own copy rather than an
+# Shaped like baseline.VARIANT_RE, kept as its own copy rather than an
 # import: this module owns workdir path safety on its own terms, not on
 # whatever a caller upstream already checked.
 _BASELINE_VARIANT_RE = re.compile(r"^config(\.[a-z0-9]+)?\.yaml$")

@@ -173,8 +173,7 @@ Pydantic schemas for API request/response models.
 Agent-facing services: sessions, turns, figures, reports, artifacts.
 
 - `artifacts.py`: Artifact service: report.md (the session's report row), tracker.yaml, bundle.yaml (both session-dir files).
-- `baseline.py`: Baseline runs: finding or dispatching a project's reference run per model.
-- `baseline_profile.py`: Baseline execution profiles: what a baseline run needs to invoke a model the same way its Snakefile does.
+- `baseline.py`: Baseline execution profiles (what a baseline run needs to invoke a model the same way its Snakefile does) and baseline runs (finding or dispatching a project's reference run per model).
 - `bundle.py`: Turning a verified bundle into a normal app run.
 - `capability.py`: Whether the assistant is usable, and which models it may run.
 - `client.py`: HTTP client for the agent service. Mirrors the Snakedispatch client shape.
@@ -340,6 +339,7 @@ snakedispatch - FastAPI microservice for dispatching workflows.
 - `models.py`: Pydantic request/response schemas for the launcher's stateless API.
 - `routes.py`: The launcher's six routes and its one error-translation seam.
 - `transport.py`: The abstract execution boundary every launcher command runs through.
+- `vmguest.py`: The guest env dict, per-mount constructors, quota and git-dir constants, and boot probe that make up the microVM guest environment shared by the run transport and the agent sandbox.
 - `vmhost.py`: Pure host facts for the microVM runtime, KVM device access, kernel floor, CPU count and memory.
 - `vmimage.py`: Sandbox image resolution shared by the agent's tool runtime and the launcher's microVM transport, over the microsandbox SDK.
 - `wrapper.py`: The bash wrapper script that launches one Snakemake run.

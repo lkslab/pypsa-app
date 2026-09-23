@@ -30,9 +30,14 @@ from pypsa_app.backend.schemas.task import (
     TaskStatusResponse,
 )
 from pypsa_app.backend.settings import API_V1_PREFIX
-from pypsa_app.backend.tasks.serving import DEPLOYMENT_NAME
 
 logger = logging.getLogger(__name__)
+
+# The shared deployment names, defined here (a leaf module) rather than in
+# `serving.py`, which imports `tasks.flows` and would otherwise cycle back
+# through `turns.py` via `monitors.py`.
+DEPLOYMENT_NAME = "pypsa-app"
+RUN_DEPLOYMENT_NAME = "pypsa-app-runs"
 
 # How long a task's result stays readable to its owner. Past it the row has
 # nothing left to protect.

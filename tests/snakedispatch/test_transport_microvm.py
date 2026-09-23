@@ -40,7 +40,7 @@ from microsandbox import (
     SandboxStatus,
 )
 
-from snakedispatch import control
+from snakedispatch import control, vmguest
 from snakedispatch.backend import LauncherBusyError, LaunchError, build_backend
 from snakedispatch.config import LauncherConfig
 from snakedispatch.transports import microvm
@@ -268,6 +268,7 @@ class FakeImage:
 def fake_sandbox(monkeypatch: pytest.MonkeyPatch) -> FakeSandboxSDK:
     sandbox = FakeSandboxSDK()
     monkeypatch.setattr(microvm, "Sandbox", sandbox)
+    monkeypatch.setattr(vmguest, "Sandbox", sandbox)
     return sandbox
 
 
@@ -275,6 +276,7 @@ def fake_sandbox(monkeypatch: pytest.MonkeyPatch) -> FakeSandboxSDK:
 def fake_image(monkeypatch: pytest.MonkeyPatch) -> FakeImage:
     image = FakeImage()
     monkeypatch.setattr(microvm, "Image", image)
+    monkeypatch.setattr(vmguest, "Image", image)
     return image
 
 
@@ -947,7 +949,7 @@ class TestStartRefusals:
 
         with pytest.raises(
             VmImageError,
-            match=r"^sandbox image runner:loaded could not be booted: MicrosandboxError$",
+            match=r"^sandbox image pypsa-app-runner:loaded could not be booted: MicrosandboxError$",
         ):
             await transport.start()
 

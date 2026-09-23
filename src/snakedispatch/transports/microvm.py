@@ -33,7 +33,6 @@ import shutil
 import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
-from uuid import uuid4
 
 from microsandbox import (
     HostPermissions,
@@ -55,8 +54,19 @@ from microsandbox import (
 from snakedispatch import control
 from snakedispatch.backend import LauncherBusyError, LaunchError
 from snakedispatch.transports.process import ProcessTransport
+from snakedispatch.vmguest import (
+    GIT_DIR,
+    GUEST_HOME,
+    STOP_TIMEOUT,
+    app_dir_shadow_mount,
+    boot_probe,
+    cache_mount,
+    guest_env,
+    readonly_mount,
+    workdir_mount,
+)
 from snakedispatch.vmhost import check_vm_host, kvm_available
-from snakedispatch.vmimage import VmImageError, prepare_image
+from snakedispatch.vmimage import prepare_image
 
 if TYPE_CHECKING:
     from snakedispatch.config import LauncherConfig
@@ -77,21 +87,13 @@ _RUN_LABEL_FILTER = {LABEL_KIND: _KIND_RUN}
 # reference the same tag regardless of the tarball's own image name.
 LOADED_TAG = "pypsa-app-runner:loaded"
 
-GUEST_HOME = "/home/appuser"
-
-# How long stop()/kill()/destroy() wait for the guest to shut down cleanly
-# before the SDK gives up and forces it.
-STOP_TIMEOUT = 30.0
-
 _RUN_PREFIX = "run-"
 _LIVE_STATUSES = (SandboxStatus.STARTING, SandboxStatus.RUNNING)
 
-# The scratch that shadows `.pypsa-app` only has to hide a directory name.
-# The control dir bind (the run's own subdirectory of it) needs real room for
-# the console log and events file.
-_APP_DIR_SHADOW_QUOTA_MIB = 16
+# The control dir bind (the run's own subdirectory of `.pypsa-app`) needs real
+# room for the console log and events file, unlike the shadow over the rest
+# of `.pypsa-app` (see `snakedispatch.vmguest.app_dir_shadow_mount`).
 _CONTROL_DIR_QUOTA_MIB = 4096
-_GIT_DIR = ".git"
 
 
 def sandbox_name(job_id: str) -> str:
@@ -128,57 +130,25 @@ def run_volumes(
     """
     ctl_dir = str(control.control_dir(workdir, job_id))
     volumes: dict[str, MountConfig] = {
-        workdir: MountConfig(
-            kind=MountKind.BIND,
-            bind=workdir,
-            quota_mib=config.workdir_quota_mib,
-            host_permissions=HostPermissions.MIRROR,
-        ),
-        f"{workdir}/{control.APP_DIR}": MountConfig(
-            kind=MountKind.BIND,
-            bind=str(shadow_root / "app_dir"),
-            quota_mib=_APP_DIR_SHADOW_QUOTA_MIB,
-            noexec=True,
-            nosuid=True,
-            nodev=True,
-            host_permissions=HostPermissions.MIRROR,
-        ),
+        workdir: workdir_mount(workdir, config.workdir_quota_mib),
+        f"{workdir}/{control.APP_DIR}": app_dir_shadow_mount(shadow_root / "app_dir"),
         ctl_dir: MountConfig(
             kind=MountKind.BIND,
             bind=ctl_dir,
             quota_mib=_CONTROL_DIR_QUOTA_MIB,
             host_permissions=HostPermissions.MIRROR,
         ),
-        f"{workdir}/{_GIT_DIR}": MountConfig(
-            kind=MountKind.BIND,
-            bind=f"{workdir}/{_GIT_DIR}",
-            readonly=True,
-            noexec=True,
-            nosuid=True,
-            nodev=True,
-            host_permissions=HostPermissions.MIRROR,
-        ),
+        f"{workdir}/{GIT_DIR}": readonly_mount(f"{workdir}/{GIT_DIR}"),
     }
     pixi_cache_dir = _pixi_cache_dir(config)
-    volumes[pixi_cache_dir] = MountConfig(
-        kind=MountKind.BIND,
-        bind=pixi_cache_dir,
-        quota_mib=config.cache_quota_mib,
-        host_permissions=HostPermissions.MIRROR,
-    )
+    volumes[pixi_cache_dir] = cache_mount(pixi_cache_dir, config.cache_quota_mib)
     if config.cache_dir is not None:
-        volumes[config.cache_dir] = MountConfig(
-            kind=MountKind.BIND,
-            bind=config.cache_dir,
-            quota_mib=config.cache_quota_mib,
-            host_permissions=HostPermissions.MIRROR,
+        volumes[config.cache_dir] = cache_mount(
+            config.cache_dir, config.cache_quota_mib
         )
     if config.download_cache_dir is not None:
-        volumes[f"{GUEST_HOME}/.cache"] = MountConfig(
-            kind=MountKind.BIND,
-            bind=config.download_cache_dir,
-            quota_mib=config.cache_quota_mib,
-            host_permissions=HostPermissions.MIRROR,
+        volumes[f"{GUEST_HOME}/.cache"] = cache_mount(
+            config.download_cache_dir, config.cache_quota_mib
         )
     return volumes
 
@@ -187,13 +157,7 @@ def run_env(config: LauncherConfig) -> dict[str, str]:
     """The run VM's whole guest environment. Nothing is inherited from the
     launcher's own process.
     """
-    return {
-        "HOME": GUEST_HOME,
-        "PATH": "/usr/local/bin:/usr/bin:/bin",
-        "LANG": "C.UTF-8",
-        "PIXI_CACHE_DIR": _pixi_cache_dir(config),
-        "PYTHONUNBUFFERED": "1",
-    }
+    return guest_env(_pixi_cache_dir(config))
 
 
 def _make_run_bind_dirs(shadow_root: Path, config: LauncherConfig) -> None:
@@ -259,43 +223,11 @@ class MicroVMTransport(ProcessTransport):
         check_vm_host()
         image_setting = self._image_setting()
         image = await prepare_image(image_setting, loaded_tag=LOADED_TAG)
-        await self._boot_probe(image)
-        digest = image.digest
-        if digest is None:
-            # `prepare_image` reports no digest for a registry ref not yet in
-            # the local store (`Image` has no pull operation of its own). The
-            # boot probe above just pulled it under the same policy, so it is
-            # now.
-            digest = (await Image.get(image.ref)).manifest_digest
+        image = await boot_probe(image, rootfs_mib=self._config.vm_rootfs_mib)
         self.image = image
-        self.image_digest = digest
+        self.image_digest = image.digest
         self.kvm_available = True
         await self._sweep()
-
-    async def _boot_probe(self, image: PreparedImage) -> None:
-        probe_name = f"run-boot-probe-{uuid4().hex[:12]}"
-        try:
-            probe = await Sandbox.create(
-                probe_name,
-                image=Image.oci(
-                    image.ref, root_disk=RootDisk.managed(self._config.vm_rootfs_mib)
-                ),
-                cpus=1,
-                memory=512,
-                network=Network.none(),
-                ephemeral=True,
-                pull_policy=image.pull_policy,
-            )
-            try:
-                await probe.exec("/bin/sh", ["-c", "true"])
-            finally:
-                await probe.destroy(force=True, timeout=STOP_TIMEOUT)
-        except MicrosandboxError as e:
-            msg = (
-                f"sandbox image {self._config.image} could not be booted: "
-                f"{type(e).__name__}"
-            )
-            raise VmImageError(msg) from e
 
     async def _sweep(self) -> None:
         """Reconcile every `run`-labelled sandbox against this run's control
