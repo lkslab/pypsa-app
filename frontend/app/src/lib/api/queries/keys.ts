@@ -134,8 +134,6 @@ export const keys = {
   runConfigDeviations: (id: string | undefined) => ["run", id, "config-deviations"],
   backends: () => ["backends"],
 
-  tasks: () => ["tasks"],
-
   adminNetworks: () => ["admin", "networks"],
   adminNetworksList: (params: NetworkListParams) => ["admin", "networks", params],
   adminRuns: () => ["admin", "runs"],

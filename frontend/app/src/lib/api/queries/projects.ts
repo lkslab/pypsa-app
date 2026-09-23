@@ -5,7 +5,6 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { toast } from "sonner"
 import { useNavigate } from "react-router"
 import { ROLE_LABEL, type ProjectRole } from "@/lib/roles"
-import { revealTasks } from "@/stores/shell"
 import { closeDeletedTab, removeProjectTabs } from "@/stores/tabs"
 import { encodeUrlPath } from "@/lib/url-path"
 import { queryClient } from "../query-client"
@@ -381,7 +380,6 @@ export function useRegisterProject() {
         // The schema's union covers both statuses, this is the 201 branch.
         return "id" in project ? project.id : undefined
       }
-      revealTasks()
       const result = await runTask<RegisterCloneResult>(async () =>
         // The 202 branch.
         unwrap(await api.POST("/api/v1/projects/register", { body })) as TaskQueuedResponse,

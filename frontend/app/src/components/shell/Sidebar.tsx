@@ -2,14 +2,14 @@
  * The app shell's sidebar, built on the shadcn sidebar block. One column that
  * grows from an icon rail to a labeled column. The zustand layout store stays
  * the source of truth for the collapse state. The SidebarProvider in AppShell is
- * wired to it as a controlled component. Brand and search sit on top, then an
- * All runs row, the project switcher and the explorer in the middle, then the
- * footer rows ending in the account profile. Collapsed, labels move into
- * right-side tooltips.
+ * wired to it as a controlled component. The header carries the brand, the
+ * project switcher and Search; the body shows the current project's explorer,
+ * or, off a project route, its recents; the footer ends in the account
+ * profile. Collapsed, labels move into right-side tooltips.
  */
 import { useEffect, type ComponentType, type ReactNode } from "react"
 import { ChevronsUpDown, LogOut, Play, Search, Settings, Shield } from "lucide-react"
-import { NavLink, Link, useLocation } from "react-router"
+import { NavLink, Link, matchPath, useLocation } from "react-router"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { Kbd } from "@/components/ui/kbd"
@@ -26,7 +26,6 @@ import {
 import {
   SidebarContent,
   SidebarFooter,
-  SidebarGroup,
   SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
@@ -43,8 +42,8 @@ import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { shortVersion } from "./version"
 import { cn } from "@/lib/utils"
 import { ProjectSwitcher } from "./ProjectSwitcher"
+import { RecentProjects } from "./RecentProjects"
 import { SidebarExplorer } from "./SidebarExplorer"
-import { TasksPopover } from "./TasksPopover"
 
 /** One global-nav entry, a link with a right-side tooltip when collapsed. */
 function NavItem({
@@ -211,6 +210,8 @@ export function Sidebar() {
   const openPalette = usePaletteStore((s) => s.setOpen)
   const { runsEnabled, canAdminister } = useAuth()
   const expanded = useWorkspaceLayout((s) => s.sidebar)
+  const { pathname } = useLocation()
+  const onProject = !!matchPath("/projects/:projectId/*", pathname)
 
   // App-wide mod+B toggles the sidebar, mirroring the frame's mac/ctrl guard.
   // The block's built-in shortcut is left off so this stays the only handler and
@@ -237,6 +238,7 @@ export function Sidebar() {
               <VersionBadge />
             </SidebarMenuButton>
           </SidebarMenuItem>
+          <ProjectSwitcher expanded={expanded} />
           <SidebarMenuItem>
             <SidebarMenuButton
               aria-label="Search commands"
@@ -252,24 +254,12 @@ export function Sidebar() {
       </SidebarHeader>
 
       <SidebarContent>
-        <SidebarGroup>
-          <SidebarMenu>
-            {runsEnabled && <NavItem to="/runs" icon={Play} label="All runs" badge={<RunsBadge />} />}
-          </SidebarMenu>
-        </SidebarGroup>
-        <SidebarGroup className="mt-4">
-          <SidebarMenu>
-            <ProjectSwitcher expanded={expanded} />
-          </SidebarMenu>
-        </SidebarGroup>
-        <SidebarExplorer expanded={expanded} />
+        {onProject ? <SidebarExplorer expanded={expanded} /> : <RecentProjects expanded={expanded} />}
       </SidebarContent>
 
       <SidebarFooter>
         <SidebarMenu>
-          <SidebarMenuItem>
-            <TasksPopover expanded={expanded} />
-          </SidebarMenuItem>
+          {runsEnabled && <NavItem to="/runs" icon={Play} label="All runs" badge={<RunsBadge />} />}
           <NavItem to="/settings" icon={Settings} label="Settings" />
           {canAdminister && <NavItem to="/admin" icon={Shield} label="Admin" />}
           <AccountMenu />
