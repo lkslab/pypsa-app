@@ -315,6 +315,64 @@ describe("useReportDoc", () => {
     expect(peekStash("r1")?.report.markdown).toContain("Second.")
   })
 
+  it("ignores an interleaved refetch while a save is pending, then still 409s to the existing conflict path", async () => {
+    http.route("/api/v1/reports/r1", report())
+    const { result } = setup()
+    await waitFor(() => expect(result.current.editor).toBeTruthy())
+
+    // A save is queued (debounced, not yet sent) when a refetch — the
+    // assistant saving elsewhere — lands with genuinely newer content.
+    type(result, " Mine.")
+    http.route(
+      "/api/v1/reports/r1",
+      report({ markdown: "From elsewhere.", updated_at: "2026-08-04T10:30:00" }),
+    )
+    await act(async () => {
+      await result.current.refetch()
+    })
+
+    // The pending save takes priority: the refetch is ignored entirely.
+    expect(result.current.editor?.getText()).toContain("Mine.")
+    expect(result.current.editor?.getText()).not.toContain("From elsewhere.")
+    expect(result.current.report?.updated_at).toBe("2026-08-04T10:00:00")
+
+    // The pending save then flushes, based on the pre-refetch token, and 409s —
+    // a co-author (not the assistant) actually saved first.
+    const theirs = report({ markdown: "Theirs.", updated_at: "2026-08-04T11:00:00" })
+    http.reply({ detail: { message: "changed", report: theirs } }, 409)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(900)
+    })
+
+    await waitFor(() => expect(result.current.report?.markdown).toBe("Theirs."))
+    expect(result.current.editor?.getText()).toContain("Theirs.")
+    expect(result.current.editor?.getText()).not.toContain("Mine.")
+    expect(result.current.editor?.getText()).not.toContain("From elsewhere.")
+    expect(peekStash("r1")?.report.markdown).toContain("Mine.")
+    expect(peekStash("r1")?.report.markdown).not.toContain("From elsewhere.")
+  })
+
+  it("treats a report's own save response as a no-op — it does not re-set the editor a second time", async () => {
+    http.route("/api/v1/reports/r1", report())
+    const { result } = setup()
+    await waitFor(() => expect(result.current.editor).toBeTruthy())
+
+    const setContent = vi.spyOn(result.current.editor!.commands, "setContent")
+    type(result, " Mine.")
+    http.reply(report({ markdown: " Mine.\nBody.", updated_at: "2026-08-04T10:05:00" }))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(900)
+    })
+    await waitFor(() => expect(result.current.saveState).toBe("saved"))
+    await waitFor(() => expect(result.current.report?.updated_at).toBe("2026-08-04T10:05:00"))
+
+    // The success path's own `useSaveReport.onSuccess` (`setQueryData`) hands
+    // `useReport` a refetch carrying the exact token `apply` just set. The
+    // idle-adoption effect must read that as a no-op, not call `setContent` a
+    // second time.
+    expect(setContent).not.toHaveBeenCalled()
+  })
+
   it("flushes a pending save when the tab closes", async () => {
     http.route("/api/v1/reports/r1", report())
     const { result, unmount } = setup()
@@ -462,6 +520,30 @@ describe("useReportDoc", () => {
     window.dispatchEvent(event)
 
     expect(event.defaultPrevented).toBe(true)
+  })
+
+  it("adopts a refetch's newer content while idle and arms no save", async () => {
+    http.route("/api/v1/reports/r1", report())
+    const { result } = setup()
+    await waitFor(() => expect(result.current.editor).toBeTruthy())
+
+    http.route(
+      "/api/v1/reports/r1",
+      report({ markdown: "From the assistant.", updated_at: "2026-08-04T12:00:00" }),
+    )
+    await act(async () => {
+      await result.current.refetch()
+    })
+
+    await waitFor(() => expect(result.current.editor?.getText()).toContain("From the assistant."))
+    expect(result.current.report?.updated_at).toBe("2026-08-04T12:00:00")
+    expect(result.current.saveState).toBe("saved")
+
+    // No further debounce beat should fire a save — adoption must arm none.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000)
+    })
+    expect(puts()).toHaveLength(0)
   })
 
   it("renames through the same debounced save", async () => {
