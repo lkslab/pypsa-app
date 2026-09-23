@@ -1,19 +1,15 @@
 /**
  * EditorColumn, EditorArea plus the dockable runs pane. EditorArea, RunsPane
  * and useAutoOpenRunsPane are stubbed so these tests exercise only the
- * column's own layout decisions (open/closed, maximized, chat-fill, mod+J),
- * each of which has its own dedicated tests elsewhere.
+ * column's own layout decisions (open/closed, maximized, mod+J), each of
+ * which has its own dedicated tests elsewhere. Chat-fill is WorkspaceFrame's
+ * concern - it unmounts this column outright in that state - so it is not
+ * exercised here.
  */
 import { act, render, screen } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { EditorColumn } from "./EditorColumn"
-
-let chatFill = false
-
-vi.mock("./use-chat-fill", () => ({
-  useChatFill: () => chatFill,
-}))
 
 vi.mock("@/components/shell/EditorArea", () => ({
   EditorArea: () => <div data-testid="editor-area" />,
@@ -79,7 +75,6 @@ vi.mock("@/components/ui/resizable", () => ({
 const PROJECT_ID = "p1"
 
 beforeEach(() => {
-  chatFill = false
   useAutoOpenRunsPane.mockClear()
   useWorkspaceLayout.setState({ runs: false, sizes: {} })
 })
@@ -99,15 +94,6 @@ describe("EditorColumn", () => {
     expect(screen.getByTestId("panel-group")).toHaveAttribute("data-orientation", "vertical")
     expect(screen.getByTestId("editor-area")).toBeInTheDocument()
     expect(screen.getAllByTestId("runs-pane").at(-1)).toHaveAttribute("data-project-id", PROJECT_ID)
-  })
-
-  it("never renders the pane while the chat fills the frame, even with runs open", () => {
-    chatFill = true
-    useWorkspaceLayout.setState({ runs: true })
-    render(<EditorColumn projectId={PROJECT_ID} />)
-
-    expect(screen.getByTestId("editor-area")).toBeInTheDocument()
-    expect(screen.queryByTestId("runs-pane")).not.toBeInTheDocument()
   })
 
   it("carries sizes persisted under the runs-pane surface key", () => {
@@ -195,5 +181,26 @@ describe("EditorColumn", () => {
   it("mounts useAutoOpenRunsPane with the column's own project", () => {
     render(<EditorColumn projectId={PROJECT_ID} />)
     expect(useAutoOpenRunsPane).toHaveBeenCalledWith(PROJECT_ID)
+  })
+
+  it("resets maximized on Close pane, so a reopen splits rather than showing the pane alone", async () => {
+    const { default: userEvent } = await import("@testing-library/user-event")
+    useWorkspaceLayout.setState({ runs: true })
+    render(<EditorColumn projectId={PROJECT_ID} />)
+
+    await userEvent.click(screen.getByRole("button", { name: "Maximize" }))
+    expect(screen.queryByTestId("editor-area")).not.toBeInTheDocument()
+
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "j", ctrlKey: true, metaKey: true }))
+    })
+    expect(useWorkspaceLayout.getState().runs).toBe(false)
+
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "j", ctrlKey: true, metaKey: true }))
+    })
+    expect(useWorkspaceLayout.getState().runs).toBe(true)
+    expect(screen.getByTestId("editor-area")).toBeInTheDocument()
+    expect(screen.getAllByTestId("runs-pane").at(-1)).toHaveAttribute("data-maximized", "false")
   })
 })

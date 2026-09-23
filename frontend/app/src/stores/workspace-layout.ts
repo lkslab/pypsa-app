@@ -13,6 +13,14 @@ export type LayoutPanel = "sidebar" | "chat" | "runs"
 const RECENT_CAP = 5
 
 /**
+ * Per-project cap on the pane's own opened/dismissed history. Every closed
+ * terminal run id is appended and would otherwise persist forever; this
+ * bounds a long-lived project's entry in storage the same way RECENT_CAP
+ * bounds recentProjects. Oldest ids fall off first.
+ */
+const PANE_HISTORY_CAP = 50
+
+/**
  * A project's dockable runs pane, which tab is active, which runs were
  * explicitly opened into it, and which were explicitly dismissed. `paneTabs`
  * (features/runs/pane-model.ts) turns this plus the live run list into the
@@ -24,7 +32,10 @@ export interface PaneRuns {
   dismissed: string[]
 }
 
-const EMPTY_PANE_RUNS: PaneRuns = { active: null, opened: [], dismissed: [] }
+/** A project with no pane state of its own yet — exported so callers reading
+ *  (never writing) `paneRuns` share this identity rather than each declaring
+ *  their own equivalent fallback. */
+export const EMPTY_PANE_RUNS: PaneRuns = { active: null, opened: [], dismissed: [] }
 
 export interface WorkspaceLayoutState {
   /** true means the sidebar is expanded. */
@@ -129,8 +140,8 @@ export function mergePersistedLayout(persisted: unknown): LayoutData {
       if (!isRecord(entry)) continue
       paneRuns[projectId] = {
         active: typeof entry.active === "string" ? entry.active : null,
-        opened: cleanIds(entry.opened),
-        dismissed: cleanIds(entry.dismissed),
+        opened: cleanIds(entry.opened).slice(-PANE_HISTORY_CAP),
+        dismissed: cleanIds(entry.dismissed).slice(-PANE_HISTORY_CAP),
       }
     }
   }
@@ -205,7 +216,9 @@ export const useWorkspaceLayout = create<WorkspaceLayoutState>()(
       openRunInPane: (projectId, runId) =>
         set((s) => {
           const cur = s.paneRuns[projectId] ?? EMPTY_PANE_RUNS
-          const opened = cur.opened.includes(runId) ? cur.opened : [...cur.opened, runId]
+          const opened = (cur.opened.includes(runId) ? cur.opened : [...cur.opened, runId]).slice(
+            -PANE_HISTORY_CAP,
+          )
           const dismissed = cur.dismissed.filter((id) => id !== runId)
           return {
             paneRuns: { ...s.paneRuns, [projectId]: { active: runId, opened, dismissed } },
@@ -219,7 +232,9 @@ export const useWorkspaceLayout = create<WorkspaceLayoutState>()(
           // was never opened explicitly, so this project may have no entry yet.
           // Dismissing it still has to stick.
           const cur = s.paneRuns[projectId] ?? EMPTY_PANE_RUNS
-          const dismissed = cur.dismissed.includes(runId) ? cur.dismissed : [...cur.dismissed, runId]
+          const dismissed = (
+            cur.dismissed.includes(runId) ? cur.dismissed : [...cur.dismissed, runId]
+          ).slice(-PANE_HISTORY_CAP)
           const idx = cur.opened.indexOf(runId)
           const opened = cur.opened.filter((id) => id !== runId)
           // A closed active tab hands off to its neighbour, the item that took

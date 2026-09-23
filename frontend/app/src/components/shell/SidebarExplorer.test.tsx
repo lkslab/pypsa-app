@@ -280,6 +280,26 @@ describe("SidebarExplorer filter", () => {
     expect(useWorkspaceLayout.getState().foldedCategories).toEqual([])
   })
 
+  it("clicking a filter-forced-shut heading does not write to the stored fold", async () => {
+    fetchStub.route("/api/v1/projects/A/contents", {
+      ...EMPTY_CONTENTS,
+      networks: [{ id: "n1", name: "lv1-scenario" }],
+    })
+    renderExplorer()
+
+    await screen.findByText("lv1-scenario")
+    await userEvent.type(screen.getByLabelText("Filter project"), "lv1")
+
+    const runsHeading = screen.getByRole("button", { name: /runs/i })
+    expect(runsHeading).toHaveAttribute("aria-expanded", "false")
+    await userEvent.click(runsHeading)
+
+    // Still visually folded (the filter still matches nothing) and the store
+    // never recorded the click, so clearing the filter leaves Runs open.
+    expect(runsHeading).toHaveAttribute("aria-expanded", "false")
+    expect(useWorkspaceLayout.getState().foldedCategories).toEqual([])
+  })
+
   it("shows every match uncapped, past EXPLORER_CAP", async () => {
     fetchStub.route("/api/v1/projects/A/contents", {
       ...EMPTY_CONTENTS,
@@ -308,6 +328,32 @@ describe("SidebarExplorer filter", () => {
     await userEvent.keyboard("{Escape}")
     expect(input).toHaveValue("")
     expect(input).not.toHaveFocus()
+  })
+
+  it("a bare / typed inside another input stays there instead of stealing focus", async () => {
+    fetchStub.route("/api/v1/projects/A/contents", {
+      ...EMPTY_CONTENTS,
+      networks: [{ id: "n1", name: "Base case" }],
+    })
+    renderExplorer()
+    await screen.findByText("Base case")
+
+    document.body.insertAdjacentHTML("beforeend", '<input aria-label="Other field" />')
+    const other = screen.getByLabelText("Other field")
+    other.focus()
+    await userEvent.keyboard("/")
+
+    expect(other).toHaveFocus()
+    expect(screen.getByLabelText("Filter project")).not.toHaveFocus()
+    other.remove()
+  })
+
+  it("leaves a modified / (e.g. Cmd+/) alone, not stealing focus for the filter", async () => {
+    renderExplorer()
+    await screen.findByText("Networks")
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "/", metaKey: true, bubbles: true }))
+    expect(screen.getByLabelText("Filter project")).not.toHaveFocus()
   })
 })
 
@@ -339,6 +385,55 @@ describe("SidebarExplorer pending imports", () => {
     await waitFor(() => expect(screen.getAllByText("network-a.nc").length).toBeGreaterThan(0))
     expect(screen.queryByText("network-b.nc")).not.toBeInTheDocument()
     expect(screen.getAllByText("Importing…").length).toBeGreaterThan(0)
+    queryClient.getMutationCache().clear()
+    queryClient.clear()
+  })
+
+  it("filters pending rows by the query, like resolved networks", async () => {
+    const mutation = queryClient.getMutationCache().build(queryClient, {
+      mutationKey: NETWORK_IMPORT_KEY,
+      mutationFn: () => new Promise(() => {}),
+    })
+    void mutation.execute({ file: new File(["x"], "other.nc"), projectId: "A" })
+
+    render(
+      <MemoryRouter initialEntries={["/projects/A"]}>
+        <QueryClientProvider client={queryClient}>
+          <SidebarExplorer expanded />
+        </QueryClientProvider>
+      </MemoryRouter>,
+    )
+
+    await waitFor(() => expect(screen.getAllByText("other.nc").length).toBeGreaterThan(0))
+    await userEvent.type(screen.getByLabelText("Filter project"), "lv1")
+    expect(screen.queryByText("other.nc")).not.toBeInTheDocument()
+
+    queryClient.getMutationCache().clear()
+    queryClient.clear()
+  })
+
+  it("counts pending imports toward the folded Networks category count", async () => {
+    fetchStub.route("/api/v1/projects/A/contents", { ...EMPTY_CONTENTS, networks: [{ id: "n1", name: "Base case" }] })
+    const mutation = queryClient.getMutationCache().build(queryClient, {
+      mutationKey: NETWORK_IMPORT_KEY,
+      mutationFn: () => new Promise(() => {}),
+    })
+    void mutation.execute({ file: new File(["x"], "importing.nc"), projectId: "A" })
+
+    render(
+      <MemoryRouter initialEntries={["/projects/A"]}>
+        <QueryClientProvider client={queryClient}>
+          <SidebarExplorer expanded />
+        </QueryClientProvider>
+      </MemoryRouter>,
+    )
+
+    await screen.findByText("Base case")
+    await waitFor(() => expect(screen.getAllByText("importing.nc").length).toBeGreaterThan(0))
+    await userEvent.click(screen.getByRole("button", { name: /networks/i }))
+    // 1 resolved network + 1 pending import.
+    expect(screen.getByText("2")).toBeInTheDocument()
+
     queryClient.getMutationCache().clear()
     queryClient.clear()
   })

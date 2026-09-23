@@ -5,7 +5,8 @@
  * five (recent-projects.ts, shared with the sidebar's off-project body). Each
  * item navigates on click, the URL one marked and the personal one badged. On
  * a project route the menu also gets a Project settings item that opens the
- * edit dialog on General, then an escape hatch to the full list and a way to
+ * edit dialog on its own default tab (EditProjectTabs' own General/Members
+ * split by role), then an escape hatch to the full list and a way to
  * start a new one. Collapsed, the trigger shrinks to the tile alone and opens
  * the same menu.
  */
@@ -22,10 +23,7 @@ import {
 import { SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar"
 import { useNewProject } from "@/features/projects"
 import { showDialog } from "@/stores/dialogs"
-import { useRecentProjects } from "./recent-projects"
-
-/** First two letters of the name, for the switcher's tile. */
-const initials = (name: string) => name.slice(0, 2).toUpperCase()
+import { initials, useRecentProjects } from "./recent-projects"
 
 /** The trigger's tile: initials on a project, an empty dashed square off one. */
 function Tile({ name }: { name?: string }) {
@@ -100,9 +98,7 @@ export function ProjectSwitcher({ expanded }: { expanded: boolean }) {
           ))}
           {menuProjects.length > 0 && <DropdownMenuSeparator />}
           {urlProjectId && (
-            <DropdownMenuItem
-              onClick={() => showDialog({ kind: "edit-project", projectId: urlProjectId, tab: "general" })}
-            >
+            <DropdownMenuItem onClick={() => showDialog({ kind: "edit-project", projectId: urlProjectId })}>
               Project settings…
             </DropdownMenuItem>
           )}

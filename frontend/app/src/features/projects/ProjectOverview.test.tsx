@@ -273,7 +273,7 @@ describe("ProjectOverview", () => {
     fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
     renderOverview()
 
-    await userEvent.click(await screen.findByRole("button", { name: "Alpha" }))
+    await userEvent.click(await screen.findByRole("button", { name: "Rename project Alpha" }))
     const input = await screen.findByRole("textbox", { name: "Project name" })
     await userEvent.clear(input)
     await userEvent.type(input, "Renamed project{Enter}")
@@ -290,13 +290,57 @@ describe("ProjectOverview", () => {
     fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
     renderOverview()
 
-    await userEvent.click(await screen.findByRole("button", { name: "Alpha" }))
+    await userEvent.click(await screen.findByRole("button", { name: "Rename project Alpha" }))
     const input = await screen.findByRole("textbox", { name: "Project name" })
     await userEvent.type(input, "Never mind")
     await userEvent.keyboard("{Escape}")
 
-    await screen.findByRole("button", { name: "Alpha" })
+    await screen.findByRole("button", { name: "Rename project Alpha" })
     expect(fetchStub.requests.some((r) => r.method === "PATCH")).toBe(false)
+  })
+
+  it("sends nothing when the committed value is whitespace-only", async () => {
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
+    renderOverview()
+
+    await userEvent.click(await screen.findByRole("button", { name: "Rename project Alpha" }))
+    const input = await screen.findByRole("textbox", { name: "Project name" })
+    await userEvent.clear(input)
+    await userEvent.type(input, "   {Enter}")
+
+    await screen.findByRole("button", { name: "Rename project Alpha" })
+    expect(fetchStub.requests.some((r) => r.method === "PATCH")).toBe(false)
+  })
+
+  it("sends nothing when the committed value trims to the unchanged name", async () => {
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
+    renderOverview()
+
+    await userEvent.click(await screen.findByRole("button", { name: "Rename project Alpha" }))
+    const input = await screen.findByRole("textbox", { name: "Project name" })
+    await userEvent.clear(input)
+    await userEvent.type(input, "  Alpha  {Enter}")
+
+    await screen.findByRole("button", { name: "Rename project Alpha" })
+    expect(fetchStub.requests.some((r) => r.method === "PATCH")).toBe(false)
+  })
+
+  it("commits a rename on blur, not just Enter", async () => {
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
+    renderOverview()
+
+    await userEvent.click(await screen.findByRole("button", { name: "Rename project Alpha" }))
+    const input = await screen.findByRole("textbox", { name: "Project name" })
+    await userEvent.clear(input)
+    await userEvent.type(input, "Renamed via blur")
+    await userEvent.click(screen.getByText("A test project"))
+
+    await waitFor(() =>
+      expect(
+        fetchStub.requests.find((r) => r.method === "PATCH" && r.path === `/api/v1/projects/${ALPHA}`)
+          ?.body,
+      ).toEqual({ name: "Renamed via blur" }),
+    )
   })
 
   it("shows a hint and no rename control for a personal project", async () => {
@@ -307,9 +351,7 @@ describe("ProjectOverview", () => {
     expect(screen.queryByRole("button", { name: "Alpha" })).not.toBeInTheDocument()
     await userEvent.hover(screen.getByText("Alpha"))
     expect(
-      await screen.findByText(
-        "A personal project is named after its account and cannot be renamed",
-      ),
+      await screen.findByText('A personal project is always named "Personal" and cannot be renamed'),
     ).toBeInTheDocument()
   })
 

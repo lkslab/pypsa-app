@@ -12,7 +12,7 @@ import {
 import { Kbd } from "@/components/ui/kbd"
 import { useAuth } from "@/stores/auth"
 import { NETWORK_NAME_LOOKUP, useNetworks, useProjectContents, useProjects, useRuns } from "@/lib/api/queries"
-import { isMac } from "@/lib/keys"
+import { isMac, isTypingTarget } from "@/lib/keys"
 import { canEdit } from "@/lib/roles"
 import { usePaletteStore } from "@/stores/palette"
 import { useFocusedNetworkId, useTabStore } from "@/stores/tabs"
@@ -25,11 +25,6 @@ import {
   type CommandCtx,
 } from "./commands"
 import { searchCommandGroups } from "./search"
-
-function isTypingTarget(target: EventTarget | null) {
-  const el = target as HTMLElement | null
-  return !!el && (el.isContentEditable || el.tagName === "INPUT" || el.tagName === "TEXTAREA")
-}
 
 function PaletteBody({ onDone }: { onDone: () => void }) {
   const networkId = useFocusedNetworkId()

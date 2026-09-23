@@ -190,6 +190,7 @@ function ProjectTitle({ project }: { project: ProjectResponse }) {
       <button
         type="button"
         onClick={() => setRenaming(true)}
+        aria-label={`Rename project ${project.name}`}
         className="rounded-sm px-1 -mx-1 outline-hidden hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50"
       >
         {project.name}
@@ -201,9 +202,7 @@ function ProjectTitle({ project }: { project: ProjectResponse }) {
     return (
       <Tooltip>
         <TooltipTrigger render={<span />}>{project.name}</TooltipTrigger>
-        <TooltipContent>
-          A personal project is named after its account and cannot be renamed
-        </TooltipContent>
+        <TooltipContent>A personal project is always named "Personal" and cannot be renamed</TooltipContent>
       </Tooltip>
     )
   }

@@ -21,11 +21,9 @@ import { canEdit } from "@/lib/roles"
 import { RUN_STATUS_LABEL } from "@/lib/run-status"
 import { useTick } from "@/lib/use-tick"
 import { showDialog } from "@/stores/dialogs"
-import { useWorkspaceLayout, type PaneRuns } from "@/stores/workspace-layout"
+import { EMPTY_PANE_RUNS, useWorkspaceLayout } from "@/stores/workspace-layout"
 import { LogViewer } from "./detail/LogViewer"
 import { paneTabs } from "./pane-model"
-
-const EMPTY_PANE: PaneRuns = { active: null, opened: [], dismissed: [] }
 
 /** The fields a tab, its close button and its body need, from either the polled list or a direct fetch. */
 type TabRun = Pick<
@@ -158,7 +156,7 @@ export function RunsPane({
   onToggleMaximize?: () => void
 }) {
   const navigate = useNavigate()
-  const state = useWorkspaceLayout((s) => s.paneRuns[projectId] ?? EMPTY_PANE)
+  const state = useWorkspaceLayout((s) => s.paneRuns[projectId] ?? EMPTY_PANE_RUNS)
   const closePaneRun = useWorkspaceLayout((s) => s.closePaneRun)
   const setPaneActive = useWorkspaceLayout((s) => s.setPaneActive)
 

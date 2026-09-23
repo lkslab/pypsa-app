@@ -102,14 +102,21 @@ export function LogViewer({ runId, compact = false }: { runId: string; compact?:
         onScroll={onScroll}
         className="min-h-0 flex-1 overflow-auto bg-surface-low p-3 font-mono text-xs leading-5"
       >
-        {dropped > 0 && !compact && (
+        {dropped > 0 &&
           // The head of a Snakemake log is where the failure usually is, so a
-          // silently shortened buffer would be worse than an unread one.
-          <div className="mb-2 border-b pb-2 text-muted-foreground">
-            {dropped.toLocaleString()} earlier lines dropped from this view — download the log for
-            the full output.
-          </div>
-        )}
+          // silently shortened buffer would be worse than an unread one - even
+          // compact, just terser, since the pane is the surface most likely to
+          // be watched during a long run.
+          (compact ? (
+            <div className="mb-2 border-b pb-1 text-2xs text-muted-foreground">
+              {dropped.toLocaleString()} earlier lines dropped
+            </div>
+          ) : (
+            <div className="mb-2 border-b pb-2 text-muted-foreground">
+              {dropped.toLocaleString()} earlier lines dropped from this view — download the log for
+              the full output.
+            </div>
+          ))}
         {lines.length === 0 ? (
           <Empty className="border-0">
             <EmptyHeader>

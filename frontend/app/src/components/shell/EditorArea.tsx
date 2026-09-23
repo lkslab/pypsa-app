@@ -32,7 +32,7 @@ export function EditorArea() {
     return (
       <Suspense fallback={<PageSkeleton />}>
         {page.page.kind === "run" ? (
-          <RunPage projectId={page.projectId} runId={page.page.runId} />
+          <RunPage key={page.page.runId} projectId={page.projectId} runId={page.page.runId} />
         ) : (
           <ProjectOverview projectId={page.projectId} section={page.page.section} />
         )}

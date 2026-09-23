@@ -17,6 +17,7 @@ import { Kbd } from "@/components/ui/kbd"
 import { Spinner } from "@/components/ui/spinner"
 import { openRunInPane } from "@/features/runs"
 import { createProjectReport, usePendingImports, useProject, useProjectContents } from "@/lib/api/queries"
+import { isTypingTarget } from "@/lib/keys"
 import { overviewPath, useOpenInProject } from "@/lib/open"
 import { canEdit } from "@/lib/roles"
 import { runLabel } from "@/lib/run-label"
@@ -31,11 +32,6 @@ import {
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { EXPLORER_CAP, matchRanges } from "./explorer-filter"
 import { Highlight } from "./Highlight"
-
-function isTypingTarget(target: EventTarget | null) {
-  const el = target as HTMLElement | null
-  return !!el && (el.isContentEditable || el.tagName === "INPUT" || el.tagName === "TEXTAREA")
-}
 
 /**
  * A category's rows for one query. Every match, uncapped, when there is one,
@@ -85,7 +81,13 @@ function Category({
           id={headingId}
           type="button"
           aria-expanded={!folded}
-          onClick={() => toggle(title)}
+          // A zero-match filter renders folded without touching the stored fold
+          // (forceFolded); a click here must not silently flip that stored
+          // value, since visually nothing changed - it would only surface once
+          // the filter clears.
+          onClick={() => {
+            if (!forceFolded) toggle(title)
+          }}
           className="flex flex-1 items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
         >
           {folded ? <ChevronRight className="size-3" /> : <ChevronDown className="size-3" />}
@@ -148,7 +150,7 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "/" || isTypingTarget(e.target)) return
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || isTypingTarget(e.target)) return
       e.preventDefault()
       filterRef.current?.focus()
     }

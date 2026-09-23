@@ -5,8 +5,8 @@
  */
 import { act, renderHook, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { RUN_JOBS, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
-import { useRunJobs } from "./runs"
+import { RUN, RUN_JOBS, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { useRun, useRunJobs } from "./runs"
 
 let http: FetchStub
 
@@ -68,5 +68,25 @@ describe("useRunJobs", () => {
 
     expect(result.current.fetchStatus).toBe("idle")
     expect(http.requests).toHaveLength(0)
+  })
+})
+
+describe("useRun", () => {
+  it("fetches the run once", async () => {
+    const client = testQueryClient()
+    http.route("/api/v1/runs/r1", RUN)
+    const { result } = renderHook(() => useRun("r1"), { wrapper: wrapper(client) })
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(result.current.data).toEqual(RUN)
+  })
+
+  it("does not retry a 404 - a deleted run is a definitive answer, not a transient error", async () => {
+    const client = testQueryClient()
+    http.route("/api/v1/runs/r1", { detail: "not found" }, 404)
+    const { result } = renderHook(() => useRun("r1"), { wrapper: wrapper(client) })
+
+    await waitFor(() => expect(result.current.isError).toBe(true))
+    expect(http.requests).toHaveLength(1)
   })
 })

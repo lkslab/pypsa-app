@@ -280,6 +280,24 @@ describe("runs pane state per project", () => {
     store().setPaneActive("p1", "r1")
     expect(store().paneRuns.p1).toEqual({ active: "r1", opened: [], dismissed: [] })
   })
+
+  it("caps dismissed history so a long-lived project's list does not grow without bound", () => {
+    for (let i = 0; i < 60; i++) {
+      store().openRunInPane("p1", `r${i}`)
+      store().closePaneRun("p1", `r${i}`)
+    }
+    expect(store().paneRuns.p1.dismissed).toHaveLength(50)
+    // Oldest ids fall off first, newest kept.
+    expect(store().paneRuns.p1.dismissed[0]).toBe("r10")
+    expect(store().paneRuns.p1.dismissed.at(-1)).toBe("r59")
+  })
+
+  it("caps opened history the same way", () => {
+    for (let i = 0; i < 60; i++) store().openRunInPane("p1", `r${i}`)
+    expect(store().paneRuns.p1.opened).toHaveLength(50)
+    expect(store().paneRuns.p1.opened[0]).toBe("r10")
+    expect(store().paneRuns.p1.opened.at(-1)).toBe("r59")
+  })
 })
 
 describe("panel sizes per surface", () => {

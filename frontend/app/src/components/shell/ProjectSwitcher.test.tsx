@@ -106,14 +106,16 @@ describe("ProjectSwitcher on a project route", () => {
     ])
   })
 
-  it("offers Project settings for the URL project, opening the edit dialog on General", async () => {
+  it("offers Project settings for the URL project, opening the edit dialog on its own default tab", async () => {
     useWorkspaceLayout.setState({ currentProjectId: "A", recentProjects: ["B"] })
     renderSwitcher()
 
     await userEvent.click(await screen.findByRole("button", { name: "Alpha" }))
     await userEvent.click(await screen.findByRole("menuitem", { name: "Project settings…" }))
 
-    expect(useDialogStore.getState().open).toEqual({ kind: "edit-project", projectId: "A", tab: "general" })
+    // No tab forced: EditProjectTabs picks General for an owner, Members
+    // otherwise, so a non-owner never lands on a fully disabled General form.
+    expect(useDialogStore.getState().open).toEqual({ kind: "edit-project", projectId: "A" })
   })
 
   it("marks the personal project's row with a Personal badge", async () => {

@@ -91,7 +91,7 @@ describe("groupedCommands", () => {
 
   it("disables editor and view commands outside a project workspace", () => {
     const outside = ids(groupedCommands({ ...FULL, inWorkspace: false }))
-    for (const id of ["editor.close", "editor.splitRight", "panel.sidebar", "panel.chat"]) {
+    for (const id of ["editor.close", "editor.splitRight", "panel.sidebar", "panel.chat", "panel.runs"]) {
       expect(outside).not.toContain(id)
     }
   })
@@ -101,6 +101,13 @@ describe("groupedCommands", () => {
     expect(sidebar?.label).toBe("Toggle sidebar")
     expect(commands.find((c) => c.id === "panel.explorer")).toBeUndefined()
     expect(commands.some((c) => c.label === "Toggle explorer")).toBe(false)
+  })
+
+  it("offers a runs pane toggle in a workspace where runs are enabled, mirroring sidebar/chat", () => {
+    const runsPanel = commands.find((c) => c.id === "panel.runs")
+    expect(runsPanel?.label).toBe("Toggle runs pane")
+    expect(ids(groupedCommands(FULL))).toContain("panel.runs")
+    expect(ids(groupedCommands({ ...FULL, runsEnabled: false }))).not.toContain("panel.runs")
   })
 
   it("names the panel toggles after the columns the frame has", () => {

@@ -172,10 +172,13 @@ export function useImportNetwork() {
   })
 }
 
-/** A pending import's file name, or a URL's last non-empty path segment. */
+/** A pending import's file name, or a URL's last non-empty path segment. Any
+ *  query string or fragment (e.g. a signed URL's `?token=…`) is stripped
+ *  first, so it never leaks into the sidebar row. */
 function importLabel(source: ImportSource): string {
   if ("file" in source) return source.file.name
-  const trimmed = source.url.replace(/\/+$/, "")
+  const bare = source.url.split(/[?#]/)[0]
+  const trimmed = bare.replace(/\/+$/, "")
   const idx = trimmed.lastIndexOf("/")
   return idx === -1 ? trimmed : trimmed.slice(idx + 1)
 }
