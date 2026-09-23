@@ -1,13 +1,13 @@
 /**
  * The bare project route: what a project holds and the controls to grow it,
  * one screen above the workspace tabs. Reuses the sidebar's row vocabulary
- * (`Row`, `Empty`) for Networks/Runs/Reports rather than a table, since these
+ * (`Row`, `EmptyList`) for Networks/Runs/Reports rather than a table, since these
  * are the same three lists `SidebarExplorer` renders, just wider.
  */
 import { type ReactNode, useEffect, useRef, useState } from "react"
 import { FileText, MessageSquare, Play, Plus, Upload } from "lucide-react"
 import { toast } from "sonner"
-import { Empty, ErrorState, Row } from "@/components/list-rows"
+import { EmptyList, ErrorState, Row } from "@/components/list-rows"
 import { ListShell } from "@/components/list-page"
 import { PypsaIcon } from "@/components/PypsaIcon"
 import { RunStatusDot } from "@/components/run-status"
@@ -273,7 +273,7 @@ export default function ProjectOverview({ projectId }: { projectId: string }) {
       <div className="flex flex-col gap-6">
         <Section title="Networks">
           {networks.length === 0 ? (
-            <Empty>No networks yet</Empty>
+            <EmptyList>No networks yet</EmptyList>
           ) : (
             networks.map((n) => {
               const desc: TabDescriptor = { kind: "network", networkId: n.id }
@@ -295,7 +295,7 @@ export default function ProjectOverview({ projectId }: { projectId: string }) {
 
         <Section title="Runs">
           {runs.length === 0 ? (
-            <Empty>No runs yet</Empty>
+            <EmptyList>No runs yet</EmptyList>
           ) : (
             runs.map((run) => {
               const desc: TabDescriptor = { kind: "run", runId: run.id }
@@ -335,7 +335,7 @@ export default function ProjectOverview({ projectId }: { projectId: string }) {
           }
         >
           {reports.length === 0 ? (
-            <Empty>No reports yet</Empty>
+            <EmptyList>No reports yet</EmptyList>
           ) : (
             reports.map((r) => {
               const desc: TabDescriptor = { kind: "report", reportId: r.id }

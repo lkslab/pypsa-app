@@ -52,7 +52,7 @@ they explain most of the shell.
 | `src/components/ui/` | Base UI primitives (Base UI + Tailwind), no domain knowledge |
 | `src/components/shell/` | App chrome: nav rail, editor area and groups, tab strip, URL sync, dialog host |
 | `src/components/palette/` | The command palette and the commands it offers |
-| `src/components/ai-elements/` | Chat rendering primitives — message, response, tool call |
+| `src/features/assistant/ai-elements/` | Chat rendering primitives — message, response, tool call |
 | `src/components/` (root) | Widgets shared across features — list controls and rows, confirm dialog, error boundary |
 | `src/features/<domain>/` | One domain each: its pages, its panels, its dialogs |
 | `src/stores/` | Zustand stores and the hooks that read them. `tabs`, `workspace-layout` and `theme` persist to localStorage. `auth.tsx` is the session and capability source of truth |

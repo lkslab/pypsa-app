@@ -6,7 +6,7 @@ import { Ban, CheckCircle2, Eye, Loader2, XCircle } from "lucide-react"
 import { Link } from "react-router"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { DateTime } from "@/components/date-time"
-import { Empty as PanelEmpty } from "@/components/list-rows"
+import { EmptyList } from "@/components/list-rows"
 import { RunStatusBadge } from "@/components/run-status"
 import { projectPath } from "@/lib/open"
 import { isRunningTaskState, isTerminalRun, useActiveRunSummaries, useTasks } from "@/lib/api/queries"
@@ -115,7 +115,7 @@ export default function TasksTool() {
   return (
     <ScrollArea className="h-full">
       {entries.length === 0 ? (
-        <PanelEmpty>No tasks yet.</PanelEmpty>
+        <EmptyList>No tasks yet.</EmptyList>
       ) : (
         entries.map((e) =>
           e.type === "task" ? (
