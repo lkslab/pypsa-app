@@ -80,8 +80,11 @@ same module; a bad or undrawable payload raises `FigureTemplateError` (422,
 message names the problem, e.g. the sankey cycle's nodes).
 
 House style lives as module constants at the top of `figure_templates.py`:
-legend top-left, scroll type, square icons; grid `containLabel` with fixed px
-margins; `barMaxWidth` 40; `hideOverlap` labels; value axes named with the
+legend below the chart, plain type (every entry visible, wrapped over as
+many rows as the card's width needs; the client's `bindFigure` counts the
+rows and pushes every box with a numeric `bottom` up by their height, so a
+template reserves no room for it), square icons; grid `containLabel` with
+fixed px margins; `barMaxWidth` 40; `hideOverlap` labels; value axes named with the
 unit; `SCENARIO_PALETTE` (Okabe-Ito order) as explicit `itemStyle.color` on
 scenario and horizon series. Rules worth knowing before changing one:
 

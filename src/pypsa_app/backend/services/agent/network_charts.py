@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import pandas as pd
 
 from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.services.figure_spec import MAX_SERIES
 from pypsa_app.backend.services.record import (
     RESULT_OUTPUTS,
     RecordSQL,
@@ -477,78 +478,111 @@ def _snapshot_hours(sql: RecordSQL) -> float:
     return float(snapshots.diff().dropna().median() / pd.Timedelta(hours=1))
 
 
-def _output_rows(sql: RecordSQL, attribute: str) -> pd.DataFrame:
-    view = sql.output(attribute)
-    query = f"SELECT name, snapshot, value FROM {view} WHERE snapshot IS NOT NULL"  # noqa: S608
-    return sql.query(query)
+def _is_name_sql(column: str) -> str:
+    """`_is_name` as a SQL predicate on `column`."""
+    return f"{column} IS NOT NULL AND {column} NOT IN ('', '-')"
 
 
-def _one_port_flows(
-    sql: RecordSQL, component: str, carrier_of_bus: dict[str, str], p_rows: pd.DataFrame
-) -> pd.DataFrame:
-    if component not in sql.components or component not in sql.connections:
-        return pd.DataFrame(columns=_FLOW_COLUMNS)
-    conn_view, static_view = sql.connections_of(component), sql.static(component)
-    conns = sql.query(f"SELECT name, bus FROM {conn_view} WHERE role = 'attached'")  # noqa: S608
-    statics = sql.query(f"SELECT name, carrier FROM {static_view}")  # noqa: S608
-    rows = conns.merge(statics, on="name", how="left").merge(p_rows, on="name")
-    rows["bus_carrier"] = rows["bus"].map(carrier_of_bus)
-    rows["value"] = rows["value"] * _ONE_PORT_SIGN[component]
-    rows["component"] = component
-    return rows[_FLOW_COLUMNS]
+def _flows_cte(sql: RecordSQL) -> str | None:
+    """A `flows` CTE: every member's contribution per snapshot, in MW, supply positive.
 
-
-def _link_ports(sql: RecordSQL) -> pd.DataFrame:
-    """One row per link port with its `port` index: 0 the input, then the
-    outputs in the order pypsa wrote them."""
-    view = sql.connections_of("Link")
-    query = f"SELECT name, bus, role, order_key FROM {view}"  # noqa: S608
-    conns = sql.query(query)
-    conns["_input"] = conns["role"] != "input"
-    conns = conns.sort_values(["name", "_input", "order_key"])
-    conns["port"] = conns.groupby("name").cumcount()
-    return conns[["name", "bus", "port"]]
-
-
-def _link_flows(sql: RecordSQL, carrier_of_bus: dict[str, str]) -> pd.DataFrame:
-    """`-p_i` at every port of every link, links inside one bus carrier left out."""
-    if "Link" not in sql.components or "Link" not in sql.connections:
-        return pd.DataFrame(columns=_FLOW_COLUMNS)
-    ports = _link_ports(sql)
-    ports["bus_carrier"] = ports["bus"].map(carrier_of_bus)
-    spans = ports.groupby("name")["bus_carrier"].nunique()
-    converting = set(spans[spans > 1].index)
-    ports = ports[ports["name"].isin(converting)]
-    statics = sql.query(f"SELECT name, carrier FROM {sql.static('Link')}")  # noqa: S608
-    frames = []
-    for port in range(_MAX_LINK_PORTS):
-        on_port = ports[ports["port"] == port]
-        if on_port.empty:
-            break
-        rows = _output_rows(sql, f"p{port}").merge(on_port, on="name")
-        if rows.empty:
+    Columns `component, carrier, bus_carrier, snapshot, value`. Written as SQL
+    so the record's own engine does the grouping a chart wants: the long
+    output rows of a sector-coupled year run to tens of millions, and reading
+    them into pandas first, once per chart, took a 30 GB machine down. One-port
+    members sign by `_ONE_PORT_SIGN`; a link contributes `-p_i` at every port,
+    links inside one bus carrier left out. None when nothing dispatches.
+    """
+    if "Bus" not in sql.components:
+        msg = "the network has no buses to chart"
+        raise ChartDataError(msg)
+    bus = sql.static("Bus")
+    p = sql.output("p")
+    parts: list[str] = []
+    for component, sign in _ONE_PORT_SIGN.items():
+        if component not in sql.components or component not in sql.connections:
             continue
-        rows["value"] = -rows["value"]
-        frames.append(rows)
-    if not frames:
-        return pd.DataFrame(columns=_FLOW_COLUMNS)
-    out = pd.concat(frames, ignore_index=True).merge(statics, on="name", how="left")
-    out["component"] = "Link"
-    return out[_FLOW_COLUMNS]
+        conn, static = sql.connections_of(component), sql.static(component)
+        parts.append(
+            f"SELECT '{component}' AS component, s.carrier, b.carrier AS bus_carrier, "  # noqa: S608 our own view names
+            f"o.snapshot, o.value * {sign} AS value "
+            f"FROM {p} o "
+            f"JOIN {conn} c ON c.name = o.name AND c.role = 'attached' "
+            f"JOIN {static} s ON s.name = o.name "
+            f"LEFT JOIN {bus} b ON b.name = c.bus "
+            "WHERE o.snapshot IS NOT NULL"
+        )
+    ctes: list[str] = []
+    if "Link" in sql.components and "Link" in sql.connections:
+        conn, static = sql.connections_of("Link"), sql.static("Link")
+        # Port 0 is the input, then the outputs in the order pypsa wrote them.
+        ctes.append(
+            "link_ports AS ("  # noqa: S608 our own view names
+            "SELECT c.name, b.carrier AS bus_carrier, row_number() OVER ("
+            "PARTITION BY c.name ORDER BY c.role <> 'input', c.order_key) - 1 AS port "
+            f"FROM {conn} c LEFT JOIN {bus} b ON b.name = c.bus)"
+        )
+        ctes.append(
+            "converting_links AS (SELECT name FROM link_ports "
+            "GROUP BY name HAVING count(DISTINCT bus_carrier) > 1)"
+        )
+        for port in range(_MAX_LINK_PORTS):
+            attribute = f"p{port}"
+            if attribute not in sql.outputs:
+                break
+            parts.append(
+                f"SELECT 'Link' AS component, s.carrier, pt.bus_carrier, "  # noqa: S608 our own view names
+                "o.snapshot, -o.value AS value "
+                f"FROM {sql.output(attribute)} o "
+                f"JOIN link_ports pt ON pt.name = o.name AND pt.port = {port} "
+                "JOIN converting_links cv ON cv.name = o.name "
+                f"JOIN {static} s ON s.name = o.name "
+                "WHERE o.snapshot IS NOT NULL"
+            )
+    if not parts:
+        return None
+    ctes.append("flows AS (" + " UNION ALL ".join(parts) + ")")
+    return "WITH " + ", ".join(ctes)
 
 
-def _flows(sql: RecordSQL, carrier_of_bus: dict[str, str]) -> pd.DataFrame:
-    """Every member's contribution per snapshot, in MW, supply positive."""
-    p_rows = _output_rows(sql, "p")
-    frames = [
-        _one_port_flows(sql, component, carrier_of_bus, p_rows)
-        for component in _ONE_PORT_SIGN
-    ]
-    frames.append(_link_flows(sql, carrier_of_bus))
-    flows = pd.concat(frames, ignore_index=True)
-    flows = flows[flows["carrier"].map(_is_name) & flows["bus_carrier"].map(_is_name)]
-    flows["snapshot"] = pd.to_datetime(flows["snapshot"])
-    return flows
+_NAMED_FLOWS = f"{_is_name_sql('carrier')} AND {_is_name_sql('bus_carrier')}"
+
+
+def _flow_balance(sql: RecordSQL) -> pd.Series:
+    """Summed MW per `(component, bus_carrier, carrier)`, named carriers only."""
+    cte = _flows_cte(sql)
+    index = ["component", "bus_carrier", "carrier"]
+    if cte is None:
+        return pd.Series(
+            dtype=float, index=pd.MultiIndex.from_arrays([[]] * 3, names=index)
+        )
+    query = (
+        f"{cte} SELECT component, bus_carrier, carrier, sum(value) AS value "  # noqa: S608 our own CTE
+        f"FROM flows WHERE {_NAMED_FLOWS} GROUP BY 1, 2, 3"
+    )
+    # Sorted, since the sankey's loop breaking walks the edges in this order
+    # and a GROUP BY's order is whatever the engine's hash table yields.
+    return sql.query(query).set_index(index)["value"].sort_index()
+
+
+def _flow_series(sql: RecordSQL, group: list[str]) -> pd.DataFrame:
+    """Summed MW per carrier and snapshot on the `group` bus carriers."""
+    cte = _flows_cte(sql)
+    if cte is None:
+        return pd.DataFrame()
+    params: dict[str, object] = {f"g{i}": c for i, c in enumerate(group)}
+    placeholders = ", ".join(f"${key}" for key in params)
+    query = (
+        f"{cte} SELECT carrier, snapshot, sum(value) AS value FROM flows "  # noqa: S608 our own CTE
+        f"WHERE {_NAMED_FLOWS} AND bus_carrier IN ({placeholders}) GROUP BY 1, 2"
+    )
+    rows = sql.query(query, params)
+    if rows.empty:
+        return pd.DataFrame()
+    rows["snapshot"] = pd.to_datetime(rows["snapshot"])
+    return rows.pivot_table(
+        index="carrier", columns="snapshot", values="value", aggfunc="sum"
+    )
 
 
 # ── energy flows ──────────────────────────────────────────────────────────
@@ -624,9 +658,8 @@ def energy_flows_data(record_path: Path) -> ChartPayload:
     """The year's energy balance as flows between carriers, in TWh."""
     with record_sql(record_path) as sql:
         _require_results(sql)
-        flows = _flows(sql, _carrier_of_bus(sql))
+        balance = _flow_balance(sql)
         hours = _snapshot_hours(sql)
-    balance = flows.groupby(["component", "bus_carrier", "carrier"])["value"].sum()
     edges, supply = _flow_edges(balance * hours)
     if not edges:
         msg = "the network moves no energy"
@@ -634,7 +667,10 @@ def energy_flows_data(record_path: Path) -> ChartPayload:
     kept, folded = _fold_small(edges, supply)
     notes = [f"{folded} small flows folded into other"] if folded else []
     while (cycle := _find_cycle(kept)) is not None:
-        weakest = min(cycle, key=lambda e: kept[e])
+        # Rounded to a MWh with the edge as tie-break: a member whose supply
+        # into a bus equals its withdrawal is a tie the summation order must
+        # not decide.
+        weakest = min(cycle, key=lambda e: (round(kept[e], 6), e))
         notes.append(f"loop broken at {weakest[0]} -> {weakest[1]}")
         del kept[weakest]
     links = [
@@ -670,14 +706,10 @@ def dispatch_data(
     group = _electricity_group(record_path, bus_carrier)
     with record_sql(record_path) as sql:
         _require_results(sql)
-        flows = _flows(sql, _carrier_of_bus(sql))
-    flows = flows[flows["bus_carrier"].isin(group)]
-    if flows.empty:
+        frame = _flow_series(sql, group)
+    if frame.empty:
         msg = "the network supplies nothing on these buses"
         raise ChartDataError(msg)
-    frame = flows.pivot_table(
-        index="carrier", columns="snapshot", values="value", aggfunc="sum"
-    )
     if not isinstance(frame.columns, pd.DatetimeIndex):
         msg = (
             "the network's snapshots are not a single time axis (investment "
@@ -750,14 +782,16 @@ _COSTED: dict[str, str] = {
 }
 
 
-def _marginal_costs(sql: RecordSQL) -> tuple[pd.Series, pd.DataFrame]:
-    """Static marginal cost per member, and the time-varying rows that override it."""
-    view = sql.attribute("marginal_cost")
-    rows = sql.query(f"SELECT name, snapshot, value FROM {view}")  # noqa: S608
-    static = rows[rows["snapshot"].isna()].groupby("name")["value"].first()
-    dynamic = rows[rows["snapshot"].notna()].copy()
-    dynamic["snapshot"] = pd.to_datetime(dynamic["snapshot"])
-    return static, dynamic[["name", "snapshot", "value"]]
+def _link_ports(sql: RecordSQL) -> pd.DataFrame:
+    """One row per link port with its `port` index: 0 the input, then the
+    outputs in the order pypsa wrote them."""
+    view = sql.connections_of("Link")
+    query = f"SELECT name, bus, role, order_key FROM {view}"  # noqa: S608
+    conns = sql.query(query)
+    conns["_input"] = conns["role"] != "input"
+    conns = conns.sort_values(["name", "_input", "order_key"])
+    conns["port"] = conns.groupby("name").cumcount()
+    return conns[["name", "bus", "port"]]
 
 
 def _member_capex(sql: RecordSQL, nyears: float) -> pd.DataFrame:
@@ -794,27 +828,41 @@ def _member_capex(sql: RecordSQL, nyears: float) -> pd.DataFrame:
 
 
 def _member_opex(sql: RecordSQL, hours: float) -> pd.Series:
-    """Marginal cost times dispatched energy per member, EUR/a, by name."""
-    static, dynamic = _marginal_costs(sql)
-    rows = _output_rows(sql, "p")
-    rows = rows[~rows["name"].isin(set(_output_rows(sql, "p0")["name"]))]
-    rows = pd.concat([rows, _output_rows(sql, "p0")], ignore_index=True)
-    rows["snapshot"] = pd.to_datetime(rows["snapshot"])
-    rows["mc"] = rows["name"].map(static)
-    if not dynamic.empty:
-        rows = rows.merge(
-            dynamic.rename(columns={"value": "mc_t"}),
-            on=["name", "snapshot"],
-            how="left",
-        )
-        rows["mc"] = rows["mc_t"].fillna(rows["mc"])
-    rows["mc"] = rows["mc"].fillna(0.0)
-    rows["opex"] = rows["value"].abs() * rows["mc"] * hours
-    return rows.groupby("name")["opex"].sum()
+    """Marginal cost times dispatched energy per member, EUR/a, by name.
+
+    A link dispatches through `p0`, everything else through `p`, so a member
+    with a `p0` row reads that one. A time-varying marginal cost overrides
+    the static one snapshot by snapshot; no cost at all counts as zero. Summed
+    by the record's engine, since the dispatch rows of a year are millions.
+    """
+    cost, p, p0 = sql.attribute("marginal_cost"), sql.output("p"), sql.output("p0")
+    query = (
+        "WITH static_cost AS ("  # noqa: S608 our own view names
+        f"SELECT name, first(value) AS mc FROM {cost} "
+        "WHERE snapshot IS NULL GROUP BY name), "
+        "varying_cost AS ("
+        f"SELECT name, snapshot, value AS mc FROM {cost} WHERE snapshot IS NOT NULL), "
+        "dispatch AS ("
+        f"SELECT name, snapshot, value FROM {p} "
+        f"WHERE snapshot IS NOT NULL AND name NOT IN (SELECT name FROM {p0}) "
+        f"UNION ALL SELECT name, snapshot, value FROM {p0} WHERE snapshot IS NOT NULL) "
+        "SELECT d.name, sum(abs(d.value) * coalesce(v.mc, s.mc, 0) * $hours) AS opex "
+        "FROM dispatch d "
+        "LEFT JOIN varying_cost v ON v.name = d.name AND v.snapshot = d.snapshot "
+        "LEFT JOIN static_cost s ON s.name = d.name "
+        "GROUP BY d.name"
+    )
+    return sql.query(query, {"hours": hours}).set_index("name")["opex"]
 
 
-def cost_treemap_data(record_path: Path) -> ChartPayload:
-    """Annual system cost by carrier, sectored by the bus carrier each serves."""
+def _carrier_costs(
+    record_path: Path,
+) -> tuple[dict[str, float], dict[str, dict[str, float]]]:
+    """Annual cost in bn EUR per carrier, and each carrier's weight per sector.
+
+    A carrier's sector weights are the absolute cost of its members on each
+    sector's buses, so `_heaviest` names the sector it mostly serves.
+    """
     with record_sql(record_path) as sql:
         _require_results(sql)
         carrier_of_bus = _carrier_of_bus(sql)
@@ -840,6 +888,12 @@ def cost_treemap_data(record_path: Path) -> ChartPayload:
     if not by_carrier:
         msg = "the network carries no cost"
         raise ChartDataError(msg)
+    return by_carrier, sector_weight
+
+
+def cost_treemap_data(record_path: Path) -> ChartPayload:
+    """Annual system cost by carrier, sectored by the bus carrier each serves."""
+    by_carrier, sector_weight = _carrier_costs(record_path)
     items = [
         {
             "name": carrier,
@@ -863,3 +917,41 @@ def cost_treemap_data(record_path: Path) -> ChartPayload:
 
 def _heaviest(weights: dict[str, float]) -> str:
     return max(weights.items(), key=lambda kv: kv[1])[0]
+
+
+# A carrier under this share of the network's absolute cost folds into
+# "other", so the stack shows every carrier of size and the legend stays
+# readable; the fold-up itself stays a sliver by construction.
+_COST_FOLD_SHARE = 0.005
+_COST_OTHER = "other"
+
+
+def cost_bars_data(record_path: Path, label: str) -> ChartPayload:
+    """Annual system cost as one stack labelled `label`, one block per carrier.
+
+    Every carrier of size is its own block, biggest first, a revenue below
+    zero; only carriers under `_COST_FOLD_SHARE` of the absolute total (and
+    any past the figure's series cap) fold into "other". The summary names
+    what the fold-up holds, so the analyst can say so.
+    """
+    by_carrier, _ = _carrier_costs(record_path)
+    ordered = sorted(by_carrier.items(), key=lambda kv: -abs(kv[1]))
+    total = sum(abs(v) for _, v in ordered)
+    cutoff = _COST_FOLD_SHARE * total
+    kept = [(c, v) for c, v in ordered if abs(v) >= cutoff][: MAX_SERIES - 1]
+    folded = ordered[len(kept) :]
+    components = [{"name": c, "data": [_round(v)]} for c, v in kept]
+    if folded:
+        components.append(
+            {"name": _COST_OTHER, "data": [_round(sum(v for _, v in folded))]}
+        )
+    summary = {
+        "unit": "bn EUR/a",
+        "total_bn_eur": _round(sum(v for v in by_carrier.values() if v > 0)),
+        "top_costs_bn_eur": {c: _round(v) for c, v in _top(by_carrier).items()},
+        "other_carriers": [c for c, _ in folded],
+    }
+    return ChartPayload(
+        data={"scenarios": [label], "components": components, "unit": "bn EUR/a"},
+        summary=summary,
+    )

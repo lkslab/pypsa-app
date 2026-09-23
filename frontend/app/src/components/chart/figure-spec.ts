@@ -9,6 +9,7 @@
  * gallery renderer imports it as-is.
  */
 import type { ECharts, EChartsOption } from "echarts"
+import { DEFAULT_FIGURE_WIDTH, isBottomLegend, layoutBottomLegends, type LegendBox } from "./legend-layout.ts"
 
 export interface FigureSpec {
   version: 1
@@ -25,9 +26,17 @@ export interface FigureStyle {
   nameFor: (name: string) => string
 }
 
+export interface FigureLayout {
+  /** The chart's width in px, what the legend rows are counted against. */
+  width?: number
+}
+
 export interface BoundFigure {
   option: EChartsOption
+  /** The slot height: the figure's own plus the rows its bottom legend needs. */
   height: number
+  /** The px of that height the bottom legend takes at the bound width. */
+  legendHeight: number
   /** Maps to register before `setOption`, keyed by the content-hashed names the option now uses. */
   maps: Record<string, unknown>
 }
@@ -322,10 +331,12 @@ export function colorSeriesByName(
  * Deep-copies the option, fills every `dataset[i]` that has an `id` and no
  * `source` from `datasets[id]`, colours every series (and named data item)
  * that carries no colour of its own, installs display-name formatters (the
- * legend, category axes, and the labels of pies, sankeys and treemaps), and
- * renames the maps to content hashes for a shared ECharts registration.
+ * legend, category axes, and the labels of pies, sankeys and treemaps),
+ * renames the maps to content hashes for a shared ECharts registration and
+ * lays the bottom legend out for `layout.width` (the chat column's when
+ * unknown), growing the height by the rows it needs.
  */
-export function bindFigure(spec: FigureSpec, style: FigureStyle): BoundFigure {
+export function bindFigure(spec: FigureSpec, style: FigureStyle, layout: FigureLayout = {}): BoundFigure {
   const option = structuredClone(spec.option)
   const { colorFor, nameFor } = style
 
@@ -389,12 +400,13 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle): BoundFigure {
     }
   }
 
-  const legends = asList<{ formatter?: unknown; type?: string; [key: string]: unknown }>(option.legend)
+  const legends = asList<LegendBox & { formatter?: unknown }>(option.legend)
   for (const legend of legends) {
     if (legend.formatter === undefined) legend.formatter = (name: string) => nameFor(name)
-    if (legend.type === undefined) legend.type = "scroll"
+    // A legend kept above the chart pages rather than wrap over the plot.
+    if (legend.type === undefined && !isBottomLegend(legend)) legend.type = "scroll"
   }
-  const legend = legends.length > 0
+  const topLegend = legends.some((legend) => !isBottomLegend(legend))
 
   const axes = [...asList<AxisEntry>(option.xAxis), ...asList<AxisEntry>(option.yAxis)]
   const notes = categoryNotes(axes)
@@ -449,12 +461,14 @@ export function bindFigure(spec: FigureSpec, style: FigureStyle): BoundFigure {
 
   // Light house defaults for a model-authored option that set none.
   if (option.grid === undefined && (option.xAxis !== undefined || option.yAxis !== undefined)) {
-    option.grid = { left: 8, right: 24, top: legend ? 40 : 24, bottom: 8, containLabel: true }
+    option.grid = { left: 8, right: 24, top: topLegend ? 40 : 24, bottom: 8, containLabel: true }
   }
+  const legendExtra = layoutBottomLegends(option, nameFor, layout.width ?? DEFAULT_FIGURE_WIDTH)
 
   return {
     option: option as unknown as EChartsOption,
-    height: spec.height ?? DEFAULT_FIGURE_HEIGHT,
+    height: (spec.height ?? DEFAULT_FIGURE_HEIGHT) + legendExtra,
+    legendHeight: legendExtra,
     maps,
   }
 }

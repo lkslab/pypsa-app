@@ -14,6 +14,56 @@ def _valid(figure: dict) -> None:
     assert validate_figure(json.dumps(figure).encode(), max_bytes=MAX_BYTES)
 
 
+# --- house legend ------------------------------------------------------------
+
+
+def test_the_house_legend_sits_below_the_chart_and_never_pages() -> None:
+    figure = ft.draw(
+        "stacked_bars",
+        {
+            "categories": ["DE", "FR"],
+            "series": [{"name": c, "data": [1, 2]} for c in ["onwind", "solar"]],
+            "unit": "GW",
+        },
+    )
+    legend = figure["option"]["legend"]
+    assert legend["bottom"] == 0
+    assert "top" not in legend
+    assert legend["type"] == "plain"
+    # The template reserves no legend room: the client lays the rows out.
+    assert figure["option"]["grid"]["top"] == 24
+
+
+def test_cost_breakdown_refuses_a_dominant_other() -> None:
+    with pytest.raises(ft.FigureTemplateError, match="'other carriers' carries 60%"):
+        ft.draw(
+            "cost_breakdown",
+            {
+                "scenarios": ["base"],
+                "components": [
+                    {"name": "gas", "data": [30]},
+                    {"name": "onwind", "data": [10]},
+                    {"name": "other carriers", "data": [60]},
+                ],
+            },
+        )
+
+
+def test_cost_breakdown_accepts_a_small_other() -> None:
+    figure = ft.draw(
+        "cost_breakdown",
+        {
+            "scenarios": ["base"],
+            "components": [
+                {"name": "gas", "data": [30]},
+                {"name": "onwind", "data": [10]},
+                {"name": "other", "data": [2]},
+            ],
+        },
+    )
+    assert [s["name"] for s in figure["option"]["series"]] == ["gas", "onwind", "other"]
+
+
 # --- grouped bars ------------------------------------------------------------
 
 

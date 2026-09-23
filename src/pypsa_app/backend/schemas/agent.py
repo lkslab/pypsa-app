@@ -495,6 +495,7 @@ NetworkFigureKind = Literal[
     "energy_flows",
     "dispatch",
     "cost_treemap",
+    "cost_bars",
 ]
 
 

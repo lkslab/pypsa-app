@@ -159,8 +159,11 @@ per carrier and divide by 1e9 for bn EUR/a; a carrier whose sum is below
 zero is a revenue. cost_breakdown compares scenarios, data {"scenarios":
 [ids in the set's order], "components": [{"name": carrier, "data": [one
 value per scenario]}], "unit": "bn EUR/a"}: the order is kept exactly (a
-sweep reads left to right), revenues stack below zero, at most 50
-components (fold the small ones into "other"). cost_treemap is one
+sweep reads left to right), revenues stack below zero, every carrier of
+size its own component: fold only carriers below about one percent of a
+scenario's total into "other" (at most 50 components), never the bulk;
+the app refuses a breakdown whose "other" outweighs the named carriers.
+cost_treemap is one
 scenario's split, data {"items": [{"name": carrier, "sector": sector,
 "value": bn EUR/a}], "unit": "bn EUR/a", "colour_by": "carrier" or
 "sector", "scenario": id}; the sector is the bus carrier the component

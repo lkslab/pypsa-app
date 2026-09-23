@@ -82,23 +82,29 @@ SCENARIO_PALETTE: tuple[str, ...] = (
 
 # ── house style ───────────────────────────────────────────────────────────
 
-_LEGEND: dict[str, Any] = {
-    "top": 0,
-    "left": 0,
-    "type": "scroll",
+# The house legend sits below the chart, plain (never paged), one row per
+# line of swatches it needs. A template reserves no room for it: the client
+# knows the card's width, so `bindFigure` (`legend-layout.ts`) counts the
+# rows, pushes every box with a numeric `bottom` (grids, sliders, the geo,
+# a graph) up by their height and grows the figure by the same amount.
+_LEGEND_STYLE: dict[str, Any] = {
     "icon": "roundRect",
     "itemWidth": 12,
     "itemHeight": 12,
     "itemGap": 14,
 }
+_LEGEND: dict[str, Any] = {**_LEGEND_STYLE, "bottom": 0, "left": 0, "type": "plain"}
+# A legend that stays above the chart (a short key the layout below depends
+# on: the graph's sectors, the assumptions' horizons); its room is reserved
+# by the template that uses it.
+_LEGEND_TOP: dict[str, Any] = {**_LEGEND_STYLE, "top": 0, "left": 0, "type": "scroll"}
 _GRID: dict[str, Any] = {
     "left": 8,
     "right": 24,
-    "top": 40,
+    "top": 24,
     "bottom": 8,
     "containLabel": True,
 }
-_GRID_NO_LEGEND: dict[str, Any] = {**_GRID, "top": 24}
 # `containLabel` reserves room for tick labels, not for a value axis' name
 # running along it, so a chart with a vertical value axis gets this margin.
 _AXIS_NAME_MARGIN = 44
@@ -460,7 +466,7 @@ def grouped_bars(data: GroupedBarsData) -> dict[str, Any]:
             }
         series.append(item)
     x_axis, y_axis = _bar_axes(categories, data.unit, horizontal=horizontal)
-    grid = _GRID_NO_LEGEND if single else _GRID
+    grid = _GRID
     option: dict[str, Any] = {
         "grid": {**grid, "bottom": _AXIS_NAME_MARGIN}
         if horizontal
@@ -520,6 +526,32 @@ def stacked_bars(data: StackedBarsData) -> dict[str, Any]:
 
 # ── cost breakdown ────────────────────────────────────────────────────────
 
+# The most of a scenario's cost a residual "other" component may carry: a
+# breakdown whose biggest block is the fold-up shows nothing.
+_OTHER_SHARE_MAX = 0.15
+
+
+def _is_residual(name: str) -> bool:
+    return name.strip().lower().startswith("other")
+
+
+def _check_other_share(data: CostBreakdownData) -> None:
+    """Refuse a breakdown whose residual component dwarfs the named ones."""
+    residual = [c for c in data.components if _is_residual(c.name)]
+    if not residual:
+        return
+    for index, scenario in enumerate(data.scenarios):
+        total = sum(abs(c.data[index] or 0.0) for c in data.components)
+        folded = sum(abs(c.data[index] or 0.0) for c in residual)
+        if total > 0 and folded / total > _OTHER_SHARE_MAX:
+            share = round(100 * folded / total)
+            msg = (
+                f"{residual[0].name!r} carries {share}% of {scenario!r}'s cost; "
+                "keep every carrier of size as its own component and fold only "
+                "the small ones (below about one percent) into 'other'"
+            )
+            raise FigureTemplateError(msg)
+
 
 def cost_breakdown(data: CostBreakdownData) -> dict[str, Any]:
     """One stack per scenario, one series per carrier, scenario order kept.
@@ -535,9 +567,10 @@ def cost_breakdown(data: CostBreakdownData) -> dict[str, Any]:
     if len(data.components) > MAX_SERIES:
         msg = (
             f"{len(data.components)} components exceed the {MAX_SERIES} series "
-            "a figure can carry; fold the small carriers into 'other'"
+            "a figure can carry; fold only the smallest carriers into 'other'"
         )
         raise FigureTemplateError(msg)
+    _check_other_share(data)
     horizontal = len(data.scenarios) > _COST_HORIZONTAL_ABOVE or any(
         len(s) > _LONG_LABEL for s in data.scenarios
     )
@@ -653,7 +686,7 @@ def energy_balance(data: EnergyBalanceData) -> dict[str, Any]:
             {
                 "left": _AXIS_NAME_MARGIN,
                 "right": 24,
-                "top": 36,
+                "top": 24,
                 "bottom": "54%",
                 "containLabel": True,
             },
@@ -1051,7 +1084,7 @@ def capacity_map(data: CapacityMapData) -> dict[str, Any]:
             "boundingCoords": bounding,
             "left": 8,
             "right": 8,
-            "top": 36,
+            "top": 8,
             "bottom": 8,
             "itemStyle": {
                 "areaColor": "rgba(128,128,128,0.16)",
@@ -1118,7 +1151,7 @@ _GRAPH_KIND_LABELS: tuple[tuple[str, str], ...] = (
 _GRAPH_KIND_SWATCH = "#6b7280"
 _GRAPH_WIDTH = 690
 _GRAPH_TOP = 40
-_GRAPH_BOTTOM = 30
+_GRAPH_BOTTOM = 8
 _GRAPH_MAX_NODES = 400
 # Past this share of the width a node's label sits on its left.
 _GRAPH_LABEL_FLIP = 0.8
@@ -1382,15 +1415,8 @@ def conversion_graph(data: ConversionGraphData) -> dict[str, Any]:
     option: dict[str, Any] = {
         "tooltip": {"trigger": "item", "formatter": "{b}"},
         "legend": [
-            {**_LEGEND, "data": order},
-            {
-                **_LEGEND,
-                "top": None,
-                "bottom": 0,
-                "type": "plain",
-                "selectedMode": False,
-                "data": kind_entries,
-            },
+            {**_LEGEND_TOP, "data": order},
+            {**_LEGEND, "selectedMode": False, "data": kind_entries},
         ],
         "series": [
             {
@@ -1950,7 +1976,7 @@ def duration_curves(data: DurationCurvesData) -> dict[str, Any]:
     ]
     if _has_negative(data.series):
         series[0]["markLine"] = _zero_line()
-    grid = {**(_GRID if count > 1 else _GRID_NO_LEGEND), "left": _AXIS_NAME_MARGIN}
+    grid = {**_GRID, "left": _AXIS_NAME_MARGIN}
     option: dict[str, Any] = {
         "dataset": [{"id": "curves"}],
         "tooltip": _LINE_TOOLTIP,
@@ -2060,7 +2086,7 @@ def time_series(data: TimeSeriesData) -> dict[str, Any]:
     slider = count > _SLIDER_ABOVE
     slider_bottom = 12
     slider_height = 22
-    grid = {**(_GRID if n > 1 else _GRID_NO_LEGEND), "left": _AXIS_NAME_MARGIN}
+    grid = {**_GRID, "left": _AXIS_NAME_MARGIN}
     if slider:
         grid["bottom"] = slider_bottom + slider_height + 30
     option: dict[str, Any] = {
@@ -2133,7 +2159,7 @@ def _horizon_opacity(index: int, count: int) -> float:
 def _horizon_legend(horizons: list[str]) -> dict[str, Any]:
     """Grey swatches fading like the bars, one per horizon."""
     return {
-        **_LEGEND,
+        **_LEGEND_TOP,
         "left": "center",
         "data": [
             {

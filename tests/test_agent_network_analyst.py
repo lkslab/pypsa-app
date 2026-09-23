@@ -399,7 +399,7 @@ def test_the_analyst_is_registered_for_the_context_tab() -> None:
 
 
 def test_the_instructions_name_every_kind_and_anchor() -> None:
-    for kind in [*SOLVED_SET, "cost_treemap"]:
+    for kind in [*SOLVED_SET, "cost_treemap", "cost_bars"]:
         assert kind in NETWORK_INSTRUCTIONS
     for anchor in [
         "net-structure",

@@ -16,6 +16,7 @@ import { ApiError } from "@/lib/api/client"
 import {
   bindFigure,
   EChart,
+  useContainerWidth,
   type ECharts,
   type EChartsOption,
   type FigureSpec,
@@ -77,8 +78,8 @@ export function FigureChart({
   onFrameChange?: (patch: Partial<ChartFrameAttrs>) => void
   onChart?: (chart: ECharts | null, option: EChartsOption | null, data: FigureSpec | undefined) => void
 }) {
-  const height = chartHeight(width, stacked)
   const [chart, setChart] = useState<ECharts | null>(null)
+  const [slotRef, slotWidth] = useContainerWidth()
 
   const query = useProjectFigure(projectId, figureId)
   const metaQuery = useProjectFigureMeta(projectId, figureId)
@@ -99,17 +100,21 @@ export function FigureChart({
   // dataset id), caught here rather than left to escape the bare `useMemo`, which would
   // white-screen the whole tab instead of showing the frame's own error slot.
   const style = useMemo<FigureStyle>(() => ({ colorFor, nameFor: (name) => name }), [colorFor])
-  const { option: boundOption, bindError } = useMemo<{ option: EChartsOption | null; bindError: string | null }>(
-    () => {
-      if (!spec) return { option: null, bindError: null }
-      try {
-        return { option: bindFigure(spec, style).option, bindError: null }
-      } catch (err) {
-        return { option: null, bindError: err instanceof Error ? err.message : String(err) }
-      }
-    },
-    [spec, style],
-  )
+  const { option: boundOption, bindError, legendExtra } = useMemo<{
+    option: EChartsOption | null
+    bindError: string | null
+    legendExtra: number
+  }>(() => {
+    if (!spec) return { option: null, bindError: null, legendExtra: 0 }
+    try {
+      const bound = bindFigure(spec, style, { width: slotWidth })
+      return { option: bound.option, bindError: null, legendExtra: bound.legendHeight }
+    } catch (err) {
+      return { option: null, bindError: err instanceof Error ? err.message : String(err), legendExtra: 0 }
+    }
+  }, [spec, style, slotWidth])
+  // The frame's own height plus the rows the bottom legend wraps into.
+  const height = chartHeight(width, stacked) + legendExtra
   // A non-404 meta.json failure is folded into the same slot figure.json's own failure uses,
   // rather than silently rendering with empty defaults, a 404 there is not one (a bundle
   // created before phase 3 wrote meta.json for real, same non-retried "definitive none" as
@@ -143,7 +148,7 @@ export function FigureChart({
       {notFound && <Placeholder height={height} tone="muted">This figure is unavailable.</Placeholder>}
       {loadFailed && <Placeholder height={height} tone="error">Could not load this figure.</Placeholder>}
       {!loadFailed && boundOption && (
-        <div style={{ height }}>
+        <div ref={slotRef} style={{ height }}>
           <EChart option={boundOption} onInit={setChart} />
         </div>
       )}

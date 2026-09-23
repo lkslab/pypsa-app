@@ -665,8 +665,8 @@ def _cost_breakdown_row() -> dict[str, Any]:
             ),
             _drawn(
                 "Eight scenarios, sector-coupled",
-                "Forty-six carriers, one series each: the legend scrolls, "
-                "the bars stay vertical up to twelve scenarios.",
+                "Forty-six carriers, one series each: the legend wraps below "
+                "the chart, the bars stay vertical up to twelve scenarios.",
                 "cost_breakdown",
                 _cost_components(rng, list(_COST_SECTORS), eight_scenarios),
             ),
@@ -787,7 +787,7 @@ def _capacity_map_row(rng: random.Random) -> dict[str, Any]:
             _drawn(
                 "Thirty country buses",
                 "Small countries' pies overlap their neighbours' at this "
-                "scale; the legend scrolls past ten carriers.",
+                "scale; the legend wraps below the map.",
                 "capacity_map",
                 {"buses": thirty_buses},
             ),
@@ -1778,7 +1778,7 @@ def _duration_curves_row() -> dict[str, Any]:
             _drawn(
                 "Thirty country buses",
                 "Past eight series the palette cycles and the lines thin; the "
-                "legend scrolls and hover singles one out.",
+                "legend wraps below and hover singles one out.",
                 "duration_curves",
                 countries,
             ),

@@ -62,9 +62,11 @@ basic set, in this order:
 A solved network gets all five; an unsolved one the first three, and you
 say so in gaps only if a chart was refused, not for the two that do not
 apply. Pass bus_carrier only when the prompt or the request names a bus
-carrier other than electricity (heat, H2). cost_treemap at anchor
-net-extra, the annual system cost by carrier, is drawn for a solved
-network when the request asks about cost.
+carrier other than electricity (heat, H2). For a solved network a
+request about cost gets anchor net-extra: kind cost_bars, the annual
+system cost as one stack with a block per carrier (the app keeps every
+carrier of size apart and folds only slivers into "other"), or kind
+cost_treemap when the request asks how the cost splits by sector.
 
 When the prompt carries a Request instead, draw that one chart at anchor
 net-extra: a draw_network_figure kind when one fits, else compute the
@@ -77,6 +79,10 @@ time_series ({"snapshots": [ISO timestamps], "series": [{"name", "data"}],
 "unit"}), duration_curves ({"series": [{"name", "data": unsorted values}],
 "unit"}) and cost_breakdown ({"scenarios": [names], "components":
 [{"name", "data"}], "unit"}). At most a few hundred numbers in one draw.
+A chart drawn from your own numbers keeps every carrier as its own
+series; fold only carriers below about one percent of the total into
+"other", never the bulk, and the app refuses a breakdown whose "other"
+outweighs the named carriers.
 A chart refused twice or whose numbers cannot be computed goes into gaps,
 never faked.
 
@@ -149,7 +155,7 @@ network_agent: Agent[NetworkDeps, NetworkBrief | NetworkFailure] = Agent(
     instructions=NETWORK_INSTRUCTIONS,
 )
 
-SOLVED_ONLY_KINDS = frozenset({"energy_flows", "dispatch", "cost_treemap"})
+SOLVED_ONLY_KINDS = frozenset({"energy_flows", "dispatch", "cost_treemap", "cost_bars"})
 
 
 @network_agent.tool
@@ -182,7 +188,7 @@ async def draw_network_figure(  # noqa: PLR0913, PLR0917 the model passes keywor
     """Have the app draw one of its standard network figures and attach it.
 
     `kind` is conversion_graph, capacity_bars, capacity_map, energy_flows,
-    dispatch or cost_treemap; `name` the anchor; `quantity` "installed" or
+    dispatch, cost_treemap or cost_bars; `name` the anchor; `quantity` "installed" or
     "optimal" for the capacity kinds; `bus_carrier` a bus carrier other than
     electricity; `resample` a pandas rule for the dispatch's time axis. Pass
     the `figure_id` of a prior draw to replace it in place. Returns the

@@ -19,6 +19,7 @@ import {
   downloadEChartPng,
   EChart,
   probeTooltip,
+  useContainerWidth,
   type BoundFigure,
   type ECharts,
   type FigureSpec,
@@ -54,6 +55,11 @@ export function FigureCardView({
   const [fullscreen, setFullscreen] = useState(false)
   const [showSource, setShowSource] = useState(false)
   const chartRef = useRef<ECharts | null>(null)
+  // The slot's width decides how many rows the legend below the chart
+  // wraps into, so the figure is bound for it (and again for the wider
+  // fullscreen dialog); the hook rounds it, so a resize rarely re-binds.
+  const [slotRef, slotWidth] = useContainerWidth()
+  const [dialogRef, dialogWidth] = useContainerWidth()
 
   // Streaming re-renders useAgentTurn every ~100ms. Without this, a fresh
   // `bindFigure` object (structuredClone) on every one of those would give
@@ -64,14 +70,22 @@ export function FigureCardView({
   const { bound, bindError } = useMemo<{ bound: BoundFigure | null; bindError: string | null }>(() => {
     if (!spec) return { bound: null, bindError: null }
     try {
-      return { bound: bindFigure(spec, figureStyle), bindError: null }
+      return { bound: bindFigure(spec, figureStyle, { width: slotWidth }), bindError: null }
     } catch (err) {
       return { bound: null, bindError: err instanceof Error ? err.message : String(err) }
     }
-  }, [spec, figureStyle])
+  }, [spec, figureStyle, slotWidth])
   const option = bound?.option ?? null
   const maps = bound?.maps
   const height = bound?.height ?? DEFAULT_FIGURE_HEIGHT
+  const fullscreenOption = useMemo<BoundFigure["option"] | null>(() => {
+    if (!spec || !fullscreen || bindError) return null
+    try {
+      return bindFigure(spec, figureStyle, { width: dialogWidth }).option
+    } catch {
+      return null
+    }
+  }, [spec, figureStyle, fullscreen, bindError, dialogWidth])
 
   const failedToLoad = loadError || !!bindError
 
@@ -127,7 +141,7 @@ export function FigureCardView({
         </CardTitle>
       </CardHeader>
       <CardContent>
-        <div className="flex w-full items-center justify-center" style={{ height }}>
+        <div ref={slotRef} className="flex w-full items-center justify-center" style={{ height }}>
           {isLoading ? (
             <Spinner />
           ) : failedToLoad ? (
@@ -165,8 +179,8 @@ export function FigureCardView({
       <Dialog open={fullscreen} onOpenChange={setFullscreen}>
         <DialogContent className="flex h-5/6 flex-col md:max-w-5/6">
           <DialogTitle>{name}</DialogTitle>
-          <div className="min-h-0 flex-1">
-            {fullscreen && option && !renderError && <EChart option={option} maps={maps} />}
+          <div ref={dialogRef} className="min-h-0 flex-1">
+            {fullscreenOption && !renderError && <EChart option={fullscreenOption} maps={maps} />}
           </div>
         </DialogContent>
       </Dialog>

@@ -19,6 +19,7 @@ from pypsa_app.backend.services.agent.network_charts import (
     capacity_bars_data,
     capacity_map_data,
     conversion_graph_data,
+    cost_bars_data,
     cost_treemap_data,
     dispatch_data,
     energy_flows_data,
@@ -285,3 +286,29 @@ def test_cost_treemap_sectors_each_carrier(solved_record: Path) -> None:
     assert gas["value"] == pytest.approx(0.06, abs=0.01)
     assert payload.summary["total_bn_eur"] > 0.1
     draw("cost_treemap", payload.data)
+
+
+def test_cost_bars_keep_every_carrier_of_size_apart(solved_record: Path) -> None:
+    payload = cost_bars_data(solved_record, "my study")
+
+    assert payload.data["scenarios"] == ["my study"]
+    components = payload.data["components"]
+    names = [c["name"] for c in components]
+    assert "gas" in names
+    # Biggest first, one value per component, a fold-up only for slivers.
+    values = [abs(c["data"][0]) for c in components if c["name"] != "other"]
+    assert values == sorted(values, reverse=True)
+    other = [c for c in components if c["name"] == "other"]
+    total = sum(abs(c["data"][0]) for c in components)
+    assert not other or abs(other[0]["data"][0]) < 0.05 * total
+    assert payload.summary["total_bn_eur"] > 0.1
+    # The summary names what folded, and only that.
+    folded = payload.summary["other_carriers"]
+    assert bool(folded) == bool(other)
+    assert not set(folded) & set(names)
+    draw("cost_breakdown", payload.data)
+
+
+def test_cost_bars_refuse_an_unsolved_network(unsolved: Path) -> None:
+    with pytest.raises(ChartDataError):
+        cost_bars_data(unsolved, "unsolved")

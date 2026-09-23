@@ -3260,7 +3260,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "conversion_graph" | "capacity_bars" | "capacity_map" | "energy_flows" | "dispatch" | "cost_treemap";
+            kind: "conversion_graph" | "capacity_bars" | "capacity_map" | "energy_flows" | "dispatch" | "cost_treemap" | "cost_bars";
             /** Name */
             name: string;
             /**
@@ -3285,7 +3285,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "conversion_graph" | "capacity_bars" | "capacity_map" | "energy_flows" | "dispatch" | "cost_treemap";
+            kind: "conversion_graph" | "capacity_bars" | "capacity_map" | "energy_flows" | "dispatch" | "cost_treemap" | "cost_bars";
             /** Media Type */
             media_type: string;
             /** Name */

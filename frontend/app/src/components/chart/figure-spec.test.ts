@@ -254,7 +254,7 @@ describe("bindFigure display names, item colours and maps", () => {
     const legend = out.legend as { data: string[]; formatter: (n: string) => string; type: string }
     expect(legend.data).toEqual(["onwind"])
     expect(legend.formatter("onwind")).toBe("Onshore Wind")
-    expect(legend.type).toBe("scroll")
+    expect(legend.type).toBe("plain")
     const axis = out.xAxis as { data: string[]; axisLabel: { formatter: (v: unknown) => string } }
     expect(axis.data).toEqual(["onwind", "solar"])
     expect(axis.axisLabel.formatter("solar")).toBe("Solar")

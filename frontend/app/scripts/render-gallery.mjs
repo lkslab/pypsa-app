@@ -112,7 +112,7 @@ for (const row of rows) {
     let failure = variant.error ?? null
     if (variant.spec) {
       try {
-        bound = bindFigure(variant.spec, style)
+        bound = bindFigure(variant.spec, style, { width: WIDTH })
       } catch (error) {
         failure = `bind: ${error instanceof Error ? error.message : String(error)}`
       }

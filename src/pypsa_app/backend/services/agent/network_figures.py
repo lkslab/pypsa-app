@@ -22,6 +22,7 @@ from pypsa_app.backend.services.agent.network_charts import (
     capacity_bars_data,
     capacity_map_data,
     conversion_graph_data,
+    cost_bars_data,
     cost_treemap_data,
     dispatch_data,
     energy_flows_data,
@@ -44,14 +45,18 @@ TEMPLATE_KIND: dict[str, str] = {
     "energy_flows": "sankey",
     "dispatch": "energy_balance",
     "cost_treemap": "cost_treemap",
+    "cost_bars": "cost_breakdown",
 }
-SOLVED_ONLY: frozenset[str] = frozenset({"energy_flows", "dispatch", "cost_treemap"})
+SOLVED_ONLY: frozenset[str] = frozenset(
+    {"energy_flows", "dispatch", "cost_treemap", "cost_bars"}
+)
 
 
-def _build(
+def _build(  # noqa: PLR0911 one branch per kind
     kind: str,
     record_path: Path,
     *,
+    label: str,
     bus_carrier: str | None,
     quantity: Quantity,
     resample: str | None,
@@ -68,6 +73,8 @@ def _build(
         return dispatch_data(record_path, bus_carrier, resample)
     if kind == "cost_treemap":
         return cost_treemap_data(record_path)
+    if kind == "cost_bars":
+        return cost_bars_data(record_path, label)
     msg = f"unknown network figure kind {kind!r}; one of {', '.join(TEMPLATE_KIND)}"
     raise ChartDataError(msg)
 
@@ -94,7 +101,12 @@ def draw_network_figure(  # noqa: PLR0913
         msg = f"the network is not solved, so {kind} cannot be drawn"
         raise ChartDataError(msg)
     payload = _build(
-        kind, record_path, bus_carrier=bus_carrier, quantity=quantity, resample=resample
+        kind,
+        record_path,
+        label=network.name or network.filename or "network",
+        bus_carrier=bus_carrier,
+        quantity=quantity,
+        resample=resample,
     )
     stored_id = draw_and_store(
         project,
