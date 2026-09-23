@@ -91,10 +91,9 @@ def _ref_status(monitor: AgentMonitor, *, failed: bool) -> MonitorOutcomeStatus:
 def _ref_part(monitor: AgentMonitor) -> dict[str, Any]:
     """One ref part for a settled monitor, dispatched on its kind.
 
-    A run monitor keeps its unchanged ``run-ref`` shape, the client resolves
-    the run itself. A task or subagent monitor carries enough of its outcome
-    (a collapsed status, an optional error) to render a chip in every settled
-    state, not just when it fired successfully.
+    A run monitor keeps its unchanged ``run-ref`` shape since the client
+    resolves the run itself. A task or subagent monitor carries its outcome
+    so a chip can render in every settled state.
     """
     if monitor.kind == MonitorKind.RUN:
         return {

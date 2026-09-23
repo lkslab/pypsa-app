@@ -129,10 +129,10 @@ export function formatSeconds(seconds: number | null | undefined): string {
 }
 
 /**
- * Elapsed time between two server timestamps, formatted through formatSeconds. End
- * defaults to now. Server timestamps are naive UTC, so parse them as UTC
- * (parseServerDate) rather than local, or a viewer off UTC reads the elapsed skewed
- * by their offset.
+ * Elapsed time between two server timestamps, formatted through formatSeconds.
+ * End defaults to now. Server timestamps are naive UTC, so this parses via
+ * parseServerDate rather than local time, or a viewer off UTC reads the
+ * elapsed skewed by their offset.
  */
 export function formatDuration(startIso: string, endIso?: string | null): string {
   const start = parseServerDate(startIso)

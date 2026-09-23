@@ -6,11 +6,9 @@ const CHIP_CLASS =
 
 /**
  * A settled monitor's outcome as an inline chip - a run, task or subagent
- * reference in the event stream. `to` links out (a run, to its page), `onClick`
- * opens something in place (a subagent, its child session), and a chip with
- * neither is a plain span (a run whose project is not known yet, or a task
- * with nowhere to send the reader). An optional `detail` line - a failure
- * reason - stacks below the chip.
+ * reference in the event stream. `to` links out, `onClick` opens something in
+ * place, and a chip with neither is a plain span. An optional `detail` line
+ * stacks below the chip.
  */
 export function MonitorChip({
   dot,

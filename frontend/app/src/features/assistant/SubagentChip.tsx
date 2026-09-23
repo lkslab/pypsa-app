@@ -6,10 +6,9 @@ import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { MonitorChip } from "./MonitorChip"
 
 /**
- * A dispatched subagent call, inline in the parent's event stream: mark, name
- * and settled outcome. Opens the child transcript on click, disabled once
- * there is nowhere to open it (an expired watch with no session id, or no
- * active project to open it in).
+ * A dispatched subagent call, inline in the parent's event stream. Shows a
+ * mark, name and settled outcome, and opens the child transcript on click,
+ * disabled once there is nowhere to open it.
  */
 export function SubagentChip({ part }: { part: SubagentRefPart }) {
   const activeProjectId = useTabStore((s) => s.activeProjectId)
