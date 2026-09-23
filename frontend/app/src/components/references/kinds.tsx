@@ -11,7 +11,7 @@ import { NetworkCard, ReportCard, RunCard } from "./cards"
 
 export type RefKind = "run" | "network" | "report"
 
-export const REF_KINDS: readonly RefKind[] = ["run", "network", "report"]
+const REF_KINDS: readonly RefKind[] = ["run", "network", "report"]
 
 export function isRefKind(s: string): s is RefKind {
   return (REF_KINDS as readonly string[]).includes(s)
