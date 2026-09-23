@@ -1,12 +1,16 @@
 /**
  * The map lens, one maplibre-gl basemap with a deck.gl overlay drawing bus
- * pies and branch edges for one carrier. Everything interactive (click,
- * lasso, search, hover) is driven imperatively off the map and overlay refs,
- * since neither library is a React citizen. The pure pieces it calls into
- * (selection, geometry, model, glyphs, layers) stay unit tested even though
- * this file is not.
+ * pies and branch edges for one carrier. This file is composition only: it
+ * wires `useMapEncoding`, `useMapTime`, `useMapTables`, `useBasemapStyle`,
+ * `useMaplibre`, `useMapSelection`, `useMapLayers` and `useOverlayProps`
+ * together and renders their output. The imperative maplibre-gl/deck.gl
+ * lifecycle lives in `use-maplibre.ts`, interaction state (click, lasso,
+ * search, hover, inspector) in `use-map-selection.ts`, and everything drawn
+ * from geo and the channel tables (glyphs, deck.gl layers, the legend) in
+ * `use-map-layers.ts`. Those hooks' own pure callees (selection, geometry,
+ * model, glyphs, layers) stay unit tested even though this file isn't.
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useRef } from "react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Spinner } from "@/components/ui/spinner"
 import { errorMessage } from "@/lib/api/client"
@@ -14,46 +18,27 @@ import { useMapGeo, useMapMetrics, useMapSources, useVersion } from "@/lib/api/q
 import { useCarrierColors } from "@/lib/registry/carriers"
 import { useIsDark } from "@/stores/theme"
 import { useSetTabState, useTabField, useTabState } from "@/stores/tab-context"
-import { colorScale } from "./color-scale"
-import { channelLabel, channelUnit } from "./encoding"
-import { lassoHits, type LngLat } from "./geometry"
-import { branchKeys, buildLayers, maxAbs, type BranchKey } from "./layers"
-import { MapHoverCard, type HoverTarget } from "./hover"
-import { MapInspector, type InspectorTarget } from "./inspector"
-import { MapLegend, type LegendColorbar } from "./legend"
-import { branchValues, busColorValues, busGlyphs, glyphCarriers, glyphSize } from "./model"
-import { legendReferences, maxVisibleTotal, MAX_RADIUS_PX, MAX_WIDTH_PX } from "./glyphs"
+import { branchKeys, type BranchKey } from "./layers"
+import { MapHoverCard } from "./hover"
+import { MapInspector } from "./inspector"
+import { MapLegend } from "./legend"
+import { MAX_RADIUS_PX } from "./glyphs"
+import type { BusGlyph } from "./model"
 import { MapPalette, type Basemap } from "./palette"
-import { branchKeyOf, clear, click, lasso, parseBranch, type MapMode, type Selection } from "./selection"
+import type { MapMode } from "./selection"
 import { TimeStrip } from "./time-strip"
 import { MapToolbar } from "./toolbar"
 import { useBasemapStyle } from "./use-basemap"
 import { useMapEncoding } from "./use-map-encoding"
-import { type ClickHandler, type HoverHandler, useMaplibre, useOverlayProps } from "./use-maplibre"
+import { useMaplibre, useOverlayProps } from "./use-maplibre"
+import { useMapLayers } from "./use-map-layers"
+import { useMapSelection } from "./use-map-selection"
 import { useMapTables } from "./use-map-tables"
 import { useMapTime } from "./use-map-time"
 
-/** A row deck.gl hands back from a pick: a glyph index for the pies/dots layers, an edge index for edges. */
-interface PickedRow {
-  i: number
-}
-
-interface HoverState {
-  target: HoverTarget
-  x: number
-  y: number
-}
-
-// A pick on the "flows" layer (the arrow triangles drawn under the flow
-// metric) is keyed by the same edge index as "edges" - hover and click treat
-// it identically to a pick on the edge line itself. Pure, so it lives at
-// module scope rather than being reallocated as a closure every render.
-function isEdgeLayer(id: string | undefined): boolean {
-  return id === "edges" || id === "flows"
-}
-
 export default function MapView({ networkId }: { networkId: string }) {
   const [carrier, setCarrier] = useTabField("carrier", "")
+  // Shape matches MapTabState (declared once in use-map-selection.ts).
   const [mapState, setMapState] = useTabState("map", {
     selection: [] as string[],
     mode: "pan" as MapMode,
@@ -74,13 +59,12 @@ export default function MapView({ networkId }: { networkId: string }) {
   const isDark = useIsDark()
 
   const hasResults = metrics?.has_results ?? false
+  const encoding = useMapEncoding(sources, hasResults)
   const {
     resolutions,
     pie,
     split,
     scale,
-    grouped,
-    mono,
     splitActive,
     busColormap,
     branchColormap,
@@ -93,18 +77,11 @@ export default function MapView({ networkId }: { networkId: string }) {
     onScale,
     onBusColormap,
     onBranchColormap,
-  } = useMapEncoding(sources, hasResults)
+  } = encoding
 
   const { axis, live, setLive, onCommit, request, current, error: timeError } = useMapTime(networkId, timeVarying)
 
-  const {
-    busTable,
-    busColorTable,
-    branchTable,
-    branchColorTable,
-    flowTable,
-    error: tablesError,
-  } = useMapTables({
+  const tables = useMapTables({
     networkId,
     carrier,
     geo,
@@ -112,68 +89,6 @@ export default function MapView({ networkId }: { networkId: string }) {
     encoding: { resolutions, framesEnabled },
     time: { request, current, axis },
   })
-
-  const selection: Selection = useMemo(() => new Set(mapState.selection), [mapState.selection])
-  const hidden = useMemo(() => new Set(mapState.hidden), [mapState.hidden])
-  const hiddenCarriers = useMemo(() => new Set(mapState.hiddenCarriers), [mapState.hiddenCarriers])
-  const selectedBranch = useMemo(() => parseBranch(mapState.branch), [mapState.branch])
-  const mode = mapState.mode
-  // A non-empty location selection always wins the count - clicking or
-  // lasso-selecting buses after an edge selection never clears `branch`, so
-  // falling back to it once `selection` is non-empty would show a stale "1".
-  const selectionCount = selection.size > 0 ? selection.size : selectedBranch ? 1 : 0
-  const clearSelection = useCallback(() => setMapState({ selection: [], branch: "" }), [setMapState])
-
-  const glyphs = useMemo(
-    () => (geo ? busGlyphs(geo, busTable, hiddenCarriers, { split: splitActive, grouped }) : []),
-    [geo, busTable, hiddenCarriers, splitActive, grouped],
-  )
-  const branchVals = useMemo(() => (geo ? branchValues(geo, branchTable) : []), [geo, branchTable])
-  // null when the flow channel is off - hover/inspector/layers all read the
-  // null-ness to decide whether to draw or mention a flow at all, distinct
-  // from a present-but-null per-edge value.
-  const flowVals = useMemo(() => {
-    if (resolutions.flow.state !== "active" || !geo) return null
-    return branchValues(geo, flowTable)
-  }, [resolutions.flow, geo, flowTable])
-  // Hover-only view of branchVals: null when the width channel is off,
-  // mirroring flowVals above, so hover never renders a bogus width dash for
-  // an unbound channel. Layers/legend below still draw every edge at its
-  // baseline width off the always-populated branchVals.
-  const hoverBranchVals = useMemo(
-    () => (resolutions.width.state === "active" ? branchVals : null),
-    [resolutions.width, branchVals],
-  )
-
-  // By-value color, null-when-off like flowVals above - a bus's net signed
-  // sum, an edge's own value, each run through its own colormap's domain.
-  const busColorVals = useMemo(
-    () => (resolutions.buscolor.state === "active" && geo ? busColorValues(geo, busColorTable) : null),
-    [resolutions.buscolor, geo, busColorTable],
-  )
-  const branchColorVals = useMemo(
-    () => (resolutions.branchcolor.state === "active" && geo ? branchValues(geo, branchColorTable) : null),
-    [resolutions.branchcolor, geo, branchColorTable],
-  )
-  const busColorScale = useMemo(
-    () => (busColorVals ? colorScale(busColorVals, busColormap) : null),
-    [busColorVals, busColormap],
-  )
-  const branchColorScale = useMemo(
-    () => (branchColorVals ? colorScale(branchColorVals, branchColormap) : null),
-    [branchColorVals, branchColormap],
-  )
-  const busColorRgb = useMemo(
-    () => (busColorVals && busColorScale ? busColorVals.map((v) => (v === null ? null : busColorScale.rgb(v))) : null),
-    [busColorVals, busColorScale],
-  )
-  const edgeColorRgb = useMemo(
-    () =>
-      branchColorVals && branchColorScale
-        ? branchColorVals.map((v) => (v === null ? null : branchColorScale.rgb(v)))
-        : null,
-    [branchColorVals, branchColorScale],
-  )
 
   const noCoords = !!geo && geo.carriers.length > 0 && geo.locations.name.length === 0
   const hasGeometry = !!geo && geo.edges.geometry.some((g) => g !== null)
@@ -184,329 +99,39 @@ export default function MapView({ networkId }: { networkId: string }) {
 
   /** The map + lasso surface, made focusable so Escape can be scoped to it. */
   const surfaceRef = useRef<HTMLDivElement>(null)
+  const mode = mapState.mode
   const map = useMaplibre({ version, style, mode, geo })
 
-  const [hover, setHover] = useState<HoverState | null>(null)
-  const hoverCardRef = useRef<HTMLDivElement>(null)
-  // The card anchors at pointer+12px, then flips to the other side of the
-  // pointer along whichever axis would otherwise push it past the map
-  // container's edge - measured against the card's actual rendered size, so
-  // content-dependent height (a bus card's breakdown rows vs. an edge card's
-  // fixed three lines) is accounted for rather than an assumed constant.
-  const [cardOffset, setCardOffset] = useState<{ left: number; top: number }>({ left: 0, top: 0 })
-  useLayoutEffect(() => {
-    const container = map.containerRef.current
-    const card = hoverCardRef.current
-    if (!hover || !container || !card) return
-    const containerWidth = container.clientWidth
-    const containerHeight = container.clientHeight
-    const left = hover.x + 12 + card.offsetWidth > containerWidth ? hover.x - 12 - card.offsetWidth : hover.x + 12
-    const top = hover.y + 12 + card.offsetHeight > containerHeight ? hover.y - 12 - card.offsetHeight : hover.y + 12
-    setCardOffset({ left: Math.max(0, left), top: Math.max(0, top) })
-  }, [hover, map.containerRef])
-  const [query, setQuery] = useState("")
-  const [lassoPoints, setLassoPoints] = useState<[number, number][]>([])
-  const lassoDragging = useRef(false)
+  // Bridges last render's glyphs into useMapSelection (called first, so
+  // onMapClick's identity stays stable) - refreshed right below, well before
+  // a click could land on the stale value.
+  const glyphsRef = useRef<BusGlyph[]>([])
+  const selection = useMapSelection({ mapState, setMapState, setTabState, geo, glyphs: glyphsRef.current, map })
 
-  const maxTotal = useMemo(
-    () => maxVisibleTotal(glyphs.map((g) => ({ x: g.x, y: g.y, total: glyphSize(g) })), map.viewBounds),
-    [glyphs, map.viewBounds],
-  )
-  // Edge width is a magnitude source - a signed value's width uses |value|
-  // unconditionally, scaled against the largest magnitude in view. Shares
-  // layers.ts's own maxAbs so the map and the legend's magnitude scale never
-  // drift apart.
-  const maxBranchValue = useMemo(() => maxAbs(branchVals), [branchVals])
+  const layers = useMapLayers({
+    geo,
+    tables,
+    encoding,
+    selection,
+    mode,
+    pathGeometry: mapState.geometry,
+    zoom: map.zoom,
+    viewBounds: map.viewBounds,
+    isDark,
+    colorFor,
+    nameFor,
+  })
+  glyphsRef.current = layers.glyphs
 
-  const layers = useMemo(
-    () =>
-      geo
-        ? buildLayers({
-            geo,
-            glyphs,
-            branchValues: branchVals,
-            maxTotal,
-            scale,
-            zoom: map.zoom,
-            selection,
-            selectedBranch,
-            hidden,
-            dim: mode === "lasso",
-            colorFor,
-            isDark,
-            split: splitActive,
-            flowValues: flowVals,
-            mono,
-            busColorRgb,
-            edgeColorRgb,
-            pathGeometry: mapState.geometry,
-          })
-        : [],
-    [
-      geo,
-      glyphs,
-      branchVals,
-      maxTotal,
-      scale,
-      map.zoom,
-      selection,
-      selectedBranch,
-      hidden,
-      mode,
-      colorFor,
-      isDark,
-      splitActive,
-      flowVals,
-      mono,
-      busColorRgb,
-      edgeColorRgb,
-      mapState.geometry,
-    ],
-  )
+  useOverlayProps(map, layers.layers, selection.onMapHover, selection.onMapClick)
 
-  const onMapHover = useCallback<HoverHandler>((info) => {
-    if (!info.object) {
-      setHover(null)
-      return
-    }
-    const row = info.object as PickedRow
-    if (info.layer?.id === "pies" || info.layer?.id === "dots") {
-      setHover({ target: { kind: "bus", index: row.i }, x: info.x, y: info.y })
-      return
-    }
-    if (isEdgeLayer(info.layer?.id)) {
-      setHover({ target: { kind: "edge", index: row.i }, x: info.x, y: info.y })
-      return
-    }
-    setHover(null)
-  }, [])
-
-  const onMapClick = useCallback<ClickHandler>(
-    (info, event) => {
-      if (mode !== "pan" || !geo) return
-      const shift = (event.srcEvent as MouseEvent | undefined)?.shiftKey ?? false
-      if (!info.object) {
-        setMapState({ selection: [], branch: "" })
-        return
-      }
-      const row = info.object as PickedRow
-      if (isEdgeLayer(info.layer?.id)) {
-        const branch = { component: geo.edges.component[row.i], name: geo.edges.name[row.i] }
-        setMapState({ branch: branchKeyOf(branch), selection: [] })
-        return
-      }
-      if (info.layer?.id === "pies" || info.layer?.id === "dots") {
-        const glyph = glyphs[row.i]
-        if (!glyph) return
-        setMapState({ selection: [...click(selection, glyph.location, shift)] })
-      }
-    },
-    [mode, geo, selection, glyphs, setMapState],
-  )
-
-  useOverlayProps(map, layers, onMapHover, onMapClick)
-
-  // A carrier switch (or any refetch) swaps `geo` for a payload with its own
-  // index space. A hover card's `index` would otherwise point at whatever row
-  // now sits at that position in the new payload, right or wrong.
-  useEffect(() => {
-    setHover(null)
-  }, [geo])
-
-  // Scoped to the map surface itself (focused on interaction below), not a
-  // window listener. An Escape that closes the search popover's input, a
-  // dialog elsewhere, or lands in another split-view MapView must not clear
-  // this one's selection, only an Escape actually aimed at this map.
-  const onSurfaceKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== "Escape") return
-    setMapState({ selection: [], branch: "" })
-  }
+  const busUnit = layers.legend.busUnit ?? ""
+  const branchUnit = layers.legend.branchUnit ?? ""
+  const flowUnit = layers.legend.flowUnit ?? ""
 
   const focusSurface = () => surfaceRef.current?.focus()
 
-  const screenPoint = (e: { clientX: number; clientY: number }): [number, number] => {
-    const rect = map.containerRef.current!.getBoundingClientRect()
-    return [e.clientX - rect.left, e.clientY - rect.top]
-  }
-
-  const onLassoDown = (e: React.PointerEvent<SVGSVGElement>) => {
-    e.currentTarget.setPointerCapture(e.pointerId)
-    lassoDragging.current = true
-    setLassoPoints([screenPoint(e)])
-  }
-
-  const onLassoMove = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (!lassoDragging.current) return
-    setLassoPoints((pts) => [...pts, screenPoint(e)])
-  }
-
-  /** A pointer lost mid-drag (touch scroll takeover, browser gesture), reset
-   * the same as pointer-up, minus committing anything to the selection. */
-  const onLassoCancel = () => {
-    lassoDragging.current = false
-    setLassoPoints([])
-  }
-
-  const onLassoUp = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (!lassoDragging.current || !map.mapRef.current || !geo) {
-      lassoDragging.current = false
-      setLassoPoints([])
-      return
-    }
-    lassoDragging.current = false
-    const mapInstance = map.mapRef.current
-    const polygon: LngLat[] = lassoPoints.map(([x, y]) => {
-      const ll = mapInstance.unproject([x, y])
-      return [ll.lng, ll.lat]
-    })
-    setLassoPoints([])
-    if (polygon.length < 3) return
-    const hits = lassoHits(geo, polygon)
-    setMapState({ selection: [...lasso(selection, hits, e.shiftKey)] })
-  }
-
-  const hits = useMemo(() => {
-    if (!geo || !query.trim()) return []
-    const q = query.trim().toLowerCase()
-    const out: string[] = []
-    for (const name of geo.locations.name) {
-      if (!name.toLowerCase().includes(q)) continue
-      out.push(name)
-      if (out.length >= 8) break
-    }
-    return out
-  }, [geo, query])
-
-  const onSearchPick = useCallback(
-    (loc: string) => {
-      setMapState({ selection: [...click(clear(), loc, false)] })
-      if (!geo || !map.mapRef.current) return
-      const idx = geo.locations.name.indexOf(loc)
-      if (idx < 0) return
-      const mapInstance = map.mapRef.current
-      mapInstance.flyTo({ center: [geo.locations.x[idx], geo.locations.y[idx]], zoom: Math.max(mapInstance.getZoom(), 7) })
-    },
-    [geo, setMapState, map.mapRef],
-  )
-
-  const toggleHiddenLayer = useCallback(
-    (key: BranchKey) => {
-      const next = new Set(hidden)
-      if (next.has(key)) next.delete(key)
-      else next.add(key)
-      setMapState({ hidden: [...next] })
-    },
-    [hidden, setMapState],
-  )
-
-  // The catalog is the unit source - a locked or unresolved channel has no unit.
-  const busUnit = channelUnit(resolutions.size)
-  const branchUnit = channelUnit(resolutions.width)
-  const flowUnit = channelUnit(resolutions.flow)
-
-  const toggleHiddenCarrier = useCallback(
-    (carrierId: string) => {
-      const next = new Set(hiddenCarriers)
-      if (next.has(carrierId)) next.delete(carrierId)
-      else next.add(carrierId)
-      setMapState({ hiddenCarriers: [...next] })
-    },
-    [hiddenCarriers, setMapState],
-  )
-
-  const legendTitle = channelLabel(resolutions.size) ?? ""
-  // Carrier entries only make sense once the glyph is actually grouped by
-  // carrier (an active statistic with pies on) - a mono or off size draws no
-  // per-carrier breakdown to key a swatch list to.
-  const legendEntries = useMemo(
-    () =>
-      grouped
-        ? glyphCarriers(busTable).map((c) => ({
-            carrier: c,
-            name: nameFor(c),
-            color: colorFor(c),
-            hidden: hiddenCarriers.has(c),
-          }))
-        : [],
-    [grouped, busTable, hiddenCarriers, nameFor, colorFor],
-  )
-  // The legend cell clamps the glyph scale to [0.5, 1], since a larger card
-  // outgrows its fixed reference cell and below half scale the two reference
-  // labels collide. The drawn sizes stay true to the map: capping the max
-  // totals by (legendScale/scale)^2 picks reference values whose map-scale
-  // radii fit the cell, since both encodings are sqrt-scaled.
-  const legendScale = Math.min(Math.max(scale, 0.5), 1)
-  const legendCap = (legendScale / scale) ** 2
-  const legendRefs = useMemo(() => {
-    const refs = legendReferences(
-      maxTotal * legendCap,
-      maxBranchValue * legendCap,
-      MAX_RADIUS_PX * legendScale,
-      MAX_WIDTH_PX * legendScale,
-    )
-    return {
-      circles: resolutions.size.state === "active" ? refs.circles : [],
-      line: resolutions.width.state === "active" ? refs.line : null,
-    }
-  }, [maxTotal, maxBranchValue, legendCap, legendScale, resolutions.size, resolutions.width])
-
-  const colorbars = useMemo(() => {
-    const bars: LegendColorbar[] = []
-    if (resolutions.buscolor.state === "active" && busColorScale) {
-      bars.push({
-        label: channelLabel(resolutions.buscolor) ?? "",
-        unit: channelUnit(resolutions.buscolor),
-        min: busColorScale.min,
-        max: busColorScale.max,
-        gradient: busColorScale.gradient,
-      })
-    }
-    if (resolutions.branchcolor.state === "active" && branchColorScale) {
-      bars.push({
-        label: channelLabel(resolutions.branchcolor) ?? "",
-        unit: channelUnit(resolutions.branchcolor),
-        min: branchColorScale.min,
-        max: branchColorScale.max,
-        gradient: branchColorScale.gradient,
-      })
-    }
-    return bars
-  }, [resolutions.buscolor, busColorScale, resolutions.branchcolor, branchColorScale])
-  const hasLegendContent =
-    legendEntries.length > 0 || legendRefs.circles.length > 0 || legendRefs.line !== null || colorbars.length > 0
-
-  // A single location resolves to its bus, several to a set, an edge (only
-  // once no location is selected - see the selectionCount comment above) to
-  // its branch. Null when nothing is selected, which unmounts the panel.
-  const inspectorTarget: InspectorTarget | null = useMemo(() => {
-    if (!geo) return null
-    if (selection.size === 1) {
-      const [location] = selection
-      const index = geo.locations.name.indexOf(location)
-      return index >= 0 ? { kind: "bus", index } : null
-    }
-    if (selection.size > 1) return { kind: "set", locations: [...selection] }
-    if (selectedBranch) {
-      const index = geo.edges.name.findIndex(
-        (name, i) => geo.edges.component[i] === selectedBranch.component && name === selectedBranch.name,
-      )
-      return index >= 0 ? { kind: "branch", index } : null
-    }
-    return null
-  }, [geo, selection, selectedBranch])
-
-  const onInspectorSelect = useCallback(
-    (location: string) => setMapState({ selection: [...click(clear(), location, false)] }),
-    [setMapState],
-  )
-
-  const onShowInTables = useCallback(
-    (component: string, row: string) =>
-      setTabState({ view: "tables", component, row, [`tables:${component}`]: { search: row, offset: 0 } }),
-    [setTabState],
-  )
-
-  const firstError = error ?? metricsError ?? sourcesError ?? timeError ?? tablesError
+  const firstError = error ?? metricsError ?? sourcesError ?? timeError ?? tables.error
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden">
@@ -527,8 +152,8 @@ export default function MapView({ networkId }: { networkId: string }) {
         onBusColormap={onBusColormap}
         branchColormap={branchColormap}
         onBranchColormap={onBranchColormap}
-        selectionCount={selectionCount}
-        onClearSelection={clearSelection}
+        selectionCount={selection.selectionCount}
+        onClearSelection={selection.clearSelection}
       />
       <div className="relative min-h-0 flex-1 overflow-hidden">
         <div
@@ -536,7 +161,7 @@ export default function MapView({ networkId }: { networkId: string }) {
           tabIndex={-1}
           className="absolute inset-0 outline-none"
           onPointerDown={focusSurface}
-          onKeyDown={onSurfaceKeyDown}
+          onKeyDown={selection.onSurfaceKeyDown}
         >
           {/* maplibre's stylesheet forces position relative on its container,
               which beats the absolute class, so size it explicitly. */}
@@ -545,14 +170,14 @@ export default function MapView({ networkId }: { networkId: string }) {
           {mode === "lasso" && (
             <svg
               className="absolute inset-0 h-full w-full cursor-crosshair touch-none"
-              onPointerDown={onLassoDown}
-              onPointerMove={onLassoMove}
-              onPointerUp={onLassoUp}
-              onPointerCancel={onLassoCancel}
+              onPointerDown={selection.lasso.onDown}
+              onPointerMove={selection.lasso.onMove}
+              onPointerUp={selection.lasso.onUp}
+              onPointerCancel={selection.lasso.onCancel}
             >
-              {lassoPoints.length > 1 && (
+              {selection.lasso.points.length > 1 && (
                 <polyline
-                  points={lassoPoints.map(([x, y]) => `${x},${y}`).join(" ")}
+                  points={selection.lasso.points.map(([x, y]) => `${x},${y}`).join(" ")}
                   className="fill-primary/15 stroke-primary"
                   strokeWidth={1.5}
                 />
@@ -590,21 +215,21 @@ export default function MapView({ networkId }: { networkId: string }) {
               </div>
             )}
 
-            {geo && inspectorTarget && (
+            {geo && selection.inspectorTarget && (
               <MapInspector
-                target={inspectorTarget}
+                target={selection.inspectorTarget}
                 geo={geo}
                 metrics={metrics}
-                busTable={busTable}
-                flowVals={flowVals}
+                busTable={tables.busTable}
+                flowVals={layers.flowVals}
                 split={splitActive}
                 busUnit={busUnit}
                 flowUnit={flowUnit}
                 colorFor={colorFor}
                 nameFor={nameFor}
-                onSelect={onInspectorSelect}
-                onClose={clearSelection}
-                onShowInTables={onShowInTables}
+                onSelect={selection.onInspectorSelect}
+                onClose={selection.clearSelection}
+                onShowInTables={selection.onShowInTables}
               />
             )}
           </div>
@@ -615,11 +240,11 @@ export default function MapView({ networkId }: { networkId: string }) {
                 mode={mode}
                 onMode={(m) => setMapState({ mode: m })}
                 onFit={map.fit}
-                search={{ query, onQuery: setQuery, hits, onPick: onSearchPick }}
+                search={selection.search}
                 layers={{
                   keys: branchKeys(geo),
-                  hidden,
-                  onToggle: toggleHiddenLayer,
+                  hidden: selection.hidden,
+                  onToggle: selection.toggleHiddenLayer,
                   hasGeometry,
                   geometry: mapState.geometry,
                   onGeometry: (v) => setMapState({ geometry: v }),
@@ -630,37 +255,37 @@ export default function MapView({ networkId }: { networkId: string }) {
             </div>
           )}
 
-          {geo && hasLegendContent && (
+          {geo && layers.legend.hasContent && (
             <div className="pointer-events-auto">
               <MapLegend
-                title={legendTitle}
+                title={layers.legend.title}
                 unit={busUnit}
                 lineUnit={branchUnit}
-                entries={legendEntries}
-                onToggle={toggleHiddenCarrier}
-                references={legendRefs}
+                entries={layers.legend.entries}
+                onToggle={selection.toggleHiddenCarrier}
+                references={layers.legend.references}
                 split={splitActive}
-                maxRadiusPx={MAX_RADIUS_PX * legendScale}
-                colorbars={colorbars}
+                maxRadiusPx={MAX_RADIUS_PX * layers.legend.scale}
+                colorbars={layers.legend.colorbars}
               />
             </div>
           )}
 
-          {hover && geo && (
+          {selection.hover && geo && (
             <MapHoverCard
-              ref={hoverCardRef}
-              target={hover.target}
+              ref={selection.hoverCardRef}
+              target={selection.hover.target}
               geo={geo}
-              busTable={busTable}
-              branchVals={hoverBranchVals}
-              flowVals={flowVals}
+              busTable={tables.busTable}
+              branchVals={layers.hoverBranchVals}
+              flowVals={layers.flowVals}
               busUnit={busUnit}
               branchUnit={branchUnit}
               flowUnit={flowUnit}
               colorFor={colorFor}
               nameFor={nameFor}
               className="pointer-events-none"
-              style={{ left: cardOffset.left, top: cardOffset.top }}
+              style={{ left: selection.cardOffset.left, top: selection.cardOffset.top }}
             />
           )}
         </div>
