@@ -308,10 +308,19 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
   // toast. The guard also makes this effect loop-safe: `apply(fetched)` sets
   // `current.current.updated_at` to the token just adopted, so the identical
   // condition is false on the re-run this effect's own `apply` triggers.
+  //
+  // `saveError` alone is not enough on the very first run after a mount that
+  // restored a stash: the seed effect above calls `setSaveError` but that
+  // state does not take effect until the next render, so this effect (run in
+  // the same flush, right after the seed effect) would still read the stale,
+  // pre-restore `null`. `peekStash` is synchronous and reflects the restore
+  // immediately, so it is what actually stops a fresher fetch from
+  // clobbering the just-restored stash on that first pass.
   useEffect(() => {
     if (!fetched || seeded.current !== fetched.id) return
     if (!(fetched.updated_at > (current.current?.updated_at ?? ""))) return
     if (pending.current || save.isPending || saveError) return
+    if (peekStash(fetched.id)) return
     apply(fetched)
     const liveEditor = editorRef.current
     if (liveEditor && !liveEditor.isDestroyed) {

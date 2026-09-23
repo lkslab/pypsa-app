@@ -9,7 +9,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { useDirtyStore } from "@/stores/dirty"
-import { clearStash, peekStash } from "@/stores/report-drafts"
+import { clearStash, peekStash, stashDraft } from "@/stores/report-drafts"
 import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import type { ReportResponse } from "@/lib/api/client"
 import { useReportDoc } from "./use-report-doc"
@@ -544,6 +544,48 @@ describe("useReportDoc", () => {
       await vi.advanceTimersByTimeAsync(5000)
     })
     expect(puts()).toHaveLength(0)
+  })
+
+  it("keeps a just-restored stash over an idle adoption racing it on the same mount", async () => {
+    // A stash from an earlier lost-conflict edit, carrying an older token
+    // (T0). The GET this mount issues returns a strictly newer token (T2) —
+    // the assistant saved again while the tab was closed. The seed effect
+    // restores the stash and calls `setSaveError`, but that state hasn't
+    // flushed by the time the idle-adoption effect runs in the same pass, so
+    // only a synchronous check (peeking the stash directly) can stop it from
+    // clobbering the just-restored content with the fresher fetch.
+    stashDraft("r1", {
+      report: report({ markdown: "Mine, unsaved.", updated_at: "2026-08-04T10:30:00" }),
+      error: "This report changed elsewhere. Your edit was not saved.",
+    })
+    http.route(
+      "/api/v1/reports/r1",
+      report({ markdown: "From elsewhere, twice.", updated_at: "2026-08-04T12:00:00" }),
+    )
+
+    const { result } = setup()
+    await waitFor(() => expect(result.current.editor).toBeTruthy())
+
+    // Adoption must be skipped: the stash wins over the fresher fetch.
+    expect(result.current.editor?.getText()).toContain("Mine, unsaved.")
+    expect(result.current.editor?.getText()).not.toContain("From elsewhere, twice.")
+    expect(result.current.saveState).toBe("error")
+
+    // A retry sends the stash's own (now stale) token, so it 409s against
+    // what the server actually holds — the existing conflict path, not a
+    // silent overwrite, is what must resolve this.
+    http.reply(
+      { detail: { message: "changed", report: report({ markdown: "From elsewhere, twice.", updated_at: "2026-08-04T12:00:00" }) } },
+      409,
+    )
+    await act(async () => {
+      result.current.retry()
+      await vi.advanceTimersByTimeAsync(100)
+    })
+
+    await waitFor(() => expect(result.current.report?.markdown).toBe("From elsewhere, twice."))
+    expect(result.current.editor?.getText()).toContain("From elsewhere, twice.")
+    expect(result.current.editor?.getText()).not.toContain("Mine, unsaved.")
   })
 
   it("renames through the same debounced save", async () => {
