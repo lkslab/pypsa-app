@@ -1,7 +1,9 @@
 /**
- * The report schema, StarterKit prose, tables, images, and the five directive nodes, all
+ * The report schema, StarterKit prose, tables, images, and the six directive nodes, all
  * round-tripped through `@tiptap/markdown` via each node's `markdownTokenName` /
- * `parseMarkdown` / `renderMarkdown` / `markdownTokenizer`. Heading levels are widened to
+ * `parseMarkdown` / `renderMarkdown` / `markdownTokenizer`. `entityRef` is the odd one out,
+ * an inline atom (`:run{id="…"}`) rather than a block leaf/container directive; see
+ * `entity-ref-node.ts` for why it needs its own inline-level tokenizer. Heading levels are widened to
  * the full 1-6 even though only H2/H3 ever get inserted, because the markdown parser keeps
  * a heading's real level regardless of `levels`, and `renderHTML` draws any level missing
  * from that list as `levels[0]`, so a narrower range would misrender content it still
@@ -35,6 +37,7 @@ import Suggestion, { type SuggestionProps } from "@tiptap/suggestion"
 import { SlashMenu, type SlashMenuProps } from "../SlashMenu"
 import { SLASH_ITEMS, type SlashItem } from "../slash-items"
 import { CalloutNode } from "./callout"
+import { EntityRefNode } from "./entity-ref-node"
 import { FigureDirective } from "./figure-node"
 import { HtmlComment } from "./html-comment"
 import { PlotDirective } from "./plot-node"
@@ -54,6 +57,7 @@ export function reportExtensions(opts: { placeholder?: string; slashMenu?: boole
     RowContainer,
     UnknownDirective,
     HtmlComment,
+    EntityRefNode,
     Markdown,
     Placeholder.configure({ placeholder: opts.placeholder }),
     ...(opts.slashMenu ? [SlashCommand] : []),
