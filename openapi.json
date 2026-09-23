@@ -409,17 +409,6 @@
    },
    "AgentLLMSettingsResponse": {
     "properties": {
-     "api_key": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Api Key"
-     },
      "base_url": {
       "title": "Base Url",
       "type": "string"
@@ -428,18 +417,14 @@
       "title": "Configured",
       "type": "boolean"
      },
-     "models": {
-      "items": {
-       "type": "string"
-      },
-      "title": "Models",
-      "type": "array"
+     "has_api_key": {
+      "title": "Has Api Key",
+      "type": "boolean"
      }
     },
     "required": [
-     "models",
-     "api_key",
      "base_url",
+     "has_api_key",
      "configured"
     ],
     "title": "AgentLLMSettingsResponse",
@@ -468,20 +453,6 @@
        }
       ],
       "title": "Base Url"
-     },
-     "models": {
-      "anyOf": [
-       {
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Models"
      }
     },
     "title": "AgentLLMSettingsUpdate",
@@ -672,6 +643,109 @@
      "created_at"
     ],
     "title": "AgentMessageResponse",
+    "type": "object"
+   },
+   "AgentModelEntry": {
+    "properties": {
+     "available": {
+      "title": "Available",
+      "type": "boolean"
+     },
+     "context_length": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Context Length"
+     },
+     "default": {
+      "title": "Default",
+      "type": "boolean"
+     },
+     "enabled": {
+      "title": "Enabled",
+      "type": "boolean"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "context_length",
+     "enabled",
+     "default",
+     "available"
+    ],
+    "title": "AgentModelEntry",
+    "type": "object"
+   },
+   "AgentModelUpdate": {
+    "properties": {
+     "default": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Default"
+     },
+     "enabled": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Enabled"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id"
+    ],
+    "title": "AgentModelUpdate",
+    "type": "object"
+   },
+   "AgentModelsResponse": {
+    "properties": {
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     },
+     "models": {
+      "items": {
+       "$ref": "#/components/schemas/AgentModelEntry"
+      },
+      "title": "Models",
+      "type": "array"
+     }
+    },
+    "required": [
+     "models",
+     "error"
+    ],
+    "title": "AgentModelsResponse",
     "type": "object"
    },
    "AgentMonitorArm": {
@@ -14653,7 +14727,7 @@
   },
   "/api/v1/settings/agent-llm": {
    "get": {
-    "description": "The resolved agent LLM settings for this user, with plaintext key for the UI.",
+    "description": "The resolved connection. Never returns the key, only whether one is set.",
     "operationId": "get_agent_llm_settings_api_v1_settings_agent_llm_get",
     "responses": {
      "200": {
@@ -14673,7 +14747,7 @@
     ]
    },
    "put": {
-    "description": "Set or clear each override. A null field clears it back to the default.",
+    "description": "Set or clear each override. A null field clears it back to env.\n\nA base URL change drops every curated model, since the enabled set only\never describes one provider.",
     "operationId": "update_agent_llm_settings_api_v1_settings_agent_llm_put",
     "requestBody": {
      "content": {
@@ -14708,6 +14782,90 @@
      }
     },
     "summary": "Update Agent Llm Settings",
+    "tags": [
+     "settings"
+    ]
+   }
+  },
+  "/api/v1/settings/agent-models": {
+   "get": {
+    "description": "The endpoint's catalogue merged with the curated rows.",
+    "operationId": "get_agent_models_api_v1_settings_agent_models_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "refresh",
+      "required": false,
+      "schema": {
+       "default": false,
+       "title": "Refresh",
+       "type": "boolean"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentModelsResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Agent Models",
+    "tags": [
+     "settings"
+    ]
+   },
+   "patch": {
+    "description": "Enable, disable or star one model.",
+    "operationId": "patch_agent_model_api_v1_settings_agent_models_patch",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AgentModelUpdate"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentModelsResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Patch Agent Model",
     "tags": [
      "settings"
     ]

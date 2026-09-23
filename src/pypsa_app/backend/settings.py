@@ -493,21 +493,6 @@ class Settings(BaseSettings):
             "depends_on": "agent_service_url",
         },
     )
-    agent_llm_models: str = Field(
-        default="z-ai/glm-5.3-flash",
-        description=(
-            "Comma-separated model names users may pick for the assistant. "
-            "The first entry is the default. Left unset (or blank) with a "
-            "non-default AGENT_LLM_BASE_URL, the list is discovered from the "
-            "provider's /models endpoint instead. Planned to become an admin "
-            "setting."
-        ),
-        json_schema_extra={
-            "server_only": True,
-            "category": "Agent",
-            "depends_on": "agent_service_url",
-        },
-    )
     agent_llm_api_key: str | None = Field(
         default=None,
         description="API key for the LLM provider. Optional for local endpoints.",
@@ -522,9 +507,7 @@ class Settings(BaseSettings):
         description=(
             "OpenAI-compatible API base URL. OpenRouter by default, which "
             "reaches every provider through one key. "
-            "OpenAI: https://api.openai.com/v1/. Ollama: http://localhost:11434/v1. "
-            "A non-default value with no configured model list makes the "
-            "assistant discover its models from this endpoint's /models."
+            "OpenAI: https://api.openai.com/v1/. Ollama: http://localhost:11434/v1."
         ),
         json_schema_extra={
             "server_only": True,
@@ -605,15 +588,6 @@ class Settings(BaseSettings):
             "depends_on": "agent_service_url",
         },
     )
-
-    @property
-    def resolved_agent_models(self) -> list[str]:
-        """Allowed assistant models. The first entry is the default.
-
-        The single consumption point for the allowlist, so a future admin
-        setting only has to replace this property.
-        """
-        return [m.strip() for m in self.agent_llm_models.split(",") if m.strip()]
 
     @property
     def agent_enabled(self) -> bool:

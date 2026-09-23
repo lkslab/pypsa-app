@@ -45,7 +45,7 @@ PyPSA App
 - `projects.py`: Project routes. A project owns its contents, so deleting one takes them with it.
 - `reports.py`: Report CRUD.
 - `runs.py`: Workflow run routes.
-- `settings.py`: Agent LLM settings routes, scoped to the current user.
+- `settings.py`: The instance-wide assistant connection and its curated model catalogue.
 - `tasks.py`: Status and listing endpoints for background tasks
 - `version.py`: Version information endpoints
 - `workflows.py`: The curated workflow catalog, for the frontend's model dropdown
@@ -153,7 +153,7 @@ Pydantic schemas for API request/response models.
 - `project.py`: Project request and response schemas
 - `report.py`: Report schemas: metadata in the row, the markdown body in a workdir file.
 - `run.py`: Run response schemas
-- `settings.py`: Runtime settings request/response schemas.
+- `settings.py`: Instance-wide assistant connection and curated-model schemas.
 - `task.py`: Task response schemas
 - `version.py`: Version response schemas
 
@@ -166,7 +166,7 @@ Pydantic schemas for API request/response models.
 - `record.py`: The app's only door to `datarecord`.
 - `refs.py`: Builders for inline reference directives like `:run{id="..."}`, distinct from the block `::plot{...}` directives in `services/plots/service.py`.
 - `report.py`: Reports: owns the row+file invariant, plus response assembly.
-- `runtime_settings.py`: Generic runtime settings store and agent LLM config resolution.
+- `runtime_settings.py`: Generic global key-value settings store.
 - `users.py`: Users service: admin list/stats/create/role/approve/reset/disable/enable/delete.
 
 ### src/pypsa_app/backend/services/agent
@@ -181,6 +181,7 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `errors.py`: Agent-session errors shared across modules that would otherwise cycle.
 - `figures.py`: Figures a turn drops into chat.
 - `history.py`: Turn a session's message log into the agent service's history entries.
+- `llm.py`: The instance-wide assistant connection and its curated model catalogue.
 - `monitors.py`: The monitor state machine (arm, evaluate, expire, claim).
 - `resume.py`: Deliver a settled monitor's outcome into its session as a fresh turn.
 - `session.py`: Agent session lifecycle outside the routes, so the project cascade can reuse it.

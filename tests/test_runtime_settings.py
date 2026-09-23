@@ -1,15 +1,27 @@
-"""Runtime settings store and the local-only agent LLM settings API."""
+"""The instance-wide assistant connection and curated-model routes.
+
+Every case that exercises curation goes through HTTP, `/models` faked by the
+hand-rolled `httpx.Client` stub below (the seam this suite has always used).
+Authorization uses the same 401/403 ladder as the other admin-gated routers
+(`test_admin_authorization.py`); the local-mode fixture proves every route
+also works through the synthetic admin with no auth header at all.
+"""
 
 from typing import Self
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import pypsa_app.backend.settings as settings_module
+from pypsa_app.backend.api.routes import settings as settings_routes
+from pypsa_app.backend.auth.authenticate import _auth_disabled_user_id
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.services import runtime_settings
+from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.settings import Settings
+from tests.helpers.users import add_user, anonymous, authenticate_as
 
 API = "/api/v1"
 
@@ -25,8 +37,18 @@ def local_app(tmp_path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(
         settings_module.settings, "database_url", f"sqlite:///{tmp_path}/test.db"
     )
+    # The synthetic-admin id is process-lifetime @lru_cache, so a later test's
+    # fresh database must not resolve identity against an earlier one's row.
+    _auth_disabled_user_id.cache_clear()
     with TestClient(create_app()) as client:
         yield client
+
+
+@pytest.fixture
+def app(app_factory) -> FastAPI:
+    """A server-mode app with only the settings router, an admin authenticated
+    by default (app_factory's own synthetic user)."""
+    return app_factory((settings_routes.router, "/settings"))
 
 
 def _install_fake_models(monkeypatch: pytest.MonkeyPatch, payload: dict) -> dict:
@@ -78,13 +100,11 @@ def _install_failing_models(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("httpx.Client", _Client)
 
 
-def _mark_env_models(monkeypatch: pytest.MonkeyPatch, *, configured: bool) -> None:
-    """Toggle whether AGENT_LLM_MODELS counts as set in the environment."""
+def _mark_base_url_set_via_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Simulate AGENT_LLM_BASE_URL set in the environment (a keyless local
+    endpoint), so a connection resolves with no saved override at all."""
     fields = set(settings_module.settings.model_fields_set)
-    if configured:
-        fields.add("agent_llm_models")
-    else:
-        fields.discard("agent_llm_models")
+    fields.add("agent_llm_base_url")
     monkeypatch.setattr(settings_module.settings, "__pydantic_fields_set__", fields)
 
 
@@ -92,238 +112,349 @@ def _mark_env_models(monkeypatch: pytest.MonkeyPatch, *, configured: bool) -> No
 def _isolate_discovery(monkeypatch: pytest.MonkeyPatch):
     """Empty the discovery cache each side of a test and default the fetch to a
     no-network stub, so no test reaches a real provider or leaks cache state."""
-    runtime_settings._discovery_cache.clear()
+    llm._discovery_cache.clear()
     _install_fake_models(monkeypatch, {"data": []})
     yield
-    runtime_settings._discovery_cache.clear()
+    llm._discovery_cache.clear()
 
 
-def test_get_shows_defaults_and_unconfigured(local_app: TestClient) -> None:
+def _by_id(body: dict) -> dict[str, dict]:
+    return {m["id"]: m for m in body["models"]}
+
+
+# --- authorization (server mode) --------------------------------------------
+
+SETTINGS_ROUTES = [
+    ("GET", "/settings/agent-llm"),
+    ("PUT", "/settings/agent-llm"),
+    ("GET", "/settings/agent-models"),
+    ("PATCH", "/settings/agent-models"),
+]
+
+
+def _body_for(method: str) -> dict | None:
+    if method == "PUT":
+        return {"base_url": None}
+    if method == "PATCH":
+        return {"id": "some-model", "enabled": True}
+    return None
+
+
+@pytest.mark.parametrize(("method", "path"), SETTINGS_ROUTES)
+def test_settings_routes_refuse_anonymous(method: str, path: str, app: FastAPI) -> None:
+    anonymous(app)
+
+    res = TestClient(app).request(method, path, json=_body_for(method))
+
+    assert res.status_code == 401
+
+
+@pytest.mark.parametrize(("method", "path"), SETTINGS_ROUTES)
+def test_settings_routes_refuse_a_signed_in_non_admin(
+    method: str, path: str, app: FastAPI, db
+) -> None:
+    authenticate_as(app, add_user(db))
+
+    res = TestClient(app).request(method, path, json=_body_for(method))
+
+    assert res.status_code == 403
+
+
+# --- connection GET/PUT (local mode, synthetic admin) -----------------------
+
+
+def test_get_shows_unconfigured_defaults(local_app: TestClient) -> None:
     res = local_app.get(f"{API}/settings/agent-llm")
 
     assert res.status_code == 200, res.text
     body = res.json()
-    assert body["models"] == ["z-ai/glm-5.3-flash"]
-    assert body["api_key"] is None
     assert body["base_url"] == "https://openrouter.ai/api/v1"
+    assert body["has_api_key"] is False
     assert body["configured"] is False
 
 
-def test_put_api_key_persists_and_survives_new_session(local_app: TestClient) -> None:
+def test_get_agent_llm_never_leaks_the_key(local_app: TestClient) -> None:
+    put_res = local_app.put(f"{API}/settings/agent-llm", json={"api_key": "sk-secret"})
+
+    assert "sk-secret" not in put_res.text
+    assert put_res.json()["has_api_key"] is True
+
+    get_res = local_app.get(f"{API}/settings/agent-llm")
+    assert "sk-secret" not in get_res.text
+
+
+def test_put_api_key_persists_and_survives_new_session(
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _install_fake_models(monkeypatch, {"data": [{"id": "llama3"}]})
+
     res = local_app.put(f"{API}/settings/agent-llm", json={"api_key": "sk-secret"})
 
     assert res.status_code == 200, res.text
     body = res.json()
-    assert body["api_key"] == "sk-secret"
+    assert body["has_api_key"] is True
     assert body["configured"] is True
-
-    # A fresh session sees the stored override, simulating a restart.
     with new_session() as db:
-        assert runtime_settings.get_value(db, "agent_llm_api_key") == "sk-secret"
-        config = runtime_settings.agent_llm_config(db)
-        assert config is not None
-        assert config.api_key == "sk-secret"
+        stored = runtime_settings.get_value(db, runtime_settings.KEY_API_KEY)
+        assert stored == "sk-secret"
 
 
-def test_base_url_override_configures_without_a_key(local_app: TestClient) -> None:
+def test_saved_base_url_with_no_key_configures(
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _install_fake_models(monkeypatch, {"data": [{"id": "llama3"}]})
+
     res = local_app.put(
-        f"{API}/settings/agent-llm",
-        json={"base_url": "http://localhost:11434/v1"},
+        f"{API}/settings/agent-llm", json={"base_url": "http://localhost:11434/v1"}
     )
 
     assert res.status_code == 200, res.text
     body = res.json()
     assert body["base_url"] == "http://localhost:11434/v1"
-    assert body["api_key"] is None
-    # Ollama needs no key, so a stored base_url alone counts as configured.
+    assert body["has_api_key"] is False
+    # Ollama needs no key, so a stored base_url alone counts as configured
+    # once the bootstrap has something to enable.
     assert body["configured"] is True
 
 
-def test_put_null_clears_override_back_to_default(local_app: TestClient) -> None:
+def test_put_omitted_field_is_untouched(local_app: TestClient) -> None:
+    local_app.put(
+        f"{API}/settings/agent-llm",
+        json={"base_url": "http://proxy/v1", "api_key": "sk-1"},
+    )
+
+    res = local_app.put(f"{API}/settings/agent-llm", json={"api_key": "sk-2"})
+
+    assert res.status_code == 200, res.text
+    assert res.json()["base_url"] == "http://proxy/v1"
+
+
+def test_put_null_clears_override_back_to_env(local_app: TestClient) -> None:
     local_app.put(f"{API}/settings/agent-llm", json={"api_key": "sk-secret"})
 
     res = local_app.put(f"{API}/settings/agent-llm", json={"api_key": None})
 
     assert res.status_code == 200, res.text
     body = res.json()
-    assert body["api_key"] is None
+    assert body["has_api_key"] is False
     assert body["configured"] is False
     with new_session() as db:
-        assert runtime_settings.get_value(db, "agent_llm_api_key") is None
-
-
-def test_put_blank_api_key_is_cleared_like_null(local_app: TestClient) -> None:
-    res = local_app.put(f"{API}/settings/agent-llm", json={"api_key": ""})
-
-    assert res.status_code == 200, res.text
-    body = res.json()
-    assert body["api_key"] is None
-    assert body["configured"] is False
-    with new_session() as db:
-        assert runtime_settings.get_value(db, "agent_llm_api_key") is None
+        assert runtime_settings.get_value(db, runtime_settings.KEY_API_KEY) is None
 
 
 def test_put_blank_base_url_is_cleared_like_null(local_app: TestClient) -> None:
+    local_app.put(f"{API}/settings/agent-llm", json={"base_url": "http://proxy/v1"})
+
     res = local_app.put(f"{API}/settings/agent-llm", json={"base_url": "  "})
 
     assert res.status_code == 200, res.text
-    body = res.json()
-    assert body["base_url"] == "https://openrouter.ai/api/v1"
-    assert body["configured"] is False
+    assert res.json()["base_url"] == "https://openrouter.ai/api/v1"
     with new_session() as db:
-        assert runtime_settings.get_value(db, "agent_llm_base_url") is None
+        assert runtime_settings.get_value(db, runtime_settings.KEY_BASE_URL) is None
 
 
-def test_put_custom_models(local_app: TestClient) -> None:
-    res = local_app.put(
-        f"{API}/settings/agent-llm",
-        json={"models": ["gpt-5.2", "claude-haiku-4-5"]},
-    )
+# --- catalogue GET (env-only connection, bootstrap, refresh) ----------------
+
+
+def test_env_only_connection_lists_fetched_models(
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mark_base_url_set_via_env(monkeypatch)
+    _install_fake_models(monkeypatch, {"data": [{"id": "llama3"}, {"id": "mistral"}]})
+
+    res = local_app.get(f"{API}/settings/agent-models")
 
     assert res.status_code == 200, res.text
-    assert res.json()["models"] == ["gpt-5.2", "claude-haiku-4-5"]
+    ids = [m["id"] for m in res.json()["models"]]
+    assert ids == ["llama3", "mistral"]
 
 
-def test_per_user_overrides_layer_over_global(local_app: TestClient) -> None:
-    from pypsa_app.backend.models import User, UserRole, UserStatus
-
-    key = runtime_settings.KEY_API_KEY
-    with new_session() as db:
-        alice = User(username="alice", role=UserRole.MEMBER, status=UserStatus.ACTIVE)
-        bob = User(username="bob", role=UserRole.MEMBER, status=UserStatus.ACTIVE)
-        db.add_all([alice, bob])
-        db.commit()
-        aid, bid = alice.id, bob.id
-
-        # A global value both users fall back to, then Alice's own override.
-        runtime_settings.set_value(db, key, "sk-global")
-        runtime_settings.set_value(db, key, "sk-alice", aid)
-
-        assert runtime_settings.get_value(db, key, aid) == "sk-alice"
-        # Bob has no override, so he sees the global value, not Alice's.
-        assert runtime_settings.get_value(db, key, bid) == "sk-global"
-        # Clearing Alice's override falls her back to global too.
-        runtime_settings.set_value(db, key, None, aid)
-        assert runtime_settings.get_value(db, key, aid) == "sk-global"
-
-
-def test_discovery_used_when_unconfigured_and_base_url_overridden(
+def test_bootstrap_enables_first_model_as_default(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _mark_env_models(monkeypatch, configured=False)
-    calls = _install_fake_models(
-        monkeypatch, {"data": [{"id": "llama3"}, {"id": "mistral"}]}
-    )
+    _mark_base_url_set_via_env(monkeypatch)
+    _install_fake_models(monkeypatch, {"data": [{"id": "llama3"}, {"id": "mistral"}]})
 
-    with new_session() as db:
-        runtime_settings.set_value(db, runtime_settings.KEY_BASE_URL, "http://proxy/v1")
-        config = runtime_settings.resolve_agent_llm(db)
+    res = local_app.get(f"{API}/settings/agent-models")
 
-    # First discovered id is the default, same as today's first-entry rule.
-    assert config.models == ["llama3", "mistral"]
+    models = _by_id(res.json())
+    assert models["llama3"]["enabled"] is True
+    assert models["llama3"]["default"] is True
+    assert models["mistral"]["enabled"] is False
+    assert models["mistral"]["default"] is False
+
+
+def test_no_connection_lists_no_models(local_app: TestClient) -> None:
+    res = local_app.get(f"{API}/settings/agent-models")
+
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["models"] == []
+    assert body["error"] is None
+
+
+def test_refresh_bypasses_cache_plain_get_does_not(
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mark_base_url_set_via_env(monkeypatch)
+    calls = _install_fake_models(monkeypatch, {"data": [{"id": "llama3"}]})
+
+    local_app.get(f"{API}/settings/agent-models")
     assert calls["n"] == 1
 
+    local_app.get(f"{API}/settings/agent-models")
+    assert calls["n"] == 1
 
-def test_default_keeps_builtin_without_discovery(
+    local_app.get(f"{API}/settings/agent-models", params={"refresh": "true"})
+    assert calls["n"] == 2
+
+
+# --- curation PATCH ----------------------------------------------------------
+
+
+def test_enable_and_star_via_patch(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _mark_env_models(monkeypatch, configured=False)
-    calls = _install_fake_models(monkeypatch, {"data": [{"id": "llama3"}]})
+    _mark_base_url_set_via_env(monkeypatch)
+    _install_fake_models(monkeypatch, {"data": [{"id": "llama3"}, {"id": "mistral"}]})
+    local_app.get(f"{API}/settings/agent-models")  # bootstraps llama3 as default
 
-    with new_session() as db:
-        config = runtime_settings.resolve_agent_llm(db)
-
-    assert config.models == ["z-ai/glm-5.3-flash"]
-    assert calls["n"] == 0
-
-
-def test_default_with_trailing_slash_skips_discovery(
-    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _mark_env_models(monkeypatch, configured=False)
-    calls = _install_fake_models(monkeypatch, {"data": [{"id": "llama3"}]})
-
-    with new_session() as db:
-        runtime_settings.set_value(
-            db, runtime_settings.KEY_BASE_URL, "https://openrouter.ai/api/v1/"
-        )
-        config = runtime_settings.resolve_agent_llm(db)
-
-    assert config.models == ["z-ai/glm-5.3-flash"]
-    assert calls["n"] == 0
-
-
-def test_stored_model_list_bypasses_discovery(
-    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _mark_env_models(monkeypatch, configured=False)
-    calls = _install_fake_models(monkeypatch, {"data": [{"id": "llama3"}]})
-
-    with new_session() as db:
-        runtime_settings.set_value(db, runtime_settings.KEY_BASE_URL, "http://proxy/v1")
-        runtime_settings.set_value(db, runtime_settings.KEY_MODELS, "gpt-5,gpt-4")
-        config = runtime_settings.resolve_agent_llm(db)
-
-    assert config.models == ["gpt-5", "gpt-4"]
-    assert calls["n"] == 0
-
-
-def test_env_model_list_bypasses_discovery(
-    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(
-        settings_module.settings, "agent_llm_models", "claude-x,claude-y"
+    enable_res = local_app.patch(
+        f"{API}/settings/agent-models", json={"id": "mistral", "enabled": True}
     )
-    _mark_env_models(monkeypatch, configured=True)
-    calls = _install_fake_models(monkeypatch, {"data": [{"id": "llama3"}]})
+    enabled = _by_id(enable_res.json())
+    assert enabled["mistral"]["enabled"] is True
+    assert enabled["mistral"]["default"] is False
 
-    with new_session() as db:
-        runtime_settings.set_value(db, runtime_settings.KEY_BASE_URL, "http://proxy/v1")
-        config = runtime_settings.resolve_agent_llm(db)
+    star_res = local_app.patch(
+        f"{API}/settings/agent-models", json={"id": "mistral", "default": True}
+    )
+    starred = _by_id(star_res.json())
+    assert starred["mistral"]["default"] is True
+    assert starred["llama3"]["default"] is False
+    assert starred["llama3"]["enabled"] is True
 
-    assert config.models == ["claude-x", "claude-y"]
-    assert calls["n"] == 0
+    disable_res = local_app.patch(
+        f"{API}/settings/agent-models", json={"id": "llama3", "enabled": False}
+    )
+    disabled = _by_id(disable_res.json())
+    assert disabled["llama3"]["enabled"] is False
 
 
-def test_discovery_failure_disables_capability(
+def test_starring_a_disabled_model_enables_it(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from pypsa_app.backend.services.agent.capability import agent_capability
+    _mark_base_url_set_via_env(monkeypatch)
+    _install_fake_models(monkeypatch, {"data": [{"id": "llama3"}, {"id": "mistral"}]})
+    local_app.get(f"{API}/settings/agent-models")  # bootstraps llama3 as default
 
-    _mark_env_models(monkeypatch, configured=False)
+    res = local_app.patch(
+        f"{API}/settings/agent-models", json={"id": "mistral", "default": True}
+    )
+
+    models = _by_id(res.json())
+    assert models["mistral"]["enabled"] is True
+    assert models["mistral"]["default"] is True
+    assert models["llama3"]["default"] is False
+
+
+def test_disabling_the_default_is_422(
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mark_base_url_set_via_env(monkeypatch)
+    _install_fake_models(monkeypatch, {"data": [{"id": "llama3"}]})
+    local_app.get(f"{API}/settings/agent-models")  # bootstraps llama3 as default
+
+    res = local_app.patch(
+        f"{API}/settings/agent-models", json={"id": "llama3", "enabled": False}
+    )
+
+    assert res.status_code == 422, res.text
+
+
+def test_enabling_an_unoffered_id_is_422(
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mark_base_url_set_via_env(monkeypatch)
+    _install_fake_models(monkeypatch, {"data": [{"id": "llama3"}]})
+    local_app.get(f"{API}/settings/agent-models")  # bootstraps llama3 as default
+
+    res = local_app.patch(
+        f"{API}/settings/agent-models", json={"id": "unknown-model", "enabled": True}
+    )
+
+    assert res.status_code == 422, res.text
+
+
+# --- base URL change, availability, failed fetch ----------------------------
+
+
+def test_base_url_change_clears_models_then_rebootstraps(
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mark_base_url_set_via_env(monkeypatch)
+    _install_fake_models(monkeypatch, {"data": [{"id": "llama3"}]})
+    local_app.get(f"{API}/settings/agent-models")  # bootstraps llama3 as default
+
+    _install_fake_models(monkeypatch, {"data": [{"id": "gpt-x"}, {"id": "gpt-y"}]})
+    put_res = local_app.put(
+        f"{API}/settings/agent-llm", json={"base_url": "http://new-proxy/v1"}
+    )
+    assert put_res.status_code == 200, put_res.text
+
+    res = local_app.get(f"{API}/settings/agent-models")
+    models = _by_id(res.json())
+    assert "llama3" not in models
+    assert models["gpt-x"]["default"] is True
+    assert models["gpt-x"]["enabled"] is True
+    assert models["gpt-y"]["enabled"] is False
+
+
+def test_refresh_marks_a_vanished_enabled_model_unavailable(
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mark_base_url_set_via_env(monkeypatch)
+    _install_fake_models(monkeypatch, {"data": [{"id": "llama3"}, {"id": "mistral"}]})
+    local_app.get(f"{API}/settings/agent-models")  # bootstraps llama3 as default
+    local_app.patch(
+        f"{API}/settings/agent-models", json={"id": "mistral", "enabled": True}
+    )
+
+    _install_fake_models(monkeypatch, {"data": [{"id": "llama3"}]})
+    res = local_app.get(f"{API}/settings/agent-models", params={"refresh": "true"})
+
+    models = _by_id(res.json())
+    assert models["mistral"]["available"] is False
+    assert models["mistral"]["enabled"] is True
+
+    disable_res = local_app.patch(
+        f"{API}/settings/agent-models", json={"id": "mistral", "enabled": False}
+    )
+    assert disable_res.status_code == 200, disable_res.text
+    assert "mistral" not in _by_id(disable_res.json())
+
+
+def test_failed_fetch_reports_error_and_keeps_enabled_models_available(
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _mark_base_url_set_via_env(monkeypatch)
+    _install_fake_models(monkeypatch, {"data": [{"id": "llama3"}]})
+    local_app.get(f"{API}/settings/agent-models")  # bootstraps llama3 as default
+
     _install_failing_models(monkeypatch)
+    res = local_app.get(f"{API}/settings/agent-models", params={"refresh": "true"})
 
-    with new_session() as db:
-        runtime_settings.set_value(db, runtime_settings.KEY_BASE_URL, "http://proxy/v1")
-        cap = agent_capability(db)
-
-    assert cap.models == []
-    assert cap.state == "unconfigured"
-
-
-def test_discovery_cached_across_calls(
-    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _mark_env_models(monkeypatch, configured=False)
-    calls = _install_fake_models(monkeypatch, {"data": [{"id": "llama3"}]})
-
-    with new_session() as db:
-        runtime_settings.set_value(db, runtime_settings.KEY_BASE_URL, "http://proxy/v1")
-        first = runtime_settings.resolve_agent_llm(db)
-        second = runtime_settings.resolve_agent_llm(db)
-
-    assert first.models == second.models == ["llama3"]
-    assert calls["n"] == 1
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["error"] is not None
+    assert "Could not list models from the endpoint" in body["error"]
+    models = _by_id(body)
+    assert models["llama3"]["available"] is True
 
 
 def test_router_present_in_server_mode() -> None:
-    # Agent LLM settings are per-user now, so the router is mounted in server mode too.
     app = create_app(
-        Settings(
-            mode="server",
-            database_url=POSTGRES_URL,
-            redis_url=REDIS_URL,
-        )
+        Settings(mode="server", database_url=POSTGRES_URL, redis_url=REDIS_URL)
     )
 
     assert f"{API}/settings/agent-llm" in set(app.openapi()["paths"])

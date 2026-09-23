@@ -358,7 +358,8 @@ def _include_routers(app: FastAPI, settings: Settings) -> None:
         workflows.router, prefix=f"{API_V1_PREFIX}/workflows", tags=["workflows"]
     )
     api.include_router(tasks.router, prefix=f"{API_V1_PREFIX}/tasks", tags=["tasks"])
-    # Scoped to the current user, so it serves both server (per-user) and local.
+    # Instance-wide, admin-gated (SYSTEM_MANAGE); local mode reaches it through
+    # its synthetic admin, so it always mounts rather than gating on mode.
     api.include_router(
         settings_routes.router,
         prefix=f"{API_V1_PREFIX}/settings",

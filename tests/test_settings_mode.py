@@ -39,7 +39,6 @@ EXPECTED_SERVER_ONLY = {
     "agent_service_url",
     "agent_service_secret",
     "agent_app_url",
-    "agent_llm_models",
     "agent_llm_api_key",
     "agent_llm_base_url",
     "agent_turn_timeout",
