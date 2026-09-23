@@ -2625,6 +2625,8 @@ export interface components {
             name: string;
             /** Ready */
             ready: boolean;
+            /** Ref */
+            readonly ref: string;
             /**
              * Run Id
              * Format: uuid
@@ -2667,6 +2669,8 @@ export interface components {
             monitor_id: string;
             /** Name */
             name: string;
+            /** Ref */
+            readonly ref: string;
             /**
              * Run Id
              * Format: uuid
@@ -2814,6 +2818,8 @@ export interface components {
             name: string;
             /** Record Path */
             record_path: string;
+            /** Ref */
+            readonly ref: string;
         };
         /** AgentNetworkPromotedResponse */
         AgentNetworkPromotedResponse: {
@@ -2824,6 +2830,8 @@ export interface components {
              * Format: uuid
              */
             network_id: string;
+            /** Ref */
+            readonly ref: string;
         };
         /** AgentNetworkQuery */
         AgentNetworkQuery: {
@@ -2885,6 +2893,8 @@ export interface components {
         AgentReportCreatedResponse: {
             /** Name */
             name: string;
+            /** Ref */
+            readonly ref: string;
             /**
              * Report Id
              * Format: uuid
@@ -2911,6 +2921,8 @@ export interface components {
             monitor_id: string;
             /** Name */
             name: string;
+            /** Ref */
+            readonly ref: string;
             /**
              * Run Id
              * Format: uuid
@@ -2930,6 +2942,8 @@ export interface components {
             failed_job?: components["schemas"]["RunJobFailure"] | null;
             /** Jobs Finished */
             jobs_finished?: number | null;
+            /** Ref */
+            readonly ref: string;
             /**
              * Run Id
              * Format: uuid

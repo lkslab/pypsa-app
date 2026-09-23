@@ -479,6 +479,7 @@ def test_post_baseline_creates_a_run_and_is_idempotent(
     assert body["created"] is True
     assert body["name"] == DEFAULT_VARIANT
     run_id = uuid.UUID(body["run_id"])
+    assert body["ref"] == f':run{{id="{run_id}"}}'
     row = db.get(Run, run_id)
     assert row.kind == "baseline"
     assert row.configfile == ".pypsa-app/baselines/config.yaml"

@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 from pypsa_app.backend.models import DEFAULT_SESSION_NAME, RunStatus
 from pypsa_app.backend.referee.bundle import ModelName
@@ -12,6 +12,7 @@ from pypsa_app.backend.referee.verdict import Stage, Verdict
 from pypsa_app.backend.schemas.common import ListMeta
 from pypsa_app.backend.schemas.run import RunJobFailure
 from pypsa_app.backend.services.networks.sql import QUERY_SQL_MAX_CHARS
+from pypsa_app.backend.services.refs import network_ref, report_ref, run_ref
 
 
 class TextPart(BaseModel):
@@ -320,6 +321,11 @@ class AgentReportCreatedResponse(BaseModel):
     report_id: UUID
     name: str
 
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def ref(self) -> str:
+        return report_ref(self.report_id)
+
 
 class AgentRunCreate(BaseModel):
     configfile: str = Field(min_length=1, max_length=512)
@@ -334,6 +340,11 @@ class AgentRunCreatedResponse(BaseModel):
     status: str
     name: str
     monitor_id: UUID
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def ref(self) -> str:
+        return run_ref(self.run_id)
 
 
 class AgentRunStatusResponse(BaseModel):
@@ -351,10 +362,20 @@ class AgentRunStatusResponse(BaseModel):
     # The run's earliest failed job, null for a run with no FAILED job row.
     failed_job: RunJobFailure | None = None
 
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def ref(self) -> str:
+        return run_ref(self.run_id)
+
 
 class AgentNetworkPromotedResponse(BaseModel):
     network_id: UUID
     name: str
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def ref(self) -> str:
+        return network_ref(self.network_id)
 
 
 class AgentNetworkListItem(BaseModel):
@@ -367,6 +388,11 @@ class AgentNetworkListItem(BaseModel):
     id: UUID
     name: str
     record_path: str
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def ref(self) -> str:
+        return network_ref(self.id)
 
 
 class AgentNetworkQuery(BaseModel):
@@ -425,6 +451,11 @@ class AgentBaselineResponse(BaseModel):
     # Null only when the found or dispatched run is already terminal.
     monitor_id: UUID | None
 
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def ref(self) -> str:
+        return run_ref(self.run_id)
+
 
 class AgentBaselineVariants(BaseModel):
     model: ModelName
@@ -459,3 +490,8 @@ class AgentBundleSubmitResponse(BaseModel):
     targets: list[str]
     manifest_path: str
     monitor_id: UUID
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def ref(self) -> str:
+        return run_ref(self.run_id)
