@@ -91,9 +91,9 @@ def project_contents(
     The contents endpoint reports it and the cascade deletes it, so both read
     the same definition of what belongs to a project. Runs and reports come
     back newest first, like networks already do, so the caller's newest-N
-    caps need no re-sorting. ``include_subagents=False`` drops sessions with
-    a non-null ``parent_message_id`` (a subagent's own child session); the
-    cascade keeps the default so those rows still get deleted.
+    caps need no re-sorting. ``include_subagents=False`` hides subagent child
+    sessions from the endpoint, while the cascade keeps the default so those
+    rows still get deleted.
     """
     sessions_query = select(AgentSession).where(AgentSession.project_id == project.id)
     if not include_subagents:

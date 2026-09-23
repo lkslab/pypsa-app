@@ -1,5 +1,5 @@
 /**
- * The app shell's expanding sidebar. Fixed blocks divide it: the header's
+ * The app shell's expanding sidebar. Fixed blocks divide it, the header's
  * brand, switcher and Search, the body's explorer or recents, and the footer
  * ending in the account profile. These tests pin the block order, the gating,
  * the edge rail toggle, and the collapsed rail a refactor could quietly break.

@@ -173,7 +173,7 @@ export type OverviewSection = "networks" | "runs" | "reports"
 const OVERVIEW_SECTIONS = new Set<OverviewSection>(["networks", "runs", "reports"])
 
 /**
- * A workspace page: a project-scoped route the URL sync never turns into a
+ * A workspace page, a project-scoped route the URL sync never turns into a
  * tab, rendered by EditorArea in place of the editor groups instead.
  */
 export type WorkspacePage =

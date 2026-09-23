@@ -174,10 +174,10 @@ export function useDeleteRun() {
     onSuccess: (_data, { id }) => {
       toast.success("Run deleted")
       invalidateRunLists(qc)
-      // A run page watching this id must not keep showing the deleted run:
+      // A run page watching this id must not keep showing the deleted run.
       // react-query keeps stale data on a failed refetch, so an invalidate
       // alone would not do it. Dropping the cached detail and refetching lands
-      // the page on its own "not found" state instead.
+      // the page on its own not-found state instead.
       void qc.resetQueries({ queryKey: keys.run(id) })
     },
     onError: showApiError,

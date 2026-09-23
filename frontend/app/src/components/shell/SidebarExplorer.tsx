@@ -1,8 +1,8 @@
 /**
- * The current project's explorer: an Overview row, a filter box, then three
+ * The current project's explorer. An Overview row, a filter box, then three
  * foldable categories, Networks, Runs and Reports, always present so the
  * layout is stable. Without a query each category caps at EXPLORER_CAP rows
- * behind a "Show all" link; a query narrows all three at once, uncapped, with
+ * behind a Show all link. A query narrows all three at once, uncapped, with
  * matches highlighted. Renders nothing off a project route or while the
  * sidebar is collapsed.
  */
@@ -38,9 +38,8 @@ function isTypingTarget(target: EventTarget | null) {
 }
 
 /**
- * A category's rows for one query: every match, uncapped, when there is one;
- * the first EXPLORER_CAP items, with the rest counted for "Show all", when
- * there isn't.
+ * A category's rows for one query. Every match, uncapped, when there is one,
+ * otherwise the first EXPLORER_CAP items with the rest counted for Show all.
  */
 function categoryRows<T>(items: T[], label: (item: T) => string, query: string) {
   if (query) {

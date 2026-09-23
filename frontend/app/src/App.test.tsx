@@ -582,7 +582,7 @@ describe("AppRoutes run page", () => {
       "href",
       "/projects/p1/overview?section=runs",
     )
-    // pypsa-eur: RUN carries no configfile, so the run label falls back to the repo name.
+    // RUN carries no configfile, so the run label falls back to the pypsa-eur repo name.
     expect(within(nav).getByText("pypsa-eur")).toBeInTheDocument()
   })
 

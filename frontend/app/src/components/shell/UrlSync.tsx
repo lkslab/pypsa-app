@@ -24,9 +24,9 @@ const ALWAYS: MemberCheck = () => "member"
  *
  * An unresolvable URL is left alone. The store keeps its groups, the editor area
  * shows "not found", and the bad URL stays visible until the user acts. A
- * workspace page route (resolvePage) is handled the same way minus the "not
- * found": the focused group is deactivated so no stale tab reads as current,
- * but the page's own URL stays put rather than falling back to a tab.
+ * workspace page route (resolvePage) is handled the same way but without the
+ * not-found fallback. The focused group is deactivated so no stale tab reads
+ * as current, while the page's own URL stays put instead of falling back to a tab.
  *
  * `member` is the project's membership test, and `home` is what the artifact's
  * own endpoint names as its project regardless of what this project's contents
@@ -56,10 +56,7 @@ export function UrlSync({ member = ALWAYS }: { member?: MemberCheck }) {
   const lastNavigated = useRef<string | null>(null)
   /** The location the store last absorbed, so its projection replaces instead of pushing. */
   const absorbed = useRef<string | null>(null)
-  /**
-   * A location whose own deactivate() call (unresolvable, or a workspace page)
-   * must not have its resulting projection change navigate away from it.
-   */
+  /** A location (unresolvable, or a workspace page) whose deactivate() call must not navigate away. */
   const swallowAt = useRef<string | null>(null)
   const prev = useRef<{ projected: string; hk: string } | null>(null)
 

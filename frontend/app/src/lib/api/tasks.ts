@@ -45,7 +45,7 @@ export async function runTask<T = unknown>(
     }
     pollFailures = 0
 
-    // REVOKED is a cancelled task: terminal, and never coming back with a result.
+    // REVOKED is a cancelled task, terminal, and never coming back with a result.
     if (status.state === "FAILURE" || status.state === "REVOKED") {
       const reason = status.state === "REVOKED" ? "Task was cancelled" : "Task failed"
       throw new ApiError(500, status.error ?? reason)

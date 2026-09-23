@@ -302,8 +302,8 @@ describe("RunPage", () => {
         },
       },
     })
-    // The Jobs tab fetches this on mount, so job 3 must be in the payload or
-    // the page's own "not in the payload" handling clears the field being asserted on.
+    // The Jobs tab fetches this on mount, so job 3 must be in the payload, or
+    // the page's own handling for a missing job clears the field being asserted on.
     http.route(`/api/v1/runs/${RUN_ID}/jobs`, RUN_JOBS)
     await screen.findByText("pypsa-eur")
     await userEvent.click(await screen.findByRole("button", { name: /show job/i }))
@@ -400,7 +400,7 @@ describe("RunPage", () => {
     // The confirm dialog shares the page's own query client, the same as the
     // real app does through its one QueryClientProvider. It closes itself on
     // success (mirroring AppDialogs), which is what un-inerts the rest of the
-    // page for the "Back to project" assertion below.
+    // page for the Back to project assertion below.
     function ConfirmHarness() {
       const [open, setOpen] = useState(true)
       if (!open) return null
@@ -418,7 +418,7 @@ describe("RunPage", () => {
     )
 
     http.reply({ message: "deleted" }, 200) // consumed by the DELETE call
-    // Consumed by the refetch the delete's cache reset triggers: the run is truly gone now.
+    // Consumed by the refetch the delete's cache reset triggers, the run is truly gone now.
     http.route(`/api/v1/runs/${RUN_ID}`, { detail: "Run not found" }, 404)
 
     await userEvent.click(screen.getByRole("button", { name: "Delete run" }))

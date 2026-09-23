@@ -104,7 +104,7 @@ export default function RunPage({ projectId, runId }: { projectId: string; runId
 
   // A run addressed under the wrong project (a stale link, a moved run) settles
   // on its own project's address, the same redirect UrlSync does for a tab
-  // artifact home is not this route's project.
+  // whose artifact home is not this route's project.
   useEffect(() => {
     if (run && run.project_id !== projectId) {
       navigate(runPath(run.project_id, runId) + location.search, { replace: true })

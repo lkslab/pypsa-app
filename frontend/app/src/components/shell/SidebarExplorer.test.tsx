@@ -1,5 +1,5 @@
 /**
- * The project explorer: an Overview row, three foldable categories fed by a
+ * The project explorer. An Overview row, three foldable categories fed by a
  * project's contents, a filter box, and pending-import rows. These tests pin
  * the fixed category set, folding, filtering and caps, the ported
  * network/report rows, runs opening the pane, and the missing Files category.
@@ -273,7 +273,7 @@ describe("SidebarExplorer filter", () => {
     await screen.findByText("lv1-scenario")
     await userEvent.type(screen.getByLabelText("Filter project"), "lv1")
 
-    // Runs has no match: folded with a count of 0.
+    // Runs has no match, so it folds with a count of 0.
     const runsHeading = screen.getByRole("button", { name: /runs/i })
     expect(runsHeading).toHaveAttribute("aria-expanded", "false")
     expect(runsHeading.parentElement).toHaveTextContent("0")

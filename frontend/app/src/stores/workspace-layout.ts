@@ -13,10 +13,10 @@ export type LayoutPanel = "sidebar" | "chat" | "runs"
 const RECENT_CAP = 5
 
 /**
- * A project's dockable runs pane: which tab is active, which runs were
+ * A project's dockable runs pane, which tab is active, which runs were
  * explicitly opened into it, and which were explicitly dismissed. `paneTabs`
  * (features/runs/pane-model.ts) turns this plus the live run list into the
- * ordered tab strip; this store only remembers the viewer's own choices.
+ * ordered tab strip, while this store only remembers the viewer's own choices.
  */
 export interface PaneRuns {
   active: string | null
@@ -216,13 +216,13 @@ export const useWorkspaceLayout = create<WorkspaceLayoutState>()(
       closePaneRun: (projectId, runId) =>
         set((s) => {
           // A tab the pane shows because it is live or the newest of its config
-          // was never "opened" explicitly, so this project may have no entry
-          // yet — dismissing it still has to stick.
+          // was never opened explicitly, so this project may have no entry yet.
+          // Dismissing it still has to stick.
           const cur = s.paneRuns[projectId] ?? EMPTY_PANE_RUNS
           const dismissed = cur.dismissed.includes(runId) ? cur.dismissed : [...cur.dismissed, runId]
           const idx = cur.opened.indexOf(runId)
           const opened = cur.opened.filter((id) => id !== runId)
-          // A closed active tab hands off to its neighbour: the item that took
+          // A closed active tab hands off to its neighbour, the item that took
           // its slot, or the one before it if it was last.
           const active = cur.active !== runId ? cur.active : (opened[idx] ?? opened[idx - 1] ?? null)
           return { paneRuns: { ...s.paneRuns, [projectId]: { active, opened, dismissed } } }

@@ -1,9 +1,9 @@
 /**
- * A user's recently opened projects: the URL project first if it is missing
- * from the store's own recents, ids the project list no longer returns
- * dropped (a deleted project), capped at five. Shared by the switcher's menu
- * and the off-project sidebar body (RecentProjects.tsx) so both read the same
- * resolved list.
+ * A user's recently opened projects. The URL project goes first if missing
+ * from the store's own recents, ids the project list no longer returns are
+ * dropped (a deleted project), and the result is capped at five. Shared by
+ * the switcher's menu and the off-project sidebar body (RecentProjects.tsx)
+ * so both read the same resolved list.
  */
 import { PROJECT_NAME_LOOKUP, useProjects } from "@/lib/api/queries"
 import type { ProjectRole } from "@/lib/roles"

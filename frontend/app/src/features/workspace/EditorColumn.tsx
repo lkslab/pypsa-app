@@ -1,5 +1,5 @@
 /**
- * The editor column: EditorArea plus the dockable runs pane docked beneath
+ * The editor column. EditorArea plus the dockable runs pane docked beneath
  * it. The pane's own vertical split persists to sizes["runs-pane"], the same
  * way WorkspaceSplit persists the editor/chat split. Hidden while the chat
  * fills the frame (there is nothing running yet to follow) and while the
@@ -23,7 +23,7 @@ export function EditorColumn({ projectId }: { projectId: string }) {
   const runsOpen = useWorkspaceLayout((s) => s.runs)
   const chatFill = useChatFill()
   const [maximized, setMaximized] = useState(false)
-  // Read fresh on every render, unlike WorkspaceSplit's mount-time useState:
+  // Read fresh on every render, unlike WorkspaceSplit's mount-time useState.
   // WorkspaceSplit itself remounts on its own state changes, but EditorColumn
   // does not - only the ResizablePanelGroup below does (Close pane, mod+J,
   // Maximize/Restore), and it only consults defaultLayout at its own mount.

@@ -2,8 +2,8 @@
  * Names a project and navigates there, leaving no session behind so the
  * workspace opens on the launch page. The workspace stays empty, the
  * assistant clones a workflow into it on request. Opens the edit-project
- * dialog on General right after, since "Untitled project N" is a placeholder
- * the caller almost always wants to replace immediately.
+ * dialog on General right after, since the `Untitled project N` name is a
+ * placeholder the caller almost always wants to replace immediately.
  */
 import { useState } from "react"
 import { useNavigate } from "react-router"

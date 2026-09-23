@@ -1,5 +1,5 @@
 /**
- * The sidebar's off-project body: the caller's recent projects
+ * The sidebar's off-project body. Lists the caller's recent projects
  * (recent-projects.ts, shared with the switcher), one row each with a tile,
  * the name and a role subtitle, then a link to the full list. With no
  * recents only that link shows.

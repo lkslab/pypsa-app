@@ -100,7 +100,7 @@ export function useDeleteNetwork() {
 /** What an import task reports back. The id is what lets us open the network. */
 type ImportResult = { data?: { network_id?: string } } | null
 
-/** What `useImportNetwork` takes: a file or a URL, both optionally scoped to a project. */
+/** What `useImportNetwork` takes, a file or a URL, both optionally scoped to a project. */
 export type ImportSource = { file: File; projectId?: string } | { url: string; projectId?: string }
 
 /**

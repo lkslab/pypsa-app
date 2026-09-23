@@ -1,5 +1,5 @@
 /**
- * What the dockable runs pane shows: a pure function from a project's runs
+ * What the dockable runs pane shows, a pure function from a project's runs
  * plus the viewer's own opened/dismissed choices (workspace-layout's
  * `PaneRuns`) to the ordered list of tab ids. No component or store code
  * here, so the ordering rules are unit-testable on their own.
@@ -10,7 +10,7 @@ import type { PaneRuns } from "@/stores/workspace-layout"
 
 /**
  * Every live run, plus the newest terminal run per config key (`configfile ??
- * workflow`), plus every explicitly opened id, minus dismissed ids — except a
+ * workflow`), plus every explicitly opened id, minus dismissed ids, except a
  * live run is never dismissed. Ordered live first, each group newest first.
  * An opened id absent from `runs` (outside the page this list covers) still
  * shows, ordered last within its group since its own timestamp is unknown.

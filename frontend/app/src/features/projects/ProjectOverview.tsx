@@ -1,5 +1,5 @@
 /**
- * The bare project route, and the target of the /overview workspace page:
+ * The bare project route, and the target of the /overview workspace page,
  * what a project holds and the controls to grow it, one screen above the
  * workspace tabs. Reuses the sidebar's row vocabulary (`Row`, `EmptyList`)
  * for Networks/Runs/Reports rather than a table, since these are the same
@@ -163,8 +163,8 @@ function WorkflowPinControl({
 
 /**
  * The overview's title. An owner of a non-personal project can click it to
- * rename in place; a personal project explains why it can't be renamed; a
- * non-owner just reads it.
+ * rename in place. A personal project explains why it can't be renamed, and
+ * a non-owner just reads it.
  */
 function ProjectTitle({ project }: { project: ProjectResponse }) {
   const [renaming, setRenaming] = useState(false)

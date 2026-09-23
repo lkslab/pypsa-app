@@ -166,8 +166,8 @@ def get_project_contents(
 ) -> ProjectContentsResponse:
     """Everything the project holds, as the delete dialog and outline need it.
 
-    Subagent child sessions are hidden here: they aren't a chat a user picks
-    from, only the cascade (``include_subagents`` default) needs to see them.
+    Subagent child sessions are hidden here, since they aren't a chat a user
+    picks from. Only the cascade (``include_subagents`` default) needs to see them.
     """
     contents = project_contents(db, auth.model, include_subagents=False)
     return ProjectContentsResponse.model_validate(contents, from_attributes=True)

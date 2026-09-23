@@ -1,9 +1,9 @@
 /**
- * The sidebar explorer's own filter: a case-insensitive substring match plus
+ * The sidebar explorer's own filter, a case-insensitive substring match plus
  * the row cap it replaces when a query is typed.
  */
 
-/** Rows a category shows without a query, before its "Show all" link. */
+/** Rows a category shows without a query, before its Show all link. */
 export const EXPLORER_CAP = 4
 
 /**

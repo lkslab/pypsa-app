@@ -2,12 +2,12 @@
  * The sidebar's project switcher, a dropdown on the header's project row. On a
  * project route the trigger shows that project's tile and name; off one it
  * reads "Open a project". The menu lists the URL project plus recents, up to
- * five (recent-projects.ts, shared with the sidebar's off-project body), each
- * navigating on click and the URL one marked and the personal one badged,
- * then on a project route a Project settings item opening the edit dialog on
- * General for it, then an escape hatch to the full list and a way to start a
- * new one. Collapsed, the trigger shrinks to the tile alone and opens the
- * same menu.
+ * five (recent-projects.ts, shared with the sidebar's off-project body). Each
+ * item navigates on click, the URL one marked and the personal one badged. On
+ * a project route the menu also gets a Project settings item that opens the
+ * edit dialog on General, then an escape hatch to the full list and a way to
+ * start a new one. Collapsed, the trigger shrinks to the tile alone and opens
+ * the same menu.
  */
 import { Check, ChevronsUpDown, FolderPlus, Loader2 } from "lucide-react"
 import { matchPath, useLocation, useNavigate } from "react-router"

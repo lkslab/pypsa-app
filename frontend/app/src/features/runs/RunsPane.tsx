@@ -1,5 +1,5 @@
 /**
- * The dockable runs pane: a tab strip of the project's live and recently
+ * The dockable runs pane. A tab strip of the project's live and recently
  * finished runs, and the active tab's status line, progress and log tail.
  * EditorColumn mounts it and owns the ephemeral maximize state, since
  * maximizing decides whether the editor above the pane renders at all.
@@ -42,11 +42,11 @@ type TabRun = Pick<
 >
 
 /**
- * One tab. `run` comes from the polled project list when available; an id the
+ * One tab. `run` comes from the polled project list when available. An id the
  * list no longer carries (opened a while ago, since scrolled off the page)
  * resolves itself with its own fetch instead of showing blank. An id that no
- * longer resolves at all (the run was deleted) renders as a closable "Unknown
- * run" rather than a permanent, nameless, uncloseable tab.
+ * longer resolves at all (the run was deleted) renders as a closable Unknown
+ * run tab rather than a permanent, nameless, uncloseable one.
  */
 function PaneTab({ id, run, onClose }: { id: string; run: TabRun | undefined; onClose: () => void }) {
   const fallback = useRun(run ? undefined : id)
@@ -153,7 +153,7 @@ export function RunsPane({
   onToggleMaximize,
 }: {
   projectId: string
-  /** Ephemeral, owned by EditorColumn: whether the pane fills the column alone. */
+  /** Ephemeral, owned by EditorColumn. Whether the pane fills the column alone. */
   maximized?: boolean
   onToggleMaximize?: () => void
 }) {

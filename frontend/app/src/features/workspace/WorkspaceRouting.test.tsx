@@ -1,5 +1,5 @@
 /**
- * URL <-> tab store routing through the real UrlSync bridge: workspace pages
+ * URL <-> tab store routing through the real UrlSync bridge. Workspace pages
  * (the overview route) never become tabs, and the URL stays put while one is
  * on screen, exactly like an unresolvable route does today.
  */

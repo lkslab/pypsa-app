@@ -3,8 +3,8 @@
  * grows from an icon rail to a labeled column. The zustand layout store stays
  * the source of truth for the collapse state. The SidebarProvider in AppShell is
  * wired to it as a controlled component. The header carries the brand, the
- * project switcher and Search; the body shows the current project's explorer,
- * or, off a project route, its recents; the footer ends in the account
+ * project switcher and Search. The body shows the current project's explorer,
+ * or, off a project route, its recents. The footer ends in the account
  * profile. Collapsed, labels move into right-side tooltips.
  */
 import { useEffect, type ComponentType, type ReactNode } from "react"

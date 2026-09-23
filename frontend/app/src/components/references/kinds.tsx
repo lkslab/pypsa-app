@@ -19,10 +19,9 @@ export function isRefKind(s: string): s is RefKind {
 }
 
 /**
- * Where a resolved reference opens: an editor artifact becomes a tab in the
- * active project's workspace, a routed page (a run) navigates straight to its
- * own address instead, since it is not gated by project membership the way a
- * tab is.
+ * Where a resolved reference opens. A tab target becomes a workspace tab in
+ * the active project. A page target (a run) navigates straight to its own
+ * address instead, since it isn't gated by project membership the way a tab is.
  */
 export type RefTarget =
   | { kind: "tab"; descriptor(id: string): TabDescriptor }

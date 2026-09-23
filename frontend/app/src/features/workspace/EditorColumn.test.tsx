@@ -1,5 +1,5 @@
 /**
- * EditorColumn: EditorArea plus the dockable runs pane. EditorArea, RunsPane
+ * EditorColumn, EditorArea plus the dockable runs pane. EditorArea, RunsPane
  * and useAutoOpenRunsPane are stubbed so these tests exercise only the
  * column's own layout decisions (open/closed, maximized, chat-fill, mod+J),
  * each of which has its own dedicated tests elsewhere.
@@ -126,7 +126,7 @@ describe("EditorColumn", () => {
     await userEvent.click(screen.getByRole("button", { name: "Maximize" }))
 
     expect(screen.queryByTestId("editor-area")).not.toBeInTheDocument()
-    // No wrapping ResizablePanel once maximized: only the RunsPane stub's own testid.
+    // No wrapping ResizablePanel once maximized, only the RunsPane stub's own testid.
     expect(screen.getByTestId("runs-pane")).toHaveAttribute("data-maximized", "true")
 
     await userEvent.click(screen.getByRole("button", { name: "Restore" }))
@@ -140,7 +140,7 @@ describe("EditorColumn", () => {
     useWorkspaceLayout.setState({ runs: true, sizes: {} })
     render(<EditorColumn projectId={PROJECT_ID} />)
 
-    // The user drags the handle after mount; onLayoutChanged persists it.
+    // The user drags the handle after mount, onLayoutChanged persists it.
     const dragged = { sizes: [70, 30] }
     act(() => {
       useWorkspaceLayout.getState().setSizes("runs-pane", dragged)
