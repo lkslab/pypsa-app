@@ -440,6 +440,40 @@ def test_build_payload_model_resolution(
     assert stale["model"]["model"] == "default-model"
 
 
+def test_build_payload_model_falls_back_for_an_enabled_but_vanished_model(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A session model with a curated, enabled row the last fetch stopped
+    returning degrades to the default too, the same as a model with no
+    row at all -- `allowed_models` filters both the same way."""
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
+    seed_agent_models(db, "default-model", "other-model")
+    # The endpoint no longer offers "other-model", though its row survives.
+    stub_models_fetch(monkeypatch, {"data": [{"id": "default-model"}]})
+    args = _build_payload_args()
+
+    payload = turns._build_payload(*args, model="other-model", db=db)
+
+    assert payload["model"]["model"] == "default-model"
+
+
+def test_build_payload_model_resolves_a_curated_model_when_the_fetch_fails(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failed `/models` fetch must not empty the allowlist a turn already
+    trusts -- the session's curated, non-default model still resolves."""
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
+    seed_agent_models(db, "default-model", "other-model")
+    stub_models_fetch(monkeypatch)  # no payload -> every fetch fails
+    args = _build_payload_args()
+
+    payload = turns._build_payload(*args, model="other-model", db=db)
+
+    assert payload["model"]["model"] == "other-model"
+
+
 def test_build_payload_instructions_none_by_default(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1103,6 +1137,7 @@ async def test_subscriber_never_sees_the_history_event(
     db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
 ) -> None:
     test_user, session, msg = seed_streaming_message(db)
+    _ready_model(db, monkeypatch)
 
     async def fake_stream(payload):
         yield TurnEvent("text-delta", {"delta": "hi"})
@@ -1137,6 +1172,7 @@ async def test_upstream_done_not_duplicated(
 ) -> None:
     """An upstream `done` must reach subscribers exactly once, not twice."""
     test_user, session, msg = seed_streaming_message(db)
+    _ready_model(db, monkeypatch)
 
     async def fake_stream(payload):
         yield TurnEvent("text-delta", {"delta": "hi"})
@@ -1210,6 +1246,7 @@ async def test_persist_failure_still_cleans_up_registries(
 ) -> None:
     """A crash in persistence must not leak the task/buffer registries."""
     test_user, session, msg = seed_streaming_message(db)
+    _ready_model(db, monkeypatch)
 
     async def fake_stream(payload):
         yield TurnEvent("text-delta", {"delta": "hi"})
@@ -1754,6 +1791,7 @@ async def test_run_turn_skips_titling_a_session_past_its_first_exchange(
     """A second turn's session already has 4 messages after this one lands,
     so `first_exchange` no longer matches and the client is never called."""
     test_user, session, first_msg = seed_first_exchange_session(db)
+    _ready_model(db, monkeypatch)
     first_msg.status = "complete"
     first_msg.parts = {
         "version": 1,
@@ -1811,6 +1849,7 @@ async def test_run_turn_skips_titling_a_subagent_child_session(
     """A subagent's own child session (`parent_message_id` set) is never
     auto-titled, `first_exchange` refuses it outright."""
     test_user, parent_session, parent_msg = seed_first_exchange_session(db)
+    _ready_model(db, monkeypatch)
     child = AgentSession(
         user_id=test_user.id,
         name=DEFAULT_SESSION_NAME,
@@ -1924,6 +1963,7 @@ async def test_run_turn_keeps_a_rename_committed_while_titling_is_in_flight(
     committed while the model call is still in flight wins over the generated
     title."""
     test_user, session, msg = seed_first_exchange_session(db)
+    _ready_model(db, monkeypatch)
     renamed = asyncio.Event()
 
     async def fake_stream(payload):
@@ -1971,6 +2011,7 @@ async def test_run_turn_skips_titling_after_an_errored_stream(
     db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
 ) -> None:
     test_user, session, msg = seed_first_exchange_session(db)
+    _ready_model(db, monkeypatch)
 
     async def fake_stream(payload):
         yield TurnEvent("error", {"kind": "internal", "message": "boom"})
