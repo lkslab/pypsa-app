@@ -1,40 +1,36 @@
-import { Link } from "react-router"
-import { useResolvedRun } from "@/lib/api/queries"
+import { isTerminalRun, useResolvedRun } from "@/lib/api/queries"
 import { RunStatusDot } from "@/components/run-status"
-import { RUN_STATUS_LABEL } from "@/lib/run-status"
+import { formatDuration } from "@/lib/format"
 import { projectPath } from "@/lib/open"
-
-const CHIP_CLASS =
-  "inline-flex w-fit items-center gap-1.5 rounded-md border bg-card px-2 py-0.5 text-xs hover:bg-accent"
+import { RUN_STATUS_LABEL } from "@/lib/run-status"
+import { useTick } from "@/lib/use-tick"
+import { MonitorChip } from "@/features/assistant"
 
 /**
  * Inline run reference in chat. Status comes from the polled active-run list
  * for free while the run is live; a finished run falls back to a one-shot fetch
  * so old messages still read the current state. Renders as a plain span until
  * the run's project is known, since there is nowhere to link to before then.
+ * No detail line - the run tab itself carries the logs.
  */
 export function RunChip({ runId, name }: { runId: string; name: string }) {
-  const { status, projectId } = useResolvedRun(runId)
+  const { status, projectId, startedAt, completedAt, exitCode } = useResolvedRun(runId)
+  const terminal = status !== undefined && isTerminalRun(status)
+  // Ticks a live run's duration; a settled one never needs the wall clock again.
+  useTick(!terminal)
 
-  const content = (
-    <>
-      {status && <RunStatusDot status={status} />}
-      <span className="font-medium">{name}</span>
-      {status && <span className="text-muted-foreground">{RUN_STATUS_LABEL[status]}</span>}
-    </>
-  )
-
-  if (!projectId) {
-    return (
-      <span title={runId} className={CHIP_CLASS}>
-        {content}
-      </span>
-    )
-  }
+  const showExitCode = (status === "FAILED" || status === "CRASHED") && exitCode != null
+  const label = status ? RUN_STATUS_LABEL[status] + (showExitCode ? ` · exit ${exitCode}` : "") : ""
+  const duration = startedAt ? formatDuration(startedAt, terminal ? completedAt : undefined) : null
 
   return (
-    <Link to={projectPath(projectId, { kind: "run", runId })} title={runId} className={CHIP_CLASS}>
-      {content}
-    </Link>
+    <MonitorChip
+      dot={status ? <RunStatusDot status={status} /> : null}
+      name={name}
+      label={label}
+      duration={duration}
+      title={runId}
+      to={projectId ? projectPath(projectId, { kind: "run", runId }) : undefined}
+    />
   )
 }

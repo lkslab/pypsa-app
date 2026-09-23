@@ -45,21 +45,26 @@ export function useRun(id: string | undefined) {
 }
 
 /**
- * A run's status and project, for chips and rows that link to it. The polled
- * active-run list carries a live run for free; a run it lacks (a finished one)
- * is fetched once so the reference still resolves. `fallbackStatus` is a caller's
- * own snapshot (e.g. an armed monitor's), used only until the two queries answer.
+ * A run's status, project and timing, for chips and rows that link to it. The
+ * polled active-run list carries a live run for free; a run it lacks (a
+ * finished one) is fetched once so the reference still resolves.
+ * `fallbackStatus` is a caller's own snapshot (e.g. an armed monitor's), used
+ * only until the two queries answer.
  */
 export function useResolvedRun(runId: string, fallbackStatus?: RunStatus | null) {
   const fromActive = useActiveRunSummaries()?.find((r) => r.id === runId)
   // Only fetch when the active list does not already carry it, so terminal runs
   // resolve once without joining the polling loop.
   const fallback = useRun(fromActive ? undefined : runId)
+  const source = fromActive ?? fallback.data
   return {
     status: (fromActive?.status ?? fallback.data?.status ?? fallbackStatus ?? undefined) as
       | RunStatus
       | undefined,
     projectId: fromActive?.project_id ?? fallback.data?.project_id,
+    startedAt: source?.started_at,
+    completedAt: source?.completed_at,
+    exitCode: source?.exit_code,
   }
 }
 

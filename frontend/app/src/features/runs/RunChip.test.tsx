@@ -70,4 +70,67 @@ describe("RunChip", () => {
     await waitFor(() => expect(screen.getByRole("link").textContent).toContain("Failed"))
     expect(screen.getByRole("link")).toHaveAttribute("href", `/projects/p1/runs/${RUN_ID}`)
   })
+
+  it("shows the exit code for a failed run", async () => {
+    const fetch = stubFetch()
+    fetch.route("/api/v1/runs/", { data: [], meta: LIST_META })
+    fetch.route(`/api/v1/runs/${RUN_ID}`, {
+      ...RUN,
+      id: RUN_ID,
+      status: "FAILED",
+      project_id: "p1",
+      exit_code: 1,
+    })
+    renderChip()
+
+    await waitFor(() => expect(screen.getByRole("link").textContent).toContain("Failed · exit 1"))
+  })
+
+  it("shows no exit code for a completed run", async () => {
+    const fetch = stubFetch()
+    fetch.route("/api/v1/runs/", { data: [], meta: LIST_META })
+    fetch.route(`/api/v1/runs/${RUN_ID}`, { ...RUN, id: RUN_ID, status: "COMPLETED", project_id: "p1" })
+    renderChip()
+
+    const link = await screen.findByRole("link")
+    await waitFor(() => expect(link.textContent).toContain("Completed"))
+    expect(link.textContent).not.toContain("exit")
+  })
+
+  it("shows the formatted duration when started_at and completed_at are set", async () => {
+    const fetch = stubFetch()
+    fetch.route("/api/v1/runs/", { data: [], meta: LIST_META })
+    fetch.route(`/api/v1/runs/${RUN_ID}`, {
+      ...RUN,
+      id: RUN_ID,
+      status: "COMPLETED",
+      project_id: "p1",
+      started_at: "2026-01-01T00:00:00Z",
+      completed_at: "2026-01-01T00:01:00Z",
+    })
+    renderChip()
+
+    const link = await screen.findByRole("link")
+    await waitFor(() => expect(link.textContent).toContain("1m"))
+    // The label span and the duration span, both muted.
+    expect(link.querySelectorAll(".text-muted-foreground")).toHaveLength(2)
+  })
+
+  it("shows no duration when started_at is null", async () => {
+    const fetch = stubFetch()
+    fetch.route("/api/v1/runs/", { data: [], meta: LIST_META })
+    fetch.route(`/api/v1/runs/${RUN_ID}`, {
+      ...RUN,
+      id: RUN_ID,
+      status: "COMPLETED",
+      project_id: "p1",
+      started_at: null,
+    })
+    renderChip()
+
+    const link = await screen.findByRole("link")
+    await waitFor(() => expect(link.textContent).toContain("Completed"))
+    // Only the label span, no duration span.
+    expect(link.querySelectorAll(".text-muted-foreground")).toHaveLength(1)
+  })
 })

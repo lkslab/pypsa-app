@@ -335,13 +335,13 @@ describe("event-role message", () => {
     ],
   }
 
-  it("shows only the first text line and never the log tail", async () => {
+  it("shows no text line at all when a run-ref is present, only the chip", async () => {
     const fetch = stubFetch()
     fetch.route("/api/v1/runs/", { data: [], meta: LIST_META })
     fetch.route(`/api/v1/runs/${RUN_ID}`, { ...RUN, id: RUN_ID, status: "FAILED" })
     renderTurn(eventTurn)
 
-    expect(screen.getByText(/finished with status FAILED/)).toBeInTheDocument()
+    expect(screen.queryByText(/finished with status FAILED/)).not.toBeInTheDocument()
     expect(screen.queryByText(/Recent logs/)).not.toBeInTheDocument()
     expect(screen.queryByText(/boom: traceback/)).not.toBeInTheDocument()
     expect(await screen.findByRole("link", { name: /cfg\.yaml/ })).toBeInTheDocument()
@@ -373,14 +373,14 @@ describe("subagent-ref chip", () => {
     renderTurn(eventTurn([subagentRef(null)]))
 
     expect(screen.getByRole("button", { name: /Explore workflow/ })).toBeInTheDocument()
-    expect(screen.getByText("Finished")).toBeInTheDocument()
+    expect(screen.getByText("Finished", { selector: "span" })).toBeInTheDocument()
   })
 
   it("shows Failed on an error envelope", () => {
     stubFetch()
     renderTurn(eventTurn([subagentRef("boom")]))
 
-    expect(screen.getByText("Failed")).toBeInTheDocument()
+    expect(screen.getByText("Failed", { selector: "span" })).toBeInTheDocument()
   })
 
   it("opens the child session on click", async () => {
@@ -415,7 +415,7 @@ describe("event text suppression for subagent parts", () => {
     expect(screen.queryByText("Dispatched a subagent")).not.toBeInTheDocument()
   })
 
-  it("keeps the text line for a mixed run-ref and subagent-ref event", async () => {
+  it("drops the text line for a mixed run-ref and subagent-ref event too", async () => {
     const fetch = stubFetch()
     fetch.route("/api/v1/runs/", { data: [], meta: LIST_META })
     fetch.route(`/api/v1/runs/${RUN_ID}`, { ...RUN, id: RUN_ID, status: "COMPLETED" })
@@ -436,8 +436,88 @@ describe("event text suppression for subagent parts", () => {
       ]),
     )
 
-    expect(screen.getByText("Run and subagent both fired")).toBeInTheDocument()
+    expect(screen.queryByText("Run and subagent both fired")).not.toBeInTheDocument()
     expect(await screen.findByRole("link", { name: /cfg\.yaml/ })).toBeInTheDocument()
+  })
+})
+
+describe("event text line with no ref part", () => {
+  it("still renders the first line when nothing else covers it", () => {
+    stubFetch()
+    renderTurn(eventTurn([{ type: "text", text: "Plain status update\nmore detail" } as MessagePart]))
+
+    expect(screen.getByText("Plain status update")).toBeInTheDocument()
+  })
+})
+
+describe("task-ref chip", () => {
+  const TASK_ID = "55555555-5555-5555-5555-555555555555"
+
+  it("renders Failed, the duration and the error detail for a failed task", () => {
+    stubFetch()
+    renderTurn(
+      eventTurn([
+        {
+          type: "task-ref",
+          task_id: TASK_ID,
+          name: "Sync catalog",
+          status: "failed",
+          error: "boom",
+          started_at: "2026-01-01T00:00:00",
+          finished_at: "2026-01-01T00:05:00",
+        } as MessagePart,
+      ]),
+    )
+
+    expect(screen.getByText("Sync catalog")).toBeInTheDocument()
+    expect(screen.getByText("Failed", { selector: "span" })).toBeInTheDocument()
+    expect(screen.getByText("5m")).toBeInTheDocument()
+    expect(screen.getByText("boom")).toBeInTheDocument()
+  })
+})
+
+describe("subagent-ref chip outcome statuses", () => {
+  it("renders Timed out as a disabled button when the session id is null", () => {
+    stubFetch()
+    renderTurn(
+      eventTurn([
+        {
+          type: "subagent-ref",
+          session_id: null,
+          name: "Explore workflow",
+          status: "timed_out",
+          error: null,
+          envelope: null,
+          started_at: "2026-01-01T00:00:00",
+          finished_at: null,
+        } as MessagePart,
+      ]),
+    )
+
+    const button = screen.getByRole("button", { name: /Explore workflow/ })
+    expect(button).toBeDisabled()
+    expect(screen.getByText("Timed out", { selector: "span" })).toBeInTheDocument()
+  })
+
+  it("renders no detail line for a finished subagent", () => {
+    stubFetch()
+    const { container } = renderTurn(
+      eventTurn([
+        {
+          type: "subagent-ref",
+          session_id: "child-4",
+          name: "Explore workflow",
+          status: "finished",
+          error: null,
+          envelope: { output: null, error: null, requests: 0, input_tokens: 0, output_tokens: 0 },
+          started_at: "2026-01-01T00:00:00",
+          finished_at: "2026-01-01T00:05:00",
+        } as MessagePart,
+      ]),
+    )
+
+    expect(screen.getByText("Finished", { selector: "span" })).toBeInTheDocument()
+    expect(container.querySelector(".line-clamp-2")).toBeNull()
   })
 })
 

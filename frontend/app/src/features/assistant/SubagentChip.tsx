@@ -1,35 +1,32 @@
-import { Workflow } from "lucide-react"
 import type { SubagentRefPart } from "@/lib/api/client"
+import { formatDuration } from "@/lib/format"
+import { OUTCOME_LABEL, OutcomeDot } from "@/lib/monitor-status"
 import { useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
-import { parseEnvelope } from "./subagent"
-
-const CHIP_CLASS =
-  "inline-flex w-fit items-center gap-1.5 rounded-md border bg-card px-2 py-0.5 text-xs hover:bg-accent disabled:pointer-events-none disabled:opacity-60"
+import { MonitorChip } from "./MonitorChip"
 
 /**
- * A dispatched subagent call, inline in the parent's event stream: mark, name,
- * and whether the child finished or failed. Opens the child transcript on
- * click. No status beyond finished/failed - the child's own turn has the rest.
+ * A dispatched subagent call, inline in the parent's event stream: mark, name
+ * and settled outcome. Opens the child transcript on click, disabled once
+ * there is nowhere to open it (an expired watch with no session id, or no
+ * active project to open it in).
  */
 export function SubagentChip({ part }: { part: SubagentRefPart }) {
   const activeProjectId = useTabStore((s) => s.activeProjectId)
   const openSubagent = useWorkspaceLayout((s) => s.openSubagent)
-  const envelope = parseEnvelope(part.envelope ?? {})
   const sessionId = part.session_id
 
   return (
-    <button
-      type="button"
+    <MonitorChip
+      dot={<OutcomeDot status={part.status} />}
+      name={part.name}
+      label={OUTCOME_LABEL[part.status]}
+      duration={part.finished_at ? formatDuration(part.started_at, part.finished_at) : null}
+      detail={part.error}
       disabled={!activeProjectId || !sessionId}
       onClick={() => {
         if (activeProjectId && sessionId) openSubagent(activeProjectId, sessionId)
       }}
-      className={CHIP_CLASS}
-    >
-      <Workflow className="size-3 shrink-0" />
-      <span className="font-medium">{part.name}</span>
-      <span className="text-muted-foreground">{envelope.error === null ? "Finished" : "Failed"}</span>
-    </button>
+    />
   )
 }
