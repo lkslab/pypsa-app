@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0019
+Revision ID: 0020
 Revises:
-Create Date: 2026-09-23 14:43:28.585551
+Create Date: 2026-09-23 19:36:29.603193
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0019"
+revision: str = "0020"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -474,6 +474,10 @@ def upgrade() -> None:
         sa.Column("cpu_seconds", sa.Float(), nullable=True),
         sa.Column("io_in_mb", sa.Float(), nullable=True),
         sa.Column("io_out_mb", sa.Float(), nullable=True),
+        sa.Column(
+            "cache", sa.Enum("HIT", "STORED", name="run_job_cache"), nullable=True
+        ),
+        sa.Column("reason", sa.Text(), nullable=True),
         sa.ForeignKeyConstraint(["run_id"], ["runs.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint(
