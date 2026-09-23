@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
+  dayGroupLabel,
   formatBytes,
   formatClock,
   formatDuration,
@@ -132,6 +133,38 @@ describe("relativeDateGroup", () => {
     expect(relativeDateGroup(ago(30 * DAY))).toBe("Older")
     // A future timestamp (client clock behind the server) still reads as today.
     expect(relativeDateGroup(ago(-1 * DAY))).toBe("Today")
+    vi.useRealTimers()
+  })
+})
+
+describe("dayGroupLabel", () => {
+  it("labels today and yesterday", () => {
+    vi.useFakeTimers()
+    // Midday anchor so "yesterday" and "today" stay on their own calendar days.
+    vi.setSystemTime(new Date("2026-01-10T12:00:00Z"))
+    expect(dayGroupLabel("2026-01-10T08:00:00Z")).toBe("Today")
+    expect(dayGroupLabel("2026-01-09T08:00:00Z")).toBe("Yesterday")
+    vi.useRealTimers()
+  })
+
+  it("shows the calendar day for a same-year date", () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date("2026-01-10T12:00:00Z"))
+    expect(dayGroupLabel("2026-01-03T08:00:00Z")).toBe("Jan 3")
+    vi.useRealTimers()
+  })
+
+  it("appends the year for a prior-year date", () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date("2026-01-10T12:00:00Z"))
+    expect(dayGroupLabel("2025-12-31T08:00:00Z")).toBe("Dec 31, 2025")
+    vi.useRealTimers()
+  })
+
+  it("treats a future timestamp as today", () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date("2026-01-10T12:00:00Z"))
+    expect(dayGroupLabel("2026-01-11T08:00:00Z")).toBe("Today")
     vi.useRealTimers()
   })
 })
