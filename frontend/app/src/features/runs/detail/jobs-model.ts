@@ -80,6 +80,7 @@ export function buildJobsView(data: RunJobsResponse, now: number): JobsView {
       jobs: ordered.length,
       completed: 0,
       failed: 0,
+      cached: 0,
     }
     lanes.push({
       rule,

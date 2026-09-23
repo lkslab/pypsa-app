@@ -31,6 +31,7 @@ from pypsa_app.backend.models import (
     ProjectRole,
     Run,
     RunJob,
+    RunJobCache,
     RunJobStatus,
     RunStatus,
     SnakedispatchBackend,
@@ -992,6 +993,8 @@ def test_get_run_jobs_returns_rows_aggregates_and_rulegraph(
             rule="solve_network",
             status=RunJobStatus.COMPLETED,
             wall_seconds=1.5,
+            cache=RunJobCache.HIT,
+            reason="Rule solve_network",
         )
     )
     db.add(
@@ -1000,6 +1003,7 @@ def test_get_run_jobs_returns_rows_aggregates_and_rulegraph(
             snakemake_job_id=2,
             rule="solve_network",
             status=RunJobStatus.FAILED,
+            cache=RunJobCache.STORED,
         )
     )
     db.commit()
@@ -1009,11 +1013,16 @@ def test_get_run_jobs_returns_rows_aggregates_and_rulegraph(
     assert res.status_code == 200
     body = res.json()
     assert [j["snakemake_job_id"] for j in body["jobs"]] == [1, 2]
+    assert body["jobs"][0]["cache"] == "HIT"
+    assert body["jobs"][0]["reason"] == "Rule solve_network"
+    assert body["jobs"][1]["cache"] == "STORED"
+    assert body["jobs"][1]["reason"] is None
     assert len(body["rules"]) == 1
     assert body["rules"][0]["rule"] == "solve_network"
     assert body["rules"][0]["jobs"] == 2
     assert body["rules"][0]["completed"] == 1
     assert body["rules"][0]["failed"] == 1
+    assert body["rules"][0]["cached"] == 1
     assert body["rulegraph"] == {"nodes": ["solve_network"]}
 
 

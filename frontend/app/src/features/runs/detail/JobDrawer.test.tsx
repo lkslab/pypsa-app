@@ -25,4 +25,33 @@ describe("JobDrawer", () => {
     rerender(<JobDrawer run={RUN} job={undefined} open={false} onClose={vi.fn()} />)
     expect(screen.getByRole("heading", { name: job.rule })).toBeInTheDocument()
   })
+
+  it("shows the cache outcome and reason for a cache-hit job", () => {
+    render(<JobDrawer run={RUN} job={job} open={true} onClose={vi.fn()} />)
+    expect(job.cache).toBe("HIT")
+    expect(screen.getByText("hit")).toBeInTheDocument()
+    expect(screen.getByText(job.reason!)).toBeInTheDocument()
+  })
+
+  it("shows a dash, not 'not cacheable', for a non-completed job with no cache outcome yet", () => {
+    const failed = RUN_JOBS.jobs[2]!
+    expect(failed.cache).toBeNull()
+    expect(failed.status).toBe("FAILED")
+    render(<JobDrawer run={RUN} job={failed} open={true} onClose={vi.fn()} />)
+    expect(screen.getByText("Cache").nextElementSibling).toHaveTextContent("–")
+    expect(screen.queryByText("not cacheable")).not.toBeInTheDocument()
+  })
+
+  it("shows 'not cacheable' for a completed job with no cache outcome", () => {
+    const completedUncached = { ...job, cache: null, reason: null }
+    render(<JobDrawer run={RUN} job={completedUncached} open={true} onClose={vi.fn()} />)
+    expect(screen.getByText("not cacheable")).toBeInTheDocument()
+  })
+
+  it("shows a dash when the job has no reason", () => {
+    const noReason = { ...job, cache: "STORED" as const, reason: null }
+    render(<JobDrawer run={RUN} job={noReason} open={true} onClose={vi.fn()} />)
+    expect(screen.getByText("stored")).toBeInTheDocument()
+    expect(screen.getByText("Reason").nextElementSibling).toHaveTextContent("–")
+  })
 })

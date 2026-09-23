@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/badge"
 import { DetailSkeleton } from "@/components/skeletons"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Input } from "@/components/ui/input"
+import { Switch } from "@/components/ui/switch"
 import { isTerminalRun, useRunJobs } from "@/lib/api/queries"
 import type { RunResponse } from "@/lib/api/client"
 import { cn } from "@/lib/utils"
@@ -39,6 +40,7 @@ export function JobsTab({
   const terminal = isTerminalRun(run.status)
   const { data, isPending, dataUpdatedAt } = useRunJobs(run.id, !terminal)
   const [query, setQuery] = useState("")
+  const [dimCached, setDimCached] = useState(false)
   // The timestamp of the last successful fetch, not the wall clock: it only
   // moves when a poll lands, so the memos below hold between polls instead of
   // recomputing on every render (a keystroke in the filter box included).
@@ -77,6 +79,7 @@ export function JobsTab({
   if (!data || !view) return null
 
   const totalFailed = data.rules.reduce((sum, rule) => sum + rule.failed, 0)
+  const totalCached = data.rules.reduce((sum, rule) => sum + rule.cached, 0)
 
   return (
     <div className="flex h-full flex-col">
@@ -94,11 +97,19 @@ export function JobsTab({
         <div className="flex items-center gap-1">
           <Badge variant="secondary">{data.jobs.length} jobs</Badge>
           {totalFailed > 0 && <Badge variant="destructive">{totalFailed} failed</Badge>}
+          {totalCached > 0 && <Badge variant="outline">{totalCached} cached</Badge>}
         </div>
+        {totalCached > 0 && (
+          <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            Dim cached
+            <Switch checked={dimCached} onCheckedChange={setDimCached} />
+          </label>
+        )}
         <div className="ml-auto flex items-center gap-3 text-xs text-muted-foreground">
           <LegendSwatch swatchClassName="bg-primary" label="Completed" />
           <LegendSwatch swatchClassName="bg-destructive" label="Failed" />
           {!terminal && <LegendSwatch swatchClassName="bg-info" label="Running" />}
+          <LegendSwatch swatchClassName="border border-primary bg-transparent" label="Cached" />
         </div>
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
@@ -106,6 +117,7 @@ export function JobsTab({
           view={view}
           lanes={lanes}
           now={now}
+          dimCached={dimCached}
           onSelectJob={(id) => onSelectJob(String(id))}
         />
       </div>

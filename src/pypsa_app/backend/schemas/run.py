@@ -7,7 +7,7 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
 
-from pypsa_app.backend.models import ProjectRole, RunJobStatus, RunStatus
+from pypsa_app.backend.models import ProjectRole, RunJobCache, RunJobStatus, RunStatus
 from pypsa_app.backend.schemas.backend import BackendPublicResponse
 from pypsa_app.backend.schemas.common import ListMeta
 from pypsa_app.backend.settings import settings
@@ -162,6 +162,8 @@ class RunJobResponse(BaseModel):
     cpu_seconds: float | None = None
     io_in_mb: float | None = None
     io_out_mb: float | None = None
+    cache: RunJobCache | None = None
+    reason: str | None = None
 
 
 class RuleAggregate(BaseModel):
@@ -176,6 +178,7 @@ class RuleAggregate(BaseModel):
     peak_rss_mb: float | None = None
     cpu_seconds: float | None = None
     mem_mb_requested_max: float | None = None
+    cached: int
 
 
 class RunJobsResponse(BaseModel):

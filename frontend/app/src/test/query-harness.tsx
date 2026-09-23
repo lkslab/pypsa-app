@@ -240,6 +240,8 @@ export const RUN_JOBS: components["schemas"]["RunJobsResponse"] = {
       max_rss_mb: 42,
       cpu_seconds: 0.5,
       resources: { mem_mb: 1000 },
+      cache: "HIT",
+      reason: "output file output/a.txt is a cache hit",
     },
     {
       snakemake_job_id: 2,
@@ -252,6 +254,8 @@ export const RUN_JOBS: components["schemas"]["RunJobsResponse"] = {
       max_rss_mb: 42,
       cpu_seconds: 0.5,
       resources: { mem_mb: 1000 },
+      cache: "STORED",
+      reason: "output file output/b.txt was cached",
     },
     {
       snakemake_job_id: 3,
@@ -261,6 +265,8 @@ export const RUN_JOBS: components["schemas"]["RunJobsResponse"] = {
       traceback: "Traceback (most recent call last):\n  ...\nRuntimeError: failing on purpose",
       log_path: "logs/write_output.log",
       finished_at: "2026-01-01T00:00:03Z",
+      cache: null,
+      reason: null,
     },
   ],
   rules: [
@@ -269,6 +275,7 @@ export const RUN_JOBS: components["schemas"]["RunJobsResponse"] = {
       jobs: 2,
       completed: 2,
       failed: 0,
+      cached: 1,
       wall_total_seconds: 2,
       wall_max_seconds: 1,
       cpu_seconds: 1,
@@ -280,6 +287,7 @@ export const RUN_JOBS: components["schemas"]["RunJobsResponse"] = {
       jobs: 1,
       completed: 0,
       failed: 1,
+      cached: 0,
       wall_total_seconds: null,
       wall_max_seconds: null,
       cpu_seconds: null,

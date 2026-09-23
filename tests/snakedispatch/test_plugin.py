@@ -5,15 +5,18 @@ import json
 import logging
 import subprocess
 import sys
+import time
 from typing import TYPE_CHECKING
 
 import pytest
 from snakemake_interface_logger_plugins import common
 from snakemake_interface_logger_plugins.registry.plugin import Plugin
 
+import snakedispatch.caching
 from snakedispatch.plugin import DEPLOYED_PLUGIN_PATH, plugin_source
 from snakedispatch.plugin.snakemake_logger_plugin_pypsa_app import (
     EVENT_NAMES,
+    OUTPUT_CACHE_ENV,
     LogHandler,
     LogHandlerSettings,
 )
@@ -21,6 +24,15 @@ from snakedispatch.wrapper import PLUGIN_MODULE
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+
+def test_output_cache_env_matches_snakedispatch_caching() -> None:
+    """The plugin can't import `snakedispatch` (see its module docstring), so it
+    duplicates `OUTPUT_CACHE_ENV` as a literal instead. Pin the two spellings
+    together so a rename on one side fails here instead of silently
+    classifying every job as `null` in KVM/integration runs only.
+    """
+    assert OUTPUT_CACHE_ENV == snakedispatch.caching.OUTPUT_CACHE_ENV
 
 
 def _record(event: str | None, **extra: object) -> logging.LogRecord:
@@ -442,3 +454,192 @@ class TestHandlerContract:
 
     def test_event_names_has_nine_entries(self):
         assert len(EVENT_NAMES) == 9
+
+
+class TestCacheOutcome:
+    """`job_finished` gains a `cache` field classifying a job's cache outcome.
+
+    A hit's cache file predates the job's `job_started` reference (fetched by
+    symlink, never touched). A store's postdates it (moved into the cache and
+    chmod'd during the job). A 10ms sleep separates the two timestamps
+    wherever their order matters, since both come from the same filesystem.
+    """
+
+    def _store(self, cache_file: Path) -> None:
+        """Simulate Snakemake's cache store, writing the file then chmodding it.
+
+        The chmod is what bumps ctime in the real cache. Writing alone would
+        already set it, so the fixture chmods explicitly to match the
+        behavior `_classify` relies on.
+        """
+        cache_file.write_text("cached")
+        cache_file.chmod(0o444)
+
+    def test_hit_when_cache_file_predates_job_started(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        cache_root = tmp_path / "cache"
+        cache_root.mkdir()
+        cache_file = cache_root / "abc123"
+        self._store(cache_file)
+        time.sleep(0.01)
+
+        monkeypatch.setenv(OUTPUT_CACHE_ENV, str(cache_root))
+        path = tmp_path / "events.jsonl"
+        handler = _handler(path)
+        handler.emit(_record("job_info", jobid=1, output=["out.txt"]))
+        handler.emit(_record("job_started", jobs=[1]))
+        (tmp_path / "out.txt").symlink_to(cache_file)
+        handler.emit(_record("job_finished", job_id=1))
+        handler.close()
+
+        lines = _lines(path)
+        finished = next(line for line in lines if line["event"] == "job_finished")
+        assert finished["cache"] == "hit"
+
+    def test_stored_when_cache_file_postdates_job_started(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        cache_root = tmp_path / "cache"
+        cache_root.mkdir()
+        cache_file = cache_root / "abc123"
+
+        monkeypatch.setenv(OUTPUT_CACHE_ENV, str(cache_root))
+        path = tmp_path / "events.jsonl"
+        handler = _handler(path)
+        handler.emit(_record("job_info", jobid=1, output=["out.txt"]))
+        handler.emit(_record("job_started", jobs=[1]))
+        time.sleep(0.01)
+        self._store(cache_file)
+        (tmp_path / "out.txt").symlink_to(cache_file)
+        handler.emit(_record("job_finished", job_id=1))
+        handler.close()
+
+        (finished,) = [line for line in _lines(path) if line["event"] == "job_finished"]
+        assert finished["cache"] == "stored"
+
+    def test_regular_file_output_is_null(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        cache_root = tmp_path / "cache"
+        cache_root.mkdir()
+        monkeypatch.setenv(OUTPUT_CACHE_ENV, str(cache_root))
+        (tmp_path / "out.txt").write_text("copied, not linked")
+
+        path = tmp_path / "events.jsonl"
+        handler = _handler(path)
+        handler.emit(_record("job_info", jobid=1, output=["out.txt"]))
+        handler.emit(_record("job_started", jobs=[1]))
+        handler.emit(_record("job_finished", job_id=1))
+        handler.close()
+
+        (finished,) = [line for line in _lines(path) if line["event"] == "job_finished"]
+        assert finished["cache"] is None
+
+    def test_symlink_outside_cache_root_is_null(self, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        cache_root = tmp_path / "cache"
+        cache_root.mkdir()
+        elsewhere = tmp_path / "elsewhere.txt"
+        elsewhere.write_text("not the cache")
+        monkeypatch.setenv(OUTPUT_CACHE_ENV, str(cache_root))
+
+        path = tmp_path / "events.jsonl"
+        handler = _handler(path)
+        handler.emit(_record("job_info", jobid=1, output=["out.txt"]))
+        handler.emit(_record("job_started", jobs=[1]))
+        (tmp_path / "out.txt").symlink_to(elsewhere)
+        handler.emit(_record("job_finished", job_id=1))
+        handler.close()
+
+        (finished,) = [line for line in _lines(path) if line["event"] == "job_finished"]
+        assert finished["cache"] is None
+
+    def test_env_var_unset_is_null_even_with_a_valid_cache_symlink(
+        self, tmp_path, monkeypatch
+    ):
+        monkeypatch.chdir(tmp_path)
+        cache_root = tmp_path / "cache"
+        cache_root.mkdir()
+        cache_file = cache_root / "abc123"
+        self._store(cache_file)
+        monkeypatch.delenv(OUTPUT_CACHE_ENV, raising=False)
+
+        path = tmp_path / "events.jsonl"
+        handler = _handler(path)
+        handler.emit(_record("job_info", jobid=1, output=["out.txt"]))
+        handler.emit(_record("job_started", jobs=[1]))
+        (tmp_path / "out.txt").symlink_to(cache_file)
+        handler.emit(_record("job_finished", job_id=1))
+        handler.close()
+
+        (finished,) = [line for line in _lines(path) if line["event"] == "job_finished"]
+        assert finished["cache"] is None
+
+    def test_directory_output_classified_by_its_first_entry(
+        self, tmp_path, monkeypatch
+    ):
+        monkeypatch.chdir(tmp_path)
+        cache_root = tmp_path / "cache"
+        cache_root.mkdir()
+        cache_file = cache_root / "abc123"
+        self._store(cache_file)
+        time.sleep(0.01)
+
+        monkeypatch.setenv(OUTPUT_CACHE_ENV, str(cache_root))
+        path = tmp_path / "events.jsonl"
+        handler = _handler(path)
+        handler.emit(_record("job_info", jobid=1, output=["outdir"]))
+        handler.emit(_record("job_started", jobs=[1]))
+        outdir = tmp_path / "outdir"
+        outdir.mkdir()
+        # `.` sorts before every real entry, so a hit's `.snakemake_timestamp`
+        # marker (written by Snakemake's postprocess touch, after the fetch)
+        # must not be mistaken for the cached entry itself.
+        (outdir / ".snakemake_timestamp").write_text("")
+        (outdir / "a_entry").symlink_to(cache_file)
+        handler.emit(_record("job_finished", job_id=1))
+        handler.close()
+
+        (finished,) = [line for line in _lines(path) if line["event"] == "job_finished"]
+        assert finished["cache"] == "hit"
+
+    def test_reference_is_events_file_mtime_not_the_plugin_clock(
+        self, tmp_path, monkeypatch
+    ):
+        monkeypatch.chdir(tmp_path)
+        cache_root = tmp_path / "cache"
+        cache_root.mkdir()
+        cache_file = cache_root / "abc123"
+
+        monkeypatch.setenv(OUTPUT_CACHE_ENV, str(cache_root))
+        path = tmp_path / "events.jsonl"
+        handler = _handler(path)
+        handler.emit(_record("job_info", jobid=1, output=["out.txt"]))
+        # Patched to a value no real ctime can exceed before job_started. A
+        # mtime-based reference stays untouched and still yields `"stored"`,
+        # while one that read `time.time()` at job_started would record
+        # infinity and wrongly yield `"hit"`.
+        monkeypatch.setattr(time, "time", lambda: float("inf"))
+        handler.emit(_record("job_started", jobs=[1]))
+        time.sleep(0.01)
+        self._store(cache_file)
+        (tmp_path / "out.txt").symlink_to(cache_file)
+        handler.emit(_record("job_finished", job_id=1))
+        handler.close()
+
+        (finished,) = [line for line in _lines(path) if line["event"] == "job_finished"]
+        assert finished["cache"] == "stored"
+
+    def test_job_finished_without_prior_job_info_is_null_and_does_not_raise(
+        self, tmp_path, monkeypatch
+    ):
+        monkeypatch.chdir(tmp_path)
+        cache_root = tmp_path / "cache"
+        cache_root.mkdir()
+        monkeypatch.setenv(OUTPUT_CACHE_ENV, str(cache_root))
+
+        path = tmp_path / "events.jsonl"
+        handler = _handler(path)
+        handler.emit(_record("job_finished", job_id=42))
+        handler.close()
+
+        (finished,) = _lines(path)
+        assert finished["cache"] is None
