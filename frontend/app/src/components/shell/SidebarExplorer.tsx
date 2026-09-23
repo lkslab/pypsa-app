@@ -1,30 +1,15 @@
 /**
- * The current project's explorer: four foldable categories, Networks, Runs,
- * Reports and Chats, always present so the layout is stable and the Chats plus
- * stays reachable even with nothing in it. Replaces the old project tree body -
- * Files and the workdir tree are gone, chat rows are new. Renders nothing off a
- * project route or while the sidebar is collapsed.
+ * The current project's explorer: three foldable categories, Networks, Runs
+ * and Reports, always present so the layout is stable. Replaces the old
+ * project tree body - Files and the workdir tree are gone. Renders nothing
+ * off a project route or while the sidebar is collapsed.
  */
-import { useState } from "react"
-import { ChevronDown, ChevronRight, FileText, MessageSquare, Plus } from "lucide-react"
+import { ChevronDown, ChevronRight, FileText, Plus } from "lucide-react"
 import { matchPath, useLocation } from "react-router"
 import { Row } from "@/components/list-rows"
 import { PypsaIcon } from "@/components/PypsaIcon"
 import { RunStatusDot } from "@/components/run-status"
-import {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuTrigger,
-} from "@/components/ui/context-menu"
-import { RenameInput, requestNewChat } from "@/features/assistant"
-import {
-  createProjectReport,
-  useDeleteAgentSession,
-  useProject,
-  useProjectContents,
-  useUpdateAgentSession,
-} from "@/lib/api/queries"
+import { createProjectReport, useProject, useProjectContents } from "@/lib/api/queries"
 import { useOpenInProject } from "@/lib/open"
 import { canEdit } from "@/lib/roles"
 import { runLabel } from "@/lib/run-label"
@@ -35,8 +20,8 @@ import { useWorkspaceLayout } from "@/stores/workspace-layout"
  * A foldable explorer category. The heading toggles the fold, shared across
  * projects via the layout store, and shows its item count only while folded so
  * a shut category never hides that it holds something. `action` is an optional
- * control next to the heading (the Chats category's new-chat plus) that never
- * toggles the fold.
+ * control next to the heading (the Reports category's new-report plus) that
+ * never toggles the fold.
  */
 function Category({
   title,
@@ -71,20 +56,6 @@ function Category({
   )
 }
 
-/** The Chats heading's new-chat control, hidden for a viewer via its caller. */
-function NewChatButton({ projectId }: { projectId: string }) {
-  return (
-    <button
-      type="button"
-      aria-label="New chat"
-      onClick={() => requestNewChat(projectId)}
-      className="flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground opacity-0 hover:bg-list-item-hover hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
-    >
-      <Plus className="size-3.5" />
-    </button>
-  )
-}
-
 /** The Reports heading's new-report control, hidden for a viewer via its caller. */
 function NewReportButton({ projectId, open }: { projectId: string; open: (desc: TabDescriptor) => void }) {
   return (
@@ -103,63 +74,6 @@ function NewReportButton({ projectId, open }: { projectId: string; open: (desc: 
   )
 }
 
-/**
- * One chat row. Rename swaps the row for an inline input and commits through
- * the session patch endpoint; Delete fires straight away. Both live behind a
- * right-click context menu.
- */
-function ChatRow({
-  projectId,
-  session,
-  active,
-}: {
-  projectId: string
-  session: { id: string; name: string }
-  active: boolean
-}) {
-  const [renaming, setRenaming] = useState(false)
-  const setActiveSession = useWorkspaceLayout((s) => s.setActiveSession)
-  const show = useWorkspaceLayout((s) => s.show)
-  const rename = useUpdateAgentSession(session.id)
-  const deleteSession = useDeleteAgentSession()
-
-  if (renaming) {
-    return (
-      <div className="px-5 py-0.5">
-        <RenameInput
-          initial={session.name}
-          onDone={(value) => {
-            setRenaming(false)
-            const name = value?.trim()
-            if (name && name !== session.name) rename.mutate({ name })
-          }}
-        />
-      </div>
-    )
-  }
-
-  return (
-    <ContextMenu>
-      <ContextMenuTrigger>
-        <Row
-          active={active}
-          onClick={() => {
-            setActiveSession(projectId, session.id)
-            show("chat")
-          }}
-          icon={<MessageSquare className="size-3.5 shrink-0 text-muted-foreground" />}
-          label={session.name}
-          title={session.name}
-        />
-      </ContextMenuTrigger>
-      <ContextMenuContent>
-        <ContextMenuItem onClick={() => setRenaming(true)}>Rename</ContextMenuItem>
-        <ContextMenuItem onClick={() => deleteSession.mutate(session.id)}>Delete</ContextMenuItem>
-      </ContextMenuContent>
-    </ContextMenu>
-  )
-}
-
 export function SidebarExplorer({ expanded }: { expanded: boolean }) {
   const { pathname } = useLocation()
   const projectId = matchPath("/projects/:projectId/*", pathname)?.params.projectId
@@ -167,7 +81,6 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
   const { data: project } = useProject(projectId)
   const open = useOpenInProject(projectId)
   const visible = useVisibleTabKeys()
-  const activeSessions = useWorkspaceLayout((s) => s.activeSessions)
 
   if (!expanded || !projectId) return null
 
@@ -180,7 +93,6 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
     label: r.name,
   }))
   const runs = data?.runs ?? []
-  const sessions = data?.sessions ?? []
 
   return (
     <div className="flex flex-col">
@@ -234,20 +146,6 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
             />
           )
         })}
-      </Category>
-      <Category
-        title="Chats"
-        count={sessions.length}
-        action={!!project && canEdit(project.effective_role) && <NewChatButton projectId={projectId} />}
-      >
-        {sessions.map((session) => (
-          <ChatRow
-            key={session.id}
-            projectId={projectId}
-            session={session}
-            active={session.id === activeSessions[projectId]}
-          />
-        ))}
       </Category>
     </div>
   )

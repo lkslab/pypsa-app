@@ -70,13 +70,13 @@ describe("DeleteUserConfirm", () => {
 })
 
 describe("DeleteSessionConfirm", () => {
-  const setupSession = () => {
+  const setupSession = (admin?: boolean) => {
     const onOpenChange = vi.fn()
     const Wrapper = wrapper(testQueryClient())
     render(
       <Wrapper>
         <DeleteSessionConfirm
-          request={{ kind: "deleteSession", id: "s1", label: "Grid study" }}
+          request={{ kind: "deleteSession", id: "s1", label: "Grid study", admin }}
           onOpenChange={onOpenChange}
         />
       </Wrapper>,
@@ -84,23 +84,33 @@ describe("DeleteSessionConfirm", () => {
     return { onOpenChange }
   }
 
-  it("names the session and warns its messages go too", () => {
+  it("shows Delete chat? with the labelled description", () => {
     setupSession()
+    expect(screen.getByText("Delete chat?")).toBeInTheDocument()
     expect(screen.getByText(/“Grid study” and its messages are removed permanently/)).toBeInTheDocument()
   })
 
-  it("deletes only once confirmed", async () => {
+  it("deletes through the user endpoint once confirmed, without admin", async () => {
     const { onOpenChange } = setupSession()
     expect(deleted()).toBeUndefined()
 
-    await userEvent.click(screen.getByRole("button", { name: "Delete session" }))
+    await userEvent.click(screen.getByRole("button", { name: "Delete chat" }))
+    await waitFor(() => expect(deleted()?.path).toBe("/api/v1/agent/sessions/s1"))
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+  })
+
+  it("deletes through the admin endpoint when admin is true", async () => {
+    const { onOpenChange } = setupSession(true)
+    expect(deleted()).toBeUndefined()
+
+    await userEvent.click(screen.getByRole("button", { name: "Delete chat" }))
     await waitFor(() => expect(deleted()?.path).toBe("/api/v1/admin/sessions/s1"))
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
   })
 
   it("sends nothing on cancel", async () => {
     const { onOpenChange } = setupSession()
-    await userEvent.click(screen.getByRole("button", { name: "Keep session" }))
+    await userEvent.click(screen.getByRole("button", { name: "Keep chat" }))
     expect(deleted()).toBeUndefined()
     expect(onOpenChange).toHaveBeenCalledWith(false)
   })

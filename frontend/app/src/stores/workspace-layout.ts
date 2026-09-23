@@ -35,7 +35,7 @@ export interface WorkspaceLayoutState {
   show: (panel: LayoutPanel) => void
   /** Make a project current, demoting the previous current to the front of recents. */
   visitProject: (projectId: string) => void
-  /** Fold or unfold an explorer category (Networks/Runs/Reports/Chats) for every project. */
+  /** Fold or unfold an explorer category (Networks/Runs/Reports) for every project. */
   toggleCategory: (category: string) => void
   /** null forgets the project's session. Also clears the project's open child pointer. */
   setActiveSession: (projectId: string, sessionId: string | null) => void

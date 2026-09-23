@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { ConfirmDialog } from "@/components/ConfirmDialog"
 import { errorMessage } from "@/lib/api/client"
-import { useAdminDeleteSession, useDeleteUser } from "@/lib/api/queries"
+import { useAdminDeleteSession, useDeleteAgentSession, useDeleteUser } from "@/lib/api/queries"
 import type { DialogRequest } from "@/stores/dialogs"
 
 type DeleteRequest = Extract<DialogRequest, { kind: "deleteUser" }>
@@ -46,7 +46,7 @@ export function DeleteUserConfirm({
 
 type DeleteSessionRequest = Extract<DialogRequest, { kind: "deleteSession" }>
 
-/** Admin deleting another user's session, unlike the owner's one-click delete (the chat panel overflow menu or the sidebar chat-row context menu), needs a confirm gate since it destroys someone else's conversation. */
+/** Shared confirm for deleting a chat, own or (`admin: true`) another user's. */
 export function DeleteSessionConfirm({
   request,
   onOpenChange,
@@ -54,13 +54,15 @@ export function DeleteSessionConfirm({
   request: DeleteSessionRequest
   onOpenChange: (open: boolean) => void
 }) {
-  const remove = useAdminDeleteSession()
+  const removeOwn = useDeleteAgentSession()
+  const removeAdmin = useAdminDeleteSession()
+  const remove = request.admin ? removeAdmin : removeOwn
   return (
     <ConfirmDialog
-      title="Delete session?"
+      title="Delete chat?"
       description={`“${request.label}” and its messages are removed permanently.`}
-      confirmLabel="Delete session"
-      cancelLabel="Keep session"
+      confirmLabel="Delete chat"
+      cancelLabel="Keep chat"
       onConfirm={() =>
         remove
           .mutateAsync(request.id)

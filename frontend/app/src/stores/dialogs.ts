@@ -44,8 +44,8 @@ export type DialogRequest =
   /** Closing tabs whose edits exist nowhere but memory. See stores/close-guard.ts. */
   | { kind: "discardTab"; groupId: string; key: string; mode: "close" | "closeOthers" }
   | { kind: "deleteUser"; id: string; label: string }
-  /** Admin-only: another user's assistant session, messages included. */
-  | { kind: "deleteSession"; id: string; label: string }
+  /** `admin` picks the /admin endpoint and cache, for the same dialog. */
+  | { kind: "deleteSession"; id: string; label: string; admin?: boolean }
   | { kind: "createUser" }
   | { kind: "resetPassword"; id: string; label: string }
   /** Admin-only: edit which users may use a snakedispatch backend. */

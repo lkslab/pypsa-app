@@ -4,7 +4,7 @@
  * also what the agent is allowed to reach. The open session lives in the layout
  * store, so each project comes back to the one it was left on, and a write-back
  * effect keeps that pointer naming whatever session is actually on screen, so an
- * outside reader (the sidebar's Chats category) can tell which one is open.
+ * outside reader (the command palette) can tell which one is open.
  * `fill` distinguishes the wide, editor-less presentation from the narrow side
  * pane. There is no eager session. An empty project shows the new-chat composer
  * directly, and the session is created on the first message. `requestNewChat`
@@ -15,7 +15,7 @@
  */
 import { useCallback, useEffect, useState } from "react"
 import { useNavigate } from "react-router"
-import { Ellipsis, Loader2, Pencil, Settings, Trash2 } from "lucide-react"
+import { Ellipsis, Loader2, Pencil, Plus, Settings, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -32,20 +32,16 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty"
 import { IconButton } from "@/components/icon-button"
+import { ChatHistoryPopover } from "./ChatHistoryPopover"
 import { ChatPane } from "./ChatPane"
 import { NewChatComposer } from "./NewChatComposer"
 import { RenameInput } from "./RenameInput"
 import { SubagentView } from "./SubagentView"
 import { useNewChatIntent } from "./new-chat"
 import { RunStatusDot } from "@/components/run-status"
-import {
-  projectFilterQ,
-  useAgentSessions,
-  useDeleteAgentSession,
-  useProject,
-  useUpdateAgentSession,
-} from "@/lib/api/queries"
+import { projectFilterQ, useAgentSessions, useProject, useUpdateAgentSession } from "@/lib/api/queries"
 import { canEdit } from "@/lib/roles"
+import { showDialog } from "@/stores/dialogs"
 import { useAuth } from "@/stores/auth"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 
@@ -85,7 +81,6 @@ export default function ProjectAssistantPanel({
   const opened = openedId ? sessions?.find((s) => s.id === openedId) : undefined
   const active = opened || (startingNew ? undefined : sessions?.[0])
   const renameSession = useUpdateAgentSession(active?.id ?? "")
-  const deleteSession = useDeleteAgentSession()
   // The header badges the open session's armed monitors, a run monitor by its
   // status when known, or a plain spinner covering it or an armed task since
   // the joined run row can be gone.
@@ -107,17 +102,17 @@ export default function ProjectAssistantPanel({
   }, [startingNew, openedId, sessions])
 
   // Keeps the layout store's pointer naming whatever session is actually on
-  // screen, so an outside reader (the sidebar) can tell which one is open even
-  // when it was reached by falling back to the latest session rather than by an
-  // explicit pick. Never fires while starting a new chat, since active is
-  // undefined until the created session lands.
+  // screen, so an outside reader (the command palette) can tell which one is
+  // open even when it was reached by falling back to the latest session rather
+  // than by an explicit pick. Never fires while starting a new chat, since
+  // active is undefined until the created session lands.
   useEffect(() => {
     if (active && active.id !== openedId) setActiveSession(projectId, active.id)
   }, [active, openedId, projectId, setActiveSession])
 
-  // An outside trigger (the sidebar's "New chat") asks this panel to open its
-  // empty composer. Only the panel for the requested project reacts, and only
-  // if the reader is allowed to start one.
+  // An outside trigger (ProjectOverview's New chat action) asks this panel to
+  // open its empty composer. Only the panel for the requested project reacts,
+  // and only if the reader is allowed to start one.
   useEffect(() => {
     if (intentProjectId === projectId) {
       clearNewChatIntent()
@@ -189,9 +184,13 @@ export default function ProjectAssistantPanel({
               }}
             />
           ) : (
-            <span data-testid="active-session-name" className="truncate text-panel font-medium">
-              {active?.name ?? "No session"}
-            </span>
+            <ChatHistoryPopover
+              sessions={sessions ?? []}
+              activeId={active?.id}
+              title={active?.name ?? ((sessions?.length ?? 0) > 0 ? "New chat" : "No chats")}
+              canEdit={canStartSession}
+              onSelect={(id) => setActiveSession(projectId, id)}
+            />
           )}
           {activeRunStatus ? (
             <RunStatusDot status={activeRunStatus} />
@@ -205,9 +204,14 @@ export default function ProjectAssistantPanel({
             )
           )}
         </div>
-        {active && (
+        {canStartSession && (
+          <IconButton label="New chat" onClick={startNewChat}>
+            <Plus className="size-4" />
+          </IconButton>
+        )}
+        {canStartSession && active && (
           <DropdownMenu>
-            <DropdownMenuTrigger render={<IconButton label={`Actions for ${active.name}`} />}>
+            <DropdownMenuTrigger render={<IconButton label="Chat menu" />}>
               <Ellipsis className="size-4" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
@@ -215,17 +219,14 @@ export default function ProjectAssistantPanel({
                 <Pencil className="size-4" />
                 Rename
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => deleteSession.mutate(active.id)}>
+              <DropdownMenuItem
+                onClick={() => showDialog({ kind: "deleteSession", id: active.id, label: active.name })}
+              >
                 <Trash2 className="size-4" />
                 Delete
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-        )}
-        {canStartSession && (
-          <Button size="sm" variant="outline" onClick={startNewChat}>
-            New chat
-          </Button>
         )}
       </div>
       {active ? (
