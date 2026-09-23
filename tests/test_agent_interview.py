@@ -141,3 +141,9 @@ def test_consultant_reports_report_format_and_save_report() -> None:
     assert "never a `# ` title line" in normalized
     assert "save_report" in normalized
     assert "renames it" in normalized
+
+
+def test_consultant_names_the_reference_directives() -> None:
+    assert ':run{id="' in CONSULTANT
+    assert ':network{id="' in CONSULTANT
+    assert ':report{id="' in CONSULTANT

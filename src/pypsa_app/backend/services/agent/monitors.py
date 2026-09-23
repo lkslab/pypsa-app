@@ -49,6 +49,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.schemas.agent import MonitorResponse
 from pypsa_app.backend.services.agent.bundle import settle_bundle_run
+from pypsa_app.backend.services.refs import network_ref
 from pypsa_app.backend.services.runs import storage
 from pypsa_app.backend.tasks.dispatch import status_from_flow_run
 
@@ -716,7 +717,11 @@ def _run_fired_text(db: Session, run: Run) -> str:
     """The status line, imported networks, an optional bundle verdict, and a
     failure log tail for one fired run monitor."""
     networks = run.networks
-    listed = ", ".join(f"{n.name} ({n.id})" for n in networks) if networks else "none"
+    listed = (
+        ", ".join(f"{network_ref(n.id)} ({n.name})" for n in networks)
+        if networks
+        else "none"
+    )
     status_line = f"Run {run.id} finished with status {run.status.value}"
     if run.exit_code is not None:
         status_line += f" (exit code {run.exit_code})"
@@ -750,10 +755,10 @@ def _run_outcome_text(db: Session, monitor: AgentMonitor) -> str:
 
 
 def _task_success_text(monitor: AgentMonitor, result: Any) -> str:
-    header = f"Task {monitor.name} ({monitor.subject_id}) finished."
     data = result.get("data") if isinstance(result, dict) else None
     if isinstance(data, str):
-        return f"{header} at commit {data}"
+        return f"Task {monitor.name} ({monitor.subject_id}) finished at commit {data}."
+    header = f"Task {monitor.name} ({monitor.subject_id}) finished."
     rendered = json.dumps(data, default=str)[:_RESULT_JSON_CAP]
     return f"{header}\n{rendered}"
 
