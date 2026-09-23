@@ -60,6 +60,7 @@ from pypsa_app.backend.services.projects.workdir import (
 )
 from pypsa_app.backend.services.projects.workspace import default_workflow_url
 from pypsa_app.backend.services.record import write_network_record
+from pypsa_app.backend.services.report import create_report
 from pypsa_app.backend.services.runs import backend_registry as registry_module
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.tasks import run_flow
@@ -1050,6 +1051,97 @@ def test_editor_creating_a_session_succeeds(
 
     assert res.status_code == 201
     assert res.json()["project_id"] == str(project.id)
+
+
+def test_creating_a_session_with_a_report_binds_it(
+    app: FastAPI, agent_client, db: Session
+) -> None:
+    project = _add_project(db, _caller(db))
+    report = create_report(db, project, "Overview", "")
+
+    res = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/",
+        json={
+            "name": "c",
+            "project_id": str(project.id),
+            "report_id": str(report.id),
+        },
+    )
+
+    assert res.status_code == 201, res.text
+    assert res.json()["report_id"] == str(report.id)
+    session = db.get(AgentSession, uuid.UUID(res.json()["id"]))
+    assert session is not None
+    assert session.report_id == report.id
+
+
+def test_creating_a_session_with_a_report_in_another_project_is_404(
+    app: FastAPI, agent_client, db: Session
+) -> None:
+    """A report id never leaks across projects: a report the caller can edit
+    in a different project is refused the same as an unknown one."""
+    project = _add_project(db, _caller(db))
+    other_project = _add_project(db, _caller(db))
+    report = create_report(db, other_project, "Elsewhere", "")
+
+    res = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/",
+        json={
+            "name": "c",
+            "project_id": str(project.id),
+            "report_id": str(report.id),
+        },
+    )
+
+    assert res.status_code == 404
+
+
+def test_creating_a_session_with_an_unknown_report_id_is_404(
+    app: FastAPI, agent_client, db: Session
+) -> None:
+    project = _add_project(db, _caller(db))
+
+    res = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/",
+        json={
+            "name": "c",
+            "project_id": str(project.id),
+            "report_id": str(uuid.uuid4()),
+        },
+    )
+
+    assert res.status_code == 404
+
+
+def test_viewer_with_a_report_id_is_403_before_the_report_is_looked_at(
+    app: FastAPI, agent_client, db: Session
+) -> None:
+    project = _add_project(db, add_user(db))
+    report = create_report(db, project, "Overview", "")
+    viewer = add_user(db)
+    add_member(db, project, viewer, ProjectRole.VIEWER)
+    authenticate_as(app, viewer)
+
+    res = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/",
+        json={
+            "name": "c",
+            "project_id": str(project.id),
+            "report_id": str(report.id),
+        },
+    )
+
+    assert res.status_code == 403
+
+
+def test_creating_a_session_without_a_report_id_leaves_it_null(
+    agent_client,
+) -> None:
+    session_id = _create_session(agent_client)
+
+    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}")
+
+    assert r.json()["report_id"] is None
 
 
 def test_session_list_filters_by_project(agent_client, db: Session) -> None:

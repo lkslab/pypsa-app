@@ -17,3 +17,14 @@ class SubagentSessionError(DomainError):
     never creates a report of its own."""
 
     status_code = 409
+
+
+class ReportNotInProjectError(DomainError):
+    """Refused: a session-creation ``report_id`` names a row outside the
+    target project, or no row at all -- the two look identical to the
+    caller, so a report id never leaks across projects."""
+
+    status_code = 404
+
+    def __init__(self) -> None:
+        super().__init__("Report not found")

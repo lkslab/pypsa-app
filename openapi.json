@@ -1120,7 +1120,7 @@
     "type": "object"
    },
    "AgentSessionCreate": {
-    "description": "A null ``project_id`` lands the session in the caller's personal project.",
+    "description": "A null ``project_id`` lands the session in the caller's personal project.\n\nA set ``report_id`` must name a report already in that project; it binds\nthe new session to it so the assistant's saves land there.",
     "properties": {
      "instructions": {
       "anyOf": [
@@ -1164,6 +1164,18 @@
        }
       ],
       "title": "Project Id"
+     },
+     "report_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Report Id"
      }
     },
     "title": "AgentSessionCreate",
@@ -1273,6 +1285,18 @@
       "format": "uuid",
       "title": "Project Id",
       "type": "string"
+     },
+     "report_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Report Id"
      },
      "subagent_name": {
       "anyOf": [
@@ -10108,7 +10132,7 @@
     ]
    },
    "post": {
-    "description": "Create a session in ``body.project_id``, the caller's personal project\nwhen omitted. Either way requires EDITOR there, a viewer of an explicit\nproject gets 403, a stranger's project id gets 404.",
+    "description": "Create a session in ``body.project_id``, the caller's personal project\nwhen omitted. Either way requires EDITOR there, a viewer of an explicit\nproject gets 403, a stranger's project id gets 404 -- both before\n``body.report_id`` is looked at, so a viewer never learns whether a\nreport id is valid.\n\nA set ``report_id`` is validated against the resolved project and bound\nto the new session; a report from another project or an unknown id both\nget the same 404.",
     "operationId": "create_session_api_v1_agent_sessions__post",
     "requestBody": {
      "content": {

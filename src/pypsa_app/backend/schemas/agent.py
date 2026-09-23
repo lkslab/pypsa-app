@@ -218,6 +218,9 @@ class AgentSessionResponse(BaseModel):
     project_id: UUID
     instructions: str | None = None
     active_skill: str | None = None
+    # The report this session's saves land in: bound at creation, or set
+    # lazily on the session's first write. Null until either happens.
+    report_id: UUID | None = None
     # Set only on a subagent's own child session.
     subagent_name: str | None = None
     parent_message_id: UUID | None = None
@@ -233,12 +236,17 @@ class AgentSessionResponse(BaseModel):
 
 
 class AgentSessionCreate(BaseModel):
-    """A null ``project_id`` lands the session in the caller's personal project."""
+    """A null ``project_id`` lands the session in the caller's personal project.
+
+    A set ``report_id`` must name a report already in that project; it binds
+    the new session to it so the assistant's saves land there.
+    """
 
     name: str = Field(default=DEFAULT_SESSION_NAME, min_length=1, max_length=255)
     model: str | None = Field(default=None, max_length=255)
     project_id: UUID | None = None
     instructions: str | None = Field(default=None, max_length=64_000)
+    report_id: UUID | None = None
 
 
 class AgentSessionUpdate(BaseModel):
