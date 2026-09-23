@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { IconButton } from "@/components/icon-button"
 import { Spinner } from "@/components/ui/spinner"
-import { Empty as PanelEmpty, ErrorState, Row } from "@/components/list-rows"
+import { EmptyList, ErrorState, Row } from "@/components/list-rows"
 import { formatBytes } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { encodeUrlPath } from "@/lib/url-path"
@@ -157,7 +157,7 @@ function DirNode({
   if (isLoading) return <Spinner className="py-2" />
   if (error) return <ErrorState error={error} onRetry={() => refetch()} />
   if (!data || data.entries.length === 0)
-    return <PanelEmpty>{path === "" ? "No files yet." : "Empty"}</PanelEmpty>
+    return <EmptyList>{path === "" ? "No files yet." : "Empty"}</EmptyList>
 
   return (
     <>
@@ -210,7 +210,7 @@ export function WorkdirTree({
     [openPaths],
   )
 
-  if (!projectId) return <PanelEmpty>No files yet.</PanelEmpty>
+  if (!projectId) return <EmptyList>No files yet.</EmptyList>
 
   return (
     <div className="flex flex-col">

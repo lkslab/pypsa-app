@@ -1,8 +1,8 @@
 import { Brain, ChevronDown } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
-import { Response } from "@/components/ai-elements/response"
-import { Shimmer } from "@/components/ai-elements/shimmer"
+import { Response } from "./response"
+import { Shimmer } from "./shimmer"
 import { cn } from "@/lib/utils"
 
 // Give the reader a moment to notice the block before it folds itself away.

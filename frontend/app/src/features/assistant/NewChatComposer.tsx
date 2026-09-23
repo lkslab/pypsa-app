@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { X } from "lucide-react"
-import { PromptInput } from "@/components/ai-elements/prompt-input"
+import { PromptInput } from "./ai-elements/prompt-input"
 import { Badge } from "@/components/ui/badge"
 import { createAgentSession, showApiError, useReport } from "@/lib/api/queries"
 import { cn } from "@/lib/utils"
