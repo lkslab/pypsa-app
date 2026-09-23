@@ -182,6 +182,29 @@ export function tabPath(projectId: string, entry: TabEntry): string {
   return query ? `${base}/networks/${desc.networkId}?${query}` : `${base}/networks/${desc.networkId}`
 }
 
+/** The project overview's tabbed sections, mirroring its rendered order. */
+export type OverviewSection = "networks" | "runs" | "reports"
+
+const OVERVIEW_SECTIONS = new Set<OverviewSection>(["networks", "runs", "reports"])
+
+/**
+ * A workspace page: a project-scoped route the URL sync never turns into a
+ * tab, rendered by EditorArea in place of the editor groups instead. Task 3
+ * widens this with a run member.
+ */
+export type WorkspacePage = { kind: "overview"; section: OverviewSection | null }
+
+/** Resolve a location to the workspace page it addresses, or null for a tab route. */
+export function resolvePage(pathname: string, search = ""): { projectId: string; page: WorkspacePage } | null {
+  const overview = matchPath("/projects/:projectId/overview", pathname)
+  if (!overview?.params.projectId) return null
+  const section = new URLSearchParams(search).get("section")
+  return {
+    projectId: overview.params.projectId,
+    page: { kind: "overview", section: OVERVIEW_SECTIONS.has(section as OverviewSection) ? (section as OverviewSection) : null },
+  }
+}
+
 export interface ResolvedTab {
   /** The project the location addresses, which need not be the active one. */
   projectId: string

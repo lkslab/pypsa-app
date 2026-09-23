@@ -5,6 +5,7 @@ import {
   historyKey,
   mergePersistedGroups,
   projectLocation,
+  resolvePage,
   resolveTab,
   tabKey,
   tabPath,
@@ -287,6 +288,31 @@ describe("resolveTab", () => {
       scale: null,
       t: null,
     })
+  })
+})
+
+describe("resolvePage", () => {
+  it("recognises the overview route", () => {
+    const r = resolvePage("/projects/p1/overview")
+    expect(r).toEqual({ projectId: "p1", page: { kind: "overview", section: null } })
+  })
+
+  it("reads a valid ?section param", () => {
+    const r = resolvePage("/projects/p1/overview", "?section=runs")
+    expect(r).toEqual({ projectId: "p1", page: { kind: "overview", section: "runs" } })
+  })
+
+  it("drops an unknown ?section value", () => {
+    const r = resolvePage("/projects/p1/overview", "?section=bogus")
+    expect(r).toEqual({ projectId: "p1", page: { kind: "overview", section: null } })
+  })
+
+  it("returns null for tab routes and the bare project root", () => {
+    expect(resolvePage("/projects/p1/networks/n1")).toBeNull()
+    expect(resolvePage("/projects/p1/changes")).toBeNull()
+    expect(resolvePage("/projects/p1")).toBeNull()
+    expect(resolvePage("/projects")).toBeNull()
+    expect(resolvePage("/")).toBeNull()
   })
 })
 

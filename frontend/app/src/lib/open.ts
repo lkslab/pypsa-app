@@ -2,7 +2,7 @@ import { useCallback } from "react"
 import { useNavigate } from "react-router"
 import { useNetwork, useProjectContents, useReport, useRun } from "@/lib/api/queries"
 import type { ProjectContentsResponse } from "@/lib/api/client"
-import { openTab, type TabDescriptor } from "@/stores/tabs"
+import { openTab, type OverviewSection, type TabDescriptor } from "@/stores/tabs"
 import { encodeUrlPath } from "@/lib/url-path"
 
 /**
@@ -115,3 +115,7 @@ export const projectPath = (projectId: string, desc: TabDescriptor): string => {
   if (desc.kind === "file") return `${base}/files/${encodeUrlPath(desc.path)}`
   return `${base}/changes`
 }
+
+/** The address a project's overview page opens at, optionally scrolled to a section. */
+export const overviewPath = (projectId: string, section?: OverviewSection): string =>
+  section ? `/projects/${projectId}/overview?section=${section}` : `/projects/${projectId}/overview`

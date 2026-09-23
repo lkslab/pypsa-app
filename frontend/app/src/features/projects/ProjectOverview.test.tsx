@@ -93,12 +93,15 @@ const AUTH: AuthState = {
   sharing: { instanceVisible: false, memberLookup: false },
 }
 
-function renderOverview(deploymentMode: "local" | "server" = "server") {
+function renderOverview(
+  deploymentMode: "local" | "server" = "server",
+  section?: "networks" | "runs" | "reports" | null,
+) {
   return render(
     <MemoryRouter>
       <QueryClientProvider client={testQueryClient()}>
         <AuthContext.Provider value={{ ...AUTH, deploymentMode }}>
-          <ProjectOverview projectId={ALPHA} />
+          <ProjectOverview projectId={ALPHA} section={section} />
         </AuthContext.Provider>
       </QueryClientProvider>
     </MemoryRouter>,
@@ -333,6 +336,25 @@ describe("ProjectOverview", () => {
     renderOverview()
 
     expect(await screen.findByRole("button", { name: "Create report" })).toBeInTheDocument()
+  })
+
+  it("scrolls the addressed section into view once loaded", async () => {
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
+    const scrollIntoView = vi.spyOn(HTMLElement.prototype, "scrollIntoView")
+    renderOverview("server", "runs")
+
+    await screen.findByRole("heading", { name: "Alpha" })
+    expect(scrollIntoView).toHaveBeenCalled()
+    expect(document.getElementById("overview-runs")).toBe(scrollIntoView.mock.contexts[0])
+  })
+
+  it("does not scroll when no section is addressed", async () => {
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
+    const scrollIntoView = vi.spyOn(HTMLElement.prototype, "scrollIntoView")
+    renderOverview("server", null)
+
+    await screen.findByRole("heading", { name: "Alpha" })
+    expect(scrollIntoView).not.toHaveBeenCalled()
   })
 
   it("hides Create report for a viewer", async () => {
