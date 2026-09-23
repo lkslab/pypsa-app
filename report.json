@@ -1,0 +1,130 @@
+[
+ {
+  "name": "control-projects-1280-light",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "count": 0
+  },
+  "file": "control-projects-1280-light.png"
+ },
+ {
+  "name": "panel-closed-1280-light",
+  "errors": [
+   "404 http://localhost:8200/api/v1/projects/fedfa1c0-4f7c-4f9f-8ce6-ded80c6d42da/diff",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "count": 0
+  },
+  "file": "panel-closed-1280-light.png"
+ },
+ {
+  "name": "panel-open-1280-light",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "count": 0
+  },
+  "file": "panel-open-1280-light.png"
+ },
+ {
+  "name": "control-projects-1280-dark",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "count": 0
+  },
+  "file": "control-projects-1280-dark.png"
+ },
+ {
+  "name": "panel-closed-1280-dark",
+  "errors": [
+   "404 http://localhost:8200/api/v1/projects/fedfa1c0-4f7c-4f9f-8ce6-ded80c6d42da/diff",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "count": 0
+  },
+  "file": "panel-closed-1280-dark.png"
+ },
+ {
+  "name": "panel-open-1280-dark",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "count": 0
+  },
+  "file": "panel-open-1280-dark.png"
+ },
+ {
+  "name": "control-projects-375-light",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "count": 0
+  },
+  "file": "control-projects-375-light.png"
+ },
+ {
+  "name": "panel-closed-375-light",
+  "errors": [
+   "404 http://localhost:8200/api/v1/projects/fedfa1c0-4f7c-4f9f-8ce6-ded80c6d42da/diff",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)",
+   "no active-session-name trigger"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "count": 0
+  },
+  "file": "panel-closed-375-light.png"
+ },
+ {
+  "name": "panel-open-375-light",
+  "errors": [
+   "trigger click: TimeoutError: locator.click: Timeout 30000ms exceeded.\nCall log:\n  - waiting for locator('button:has([data-testid=\"activ",
+   "popover did not open"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "count": 0
+  },
+  "file": "panel-open-375-light.png"
+ },
+ {
+  "name": "control-projects-375-dark",
+  "errors": [],
+  "overflow": {
+   "pageScrollsX": false,
+   "count": 0
+  },
+  "file": "control-projects-375-dark.png"
+ },
+ {
+  "name": "panel-closed-375-dark",
+  "errors": [
+   "404 http://localhost:8200/api/v1/projects/fedfa1c0-4f7c-4f9f-8ce6-ded80c6d42da/diff",
+   "Failed to load resource: the server responded with a status of 404 (Not Found)",
+   "no active-session-name trigger"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "count": 0
+  },
+  "file": "panel-closed-375-dark.png"
+ },
+ {
+  "name": "panel-open-375-dark",
+  "errors": [
+   "trigger click: TimeoutError: locator.click: Timeout 30000ms exceeded.\nCall log:\n  - waiting for locator('button:has([data-testid=\"activ",
+   "popover did not open"
+  ],
+  "overflow": {
+   "pageScrollsX": false,
+   "count": 0
+  },
+  "file": "panel-open-375-dark.png"
+ }
+]
