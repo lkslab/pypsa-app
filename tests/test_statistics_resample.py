@@ -5,8 +5,8 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
-from pypsa_app.backend.services import statistics as statistics_module
-from pypsa_app.backend.services.statistics import (
+from pypsa_app.backend.services.networks import statistics as statistics_module
+from pypsa_app.backend.services.networks.statistics import (
     StatisticResampleError,
     get_statistics,
 )

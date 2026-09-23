@@ -1,6 +1,7 @@
 """Exec tools run and edit inside the session's project directory."""
 
 import json
+import re
 from pathlib import Path
 
 import httpx
@@ -12,7 +13,7 @@ from pydantic_ai.models.test import TestModel
 from agent import tools, workdir
 from agent.executor import ExecResult, LocalExecutor, SandboxBusyError
 from agent.interview import project_instructions_text
-from agent.schemas import ExecConfig, ProjectDirInfo
+from agent.schemas import ArmedMonitor, ExecConfig, MonitorContext, ProjectDirInfo
 from agent.tools import TurnDeps
 from tests.helpers.agent import run_context, tool_names
 
@@ -20,7 +21,7 @@ PROMOTE_BACKCHANNEL = "http://app:8000/api/v1/agent/networks/promote"
 RUNS_BACKCHANNEL = "http://app:8000/api/v1/agent/runs"
 WORKSPACE_BACKCHANNEL = "http://app:8000/api/v1/agent/workspace"
 WORKFLOW_CONFIGS_BACKCHANNEL = "http://app:8000/api/v1/agent/workflow-configs"
-FIGURES_BACKCHANNEL = "http://app:8000/api/v1/agent/figures"
+MONITORS_BACKCHANNEL = "http://app:8000/api/v1/agent/monitors"
 
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 
@@ -66,27 +67,20 @@ def _project_path(deps: TurnDeps) -> Path:
     return Path(deps.project.workdir)
 
 
-async def test_exec_tools_refuse_before_the_workspace_exists(
-    exec_config: ExecConfig, tmp_path: Path
-) -> None:
-    """A launcher-fresh project has no workdir on disk yet, and the exec tools
-    must say so instead of leaking the subprocess errno."""
+def _missing_project_deps(exec_config: ExecConfig, tmp_path: Path) -> TurnDeps:
     missing = ProjectDirInfo(
         project_id=PROJECT_ID,
         workflow_url="http://repo",
         workdir=str(tmp_path / "projects" / "missing"),
     )
-    async with httpx.AsyncClient() as http:
-        deps = TurnDeps(
-            app_base_url="http://app:8000",
-            turn_token="tok",
-            http=http,
-            exec_config=exec_config,
-            project=missing,
-            executor=LocalExecutor(),
-        )
-        with pytest.raises(ModelRetry, match="workspace does not exist yet"):
-            await workdir.run_shell_impl(deps, "ls")
+    return TurnDeps(
+        app_base_url="http://app:8000",
+        turn_token="tok",
+        http=httpx.AsyncClient(),
+        exec_config=exec_config,
+        project=missing,
+        executor=LocalExecutor(),
+    )
 
 
 async def test_run_python_executes_in_the_project(deps: TurnDeps) -> None:
@@ -178,7 +172,16 @@ class RecordingExecutor:
     def __init__(self) -> None:
         self.calls: list[dict] = []
 
-    async def run(self, argv, cwd, timeout, output_cap, *, job="tool"):  # noqa: ASYNC109 matches the Executor protocol
+    async def run(
+        self,
+        argv,
+        cwd,
+        timeout,  # noqa: ASYNC109 matches the Executor protocol
+        output_cap,
+        *,
+        job="tool",
+        readonly_paths=(),
+    ):
         self.calls.append(
             {
                 "argv": argv,
@@ -196,7 +199,16 @@ class RecordingExecutor:
 class BusyExecutor:
     """Always raises SandboxBusyError, simulating admission exhaustion."""
 
-    async def run(self, argv, cwd, timeout, output_cap, *, job="tool"):  # noqa: ASYNC109 matches the Executor protocol
+    async def run(
+        self,
+        argv,
+        cwd,
+        timeout,  # noqa: ASYNC109 matches the Executor protocol
+        output_cap,
+        *,
+        job="tool",
+        readonly_paths=(),
+    ):
         raise SandboxBusyError("no sandbox slot available, try again shortly")
 
 
@@ -286,7 +298,13 @@ async def test_snakemake_execute_dispatches_and_returns_reference(
     run_id = "11111111-2222-3333-4444-555555555555"
     route = respx.post(RUNS_BACKCHANNEL).mock(
         return_value=httpx.Response(
-            201, json={"run_id": run_id, "status": "queued", "name": "run-x"}
+            201,
+            json={
+                "run_id": run_id,
+                "status": "queued",
+                "name": "run-x",
+                "monitor_id": "mon-1",
+            },
         )
     )
 
@@ -306,7 +324,13 @@ async def test_snakemake_execute_dispatches_and_returns_reference(
         "snakemake_args": ["-p"],
         "backend_id": None,
     }
-    assert result == {"run_id": run_id, "status": "queued", "name": "run-x"}
+    assert result == {
+        "run_id": run_id,
+        "status": "queued",
+        "name": "run-x",
+        "monitor_id": "mon-1",
+    }
+    assert deps.halt == "monitor mon-1 armed on run run-x"
 
 
 @respx.mock
@@ -391,6 +415,102 @@ async def test_get_run_status_passes_through_fields(deps: TurnDeps) -> None:
 
 
 @respx.mock
+async def test_get_run_status_monitored_and_running_halts(deps: TurnDeps) -> None:
+    """A monitored running run halts instead of reporting, the model would
+    otherwise be tempted to poll it back itself next turn."""
+    run_id = "11111111-2222-3333-4444-555555555555"
+    deps.monitors = MonitorContext(
+        armed=[
+            ArmedMonitor(
+                id="mon-1",
+                kind="run",
+                subject_id=run_id,
+                name="config.yaml",
+                started_at="2026-01-01T00:00:00",
+            )
+        ]
+    )
+    respx.get(f"{RUNS_BACKCHANNEL}/{run_id}").mock(
+        return_value=httpx.Response(200, json={"run_id": run_id, "status": "RUNNING"})
+    )
+
+    await workdir.get_run_status_impl(deps, run_id)
+
+    assert deps.halt == "monitor mon-1 armed on run config.yaml"
+
+
+@respx.mock
+async def test_get_run_status_noncanonical_id_still_matches_the_monitor(
+    deps: TurnDeps,
+) -> None:
+    """The match keys off the body's own run_id, not the id the model passed
+    in, so a differently-cased id still halts on the armed monitor."""
+    run_id = "11111111-2222-3333-4444-555555555555"
+    noncanonical = run_id.upper()
+    deps.monitors = MonitorContext(
+        armed=[
+            ArmedMonitor(
+                id="mon-1",
+                kind="run",
+                subject_id=run_id,
+                name="config.yaml",
+                started_at="2026-01-01T00:00:00",
+            )
+        ]
+    )
+    respx.get(f"{RUNS_BACKCHANNEL}/{noncanonical}").mock(
+        return_value=httpx.Response(200, json={"run_id": run_id, "status": "RUNNING"})
+    )
+
+    await workdir.get_run_status_impl(deps, noncanonical)
+
+    assert deps.halt == "monitor mon-1 armed on run config.yaml"
+
+
+@respx.mock
+async def test_get_run_status_unmonitored_and_running_hints_without_halting(
+    deps: TurnDeps,
+) -> None:
+    """An unmonitored running run stays reportable, but points at monitor()
+    instead of a bare status the model might be tempted to poll."""
+    run_id = "11111111-2222-3333-4444-555555555555"
+    respx.get(f"{RUNS_BACKCHANNEL}/{run_id}").mock(
+        return_value=httpx.Response(200, json={"run_id": run_id, "status": "RUNNING"})
+    )
+
+    result = await workdir.get_run_status_impl(deps, run_id)
+
+    assert deps.halt is None
+    assert result["hint"] == f"call monitor({run_id}) to be woken when it settles"
+
+
+@respx.mock
+async def test_get_run_status_terminal_neither_halts_nor_hints(
+    deps: TurnDeps,
+) -> None:
+    run_id = "11111111-2222-3333-4444-555555555555"
+    deps.monitors = MonitorContext(
+        armed=[
+            ArmedMonitor(
+                id="mon-1",
+                kind="run",
+                subject_id=run_id,
+                name="config.yaml",
+                started_at="2026-01-01T00:00:00",
+            )
+        ]
+    )
+    respx.get(f"{RUNS_BACKCHANNEL}/{run_id}").mock(
+        return_value=httpx.Response(200, json={"run_id": run_id, "status": "COMPLETED"})
+    )
+
+    result = await workdir.get_run_status_impl(deps, run_id)
+
+    assert deps.halt is None
+    assert "hint" not in result
+
+
+@respx.mock
 async def test_get_run_status_surfaces_404_as_readable_error(deps: TurnDeps) -> None:
     run_id = "11111111-2222-3333-4444-555555555555"
     respx.get(f"{RUNS_BACKCHANNEL}/{run_id}").mock(
@@ -403,10 +523,80 @@ async def test_get_run_status_surfaces_404_as_readable_error(deps: TurnDeps) -> 
     assert "not found" in result["error"].lower()
 
 
+# --- monitor -----------------------------------------------------------------
+
+
+@respx.mock
+async def test_monitor_posts_subject_and_timeout_and_halts(deps: TurnDeps) -> None:
+    route = respx.post(MONITORS_BACKCHANNEL).mock(
+        return_value=httpx.Response(
+            201,
+            json={
+                "id": "mon-1",
+                "kind": "run",
+                "subject_id": "run-1",
+                "name": "config.yaml",
+                "state": "armed",
+                "started_at": "2026-01-01T00:00:00",
+                "run_status": "RUNNING",
+            },
+        )
+    )
+
+    result = await workdir.monitor_impl(deps, "run-1", timeout=600)
+
+    assert route.called
+    assert json.loads(route.calls[0].request.content) == {
+        "subject_id": "run-1",
+        "timeout": 600,
+    }
+    assert result["id"] == "mon-1"
+    assert deps.halt == "monitor mon-1 armed on run config.yaml"
+
+
+@respx.mock
+async def test_monitor_omits_timeout_by_default(deps: TurnDeps) -> None:
+    route = respx.post(MONITORS_BACKCHANNEL).mock(
+        return_value=httpx.Response(
+            201,
+            json={
+                "id": "mon-2",
+                "kind": "task",
+                "subject_id": "task-1",
+                "name": "some task",
+                "state": "armed",
+                "started_at": "2026-01-01T00:00:00",
+                "run_status": None,
+            },
+        )
+    )
+
+    await workdir.monitor_impl(deps, "task-1")
+
+    assert json.loads(route.calls[0].request.content) == {
+        "subject_id": "task-1",
+        "timeout": None,
+    }
+
+
+@respx.mock
+async def test_monitor_surfaces_error(deps: TurnDeps) -> None:
+    respx.post(MONITORS_BACKCHANNEL).mock(
+        return_value=httpx.Response(404, json={"detail": "Run not found."})
+    )
+
+    result = await workdir.monitor_impl(deps, "unknown-1")
+
+    assert "error" in result
+    assert deps.halt is None
+
+
 @respx.mock
 async def test_create_workspace_dispatches_and_returns_pending(deps: TurnDeps) -> None:
     route = respx.post(WORKSPACE_BACKCHANNEL).mock(
-        return_value=httpx.Response(200, json={"status": "pending", "task_id": "t1"})
+        return_value=httpx.Response(
+            200, json={"status": "pending", "task_id": "t1", "monitor_id": "mon-1"}
+        )
     )
 
     result = await workdir.create_workspace_impl(
@@ -416,7 +606,18 @@ async def test_create_workspace_dispatches_and_returns_pending(deps: TurnDeps) -
     assert route.called
     body = json.loads(route.calls[0].request.content)
     assert body == {"workflow": "http://repo", "ref": "main"}
-    assert result == {"status": "pending", "task_id": "t1"}
+    assert result == {"status": "pending", "task_id": "t1", "monitor_id": "mon-1"}
+    assert deps.halt == "monitor mon-1 armed on task workspace clone"
+
+
+async def test_create_workspace_pending_hides_every_tool(deps: TurnDeps) -> None:
+    """A pending clone halts the turn, so the next model request carries no
+    tools at all, not just create_workspace itself."""
+    deps.halt = "monitor mon-1 armed on task workspace clone"
+
+    names = await tool_names(deps)
+
+    assert names == set()
 
 
 @respx.mock
@@ -431,6 +632,8 @@ async def test_create_workspace_repeat_reports_ready(deps: TurnDeps) -> None:
 
     assert result["status"] == "ready"
     assert "error" not in result
+    assert deps.halt is None
+    assert "create_workspace" in await tool_names(deps)
 
 
 @respx.mock
@@ -463,6 +666,70 @@ async def test_create_workspace_surfaces_error(deps: TurnDeps) -> None:
 
 
 @respx.mock
+async def test_create_workspace_model_posts_it_as_workflow(deps: TurnDeps) -> None:
+    route = respx.post(WORKSPACE_BACKCHANNEL).mock(
+        return_value=httpx.Response(
+            200, json={"status": "pending", "task_id": "t1", "monitor_id": "mon-1"}
+        )
+    )
+
+    result = await workdir.create_workspace_impl(deps, model="pypsa-eur")
+
+    assert route.called
+    body = json.loads(route.calls[0].request.content)
+    assert body == {"workflow": "pypsa-eur", "ref": None}
+    assert result == {"status": "pending", "task_id": "t1", "monitor_id": "mon-1"}
+
+
+@respx.mock
+async def test_create_workspace_workflow_posts_the_url(deps: TurnDeps) -> None:
+    route = respx.post(WORKSPACE_BACKCHANNEL).mock(
+        return_value=httpx.Response(
+            200, json={"status": "pending", "task_id": "t1", "monitor_id": "mon-1"}
+        )
+    )
+
+    result = await workdir.create_workspace_impl(
+        deps, workflow="http://repo", ref="main"
+    )
+
+    assert route.called
+    body = json.loads(route.calls[0].request.content)
+    assert body == {"workflow": "http://repo", "ref": "main"}
+    assert result == {"status": "pending", "task_id": "t1", "monitor_id": "mon-1"}
+
+
+@respx.mock
+async def test_create_workspace_model_and_workflow_both_set_errors_without_a_call(
+    deps: TurnDeps,
+) -> None:
+    route = respx.post(WORKSPACE_BACKCHANNEL)
+
+    result = await workdir.create_workspace_impl(
+        deps, model="pypsa-eur", workflow="http://repo"
+    )
+
+    assert result == {"error": "pass model or workflow, not both"}
+    assert not route.called
+
+
+@respx.mock
+async def test_create_workspace_neither_set_posts_null_workflow(deps: TurnDeps) -> None:
+    route = respx.post(WORKSPACE_BACKCHANNEL).mock(
+        return_value=httpx.Response(
+            200, json={"status": "pending", "task_id": "t1", "monitor_id": "mon-1"}
+        )
+    )
+
+    result = await workdir.create_workspace_impl(deps)
+
+    assert route.called
+    body = json.loads(route.calls[0].request.content)
+    assert body == {"workflow": None, "ref": None}
+    assert result == {"status": "pending", "task_id": "t1", "monitor_id": "mon-1"}
+
+
+@respx.mock
 async def test_list_workflow_configs_returns_configs(deps: TurnDeps) -> None:
     route = respx.get(WORKFLOW_CONFIGS_BACKCHANNEL).mock(
         return_value=httpx.Response(
@@ -477,18 +744,80 @@ async def test_list_workflow_configs_returns_configs(deps: TurnDeps) -> None:
 
 
 @respx.mock
-async def test_list_workflow_configs_surfaces_no_clone_error_path_free(
+async def test_list_workflow_configs_409_names_the_armed_clone_monitor(
     deps: TurnDeps,
 ) -> None:
-    detail = "workspace not ready"
+    """A 409 whose clone monitor is armed names it and halts, path-free."""
+    deps.monitors = MonitorContext(
+        armed=[
+            ArmedMonitor(
+                id="mon-1",
+                kind="task",
+                subject_id="task-1",
+                name="workspace clone",
+                started_at="2026-01-01T00:00:00",
+            )
+        ]
+    )
     respx.get(WORKFLOW_CONFIGS_BACKCHANNEL).mock(
-        return_value=httpx.Response(409, json={"detail": detail})
+        return_value=httpx.Response(409, json={"detail": "workspace not ready"})
+    )
+    respx.get(WORKSPACE_BACKCHANNEL).mock(
+        return_value=httpx.Response(200, json={"status": "absent"})
     )
 
     result = await workdir.list_workflow_configs_impl(deps)
 
-    assert result == {"error": detail}
+    assert result == {
+        "error": (
+            "workspace not ready: monitor mon-1 on the clone task is armed, "
+            "the session resumes when it lands"
+        )
+    }
     assert str(_project_path(deps)) not in result["error"]
+    assert deps.halt == "monitor mon-1 armed on task workspace clone"
+
+
+@respx.mock
+async def test_list_workflow_configs_reports_the_failed_clones_error(
+    deps: TurnDeps,
+) -> None:
+    respx.get(WORKFLOW_CONFIGS_BACKCHANNEL).mock(
+        return_value=httpx.Response(409, json={"detail": "workspace not ready"})
+    )
+    respx.get(WORKSPACE_BACKCHANNEL).mock(
+        return_value=httpx.Response(
+            200, json={"status": "failed", "error": "git clone timed out"}
+        )
+    )
+
+    result = await workdir.list_workflow_configs_impl(deps)
+
+    assert result == {
+        "error": (
+            "workspace clone failed: git clone timed out. "
+            "Call create_workspace to retry."
+        )
+    }
+    assert deps.halt is None
+
+
+@respx.mock
+async def test_list_workflow_configs_suggests_create_workspace_when_absent(
+    deps: TurnDeps,
+) -> None:
+    """`absent` with no monitor armed has nothing to wait on yet."""
+    respx.get(WORKFLOW_CONFIGS_BACKCHANNEL).mock(
+        return_value=httpx.Response(409, json={"detail": "workspace not ready"})
+    )
+    respx.get(WORKSPACE_BACKCHANNEL).mock(
+        return_value=httpx.Response(200, json={"status": "absent"})
+    )
+
+    result = await workdir.list_workflow_configs_impl(deps)
+
+    assert result == {"error": "workspace not ready, call create_workspace first"}
+    assert deps.halt is None
 
 
 async def test_list_workflow_configs_visible_without_exec_config(
@@ -505,39 +834,32 @@ async def test_list_workflow_configs_visible_without_exec_config(
 
 
 @respx.mock
-async def test_attach_figure_posts_multipart_and_returns_reference(
-    deps: TurnDeps,
-) -> None:
-    path = _project_path(deps)
-    (path / "chart.png").write_bytes(b"\x89PNGdata")
-    route = respx.post(FIGURES_BACKCHANNEL).mock(
+async def test_query_network_posts_sql_and_returns_rows(deps: TurnDeps) -> None:
+    network_id = "22222222-3333-4444-5555-666666666666"
+    route = respx.post(
+        f"http://app:8000/api/v1/agent/networks/{network_id}/query"
+    ).mock(
         return_value=httpx.Response(
-            201,
+            200,
             json={
-                "figure_id": "abc123.png",
-                "name": "Chart",
-                "caption": "a caption",
-                "media_type": "image/png",
+                "columns": ["carrier", "p_nom"],
+                "rows": [["wind", 10.0]],
+                "row_count": 1,
+                "truncated": False,
+                "views": ["static_generators"],
             },
         )
     )
 
-    result = await workdir.attach_figure_impl(deps, "chart.png", "Chart", "a caption")
+    result = await workdir.query_network_impl(
+        deps, network_id, "SELECT carrier, p_nom FROM static_generators"
+    )
 
     assert route.called
-    body = route.calls[0].request.read()
-    assert b"chart.png" in body
-    assert b"\x89PNGdata" in body
-    assert b'name="name"' in body
-    assert b"Chart" in body
-    assert b'name="caption"' in body
-    assert b"a caption" in body
-    assert result == {
-        "figure_id": "abc123.png",
-        "name": "Chart",
-        "caption": "a caption",
-        "media_type": "image/png",
+    assert json.loads(route.calls[0].request.content) == {
+        "sql": "SELECT carrier, p_nom FROM static_generators"
     }
+    assert result["rows"] == [["wind", 10.0]]
 
 
 async def test_attach_figure_missing_file_is_retryable(deps: TurnDeps) -> None:
@@ -552,15 +874,18 @@ async def test_attach_figure_rejects_escapes(deps: TurnDeps, bad_path: str) -> N
 
 
 @respx.mock
-async def test_attach_figure_surfaces_backend_error_as_retry(deps: TurnDeps) -> None:
-    path = _project_path(deps)
-    (path / "chart.txt").write_bytes(b"not an image")
-    respx.post(FIGURES_BACKCHANNEL).mock(
-        return_value=httpx.Response(422, json={"detail": "unsupported figure type"})
+async def test_query_network_422_is_model_retry_with_detail(deps: TurnDeps) -> None:
+    network_id = "22222222-3333-4444-5555-666666666666"
+    respx.post(f"http://app:8000/api/v1/agent/networks/{network_id}/query").mock(
+        return_value=httpx.Response(
+            422, json={"detail": "only SELECT/WITH/DESCRIBE/SHOW statements allowed"}
+        )
     )
 
-    with pytest.raises(ModelRetry, match="unsupported figure type"):
-        await workdir.attach_figure_impl(deps, "chart.txt", "Chart")
+    with pytest.raises(ModelRetry, match="only SELECT"):
+        await workdir.query_network_impl(
+            deps, network_id, "DELETE FROM static_generators"
+        )
 
 
 async def test_edit_file_replaces_unique_match(deps: TurnDeps) -> None:
@@ -596,6 +921,135 @@ async def test_edit_file_rejects_escapes(deps: TurnDeps, bad_path: str) -> None:
 async def test_edit_file_unreadable_is_retryable(deps: TurnDeps) -> None:
     with pytest.raises(ModelRetry, match="Could not read"):
         await workdir.edit_file_impl(deps, "absent.txt", "a", "b")
+
+
+async def test_read_file_scope_allows_path_inside_prefix(deps: TurnDeps) -> None:
+    await workdir.write_file_impl(deps, "results/output.txt", "ok")
+
+    content = await workdir.read_file_impl(
+        deps, "results/output.txt", scope=("results",)
+    )
+
+    assert content == "ok"
+
+
+async def test_read_file_scope_refuses_path_outside_prefix(deps: TurnDeps) -> None:
+    await workdir.write_file_impl(deps, "config/base.yaml", "co2: 0.1")
+
+    with pytest.raises(
+        ModelRetry,
+        match=re.escape(
+            "Path 'config/base.yaml' is outside this subagent's read scope "
+            "(granted: results/)."
+        ),
+    ):
+        await workdir.read_file_impl(deps, "config/base.yaml", scope=("results",))
+
+
+async def test_write_file_scope_allows_path_inside_prefix(deps: TurnDeps) -> None:
+    path = _project_path(deps)
+
+    result = await workdir.write_file_impl(
+        deps, "results/out.txt", "hi", scope=("results",)
+    )
+
+    assert result == {"path": "results/out.txt", "bytes_written": 2}
+    assert (path / "results/out.txt").read_text() == "hi"
+
+
+async def test_write_file_scope_refuses_path_outside_prefix(deps: TurnDeps) -> None:
+    with pytest.raises(
+        ModelRetry,
+        match=re.escape(
+            "Path 'config/base.yaml' is outside this subagent's write scope "
+            "(granted: results/)."
+        ),
+    ):
+        await workdir.write_file_impl(deps, "config/base.yaml", "x", scope=("results",))
+
+
+async def test_edit_file_scope_allows_path_inside_prefix(deps: TurnDeps) -> None:
+    await workdir.write_file_impl(deps, "results/note.txt", "alpha beta")
+
+    result = await workdir.edit_file_impl(
+        deps, "results/note.txt", "beta", "delta", scope=("results",)
+    )
+
+    assert result == {"path": "results/note.txt", "replacements": 1}
+
+
+async def test_edit_file_scope_refuses_path_outside_prefix(deps: TurnDeps) -> None:
+    await workdir.write_file_impl(deps, "config/base.yaml", "alpha beta")
+
+    with pytest.raises(
+        ModelRetry,
+        match=re.escape(
+            "Path 'config/base.yaml' is outside this subagent's write scope "
+            "(granted: results/)."
+        ),
+    ):
+        await workdir.edit_file_impl(
+            deps, "config/base.yaml", "beta", "delta", scope=("results",)
+        )
+
+
+async def test_file_tools_scope_prefix_equal_to_path_is_inside(
+    deps: TurnDeps,
+) -> None:
+    """A path equal to the granted prefix itself (a file, not a dir) is inside."""
+    await workdir.write_file_impl(deps, "notes", "content")
+
+    content = await workdir.read_file_impl(deps, "notes", scope=("notes",))
+
+    assert content == "content"
+
+
+@pytest.mark.parametrize("bad_path", ["../escape.txt", "/etc/passwd"])
+async def test_file_tools_scope_does_not_mask_escape_checks(
+    deps: TurnDeps, bad_path: str
+) -> None:
+    """Escape rejection happens before scope is even considered."""
+    with pytest.raises(ModelRetry) as exc_info:
+        await workdir.read_file_impl(deps, bad_path, scope=("results",))
+    assert "scope" not in str(exc_info.value)
+
+
+async def test_read_file_scope_allows_trailing_slash_grant(deps: TurnDeps) -> None:
+    """The trailing-slash form a subagent grant actually uses (e.g. the
+    fixture config's `("results/",)`) grants the same access as the bare
+    `"results"` prefix."""
+    await workdir.write_file_impl(deps, "results/output.txt", "ok")
+
+    content = await workdir.read_file_impl(
+        deps, "results/output.txt", scope=("results/",)
+    )
+
+    assert content == "ok"
+
+
+async def test_read_file_scope_refuses_sibling_near_miss(deps: TurnDeps) -> None:
+    """A path sharing the prefix as a string but not as a path segment
+    (`results-old/` against a `results` grant) stays refused."""
+    await workdir.write_file_impl(deps, "results-old/output.txt", "ok")
+
+    with pytest.raises(ModelRetry, match="outside this subagent's read scope"):
+        await workdir.read_file_impl(deps, "results-old/output.txt", scope=("results",))
+
+
+async def test_read_file_scope_refuses_a_symlink_escaping_the_prefix(
+    deps: TurnDeps,
+) -> None:
+    """A symlink planted inside the granted prefix but resolving outside it
+    is refused: `_safe_path` resolves the path before the scope check ever
+    sees the pre-symlink one."""
+    path = _project_path(deps)
+    (path / "config").mkdir()
+    (path / "config" / "base.yaml").write_text("co2: 0.1")
+    (path / "results").mkdir()
+    (path / "results" / "link").symlink_to(Path("../config/base.yaml"))
+
+    with pytest.raises(ModelRetry, match="outside this subagent's read scope"):
+        await workdir.read_file_impl(deps, "results/link", scope=("results",))
 
 
 @pytest.mark.parametrize(

@@ -13,34 +13,55 @@ import asyncio
 import logging
 import uuid
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy.orm import Session
 
+if TYPE_CHECKING:
+    from pypsa_app.backend.services.agent.session import FirstExchange
+
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import AgentMessage, AgentSession, Project
+from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.models import (
+    DEFAULT_SESSION_NAME,
+    AgentMessage,
+    AgentSession,
+    Network,
+    Project,
+    User,
+    utcnow,
+)
 from pypsa_app.backend.referee.verdict import Stage
+from pypsa_app.backend.services.agent.capability import agent_capability
 from pypsa_app.backend.services.agent.client import (
     AgentServiceError,
     TurnEvent,
+    request_title,
     stream_turn,
 )
+from pypsa_app.backend.services.agent.errors import SubagentSessionError
+from pypsa_app.backend.services.agent.history import build_history
 from pypsa_app.backend.services.agent.landing import landing_state
-from pypsa_app.backend.services.agent.stage import study_stage
-from pypsa_app.backend.services.project_workdir import has_workflow_clone
-from pypsa_app.backend.services.runtime_settings import agent_llm_config
-from pypsa_app.backend.services.workdir_git import (
+from pypsa_app.backend.services.projects.git import (
     anchor_ref,
     commit_tree_of,
     diff_summary,
     snapshot_tree,
 )
-from pypsa_app.backend.services.workspace import workspace_status
+from pypsa_app.backend.services.projects.workdir import has_workflow_clone
+from pypsa_app.backend.services.projects.workspace import (
+    default_workflow_url,
+    workspace_status,
+)
+from pypsa_app.backend.services.runtime_settings import agent_llm_config
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 
 logger = logging.getLogger(__name__)
+
+TITLE_TIMEOUT: float = 15.0
 
 
 class TurnBuffer:
@@ -111,7 +132,9 @@ class TurnRegistry:
         model: str | None = None,
         instructions: str | None = None,
         active_skill: str | None = None,
+        monitors: dict[str, Any] | None = None,
         app_url: str | None = None,
+        subagent: dict[str, Any] | None = None,
     ) -> None:
         """Spawn the background task streaming one turn from the agent service."""
         # Resume turns start from the reconcile loop with no request in scope,
@@ -135,7 +158,9 @@ class TurnRegistry:
                 model=model,
                 instructions=instructions,
                 active_skill=active_skill,
+                monitors=monitors,
                 app_url=app_url,
+                subagent=subagent,
                 buffer=buffer,
                 registry=self,
             )
@@ -171,6 +196,39 @@ def _model_block(
     return {"model": resolved_model, "api_key": api_key, "base_url": base_url}
 
 
+def exec_payload() -> dict[str, Any] | None:
+    """The turn payload's `exec` block, absent when exec is disabled instance-wide.
+
+    Shared with the figure-regeneration flow, which needs the same block to
+    hand the agent service's `/figures/run` route.
+    """
+    if not settings.agent_exec_active:
+        return None
+    return {
+        "python": settings.agent_exec_python,
+        "timeout": settings.agent_exec_timeout,
+        "output_cap": settings.agent_exec_output_cap,
+        "default_repo_url": default_workflow_url(),
+        "dryrun_timeout": settings.agent_dryrun_timeout,
+    }
+
+
+def project_networks_payload(
+    db: Session, project_id: uuid.UUID
+) -> list[dict[str, str]]:
+    """A project's present networks (record on disk), as the agent-facing list.
+
+    Shared with the figure-regeneration flow, which needs the same list to
+    hand a bundle's script its read-only record mounts.
+    """
+    rows = db.query(Network).filter(Network.project_id == project_id).all()
+    return [
+        {"id": str(n.id), "name": n.name or "", "record_path": n.record_path}
+        for n in rows
+        if not n.record_missing
+    ]
+
+
 def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context into one payload
     session_id: uuid.UUID,
     message_id: uuid.UUID,
@@ -185,7 +243,9 @@ def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context i
     prompt: str = "",
     instructions: str | None = None,
     active_skill: str | None = None,
+    monitors: dict[str, Any] | None = None,
     app_url: str | None = None,
+    subagent: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     # Both URL settings are server-only, so local mode dials the address the
     # browser reached the app on.
@@ -193,16 +253,11 @@ def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context i
         app_base_url = app_url
     else:
         app_base_url = settings.agent_app_url or settings.base_url
-    exec_config = None
-    if settings.agent_exec_active:
-        exec_config = {
-            "python": settings.agent_exec_python,
-            "timeout": settings.agent_exec_timeout,
-            "output_cap": settings.agent_exec_output_cap,
-            "default_repo_url": settings.default_workflow_repo,
-            "dryrun_timeout": settings.agent_dryrun_timeout,
-        }
-    # Every session lives in a project, so this block is never absent.
+    exec_config = exec_payload()
+    # Every session lives in a project, so this block is never absent. A
+    # session with no db (the resolve-off-loop path always has one, only unit
+    # tests exercise `_build_payload` directly with none) carries no networks
+    # rather than querying one.
     project = db.get(Project, project_id) if db is not None else None
     # The landing state Bob reads: read here too, so the resume turn after a
     # handover lists the networks the handover just promoted.
@@ -219,7 +274,7 @@ def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context i
         "networks": landing.networks if landing else [],
         "specs": landing.specs if landing else None,
     }
-    return {
+    payload = {
         "session_id": str(session_id),
         "message_id": str(message_id),
         "user_id": str(user_id),
@@ -227,6 +282,7 @@ def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context i
         "history": history,
         "instructions": instructions,
         "active_skill": active_skill,
+        "monitors": monitors,
         "model": _model_block(model, db, user_id),
         "app": {
             "base_url": app_base_url,
@@ -236,10 +292,18 @@ def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context i
         "project": project_info,
         "knowledge": {"root": str(settings.knowledge_path)},
     }
+    if subagent is not None:
+        payload["subagent"] = subagent
+        payload["prompt"] = prompt or None
+    return payload
 
 
 def _stage(db: Session | None, project_id: uuid.UUID, session_id: uuid.UUID) -> Stage:
     """The study's stage for the payload; scoping without a db to read it from."""
+    # Imported lazily: stage.py reaches bundle.py and from there the run
+    # dispatch and the flows, which import this module's payload helpers.
+    from pypsa_app.backend.services.agent.stage import study_stage  # noqa: PLC0415
+
     if db is None:
         return "scoping"
     project = db.get(Project, project_id)
@@ -248,12 +312,17 @@ def _stage(db: Session | None, project_id: uuid.UUID, session_id: uuid.UUID) -> 
     return study_stage(db, project, session_id)
 
 
-# Event name -> (part type, fields copied from the event data). These three
-# events all just wrap a tool's back-channel reference into a display part.
+# Event name -> (part type, fields copied from the event data). These events
+# all just wrap a tool's back-channel reference into a display part.
 _REF_PARTS: dict[str, tuple[str, tuple[str, ...]]] = {
     "report-created": ("report-ref", ("report_id", "name")),
     "run-created": ("run-ref", ("run_id", "name")),
     "figure": ("figure", ("figure_id", "name", "caption", "media_type")),
+    "plot": ("plot", ("kind", "network_id", "params", "directive")),
+    "custom-figure": (
+        "custom-figure",
+        ("figure_id", "project_id", "title", "directive"),
+    ),
 }
 
 
@@ -306,14 +375,7 @@ class _PartsAccumulator:
         elif event.event == "tool-call":
             self.parts.append(_tool_call_part(event.data))
         elif event.event == "tool-result":
-            for part in self.parts:
-                if part["type"] == "tool-call" and part["id"] == event.data.get("id"):
-                    part["summary"] = event.data.get("summary", "")
-                    # The whole return, for the Context tab's call detail. The
-                    # message list's schema drops it, so only the call route
-                    # serves it.
-                    if "result" in event.data:
-                        part["result"] = event.data["result"]
+            self._take_tool_result(event)
         elif event.event in _REF_PARTS:
             self._take_ref_part(event)
         elif event.event == "usage":
@@ -325,15 +387,29 @@ class _PartsAccumulator:
             self.model_messages = event.data.get("messages")
         elif event.event == "error":
             self.status = "error"
+        elif event.event == "output":
+            self.parts.append({"type": "output", "envelope": event.data})
+
+    def _take_tool_result(self, event: TurnEvent) -> None:
+        """Fold a tool's result onto the call part it answers."""
+        for part in self.parts:
+            if part["type"] == "tool-call" and part["id"] == event.data.get("id"):
+                part["summary"] = event.data.get("summary", "")
+                # The whole return, for the Context tab's call detail. The
+                # message list's schema drops it, so only the call route
+                # serves it.
+                if "result" in event.data:
+                    part["result"] = event.data["result"]
 
     def _take_ref_part(self, event: TurnEvent) -> None:
-        """Append a `_REF_PARTS` chip, replacing a `figure` part sharing its
-        `figure_id` instead of appending a second chip for the same edit."""
+        """Append a `_REF_PARTS` chip, replacing a `figure`/`custom-figure`
+        part sharing its `figure_id` instead of appending a second chip for
+        the same edit or regenerate."""
         part_type, fields = _REF_PARTS[event.event]
         part = {"type": part_type} | {f: event.data.get(f, "") for f in fields}
-        if event.event == "figure":
+        if event.event in ("figure", "custom-figure"):
             for i, existing in enumerate(self.parts):
-                if existing["type"] == "figure" and existing.get(
+                if existing["type"] == part_type and existing.get(
                     "figure_id"
                 ) == part.get("figure_id"):
                     self.parts[i] = part
@@ -354,12 +430,15 @@ async def _run_turn(  # noqa: PLR0913 keyword-only turn context threaded to the 
     model: str | None,
     instructions: str | None,
     active_skill: str | None,
+    monitors: dict[str, Any] | None,
     app_url: str | None,
+    subagent: dict[str, Any] | None,
     buffer: TurnBuffer,
     registry: TurnRegistry,
 ) -> None:
     acc = _PartsAccumulator()
     cancelled = False
+    payload: dict[str, Any] | None = None
     try:
         # A short-lived session just to resolve the LLM config in local mode.
         # Off the event loop, since resolution may fetch the provider's models.
@@ -378,7 +457,9 @@ async def _run_turn(  # noqa: PLR0913 keyword-only turn context threaded to the 
                     prompt=prompt,
                     instructions=instructions,
                     active_skill=active_skill,
+                    monitors=monitors,
                     app_url=app_url,
+                    subagent=subagent,
                 )
 
         payload = await asyncio.to_thread(_resolve_payload)
@@ -441,6 +522,16 @@ async def _run_turn(  # noqa: PLR0913 keyword-only turn context threaded to the 
                 )
             await buffer.append(TurnEvent("done", {}))
             await buffer.close()
+            # Titling runs after done/close, never before: it must not hold the
+            # turn's completion signal open for a model round-trip. Safe here
+            # since _title_session swallows every exception and never touches
+            # the buffer.
+            if (
+                payload is not None
+                and acc.status == "complete"
+                and any(p["type"] == "text" and p["text"] for p in acc.parts)
+            ):
+                await _title_session(session_id, payload["model"])
         finally:
             registry._buffers.pop(message_id, None)  # noqa: SLF001 same-module registry internals
     if cancelled:
@@ -525,6 +616,57 @@ def snapshot_turn(
     }
 
 
+def _first_exchange_in_session(session_id: uuid.UUID) -> "FirstExchange | None":
+    """Open its own session since it runs in a worker thread, mirroring
+    `snapshot_turn`.
+
+    Imports `session.py` lazily because that module's own import chain
+    (through `monitors` -> `bundle` -> `runs.dispatch` -> `tasks`) reaches
+    back into this module at load time, so a module-level import here would
+    cycle.
+    """
+    from pypsa_app.backend.services.agent.session import first_exchange  # noqa: PLC0415
+
+    with new_session() as db:
+        return first_exchange(db, session_id)
+
+
+async def _title_session(session_id: uuid.UUID, model_block: dict[str, Any]) -> None:
+    """Generate and apply a session title, never delaying or failing the turn.
+
+    Best-effort. Any exception, including a timeout or a request failure, is
+    swallowed with a WARNING carrying the session id.
+    """
+    try:
+        exchange = await asyncio.to_thread(_first_exchange_in_session, session_id)
+        if exchange is None:
+            return
+        async with asyncio.timeout(TITLE_TIMEOUT):
+            title = await request_title(
+                {
+                    "model": model_block,
+                    "user_text": exchange.user_text,
+                    "assistant_text": exchange.assistant_text,
+                }
+            )
+
+        def _apply() -> bool:
+            from pypsa_app.backend.services.agent.session import (  # noqa: PLC0415
+                apply_generated_title,
+            )
+
+            with new_session() as db:
+                return apply_generated_title(db, session_id, title)
+
+        await asyncio.to_thread(_apply)
+    except Exception:
+        logger.warning(
+            "Session title failed",
+            extra={"session_id": str(session_id)},
+            exc_info=True,
+        )
+
+
 def _persist(message_id: uuid.UUID, acc: _PartsAccumulator) -> None:
     with new_session() as db:
         message = db.get(AgentMessage, message_id)
@@ -532,9 +674,98 @@ def _persist(message_id: uuid.UUID, acc: _PartsAccumulator) -> None:
             return
         message.parts = {"version": 1, "parts": acc.parts}
         message.status = acc.status
+        message.completed_at = utcnow()
         message.input_tokens = acc.input_tokens
         message.output_tokens = acc.output_tokens
         message.model_messages = acc.model_messages
         message.cache_read_tokens = acc.cache_read_tokens
         message.cache_write_tokens = acc.cache_write_tokens
         db.commit()
+
+
+TITLE_MAX_LENGTH = 80
+
+
+class TurnInProgressError(DomainError):
+    """Refused: another message in this session is still streaming."""
+
+    status_code = 409
+
+
+class AssistantUnavailableError(DomainError):
+    """Refused: no LLM provider is configured for the caller."""
+
+    status_code = 409
+
+
+@dataclass(frozen=True)
+class OpenedTurn:
+    """The new assistant message id and the history payload for `TurnRegistry.start`."""
+
+    message_id: uuid.UUID
+    history: list[dict[str, Any]]
+    monitors: dict[str, Any]
+
+
+def derive_title(content: str) -> str:
+    """A one-line session title from the first message."""
+    title = " ".join(content.split())
+    if len(title) > TITLE_MAX_LENGTH:
+        title = title[: TITLE_MAX_LENGTH - 1] + "…"
+    return title
+
+
+def open_turn(
+    db: Session, session: AgentSession, user: User, content: str
+) -> OpenedTurn:
+    """The sync block of posting a message: validate, persist, and hand back
+    what `TurnRegistry.start` needs.
+
+    Refuses a disabled assistant or a session already mid-turn. Titles a
+    still-default-named session from its first message, adds the user and
+    streaming assistant messages, commits, and returns the assistant message
+    id with the history `TurnRegistry.start` sends onward.
+
+    Refuses a subagent's own child session outright: the resume path that
+    carries its monitor's outcome to the parent never goes through here, so a
+    posted user message on one is never legitimate.
+    """
+    # Local import: monitor_context's own import chain (monitors -> bundle ->
+    # runs.dispatch -> tasks -> tasks.flows) imports exec_payload and
+    # project_networks_payload back from this module, so importing it at
+    # module scope re-enters this module mid-initialization and fails.
+    from pypsa_app.backend.services.agent.monitors import (  # noqa: PLC0415
+        monitor_context,
+    )
+
+    if session.subagent_name is not None:
+        msg = "This session belongs to a subagent and is read-only."
+        raise SubagentSessionError(msg)
+    if agent_capability(db, user.id).state != "ready":
+        msg = "The assistant is not configured. Set an LLM provider in Settings."
+        raise AssistantUnavailableError(msg)
+    if any(m.status == "streaming" for m in session.messages):
+        msg = "A turn is already running in this session"
+        raise TurnInProgressError(msg)
+
+    if not session.messages and session.name == DEFAULT_SESSION_NAME:
+        session.name = derive_title(content) or DEFAULT_SESSION_NAME
+
+    user_message = AgentMessage(
+        session_id=session.id,
+        role="user",
+        parts={"version": 1, "parts": [{"type": "text", "text": content}]},
+    )
+    assistant_message = AgentMessage(
+        session_id=session.id, role="assistant", parts={}, status="streaming"
+    )
+    db.add_all([user_message, assistant_message])
+    session.updated_at = utcnow()
+    db.commit()
+    db.refresh(session)
+
+    return OpenedTurn(
+        message_id=assistant_message.id,
+        history=build_history(session),
+        monitors=monitor_context(db, session),
+    )

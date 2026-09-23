@@ -29,17 +29,22 @@ RUN_ID = "8a3a2e6e-0000-0000-0000-000000000000"
 SUCCESS_BODY = {
     "submission": 1,
     "model": "pypsa-eur",
-    "runs": [
-        {
-            "run_id": RUN_ID,
-            "name": "bundle-s1-study",
-            "status": "queued",
-            "scenario": "study",
-            "configfile": ".pypsa-app/sessions/s1/runs/1/study/config.yaml",
-            "targets": ["results/study/networks/solved_2040.nc"],
-            "manifest_path": "runs/1/study/manifest.json",
-        }
-    ],
+    "run_id": RUN_ID,
+    "name": "bundle-run-1",
+    "status": "queued",
+    "configfile": ".pypsa-app/sessions/s1/runs/1/config.yaml",
+    "scenarios_file": ".pypsa-app/sessions/s1/runs/1/scenarios.yaml",
+    "run_names": ["study"],
+    "targets": ["results/study/networks/solved_2040.nc"],
+    "shared_resources": {
+        "policy": "base",
+        "exclude": [],
+        "reason": "",
+        "unshared_keys": [],
+    },
+    "manifest_path": "runs/1/manifest.json",
+    "overlay_files": [],
+    "monitor_id": "mon-1",
 }
 
 
@@ -104,6 +109,17 @@ async def test_submit_bundle_posts_empty_body_and_returns_json(
     assert route.called
     assert json.loads(route.calls[0].request.content) == {}
     assert result == SUCCESS_BODY
+    assert deps.halt == "monitor mon-1 armed on run bundle-run-1"
+
+
+async def test_submit_bundle_success_hides_every_tool(deps: TurnDeps) -> None:
+    """A halted turn hides every tool on the next request, submit_bundle
+    included, so the model cannot re-submit in the same turn."""
+    deps.halt = "monitor mon-1 armed on run bundle-run-1"
+
+    names = await tool_names(deps)
+
+    assert names == set()
 
 
 @respx.mock

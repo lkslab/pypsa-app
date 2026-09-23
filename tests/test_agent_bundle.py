@@ -27,6 +27,8 @@ from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import (
     AgentMessage,
     AgentSession,
+    MonitorKind,
+    MonitorState,
     Project,
     ProjectMember,
     ProjectRole,
@@ -55,19 +57,43 @@ from pypsa_app.backend.services.agent.bundle import (
     submit_bundle,
 )
 from pypsa_app.backend.services.agent.model_profile import PROFILES, sharing_decision
+from pypsa_app.backend.services.agent.monitors import Delivery, arm_monitor
 from pypsa_app.backend.services.agent.resume import start_resume_turn
-from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
-from pypsa_app.backend.services.project_workdir import (
+from pypsa_app.backend.services.projects.workdir import (
     create_session_dir,
     project_dir,
     submission_dir,
     submission_file_relpath,
 )
+from pypsa_app.backend.services.runs.backend_registry import LOCAL_BACKEND_URL
 from pypsa_app.backend.settings import API_V1_PREFIX, settings
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 from tests.helpers.git import MODEL_SNAKEFILE, clone_into, git, init_repo
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
+
+
+def _fired_run_delivery(db: Session, session: AgentSession, run: Run) -> Delivery:
+    """A run monitor on `run`, fired, claimed as the session's delivery: what
+    the tick hands `start_resume_turn` once the submission settles."""
+    monitor = arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name=run.configfile or "bundle",
+        message="watching",
+    )
+    monitor.state = MonitorState.FIRED
+    monitor.outcome = {
+        "status": run.status.value,
+        "exit_code": run.exit_code,
+        "status_reason": None,
+    }
+    db.commit()
+    return Delivery(session_id=session.id, monitor_ids=[monitor.id])
+
+
 KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 FIXTURE_NETWORK = Path(__file__).parent / "fixtures" / "networks" / "eur_mini.nc"
 MODEL = "pypsa-eur"
@@ -1359,7 +1385,8 @@ def test_settle_bundle_run_pass_updates_manifest_and_resume_prompt(
     calls: list[dict] = []
     monkeypatch.setattr(app.state.turns, "start", lambda **kw: calls.append(kw))
 
-    asyncio.run(start_resume_turn(run.id, app.state.backend_registry, app.state.turns))
+    delivery = _fired_run_delivery(db, session, run)
+    asyncio.run(start_resume_turn(delivery, app.state.turns))
 
     db.refresh(session)
     prompt_text = session.messages[0].parts["parts"][0]["text"]

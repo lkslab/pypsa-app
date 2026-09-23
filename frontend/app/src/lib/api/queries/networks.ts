@@ -115,7 +115,7 @@ export function useImportNetwork() {
         const form = new FormData()
         form.append("file", source.file)
         if (source.projectId) form.append("project_id", source.projectId)
-        return runTask<ImportResult>(`Upload ${source.file.name}`, async () =>
+        return runTask<ImportResult>(async () =>
           unwrap(
             // The generated type describes the multipart field, not the FormData
             // carrying it; openapi-fetch passes a FormData body through untouched.
@@ -123,7 +123,7 @@ export function useImportNetwork() {
           ),
         )
       }
-      return runTask<ImportResult>("Import from URL", async () =>
+      return runTask<ImportResult>(async () =>
         unwrap(
           await api.POST("/api/v1/networks/from-url", {
             body: { url: source.url, project_id: source.projectId },
@@ -244,5 +244,118 @@ export function useMapMetrics(networkId: string | undefined, carrier: string | u
       ),
     enabled: !!networkId,
     staleTime: Infinity,
+  })
+}
+
+/**
+ * The whole snapshot axis for the map lens' time strip, raw snapshots plus
+ * the horizon, cached forever like useMapGeo - the axis itself never changes
+ * shape mid-session.
+ */
+export function useMapSnapshots(networkId: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: keys.mapSnapshots(networkId),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/networks/{network_id}/map/snapshots", {
+          params: { path: { network_id: networkId! } },
+        }),
+      ),
+    enabled: !!networkId && enabled,
+    staleTime: Infinity,
+  })
+}
+
+/** Inclusive start, exclusive end, in the record's own timestamp or position string form. */
+export interface FramesWindow {
+  start: string
+  end: string
+}
+
+/**
+ * One bus carrier's time-varying energy balance and flow for the map lens, at
+ * a step and window the caller picks. keepPreviousData keeps the last frame
+ * set drawn while a finer step loads, so a range zoom never blanks the map.
+ */
+export function useMapFrames(
+  networkId: string | undefined,
+  carrier: string | undefined,
+  step: "all" | "M" | "W" | "D" | "snapshot" | undefined,
+  window: FramesWindow | null,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: keys.mapFrames(networkId, carrier, step, window),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/networks/{network_id}/map/frames", {
+          params: {
+            path: { network_id: networkId! },
+            query: { carrier: carrier || undefined, step, start: window?.start, end: window?.end },
+          },
+        }),
+      ),
+    enabled: !!networkId && enabled,
+    staleTime: Infinity,
+    placeholderData: keepPreviousData,
+  })
+}
+
+/**
+ * The map source catalog for one network: every statistic and column the
+ * encoding editor can bind to. Cached forever, same rationale as useMapGeo:
+ * the record behind it never changes shape mid-session.
+ */
+export function useMapSources(networkId: string | undefined) {
+  return useQuery({
+    queryKey: keys.mapSources(networkId),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/networks/{network_id}/map/sources", {
+          params: { path: { network_id: networkId! } },
+        }),
+      ),
+    enabled: !!networkId,
+    staleTime: Infinity,
+  })
+}
+
+/**
+ * One source's values for one component, at a step and window the caller
+ * picks. Cached forever like useMapFrames. `placeholderData` bridges a step
+ * or window change (a scrub) with the last payload so it never blanks the
+ * map mid-fetch, but scoped to the same network/component/source - a rebind
+ * to a different column must not draw the old binding's numbers under the
+ * new one while its own fetch is in flight (MapView's useLastDefined then
+ * has nothing stale to paper over on a genuine rebind).
+ */
+export function useMapValues(
+  networkId: string | undefined,
+  component: string | undefined,
+  source: string | undefined,
+  step: "all" | "M" | "W" | "D" | "snapshot" | undefined,
+  window: FramesWindow | null,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: keys.mapValues(networkId, component, source, step, window),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/networks/{network_id}/map/values", {
+          params: {
+            path: { network_id: networkId! },
+            query: { component: component!, source: source!, step, start: window?.start, end: window?.end },
+          },
+        }),
+      ),
+    enabled: !!networkId && !!component && !!source && enabled,
+    staleTime: Infinity,
+    placeholderData: (previousData, previousQuery) =>
+      previousQuery &&
+      previousQuery.queryKey[1] === networkId &&
+      previousQuery.queryKey[2] === (component ?? "") &&
+      previousQuery.queryKey[3] === (source ?? "")
+        ? previousData
+        : undefined,
   })
 }

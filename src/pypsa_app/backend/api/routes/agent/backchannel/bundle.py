@@ -12,6 +12,7 @@ from pypsa_app.backend.api.routes.agent.backchannel.auth import (
     get_turn_context,
     require_editor,
 )
+from pypsa_app.backend.models import MonitorKind
 from pypsa_app.backend.schemas.agent import (
     AgentBundlePreviewResponse,
     AgentBundleSubmitResponse,
@@ -24,6 +25,7 @@ from pypsa_app.backend.services.agent.bundle import (
     preview_submission,
     submit_bundle,
 )
+from pypsa_app.backend.services.agent.monitors import arm_monitor
 from pypsa_app.backend.settings import settings
 
 logger = logging.getLogger(__name__)
@@ -64,6 +66,17 @@ async def create_agent_bundle_submit(
 
     submitted = await submit_bundle(db, user=user, session=session, project=project)
     run, submission = submitted.run, submitted.submission
+    name = f"bundle-s{submission.index}"
+    # The run monitor is what wakes the session once the run settles, so
+    # the model halts its turn on this response instead of polling.
+    monitor = arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name=name,
+        message=f"Submitted bundle run {run.id} ({name}).",
+    )
     logger.info(
         "Agent bundle submitted",
         extra={
@@ -76,7 +89,7 @@ async def create_agent_bundle_submit(
         submission=submission.index,
         model=submission.model,
         run_id=run.id,
-        name=f"bundle-s{submission.index}",
+        name=name,
         status=run.status,
         configfile=submission.configfile,
         scenarios_file=submission.scenarios_file,
@@ -85,6 +98,7 @@ async def create_agent_bundle_submit(
         shared_resources=_shared_resources(submission),
         manifest_path=submitted.manifest_path,
         overlay_files=_overlay_files(submission),
+        monitor_id=monitor.id,
     )
 
 

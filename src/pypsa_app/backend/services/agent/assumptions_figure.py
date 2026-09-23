@@ -52,7 +52,7 @@ from pypsa_app.backend.services.agent.assumptions_plan import (
 from pypsa_app.backend.services.agent.figures import store_figure
 from pypsa_app.backend.services.agent.model_profile import effective_config
 from pypsa_app.backend.services.agent.renewable_profiles import capacity_factors
-from pypsa_app.backend.services.project_workdir import (
+from pypsa_app.backend.services.projects.workdir import (
     ensure_app_dir,
     has_workflow_clone,
     project_dir,

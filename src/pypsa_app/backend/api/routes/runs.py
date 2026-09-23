@@ -36,25 +36,26 @@ from pypsa_app.backend.schemas.run import (
     RunListResponse,
     RunResponse,
 )
-from pypsa_app.backend.services import run_control
-from pypsa_app.backend.services.backend_registry import BackendRegistry
-from pypsa_app.backend.services.callback import send_pending
-from pypsa_app.backend.services.config_deviations import compute_deviations
-from pypsa_app.backend.services.project_workdir import (
+from pypsa_app.backend.services.agent.monitors import armed_subject_ids
+from pypsa_app.backend.services.projects.config_deviations import compute_deviations
+from pypsa_app.backend.services.projects.git import show_file
+from pypsa_app.backend.services.projects.workdir import (
     has_workflow_clone,
     resolve_workdir_file,
 )
-from pypsa_app.backend.services.run_dispatch import (
+from pypsa_app.backend.services.projects.workspace import ensure_ground_truth
+from pypsa_app.backend.services.runs import control
+from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
+from pypsa_app.backend.services.runs.callback import send_pending
+from pypsa_app.backend.services.runs.dispatch import (
     RunCreateParams,
     dispatch_run,
     get_user_backends,
     resolve_run_target,
 )
-from pypsa_app.backend.services.run_logs import console_sse, console_text
-from pypsa_app.backend.services.run_queries import list_runs_page, run_response
-from pypsa_app.backend.services.run_record import jobs_response
-from pypsa_app.backend.services.workdir_git import show_file
-from pypsa_app.backend.services.workspace import ensure_ground_truth
+from pypsa_app.backend.services.runs.logs import console_sse, console_text
+from pypsa_app.backend.services.runs.queries import list_runs_page, run_response
+from pypsa_app.backend.services.runs.record import jobs_response
 from pypsa_app.backend.settings import settings
 
 router = APIRouter()
@@ -139,6 +140,8 @@ def list_runs(
 @router.get("/{run_id}")
 def get_run(
     auth: Annotated[Authorized[Run], Depends(require_run())],
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_active_user)],
 ) -> RunResponse:
     """Get run detail, read straight off the row.
 
@@ -146,7 +149,10 @@ def get_run(
     (``tasks/run_flow.py``, with the reconcile poller as crash net), so this
     never refreshes anything live.
     """
-    return run_response(auth.model, auth.access)
+    monitored = auth.model.id in armed_subject_ids(
+        db, user=user, subject_ids=[auth.model.id]
+    )
+    return run_response(auth.model, auth.access, monitored=monitored)
 
 
 @router.get("/{run_id}/jobs")
@@ -156,7 +162,7 @@ def get_run_jobs(
 ) -> RunJobsResponse:
     """Every ``run_jobs`` row for this run, plus per-rule aggregates and the DAG.
 
-    One query over the projected rows (``services/run_record.py``), identical
+    One query over the projected rows (``services/runs/record.py``), identical
     for a live and a finished run.
     """
     return jobs_response(db, auth.model)
@@ -212,8 +218,8 @@ async def stream_run_logs(
     """Stream the run's app-side console log via SSE, or plain text with
     ?format=text.
 
-    Reads only ``services/run_logs.py``'s tail over the log file the flow
-    itself appended to (``services/run_storage.py``) plus the row's own
+    Reads only ``services/runs/logs.py``'s tail over the log file the flow
+    itself appended to (``services/runs/storage.py``) plus the row's own
     status; no backend and no Prefect involved. A run that has not launched
     yet streams an empty file until its row turns terminal or lines land.
     """
@@ -250,11 +256,11 @@ def cancel_run(
     Every run, local or HPC, executes as a Prefect flow now, so stopping that
     flow is what actually tears down execution either way — the flow's own
     ``finally`` does the process killing (local) or the remote cancel (HPC).
-    ``run_control.cancel_run`` settles the row and hands back its callback,
+    ``control.cancel_run`` settles the row and hands back its callback,
     sent here once the response itself has gone out.
     """
     run = auth.model
-    pending = run_control.cancel_run(db, run, registry)
+    pending = control.cancel_run(db, run, registry)
     if pending is not None:
         background_tasks.add_task(send_pending, pending)
 
@@ -278,7 +284,7 @@ def delete_run(
     """Delete a run, cancel if still active, and delete the DB row."""
     run = auth.model
     run_id = str(run.id)
-    run_control.delete_run(db, run, registry)
+    control.delete_run(db, run, registry)
 
     logger.info(
         "Run removed",

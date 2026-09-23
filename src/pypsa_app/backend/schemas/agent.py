@@ -15,6 +15,7 @@ from pypsa_app.backend.schemas.statistics import (
     MAX_AGENT_STATISTICS_NETWORKS,
     MAX_BATCH_SPECS,
 )
+from pypsa_app.backend.services.networks.sql import QUERY_SQL_MAX_CHARS
 from pypsa_app.backend.utils.allowlists import StatisticName
 
 
@@ -66,6 +67,24 @@ class RunRefPart(BaseModel):
     name: str
 
 
+# A settled monitor's outcome, collapsed onto one status a chip renders
+# without reading the model-facing outcome text.
+MonitorOutcomeStatus = Literal["finished", "failed", "timed_out", "cancelled"]
+
+
+class TaskRefPart(BaseModel):
+    """A watched background task's settled outcome, as the parent session
+    sees it, replayed as a chip instead of the model's own text."""
+
+    type: Literal["task-ref"]
+    task_id: UUID
+    name: str
+    status: MonitorOutcomeStatus
+    error: str | None
+    started_at: datetime
+    finished_at: datetime | None
+
+
 class ChangedFileEntry(BaseModel):
     """One touched file in a change card. Counts are null for binary files."""
 
@@ -94,8 +113,74 @@ class FigurePart(BaseModel):
     media_type: str
 
 
+class PlotPart(BaseModel):
+    """A deterministic chart a turn rendered, drawn by the report page's own
+    plot component from the same registry the render came from."""
+
+    type: Literal["plot"]
+    kind: str
+    network_id: UUID
+    params: dict[str, Any] = Field(default_factory=dict)
+    directive: str
+
+
+class CustomFigurePart(BaseModel):
+    """A custom figure bundle a turn created or regenerated, rendered inline
+    in chat and reused from a report alike."""
+
+    type: Literal["custom-figure"]
+    figure_id: str
+    project_id: UUID
+    title: str
+    directive: str
+
+
+class SubagentInputPart(BaseModel):
+    """The input a dispatch call handed to a subagent, replayed in the parent turn."""
+
+    type: Literal["subagent-input"]
+    input: dict[str, Any]
+
+
+class SubagentOutputPart(BaseModel):
+    """A subagent's own turn result, the phase 1 ``SubagentEnvelope`` shape
+    (``output``, ``error``, ``requests``, ``input_tokens``, ``output_tokens``)."""
+
+    type: Literal["output"]
+    envelope: dict[str, Any]
+
+
+class SubagentRefPart(BaseModel):
+    """A dispatched subagent call as the parent session sees it, a link to
+    the child session plus the envelope it resumed with.
+
+    ``session_id`` and ``envelope`` are null when the settled outcome carries
+    neither (an expired watch never learned the child session's outcome).
+    """
+
+    type: Literal["subagent-ref"]
+    session_id: UUID | None
+    name: str
+    status: MonitorOutcomeStatus
+    error: str | None
+    envelope: dict[str, Any] | None
+    started_at: datetime
+    finished_at: datetime | None
+
+
 MessagePart = Annotated[
-    TextPart | ToolCallPart | ReportRefPart | RunRefPart | ChangeCardPart | FigurePart,
+    TextPart
+    | ToolCallPart
+    | ReportRefPart
+    | RunRefPart
+    | TaskRefPart
+    | ChangeCardPart
+    | FigurePart
+    | PlotPart
+    | CustomFigurePart
+    | SubagentInputPart
+    | SubagentOutputPart
+    | SubagentRefPart,
     Field(discriminator="type"),
 ]
 
@@ -113,11 +198,44 @@ MessageRole = Literal["user", "assistant", "event"]
 MessageStatus = Literal["complete", "streaming", "error", "cancelled", "interrupted"]
 
 
-class PendingRun(BaseModel):
-    """The session's one non-terminal, not-yet-resumed run. Drives the waiting UI."""
+class MonitorResponse(BaseModel):
+    """One armed or settled watch over a run, Prefect task, or subagent."""
 
-    run_id: UUID
-    status: str
+    id: UUID
+    kind: Literal["run", "task", "subagent"]
+    subject_id: UUID
+    name: str
+    state: Literal["armed", "fired", "expired", "cleared"]
+    started_at: datetime
+    # Set for a run-kind monitor, null for a task-kind one or a run-kind one
+    # whose subject no longer exists (the outer join in active_monitors).
+    run_status: RunStatus | None = None
+    # Set for a subagent-kind monitor, the dispatched child session's id.
+    child_session_id: UUID | None = None
+
+
+class AgentMonitorArm(BaseModel):
+    """Arm a watch over a run or task the caller did not itself start."""
+
+    subject_id: UUID
+    # Seconds. Left unset, a task gets its default deadline and a run none.
+    timeout: int | None = Field(default=None, ge=1, le=7200)
+
+
+class SubagentDispatchRequest(BaseModel):
+    """A parent turn's dispatch call, relayed to the back channel to spawn
+    the child session."""
+
+    name: str = Field(min_length=1, max_length=255)
+    input: dict[str, Any]
+    call_id: str | None = Field(default=None, max_length=255)
+
+
+class SubagentDispatchResponse(BaseModel):
+    monitor_id: UUID
+    session_id: UUID
+    name: str
+    status: Literal["dispatched"]
 
 
 class AgentSessionResponse(BaseModel):
@@ -128,10 +246,16 @@ class AgentSessionResponse(BaseModel):
     project_id: UUID
     instructions: str | None = None
     active_skill: str | None = None
+    # Set only on a subagent's own child session.
+    subagent_name: str | None = None
+    parent_message_id: UUID | None = None
+    parent_session_id: UUID | None = None
     created_at: datetime
     updated_at: datetime
-    # Set by the route, not the ORM. Null unless a linked run is still in flight.
-    pending_run: PendingRun | None = None
+    # Set by the route, not the ORM, every currently armed monitor on this
+    # session. Kept separate from the ORM's own ``monitor_rows`` relationship
+    # (see its docstring) to avoid a lazy-load collision under ``from_attributes``.
+    monitors: list[MonitorResponse] = Field(default_factory=list)
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -194,6 +318,9 @@ class AgentMessageResponse(BaseModel):
     parts: AgentMessageParts
     status: MessageStatus
     created_at: datetime
+    # Set when the row moved out of "streaming" into a terminal status. Null
+    # for a row created already complete, where created_at suffices.
+    completed_at: datetime | None = None
     # Null until the turn reports usage.
     input_tokens: int | None = None
     output_tokens: int | None = None
@@ -234,6 +361,7 @@ class AgentRunCreatedResponse(BaseModel):
     # RunStatus serializes to its value since it is a StrEnum.
     status: str
     name: str
+    monitor_id: UUID
 
 
 class AgentSharedResources(BaseModel):
@@ -332,6 +460,10 @@ class AgentNetworkListed(BaseModel):
     countries: list[str] = Field(default_factory=list)
     created_at: datetime | None = None
     record_missing: bool = False
+    # The record's host path, the one deliberate path exposure in the
+    # agent-facing surface: a sandboxed figure script needs it. None once the
+    # record has gone from disk.
+    record_path: str | None = None
 
 
 class AgentStatisticSpec(BaseModel):
@@ -381,11 +513,24 @@ class AgentNetworkFigureRequest(BaseModel):
     resample: str | None = Field(default=None, max_length=8)
 
 
+class AgentNetworkQuery(BaseModel):
+    sql: str = Field(min_length=1, max_length=QUERY_SQL_MAX_CHARS)
+
+
+class AgentNetworkQueryResponse(BaseModel):
+    columns: list[str]
+    rows: list[list[Any]]
+    row_count: int
+    truncated: bool
+    views: list[str]
+
+
 class AgentWorkspaceCreate(BaseModel):
     """Create the session project's workspace, cloning ``workflow`` at ``ref``.
 
-    A null ``workflow`` falls back to the project's pinned workflow, or the
-    app's default workflow when the project has no pin yet.
+    ``workflow`` accepts a catalog model id or an http(s) git URL (unambiguous
+    since a URL has a scheme). A null value falls back to the project's pinned
+    workflow, or the app's default workflow when the project has no pin yet.
     """
 
     workflow: str | None = None
@@ -395,6 +540,7 @@ class AgentWorkspaceCreate(BaseModel):
 class AgentWorkspaceCreatedResponse(BaseModel):
     status: Literal["pending"] = "pending"
     task_id: str
+    monitor_id: UUID
 
 
 class AgentFigureCreatedResponse(BaseModel):
@@ -582,6 +728,8 @@ class AgentBundleSubmitResponse(BaseModel):
     shared_resources: AgentSharedResources
     manifest_path: str
     overlay_files: list[AgentOverlayFile] = Field(default_factory=list)
+    # The run monitor armed on the dispatched run, which wakes the session.
+    monitor_id: UUID
 
 
 class AgentVerifyPath(BaseModel):

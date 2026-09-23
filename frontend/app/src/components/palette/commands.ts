@@ -126,11 +126,10 @@ export const commands: Command[] = [
     // A report lives inside a project, so outside a workspace there is nothing
     // to create it into.
     enabled: (c) => inWorkspace(c),
-    run: (c) => {
+    run: () => {
       const projectId = useTabStore.getState().activeProjectId
       if (!projectId) return
-      const networkIds = c.networkId ? [c.networkId] : []
-      void createProjectReport(projectId, networkIds).then((report) => {
+      void createProjectReport(projectId).then((report) => {
         if (report) openTab({ kind: "report", reportId: report.id })
       })
     },

@@ -19,9 +19,7 @@ export function DeleteReportConfirm({
   return (
     <ConfirmDialog
       title="Delete report?"
-      // Charts and prose are authored here, so say what is lost. The attached
-      // networks are only referenced and survive.
-      description={`“${request.label}” and everything written in it will be permanently deleted. The networks it reads stay.`}
+      description={`“${request.label}” and everything written in it will be permanently deleted.`}
       confirmLabel="Delete report"
       cancelLabel="Keep report"
       onConfirm={() =>

@@ -4,8 +4,8 @@
  * Report tabs unmount when the user switches tabs, not only when they close one,
  * so a failed save would otherwise take the edits with it. The stash is written
  * on failure only — the happy path never touches it — and lives in memory, which
- * keeps the module docstring's promise in use-report.ts that no stale layout can
- * resurface in one browser and nowhere else. A refresh does lose it.
+ * keeps the module docstring's promise in use-report-doc.ts that no stale layout
+ * can resurface in one browser and nowhere else. A refresh does lose it.
  */
 import type { ReportResponse } from "@/lib/api/client"
 

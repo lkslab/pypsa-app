@@ -1,5 +1,5 @@
 import { format } from "date-fns"
-import { Bot, Check, CircleStop, Copy, Info, RotateCw, TriangleAlert, Unplug } from "lucide-react"
+import { Bot, Check, CircleStop, Copy, Info, RotateCw, TriangleAlert, Unplug, Workflow } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { Link } from "react-router"
 import { Message, MessageContent } from "@/components/ai-elements/message"
@@ -14,18 +14,20 @@ import { IconButton } from "@/components/icon-button"
 import type { AgentUsage } from "@/lib/api/agent-stream"
 import type { FigurePart, MessagePart } from "@/lib/api/client"
 import { copyToClipboard } from "@/lib/clipboard"
+import { compactTokens } from "@/lib/format"
 import { projectPath } from "@/lib/open"
 import { ChangeCard } from "@/features/changes"
 import { RunChip } from "@/features/runs"
 import { useTabStore } from "@/stores/tabs"
+import { useWorkspaceLayout } from "@/stores/workspace-layout"
+import { ChartPartCard } from "./ChartPartCard"
 import { dispatchedAgent, subagentLabel } from "./context"
 import { FigureCard } from "./FigureCard"
+import { FieldLines, OutputCard } from "./OutputCard"
+import { SubagentChip } from "./SubagentChip"
+import { dispatchTarget, parseEnvelope } from "./subagent"
+import { TaskChip } from "./TaskChip"
 import { partsText, type ExtendedPart, type TurnView } from "./turn"
-
-/** Compact token count, e.g. 175,983 -> 175k. Under 1000 stays exact. */
-function compactTokens(n: number): string {
-  return n < 1000 ? String(n) : `${Math.floor(n / 1000)}k`
-}
 
 /** The token tooltip's text. Cached tokens only show once any were reused. */
 function tokenTooltip(usage: AgentUsage): string {
@@ -41,10 +43,13 @@ export function ChatMessage({
   view,
   onRetry,
   isLast,
+  label,
 }: {
   view: TurnView
   onRetry?: () => void
   isLast?: boolean
+  /** When set, the header shows the subagent mark and this label instead of favicon + "Assistant". */
+  label?: string
 }) {
   if (view.role === "event") return <EventMessage view={view} />
 
@@ -52,7 +57,7 @@ export function ChatMessage({
     const text = partsText(view.parts)
     return (
       <Message from="user">
-        <div className="group flex max-w-[80%] flex-col items-end gap-1">
+        <div className="group flex max-w-80p flex-col items-end gap-1">
           <MessageContent className="max-w-full whitespace-pre-wrap">{text}</MessageContent>
           <TurnActions view={view} isLast={isLast} />
         </div>
@@ -60,30 +65,44 @@ export function ChatMessage({
     )
   }
 
-  return <AssistantMessage view={view} onRetry={onRetry} isLast={isLast} />
+  return <AssistantMessage view={view} onRetry={onRetry} isLast={isLast} label={label} />
 }
 
 /** An assistant turn: its parts, then the tools it used, folded. The header
- * names every subagent the turn dispatched; a tag unfolds the tool list, where
- * the dispatch and the subagent's own calls sit. */
+ * names every subagent the turn dispatched in-process; a tag unfolds the tool
+ * list, where the dispatch and the subagent's own calls sit. A child-session
+ * dispatch instead renders as a link to that session's transcript. */
 function AssistantMessage({
   view,
   onRetry,
   isLast,
+  label,
 }: {
   view: TurnView
   onRetry?: () => void
   isLast?: boolean
+  label?: string
 }) {
+  const activeProjectId = useTabStore((s) => s.activeProjectId)
+  const openSubagent = useWorkspaceLayout((s) => s.openSubagent)
   const [toolsOpen, setToolsOpen] = useState(false)
-  const tools = toolCalls(view)
+  const tools = toolCalls(view, activeProjectId, openSubagent)
 
   return (
     <Message from="assistant">
       <MessageContent className="group flex flex-col gap-1">
         <div className="flex flex-wrap items-center gap-2">
-          <img src="/favicon.svg" alt="" className="size-5 shrink-0" />
-          <span className="text-xs font-medium">Assistant</span>
+          {label ? (
+            <>
+              <Workflow className="size-4 shrink-0 text-muted-foreground" />
+              <span className="text-xs font-medium">{label}</span>
+            </>
+          ) : (
+            <>
+              <img src="/favicon.svg" alt="" className="size-5 shrink-0" />
+              <span className="text-xs font-medium">Assistant</span>
+            </>
+          )}
           {dispatches(tools).map((d) => (
             <DispatchTag key={d.agent} {...d} onClick={() => setToolsOpen(true)} />
           ))}
@@ -141,31 +160,56 @@ function AssistantMessage({
   )
 }
 
-/** A system event (e.g. a finished run resuming the chat). Compact and centered,
- * distinct from a user or assistant turn. Only the first line shows. Logs live
- * on the run page. */
+/** A system event, e.g. a settled run, task or subagent resuming the chat.
+ * Only the first line renders here, full logs live on the run page. The text
+ * line drops whenever any ref part is present, since its chip already covers
+ * it. */
 function EventMessage({ view }: { view: TurnView }) {
   const textPart = view.parts.find((p) => p.type === "text")
   const firstLine = textPart?.text.split("\n")[0] ?? ""
   const runRefs = view.parts.filter((p) => p.type === "run-ref")
+  const taskRefs = view.parts.filter((p) => p.type === "task-ref")
+  const subagentRefs = view.parts.filter((p) => p.type === "subagent-ref")
+  const subagentInputs = view.parts.filter((p) => p.type === "subagent-input")
+  const showText =
+    firstLine && runRefs.length === 0 && taskRefs.length === 0 && subagentRefs.length === 0
+
   return (
-    <div className="mx-auto flex w-fit max-w-[80%] flex-col items-center gap-1.5 py-1 text-xs text-muted-foreground">
-      {firstLine && <span>{firstLine}</span>}
+    <div className="mx-auto flex w-fit max-w-80p flex-col items-center gap-1.5 py-1 text-xs text-muted-foreground">
+      {showText && <span>{firstLine}</span>}
       {runRefs.map((p, i) => (
         <RunChip key={`${p.run_id}-${i}`} runId={p.run_id} name={p.name} />
+      ))}
+      {taskRefs.map((p, i) => (
+        <TaskChip key={`${p.task_id}-${i}`} part={p} />
+      ))}
+      {subagentRefs.map((p, i) => (
+        <SubagentChip key={`${p.session_id}-${i}`} part={p} />
+      ))}
+      {subagentInputs.map((p, i) => (
+        <div key={i} className="flex flex-col items-center gap-0.5">
+          <FieldLines fields={p.input} />
+        </div>
       ))}
     </div>
   )
 }
 
-/** Every tool call of the turn, in the order the agent made them; a
- * subagent's calls grouped under the call that dispatched it. */
-function toolCalls(view: TurnView): ToolCallView[] {
+/** Every tool call of the turn, in the order the agent made them; a nested
+ * subagent's calls grouped under the call that dispatched it. A child-session
+ * dispatch's summary points at the session it opened, and renders with the
+ * subagent mark as a link instead of the ordinary foldable entry. */
+function toolCalls(
+  view: TurnView,
+  activeProjectId: string | null,
+  openSubagent: (projectId: string, sessionId: string) => void,
+): ToolCallView[] {
   const calls: ToolCallView[] = []
   const byId = new Map<string, ToolCallView>()
   for (const p of view.parts) {
     if (p.type !== "tool-call") continue
     const dispatched = dispatchedAgent(p.name)
+    const target = dispatchTarget(p.summary)
     const call: ToolCallView = {
       name: p.name,
       args: p.args,
@@ -173,6 +217,9 @@ function toolCalls(view: TurnView): ToolCallView[] {
       state: toolState(p.summary, view.status),
       ...(p.agent ? { agent: p.agent, agentLabel: subagentLabel(p.agent) } : {}),
       ...(dispatched ? { dispatches: subagentLabel(dispatched) } : {}),
+      ...(target && activeProjectId
+        ? { icon: Workflow, onOpen: () => openSubagent(activeProjectId, target) }
+        : {}),
     }
     byId.set(p.id, call)
     const parent = p.parent_id ? byId.get(p.parent_id) : undefined
@@ -304,6 +351,11 @@ function PartView({
       return <ChangeCard part={part} />
     case "figure":
       return <FigureView sessionId={sessionId} part={part} />
+    case "plot":
+    case "custom-figure":
+      return <ChartPartCard part={part} />
+    case "output":
+      return <OutputCard envelope={parseEnvelope(part.envelope)} />
     case "report-ref":
       if (!projectId) return <span className="w-fit text-sm">{part.name}</span>
       return (
@@ -319,11 +371,9 @@ function PartView({
   }
 }
 
-/** A figure a tool attached to the turn. A `figure.json` chart artifact renders
- * live through FigureCard, a static image renders inline, and HTML runs
- * sandboxed in an iframe so an agent-authored script cannot read the app's
- * cookies or DOM. A chat bubble can render an image too narrow to read, so
- * both of those kinds link out to the full-size figure in a new tab. */
+/** A session figure a tool attached to the turn, a static `.png`/`.svg` file,
+ * rendered inline, image media types only. A chat bubble can render one too
+ * narrow to read, so it also links out to the full-size figure in a new tab. */
 function FigureView({ sessionId, part }: { sessionId: string; part: FigurePart }) {
   if (part.media_type === "application/json") return <FigureCard sessionId={sessionId} part={part} />
 

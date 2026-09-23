@@ -15,9 +15,9 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `KNOWLEDGE_DIR` | Directory to read the assistant's knowledge base from instead of the bundled tree, e.g. a local zygon-knowledge checkout. Read in place, cards are re-read on every call. | - | both |
 | `MAP_STYLE_URL` | MapLibre style URL used for the map lens in light mode | `https://tiles.openfreemap.org/styles/positron` | both |
 | `MAP_STYLE_URL_DARK` | MapLibre style URL used for the map lens in dark mode | `https://tiles.openfreemap.org/styles/dark` | both |
-| `DEFAULT_WORKFLOW_REPO` | Default workflow repo checked out for a new project workspace. | `https://github.com/lkslab/pypsa-eur` | both |
-| `DEFAULT_WORKFLOW_REF` | Ref cloned when a workspace falls back to the default repo. Bump together with the workflows/pypsa-eur submodule. | `ae6d6612e39a1ccb06f431e404b937183fd12725` | both |
-| `WORKFLOW_REPO_TOKEN` | Read token for the default workflow repo only, never sent to any other repo. | - | both |
+| `DEFAULT_WORKFLOW` | Default model workflow for a new project workspace: a catalog model id or an http(s) git URL. | `pypsa-eur` | both |
+| `DEFAULT_WORKFLOW_REF` | Ref used only when default_workflow is a raw URL; a catalog id always uses the catalog's pinned ref. | - | both |
+| `PYPSA_EUR_WORKFLOW_TOKEN` | Read token for the pypsa-eur catalog repo only, never sent to any other repo. | - | both |
 | `CORS_ORIGINS` | Comma-separated list of allowed CORS origins for the separate frontend | `http://localhost:5173,http://localhost:5174` | server |
 
 ## Observability
@@ -61,7 +61,7 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | Variable | Description | Default | Mode |
 |----------|-------------|---------|------|
 | `PREFECT_API_URL` | Prefect API URL the app submits background flows to (e.g. http://prefect-server:4200/api). Server mode only: local mode runs an ephemeral Prefect under data_dir and requires this unset. | - | server |
-| `WORKER_CONCURRENCY` | How many background task flows (imports, plots, statistics, workspace setup) one serve loop executes at once. | `2` | both |
+| `WORKER_CONCURRENCY` | How many background task flows (imports, workspace setup) one serve loop executes at once. Plots are served synchronously, not queued as flows. | `2` | both |
 
 ## Runs
 
@@ -101,16 +101,14 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `AGENT_DRYRUN_TIMEOUT` | Wall clock limit in seconds for one snakemake dry-run call. | `300` | server |
 | `AGENT_SESSION_FILE_MAX_BYTES` | Max size of one file an agent writes into its session's files dir, the sources of a bundle's data changes. | `2097152` | server |
 | `KNOWLEDGE_REPO_TOKEN` | GitHub token for cloning the private knowledge base repo. Unset relies on ambient git credentials. | - | server |
-| `AGENT_DEFAULT_WORKFLOW_REPO` | Default workflow repo the agent checks out for a new workdir. | `https://github.com/PyPSA/pypsa-eur` | server |
 
 ## Redis
 
 | Variable | Description | Default | Mode |
 |----------|-------------|---------|------|
 | `REDIS_URL` | Redis connection URL for caching (optional) | - | server |
-| `PLOT_CACHE_TTL` | Time-to-live in seconds for plot cache entries | `86400` | server |
+| `PLOT_CACHE_TTL` | Time-to-live in seconds for the plot registry's Redis cache entries, keyed by record, plot kind and params. | `86400` | server |
 | `NETWORK_CACHE_TTL` | Time-to-live in seconds for network cache entries | `7200` | server |
-| `MAX_CACHE_SIZE_MB` | Maximum cache size in megabytes | `50` | server |
 
 ## Rate limiting
 
@@ -119,7 +117,7 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `RATELIMIT_ENABLED` | Enable per route rate limiting. | `true` | server |
 | `RATELIMIT_DEFAULT` | Default per key rate limit applied to all routes | `120/minute` | server |
 | `RATELIMIT_LOGIN` | Rate limit for the auth routes (setup, register, login). | `5/minute;20/hour` | server |
-| `RATELIMIT_EXPENSIVE` | Rate limit for task queueing routes (plots, statistics). | `60/minute;600/hour` | server |
+| `RATELIMIT_EXPENSIVE` | Rate limit for the app's expensive synchronous routes (network export, plot render and batch). | `60/minute;600/hour` | server |
 | `TRUST_CLOUDFLARE_IP` | Trust the CF-Connecting-IP header as the client IP for rate limiting. Only enable when the app sits behind a Cloudflare tunnel. | `false` | server |
 
 ## Email

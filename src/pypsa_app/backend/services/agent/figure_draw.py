@@ -18,7 +18,7 @@ from pypsa_app.backend.services.agent.figure_templates import (
     draw,
 )
 from pypsa_app.backend.services.agent.figures import store_figure
-from pypsa_app.backend.services.project_workdir import project_dir
+from pypsa_app.backend.services.projects.workdir import project_dir
 
 if TYPE_CHECKING:
     import uuid

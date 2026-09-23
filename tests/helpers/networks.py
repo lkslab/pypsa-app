@@ -5,6 +5,10 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING
 
+import duckdb
+import pandas as pd
+import pypsa
+
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Network, Project
 from pypsa_app.backend.services.record import write_network_record
@@ -13,9 +17,177 @@ from tests.helpers.waiting import wait_for
 if TYPE_CHECKING:
     from pathlib import Path
 
-    import pypsa
     from fastapi.testclient import TestClient
     from sqlalchemy.orm import Session
+
+
+def sited_network() -> pypsa.Network:
+    """AC buses a0..a2, H2 buses h0/h1, one of each branch shape.
+
+    `line1` and `tr1` are plain AC transmission. `dc1` is a transmission link
+    with its own carrier. `electro1` is a conversion link (one AC port, one H2
+    port). `conv3` is a three-port link transmitting AC (bus0/bus1) while also
+    converting to H2 at bus2, so it counts `p_nom * efficiency2` there.
+    `pipeline1` is H2-H2 transmission. Every carrier is registered and no
+    member shares a name with one, which a record refuses.
+    """
+    n = pypsa.Network()
+    n.set_snapshots(pd.date_range("2024-01-01", periods=2, freq="h"))
+    n.add(
+        "Carrier",
+        [
+            "AC",
+            "H2",
+            "AC line",
+            "DC",
+            "electrolysis",
+            "threeport",
+            "wind",
+            "solar",
+            "battery",
+            "hydrogen storage",
+            "H2 pipeline",
+        ],
+    )
+    n.add("Bus", ["a0", "a1", "a2"], carrier="AC")
+    n.add("Bus", ["h0", "h1"], carrier="H2")
+
+    n.add("Line", "line1", bus0="a0", bus1="a1", s_nom=100.0, carrier="AC line")
+    n.add("Transformer", "tr1", bus0="a1", bus1="a2", s_nom=50.0)
+    n.add("Link", "dc1", bus0="a0", bus1="a2", carrier="DC", p_nom=20.0)
+    n.add(
+        "Link",
+        "electro1",
+        bus0="a0",
+        bus1="h0",
+        carrier="electrolysis",
+        p_nom=10.0,
+        efficiency=0.7,
+    )
+    n.add(
+        "Link",
+        "conv3",
+        bus0="a0",
+        bus1="a1",
+        bus2="h0",
+        carrier="threeport",
+        p_nom=5.0,
+        efficiency=0.5,
+        efficiency2=0.3,
+    )
+    n.add("Link", "pipeline1", bus0="h0", bus1="h1", carrier="H2 pipeline", p_nom=12.0)
+    n.add("Generator", "wind1", bus="a0", carrier="wind", p_nom=10.0)
+    n.add("Generator", "solarX", bus="a1", carrier="solar", p_nom=5.0, active=False)
+    n.add("StorageUnit", "batt1", bus="a2", carrier="battery", p_nom=15.0)
+    n.add("Store", "store1", bus="h0", carrier="hydrogen storage", e_nom=8.0)
+    n.add("Load", "load1", bus="a1")
+    return n
+
+
+def dispatch_network(*, snapshots: pd.DatetimeIndex | None = None) -> pypsa.Network:
+    """The phase-1 sited shape, extended with 6 hourly snapshots to dispatch.
+
+    Same buses and branches as `test_map_metrics._sited_network`: AC buses
+    a0..a2, H2 buses h0/h1, one of each branch shape (`line1`/`tr1` plain AC
+    transmission, `dc1` a transmission link, `electro1` an AC->H2 conversion
+    link, `conv3` a three-port AC/AC/H2 link, `pipeline1` H2-H2 transmission).
+    `line1`/`tr1` carry `x`/`r` so `optimize` can post-process them. Loads at
+    `a2` and `h0` vary over the snapshots. `wind1` prices through
+    `marginal_cost` so the LP has a well-posed objective.
+
+    `snapshots` defaults to 6 hourly snapshots from 2024-01-01. Pass a
+    differently-timed index of the same length to shift the time series.
+    """
+    n = pypsa.Network()
+    n.set_snapshots(
+        snapshots
+        if snapshots is not None
+        else pd.date_range("2024-01-01", periods=6, freq="h")
+    )
+    n.add(
+        "Carrier",
+        [
+            "AC",
+            "H2",
+            "AC line",
+            "DC",
+            "electrolysis",
+            "threeport",
+            "wind",
+            "solar",
+            "battery",
+            "hydrogen storage",
+            "H2 pipeline",
+            "electricity demand",
+            "hydrogen demand",
+        ],
+    )
+    n.add("Bus", ["a0", "a1", "a2"], carrier="AC")
+    n.add("Bus", ["h0", "h1"], carrier="H2")
+
+    n.add(
+        "Line",
+        "line1",
+        bus0="a0",
+        bus1="a1",
+        s_nom=100.0,
+        carrier="AC line",
+        x=0.1,
+        r=0.01,
+    )
+    n.add("Transformer", "tr1", bus0="a1", bus1="a2", s_nom=50.0, x=0.1, r=0.01)
+    n.add("Link", "dc1", bus0="a0", bus1="a2", carrier="DC", p_nom=20.0)
+    n.add(
+        "Link",
+        "electro1",
+        bus0="a0",
+        bus1="h0",
+        carrier="electrolysis",
+        p_nom=10.0,
+        efficiency=0.7,
+    )
+    n.add(
+        "Link",
+        "conv3",
+        bus0="a0",
+        bus1="a1",
+        bus2="h0",
+        carrier="threeport",
+        p_nom=5.0,
+        efficiency=0.5,
+        efficiency2=0.3,
+    )
+    n.add("Link", "pipeline1", bus0="h0", bus1="h1", carrier="H2 pipeline", p_nom=12.0)
+
+    n.add("Generator", "wind1", bus="a0", carrier="wind", p_nom=10.0, marginal_cost=1.0)
+    n.add(
+        "Generator",
+        "solarX",
+        bus="a1",
+        carrier="solar",
+        p_nom=5.0,
+        active=False,
+        marginal_cost=1.0,
+    )
+    n.add("StorageUnit", "batt1", bus="a2", carrier="battery", p_nom=15.0)
+    n.add("Store", "store1", bus="h0", carrier="hydrogen storage", e_nom=8.0)
+
+    n.add("Load", "load1", bus="a1", carrier="electricity demand", p_set=2.0)
+    n.add(
+        "Load",
+        "load_a2",
+        bus="a2",
+        carrier="electricity demand",
+        p_set=pd.Series([1.0, 2.0, 3.0, 2.0, 1.0, 2.0], index=n.snapshots),
+    )
+    n.add(
+        "Load",
+        "load_h0",
+        bus="h0",
+        carrier="hydrogen demand",
+        p_set=pd.Series([0.5, 1.0, 1.5, 1.0, 0.5, 1.0], index=n.snapshots),
+    )
+    return n
 
 
 def solved(network: pypsa.Network) -> pypsa.Network:
@@ -122,3 +294,38 @@ def imported_network(client: TestClient, path: Path) -> dict:
     res = client.get(f"/networks/{network_id}")
     assert res.status_code == 200, res.text
     return res.json()
+
+
+def rewrite_snapshot_axis_as_positions(record_path: Path) -> None:
+    """Replace a record's timestamp snapshot axis with its 0-based positions.
+
+    Rewrites every parquet file under ``record_path`` carrying a ``snapshot``
+    column (the dim axis, ``inputs/``, ``outputs/``) consistently, so the
+    record reads as though solved against an integer snapshot axis. A
+    test-only rewrite: production code never mutates a record after writing.
+    """
+    con = duckdb.connect()
+    dim_file = record_path / "dims" / "snapshots.parquet"
+    mapping = con.execute(
+        "SELECT snapshot, row_number() OVER (ORDER BY snapshot) - 1 AS pos "
+        f"FROM read_parquet('{dim_file}')"
+    ).fetchdf()
+    position_of = dict(zip(mapping["snapshot"], mapping["pos"], strict=True))
+
+    def _rewrite(path: Path, *, as_int: bool) -> None:
+        frame = con.execute(f"SELECT * FROM read_parquet('{path}')").fetchdf()
+        if "snapshot" not in frame.columns:
+            return
+        frame["snapshot"] = frame["snapshot"].map(position_of)
+        if as_int:
+            frame["snapshot"] = frame["snapshot"].astype("int64")
+        con.register("_tmp", frame)
+        con.execute(f"COPY _tmp TO '{path}' (FORMAT PARQUET)")
+        con.unregister("_tmp")
+
+    _rewrite(dim_file, as_int=True)
+    for sub in ("inputs", "outputs"):
+        subdir = record_path / sub
+        if subdir.exists():
+            for file in subdir.glob("*.parquet"):
+                _rewrite(file, as_int=False)

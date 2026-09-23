@@ -14,7 +14,10 @@ from typing import TYPE_CHECKING, Any
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import Network
 from pypsa_app.backend.schemas.statistics import MAX_AGENT_STATISTICS_NETWORKS
-from pypsa_app.backend.services.statistics import BatchSpec, get_statistics_batch
+from pypsa_app.backend.services.networks.statistics import (
+    BatchSpec,
+    get_statistics_batch,
+)
 
 if TYPE_CHECKING:
     import uuid

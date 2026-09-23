@@ -50,8 +50,8 @@ from pypsa_app.backend.referee.bundle import (
 from pypsa_app.backend.referee.citations import knowledge_available
 from pypsa_app.backend.referee.methods import PayloadSpec, method_payload_specs
 from pypsa_app.backend.referee.verdict import Verdict
-from pypsa_app.backend.services import workdir_git
-from pypsa_app.backend.services.project_workdir import (
+from pypsa_app.backend.services.projects import git as workdir_git
+from pypsa_app.backend.services.projects.workdir import (
     app_dir,
     has_workflow_clone,
     project_dir,

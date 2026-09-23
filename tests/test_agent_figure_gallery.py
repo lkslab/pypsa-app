@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.services.agent import figure_gallery, figure_templates
-from pypsa_app.backend.services.agent.figure_spec import (
+from pypsa_app.backend.services.figure_spec import (
     FigureSpecError,
     validate_figure,
 )

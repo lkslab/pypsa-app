@@ -26,7 +26,7 @@ from pypsa_app.backend.models import (
     UserStatus,
 )
 from pypsa_app.backend.services.agent.figures import FigureError, figure_path
-from pypsa_app.backend.services.project_workdir import project_dir, session_dir
+from pypsa_app.backend.services.projects.workdir import project_dir, session_dir
 from pypsa_app.backend.settings import API_V1_PREFIX
 from tests.helpers.agent import mint_turn
 

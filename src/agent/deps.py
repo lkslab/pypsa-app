@@ -9,7 +9,7 @@ from pydantic_ai.models import Model
 
 from agent.events import TurnEvent
 from agent.executor import Executor, LocalExecutor
-from agent.schemas import ExecConfig, KnowledgeConfig, ProjectDirInfo
+from agent.schemas import ExecConfig, KnowledgeConfig, MonitorContext, ProjectDirInfo
 
 
 @dataclass
@@ -28,6 +28,14 @@ class TurnDeps:
     # forwards its tool calls here and the loop merges them into the stream;
     # None when nothing is listening (tool listings, direct tool tests).
     events: asyncio.Queue[TurnEvent] | None = None
+    monitors: MonitorContext | None = None
+    halt: str | None = None
+
+
+def halt_turn(deps: TurnDeps, reason: str) -> None:
+    """Stop offering tools for the rest of the turn. First reason wins."""
+    if deps.halt is None:
+        deps.halt = reason
 
 
 def headers(deps: TurnDeps) -> dict[str, str]:

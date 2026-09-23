@@ -6,7 +6,7 @@ from __future__ import annotations
 import subprocess
 from typing import TYPE_CHECKING
 
-from pypsa_app.backend.services.project_workdir import exclude_app_dir
+from pypsa_app.backend.services.projects.workdir import exclude_app_dir
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

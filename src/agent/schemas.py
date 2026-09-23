@@ -1,8 +1,9 @@
 """Wire schemas between pypsa-app and the agent service."""
 
-from typing import Annotated, Any, Literal
+from pathlib import Path
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class ModelConfig(BaseModel):
@@ -64,6 +65,13 @@ class ProjectNetwork(BaseModel):
     snapshots: SnapshotInfo | None = None
     bus_carriers: list[str] = Field(default_factory=list)
     countries: list[str] = Field(default_factory=list)
+    # The record's host path, the one deliberate path exposure in the payload:
+    # the sandbox mounts it read-only for figure scripts (`agent.sandbox`).
+    record_path: str | None = None
+
+
+# The name main's sandbox and figure tools know the landing entry by.
+ProjectNetworkInfo = ProjectNetwork
 
 
 class ProjectDirInfo(BaseModel):
@@ -84,21 +92,72 @@ class ProjectDirInfo(BaseModel):
     networks: list[ProjectNetwork] = Field(default_factory=list)
     specs: str | None = None
 
+    def record_paths(self) -> list[Path]:
+        """The project's network records, as host paths for a sandbox's
+        read-only mounts (`agent.sandbox.tool_volumes`)."""
+        return [Path(n.record_path) for n in self.networks if n.record_path]
+
 
 class KnowledgeConfig(BaseModel):
     root: str
+
+
+class ArmedMonitor(BaseModel):
+    id: str
+    kind: Literal["run", "task", "subagent"]
+    subject_id: str
+    name: str
+    started_at: str
+    deadline: str | None = None
+
+
+class MonitorContext(BaseModel):
+    armed: list[ArmedMonitor] = Field(default_factory=list)
+    # One line per monitor settled since the last turn that no event message
+    # carried (a cancelled or cleared watch, or one the reconcile tick fired
+    # or expired but never got to deliver as its own turn).
+    notes: list[str] = Field(default_factory=list)
+
+
+class SubagentBlock(BaseModel):
+    """A dispatched subagent call, replayed as a turn of its own.
+
+    `depth` counts nesting (a subagent's own dispatch of a peer increments
+    it), checked against `agent.subagents.DEPTH_CAP` before any run starts.
+    """
+
+    name: str
+    input: dict[str, Any]
+    call_id: str | None = None
+    depth: int = 1
 
 
 class TurnRequest(BaseModel):
     session_id: str
     message_id: str
     user_id: str
-    prompt: str = Field(min_length=1)
+    prompt: str | None = None
+    subagent: SubagentBlock | None = None
     history: list[HistoryEntry] = Field(default_factory=list)
     instructions: str | None = None
     active_skill: str | None = None
+    monitors: MonitorContext | None = None
     model: ModelConfig
     app: AppConfig
     exec: ExecConfig | None = None
     project: ProjectDirInfo | None = None
     knowledge: KnowledgeConfig | None = None
+
+    @model_validator(mode="after")
+    def _prompt_required(self) -> Self:
+        """At least one of `prompt` and `subagent` must be set.
+
+        A subagent-block payload with no `prompt` derives its own opening
+        message from the input (`render_prompt`); one that carries both is a
+        resumed child turn, where `prompt` is the new user message laid over
+        `subagent`'s recorded history.
+        """
+        if self.subagent is None and not self.prompt:
+            msg = "prompt is required when subagent is not set"
+            raise ValueError(msg)
+        return self

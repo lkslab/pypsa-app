@@ -70,7 +70,7 @@ test("wheel over the chat scrolls the conversation, not the page", async ({ page
     model: null,
     instructions: null,
     project_id: projectId,
-    pending_run: null,
+    monitors: [],
     created_at: now,
     updated_at: now,
   }

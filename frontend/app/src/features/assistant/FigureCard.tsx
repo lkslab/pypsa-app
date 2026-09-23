@@ -46,7 +46,7 @@ export function FigureCard({ sessionId, part }: { sessionId: string; part: Figur
       spec={spec}
       isLoading={isLoading}
       loadError={!!loadError}
-      style={style}
+      figureStyle={style}
       onRenderFailure={onRenderFailure}
     />
   )

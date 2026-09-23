@@ -1,4 +1,4 @@
-"""Unit tests for the status mapping tables in services/run_status.py.
+"""Unit tests for the status mapping tables in services/runs/status.py.
 
 Two external vocabularies collapse onto the app's six coarse RunStatus members:
 the launcher's job state (server-mode runs) and Prefect's StateType (the
@@ -13,7 +13,7 @@ import pytest
 from prefect.client.schemas.objects import StateType
 
 from pypsa_app.backend.models import Project, Run, RunStatus
-from pypsa_app.backend.services.run_status import (
+from pypsa_app.backend.services.runs.status import (
     REASON_NONZERO_EXIT,
     REASON_PROCESS_DIED,
     TERMINAL_STATUSES,

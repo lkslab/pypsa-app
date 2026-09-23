@@ -12,20 +12,5 @@ class RedisStatsResponse(BaseModel):
     memory_used: str | None = None
 
 
-class CachedNetworkEntry(BaseModel):
-    record_path: str
-    cached_at: str
-
-
-class NetworkCacheStatsResponse(BaseModel):
-    size: int
-    max_size: int
-    ttl_seconds: int
-    hits: int
-    misses: int
-    hit_rate_percent: float
-    cached_networks: list[CachedNetworkEntry]
-
-
 class ClearCacheResponse(MessageResponse):
     deleted_keys: int

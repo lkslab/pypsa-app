@@ -1,4 +1,4 @@
-"""Prometheus /metrics, everything computed from the DB and ReconcileHealth
+"""Prometheus /metrics, everything computed from the DB and TickHealth
 per scrape, mirroring health.py's stance that nothing here is in-process
 state. A server-mode run finishes in the worker process, so counting runs
 in the API process would just be wrong.
@@ -21,8 +21,8 @@ from sqlalchemy import Row, func, select
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Run, RunStatus, utcnow
-from pypsa_app.backend.services.run_reconcile import ReconcileHealth
-from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
+from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
+from pypsa_app.backend.tasks.tick import TickHealth
 
 logger = logging.getLogger(__name__)
 
@@ -32,12 +32,13 @@ RUN_DURATION_BUCKETS = (60, 300, 900, 1800, 3600, 7200, 14400, 43200, 86400)
 class RunCollector(Collector):
     """One Collector holding every metric, recomputed fresh on each collect().
 
-    Reconcile metrics come straight from the shared ``ReconcileHealth``
-    object. Run metrics need the database, so a failure there is fault
-    isolation rather than a failed scrape.
+    Reconcile metrics come straight from the shared ``TickHealth`` object
+    (``pypsa_app_reconcile_*`` names stay, the external telemetry contract).
+    Run metrics need the database, so a failure there is fault isolation
+    rather than a failed scrape.
     """
 
-    def __init__(self, health: ReconcileHealth) -> None:
+    def __init__(self, health: TickHealth) -> None:
         self._health = health
 
     def collect(self) -> Iterator[Metric]:
@@ -167,7 +168,7 @@ class RunCollector(Collector):
         return histogram
 
 
-def build_registry(health: ReconcileHealth) -> CollectorRegistry:
+def build_registry(health: TickHealth) -> CollectorRegistry:
     """A fresh registry holding only RunCollector, never the process-global
     default registry (which prometheus_client and its dependencies also
     register process/platform collectors onto)."""

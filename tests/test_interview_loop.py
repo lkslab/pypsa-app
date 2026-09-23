@@ -47,10 +47,10 @@ from pypsa_app.backend.models import (
     SnakedispatchBackend,
     User,
 )
-from pypsa_app.backend.services.agent import resume as resume_module
-from pypsa_app.backend.services.backend_registry import LOCAL_BACKEND_URL
-from pypsa_app.backend.services.project_workdir import create_session_dir
-from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
+from pypsa_app.backend.services.agent import monitors as monitors_module
+from pypsa_app.backend.services.projects.workdir import create_session_dir
+from pypsa_app.backend.services.runs.backend_registry import LOCAL_BACKEND_URL
+from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 from tests.test_agent_bundle import (
@@ -256,14 +256,14 @@ async def test_interview_loop_walks_policy_to_post_oracle(
         settled = _wait_for_terminal(run_id)
         assert settled.status is RunStatus.COMPLETED
 
-        # 6. _prepare_resume settles the bundle and reports the verdict with
-        # every scenario's own.
-        resume_payload = resume_module._prepare_resume(
-            run_id, app.state.backend_registry
-        )
-        assert resume_payload is not None
-        assert "Bundle verdict: pass (submission 1)" in resume_payload["prompt"]
-        assert f"Scenarios: study pass ({PREPARED_PATH})" in resume_payload["prompt"]
+        # 6. the run monitor's fired text settles the bundle and reports the
+        # verdict with every scenario's own.
+        with new_session() as fresh:
+            settled_run = fresh.get(Run, run_id)
+            assert settled_run is not None
+            resume_text = monitors_module._run_fired_text(fresh, settled_run)
+        assert "Bundle verdict: pass (submission 1)" in resume_text
+        assert f"Scenarios: study pass ({PREPARED_PATH})" in resume_text
 
         # The run status the analyst reads names every scenario's network.
         status = await get_run_status_impl(deps, str(run_id))

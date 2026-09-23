@@ -41,13 +41,23 @@ npm install          # Install dependencies
 npm run dev          # Dev server at :5173 (proxies /api to :8000)
 npm run build        # Checked build: tsc + vitest + vite (output to src/pypsa_app/backend/static/app)
 npm run test         # vitest only
-npm run lint         # oxlint
+npm run lint         # oxlint, incl. the @shadcn/lint design-system gate
 npx tsc -b           # typecheck (bare `tsc --noEmit` fails on a pre-existing TS5101 config error)
 ```
 
+The design system is enforced by `@shadcn/lint`, an AST-based gate folded into
+`npm run lint` (its rules and contracts live in `.oxlintrc.json`, and `scripts/design-lint.sh`
+keeps only the typographic opinions it cannot express). Its errors name the offending
+class and the token or variant to use instead, so **run `npm run lint` after any frontend
+edit and fix what it reports** rather than waiting for CI. Fixtures under
+`design-lint-fixtures/` lock the config via `scripts/design-lint-config.sh` (in `make check`).
+The gate runs through oxlint's JS-plugin host; a dedicated `@shadcn/lint`-under-ESLint pass
+is the documented fallback if that host ever stops honouring `settings.shadcn`/`contracts`.
+
 Regenerate API types after backend route/schema changes:
 `uv run python scripts/dump_openapi.py` (merges server + local mode into repo-root `openapi.json`), then from `frontend/app/`:
-`npx openapi-typescript ../../openapi.json -o src/lib/api/schema.d.ts`.
+`npx --package typescript@5.9.3 --package openapi-typescript@7.13.0 openapi-typescript ../../openapi.json -o src/lib/api/schema.d.ts`
+(the repo's pinned typescript 7 native preview breaks a bare `npx openapi-typescript`).
 Frontend test fixtures typecheck against `schema.d.ts`: the harness's `route`
 (`src/test/query-harness.tsx`) checks two-arg bodies against the matched path's
 response schema, so a schema change can surface fixture errors in `tsc -b` —
@@ -60,6 +70,8 @@ The single lint gate, in both `make check` and CI's Pre-commit + Mypy job — no
 ```bash
 pre-commit run --all-files
 ```
+`lint-imports` runs the import-linter contracts declared in `pyproject.toml`'s `[tool.importlinter]`.
+`generate-architecture-docs` regenerates `docs/architecture.md` and fails the hook if that changes anything, keeping it fresh.
 
 ### Run the full stack (Docker)
 ```bash
@@ -89,7 +101,10 @@ Raw compose (what the Makefile wraps): `docker compose -f compose/compose.yaml -
 `agent` both read it, and the app refuses to boot on a mismatch with the agent's own report. It
 defaults to `unsafe-process` (tool calls run unsandboxed); the launcher's own `local_runtime`
 (`compose/snakedispatch.config.yaml`, `SNAKEDISPATCH_LOCAL_RUNTIME` overrides it) defaults the same
-way for runs. `compose/compose.sandbox.yaml` is an opt-in overlay switching both to `microvm`,
+way for runs. The `agent` container also bind-mounts `data/networks` read-only, at the same
+absolute path `record_path` stores, so every exec tool call and the figure-script runner can read
+a project's promoted network records without ever writing to them.
+`compose/compose.sandbox.yaml` is an opt-in overlay switching both to `microvm`,
 picked up only on a host with `/dev/kvm`: the Makefile probes
 `KVM_GID := $(shell test -e /dev/kvm && stat -c %g /dev/kvm)` (GNU `stat`; empty, hence no overlay,
 on any host without the device — including a Mac, where `stat -c` isn't even the right flag) and
@@ -113,10 +128,10 @@ workflow's conda env than a warm one in the spike this replaced. Warm it once wi
 `docker compose exec snakedispatch pixi install --manifest-path <workdir>/pyproject.toml`, or by
 running a workflow once under `local_runtime: unsafe-process` first. microsandbox itself keeps no
 state outside the spawner container (`/home/appuser/.microsandbox`), so restarting `agent` or
-`snakedispatch` silently ends every run VM it held; the reconcile poller (`run_sync_interval`) is
+`snakedispatch` silently ends every run VM it held; the tick loop (`run_sync_interval`) is
 what notices and marks those runs crashed. `RUN_VM_SLOTS`/`RUN_VM_PER_PROJECT` (`Settings`, both
 server-only) cap concurrent run VMs host-wide and per project, mirrored into Prefect global
-concurrency limits (`services/run_limits.py`) the run flow acquires before launching.
+concurrency limits (`services/runs/limits.py`) the run flow acquires before launching.
 `RUN_VM_SLOTS` must not exceed a microvm launcher's own `SNAKEDISPATCH_MAX_VMS`: the app refuses
 to boot on that mismatch (`verify_launcher_runtimes`), so raising one without the other is a
 boot failure, not a silent overcommit.
@@ -142,8 +157,8 @@ The integration suite runs in two shapes. On the blacksmith-hosted `Integration`
 containers and the tests taking the `sandboxed_stack` fixture (in `test_agent_tools.py` and
 `test_sandbox_runs.py` — each also has "any stack" tests that run in both shapes) skip;
 `test_launcher_restart.py` skips there too, but because it's opt-in via
-`PYPSA_APP_TEST_LAUNCHER_CONTAINER`, not because of the shape. On the hosted-`ubuntu-latest`
-`Integration (KVM)` job the stack comes up sandboxed and the `sandboxed_stack` tests run for real.
+`PYPSA_APP_TEST_LAUNCHER_CONTAINER`, not because of the shape. On the `Integration (KVM)` job the
+stack comes up sandboxed and the `sandboxed_stack` tests run for real.
 Two env vars key the shape-dependent behavior: `PYPSA_APP_TEST_REQUIRE_SANDBOX=1` fails the
 `sandboxed_stack` tests instead of skipping them when the fixture finds the stack isn't sandboxed
 (set on the KVM job so a regression there fails loudly instead of quietly skipping back to green),
@@ -166,17 +181,14 @@ extend those instead of redefining per-file `_git`-style helpers.
 
 Sandbox tests carry `pytest.mark.kvm` and are gated the same way in `tests/conftest.py`: skipped
 locally without a usable `/dev/kvm` and a sandbox image, but `REQUIRE_KVM_TESTS=1` turns that skip
-into a failure. `.github/workflows/checks.yaml`'s `Sandbox (KVM)` job runs on hosted `ubuntu-latest`
-(the runner class with `/dev/kvm` nested-virt support) with that env var set, so a collection bug
-that silently drops every `kvm` test fails the job instead of passing green — pytest exits 5 when a
-marker selects nothing. One sanctioned exception: hosted runners intermittently come up with no
-`/dev/kvm` at all, and the job then soft-passes with a warning, skipping the image build and the
-`kvm` tests (the SDK-mocked runtime tests still run). That is a stopgap to replace with a runner
-class that guarantees nested virt. The udev-rule step is shared with `Integration (KVM)` through
-the `.github/actions/enable-kvm` composite action (output `available`), so that job carries the
-same soft-pass caveat: a runner with no `/dev/kvm` at all lets it go green having only run its
-unsandboxed steps, while a device that exists but stays unwritable still fails it. Both jobs are
-meant to be required checks; branch protection is configured out of band, not in this repo.
+into a failure. `.github/workflows/checks.yaml`'s `Sandbox (KVM)` job runs on the same Blacksmith
+runner class as every other job (`blacksmith-2vcpu-ubuntu-2404`, whose Firecracker microVMs expose
+`/dev/kvm`) with that env var set, so a collection bug that silently drops every `kvm` test fails
+the job instead of passing green — pytest exits 5 when a marker selects nothing. The udev-rule step
+is shared with `Integration (KVM)` through the `.github/actions/enable-kvm` composite action, which
+fails the job outright when `/dev/kvm` is absent or stays unwritable, so neither required check can
+go green having skipped the sandbox suite. Both jobs are meant to be required checks; branch
+protection is configured out of band, not in this repo.
 
 Both stack suites bootstrap the *first admin* through `POST /api/v1/auth/setup`, which succeeds
 exactly once per database. So `BOOTSTRAP_USER` in `tests/integration/conftest.py` and `E2E_USER` in
@@ -188,10 +200,10 @@ Runs are exercised against a fixture Snakemake workflow in `tests/integration/fi
 `gitserver` container in `compose/compose.test.yaml` serves over dumb HTTP as
 `http://gitserver/workflow.git` — a real https-free git URL that the app's http(s)-only workflow
 check accepts, so no test-only seam exists in production code. The fixture ships a committed
-`pixi.lock`, so runs install the conda env from it instead of paying a full solve. If a fixture run
-CRASHES with `repository 'http://gitserver/workflow.git/' not found`, the gitserver container is
-bind-mounted to a `data/fixture-repo/` inode that `build_fixture_repo.sh` has since replaced —
-`docker restart` the gitserver container.
+`pixi.lock`, so runs install the conda env from it instead of paying a full solve.
+`build_fixture_repo.sh` rebuilds only the inner `workflow.git`, never `data/fixture-repo/` itself,
+so the `gitserver` bind mount (that directory) stays valid across rebuilds and a rebuild goes live
+with no container restart. `make test-stack-up` re-runs it, safely, once the stack is already up.
 
 Both suites must stay re-runnable against a stack that is never reset: unique names everywhere, no
 assertions on list length or emptiness.
@@ -211,19 +223,40 @@ private members.
 
 ### Backend (`src/pypsa_app/`)
 
-- **`cli.py`** — Click entry point: one flat command, `pypsa-app [TARGET]`, which registers TARGET (local mode only) and then serves
-- **`backend/main.py`** — FastAPI app factory, mounts static frontend. Process-wide runtime objects live on `app.state` (`backend_registry`, `turns`, `local_prefect`, `reconcile_health`, `metrics_registry`, `rate_limiter`) and reach routes through `api/deps.py`; no module-level registries.
-- **`backend/settings.py`** — All config via env vars (pydantic-settings); server-only fields are rejected in local mode
-- **`backend/models.py`** — SQLAlchemy 2.0 ORM models
-- **`backend/alembic/`** — Migrations (config in root `alembic.ini`, tested by `tests/test_migrations.py`)
-- **`backend/api/routes/`** — Endpoints under `/api/v1`, incl. `agent/` (assistant chat) and `admin/`
-- **`backend/process/`** — The backend's one subprocess boundary: `command.py` (`run_command`, `run_git`) owns timeouts, env overrides and one error family (`CommandError`/`CommandTimeoutError`/`GitError`); `supervise.py` owns generic process-group supervision (`supervise`, `heartbeat`) for the run flows. `src/snakedispatch` keeps its own runner — a deliberate process boundary, not an oversight.
-- **`backend/services/`** — Business logic (`auth.py` for account lifecycle, `users.py` for user administration and backend assignment, network_info/load/import/registration/queries, `uploads.py` for the shared byte-streaming helpers, project, `services/agent/`, statistics, sync). Every failure raises a `DomainError` subclass from `backend/errors.py` or its own module; `api/error_handlers.py` is the only place that translates one to HTTP (see Code Style). Networks are stored as datarecord parquet directories, `services/record.py` is the only module allowed to import datarecord, and its `RecordError` messages are client-facing (keep them path-free). The map lens is served by `services/map_geo.py` (geometry) and `services/map_metrics.py` (capacity statistics per bus and carrier), the latter querying the record through `record.record_sql`, the SQL door that exposes the record's frames as DuckDB views. Runs go through `services/compute/` (the `ComputeBackend` protocol and its `local.py`/`http.py` adapters — see Execution flow), `run_record.py` (projecting launcher events onto `run_jobs` rows), `run_storage.py` (the app-side console log file), `run_logs.py` (serving it back, SSE or text) and `run_control.py` (cancel/settle). The agent-facing services live under `services/agent/` (prefix dropped, e.g. `services/agent/client.py`, `services/agent/artifacts.py`); their back-channel routes live one module per resource under `routes/agent/backchannel/`, each taking the shared `get_turn_context` turn-token dependency from `backchannel/auth.py`. Rule for later Zygon phases: new agent-facing services go in `services/agent/`; new back-channel resources get their own module under `routes/agent/backchannel/` and take `get_turn_context`.
-- **`backend/tasks/`** — Background flows (Prefect): the run flow in `run_flow.py`, every other flow (network import, registration, statistics) in `flows.py`, serving in `serving.py`, submission/status in `dispatch.py`. Local mode serves in-process (ephemeral Prefect under data_dir); server mode serves from `python -m pypsa_app.worker`
-- **`backend/schemas/`** — Pydantic request/response schemas
-- **`backend/auth/`** — Session and password auth plus OIDC SSO (server mode). `oidc.py` wraps Authlib (discovery, PKCE code flow, ID-token validation; per-login flow state in Redis) and never touches DB or FastAPI; `federation.py` maps `(issuer, subject)` to users via the `federated_identities` table and JIT-provisions into PENDING — never link by email. Login stays session-based: the OIDC callback mints the same Redis session cookie, no per-request JWTs. Authlib is capped `<1.8` (1.8 transport-swaps to `httpx2` when importable, which respx can't intercept). `OIDC_ONLY=true` 403s the password routes; `python -m pypsa_app.manage enable-password-login` is the runtime escape hatch (no restart needed). The integration stack runs a real Dex IdP (`tests/integration/fixtures/dex/`); unit tests fake the IdP at the httpx transport with `tests/helpers/oidc.py`
-- **`backend/observability/`** — owns correlation contextvars, log formatting, the deep `/health` checks, `/metrics`, and Sentry init; `main.py` only wires them
-- **`backend/referee/`** — Pure contracts and checks for the assistant's session artifacts (`report.md`, `specs.yaml`, `bundle.yaml`), ported from zygon (github.com/lkslab/zygon is the porting reference for later phases). Path/text in → `Verdict` out, no app machinery. The artifact service (`services/agent/artifacts.py`) and the agent's artifact tools run the matching check on every write and hand the model the verdict; findings are model- and client-facing (session-relative paths only). Exception to layering: a handful of sanctioned backend→agent imports exist. `referee/citations.py` imports `agent.knowledge` loaders, so citations resolve through the same code as retrieval; `services/agent/client.py` imports `agent.loop` as the local-mode in-process transport that iterates the turn generator directly (never the FastAPI app over an ASGI transport, which buffers the whole stream); `services/agent/knowledge_docs.py` imports the knowledge loaders, the policy registry, `agent.interview`'s and `agent.bob`'s text (`INSTRUCTIONS`, `landing_text`), `agent.skills` and `agent.inventory` so the Context tab's `GET /agent/sessions/{id}/knowledge/{path}` and `/tools` show a reader the very card, registry answer, instruction text or tool definitions a turn consumed, without ever fetching the knowledge base; `services/agent/session.py` imports `agent.skills.is_known_skill` for skill activation and `services/agent/handover.py` `agent.skills.STUDY_SKILL` for the study's end, so the session route, the back channel and the handover share one skill identity
+The full module inventory (one line per file, from its docstring) lives in `docs/architecture.md`,
+regenerated by the `generate-architecture-docs` pre-commit hook whenever a module's docstring or a
+feature-barrel comment changes; read it for what a given module does instead of duplicating that
+here.
+
+Placement rules the inventory doesn't carry: new agent-facing services go in `services/agent/`; new
+back-channel resources get their own module under `routes/agent/backchannel/` and take the shared
+`get_turn_context` turn-token dependency; `services/record.py` is the only module allowed to import
+datarecord; `backend/services/projects/workdir.py` is the only module allowed to touch workdir paths.
+
+Import direction is a mechanical gate, not just a stated rule: `[tool.importlinter]` in
+`pyproject.toml` holds the layering and cross-package contracts, enforced by the `lint-imports`
+pre-commit hook. The backend imports the agent package only through `agent/contract.py`, the one
+eager import surface, plus lazy edges and sanctioned referee exceptions: `referee/citations.py`
+imports `agent.knowledge` and `agent.registry` at module scope so citations resolve through the same
+loaders and policy registry as retrieval; `services/agent/client.py`'s local-mode transport lazily
+imports `agent.loop` (iterating the turn generator directly) and `agent.figure_run` (driving the
+shared figure-script runner with a `LocalExecutor`); `services/agent/session.py` imports
+`is_known_skill`, `services/agent/handover.py` `STUDY_SKILL` and the session route `ToolSpec`, all
+through `agent.contract`, so the session route, the back channel and the handover share one skill
+identity; `services/agent/subagents.py` imports `agent.subagents.DEPTH_CAP` so the dispatch service
+and the dispatcher tool agree on one nesting bound. Two further sanctioned edges are listed in the
+contract's `ignore_imports`: `referee/methods.py` and `referee/network_asserts.py` load cards through
+`agent.knowledge` like citations do, and `services/agent/knowledge_docs.py` reads the agent package
+wholesale (`agent.bob`, `agent.interview`, `agent.inventory`, `agent.nested_agents`, ...) so the
+Context tab shows a reader the very card, registry answer, instruction text or tool definitions a
+turn consumed, without ever fetching the knowledge base. The
+agent package imports the launcher only through its control, host, image and guest modules
+(`snakedispatch.control`, `snakedispatch.vmhost`, `snakedispatch.vmimage`, `snakedispatch.vmguest`).
+Two subagent mechanisms coexist: `src/agent/subagents.py` is upstream's child-session primitive
+(`SubagentConfig` grants, `POST /agent/subagents`, monitor-driven resumes), whose registry is empty
+by design and which no production agent uses yet; the assistant's own nested agents (`scoper.py`,
+`runner.py`, ...) run in-process through `src/agent/subagent.py`'s `run_nested` and register in
+`src/agent/nested_agents.py` for the Context tab. Both are meant to converge later.
 
 The assistant's knowledge base is the `src/pypsa_app/knowledge` submodule (private
 `lkslab/zygon-knowledge`), shipped as `pypsa_app` package data and read in place at
@@ -268,9 +301,10 @@ toolsets load only while `active_skill` is `study`, set through the `/study` com
 user confirms; `src/agent/skills.py` is the registry (`STUDY_SKILL`, `study_active`,
 `is_known_skill`, `skill_descriptions`). Activation is one-way for the user and takes effect from
 the next turn; the study ends itself: when a bundle submission settles with every scenario passed
-and a solved network, `services/agent/handover.py` (`complete_study`, run from the resume path)
-promotes each solved network into the project (`Network.source_run_id`), clears `active_skill`,
-and appends its handover line to the resume event, so the resumed turn is already Bob's. A pass on
+and a solved network, `services/agent/handover.py` (`complete_study`, run when the run monitor
+armed on the submission fires, from `services/agent/monitors.py`'s fired-run text) promotes each
+solved network into the project (`Network.source_run_id`), clears `active_skill`, and appends its
+handover line to the delivery's event message, so the resumed turn is already Bob's. A pass on
 a `prepared` network only, or a promotion failure, leaves the study active with a line saying so.
 The stage stays post-oracle after a handover, so a re-run `/study` lands the consultant in its
 failure-only post-oracle block. `src/agent/interview.py` holds the consultant's whole instruction
@@ -289,8 +323,8 @@ Neither agent reads a card, queries a table, debugs a run or draws a figure itse
 it dispatches a nested agent as a tool and relays the typed brief. `src/agent/subagent.py`
 (`run_nested`) runs every nested agent on the turn's model and usage counter, capped in requests, with
 its tool calls forwarded into the turn's event queue tagged `agent`/`parent_id`, which `loop._merge`
-streams live and the Context tab lists under the dispatching call; `src/agent/subagents.py` registers
-each one so the tab can also show its instructions and tools (`subagents/<name>/...`). The agents:
+streams live and the Context tab lists under the dispatching call; `src/agent/nested_agents.py`
+registers each one so the tab can also show its instructions and tools (`subagents/<name>/...`). The agents:
 `scoper.py` (`scope_question`: data quality, one topic card with its approach, trade-offs and
 limitations, the carrier cards the question or its `carriers` argument names, the topic's methods,
 over `knowledge_tools.py`'s impls; every topic can be modelled, the approach is what the
@@ -338,15 +372,18 @@ analyst and diagnostician self-serve.
 
 ### Frontend (`frontend/app/`)
 
-- Vite 7 + React 19 + TypeScript SPA (builds to static files served by FastAPI at `/`)
-- react-router v7 (route table in `src/App.tsx`), TanStack Query (server state), zustand (client state in `src/stores/`)
-- shadcn/ui on Base UI + TailwindCSS 4 + Lucide icons; charts ECharts, tables TanStack Table
-- `src/lib/api/`: `client.ts` (openapi-fetch) is the HTTP boundary, `queries/` the cached reads/writes (barrel `index.ts`, one file per domain, cache-key factories in `keys.ts`), `schema.d.ts` generated (never edit); the three sanctioned exceptions that bypass the barrel with the raw `api` client are `stores/auth.ts` and `features/reports/data.ts` + `stat-batcher.ts`
-- One feature domain per `src/features/<domain>/` (networks, projects, runs, reports, workspace, tables, assistant, admin, …), each with a curated `index.ts` barrel (named re-exports, no `export *`); cross-feature and chrome→feature imports go through it, intra-feature imports stay relative, dynamic `import()` keeps deep paths for code splitting
-- App chrome in `src/components/shell/` (AppShell, tab strip, URL sync, `AppDialogs.tsx` as the dialog host); `@/components/run-status` + `@/lib/run-status` is the one place run state is worded and coloured; `@/lib/open` is artifact navigation/membership; `@/lib/storage` is the one sanctioned direct-`localStorage` path (zustand `persist` is the other)
-- `features/tables` renders a network tab's component tables. `features/map` renders a network tab's map lens over two record-backed endpoints, `GET /networks/{id}/map` for geometry and `GET /networks/{id}/map/metrics` for PyPSA's capacity statistics per bus and carrier
-- Lint gate: `npm run lint` = `oxlint --deny-warnings`, zero warnings; `.oxlintrc.json`'s `no-restricted-imports` rule enforces the barrel import rule above, with overrides for tests, the vendored `niko-table/` subsystem, and the files that legitimately lazy-import deep feature paths
-- The README's Frontend section documents the full layout and conventions (persisted stores, dialog host, error surfacing) — read it before larger frontend work
+The feature-domain inventory lives in `docs/architecture.md` alongside the backend's, regenerated by
+the same `generate-architecture-docs` hook from each domain's `index.ts` barrel comment; read it for
+what a given feature domain exposes.
+
+Barrel and import rules: one feature domain per `src/features/<domain>/`, each with a curated
+`index.ts` barrel (named re-exports, no `export *`); cross-feature and chrome→feature imports go
+through the barrel, intra-feature imports stay relative, and dynamic `import()` keeps deep paths for
+code splitting. `.oxlintrc.json`'s `no-restricted-imports` rule enforces this at lint time (`npm run
+lint` = `oxlint --deny-warnings`, zero warnings), with overrides for tests, the vendored
+`niko-table/` subsystem, and the files that legitimately lazy-import deep feature paths. The
+README's Frontend section documents the full layout and conventions (persisted stores, dialog host,
+error surfacing); read it before larger frontend work.
 
 ### Project workdirs
 
@@ -361,13 +398,17 @@ the same project row on re-registration; a checkout without one at a path the ap
 was deleted and cloned again, and nothing survives that (the stale project and its contents are
 deleted before the new one is created). App-owned
 state lives in a git-excluded `.pypsa-app/` inside it (`project.json`, promoted networks, the run
-control files snakedispatch writes). For a provisioned project the `.pypsa-app/` container is created
+control files snakedispatch writes, and project-owned figure bundles under `figures/<id>/`, each
+holding `figure.json`, `generate.py` and `meta.json`). A session's own figures — opaque uploads a
+tool call drops into chat, `.png`/`.svg` only — live under its own session dir instead, distinct
+from a project-owned bundle. For a provisioned project the `.pypsa-app/` container is created
 eagerly at project creation (and the session dir at session creation), so the assistant's artifacts
-(report.md, specs.yaml) work before any workflow clone; the workflow checkout is cloned lazily
+(the `report.md` artifact, which is the session's report row rather than a bare session-dir file;
+specs.yaml) work before any workflow clone; the workflow checkout is cloned lazily
 (`create_workspace`, an init+fetch into the pre-existing container) and only runs and config writes
 gate on it via `has_workflow_clone`, never artifact or figure ops. Listings and file resolution hide
 every dot-prefixed segment, so `.pypsa-app/`, `.git/` and `.snakemake/` never surface through the API.
-`backend/services/project_workdir.py` is the only module allowed to touch workdir paths. The app
+`backend/services/projects/workdir.py` is the only module allowed to touch workdir paths. The app
 hands snakedispatch and the agent the resolved absolute path (`workdir_path`, `ProjectDirInfo.workdir`);
 neither derives a project directory from an id.
 
@@ -380,12 +421,12 @@ finalize) over a synchronous `ComputeBackend` protocol (`services/compute/`) who
 the launcher's own pydantic models: `LocalComputeBackend` wraps Snakedispatch's `ShellBackend` over
 its in-process `ProcessTransport` for local mode, `HttpComputeBackend` speaks the launcher's six HTTP routes
 for server mode. `monitor` tails the backend's console and event streams by byte offset, appending
-console text to the app-side log (`services/run_storage.py`) and projecting events onto `run_jobs`
-rows (`services/run_record.py`); `finalize` is the catch-all for every non-monitor way the flow
-ends (a forced crash, a preparation or submit failure, Prefect's own cancellation). A reconcile
-poller (`run_sync_interval`) is the crash net. The same poller also enforces `RUN_MAX_QUEUE_AGE`
+console text to the app-side log (`services/runs/storage.py`) and projecting events onto `run_jobs`
+rows (`services/runs/record.py`); `finalize` is the catch-all for every non-monitor way the flow
+ends (a forced crash, a preparation or submit failure, Prefect's own cancellation). The tick loop
+(`run_sync_interval`) is the crash net. The same loop also enforces `RUN_MAX_QUEUE_AGE`
 and `RUN_MAX_DURATION`, writing `status_reason` on the forced terminal it produces, and its health
-(consecutive-failure escalation) lives on `app.state.reconcile_health`.
+(consecutive-failure escalation) lives on `app.state.tick_health`.
 
 ## Config
 
@@ -440,7 +481,7 @@ validates every stack shape renders, without starting anything.
 - **Routes.** Routes are thin adapters over services, holding only HTTP concerns: dependencies, cookies, background tasks, response models. Queries, commits and refusals belong to a service. A route body that needs more than one service call plus response assembly is a signal to grow the service instead. `services/auth.py` and `services/users.py` are the reference shape. Routes never import from other route modules; shared HTTP helpers live in `api/utils/`, everything else in a service.
 - **Errors.** Services, tasks, filters and utils raise `DomainError` subclasses from `backend/errors.py` or their own module, never `fastapi.HTTPException` (ruff `TID251` enforces it outside `backend/api/`, `main.py`, `auth/`, `ratelimit.py`). `api/error_handlers.py` holds the only translation to HTTP; routes call services bare and never `try/except` a domain error to re-raise it as HTTP. Background flows and `sanitize_task_error` render `DomainError.detail` verbatim, so the detail is client-facing: name the artifact or the rule, never a filesystem path.
 - **Broad excepts.** `except Exception` is allowed at four kinds of site: cleanup-then-reraise (`unlink`/`rmtree`/`rollback` then bare `raise`, no log needed); a best-effort side effect whose failure must not fail the caller (cancel, callback, cache access, startup backend probe); fault isolation so the rest of a batch, loop, flow wrapper, or referee check proceeds; a liveness probe whose `False` return is the whole report. Every swallow logs at WARNING or above with `exc_info=True` and the subject id (run, task, key), or records the failure in the result the caller reads (a referee `Verdict`, a flow's error field). Probes log at DEBUG. `# noqa: BLE001` is legal only where the body neither re-raises nor logs with `exc_info`, and every such noqa carries a trailing reason.
-- **Subprocesses.** Every subprocess goes through `backend/process/command.py` (`run_command`, `run_git`) or `process/supervise.py`; no direct `subprocess` import elsewhere in `pypsa_app/backend`.
-- **Authorization.** `backend/policy.py` is the only place a project role is computed; route dependencies (`api/deps.py`) resolve an `Access` once and services take it, never re-derive the role themselves. 404 when the caller holds no role on the project at all, 403 once a role exists but ranks below what the action demands. Admin capabilities are the four `Permission` members (`users:manage`, `backends:manage`, `system:manage`, `projects:manage_all`) — an instance-wide concern, separate from project roles. Membership writes go through `services/project_members.py`, security-relevant events are audited through `backend/audit.py`, and which compute backends a user may run against is decided by `run_dispatch.get_user_backends`. See `docs/authorization.md` for the full model.
+- **Subprocesses.** Every subprocess goes through `backend/process/command.py` (`run_command`, `run_git`); no direct `subprocess` import elsewhere in `pypsa_app/backend`. Four runner surfaces are deliberate: the backend's sync `process/command.py` helpers, the launcher's async transport, the agent's capped executor in `src/agent/executor.py`, and the host-less microVM executor; only the guest environment is shared.
+- **Authorization.** `backend/policy.py` is the only place a project role is computed; route dependencies (`api/deps.py`) resolve an `Access` once and services take it, never re-derive the role themselves. 404 when the caller holds no role on the project at all, 403 once a role exists but ranks below what the action demands. Admin capabilities are the four `Permission` members (`users:manage`, `backends:manage`, `system:manage`, `projects:manage_all`) — an instance-wide concern, separate from project roles. Membership writes go through `services/projects/members.py`, security-relevant events are audited through `backend/audit.py`, and which compute backends a user may run against is decided by `runs.dispatch.get_user_backends`. See `docs/authorization.md` for the full model.
 - **Logging.** Log context goes through `extra={...}` with the subject id; request/run/task ids come from `observability/correlation.py` contextvars and are never passed by hand.
 - **Quality gates.** mypy strict and coverage span `src/pypsa_app`, `src/agent`, `src/snakedispatch`; pre-commit is the lint gate; `scripts/check_compose.sh` validates every compose stack shape.

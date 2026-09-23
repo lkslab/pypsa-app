@@ -1,0 +1,436 @@
+"""Project listing, creation and the cascade that empties one on delete."""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import joinedload, selectinload
+
+from pypsa_app.backend.audit import audit_event
+from pypsa_app.backend.errors import DomainError, SharingDisabledError
+from pypsa_app.backend.filters import FieldMap, apply_filter_to_query
+from pypsa_app.backend.models import (
+    AgentSession,
+    Network,
+    Project,
+    ProjectMember,
+    ProjectRole,
+    Report,
+    Run,
+    User,
+)
+from pypsa_app.backend.pagination import (
+    FilteredListParams,
+    apply_pagination,
+    list_meta,
+)
+from pypsa_app.backend.policy import Access, effective_role, visible_projects_clause
+from pypsa_app.backend.schemas.auth import UserPublicResponse
+from pypsa_app.backend.schemas.common import ListMeta
+from pypsa_app.backend.schemas.project import (
+    AdminProjectListResponse,
+    AdminProjectResponse,
+    ProjectListMeta,
+    ProjectListResponse,
+    ProjectResponse,
+    ProjectUpdate,
+)
+from pypsa_app.backend.services.agent.session import delete_agent_session
+from pypsa_app.backend.services.networks.queries import delete_network_and_record
+from pypsa_app.backend.services.projects.workdir import (
+    delete_project_dir,
+    delete_report_file,
+    ensure_app_dir,
+)
+from pypsa_app.backend.services.runs import control
+from pypsa_app.backend.settings import settings
+
+if TYPE_CHECKING:
+    import uuid
+    from collections.abc import Sequence
+
+    from sqlalchemy import ScalarSelect, Select
+    from sqlalchemy.orm import InstrumentedAttribute, Session
+
+    from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
+
+logger = logging.getLogger(__name__)
+
+
+class PersonalProjectError(DomainError):
+    """Raised when a personal project is asked to rename or delete.
+
+    A personal project cascades away with the account, so there is nothing
+    for the caller to rename or remove separately.
+    """
+
+    status_code = 409
+
+    def __init__(self) -> None:
+        super().__init__("The personal project cannot be deleted or renamed")
+
+
+@dataclass(frozen=True)
+class ProjectContents:
+    """The rows a project holds, in delete order except that runs go last."""
+
+    networks: list[Network]
+    runs: list[Run]
+    reports: list[Report]
+    sessions: list[AgentSession]
+
+
+def project_contents(db: Session, project: Project) -> ProjectContents:
+    """Everything attached to a project, in one place.
+
+    The contents endpoint reports it and the cascade deletes it, so both read
+    the same definition of what belongs to a project.
+    """
+    return ProjectContents(
+        networks=list(
+            db.scalars(
+                select(Network)
+                .where(Network.project_id == project.id)
+                .order_by(Network.created_at.desc())
+            ).all()
+        ),
+        runs=list(db.scalars(select(Run).where(Run.project_id == project.id)).all()),
+        reports=list(
+            db.scalars(select(Report).where(Report.project_id == project.id)).all()
+        ),
+        sessions=list(
+            db.scalars(
+                select(AgentSession).where(AgentSession.project_id == project.id)
+            ).all()
+        ),
+    )
+
+
+def delete_project_cascade(
+    project: Project,
+    db: Session,
+    registry: BackendRegistry,
+    *,
+    allow_personal: bool = False,
+) -> None:
+    """Delete a project and everything attached to it.
+
+    Runs go last because deleting one talks to the backend, and a network's
+    source_run_id is SET NULL anyway, so nothing here depends on the order.
+    A personal project refuses unless ``allow_personal`` is set: it cascades
+    away with the account (``users_service.delete_user``), never on its own.
+    """
+    if project.is_personal and not allow_personal:
+        raise PersonalProjectError
+
+    contents = project_contents(db, project)
+
+    for network in contents.networks:
+        delete_network_and_record(network, db)
+    for report in contents.reports:
+        # Even for a registered directory, whose own tree `delete_project_dir`
+        # never touches: a report's file lives in the app-owned `.pypsa-app/`
+        # regardless, and would otherwise outlive its row.
+        delete_report_file(project, report.id)
+        db.delete(report)
+    db.commit()
+    for session in contents.sessions:
+        delete_agent_session(session, db)
+    for run in contents.runs:
+        control.delete_run(db, run, registry)
+
+    # Before the row goes, since resolving the workdir reads the project.
+    delete_project_dir(project)
+    db.delete(project)
+    db.commit()
+
+
+def _build_project_field_map() -> FieldMap:
+    """No facets yet, filtering happens through the text search in
+    ``list_projects_page``."""
+    return {}
+
+
+def list_projects_page(
+    db: Session, user: User, filters: FilteredListParams
+) -> ProjectListResponse:
+    """List the projects visible to ``user``, memberships plus instance-visible ones.
+
+    An admin isn't exempted from this filter, admin access to other projects
+    is still resolved through ``require_project``.
+    """
+    visible_enabled = settings.sharing_instance_visible_enabled
+    query = (
+        select(Project)
+        .options(selectinload(Project.members))
+        .where(visible_projects_clause(user, instance_visible_enabled=visible_enabled))
+    )
+
+    query = apply_filter_to_query(
+        query,
+        filters.filter_q,
+        _build_project_field_map(),
+        text_fields=(Project.name,),
+    )
+
+    projects_query, total = apply_pagination(
+        query,
+        Project,
+        filters,
+        session=db,
+        allowed_sort_fields={"created_at", "updated_at", "name"},
+    )
+    projects = db.scalars(projects_query).all()
+
+    return ProjectListResponse(
+        data=[
+            project_response(
+                p,
+                effective_role(user, p, instance_visible_enabled=visible_enabled),
+                instance_visible_enabled=visible_enabled,
+            )
+            for p in projects
+        ],
+        meta=ProjectListMeta.model_validate(list_meta(total, filters, len(projects))),
+    )
+
+
+def _count_subquery(
+    model: type[Network | Run | Report | AgentSession | ProjectMember],
+    project_id_col: InstrumentedAttribute[uuid.UUID],
+) -> ScalarSelect[int]:
+    """A correlated ``COUNT(*)`` of ``model`` rows belonging to the outer project.
+
+    Selected alongside the project row itself, so a page of ``N`` projects
+    costs one query for the counts rather than ``N`` extra ones.
+    """
+    return (
+        select(func.count())
+        .select_from(model)
+        .where(project_id_col == Project.id)
+        .correlate(Project)
+        .scalar_subquery()
+    )
+
+
+def _project_owners(
+    db: Session, project_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, list[User]]:
+    """The OWNER membership rows for ``project_ids``, users eager-loaded.
+
+    One query for the whole page, keyed by project id, rather than one query
+    per listed project.
+    """
+    owners: dict[uuid.UUID, list[User]] = {}
+    if not project_ids:
+        return owners
+    members = db.scalars(
+        select(ProjectMember)
+        .options(joinedload(ProjectMember.user))
+        .where(
+            ProjectMember.project_id.in_(project_ids),
+            ProjectMember.role == ProjectRole.OWNER,
+        )
+    ).all()
+    for member in members:
+        owners.setdefault(member.project_id, []).append(member.user)
+    return owners
+
+
+def list_all_projects_page(
+    db: Session, filters: FilteredListParams
+) -> AdminProjectListResponse:
+    """List every project (admin only), owners and content counts included.
+
+    Unlike ``list_projects_page``, reach here isn't bounded by
+    ``visible_projects_clause`` — the route gates this on the
+    ``PROJECTS_MANAGE_ALL`` permission instead — and ``instance_visible`` is
+    reported raw, the stored value rather than the sharing-aware one a member
+    would see.
+    """
+    query: Select[tuple[Project, int, int, int, int, int]] = select(
+        Project,
+        _count_subquery(ProjectMember, ProjectMember.project_id).label("member_count"),
+        _count_subquery(Network, Network.project_id).label("network_count"),
+        _count_subquery(Run, Run.project_id).label("run_count"),
+        _count_subquery(Report, Report.project_id).label("report_count"),
+        _count_subquery(AgentSession, AgentSession.project_id).label("session_count"),
+    )
+
+    query = apply_filter_to_query(
+        query,
+        filters.filter_q,
+        _build_project_field_map(),
+        text_fields=(Project.name,),
+    )
+
+    paged_query, total = apply_pagination(
+        query,
+        Project,
+        filters,
+        session=db,
+        allowed_sort_fields={"created_at", "updated_at", "name"},
+    )
+    rows = db.execute(paged_query).all()
+
+    owners_by_project = _project_owners(db, [project.id for project, *_ in rows])
+
+    data = [
+        AdminProjectResponse(
+            id=project.id,
+            name=project.name,
+            is_personal=project.is_personal,
+            instance_visible=project.instance_visible,
+            owners=[
+                UserPublicResponse.model_validate(u)
+                for u in owners_by_project.get(project.id, [])
+            ],
+            member_count=members,
+            network_count=networks,
+            run_count=runs,
+            report_count=reports,
+            session_count=sessions,
+            created_at=project.created_at,
+            updated_at=project.updated_at,
+        )
+        for project, members, networks, runs, reports, sessions in rows
+    ]
+
+    return AdminProjectListResponse(
+        data=data, meta=ListMeta.model_validate(list_meta(total, filters, len(rows)))
+    )
+
+
+def create_project(
+    db: Session,
+    *,
+    owner: User,
+    name: str,
+    description: str | None,
+    is_personal: bool = False,
+) -> Project:
+    """Create a project and its owner membership row in one commit.
+
+    Takes no ``path``, a registered project needs its workflow_url/sha set
+    atomically with the row, so ``project_registry.register_project_dir``
+    builds its own ``Project`` instead of calling this.
+
+    A provisioned project (``path`` unset) gets its app-owned `.pypsa-app/`
+    container the moment the row exists, before any workflow clone, so the
+    assistant's session artifacts work with no clone.
+    """
+    project = Project(
+        name=name,
+        description=description,
+        is_personal=is_personal,
+    )
+    project.members.append(ProjectMember(user_id=owner.id, role=ProjectRole.OWNER))
+    db.add(project)
+    db.commit()
+    db.refresh(project)
+    if project.path is None:
+        ensure_app_dir(project)
+    return project
+
+
+def ensure_personal_project(db: Session, user: User) -> Project:
+    """The user's personal project, created on first call. Idempotent.
+
+    Called from every path that can create a user, so every user is
+    guaranteed one.
+    """
+    existing = db.scalar(
+        select(Project)
+        .join(ProjectMember, ProjectMember.project_id == Project.id)
+        .options(selectinload(Project.members))
+        .where(
+            ProjectMember.user_id == user.id,
+            ProjectMember.role == ProjectRole.OWNER,
+            Project.is_personal.is_(True),
+        )
+    )
+    if existing is not None:
+        return existing
+    return create_project(
+        db, owner=user, name="Personal", description=None, is_personal=True
+    )
+
+
+def update_project(
+    db: Session,
+    project: Project,
+    body: ProjectUpdate,
+    *,
+    actor: User,
+    instance_visible_enabled: bool,
+) -> Project:
+    """Apply a project's editable fields, auditing a visibility flip.
+
+    Presence, not value, decides whether description is touched: an explicit
+    null clears it, an absent field leaves what is there, which is why it
+    reads ``model_fields_set`` rather than testing for None. Turning
+    instance-wide visibility on refuses outright while the instance itself
+    has sharing disabled; turning it off never does, and the audit event
+    fires only when the flag actually flips, not on a same-value resend.
+    """
+    if body.name is not None:
+        if project.is_personal:
+            raise PersonalProjectError
+        project.name = body.name
+
+    sent = body.model_fields_set
+    if "description" in sent:
+        project.description = body.description
+
+    visibility_changed = False
+    if body.instance_visible is not None:
+        if body.instance_visible and not instance_visible_enabled:
+            raise SharingDisabledError
+        visibility_changed = body.instance_visible != project.instance_visible
+        project.instance_visible = body.instance_visible
+
+    db.commit()
+    db.refresh(project)
+
+    if visibility_changed:
+        audit_event(
+            "project.visibility_changed",
+            actor=actor,
+            project=project,
+            instance_visible=str(project.instance_visible),
+        )
+
+    return project
+
+
+def project_response(
+    project: Project, access: Access, *, instance_visible_enabled: bool
+) -> ProjectResponse:
+    """A project's response, stamped with the access it was resolved under.
+
+    The role is always resolved by the caller. The check below is defensive.
+    Reports ``instance_visible=False`` while the setting is disabled, even
+    when the row itself still carries the flag from before it was turned off.
+    """
+    role = access.role
+    if role is None:  # pragma: no cover - defensive
+        msg = "project_response called without a resolved role"
+        raise AssertionError(msg)
+    return ProjectResponse(
+        id=project.id,
+        name=project.name,
+        description=project.description,
+        path=project.path,
+        workflow_url=project.workflow_url,
+        workflow_sha=project.workflow_sha,
+        workflow_ref=project.workflow_ref,
+        instance_visible=instance_visible_enabled and project.instance_visible,
+        is_personal=project.is_personal,
+        effective_role=role,
+        via_admin=access.via_admin,
+        created_at=project.created_at,
+        updated_at=project.updated_at,
+    )

@@ -19,7 +19,7 @@ from pydantic_ai.usage import RunUsage
 
 from agent.bob import agent_for
 from agent.deps import TurnDeps
-from agent.subagents import SubagentSpec
+from agent.nested_agents import SubagentSpec
 
 
 class ToolSpec(BaseModel):

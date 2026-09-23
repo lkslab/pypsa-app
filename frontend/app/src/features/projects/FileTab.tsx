@@ -11,7 +11,8 @@ import { DetailSkeleton } from "@/components/skeletons"
 import { TextLines } from "@/components/text-lines"
 import { useAgentArtifact, useWorkdirFileText, WORKDIR_FILE_TEXT_MAX } from "@/lib/api/queries"
 import { formatBytes } from "@/lib/format"
-import { encodePath, useTabStore } from "@/stores/tabs"
+import { useTabStore } from "@/stores/tabs"
+import { encodeUrlPath } from "@/lib/url-path"
 import { useTabEntry } from "@/stores/tab-context"
 
 const BINARY =
@@ -47,7 +48,7 @@ export default function FileTab() {
   const projectId = useTabStore((s) => s.activeProjectId)
   if (entry.desc.kind !== "file" || !projectId) return null
   const { path, sessionId } = entry.desc
-  const downloadHref = `/api/v1/projects/${projectId}/workdir/${encodePath(path)}`
+  const downloadHref = `/api/v1/projects/${projectId}/workdir/${encodeUrlPath(path)}`
 
   return (
     <div className="flex h-full min-h-0 flex-col">

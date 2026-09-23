@@ -1,6 +1,14 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["react", "typescript", "oxc"],
+  "jsPlugins": ["@shadcn/lint"],
+  "ignorePatterns": ["design-lint-fixtures"],
+  "settings": {
+    "shadcn": {
+      "ui": "@/components/ui",
+      "ignoreImports": ["/icon-button(/|$)"]
+    }
+  },
   "rules": {
     "react/rules-of-hooks": "error",
     "react/only-export-components": ["warn", { "allowConstantExport": true }],
@@ -44,6 +52,29 @@
           }
         ]
       }
+    ],
+
+    // @shadcn/lint, the AST-based design-system gate, all six rules at error.
+    // no-restyle allows everything globally so structural primitives compose
+    // freely, and only the four variant-bearing components are policed, by
+    // contracts that deny colour and font-weight overrides so their identity
+    // comes from a variant. The stricter deny and its variants wait for #99.
+    "shadcn/no-raw-colors": ["error", { "allow": ["fill-none"] }],
+    "shadcn/no-arbitrary-values": "error",
+    "shadcn/no-inline-styles": "error",
+    "shadcn/no-unknown-classes": "error",
+    "shadcn/require-static-classes": "error",
+    "shadcn/no-restyle": [
+      "error",
+      {
+        "allow": ["*"],
+        "contracts": [
+          { "pattern": "^Button$", "deny": ["color", "font-*"] },
+          { "pattern": "^Badge$", "deny": ["color", "font-*"] },
+          { "pattern": "^Tabs", "deny": ["color", "font-*"] },
+          { "pattern": "^Toggle", "deny": ["color", "font-*"] }
+        ]
+      }
     ]
   },
   "overrides": [
@@ -74,6 +105,73 @@
       ],
       "rules": {
         "eslint/no-restricted-imports": "off"
+      }
+    },
+    {
+      // Vendored, re-pulled from upstream. components/ui is the discovery
+      // source, not a policed target. niko-table and ai-elements are
+      // third-party. Same three dirs design-lint.sh skips.
+      "files": [
+        "src/components/ui/**",
+        "src/components/niko-table/**",
+        "src/components/ai-elements/**"
+      ],
+      "rules": {
+        "shadcn/no-raw-colors": "off",
+        "shadcn/no-arbitrary-values": "off",
+        "shadcn/no-inline-styles": "off",
+        "shadcn/no-unknown-classes": "off",
+        "shadcn/require-static-classes": "off",
+        "shadcn/no-restyle": "off"
+      }
+    },
+    {
+      // Load-bearing per-datum inline styles (map layers, the legend gradient,
+      // report chart sizing, job-timeline bar offsets, by-value component
+      // colour), not design-system drift, so no-inline-styles is off here
+      // precisely rather than across a dir. `**/`-anchored so the mirrored
+      // fixture path matches the same exemption.
+      "files": [
+        "**/features/map/**",
+        "**/features/reports/FigureChart.tsx",
+        "**/features/reports/PlotChart.tsx",
+        "**/features/assistant/FigureCard.tsx",
+        "**/features/assistant/FigureCardView.tsx",
+        "**/features/assistant/FigureGalleryPanel.tsx",
+        "**/features/runs/detail/JobTimeline.tsx",
+        "**/components/ComponentValue.tsx"
+      ],
+      "rules": {
+        "shadcn/no-inline-styles": "off"
+      }
+    },
+    {
+      // Grandfathered pending #99. Legitimately dynamic classNames the linter
+      // cannot read (status-to-style lookup tables, forwarded style props, the
+      // shared PINNED_CELL const). require-static still guards new dynamic
+      // classes everywhere else.
+      "files": [
+        "src/components/run-status.tsx",
+        "src/components/list-controls.tsx",
+        "src/features/admin/tabs/UsersTab.tsx",
+        "src/features/tables/TablesView.tsx"
+      ],
+      "rules": {
+        "shadcn/require-static-classes": "off"
+      }
+    },
+    {
+      // Grandfathered pending #99. Existing colour/font overrides on the four
+      // with no fitting variant yet (an outline badge tinted destructive, a
+      // button opting out of an Alert's red, a muted trigger). no-restyle still
+      // polices these components everywhere else.
+      "files": [
+        "src/features/runs/RunTab.tsx",
+        "src/features/map/editor.tsx",
+        "src/components/list-rows.tsx"
+      ],
+      "rules": {
+        "shadcn/no-restyle": "off"
       }
     }
   ]

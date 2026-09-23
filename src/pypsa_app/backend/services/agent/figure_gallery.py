@@ -41,9 +41,9 @@ from pypsa_app.backend.services.agent.assumptions_plan import (
     default_plan,
     template_args,
 )
-from pypsa_app.backend.services.agent.figure_spec import validate_figure
 from pypsa_app.backend.services.agent.figure_templates import FigureTemplateError
 from pypsa_app.backend.services.agent.figures import FIGURE_JSON_MAX_BYTES
+from pypsa_app.backend.services.figure_spec import validate_figure
 
 _SEED = 20260915
 

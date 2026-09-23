@@ -12,6 +12,7 @@ import { useSetTabState } from "@/stores/tab-context"
 import { useTabStore, type TabEntry } from "@/stores/tabs"
 import type { MapGeoResponse, MapMetricsResponse } from "@/lib/api/client"
 import { MapInspector, type InspectorTarget } from "./inspector"
+import { metricsBusTable } from "./model"
 
 const geo: MapGeoResponse = {
   carrier: "AC",
@@ -39,6 +40,7 @@ const geo: MapGeoResponse = {
     y1: Array(7).fill(0),
     capacity: Array(7).fill(1),
     length: Array(7).fill(100),
+    geometry: Array(7).fill(null),
   },
 }
 
@@ -77,9 +79,11 @@ const nameFor = (c: string) => c.toUpperCase()
 const baseProps = {
   geo,
   metrics,
-  busMetric: "optimal_capacity" as const,
-  branchMetric: "optimal_capacity" as const,
-  unit: "MW",
+  busTable: metricsBusTable(metrics, "optimal_capacity"),
+  flowVals: null,
+  split: false,
+  busUnit: "MW",
+  flowUnit: "MW",
   colorFor,
   nameFor,
   onSelect: () => {},
@@ -104,6 +108,13 @@ describe("MapInspector bus target", () => {
     expect(screen.getByText("L6")).toBeInTheDocument()
     expect(screen.queryByText("L7")).not.toBeInTheDocument()
     expect(screen.getByText("+1 more")).toBeInTheDocument()
+  })
+
+  it("omits the total line, rather than a bare 0, when no size source is bound", () => {
+    render(<MapInspector {...baseProps} busTable={undefined} target={{ kind: "bus", index: 0 }} />)
+    expect(screen.getByText("Bus A")).toBeInTheDocument()
+    expect(screen.queryByText("0 MW")).not.toBeInTheDocument()
+    expect(screen.queryByText("By carrier")).not.toBeInTheDocument()
   })
 
   it("calls onClose when the close button is clicked", async () => {
@@ -151,6 +162,83 @@ describe("MapInspector branch target", () => {
     expect(screen.getByText("L1")).toBeInTheDocument()
     expect(screen.getByText("100 MW")).toBeInTheDocument()
     expect(screen.queryByText("150 MW")).not.toBeInTheDocument()
+  })
+
+  it("formats capacity rows with the metrics payload's own per-metric units, regardless of the width channel", () => {
+    // The width channel could be bound to any column (currency, km, ...) -
+    // nominal/optimal/expanded must still take their unit from
+    // metrics.units.<metric>, never from that unrelated channel.
+    const mixedUnits: MapMetricsResponse = {
+      ...metrics,
+      units: { ...metrics.units, nominal_capacity: "km", optimal_capacity: "currency" },
+    }
+    render(<MapInspector {...baseProps} metrics={mixedUnits} target={{ kind: "branch", index: 0 }} />)
+    // Both the Length row (geo) and the Nominal row (metrics, now "km") read "100 km".
+    expect(screen.getAllByText("100 km")).toHaveLength(2)
+    // formatCurrency renders a bare compact number, no unit suffix.
+    expect(screen.getByText("150")).toBeInTheDocument()
+    // expanded_capacity is still "MW" in mixedUnits.
+    expect(screen.getByText("50 MW")).toBeInTheDocument()
+  })
+})
+
+describe("MapInspector split bus panel", () => {
+  it("renders Supply and Withdrawal sections with subtotals and the net total", () => {
+    // two carriers per side, so a section's subtotal never coincides with one of its own rows
+    const splitBusTable = {
+      bus: ["A", "A", "A", "A"],
+      carrier: ["wind", "solar", "gas", "coal"],
+      value: [70, 50, -25, -15],
+    }
+    render(<MapInspector {...baseProps} busTable={splitBusTable} split={true} target={{ kind: "bus", index: 0 }} />)
+
+    expect(screen.getByText("Supply")).toBeInTheDocument()
+    expect(screen.getByText("Withdrawal")).toBeInTheDocument()
+    expect(screen.getByText("WIND")).toBeInTheDocument()
+    expect(screen.getByText("70 MW")).toBeInTheDocument()
+    expect(screen.getByText("SOLAR")).toBeInTheDocument()
+    expect(screen.getByText("50 MW")).toBeInTheDocument()
+    expect(screen.getByText("GAS")).toBeInTheDocument()
+    expect(screen.getByText("25 MW")).toBeInTheDocument()
+    expect(screen.getByText("COAL")).toBeInTheDocument()
+    expect(screen.getByText("15 MW")).toBeInTheDocument()
+    // supply subtotal 70+50=120, withdrawal subtotal (absolute) 25+15=40
+    expect(screen.getByText("120 MW")).toBeInTheDocument()
+    // net total: 120 supply - 40 withdrawal
+    expect(screen.getByText("80 MW")).toBeInTheDocument()
+  })
+})
+
+describe("MapInspector branch panel Flow row", () => {
+  it("renders the Flow row's direction and value for a positive flow", () => {
+    render(
+      <MapInspector
+        {...baseProps}
+        flowVals={[15, 0, 0, 0, 0, 0, 0]}
+        target={{ kind: "branch", index: 0 }}
+      />,
+    )
+    expect(screen.getByText("Flow")).toBeInTheDocument()
+    // Route and Flow both read "Bus A → Bus B" for a positive (unreversed) flow.
+    expect(screen.getAllByText("Bus A → Bus B")).toHaveLength(2)
+    expect(screen.getByText("15 MW")).toBeInTheDocument()
+  })
+
+  it("flips the Flow row's direction for a negative flow and shows the absolute value", () => {
+    render(
+      <MapInspector
+        {...baseProps}
+        flowVals={[-15, 0, 0, 0, 0, 0, 0]}
+        target={{ kind: "branch", index: 0 }}
+      />,
+    )
+    expect(screen.getByText("Bus B → Bus A")).toBeInTheDocument()
+    expect(screen.getByText("15 MW")).toBeInTheDocument()
+  })
+
+  it("omits the Flow row when flowVals is null", () => {
+    render(<MapInspector {...baseProps} target={{ kind: "branch", index: 0 }} />)
+    expect(screen.queryByText("Flow")).not.toBeInTheDocument()
   })
 })
 

@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any, TypedDict
 from sqlalchemy import select
 
 from pypsa_app.backend.models import Network
-from pypsa_app.backend.services.agent.artifacts import SPECS, peek_artifact
+from pypsa_app.backend.services.agent.artifacts import SPECS, peek_session_artifact
 from pypsa_app.backend.services.record import has_results
 
 if TYPE_CHECKING:
@@ -47,6 +47,9 @@ class ProjectNetworkInfo(TypedDict):
     countries: list[str]
     created_at: str | None
     record_missing: bool
+    # The record's host path, None once it has gone from disk; the sandbox
+    # mounts it read-only for figure scripts.
+    record_path: str | None
 
 
 @dataclass(frozen=True)
@@ -94,6 +97,7 @@ def network_info(network: Network) -> ProjectNetworkInfo:
         countries=_facet_names(network.facets, "countries"),
         created_at=network.created_at.isoformat() if network.created_at else None,
         record_missing=missing,
+        record_path=None if missing else str(network.record_path),
     )
 
 
@@ -111,5 +115,5 @@ def landing_state(db: Session, project: Project, session_id: uuid.UUID) -> Landi
     """The project's networks and the session's specs text, as a turn starts."""
     return LandingState(
         networks=project_networks(db, project),
-        specs=peek_artifact(project, session_id, SPECS),
+        specs=peek_session_artifact(project, session_id, SPECS),
     )

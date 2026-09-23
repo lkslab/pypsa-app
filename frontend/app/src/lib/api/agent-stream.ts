@@ -6,8 +6,10 @@
 import { useEffect, useRef, useState } from "react"
 import type {
   ChangeCardPart,
+  CustomFigurePart,
   FigurePart,
   MessagePart,
+  PlotPart,
   ReportRefPart,
   RunRefPart,
   ToolCallPart,
@@ -167,15 +169,49 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
       if (!data) return
       const part: FigurePart = { type: "figure", ...data }
       // An edit re-attaches under the same figure_id: replace that chip in
-      // place instead of appending a second one, and drop the cached spec so
-      // FigureCard re-fetches the new option rather than showing the old one.
+      // place instead of appending a second one.
       const replaces = partsRef.current.some((p) => p.type === "figure" && p.figure_id === data.figure_id)
       partsRef.current = replaces
         ? partsRef.current.map((p) => (p.type === "figure" && p.figure_id === data.figure_id ? part : p))
         : [...partsRef.current, part]
-      if (replaces) {
-        void queryClient.invalidateQueries({ queryKey: keys.agentFigure(sessionId, data.figure_id) })
-      }
+      dirty = true
+    })
+    source.addEventListener("plot", (e) => {
+      const data = parse<Omit<PlotPart, "type">>(e, "plot")
+      if (!data) return
+      partsRef.current = [...partsRef.current, { type: "plot", ...data }]
+      dirty = true
+    })
+    source.addEventListener("custom-figure", (e) => {
+      const data = parse<Omit<CustomFigurePart, "type">>(e, "custom-figure")
+      if (!data) return
+      const part: CustomFigurePart = { type: "custom-figure", ...data }
+      // A regenerate re-attaches under the same figure_id: replace that chip
+      // in place instead of appending a second one.
+      const replaces = partsRef.current.some(
+        (p) => p.type === "custom-figure" && p.figure_id === data.figure_id,
+      )
+      partsRef.current = replaces
+        ? partsRef.current.map((p) =>
+            p.type === "custom-figure" && p.figure_id === data.figure_id ? part : p,
+          )
+        : [...partsRef.current, part]
+      // Invalidate on every event, not just a same-turn replace: a regenerate
+      // fired from a later turn is this stream's first custom-figure event for
+      // that figure_id (nothing here to replace), but an open report node's
+      // cached query for the same bundle still needs refreshing. A brand-new
+      // id has nothing cached yet, so this is free there. Invalidating the
+      // figure key alone also covers projectFigureMeta, whose own key extends
+      // it with a trailing "meta" segment, matched by the same prefix.
+      // `projectFigures` (the picker's list) is a separate key and gets its
+      // own invalidation, since a new or regenerated bundle changes what that
+      // list shows.
+      void queryClient.invalidateQueries({
+        queryKey: keys.projectFigure(data.project_id, data.figure_id),
+      })
+      void queryClient.invalidateQueries({
+        queryKey: keys.projectFigures(data.project_id),
+      })
       dirty = true
     })
     source.addEventListener("usage", (e) => {

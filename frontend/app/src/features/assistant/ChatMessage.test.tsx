@@ -7,12 +7,15 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { MessagePart } from "@/lib/api/client"
 import { useTabStore } from "@/stores/tabs"
-import { LIST_META, RUN, stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
+import { useWorkspaceLayout } from "@/stores/workspace-layout"
+import { LIST_META, RUN, stubClipboard, stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
+import { PlotDataProvider } from "@/features/reports"
 import { ChatMessage } from "./ChatMessage"
 import type { TurnView } from "./turn"
 
-// A json figure part renders FigureCard, which mounts an EChart. Stand in for
-// the real module the same way EChart.test.tsx does, since jsdom cannot render one.
+// A plot or custom-figure part renders through ChartPartCard, which mounts an
+// EChart. Stand in for the real module the same way EChart.test.tsx does,
+// since jsdom cannot render one.
 vi.mock("echarts", () => ({
   init: vi.fn(() => ({ setOption: vi.fn(), dispose: vi.fn(), resize: vi.fn(), dispatchAction: vi.fn() })),
 }))
@@ -25,14 +28,30 @@ function assistantTurn(parts: MessagePart[]): TurnView {
 }
 
 function renderTurn(view: TurnView) {
-  return render(<ChatMessage view={view} />, { wrapper: wrapper(testQueryClient()) })
+  return render(
+    <PlotDataProvider>
+      <ChatMessage view={view} />
+    </PlotDataProvider>,
+    { wrapper: wrapper(testQueryClient()) },
+  )
 }
+
+function eventTurn(parts: MessagePart[]): TurnView {
+  return { id: "e2", sessionId: "s1", role: "event", status: "complete", parts }
+}
+
+let restoreClipboard: (() => void) | undefined
 
 beforeEach(() => {
   useTabStore.setState({ projects: {}, activeProjectId: "p1" })
+  useWorkspaceLayout.setState({ subagentSessions: {} })
 })
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  restoreClipboard?.()
+  restoreClipboard = undefined
+})
 
 describe("ChatMessage parts", () => {
   it("renders a run-ref part as a chip linking to the run", async () => {
@@ -143,7 +162,7 @@ describe("ChatMessage parts", () => {
     expect(open).toHaveAttribute("rel", "noreferrer")
   })
 
-  it("renders an html figure part as a sandboxed iframe", () => {
+  it("renders a non-image figure part in a sandboxed frame", () => {
     stubFetch()
     renderTurn(
       assistantTurn([
@@ -157,56 +176,100 @@ describe("ChatMessage parts", () => {
       ]),
     )
 
-    const iframe = document.querySelector("iframe")
-    expect(iframe).not.toBeNull()
-    expect(iframe).toHaveAttribute("src", "/api/v1/agent/sessions/s1/figures/def456.html")
-    expect(iframe).toHaveAttribute("sandbox", "allow-scripts")
+    const frame = document.querySelector("iframe")
+    expect(frame).toHaveAttribute("src", "/api/v1/agent/sessions/s1/figures/def456.html")
+    expect(frame).toHaveAttribute("sandbox", "allow-scripts")
+    expect(screen.queryByRole("img")).not.toBeInTheDocument()
   })
 
-  it("offers an Open link for an html figure too", () => {
-    stubFetch()
-    renderTurn(
-      assistantTurn([
-        {
-          type: "figure",
-          figure_id: "def456.html",
-          name: "Interactive map",
-          caption: "",
-          media_type: "text/html",
-        },
-      ]),
-    )
+  const NETWORK_ID = "44444444-4444-4444-4444-444444444444"
 
-    const open = screen.getByRole("link", { name: "Open" })
-    expect(open).toHaveAttribute("href", "/api/v1/agent/sessions/s1/figures/def456.html")
-    expect(open).toHaveAttribute("target", "_blank")
-  })
-
-  it("routes a json figure part to FigureCard instead of the image/iframe path", async () => {
+  it("renders a plot part as a chart from the batch response and copies its directive", async () => {
     const fetch = stubFetch()
-    fetch.route("/api/v1/agent/sessions/s1/figures/fig1", {
+    fetch.route("/api/v1/plots/batch", {
+      results: {
+        "0": {
+          ok: {
+            kind: "capacity",
+            network_id: NETWORK_ID,
+            chart: "bar",
+            params: {},
+            option: { series: [{ type: "bar", name: "Gas", data: [1] }] },
+            frame: { columns: ["a"], rows: [[1]] },
+            frame_defaults: { title: "capacity default title", subtitle: null, unit: "MW" },
+          },
+        },
+      },
+    })
+    fetch.route(`/api/v1/networks/${NETWORK_ID}`, {
+      id: NETWORK_ID,
+      filename: "base.nc",
+      name: "Base case",
+      created_at: "2026-01-01T00:00:00Z",
+      project_id: "p1",
+      effective_role: "editor",
+      record_missing: false,
+    })
+    fetch.route(`/api/v1/networks/${NETWORK_ID}/components/Carrier`, {
+      columns: [],
+      component: "Carrier",
+      data: [],
+      dtypes: {},
+      index: [],
+      limit: 500,
+      offset: 0,
+      total: 0,
+    })
+    const user = userEvent.setup()
+    renderTurn(
+      assistantTurn([
+        {
+          type: "plot",
+          kind: "capacity",
+          network_id: NETWORK_ID,
+          params: {},
+          directive: "::plot{kind=capacity network=base}",
+        },
+      ]),
+    )
+
+    expect(await screen.findByText("capacity default title")).toBeInTheDocument()
+    // Stubbed only now: `userEvent.setup()` installs its own clipboard stub on
+    // first use, which would otherwise clobber this one.
+    const { writeText, restore } = stubClipboard()
+    restoreClipboard = restore
+    await user.click(screen.getByRole("button", { name: "Copy directive" }))
+    expect(writeText).toHaveBeenCalledWith("::plot{kind=capacity network=base}")
+  })
+
+  it("renders a custom-figure part as the project figure bundle", async () => {
+    const fetch = stubFetch()
+    fetch.route("/api/v1/projects/p1/figures/fig1/figure.json", {
       version: 1,
-      option: { series: [] },
+      option: { series: [{ type: "bar", name: "Gas", data: [1, 2] }] },
       datasets: {},
+    })
+    fetch.route("/api/v1/projects/p1/figures/fig1/meta.json", {
+      title: "Custom bundle",
+      networks: "custom",
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
     })
     renderTurn(
       assistantTurn([
         {
-          type: "figure",
+          type: "custom-figure",
           figure_id: "fig1",
-          name: "Load duration curve",
-          caption: "2023 vs 2024",
-          media_type: "application/json",
+          project_id: "p1",
+          title: "Custom bundle",
+          directive: "::figure{id=fig1 project=p1}",
         },
       ]),
     )
 
-    expect(screen.getByText("Load duration curve")).toBeInTheDocument()
-    expect(screen.getByText("2023 vs 2024")).toBeInTheDocument()
-    expect(document.querySelector("iframe")).toBeNull()
-    expect(screen.queryByRole("img")).not.toBeInTheDocument()
+    expect(await screen.findByText("Custom bundle")).toBeInTheDocument()
     await waitFor(() =>
-      expect(fetch.requests.some((r) => r.path === "/api/v1/agent/sessions/s1/figures/fig1")).toBe(
+      expect(fetch.requests.some((r) => r.path === "/api/v1/projects/p1/figures/fig1/figure.json")).toBe(
         true,
       ),
     )
@@ -273,13 +336,13 @@ describe("event-role message", () => {
     ],
   }
 
-  it("shows only the first text line and never the log tail", async () => {
+  it("shows no text line at all when a run-ref is present, only the chip", async () => {
     const fetch = stubFetch()
     fetch.route("/api/v1/runs/", { data: [], meta: LIST_META })
     fetch.route(`/api/v1/runs/${RUN_ID}`, { ...RUN, id: RUN_ID, status: "FAILED" })
     renderTurn(eventTurn)
 
-    expect(screen.getByText(/finished with status FAILED/)).toBeInTheDocument()
+    expect(screen.queryByText(/finished with status FAILED/)).not.toBeInTheDocument()
     expect(screen.queryByText(/Recent logs/)).not.toBeInTheDocument()
     expect(screen.queryByText(/boom: traceback/)).not.toBeInTheDocument()
     expect(await screen.findByRole("link", { name: /cfg\.yaml/ })).toBeInTheDocument()
@@ -366,5 +429,285 @@ describe("ChatMessage tool strip with subagents", () => {
 
     renderTurn(assistantTurn([{ type: "tool-call", id: "r1", name: "read_file", args: { path: "a" }, summary: "ok" }]))
     expect(document.querySelectorAll('[data-slot="ai-dispatch-tag"]')).toHaveLength(1)
+  })
+})
+
+describe("subagent-ref chip", () => {
+  const subagentRef = (error: string | null, sessionId = "child-1"): MessagePart =>
+    ({
+      type: "subagent-ref",
+      session_id: sessionId,
+      name: "Explore workflow",
+      status: error ? "failed" : "finished",
+      error,
+      envelope: { output: null, error, requests: 1, input_tokens: 10, output_tokens: 5 },
+      started_at: "2026-01-01T00:00:00",
+      finished_at: "2026-01-01T00:05:00",
+    }) as MessagePart
+
+  it("shows the mark, name and Finished for a clean envelope", () => {
+    stubFetch()
+    renderTurn(eventTurn([subagentRef(null)]))
+
+    expect(screen.getByRole("button", { name: /Explore workflow/ })).toBeInTheDocument()
+    expect(screen.getByText("Finished", { selector: "span" })).toBeInTheDocument()
+  })
+
+  it("shows Failed on an error envelope", () => {
+    stubFetch()
+    renderTurn(eventTurn([subagentRef("boom")]))
+
+    expect(screen.getByText("Failed", { selector: "span" })).toBeInTheDocument()
+  })
+
+  it("opens the child session on click", async () => {
+    stubFetch()
+    const user = userEvent.setup()
+    renderTurn(eventTurn([subagentRef(null)]))
+
+    await user.click(screen.getByRole("button", { name: /Explore workflow/ }))
+    expect(useWorkspaceLayout.getState().subagentSessions.p1).toBe("child-1")
+  })
+})
+
+describe("event text suppression for subagent parts", () => {
+  it("shows no text line for an event carrying only subagent-ref parts", () => {
+    stubFetch()
+    renderTurn(
+      eventTurn([
+        { type: "text", text: "Dispatched a subagent" } as MessagePart,
+        {
+          type: "subagent-ref",
+          session_id: "child-2",
+          name: "Task",
+          status: "finished",
+          error: null,
+          envelope: { output: null, error: null, requests: 0, input_tokens: 0, output_tokens: 0 },
+          started_at: "2026-01-01T00:00:00",
+          finished_at: "2026-01-01T00:05:00",
+        } as MessagePart,
+      ]),
+    )
+
+    expect(screen.queryByText("Dispatched a subagent")).not.toBeInTheDocument()
+  })
+
+  it("drops the text line for a mixed run-ref and subagent-ref event too", async () => {
+    const fetch = stubFetch()
+    fetch.route("/api/v1/runs/", { data: [], meta: LIST_META })
+    fetch.route(`/api/v1/runs/${RUN_ID}`, { ...RUN, id: RUN_ID, status: "COMPLETED" })
+    renderTurn(
+      eventTurn([
+        { type: "text", text: "Run and subagent both fired" } as MessagePart,
+        { type: "run-ref", run_id: RUN_ID, name: "cfg.yaml" },
+        {
+          type: "subagent-ref",
+          session_id: "child-3",
+          name: "Task",
+          status: "finished",
+          error: null,
+          envelope: { output: null, error: null, requests: 0, input_tokens: 0, output_tokens: 0 },
+          started_at: "2026-01-01T00:00:00",
+          finished_at: "2026-01-01T00:05:00",
+        } as MessagePart,
+      ]),
+    )
+
+    expect(screen.queryByText("Run and subagent both fired")).not.toBeInTheDocument()
+    expect(await screen.findByRole("link", { name: /cfg\.yaml/ })).toBeInTheDocument()
+  })
+})
+
+describe("event text line with no ref part", () => {
+  it("still renders the first line when nothing else covers it", () => {
+    stubFetch()
+    renderTurn(eventTurn([{ type: "text", text: "Plain status update\nmore detail" } as MessagePart]))
+
+    expect(screen.getByText("Plain status update")).toBeInTheDocument()
+  })
+})
+
+describe("task-ref chip", () => {
+  const TASK_ID = "55555555-5555-5555-5555-555555555555"
+
+  it("renders Failed, the duration and the error detail for a failed task", () => {
+    stubFetch()
+    renderTurn(
+      eventTurn([
+        {
+          type: "task-ref",
+          task_id: TASK_ID,
+          name: "Sync catalog",
+          status: "failed",
+          error: "boom",
+          started_at: "2026-01-01T00:00:00",
+          finished_at: "2026-01-01T00:05:00",
+        } as MessagePart,
+      ]),
+    )
+
+    expect(screen.getByText("Sync catalog")).toBeInTheDocument()
+    expect(screen.getByText("Failed", { selector: "span" })).toBeInTheDocument()
+    expect(screen.getByText("5m")).toBeInTheDocument()
+    expect(screen.getByText("boom")).toBeInTheDocument()
+  })
+})
+
+describe("subagent-ref chip outcome statuses", () => {
+  it("renders Timed out as a disabled button when the session id is null", () => {
+    stubFetch()
+    renderTurn(
+      eventTurn([
+        {
+          type: "subagent-ref",
+          session_id: null,
+          name: "Explore workflow",
+          status: "timed_out",
+          error: null,
+          envelope: null,
+          started_at: "2026-01-01T00:00:00",
+          finished_at: null,
+        } as MessagePart,
+      ]),
+    )
+
+    const button = screen.getByRole("button", { name: /Explore workflow/ })
+    expect(button).toBeDisabled()
+    expect(screen.getByText("Timed out", { selector: "span" })).toBeInTheDocument()
+  })
+
+  it("renders no detail line for a finished subagent", () => {
+    stubFetch()
+    const { container } = renderTurn(
+      eventTurn([
+        {
+          type: "subagent-ref",
+          session_id: "child-4",
+          name: "Explore workflow",
+          status: "finished",
+          error: null,
+          envelope: { output: null, error: null, requests: 0, input_tokens: 0, output_tokens: 0 },
+          started_at: "2026-01-01T00:00:00",
+          finished_at: "2026-01-01T00:05:00",
+        } as MessagePart,
+      ]),
+    )
+
+    expect(screen.getByText("Finished", { selector: "span" })).toBeInTheDocument()
+    expect(container.querySelector(".line-clamp-2")).toBeNull()
+  })
+})
+
+describe("subagent-input part", () => {
+  it("renders the input's key/value lines", () => {
+    stubFetch()
+    renderTurn(
+      eventTurn([{ type: "subagent-input", input: { task: "Explore configs", depth: 1 } } as MessagePart]),
+    )
+
+    expect(screen.getByText(/task: Explore configs/)).toBeInTheDocument()
+    expect(screen.getByText(/depth: 1/)).toBeInTheDocument()
+  })
+})
+
+describe("output part", () => {
+  it("shows the summary immediately and folds the fields until toggled", async () => {
+    stubFetch()
+    const user = userEvent.setup()
+    renderTurn(
+      assistantTurn([
+        {
+          type: "output",
+          envelope: {
+            output: { summary: "Explored 3 configs", detail: "no issues found" },
+            error: null,
+            requests: 2,
+            input_tokens: 100,
+            output_tokens: 50,
+          },
+        } as MessagePart,
+      ]),
+    )
+
+    expect(screen.getByText("Explored 3 configs")).toBeInTheDocument()
+    expect(screen.queryByText(/detail: no issues found/)).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole("button"))
+    expect(screen.getByText(/detail: no issues found/)).toBeInTheDocument()
+  })
+
+  it("renders nothing when the envelope carries an error", () => {
+    stubFetch()
+    renderTurn(
+      assistantTurn([
+        {
+          type: "output",
+          envelope: {
+            output: { summary: "should not show" },
+            error: "boom",
+            requests: 0,
+            input_tokens: 0,
+            output_tokens: 0,
+          },
+        } as MessagePart,
+      ]),
+    )
+
+    expect(screen.queryByText("should not show")).not.toBeInTheDocument()
+  })
+})
+
+describe("dispatch tool entry", () => {
+  it("renders the mark and name, folds away arguments, and opens the child on click", async () => {
+    stubFetch()
+    const user = userEvent.setup()
+    renderTurn({
+      id: "m2",
+      sessionId: "s1",
+      role: "assistant",
+      status: "complete",
+      parts: [
+        {
+          type: "tool-call",
+          id: "t1",
+          name: "dispatch_subagent",
+          args: { task: "Explore configs" },
+          summary: JSON.stringify({ status: "dispatched", session_id: "child-9" }),
+        } as MessagePart,
+      ],
+    })
+
+    await user.click(screen.getByRole("button", { name: /Tools used/ }))
+    const entry = screen.getByRole("button", { name: /dispatch_subagent/ })
+    expect(screen.queryByText(/Explore configs/)).not.toBeInTheDocument()
+
+    await user.click(entry)
+    expect(useWorkspaceLayout.getState().subagentSessions.p1).toBe("child-9")
+  })
+
+  it("renders an ordinary tool entry unchanged", async () => {
+    stubFetch()
+    const user = userEvent.setup()
+    renderTurn({
+      id: "m3",
+      sessionId: "s1",
+      role: "assistant",
+      status: "complete",
+      parts: [
+        {
+          type: "tool-call",
+          id: "t2",
+          name: "list_networks",
+          args: { project: "demo" },
+          summary: "3 networks found",
+        } as MessagePart,
+      ],
+    })
+
+    await user.click(screen.getByRole("button", { name: /Tools used/ }))
+    await user.click(screen.getByRole("button", { name: /list_networks/ }))
+
+    expect(screen.getByText(/"demo"/)).toBeInTheDocument()
+    expect(screen.getByText(/3 networks found/)).toBeInTheDocument()
   })
 })

@@ -1,4 +1,4 @@
-"""Unit tests for ``services/run_record.py``'s event projection.
+"""Unit tests for ``services/runs/record.py``'s event projection.
 
 ``apply_events`` is exercised directly with synthetic event dicts (the shape
 ``snakedispatch.events.parse_events`` returns) and a plain DB session, the
@@ -14,7 +14,7 @@ import pytest
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Project, Run, RunJobStatus, RunStatus
-from pypsa_app.backend.services.run_record import (
+from pypsa_app.backend.services.runs.record import (
     apply_events,
     failed_job_of,
     job_rows,

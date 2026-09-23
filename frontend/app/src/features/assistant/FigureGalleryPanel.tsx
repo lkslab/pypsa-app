@@ -46,13 +46,13 @@ function RefusalCard({ name, error }: { name: string; error: string }) {
   )
 }
 
-function GalleryCard({ rowName, variant, style }: { rowName: string; variant: GalleryVariant; style: FigureStyle }) {
+function GalleryCard({ rowName, variant, figureStyle }: { rowName: string; variant: GalleryVariant; figureStyle: FigureStyle }) {
   const [failure, setFailure] = useState<string | null>(null)
   const onRenderFailure = useCallback((error: string) => setFailure(error), [])
   // The route types the spec as a loose record (a passthrough of what the
   // builder wrote, validated server-side), the same cast `useFigureSpec` makes.
   return (
-    <div className="flex w-[720px] shrink-0 flex-col gap-1.5" data-testid="gallery-card">
+    <div className="flex w-180 shrink-0 flex-col gap-1.5" data-testid="gallery-card">
       <div className="flex items-center gap-2 text-xs font-medium">
         {variant.label}
         {!variant.validated && <Badge variant="outline">not validated</Badge>}
@@ -65,7 +65,7 @@ function GalleryCard({ rowName, variant, style }: { rowName: string; variant: Ga
           name={rowName}
           caption={variant.label}
           spec={variant.spec as unknown as FigureSpec}
-          style={style}
+          figureStyle={figureStyle}
           onRenderFailure={onRenderFailure}
         />
       )}
@@ -79,7 +79,7 @@ function GalleryCard({ rowName, variant, style }: { rowName: string; variant: Ga
   )
 }
 
-function GallerySection({ row, style }: { row: GalleryRow; style: FigureStyle }) {
+function GallerySection({ row, figureStyle }: { row: GalleryRow; figureStyle: FigureStyle }) {
   return (
     <section>
       <SectionTitle>
@@ -88,7 +88,7 @@ function GallerySection({ row, style }: { row: GalleryRow; style: FigureStyle })
       <p className="px-3 pb-2 text-xs text-muted-foreground">{row.description}</p>
       <div className="flex gap-3 overflow-x-auto px-3 pb-3">
         {row.variants.map((variant) => (
-          <GalleryCard key={variant.label} rowName={row.name} variant={variant} style={style} />
+          <GalleryCard key={variant.label} rowName={row.name} variant={variant} figureStyle={figureStyle} />
         ))}
       </div>
     </section>
@@ -113,7 +113,7 @@ export function FigureGalleryPanel() {
         ) : (
           <div className="flex flex-col">
             {(rows ?? []).map((row) => (
-              <GallerySection key={row.name} row={row} style={style} />
+              <GallerySection key={row.name} row={row} figureStyle={style} />
             ))}
           </div>
         )}

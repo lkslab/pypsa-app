@@ -5,11 +5,19 @@ window onto a session's report.md/specs.yaml and the referee's verdicts on
 them, without ever writing into the session dir itself.
 """
 
+import time
 from typing import Any
 
 import httpx
 
-from tests.integration.conftest import create_session, ensure_workspace
+from tests.integration.conftest import (
+    POLL_INTERVAL,
+    TOOL_TIMEOUT,
+    create_session,
+    ensure_workspace,
+    run_turn,
+    tool_result,
+)
 
 
 def test_artifact_routes_over_a_project_session(
@@ -73,3 +81,86 @@ def test_a_session_is_private_to_its_creator_even_from_an_admin(
     admin_deleted = api.delete(f"/api/v1/admin/sessions/{session_id}")
     assert admin_deleted.status_code == 204, admin_deleted.text
     assert api.get(f"/api/v1/agent/sessions/{session_id}/messages").status_code == 404
+
+
+def _session_monitors(api: httpx.Client, session_id: str) -> list[dict[str, Any]]:
+    listed = api.get("/api/v1/agent/sessions/")
+    assert listed.status_code == 200, listed.text
+    session = next(s for s in listed.json() if s["id"] == session_id)
+    return list(session["monitors"])
+
+
+def _message_text(message: dict[str, Any]) -> str:
+    return "".join(
+        part["text"] for part in message["parts"]["parts"] if part["type"] == "text"
+    )
+
+
+def test_a_failed_clone_wakes_the_session_with_the_git_error(
+    api: httpx.Client, project: dict[str, Any]
+) -> None:
+    """A clone against a broken URL arms a monitor, then wakes the session
+    with the git error once the reconcile tick notices the task failed."""
+    session = create_session(api, project["id"])
+    session_id = session["id"]
+
+    turn = run_turn(
+        api,
+        session_id,
+        "!workspace http://gitserver/missing.git",
+        timeout=TOOL_TIMEOUT,
+    )
+    assert turn.status == "complete", turn
+    assert len(turn.tool_calls) == 1, turn.tool_calls
+    assert turn.tool_calls[0]["name"] == "create_workspace", turn.tool_calls
+
+    result = tool_result(turn)
+    assert result["status"] == "pending", result
+    monitor_id = result["monitor_id"]
+
+    armed = _session_monitors(api, session_id)
+    assert len(armed) == 1, armed
+    assert armed[0]["id"] == monitor_id, armed
+    assert armed[0]["kind"] == "task", armed
+    assert armed[0]["state"] == "armed", armed
+
+    deadline = time.monotonic() + 120.0
+    event_message: dict[str, Any] | None = None
+    resumed_message: dict[str, Any] | None = None
+    while time.monotonic() < deadline:
+        listed = api.get(f"/api/v1/agent/sessions/{session_id}/messages")
+        assert listed.status_code == 200, listed.text
+        messages = listed.json()
+        for index, message in enumerate(messages):
+            if message["role"] != "event" or "not found" not in _message_text(message):
+                continue
+            event_message = message
+            resumed_message = next(
+                (m for m in messages[index + 1 :] if m["role"] == "assistant"), None
+            )
+            break
+        if (
+            event_message is not None
+            and resumed_message is not None
+            and resumed_message["status"] != "streaming"
+        ):
+            break
+        time.sleep(POLL_INTERVAL)
+
+    assert event_message is not None, (
+        f"no event message carrying the git error landed in session {session_id} "
+        "after 120s"
+    )
+    assert resumed_message is not None, (
+        f"no assistant message followed the event message in session {session_id}"
+    )
+    assert resumed_message["status"] != "streaming", resumed_message
+
+    workspace = api.get(f"/api/v1/projects/{project['id']}/workspace")
+    assert workspace.status_code == 200, workspace.text
+    workspace_body = workspace.json()
+    assert workspace_body["status"] == "failed", workspace_body
+    assert "not found" in workspace_body["error"], workspace_body
+    assert workspace_body["error"] in _message_text(event_message)
+
+    assert _session_monitors(api, session_id) == []

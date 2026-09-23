@@ -3,8 +3,8 @@ import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 
 /**
- * Keeps the shell alive when a view throws. ECharts and Plotly both throw on
- * data they dislike, and an unmounted React tree takes the tabs with it. The
+ * Keeps the shell alive when a view throws. ECharts throws on data it
+ * dislikes, and an unmounted React tree takes the tabs with it. The
  * exception text sits behind a disclosure since it's developer detail, not
  * something every user needs to see.
  */

@@ -26,8 +26,8 @@ from pypsa_app.backend.schemas.auth import (
 )
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.services import users as users_service
-from pypsa_app.backend.services.backend_registry import BackendRegistry
 from pypsa_app.backend.services.email import send_account_approved_email
+from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 
 router = APIRouter()
 

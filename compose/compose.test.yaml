@@ -16,7 +16,7 @@ services:
       # The one-click launcher provisions a workspace from this. Point it at the
       # fixture git server so the suites never reach GitHub and the e2e run flow
       # executes the local fixture workflow instead of PyPSA-Eur.
-      DEFAULT_WORKFLOW_REPO: http://gitserver/workflow.git
+      DEFAULT_WORKFLOW: http://gitserver/workflow.git
       # The fixture repo has no commit at the fork pin, so pin to its own default
       # branch instead.
       DEFAULT_WORKFLOW_REF: main

@@ -7,12 +7,15 @@ import { useNavigate } from "react-router"
 import { ROLE_LABEL, type ProjectRole } from "@/lib/roles"
 import { revealTasks } from "@/stores/shell"
 import { closeDeletedTab, removeProjectTabs } from "@/stores/tabs"
+import { encodeUrlPath } from "@/lib/url-path"
+import { queryClient } from "../query-client"
 import { runTask } from "../tasks"
 import {
   api,
   ApiError,
   unwrap,
   unwrapVoid,
+  type FigureMetaResponse,
   type MemberLookupResponse,
   type ProjectContentsResponse,
   type ProjectCreate,
@@ -50,6 +53,15 @@ export function useProjects(params: ProjectListParams = PROJECT_NAME_LOOKUP) {
     queryKey: keys.projectsList(params),
     queryFn: async () => unwrap(await api.GET("/api/v1/projects/", { params: { query: params } })),
     placeholderData: keepPreviousData,
+    staleTime: 60_000,
+  })
+}
+
+/** The curated workflow catalog plus the instance's default, for the pin control. */
+export function useWorkflowCatalog() {
+  return useQuery({
+    queryKey: keys.workflowCatalog(),
+    queryFn: async () => unwrap(await api.GET("/api/v1/workflows/")),
     staleTime: 60_000,
   })
 }
@@ -149,6 +161,38 @@ export function useWorkdirFileText(projectId: string | undefined, path: string) 
 }
 
 /**
+ * A workdir file's own content, `?format=text` inline, the same route
+ * `WorkdirTree.tsx`'s download link points at, read here instead of downloaded.
+ * `{path}` can itself hold slashes (a nested file), which openapi-fetch's
+ * default path serializer would otherwise percent-encode into `%2F`. The
+ * override below encodes each segment on its own instead, the same
+ * per-segment convention that link's `downloadHref` uses. The schema types
+ * the 200 body as a bare `unknown` (FastAPI/OpenAPI has no vocabulary for a
+ * `StreamingResponse`'s real `text/plain` content), so the cast is unchecked
+ * the same way `useProjectFigure`'s passthrough is.
+ */
+export function useWorkdirFile(projectId: string | undefined, path: string | undefined) {
+  return useQuery({
+    queryKey: keys.projectWorkdirFile(projectId, path),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/projects/{project_id}/workdir/{path}", {
+          params: {
+            path: { project_id: projectId!, path: path! },
+            query: { format: "text" },
+          },
+          parseAs: "text",
+          pathSerializer: (pathname, pathParams) =>
+            pathname
+              .replace("{project_id}", encodeURIComponent(String(pathParams.project_id)))
+              .replace("{path}", encodeUrlPath(String(pathParams.path))),
+        }),
+      ) as string,
+    enabled: !!projectId && !!path,
+  })
+}
+
+/**
  * Promote a produced workdir file into a project-owned network. The new network
  * joins the lists and the project contents, both on screen already, so there is
  * nothing left for a toast to say.
@@ -193,6 +237,28 @@ export function useProjectWorkspace(projectId: string | undefined) {
 }
 
 /**
+ * Pin an unpinned project's workspace to a workflow. `workflow` is a catalog
+ * model id or a git URL, mirroring `usePromoteNetwork`'s shape. The project
+ * query is invalidated on success so the new pin renders.
+ */
+export function useCreateWorkspace(projectId: string) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (body: { workflow: string; ref?: string }) =>
+      unwrap(
+        await api.POST("/api/v1/projects/{project_id}/workspace", {
+          params: { path: { project_id: projectId } },
+          body,
+        }),
+      ),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: keys.project(projectId) })
+    },
+    onError: showApiError,
+  })
+}
+
+/**
  * The cumulative workflow diff against the ground-truth pin. A project with no
  * workspace yet answers 404, a definitive "none" that is not retried.
  */
@@ -208,6 +274,87 @@ export function useProjectDiff(projectId: string | undefined) {
     enabled: !!projectId,
     retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 1,
   })
+}
+
+/**
+ * A project's figure bundles, newest-updated first as the route itself
+ * orders them, for the Figure slash item's picker (`InsertFigureDialog`).
+ */
+export function useProjectFigures(projectId: string | undefined) {
+  return useQuery({
+    queryKey: keys.projectFigures(projectId),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/projects/{project_id}/figures", {
+          params: { path: { project_id: projectId! } },
+        }),
+      ),
+    enabled: !!projectId,
+  })
+}
+
+/**
+ * A project figure bundle's `figure.json`. Served verbatim, with no
+ * server-side validation until phase 3 writes (and validates) the bundle for
+ * real, so the caller casts to `FigureSpec` unchecked, and `FigureNodeView`
+ * wraps its `bindFigure` call accordingly. Bundles are hand-placed until
+ * then, so 404 is a real, non-retried outcome (`FigureNodeView`'s
+ * "unavailable" placeholder) rather than a transient failure, same retry
+ * rule as `useProjectDiff` above.
+ */
+export function useProjectFigure(projectId: string | undefined, figureId: string | undefined) {
+  return useQuery({
+    queryKey: keys.projectFigure(projectId, figureId),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/projects/{project_id}/figures/{figure_id}/figure.json", {
+          params: { path: { project_id: projectId!, figure_id: figureId! } },
+        }),
+      ),
+    enabled: !!projectId && !!figureId,
+    retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 1,
+  })
+}
+
+/**
+ * A project figure bundle's `meta.json`: title, subtitle, caption, source and the networks it
+ * was drawn from. Same passthrough-cast and retry rule as `useProjectFigure` above, the two are
+ * always fetched together (`FigureChart`) for the same bundle.
+ */
+export function useProjectFigureMeta(projectId: string | undefined, figureId: string | undefined) {
+  return useQuery({
+    queryKey: keys.projectFigureMeta(projectId, figureId),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/projects/{project_id}/figures/{figure_id}/meta.json", {
+          params: { path: { project_id: projectId!, figure_id: figureId! } },
+        }),
+      ) as FigureMetaResponse,
+    enabled: !!projectId && !!figureId,
+    retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 1,
+  })
+}
+
+/**
+ * Queue a rerun of a bundle's stored script, the human pill's Regenerate. Plain async rather
+ * than a mutation hook, so a caller owns its own pending state (`useMutation` wrapping this),
+ * the same split `useRegisterProject` draws between `runTask` and the hook around it. Once the
+ * task settles, both the bundle's `figure.json` and its `meta.json` are stale, and invalidating
+ * `projectFigure` alone covers both, `projectFigureMeta`'s key is nested under it, so the
+ * default prefix match already reaches it. `projectFigures` is a separate key (list vs. one
+ * bundle), invalidated alongside it since a regenerate can change the title, subtitle or
+ * networks the picker's list shows for this bundle.
+ */
+export async function regenerateProjectFigure(projectId: string, figureId: string): Promise<void> {
+  await runTask(async () =>
+    unwrap(
+      await api.POST("/api/v1/projects/{project_id}/figures/{figure_id}/regenerate", {
+        params: { path: { project_id: projectId, figure_id: figureId } },
+      }),
+    ),
+  )
+  queryClient.invalidateQueries({ queryKey: keys.projectFigure(projectId, figureId) })
+  queryClient.invalidateQueries({ queryKey: keys.projectFigures(projectId) })
 }
 
 /**
@@ -303,7 +450,7 @@ export function useRegisterProject() {
         return "id" in project ? project.id : undefined
       }
       revealTasks()
-      const result = await runTask<RegisterCloneResult>(`Clone into ${body.path}`, async () =>
+      const result = await runTask<RegisterCloneResult>(async () =>
         // The 202 branch.
         unwrap(await api.POST("/api/v1/projects/register", { body })) as TaskQueuedResponse,
       )

@@ -20,11 +20,14 @@ from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import FunctionToolset
 
 from agent.deps import TurnDeps
+from agent.knowledge import Model
 from agent.workdir import (
     activate_skill_impl,
     create_workspace_impl,
     list_networks_impl,
     list_workflow_configs_impl,
+    monitor_impl,
+    query_network_impl,
     read_file_impl,
     workspace_status_impl,
 )
@@ -41,7 +44,8 @@ async def project_present(
     channel (a queued Prefect git clone, a listing over it), so none needs
     an exec config to be safe to expose.
     """
-    return tool_def if ctx.deps.project is not None else None
+    deps = ctx.deps
+    return tool_def if deps.project is not None and deps.halt is None else None
 
 
 async def workspace_enabled(
@@ -50,7 +54,9 @@ async def workspace_enabled(
     """Hide the checkout-reading tools unless the turn has an exec config
     and a project."""
     deps = ctx.deps
-    active = deps.exec_config is not None and deps.project is not None
+    active = (
+        deps.halt is None and deps.exec_config is not None and deps.project is not None
+    )
     return tool_def if active else None
 
 
@@ -90,17 +96,22 @@ async def list_workflow_configs(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
 
 @project_toolset.tool(prepare=project_present)
 async def create_workspace(
-    ctx: RunContext[TurnDeps], workflow: str | None = None, ref: str | None = None
+    ctx: RunContext[TurnDeps],
+    model: Model | None = None,
+    workflow: str | None = None,
+    ref: str | None = None,
 ) -> dict[str, Any]:
     """Clone the project's workflow into the project directory to work on.
 
-    Omit workflow to use the project's pinned one, or the app's default
-    workflow when the project has no pin yet. Returns {"status": "pending"}
-    while the clone runs in the background, or {"status": "ready"} when the
-    workspace already exists. Call this before reading or editing files when the
+    Pass `model` (a catalog model id, e.g. pypsa-eur) or `workflow` (a git
+    URL), never both; omit both to use the project's pinned workflow, or the
+    app's default when the project has no pin yet. The clone runs in the
+    background under a monitor that wakes this session when it lands, so
+    end your turn after calling it; {"status": "ready"} means the workspace
+    already exists. Call this before reading or editing files when the
     checkout is not there yet.
     """
-    return await create_workspace_impl(ctx.deps, workflow, ref)
+    return await create_workspace_impl(ctx.deps, workflow, ref, model=model)
 
 
 @project_toolset.tool(prepare=project_present)
@@ -113,6 +124,35 @@ async def workspace_status(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
     clone create_workspace queued, before reading files from the checkout.
     """
     return await workspace_status_impl(ctx.deps)
+
+
+@project_toolset.tool(prepare=project_present)
+async def monitor(
+    ctx: RunContext[TurnDeps],
+    subject_id: str,
+    timeout: int | None = None,  # noqa: ASYNC109 seconds, wire field, not asyncio
+) -> dict[str, Any]:
+    """Watch a run or background task and be woken when it settles.
+
+    Arms a monitor on a run of this project or a task you queued, then halts
+    the turn: tell the user what is running and end your reply, the session
+    resumes on its own with the outcome. Never poll a status instead.
+    `timeout` is seconds, capped by the app.
+    """
+    return await monitor_impl(ctx.deps, subject_id, timeout)
+
+
+@project_toolset.tool(prepare=project_present)
+async def query_network(
+    ctx: RunContext[TurnDeps], network: str, sql: str
+) -> dict[str, Any]:
+    """Run a read-only SQL SELECT against a network's record.
+
+    Call this before quoting any number from a network in prose: it is the
+    same record the report page itself draws from. network is the network's
+    id from list_networks.
+    """
+    return await query_network_impl(ctx.deps, network, sql)
 
 
 @project_toolset.tool(prepare=workspace_enabled)

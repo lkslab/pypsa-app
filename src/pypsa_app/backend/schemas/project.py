@@ -133,8 +133,9 @@ class PromoteRequest(BaseModel):
 class WorkspaceCreateRequest(BaseModel):
     """Create a project workspace by cloning ``workflow`` at ``ref``.
 
-    A falsy ``workflow`` (absent or empty) falls back to the app's default
-    workflow on an unpinned project.
+    ``workflow`` accepts a catalog model id or an http(s) git URL (unambiguous
+    since a URL has a scheme). A falsy value (absent or empty) falls back to
+    the app's default workflow on an unpinned project.
     """
 
     workflow: str | None = None
@@ -142,18 +143,18 @@ class WorkspaceCreateRequest(BaseModel):
 
 
 class WorkspaceStatusResponse(BaseModel):
-    """Where a project's workflow clone stands, and its pinned workflow.
+    """Whether a project's workflow clone exists, and its pinned workflow.
 
-    ``absent`` when no clone was ever requested, ``pending`` while one runs,
-    ``ready`` once the checkout exists, ``failed`` when the last attempt
-    failed, with the reason in ``error``.
+    `pending` while a workflow is pinned but its clone has not landed yet.
+    `failed` reports the last clone attempt's error text, and a retry (same
+    url, or none) clears it back to `pending` until the clone lands.
     """
 
     status: Literal["absent", "pending", "ready", "failed"]
+    error: str | None = None
     workflow_url: str | None = None
     workflow_ref: str | None = None
     workflow_sha: str | None = None
-    error: str | None = None
 
 
 class DiffFileEntry(BaseModel):
@@ -276,3 +277,23 @@ class AdminProjectResponse(BaseModel):
 class AdminProjectListResponse(BaseModel):
     data: list[AdminProjectResponse]
     meta: ListMeta
+
+
+class WorkflowCatalogEntryResponse(BaseModel):
+    """One curated workflow, as the model dropdown shows it.
+
+    Never carries a token value, only the ``private`` flag.
+    """
+
+    model: str
+    display_name: str
+    repo_url: str
+    pinned_ref: str
+    private: bool
+
+
+class WorkflowCatalogResponse(BaseModel):
+    """The curated catalog plus the instance's default workflow."""
+
+    entries: list[WorkflowCatalogEntryResponse]
+    default: str

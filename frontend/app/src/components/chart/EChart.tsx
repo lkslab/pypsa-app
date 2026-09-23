@@ -1,10 +1,10 @@
 /**
  * The one ECharts instance every chart in the app mounts through, reports'
- * built statistics today, assistant-authored figure.json options once the
- * chat renders them. Assistant figures can ask for any series or component
- * ECharts ships, so this loads the full build rather than a curated core
- * bundle. The lazy `import("echarts")` keeps that weight out of the initial
- * page and off any route that never draws a chart.
+ * plot and figure nodes among them, assistant-authored figure.json options
+ * once the chat renders them. Assistant figures can ask for any series or
+ * component ECharts ships, so this loads the full build rather than a
+ * curated core bundle. The lazy `import("echarts")` keeps that weight out of
+ * the initial page and off any route that never draws a chart.
  */
 import { useEffect, useRef, useState } from "react"
 import type { ECharts, EChartsOption as FullEChartsOption } from "echarts"

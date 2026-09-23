@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from pypsa_app.backend.services.config_deviations import (
+from pypsa_app.backend.services.projects.config_deviations import (
     ConfigParseError,
     compute_deviations,
     deep_merge,

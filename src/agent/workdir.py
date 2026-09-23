@@ -12,14 +12,19 @@ import re
 import tempfile
 from http import HTTPStatus
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 from pydantic_ai import ModelRetry
 
-from agent.deps import TurnDeps, back_channel_error, json_dict, json_list
+from agent.deps import TurnDeps, back_channel_error, halt_turn, json_dict, json_list
 from agent.deps import headers as _headers
 from agent.executor import ExecResult, ExecutorError, JobClass
+from agent.project_dir import (
+    WORKSPACE_CLONE_TASK_NAME,
+    WORKSPACE_NOT_READY_DETAIL,
+    workspace_not_ready,
+)
 from agent.schemas import ExecConfig, ProjectDirInfo
 
 logger = logging.getLogger(__name__)
@@ -99,19 +104,36 @@ _back_channel_error = back_channel_error
 
 
 async def create_workspace_impl(
-    deps: TurnDeps, workflow: str | None = None, ref: str | None = None
+    deps: TurnDeps,
+    workflow: str | None = None,
+    ref: str | None = None,
+    *,
+    model: str | None = None,
 ) -> dict[str, Any]:
-    """Clone and pin the project's workflow through the app, in the background."""
+    """Clone and pin the project's workflow through the app, in the background.
+
+    `model` names a catalog entry, `workflow` a git URL; neither means the
+    app's default. The clone lands as a task the app arms a monitor on, so a
+    successful request halts the turn and the session resumes once it lands.
+    """
+    if model is not None and workflow is not None:
+        return {"error": "pass model or workflow, not both"}
     try:
         response = await deps.http.post(
             f"{deps.app_base_url}/api/v1/agent/workspace",
             headers=_headers(deps),
-            json={"workflow": workflow, "ref": ref},
+            json={"workflow": model or workflow, "ref": ref},
         )
     except httpx.HTTPError as e:
         return {"error": f"Could not create the workspace: {e}"}
     if response.is_success:
-        return json_dict(response)
+        body = json_dict(response)
+        if body.get("monitor_id") is not None:
+            monitor_id = body["monitor_id"]
+            halt_turn(
+                deps, f"monitor {monitor_id} armed on task {WORKSPACE_CLONE_TASK_NAME}"
+            )
+        return body
     # Only the workspace-exists 409 means a prior call materialized it. Other 409s
     # (e.g. a pin conflict) must surface as errors, so match its exact phrase.
     detail = _back_channel_error(response)
@@ -134,7 +156,13 @@ async def list_workflow_configs_impl(deps: TurnDeps) -> dict[str, Any]:
         return {"error": f"Could not list workflow configs: {e}"}
     if response.is_success:
         return json_dict(response)
-    return {"error": _back_channel_error(response)}
+    detail = _back_channel_error(response)
+    if (
+        response.status_code == HTTPStatus.CONFLICT
+        and detail == WORKSPACE_NOT_READY_DETAIL
+    ):
+        return await workspace_not_ready(deps)
+    return {"error": detail}
 
 
 async def activate_skill_impl(deps: TurnDeps, skill: str) -> dict[str, Any]:
@@ -243,12 +271,26 @@ async def snakemake_impl(
     except httpx.HTTPError as e:
         return {"error": f"Could not dispatch the run: {e}"}
     if response.is_success:
-        return json_dict(response)
+        body = json_dict(response)
+        if body.get("monitor_id") is not None:
+            halt_turn(deps, f"monitor {body['monitor_id']} armed on run {body['name']}")
+        return body
     return {"error": _back_channel_error(response)}
 
 
+# A run past one of these never moves again, so a monitor watching it has
+# either already fired or never will.
+_TERMINAL_RUN_STATUSES = frozenset({"COMPLETED", "FAILED", "CANCELLED", "CRASHED"})
+
+
 async def get_run_status_impl(deps: TurnDeps, run_id: str) -> dict[str, Any]:
-    """Fetch a dispatched run's status through the app."""
+    """Fetch a dispatched run's status through the app.
+
+    A non-terminal status on a run `deps.monitors` already watches halts the
+    turn instead of returning, so the model never polls a monitored run
+    itself. A non-terminal status on an unmonitored run adds a hint to call
+    `monitor` instead of halting, since nothing is watching it yet.
+    """
     try:
         response = await deps.http.get(
             f"{deps.app_base_url}/api/v1/agent/runs/{run_id}",
@@ -256,9 +298,58 @@ async def get_run_status_impl(deps: TurnDeps, run_id: str) -> dict[str, Any]:
         )
     except httpx.HTTPError as e:
         return {"error": f"Could not fetch run status: {e}"}
+    if not response.is_success:
+        return {"error": _back_channel_error(response)}
+    body = json_dict(response)
+    if body.get("status") not in _TERMINAL_RUN_STATUSES:
+        server_run_id = body.get("run_id", run_id)
+        armed = deps.monitors.armed if deps.monitors is not None else []
+        monitor = next(
+            (m for m in armed if m.kind == "run" and m.subject_id == server_run_id),
+            None,
+        )
+        if monitor is not None:
+            halt_turn(deps, f"monitor {monitor.id} armed on run {monitor.name}")
+        else:
+            body["hint"] = f"call monitor({server_run_id}) to be woken when it settles"
+    return body
+
+
+async def monitor_impl(
+    deps: TurnDeps,
+    subject_id: str,
+    timeout: int | None = None,  # noqa: ASYNC109 seconds, wire field, not asyncio
+) -> dict[str, Any]:
+    """Arm an explicit watch over a run or task through the app."""
+    try:
+        response = await deps.http.post(
+            f"{deps.app_base_url}/api/v1/agent/monitors",
+            headers=_headers(deps),
+            json={"subject_id": subject_id, "timeout": timeout},
+        )
+    except httpx.HTTPError as e:
+        return {"error": f"Could not arm the monitor: {e}"}
     if response.is_success:
-        return json_dict(response)
+        body = json_dict(response)
+        halt_turn(deps, f"monitor {body['id']} armed on {body['kind']} {body['name']}")
+        return body
     return {"error": _back_channel_error(response)}
+
+
+async def query_network_impl(deps: TurnDeps, network: str, sql: str) -> dict[str, Any]:
+    """Run a read-only SQL SELECT against a network's record through the app."""
+    try:
+        response = await deps.http.post(
+            f"{deps.app_base_url}/api/v1/agent/networks/{network}/query",
+            headers=_headers(deps),
+            json={"sql": sql},
+        )
+    except httpx.HTTPError as e:
+        msg = f"Could not query the network: {e}"
+        raise ModelRetry(msg) from e
+    if not response.is_success:
+        raise ModelRetry(back_channel_error(response))
+    return json_dict(response)
 
 
 async def run_python_impl(deps: TurnDeps, script: str) -> dict[str, Any]:
@@ -313,10 +404,37 @@ async def run_shell_impl(deps: TurnDeps, command: str) -> dict[str, Any]:
     return await _run_exec(deps, exec_config, ["/bin/sh", "-c", command], root)
 
 
-async def read_file_impl(deps: TurnDeps, path: str) -> str:
-    """Read a project-dir file, capped at the configured output size."""
+def _check_scope(
+    target: Path, root: Path, scope: tuple[str, ...], *, kind: Literal["read", "write"]
+) -> None:
+    """Reject `target` outside a subagent's scope. Empty scope is unrestricted.
+
+    `target` is already resolved (by `_safe_path`); this is the one place
+    that relativizes it against `root` for the scope check, instead of each
+    call site repeating the expression.
+    """
+    if not scope:
+        return
+    path = target.relative_to(root.resolve()).as_posix()
+    prefixes = tuple(p.rstrip("/") for p in scope)
+    if any(path == prefix or path.startswith(f"{prefix}/") for prefix in prefixes):
+        return
+    granted = ", ".join(f"{prefix}/" for prefix in prefixes)
+    msg = f"Path {path!r} is outside this subagent's {kind} scope (granted: {granted})."
+    raise ModelRetry(msg)
+
+
+async def read_file_impl(
+    deps: TurnDeps, path: str, *, scope: tuple[str, ...] = ()
+) -> str:
+    """Read a project-dir file, capped at the configured output size.
+
+    `scope` restricts the path to a set of prefixes (a subagent grant).
+    Empty means unrestricted.
+    """
     exec_config, root = _require_project_dir(deps)
     target = _safe_path(root, path)
+    _check_scope(target, root, scope, kind="read")
     cap = exec_config.output_cap
     try:
         # read one byte past the cap so a huge artifact never goes fully resident
@@ -330,10 +448,17 @@ async def read_file_impl(deps: TurnDeps, path: str) -> str:
     return data.decode(errors="replace")
 
 
-async def write_file_impl(deps: TurnDeps, path: str, content: str) -> dict[str, Any]:
-    """Write a project-dir file, creating parent directories inside it."""
+async def write_file_impl(
+    deps: TurnDeps, path: str, content: str, *, scope: tuple[str, ...] = ()
+) -> dict[str, Any]:
+    """Write a project-dir file, creating parent directories inside it.
+
+    `scope` restricts the path to a set of prefixes (a subagent grant).
+    Empty means unrestricted.
+    """
     _, root = _require_project_dir(deps)
     target = _safe_path(root, path)
+    _check_scope(target, root, scope, kind="write")
     target.parent.mkdir(parents=True, exist_ok=True)
     data = content.encode()
     target.write_bytes(data)
@@ -341,11 +466,21 @@ async def write_file_impl(deps: TurnDeps, path: str, content: str) -> dict[str, 
 
 
 async def edit_file_impl(
-    deps: TurnDeps, path: str, old_string: str, new_string: str
+    deps: TurnDeps,
+    path: str,
+    old_string: str,
+    new_string: str,
+    *,
+    scope: tuple[str, ...] = (),
 ) -> dict[str, Any]:
-    """Replace the single occurrence of old_string in a project-dir file."""
+    """Replace the single occurrence of old_string in a project-dir file.
+
+    `scope` restricts the path to a set of prefixes (a subagent grant).
+    Empty means unrestricted.
+    """
     _, root = _require_project_dir(deps)
     target = _safe_path(root, path)
+    _check_scope(target, root, scope, kind="write")
     try:
         content = target.read_text()
     except OSError as e:

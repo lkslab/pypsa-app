@@ -16,6 +16,7 @@ import { useMemo } from "react"
 import { create } from "zustand"
 import { persist } from "zustand/middleware"
 import { matchPath } from "react-router"
+import { encodeUrlPath } from "@/lib/url-path"
 
 /**
  * The artifacts the workspace can hold as tabs. A file tab is a read-only view
@@ -44,15 +45,21 @@ export type TabDescriptor =
 export type AddressableField =
   | "component"
   | "row"
-  | "mode"
   | "view"
   | "carrier"
   | "section"
   | "job"
-  | "preset"
-  | "buses"
-  | "branches"
+  | "size"
+  | "buscolor"
+  | "width"
+  | "branchcolor"
+  | "buscmap"
+  | "branchcmap"
+  | "flow"
+  | "pie"
+  | "split"
   | "scale"
+  | "t"
 
 export interface TabEntry {
   key: string
@@ -97,16 +104,26 @@ export const tabKey = (d: TabDescriptor): string =>
                 ? "figures"
                 : "changes"
 
-/** Encode each segment but keep the slashes, so the path stays a real path. */
-export const encodePath = (path: string): string => path.split("/").map(encodeURIComponent).join("/")
-
 /**
  * Addressable fields whose change is a history entry (like switching a page),
  * as opposed to a refinement of the current one (like selecting a row).
  */
 const PUSH_FIELDS: Record<TabDescriptor["kind"], AddressableField[]> = {
-  network: ["view", "carrier", "preset", "buses", "branches", "scale"],
-  report: ["mode"],
+  network: [
+    "view",
+    "carrier",
+    "size",
+    "buscolor",
+    "width",
+    "branchcolor",
+    "buscmap",
+    "branchcmap",
+    "flow",
+    "pie",
+    "split",
+    "scale",
+  ],
+  report: [],
   changes: [],
   run: [],
   figures: [],
@@ -125,6 +142,19 @@ const isEntry = (e: unknown): e is TabEntry =>
 
 const str = (v: unknown) => (typeof v === "string" && v ? v : null)
 
+/** `decodeURIComponent`, falling back to the raw value on a malformed escape
+ * (a stray `%` in a filename, e.g. `50%.md`), the same fallback convention
+ * react-router's own path decoding uses. `resolveTab` runs inside `UrlSync`,
+ * which renders above the app's only `ErrorBoundary`, so a throw here would
+ * white-screen the whole shell instead of just showing the wrong-looking path. */
+function safeDecodeURIComponent(value: string): string {
+  try {
+    return decodeURIComponent(value)
+  } catch {
+    return value
+  }
+}
+
 /** Serialize a tab's stored addressable state back into a URL. Inverse of resolveTab. */
 export function tabPath(projectId: string, entry: TabEntry): string {
   const { desc, state } = entry
@@ -133,20 +163,14 @@ export function tabPath(projectId: string, entry: TabEntry): string {
   if (desc.kind === "figures") return `${base}/figures`
   if (desc.kind === "context") return `${base}/context/${encodeURIComponent(desc.sessionId)}`
   if (desc.kind === "knowledge") {
-    const path = `${base}/knowledge/${encodeURIComponent(desc.sessionId)}/${encodePath(desc.path)}`
+    const path = `${base}/knowledge/${encodeURIComponent(desc.sessionId)}/${encodeUrlPath(desc.path)}`
     return desc.query ? `${path}?${desc.query}` : path
   }
   if (desc.kind === "file") {
-    const path = `${base}/files/${encodePath(desc.path)}`
+    const path = `${base}/files/${encodeUrlPath(desc.path)}`
     return desc.sessionId ? `${path}?session=${encodeURIComponent(desc.sessionId)}` : path
   }
-  if (desc.kind === "report") {
-    const mode = str(state.mode)
-    const params = new URLSearchParams()
-    if (mode && mode !== "live") params.set("mode", mode)
-    const query = params.toString()
-    return query ? `${base}/reports/${desc.reportId}?${query}` : `${base}/reports/${desc.reportId}`
-  }
+  if (desc.kind === "report") return `${base}/reports/${desc.reportId}`
   if (desc.kind === "run") {
     const section = str(state.section)
     const job = str(state.job)
@@ -161,18 +185,32 @@ export function tabPath(projectId: string, entry: TabEntry): string {
   const row = str(state.row)
   const view = str(state.view)
   const carrier = str(state.carrier)
-  const preset = str(state.preset)
-  const buses = str(state.buses)
-  const branches = str(state.branches)
+  const size = str(state.size)
+  const buscolor = str(state.buscolor)
+  const width = str(state.width)
+  const branchcolor = str(state.branchcolor)
+  const buscmap = str(state.buscmap)
+  const branchcmap = str(state.branchcmap)
+  const flow = str(state.flow)
+  const pie = str(state.pie)
+  const split = str(state.split)
   const scale = str(state.scale)
+  const t = str(state.t)
   if (component) params.set("component", component)
   if (row) params.set("row", row)
   if (view && view !== "map") params.set("view", view)
   if (carrier) params.set("carrier", carrier)
-  if (preset && preset !== "capacity") params.set("preset", preset)
-  if (buses && buses !== "optimal_capacity") params.set("buses", buses)
-  if (branches && branches !== "optimal_capacity") params.set("branches", branches)
+  if (size) params.set("size", size)
+  if (buscolor) params.set("buscolor", buscolor)
+  if (width) params.set("width", width)
+  if (branchcolor) params.set("branchcolor", branchcolor)
+  if (buscmap) params.set("buscmap", buscmap)
+  if (branchcmap) params.set("branchcmap", branchcmap)
+  if (flow) params.set("flow", flow)
+  if (pie === "0") params.set("pie", "0")
+  if (split === "1") params.set("split", "1")
   if (scale && scale !== "1") params.set("scale", scale)
+  if (t) params.set("t", t)
   const query = params.toString()
   return query ? `${base}/networks/${desc.networkId}?${query}` : `${base}/networks/${desc.networkId}`
 }
@@ -219,6 +257,9 @@ export function resolveTab(pathname: string, search = ""): ResolvedTab | null {
       addressable: {},
     }
   }
+  // A splat, not a single `:id` segment, a project file's path is its own
+  // identity and may be nested (react-router does not decode it for us, so
+  // this is the one place that undoes `encodeUrlPath`).
   const file = matchPath("/projects/:projectId/files/*", pathname)
   if (file?.params.projectId && file.params["*"]) {
     const session = q.get("session")
@@ -226,7 +267,7 @@ export function resolveTab(pathname: string, search = ""): ResolvedTab | null {
       projectId: file.params.projectId,
       desc: {
         kind: "file",
-        path: decodeURIComponent(file.params["*"]),
+        path: safeDecodeURIComponent(file.params["*"]),
         ...(session ? { sessionId: session } : {}),
       },
       addressable: {},
@@ -237,7 +278,7 @@ export function resolveTab(pathname: string, search = ""): ResolvedTab | null {
     return {
       projectId: report.params.projectId,
       desc: { kind: "report", reportId: report.params.id },
-      addressable: { mode: q.get("mode") },
+      addressable: {},
     }
   }
   const run = matchPath("/projects/:projectId/runs/:id", pathname)
@@ -258,10 +299,17 @@ export function resolveTab(pathname: string, search = ""): ResolvedTab | null {
         row: q.get("row"),
         view: q.get("view"),
         carrier: q.get("carrier"),
-        preset: q.get("preset"),
-        buses: q.get("buses"),
-        branches: q.get("branches"),
+        size: q.get("size"),
+        buscolor: q.get("buscolor"),
+        width: q.get("width"),
+        branchcolor: q.get("branchcolor"),
+        buscmap: q.get("buscmap"),
+        branchcmap: q.get("branchcmap"),
+        flow: q.get("flow"),
+        pie: q.get("pie"),
+        split: q.get("split"),
         scale: q.get("scale"),
+        t: q.get("t"),
       },
     }
   }

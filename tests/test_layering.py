@@ -1,10 +1,17 @@
-"""Structural layering rules, pinned so they cannot drift back.
+"""Structural layering rules the `[tool.importlinter]` contract syntax cannot
+express, pinned so they cannot drift back.
+
+Import-direction rules (which layer may import which, which packages a
+module may never reach into) now live in `[tool.importlinter]` in
+`pyproject.toml`, enforced by the `lint-imports` pre-commit hook. Only rules
+that need something finer than an import edge stay here: a bare-name/attr
+scan for a setting that must be confined to specific files, or a route
+module's own import-allowlist.
 
 `imports_of` is the one primitive every rule here is built from: an AST walk
 over a module's `import`/`from ... import` statements, so a rule is checked
 without actually importing the module (and paying for its side effects, or
-requiring its optional dependencies to be installed) under test. Later tasks
-in this phase add more rules against the same helper.
+requiring its optional dependencies to be installed) under test.
 """
 
 from __future__ import annotations
@@ -17,19 +24,6 @@ SRC_ROOT = Path(__file__).resolve().parent.parent / "src"
 PYPSA_APP_ROOT = SRC_ROOT / "pypsa_app"
 BACKEND_ROOT = SRC_ROOT / "pypsa_app" / "backend"
 SNAKEDISPATCH_ROOT = SRC_ROOT / "snakedispatch"
-
-# Layers below the API: none of them may know FastAPI exists, or reach up into
-# the routing layer that translates a DomainError to HTTP.
-LOWER_LAYERS = (
-    "services",
-    "tasks",
-    "filters",
-    "utils",
-    "schemas",
-    "observability",
-    "referee",
-    "process",
-)
 
 
 def imports_of(path: Path) -> set[str]:
@@ -83,21 +77,6 @@ def _matches(modules: set[str], *prefixes: str) -> set[str]:
     }
 
 
-def test_lower_layers_never_import_the_api_layer_or_fastapi() -> None:
-    """Services, tasks, filters, utils, schemas, observability, referee and
-    process are below the API: they raise DomainError subclasses and never
-    see fastapi.HTTPException, Request or Depends.
-    """
-    offenders = {
-        str(path.relative_to(BACKEND_ROOT)): hits
-        for package in LOWER_LAYERS
-        for path in _python_files(package)
-        for hits in [_matches(imports_of(path), "fastapi", "pypsa_app.backend.api")]
-        if hits
-    }
-    assert not offenders, offenders
-
-
 # The only route module a route may import: the shared turn-token dependency
 # every agent back-channel route takes, one level below the resource routes
 # that use it.
@@ -122,7 +101,7 @@ def test_routes_never_import_other_route_modules() -> None:
     assert not offenders, offenders
 
 
-# The workdir path is resolved exactly once, in project_workdir.py. Everywhere
+# The workdir path is resolved exactly once, in projects/workdir.py. Everywhere
 # else derives it from a value that module already handed back (a Project's
 # resolved dir, an HpcRunSpec's workdir, a ProjectDirInfo's workdir), never
 # from these raw settings again.
@@ -130,7 +109,7 @@ _WORKDIR_ROOT_NAMES = frozenset({"projects_path", "projects_root", "workdir_root
 _WORKDIR_ROOT_ALLOWED_FILES = frozenset(
     {
         "pypsa_app/backend/settings.py",
-        "pypsa_app/backend/services/project_workdir.py",
+        "pypsa_app/backend/services/projects/workdir.py",
     }
 )
 
@@ -139,14 +118,14 @@ _RUNS_PATH_NAME = frozenset({"runs_path"})
 _RUNS_PATH_ALLOWED_FILES = frozenset(
     {
         "pypsa_app/backend/settings.py",
-        "pypsa_app/backend/services/run_storage.py",
+        "pypsa_app/backend/services/runs/storage.py",
     }
 )
 
 
 def test_runs_path_is_confined_to_settings_and_run_storage() -> None:
     """`runs_path` never appears outside the two modules allowed to read it:
-    `run_storage.py` is the only reader, every caller goes through a run id
+    `runs/storage.py` is the only reader, every caller goes through a run id
     instead (`run_dir`, `console_log_path`, ...)."""
     offenders = {
         str(path.relative_to(SRC_ROOT)): hits
@@ -158,7 +137,7 @@ def test_runs_path_is_confined_to_settings_and_run_storage() -> None:
     assert not offenders, offenders
 
 
-def test_workdir_root_names_are_confined_to_settings_and_project_workdir() -> None:
+def test_workdir_root_names_are_confined_to_settings_and_projects_workdir() -> None:
     """`projects_path`/`projects_root`/`workdir_root` never appear outside the
     two modules allowed to read them, across the whole backend, the agent
     service, and snakedispatch.
@@ -179,43 +158,87 @@ def test_workdir_root_names_are_confined_to_settings_and_project_workdir() -> No
     assert not offenders, offenders
 
 
-# Only the local adapter may reach into the launcher's own internals; every
-# other module reaches the launcher through the ComputeBackend seam
-# (snakedispatch.models and snakedispatch.control carry no such internals and
-# are unrestricted).
-_LAUNCHER_INTERNAL_MODULES = (
-    "snakedispatch.backend",
-    "snakedispatch.transports",
-    "snakedispatch.transport",
-    "snakedispatch.config",
-)
-_LOCAL_ADAPTER_FILE = "pypsa_app/backend/services/compute/local.py"
+_MONITOR_WRITER_ALLOWED_FILE = "pypsa_app/backend/services/agent/monitors.py"
 
 
-def test_launcher_internals_are_confined_to_the_local_adapter() -> None:
-    """`snakedispatch.backend`/`transports`/`transport`/`config` appear only
-    in the local `ComputeBackend` adapter. Everywhere else in `pypsa_app`
-    speaks the launcher only through the `ComputeBackend` protocol.
+def _monitor_write_calls(path: Path) -> set[str]:
+    """The `ast.Call` sites in `path` that construct or write an `AgentMonitor`,
+    either `AgentMonitor(...)` or `update`, `delete` or `insert` called with
+    the bare name `AgentMonitor` as first positional argument. A
+    `select(AgentMonitor)` read never matches.
+    """
+    tree = ast.parse(path.read_text(), filename=str(path))
+    hits: set[str] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name):
+            continue
+        if node.func.id == "AgentMonitor":
+            hits.add("AgentMonitor(...)")
+        elif (
+            node.func.id in ("update", "delete", "insert")
+            and node.args
+            and isinstance(node.args[0], ast.Name)
+            and node.args[0].id == "AgentMonitor"
+        ):
+            hits.add(f"{node.func.id}(AgentMonitor)")
+    return hits
+
+
+def test_monitor_rows_are_written_only_by_monitors() -> None:
+    """`services/agent/monitors.py` is the only module allowed to construct or
+    write an `AgentMonitor` row. A new writer elsewhere, or one that regresses
+    back to `resume.py`, is caught here instead of drifting back silently. A
+    `select(AgentMonitor)` read stays allowed everywhere.
     """
     offenders = {
         str(path.relative_to(SRC_ROOT)): hits
         for path in sorted(PYPSA_APP_ROOT.rglob("*.py"))
-        if str(path.relative_to(SRC_ROOT)) != _LOCAL_ADAPTER_FILE
-        for hits in [_matches(imports_of(path), *_LAUNCHER_INTERNAL_MODULES)]
+        if str(path.relative_to(SRC_ROOT)) != _MONITOR_WRITER_ALLOWED_FILE
+        for hits in [_monitor_write_calls(path)]
         if hits
     }
     assert not offenders, offenders
 
 
-def test_launcher_never_imports_the_app() -> None:
-    """The launcher (`src/snakedispatch`) is a standalone service. `pypsa_app`
-    imports it, never the other way round, and it never reaches into the
-    assistant's `agent` package either.
+_TURN_OPENER_ALLOWED_FILES = frozenset(
+    {
+        "pypsa_app/backend/services/agent/turns.py",
+        "pypsa_app/backend/services/agent/resume.py",
+        "pypsa_app/backend/services/agent/subagents.py",
+        # The browser's figure render-failure report lands as an event message
+        # (no turn opened), so the next turn's history carries it.
+        "pypsa_app/backend/services/agent/figures.py",
+    }
+)
+
+
+def _agent_message_constructor_calls(path: Path) -> set[str]:
+    """Every `ast.Call` in `path` that is `AgentMessage(...)`."""
+    tree = ast.parse(path.read_text(), filename=str(path))
+    hits: set[str] = set()
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "AgentMessage"
+        ):
+            hits.add("AgentMessage(...)")
+    return hits
+
+
+def test_agent_messages_are_created_only_by_turn_openers() -> None:
+    """`AgentMessage(...)` is constructed only where a turn is opened, in
+    `turns.py` (a posted turn), `resume.py` (a resume turn) and `subagents.py`
+    (a child dispatch), plus `figures.py`'s render-failure event. A new
+    construction site anywhere else, or one that regresses back to
+    `session.py` now that `open_turn` moved out of it, is caught here instead
+    of drifting back silently.
     """
     offenders = {
         str(path.relative_to(SRC_ROOT)): hits
-        for path in sorted(SNAKEDISPATCH_ROOT.rglob("*.py"))
-        for hits in [_matches(imports_of(path), "pypsa_app", "agent")]
+        for path in sorted(PYPSA_APP_ROOT.rglob("*.py"))
+        if str(path.relative_to(SRC_ROOT)) not in _TURN_OPENER_ALLOWED_FILES
+        for hits in [_agent_message_constructor_calls(path)]
         if hits
     }
     assert not offenders, offenders

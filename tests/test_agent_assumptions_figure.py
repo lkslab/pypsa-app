@@ -15,8 +15,8 @@ import pytest
 import yaml
 
 from pypsa_app.backend.services.agent import assumptions_figure as af
-from pypsa_app.backend.services.agent.figure_spec import validate_figure
 from pypsa_app.backend.services.agent.figure_templates import CapacityFactor
+from pypsa_app.backend.services.figure_spec import validate_figure
 
 COSTS = Path(__file__).parent / "fixtures" / "costs"
 COSTS_CFG = {

@@ -11,10 +11,10 @@ export function TextLines({ text }: { text: string }) {
     return <pre className="px-4 py-3 font-mono text-xs leading-5 whitespace-pre">{text}</pre>
   }
   return (
-    <div className="grid grid-cols-[auto_1fr] px-2 py-3 font-mono text-xs leading-5">
+    <div className="px-2 py-3 font-mono text-xs leading-5">
       {lines.map((line, i) => (
-        <div key={i} className="contents">
-          <span className="pr-4 text-right text-muted-foreground/60 select-none tabular-nums">{i + 1}</span>
+        <div key={i} className="flex">
+          <span className="w-10 shrink-0 pr-4 text-right text-muted-foreground/60 select-none tabular-nums">{i + 1}</span>
           <span className="whitespace-pre">{line}</span>
         </div>
       ))}

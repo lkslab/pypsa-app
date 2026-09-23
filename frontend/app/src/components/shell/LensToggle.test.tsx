@@ -14,10 +14,9 @@ const CHANGES_LENSES: LensOption<"summary" | "diff">[] = [
   { id: "diff", label: "Diff", icon: GitCompareArrows },
 ]
 
-const REPORT_LENSES: LensOption<"read" | "live" | "source">[] = [
-  { id: "read", label: "Read" },
-  { id: "live", label: "Live" },
-  { id: "source", label: "Source" },
+const CONFIG_LENSES: LensOption<"deviations" | "raw">[] = [
+  { id: "deviations", label: "Deviations" },
+  { id: "raw", label: "Raw" },
 ]
 
 describe("LensToggle", () => {
@@ -49,9 +48,9 @@ describe("LensToggle", () => {
 
   it("renders label-only options without an icon", () => {
     const { container } = render(
-      <LensToggle options={REPORT_LENSES} value="read" onChange={() => {}} />,
+      <LensToggle options={CONFIG_LENSES} value="deviations" onChange={() => {}} />,
     )
-    expect(screen.getByRole("button", { name: "Read" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Deviations" })).toBeInTheDocument()
     expect(container.querySelector("svg")).toBeNull()
   })
 })

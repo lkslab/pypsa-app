@@ -20,7 +20,7 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.referee.specs import specs_scaffold
 from pypsa_app.backend.services.agent import turns
 from pypsa_app.backend.services.agent.stage import session_stage, study_stage
-from pypsa_app.backend.services.project_workdir import (
+from pypsa_app.backend.services.projects.workdir import (
     create_session_dir,
     project_dir,
     submission_file_relpath,

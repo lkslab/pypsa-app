@@ -28,12 +28,14 @@ from agent.interview import (
     project_instructions_text,
     study_instructions,
 )
+from agent.plot_tools import plot_toolset
 from agent.project_tools import project_toolset, workspace_enabled
 from agent.report_tools import report_toolset
 from agent.run_tools import run_toolset
 from agent.runner_tools import runner_toolset
 from agent.scope_tools import scope_toolset
 from agent.skills import skill_descriptions
+from agent.subagents import dispatch_toolset
 from agent.workdir import (
     _project_dir_path,
     attach_figure_impl,
@@ -44,18 +46,42 @@ logger = logging.getLogger(__name__)
 
 INSTRUCTIONS = CONSULTANT + "\nSkills the user can activate:\n" + skill_descriptions()
 
+# Per-turn ceiling on tool calls (loop.py wires this into UsageLimits), a
+# backstop against a model stuck re-calling tools instead of ending its turn.
+TOOL_CALL_BUDGET = 25
+
+
+async def tools_available(
+    ctx: RunContext[TurnDeps],
+    tool_def: ToolDefinition,  # noqa: ARG001 filter signature
+) -> bool:
+    """Hide every tool once a halt fires, for the rest of the turn.
+
+    A tool that finds a pending or not-ready result on a monitored subject
+    calls `halt_turn`, so the model gets exactly one more request (tools
+    stripped) to write its message and the run ends there instead of
+    polling. Shared with Bob (`agent.bob`), whose toolsets take the same gate.
+    """
+    return ctx.deps.halt is None
+
+
 agent: Agent[TurnDeps, str] = Agent(
     deps_type=TurnDeps,
     instructions=INSTRUCTIONS,
     toolsets=[
-        scope_toolset,
-        run_toolset,
-        artifact_toolset,
-        bundle_toolset,
-        runner_toolset,
-        check_toolset,
-        report_toolset,
-        project_toolset,
+        ts.filtered(tools_available)
+        for ts in (
+            scope_toolset,
+            run_toolset,
+            artifact_toolset,
+            bundle_toolset,
+            runner_toolset,
+            check_toolset,
+            report_toolset,
+            project_toolset,
+            dispatch_toolset,
+            plot_toolset,
+        )
     ],
 )
 
@@ -63,8 +89,10 @@ agent: Agent[TurnDeps, str] = Agent(
 async def _chat_only(
     ctx: RunContext[TurnDeps], tool_def: ToolDefinition
 ) -> ToolDefinition | None:
-    """Hide `save_report` in a project session, where report.md is the report."""
-    return tool_def if ctx.deps.project is None else None
+    """Hide `save_report` in a project session, where report.md is the report,
+    and once a halt fired."""
+    deps = ctx.deps
+    return tool_def if deps.project is None and deps.halt is None else None
 
 
 async def _exec_enabled(
@@ -77,7 +105,8 @@ async def _exec_enabled(
     """
     deps = ctx.deps
     active = (
-        deps.exec_config is not None
+        deps.halt is None
+        and deps.exec_config is not None
         and deps.project is not None
         and deps.project.stage == "post-oracle"
     )
@@ -111,6 +140,46 @@ agent.instructions(chat_instructions)
 def session_instructions(ctx: RunContext[TurnDeps]) -> str:
     """Extra instructions the user set for this session."""
     return ctx.deps.instructions or ""
+
+
+def monitor_notice(deps: TurnDeps) -> str:
+    """Tell the model what it is already watching and what settled since its
+    last turn, so it never re-arms a monitor already waking this session and
+    never misses a watch that cleared without its own delivery turn. Once a
+    tool has halted the turn, appends the halt notice that strips every tool
+    from the model's next (and last) request this turn.
+
+    Takes `TurnDeps` directly (not a `RunContext`) so a subagent's own
+    instructions function (`subagent_tools._monitor_instructions`) can call it
+    straight off `ctx.deps.turn` without fabricating a `RunContext`.
+    """
+    monitors = deps.monitors
+    lines: list[str] = []
+    if monitors is not None and (monitors.armed or monitors.notes):
+        if monitors.armed:
+            lines.append(
+                "Armed monitors, already waking this session, never re-arm one:"
+            )
+            lines += [
+                f"- {m.kind} {m.name}, id {m.subject_id}, monitor {m.id}, "
+                f"armed {m.started_at}, deadline {m.deadline or 'none'}"
+                for m in monitors.armed
+            ]
+        if monitors.notes:
+            lines.append("Since your last turn:")
+            lines += [f"- {note}" for note in monitors.notes]
+    if deps.halt is not None:
+        lines.append(
+            f"Tools are off for the rest of this turn: {deps.halt}. "
+            "Tell the user what is running and end your reply."
+        )
+    return "\n".join(lines)
+
+
+@agent.instructions
+def monitor_instructions(ctx: RunContext[TurnDeps]) -> str:
+    """The consultant-side wiring for `monitor_notice`, see it for the wording."""
+    return monitor_notice(ctx.deps)
 
 
 @agent.tool(prepare=_chat_only)

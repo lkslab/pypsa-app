@@ -166,7 +166,7 @@ mechanisms this phase ships:
 
 ## Membership management
 
-`services/project_members.py` is the only place that writes a `ProjectMember` row;
+`services/projects/members.py` is the only place that writes a `ProjectMember` row;
 its five operations are exposed one-to-one by `api/routes/project_members.py`, all
 mounted under `/api/v1/projects/{project_id}`:
 
@@ -195,7 +195,7 @@ caller is demoting or removing themselves as the sole remaining owner.
 
 ## Compute backend access
 
-`services/run_dispatch.py::get_user_backends` is the single source of which
+`services/runs/dispatch.py::get_user_backends` is the single source of which
 `SnakedispatchBackend` rows a user may run against, and both the listing route
 (`GET /api/v1/runs/backends`) and run creation (`POST /api/v1/runs/`, via
 `resolve_run_target`) call it rather than querying backends directly:
@@ -223,9 +223,9 @@ Six events, each carrying `actor_id` plus the fields below:
 
 | Event | Emitted by | Extra fields |
 |---|---|---|
-| `member.added` | `project_members.add_member` | `project_id`, `subject_id`, `role` |
-| `member.role_changed` | `project_members.change_role` | `project_id`, `subject_id`, `role`, `old_role` |
-| `member.removed` | `project_members.remove_member` | `project_id`, `subject_id`, `role` |
+| `member.added` | `members.add_member` | `project_id`, `subject_id`, `role` |
+| `member.role_changed` | `members.change_role` | `project_id`, `subject_id`, `role`, `old_role` |
+| `member.removed` | `members.remove_member` | `project_id`, `subject_id`, `role` |
 | `project.visibility_changed` | `project.update_project`, only when the flag actually flips | `project_id`, `instance_visible` |
 | `admin.override` | `api/deps.py::audit_admin_override` (see above) | `project_id`, `action` |
 | `backend.allowlist_changed` | `users.set_backend_allowlist`, only when the set actually changed | `backend_id`, `added`, `removed` |

@@ -23,8 +23,8 @@ from agent.diagnostician import (
     run_diagnostician,
 )
 from agent.executor import ExecResult
+from agent.nested_agents import SUBAGENTS
 from agent.schemas import ExecConfig, ProjectDirInfo
-from agent.subagents import SUBAGENTS
 
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 RUN_ID = "8a3a2e6e-0000-0000-0000-000000000000"

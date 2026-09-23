@@ -18,7 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.models import SnakedispatchBackend
-from pypsa_app.backend.services.backend_registry import (
+from pypsa_app.backend.services.runs.backend_registry import (
     LOCAL_BACKEND_NAME,
     LOCAL_BACKEND_URL,
     BackendRegistry,

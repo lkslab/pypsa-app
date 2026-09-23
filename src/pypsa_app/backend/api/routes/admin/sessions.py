@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session, joinedload
 from pypsa_app.backend.api.deps import (
     audit_admin_override,
     get_db,
+    get_turn_registry,
     require_permission,
 )
 from pypsa_app.backend.models import (
@@ -32,6 +33,7 @@ from pypsa_app.backend.services.agent.session import (
     delete_agent_session,
     list_sessions_page,
 )
+from pypsa_app.backend.services.agent.turns import TurnRegistry
 from pypsa_app.backend.settings import settings
 
 router = APIRouter()
@@ -64,12 +66,17 @@ def list_all_sessions(
 
 
 @router.delete("/sessions/{session_id}", status_code=204)
-def delete_session_admin(
+async def delete_session_admin(
     session_id: UUID,
     db: Annotated[Session, Depends(get_db)],
     admin: Annotated[User, Depends(require_permission(Permission.PROJECTS_MANAGE_ALL))],
+    turns: Annotated[TurnRegistry, Depends(get_turn_registry)],
 ) -> None:
-    """Delete any assistant session (admin only)."""
+    """Delete any assistant session (admin only).
+
+    Async so task.cancel() runs on the event loop that owns the task, same
+    reason as the agent-facing cancel/delete routes.
+    """
     agent_session = _load_session(db, session_id)
 
     access = effective_role(
@@ -82,5 +89,5 @@ def delete_session_admin(
     if access.via_admin or not satisfies(access, ProjectRole.EDITOR):
         audit_admin_override(admin, agent_session.project, action="delete session")
 
-    delete_agent_session(agent_session, db)
+    delete_agent_session(agent_session, db, turns)
     logger.info("Session deleted by admin: %s by %s", session_id, admin.username)

@@ -26,8 +26,8 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.permissions import has_permission
 from pypsa_app.backend.policy import Access, effective_role, satisfies
 from pypsa_app.backend.services.agent.turns import TurnRegistry
-from pypsa_app.backend.services.backend_registry import BackendRegistry
-from pypsa_app.backend.services.project import ensure_personal_project
+from pypsa_app.backend.services.projects.project import ensure_personal_project
+from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import settings
 
 
@@ -254,6 +254,28 @@ def require_network(
     return _dep
 
 
+def viewable_network(db: Session, user: User, network_id: UUID) -> Network | None:
+    """`network_id`'s row when `user` holds any role on its project, else `None`.
+
+    A trimmed `require_network`: no `Request`/audit-override machinery, and it
+    never raises - a missing network and one the caller is refused come back
+    identically as `None`, so a route calling it directly (`network_id`
+    usually comes from a request body here, not the path, so there is no
+    `Path`-bound dependency to hang this off) turns either into the same 404.
+    """
+    network = load_network(db, network_id)
+    if network is None:
+        return None
+    access = effective_role(
+        user,
+        network.project,
+        instance_visible_enabled=settings.sharing_instance_visible_enabled,
+    )
+    if access.role is None:
+        return None
+    return network
+
+
 def load_networks(
     db: Session,
     network_ids: list[str],
@@ -296,14 +318,11 @@ def load_networks(
 
 
 def load_report(db: Session, report_id: UUID) -> Report | None:
-    """A report with its project's membership rows and its networks."""
+    """A report with its project's membership rows."""
     return (
         db.scalars(
             select(Report)
-            .options(
-                joinedload(Report.project).selectinload(Project.members),
-                joinedload(Report.networks),
-            )
+            .options(joinedload(Report.project).selectinload(Project.members))
             .where(Report.id == report_id)
         )
         .unique()
@@ -453,4 +472,5 @@ __all__ = [
     "require_run",
     "resolve_access",
     "resolve_owner_project",
+    "viewable_network",
 ]

@@ -238,7 +238,7 @@ def test_subagents_index_names_each_with_its_tools() -> None:
     doc = _doc("subagents")
 
     assert doc.kind == "tools"
-    assert doc.source == "src/agent/subagents.py"
+    assert doc.source == "src/agent/nested_agents.py"
     rows = yaml.safe_load(doc.content)
     assert [row["name"] for row in rows] == [
         "scoper",

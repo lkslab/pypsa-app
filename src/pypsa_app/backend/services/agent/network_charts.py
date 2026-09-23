@@ -24,24 +24,24 @@ from typing import TYPE_CHECKING, Any, Literal
 import pandas as pd
 
 from pypsa_app.backend.errors import DomainError
-from pypsa_app.backend.services.map_geo import (
-    resolve_bus_carrier,
-    resolve_bus_locations,
-)
-from pypsa_app.backend.services.map_metrics import (
-    COST_COLUMNS,
-    HOURS_PER_YEAR,
-    PIECEWISE_ATTRIBUTE,
-    network_map_metrics,
-    opt_column,
-    periodized_cost,
-)
 from pypsa_app.backend.services.record import (
     RESULT_OUTPUTS,
     RecordSQL,
     connection_table,
     record_sql,
     static_table,
+)
+from pypsa_app.backend.services.statistics.geo import (
+    resolve_bus_carrier,
+    resolve_bus_locations,
+)
+from pypsa_app.backend.services.statistics.metrics import (
+    COST_COLUMNS,
+    HOURS_PER_YEAR,
+    PIECEWISE_ATTRIBUTE,
+    network_map_metrics,
+    opt_column,
+    periodized_cost,
 )
 
 if TYPE_CHECKING:

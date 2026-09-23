@@ -23,6 +23,46 @@ describe("keys", () => {
     expect(keys.mapGeo("n1", undefined)).toEqual(["map-geo", "n1", ""])
     expect(keys.mapMetrics("n1", "AC")).toEqual(["map-metrics", "n1", "AC"])
     expect(keys.mapMetrics("n1", undefined)).toEqual(["map-metrics", "n1", ""])
+    expect(keys.mapFrames("n1", "AC", "D", { start: "a", end: "b" })).toEqual([
+      "map-frames",
+      "n1",
+      "AC",
+      "D",
+      "a",
+      "b",
+    ])
+    expect(keys.mapFrames("n1", undefined, undefined, null)).toEqual(["map-frames", "n1", "", "", "", ""])
+
+    expect(keys.mapSnapshots("n1")).toEqual(["map-snapshots", "n1"])
+    expect(keys.mapSnapshots(undefined)).toEqual(["map-snapshots", undefined])
+
+    expect(keys.mapSources("n1")).toEqual(["map-sources", "n1"])
+    expect(keys.mapSources(undefined)).toEqual(["map-sources", undefined])
+
+    expect(keys.mapValues("n1", "Generator", "p_nom", "D", { start: "a", end: "b" })).toEqual([
+      "map-values",
+      "n1",
+      "Generator",
+      "p_nom",
+      "D",
+      "a",
+      "b",
+    ])
+    expect(keys.mapValues("n1", undefined, undefined, undefined, null)).toEqual([
+      "map-values",
+      "n1",
+      "",
+      "",
+      "",
+      "",
+      "",
+    ])
+    expect(keys.mapValues("n1", "Generator", "p_nom", "D", { start: "a", end: "b" })).not.toEqual(
+      keys.mapValues("n1", "Generator", "p_nom", "snapshot", { start: "a", end: "b" }),
+    )
+    expect(keys.mapValues("n1", "Generator", "p_nom", "snapshot", { start: "a", end: "b" })).not.toEqual(
+      keys.mapValues("n1", "Generator", "p_nom", "snapshot", { start: "c", end: "d" }),
+    )
 
     expect(keys.projects()).toEqual(["projects"])
     expect(keys.projectsList({ limit: 10 })).toEqual(["projects", { limit: 10 }])
@@ -52,7 +92,6 @@ describe("keys", () => {
     expect(keys.fsBrowse("/tmp")).toEqual(["fs-browse", "/tmp"])
 
     expect(keys.reports()).toEqual(["reports"])
-    expect(keys.networkReports("n1")).toEqual(["reports", "n1"])
     expect(keys.allReports("q")).toEqual(["reports", "all", "q"])
     expect(keys.allReports(undefined)).toEqual(["reports", "all", null])
     expect(keys.report("r1")).toEqual(["report", "r1"])
@@ -64,6 +103,8 @@ describe("keys", () => {
     expect(keys.runConfig("r1")).toEqual(["run-config", "r1"])
     expect(keys.runConfigDeviations("r1")).toEqual(["run", "r1", "config-deviations"])
     expect(keys.backends()).toEqual(["backends"])
+
+    expect(keys.tasks()).toEqual(["tasks"])
 
     expect(keys.adminNetworks()).toEqual(["admin", "networks"])
     expect(keys.adminNetworksList({ limit: 10 })).toEqual(["admin", "networks", { limit: 10 }])
@@ -77,8 +118,8 @@ describe("keys", () => {
     expect(keys.agentSessions()).toEqual(["agent-sessions"])
     expect(keys.agentSessionsList("q")).toEqual(["agent-sessions", "q"])
     expect(keys.agentSessionsList(undefined)).toEqual(["agent-sessions", null])
+    expect(keys.agentSession("s1")).toEqual(["agent-sessions", "detail", "s1"])
     expect(keys.agentMessages("s1")).toEqual(["agent-messages", "s1"])
-    expect(keys.agentFigure("s1", "fig1")).toEqual(["agent-figure", "s1", "fig1"])
 
     expect(keys.agentLLMSettings()).toEqual(["settings", "agent-llm"])
   })

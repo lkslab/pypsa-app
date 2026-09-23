@@ -21,11 +21,10 @@ from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import PayloadTooLargeError, UnsupportedSourceError
 from pypsa_app.backend.models import Project, Run, User
-from pypsa_app.backend.services.backend_registry import BackendRegistry
-from pypsa_app.backend.services.guest_stat import guest_symlink_target
-from pypsa_app.backend.services.network_queries import delete_network_and_record
-from pypsa_app.backend.services.project import delete_project_cascade
-from pypsa_app.backend.services.project_workdir import (
+from pypsa_app.backend.services.networks.guest_stat import guest_symlink_target
+from pypsa_app.backend.services.networks.queries import delete_network_and_record
+from pypsa_app.backend.services.projects.project import delete_project_cascade
+from pypsa_app.backend.services.projects.workdir import (
     SNAKEMAKE_CACHE_DIR,
     WorkdirEntry,
     WorkspaceNotReadyError,
@@ -33,6 +32,7 @@ from pypsa_app.backend.services.project_workdir import (
     create_session_dir,
     delete_project_dir,
     ensure_app_dir,
+    exclude_app_dir,
     list_workdir,
     next_submission_index,
     project_dir,
@@ -46,6 +46,7 @@ from pypsa_app.backend.services.project_workdir import (
     under_projects_root,
     write_workdir_file,
 )
+from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.validation import InvalidPathError
 from tests.helpers.xattr import plant_guest_stat
@@ -257,6 +258,29 @@ def test_app_dir_stays_out_of_the_listing_and_resolution(store_env) -> None:
     assert [e.path for e in list_workdir(project)] == ["Snakefile"]
     with pytest.raises(InvalidPathError):
         resolve_workdir_file(project, ".pypsa-app/project.json")
+
+
+def test_exclude_app_dir_hides_the_app_dir_and_figure_temp_files(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / ".git").mkdir()
+
+    exclude_app_dir(tmp_path)
+
+    lines = (tmp_path / ".git" / "info" / "exclude").read_text().splitlines()
+    assert ".pypsa-app/" in lines
+    assert ".figure-*" in lines
+
+
+def test_exclude_app_dir_is_idempotent(tmp_path: Path) -> None:
+    (tmp_path / ".git").mkdir()
+
+    exclude_app_dir(tmp_path)
+    exclude_app_dir(tmp_path)
+
+    lines = (tmp_path / ".git" / "info" / "exclude").read_text().splitlines()
+    assert lines.count(".pypsa-app/") == 1
+    assert lines.count(".figure-*") == 1
 
 
 def test_resolve_returns_the_file_inside_the_workdir(store_env) -> None:

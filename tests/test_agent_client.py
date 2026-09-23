@@ -1,11 +1,21 @@
 """Agent service SSE client."""
 
+import json
+import sys
+
 import httpx
 import pytest
 import respx
+from pydantic_ai.models.test import TestModel
 
 import pypsa_app.backend.settings as settings_module
-from pypsa_app.backend.services.agent.client import AgentServiceError, stream_turn
+from agent.title import title_agent
+from pypsa_app.backend.services.agent.client import (
+    AgentServiceError,
+    request_title,
+    run_figure_script,
+    stream_turn,
+)
 
 SSE_BODY = 'event: text-delta\ndata: {"delta": "Hi"}\n\nevent: done\ndata: {}\n\n'
 
@@ -64,3 +74,108 @@ async def test_upstream_error_maps_to_502() -> None:
     with pytest.raises(AgentServiceError) as err:
         _ = [e async for e in stream_turn({})]
     assert err.value.status_code == 502
+
+
+def _figure_payload(tmp_path, script: str) -> dict:
+    return {
+        "user_id": "u1",
+        "script": script,
+        "exec": {
+            "python": sys.executable,
+            "timeout": 30,
+            "output_cap": 100_000,
+            "default_repo_url": "https://example.com/wf.git",
+            "dryrun_timeout": 30,
+        },
+        "project": {
+            "project_id": "p1",
+            "workflow_url": None,
+            "workdir": str(tmp_path),
+            "networks": [],
+        },
+    }
+
+
+async def test_run_figure_script_local_runs_a_real_script_through_local_executor(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    monkeypatch.setattr(settings_module.settings, "mode", "local")
+    script = (
+        "import json\nimport sys\n"
+        "with open(sys.argv[1], 'w') as f:\n"
+        "    json.dump({'version': 1, 'option': {}, 'datasets': {}}, f)\n"
+    )
+
+    result = await run_figure_script(_figure_payload(tmp_path, script))
+
+    assert result["ok"] is True
+    assert json.loads(result["figure_json"]) == {
+        "version": 1,
+        "option": {},
+        "datasets": {},
+    }
+
+
+@respx.mock
+async def test_run_figure_script_unreachable_maps_to_503() -> None:
+    respx.post("http://agent:8000/figures/run").mock(
+        side_effect=httpx.ConnectError("boom")
+    )
+    with pytest.raises(AgentServiceError) as err:
+        await run_figure_script({})
+    assert err.value.status_code == 503
+
+
+@respx.mock
+async def test_run_figure_script_upstream_error_maps_to_502() -> None:
+    respx.post("http://agent:8000/figures/run").mock(
+        return_value=httpx.Response(500, text="boom")
+    )
+    with pytest.raises(AgentServiceError) as err:
+        await run_figure_script({})
+    assert err.value.status_code == 502
+
+
+def _title_payload() -> dict:
+    return {
+        "model": {"model": "test-model", "api_key": "k", "base_url": "http://unused"},
+        "user_text": "How much storage do we need?",
+        "assistant_text": "It depends on the resolution.",
+    }
+
+
+async def test_request_title_local_runs_through_title_agent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings_module.settings, "mode", "local")
+    with title_agent.override(model=TestModel(custom_output_text='"Storage Needs."')):
+        title = await request_title(_title_payload())
+
+    assert title == "Storage Needs"
+
+
+@respx.mock
+async def test_request_title_unreachable_maps_to_503() -> None:
+    respx.post("http://agent:8000/titles").mock(side_effect=httpx.ConnectError("boom"))
+    with pytest.raises(AgentServiceError) as err:
+        await request_title(_title_payload())
+    assert err.value.status_code == 503
+
+
+@respx.mock
+async def test_request_title_upstream_error_maps_to_502() -> None:
+    respx.post("http://agent:8000/titles").mock(
+        return_value=httpx.Response(500, text="boom")
+    )
+    with pytest.raises(AgentServiceError) as err:
+        await request_title(_title_payload())
+    assert err.value.status_code == 502
+
+
+@respx.mock
+async def test_request_title_server_returns_title_field() -> None:
+    respx.post("http://agent:8000/titles").mock(
+        return_value=httpx.Response(200, json={"title": "Storage Needs"})
+    )
+    title = await request_title(_title_payload())
+    assert title == "Storage Needs"

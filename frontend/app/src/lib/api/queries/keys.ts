@@ -11,7 +11,7 @@
  */
 import type { QueryClient } from "@tanstack/react-query"
 import type { AdminSessionListParams } from "./admin"
-import type { ComponentParams, NetworkListParams } from "./networks"
+import type { ComponentParams, FramesWindow, NetworkListParams } from "./networks"
 import type { ProjectListParams } from "./projects"
 import type { RunListParams } from "./runs"
 
@@ -37,6 +37,29 @@ export const keys = {
     networkId,
     carrier ?? "",
   ],
+  mapFrames: (
+    networkId: string | undefined,
+    carrier: string | undefined,
+    step: "all" | "M" | "W" | "D" | "snapshot" | undefined,
+    window: FramesWindow | null,
+  ) => ["map-frames", networkId, carrier ?? "", step ?? "", window?.start ?? "", window?.end ?? ""],
+  mapSnapshots: (networkId: string | undefined) => ["map-snapshots", networkId],
+  mapSources: (networkId: string | undefined) => ["map-sources", networkId],
+  mapValues: (
+    networkId: string | undefined,
+    component: string | undefined,
+    source: string | undefined,
+    step: "all" | "M" | "W" | "D" | "snapshot" | undefined,
+    window: FramesWindow | null,
+  ) => [
+    "map-values",
+    networkId,
+    component ?? "",
+    source ?? "",
+    step ?? "",
+    window?.start ?? "",
+    window?.end ?? "",
+  ],
 
   projects: () => ["projects"],
   projectsList: (params: ProjectListParams) => ["projects", params],
@@ -48,8 +71,13 @@ export const keys = {
   projectWorkdir: (projectId: string | undefined, path: string) => ["project", projectId, "workdir", path],
   /** The whole workdir tree of one project, every directory at once. */
   projectWorkdirRoot: (projectId: string) => ["project", projectId, "workdir"],
-  /** One workdir file's text. Under the workdir root, so a tree refresh refreshes open files too. */
-  projectWorkdirFile: (projectId: string | undefined, path: string) => ["project", projectId, "workdir", path, "text"],
+  /** One workdir file's own inline content, distinct from a directory listing. */
+  projectWorkdirFile: (projectId: string | undefined, path: string | undefined) => [
+    "project",
+    projectId,
+    "workdir-file",
+    path,
+  ],
   projectDiff: (projectId: string | undefined) => ["project", projectId, "diff"],
   projectDiffFile: (
     projectId: string | undefined,
@@ -64,15 +92,37 @@ export const keys = {
     configfile,
   ],
   projectMembers: (id: string | undefined) => ["project", id, "members"],
+  /** A project's whole figure list, the Figure slash item's picker. Distinct from
+   *  `projectFigure`'s per-bundle key below, so listing and reading one bundle
+   *  invalidate independently. */
+  projectFigures: (projectId: string | undefined) => ["project", projectId, "figures"],
+  projectFigure: (projectId: string | undefined, figureId: string | undefined) => [
+    "project",
+    projectId,
+    "figure",
+    figureId,
+  ],
+  projectFigureMeta: (projectId: string | undefined, figureId: string | undefined) => [
+    "project",
+    projectId,
+    "figure",
+    figureId,
+    "meta",
+  ],
   /** One search's results, nested under the member list its own invalidation also covers. */
   memberLookup: (id: string | undefined, q: string) => ["project", id, "members", "lookup", q],
 
   fsBrowse: (path: string | undefined) => ["fs-browse", path],
 
   reports: () => ["reports"],
-  networkReports: (networkId: string | undefined) => ["reports", networkId],
   allReports: (filterQ: string | undefined) => ["reports", "all", filterQ ?? null],
   report: (reportId: string | undefined) => ["report", reportId],
+
+  /** One rendered chart, for `usePlotRender`'s cache. A kind, a network and
+   * its params fully determine a plot's option, so this is the whole key. */
+  plot: (kind: string, networkId: string, params: Record<string, string>) => ["plot", kind, networkId, params],
+  /** The plot registry's discovery payload, one list, no params. */
+  plotKinds: () => ["plot-kinds"],
 
   runs: () => ["runs"],
   runsList: (params: RunListParams) => ["runs", params],
@@ -81,6 +131,8 @@ export const keys = {
   runConfig: (id: string | undefined) => ["run-config", id],
   runConfigDeviations: (id: string | undefined) => ["run", id, "config-deviations"],
   backends: () => ["backends"],
+
+  tasks: () => ["tasks"],
 
   adminNetworks: () => ["admin", "networks"],
   adminNetworksList: (params: NetworkListParams) => ["admin", "networks", params],
@@ -95,6 +147,9 @@ export const keys = {
 
   agentSessions: () => ["agent-sessions"],
   agentSessionsList: (filterQ: string | undefined) => ["agent-sessions", filterQ ?? null],
+  // Nested under the list prefix so every existing invalidateQueries(agentSessions())
+  // site also covers a single session's own detail fetch.
+  agentSession: (id: string | undefined) => ["agent-sessions", "detail", id],
   agentMessages: (sessionId: string | undefined) => ["agent-messages", sessionId],
   agentArtifact: (sessionId: string | undefined, name: string) => ["agent-artifact", sessionId, name],
   agentTools: (sessionId: string | undefined) => ["agent-tools", sessionId],
@@ -114,6 +169,8 @@ export const keys = {
   ],
 
   agentLLMSettings: () => ["settings", "agent-llm"],
+
+  workflowCatalog: () => ["workflow-catalog"],
 }
 
 export const invalidateNetworkLists = (qc: QueryClient) => {

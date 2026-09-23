@@ -5,10 +5,11 @@ from pathlib import Path
 from pypsa_app.backend.referee.report import (
     SECTIONS,
     _figure_todo,
-    check_report,
-    repair_report,
     report_scaffold,
 )
+from pypsa_app.backend.referee.report import check_report as check_report_text
+from pypsa_app.backend.referee.report import repair_report as repair_report_text
+from pypsa_app.backend.referee.verdict import Stage, Verdict
 
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 _VALID_RECORD_ID = "DE-coal-phaseout-2038-kvbg"
@@ -16,6 +17,24 @@ _VALID_RECORD_ID = "DE-coal-phaseout-2038-kvbg"
 
 def _write(sdir: Path, text: str) -> None:
     (sdir / "report.md").write_text(text)
+
+
+def check_report(
+    sdir: Path, stage: Stage, knowledge_root: Path | None = None
+) -> Verdict:
+    """The oracle over a session dir's report.md, the shape these tests grew
+    up with: the text comes off the file, figure embeds resolve under sdir."""
+    return check_report_text(
+        (sdir / "report.md").read_text(), stage, knowledge_root, session_dir=sdir
+    )
+
+
+def repair_report(sdir: Path) -> Verdict:
+    """Repair sdir/report.md in place, returning the verdict."""
+    path = sdir / "report.md"
+    repaired, verdict = repair_report_text(path.read_text())
+    path.write_text(repaired)
+    return verdict
 
 
 def test_scaffold_roundtrip_has_zero_fails_at_scoping(tmp_path: Path) -> None:
@@ -251,14 +270,6 @@ def test_repair_on_clean_scaffold_is_a_noop(tmp_path: Path) -> None:
     assert verdict.failed is False
     ok_codes = [f.code for f in verdict.findings if f.level == "pass"]
     assert "repair" in ok_codes
-
-
-def test_report_missing_fails(tmp_path: Path) -> None:
-    verdict = check_report(tmp_path, "scoping")
-
-    assert verdict.failed is True
-    assert verdict.findings[0].code == "report-missing"
-    assert str(tmp_path) not in verdict.findings[0].msg
 
 
 def test_embed_escaping_session_dir_is_unsatisfied_and_leaks_no_path(

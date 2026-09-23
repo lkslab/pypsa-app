@@ -18,11 +18,15 @@ from agent.loop import turn_events, turn_sse
 from agent.results_analyst import results_agent
 from agent.schemas import (
     AppConfig,
+    ArmedMonitor,
     ExecConfig,
+    KnowledgeConfig,
     ModelConfig,
+    MonitorContext,
     ProjectDirInfo,
     RecordedEntry,
     Stage,
+    SubagentBlock,
     TextEntry,
     TurnRequest,
 )
@@ -36,7 +40,16 @@ class _RecordingExecutor:
     def __init__(self) -> None:
         self.calls: list[list[str]] = []
 
-    async def run(self, argv, cwd, timeout, output_cap, *, job="tool"):  # noqa: ASYNC109 matches the Executor protocol
+    async def run(
+        self,
+        argv,
+        cwd,
+        timeout,  # noqa: ASYNC109 matches the Executor protocol
+        output_cap,
+        *,
+        job="tool",
+        readonly_paths=(),
+    ):
         self.calls.append(argv)
         return ExecResult(
             stdout="ok", stderr="", exit_code=0, truncated=False, timed_out=False
@@ -48,6 +61,7 @@ def _request(
     history: list | None = None,
     instructions: str | None = None,
     active_skill: str | None = "study",
+    monitors: MonitorContext | None = None,
 ) -> TurnRequest:
     """A consultant turn by default: outside the study the turn is Bob's,
     whose stub answers nothing these tests exercise."""
@@ -59,6 +73,7 @@ def _request(
         history=history or [],
         instructions=instructions,
         active_skill=active_skill,
+        monitors=monitors,
         model=ModelConfig(
             model="claude-sonnet-4-5",
             api_key="k",
@@ -101,6 +116,41 @@ def _exec_request(
             workdir="/nonexistent/projects/dead0000-0000-0000-0000-000000000000",
             stage=stage,
         ),
+    )
+
+
+def _subagent_request(
+    name: str = "fixture_scout",
+    subagent_input: dict | None = None,
+    call_id: str | None = "call_1",
+    depth: int = 1,
+    history: list | None = None,
+    project: ProjectDirInfo | None = None,
+    exec_config: ExecConfig | None = None,
+    knowledge: KnowledgeConfig | None = None,
+    prompt: str | None = None,
+) -> TurnRequest:
+    return TurnRequest(
+        session_id="s1",
+        message_id="m1",
+        user_id="u1",
+        prompt=prompt,
+        subagent=SubagentBlock(
+            name=name,
+            input=subagent_input or {"question": "What is peak load?"},
+            call_id=call_id,
+            depth=depth,
+        ),
+        history=history or [],
+        model=ModelConfig(
+            model="claude-sonnet-4-5",
+            api_key="k",
+            base_url="https://api.anthropic.com/v1/",
+        ),
+        app=AppConfig(base_url="http://app:8000", turn_token="tok"),
+        exec=exec_config,
+        project=project,
+        knowledge=knowledge,
     )
 
 
@@ -443,6 +493,75 @@ async def test_a_turn_outside_the_study_is_bobs() -> None:
 
 
 @respx.mock
+async def test_monitor_instructions_reach_the_model_request() -> None:
+    """The armed list and the settled notes both land in the model's
+    instructions, in the wording `monitor_instructions` renders."""
+    received: list[list] = []
+
+    async def stream_model(messages, info: AgentInfo):
+        received.append(list(messages))
+        yield "ok"
+
+    request = _request(
+        monitors=MonitorContext(
+            armed=[
+                ArmedMonitor(
+                    id="mon-1",
+                    kind="run",
+                    subject_id="run-1",
+                    name="a.yaml",
+                    started_at="2026-01-01T00:00:00",
+                    deadline=None,
+                ),
+                ArmedMonitor(
+                    id="mon-2",
+                    kind="task",
+                    subject_id="task-1",
+                    name="workspace clone",
+                    started_at="2026-01-01T00:05:00",
+                    deadline="2026-01-01T00:35:00",
+                ),
+            ],
+            notes=["Monitor mon-3 on run b.yaml (run-2) cleared: CANCELLED."],
+        )
+    )
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        [e async for e in turn_events(request)]
+
+    assert received
+    instructions = received[0][-1].instructions
+    assert "Armed monitors, already waking this session, never re-arm one:" in (
+        instructions
+    )
+    # A monitor's own kind renders, not a word hardcoded regardless of it, so
+    # a task monitor is never read as a run.
+    assert "run a.yaml, id run-1, monitor mon-1" in instructions
+    assert "armed 2026-01-01T00:00:00, deadline none" in instructions
+    assert "task workspace clone, id task-1, monitor mon-2" in instructions
+    assert "armed 2026-01-01T00:05:00, deadline 2026-01-01T00:35:00" in instructions
+    assert "Since your last turn:" in instructions
+    assert "Monitor mon-3 on run b.yaml (run-2) cleared: CANCELLED." in instructions
+
+
+@respx.mock
+async def test_monitor_instructions_empty_without_a_context() -> None:
+    """No `monitors` block on the request renders no monitor instructions."""
+    received: list[list] = []
+
+    async def stream_model(messages, info: AgentInfo):
+        received.append(list(messages))
+        yield "ok"
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        [e async for e in turn_events(_request())]
+
+    assert received
+    instructions = received[0][-1].instructions
+    assert "Armed monitors" not in instructions
+    assert "Since your last turn" not in instructions
+
+
+@respx.mock
 async def test_usage_carries_cache_token_counts() -> None:
     with agent.override(
         model=TestModel(call_tools=[], custom_output_text="Hello there")
@@ -530,6 +649,9 @@ async def test_submit_bundle_with_no_runs_emits_no_chip() -> None:
         return_value=httpx.Response(
             201, json={"submission": 1, "model": "pypsa-eur", "runs": []}
         )
+    )
+    respx.get("http://app:8000/api/v1/agent/workspace").mock(
+        return_value=httpx.Response(200, json={"status": "absent"})
     )
 
     async def stream_model(messages, info: AgentInfo):

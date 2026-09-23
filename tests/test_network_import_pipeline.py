@@ -16,17 +16,16 @@ import sqlalchemy as sa
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import PayloadTooLargeError, UnsupportedSourceError
 from pypsa_app.backend.models import Network, Project, User
-from pypsa_app.backend.services.network_import import (
+from pypsa_app.backend.services.networks.importer import (
     check_source_suffix,
     commit_imported_network,
     import_network_file,
 )
-from pypsa_app.backend.services.network_info import extract_network_info
-from pypsa_app.backend.services.network_load import (
-    NetworkCollectionService,
-    NetworkService,
+from pypsa_app.backend.services.networks.info import extract_network_info
+from pypsa_app.backend.services.networks.uploads import (
+    make_temp_path,
+    stream_to_file_with_limit,
 )
-from pypsa_app.backend.services.uploads import make_temp_path, stream_to_file_with_limit
 from pypsa_app.backend.settings import settings
 
 # --- stream_to_file_with_limit -------------------------------------------
@@ -65,27 +64,6 @@ def test_other_extensions_are_refused_naming_the_accepted_ones(filename: str) ->
         check_source_suffix(filename)
 
     assert "Only" in str(excinfo.value)
-
-
-# --- _generate_unique_names_from_paths -----------------------------------
-
-
-def test_colliding_stems_are_disambiguated_by_parent() -> None:
-    paths = [Path("/a/net"), Path("/b/net")]
-
-    names = NetworkCollectionService._generate_unique_names_from_paths(paths)
-
-    assert names == ["net", "b_net"]
-
-
-def test_no_network_is_dropped_when_parents_collide_too() -> None:
-    """Three identical paths still yield three distinct names."""
-    paths = [Path("/x/net"), Path("/x/net"), Path("/x/net")]
-
-    names = NetworkCollectionService._generate_unique_names_from_paths(paths)
-
-    assert names == ["net", "x_net", "x_net_2"]
-    assert len(set(names)) == len(paths)
 
 
 # --- make_temp_path -------------------------------------------------------
@@ -139,29 +117,6 @@ def test_extract_dimensions_counts_snapshots(tiny_network: pypsa.Network) -> Non
     assert "start" in dims["timesteps"]
     assert dims["timesteps"]["freq"] == "h"
     assert dims["periods"]["count"] == 0
-
-
-def test_the_service_delegates_to_the_same_extraction(import_env) -> None:
-    db, user, project, make_upload = import_env
-    network = import_network_file(
-        make_upload(), "net.nc", user.id, db, project_id=project.id
-    )
-
-    service = NetworkService(network.record_path, use_cache=False)
-
-    assert service.extract_database_info()["components_count"]["Bus"] == 1
-
-
-def test_record_size_is_read_off_the_directory(import_env) -> None:
-    db, user, project, make_upload = import_env
-    network = import_network_file(
-        make_upload(), "net.nc", user.id, db, project_id=project.id
-    )
-
-    service = NetworkService(network.record_path, use_cache=False)
-
-    assert service.get_record_size() == network.record_size
-    assert network.record_size > 0
 
 
 # --- conversion into a record --------------------------------------------
@@ -295,7 +250,7 @@ def test_a_failed_row_build_takes_the_record_back_down(
         raise ValueError(msg)
 
     monkeypatch.setattr(
-        "pypsa_app.backend.services.network_import.extract_network_info", _boom
+        "pypsa_app.backend.services.networks.importer.extract_network_info", _boom
     )
 
     with pytest.raises(ValueError, match="metadata parse failed"):

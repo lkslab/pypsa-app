@@ -558,6 +558,11 @@
       "title": "Model",
       "type": "string"
      },
+     "monitor_id": {
+      "format": "uuid",
+      "title": "Monitor Id",
+      "type": "string"
+     },
      "name": {
       "title": "Name",
       "type": "string"
@@ -614,7 +619,8 @@
      "run_names",
      "targets",
      "shared_resources",
-     "manifest_path"
+     "manifest_path",
+     "monitor_id"
     ],
     "title": "AgentBundleSubmitResponse",
     "type": "object"
@@ -672,6 +678,57 @@
      "data"
     ],
     "title": "AgentDrawFigureRequest",
+    "type": "object"
+   },
+   "AgentFigureBundleDetail": {
+    "properties": {
+     "figure_id": {
+      "title": "Figure Id",
+      "type": "string"
+     },
+     "meta": {
+      "$ref": "#/components/schemas/FigureMetaResponse"
+     },
+     "script": {
+      "title": "Script",
+      "type": "string"
+     }
+    },
+    "required": [
+     "figure_id",
+     "script",
+     "meta"
+    ],
+    "title": "AgentFigureBundleDetail",
+    "type": "object"
+   },
+   "AgentFigureBundleResponse": {
+    "properties": {
+     "directive": {
+      "title": "Directive",
+      "type": "string"
+     },
+     "figure_id": {
+      "title": "Figure Id",
+      "type": "string"
+     },
+     "project_id": {
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "figure_id",
+     "project_id",
+     "title",
+     "directive"
+    ],
+    "title": "AgentFigureBundleResponse",
     "type": "object"
    },
    "AgentFigureCreatedResponse": {
@@ -908,9 +965,15 @@
        "discriminator": {
         "mapping": {
          "change-card": "#/components/schemas/ChangeCardPart",
+         "custom-figure": "#/components/schemas/CustomFigurePart",
          "figure": "#/components/schemas/FigurePart",
+         "output": "#/components/schemas/SubagentOutputPart",
+         "plot": "#/components/schemas/PlotPart",
          "report-ref": "#/components/schemas/ReportRefPart",
          "run-ref": "#/components/schemas/RunRefPart",
+         "subagent-input": "#/components/schemas/SubagentInputPart",
+         "subagent-ref": "#/components/schemas/SubagentRefPart",
+         "task-ref": "#/components/schemas/TaskRefPart",
          "text": "#/components/schemas/TextPart",
          "tool-call": "#/components/schemas/ToolCallPart"
         },
@@ -930,10 +993,28 @@
          "$ref": "#/components/schemas/RunRefPart"
         },
         {
+         "$ref": "#/components/schemas/TaskRefPart"
+        },
+        {
          "$ref": "#/components/schemas/ChangeCardPart"
         },
         {
          "$ref": "#/components/schemas/FigurePart"
+        },
+        {
+         "$ref": "#/components/schemas/PlotPart"
+        },
+        {
+         "$ref": "#/components/schemas/CustomFigurePart"
+        },
+        {
+         "$ref": "#/components/schemas/SubagentInputPart"
+        },
+        {
+         "$ref": "#/components/schemas/SubagentOutputPart"
+        },
+        {
+         "$ref": "#/components/schemas/SubagentRefPart"
         }
        ]
       },
@@ -973,6 +1054,18 @@
        }
       ],
       "title": "Cache Write Tokens"
+     },
+     "completed_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Completed At"
      },
      "created_at": {
       "format": "date-time",
@@ -1038,6 +1131,34 @@
      "created_at"
     ],
     "title": "AgentMessageResponse",
+    "type": "object"
+   },
+   "AgentMonitorArm": {
+    "description": "Arm a watch over a run or task the caller did not itself start.",
+    "properties": {
+     "subject_id": {
+      "format": "uuid",
+      "title": "Subject Id",
+      "type": "string"
+     },
+     "timeout": {
+      "anyOf": [
+       {
+        "maximum": 7200.0,
+        "minimum": 1.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Timeout"
+     }
+    },
+    "required": [
+     "subject_id"
+    ],
+    "title": "AgentMonitorArm",
     "type": "object"
    },
    "AgentNetworkFigureRequest": {
@@ -1216,6 +1337,17 @@
       "title": "Record Missing",
       "type": "boolean"
      },
+     "record_path": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Record Path"
+     },
      "snapshots": {
       "anyOf": [
        {
@@ -1268,6 +1400,64 @@
      "name"
     ],
     "title": "AgentNetworkPromotedResponse",
+    "type": "object"
+   },
+   "AgentNetworkQuery": {
+    "properties": {
+     "sql": {
+      "maxLength": 4000,
+      "minLength": 1,
+      "title": "Sql",
+      "type": "string"
+     }
+    },
+    "required": [
+     "sql"
+    ],
+    "title": "AgentNetworkQuery",
+    "type": "object"
+   },
+   "AgentNetworkQueryResponse": {
+    "properties": {
+     "columns": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Columns",
+      "type": "array"
+     },
+     "row_count": {
+      "title": "Row Count",
+      "type": "integer"
+     },
+     "rows": {
+      "items": {
+       "items": {},
+       "type": "array"
+      },
+      "title": "Rows",
+      "type": "array"
+     },
+     "truncated": {
+      "title": "Truncated",
+      "type": "boolean"
+     },
+     "views": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Views",
+      "type": "array"
+     }
+    },
+    "required": [
+     "columns",
+     "rows",
+     "row_count",
+     "truncated",
+     "views"
+    ],
+    "title": "AgentNetworkQueryResponse",
     "type": "object"
    },
    "AgentNetworkSnapshots": {
@@ -1387,6 +1577,64 @@
     "title": "AgentOverlayFile",
     "type": "object"
    },
+   "AgentPlotRenderResponse": {
+    "description": "`PlotRenderResponse` plus the `::plot{...}` directive text the agent\ncan quote back into a chat message or a report.",
+    "properties": {
+     "chart": {
+      "enum": [
+       "bar",
+       "horizontal_bar",
+       "stacked_bar",
+       "line",
+       "area",
+       "heatmap"
+      ],
+      "title": "Chart",
+      "type": "string"
+     },
+     "directive": {
+      "title": "Directive",
+      "type": "string"
+     },
+     "frame": {
+      "$ref": "#/components/schemas/PlotFramePayload"
+     },
+     "frame_defaults": {
+      "$ref": "#/components/schemas/PlotFrameDefaults"
+     },
+     "kind": {
+      "title": "Kind",
+      "type": "string"
+     },
+     "network_id": {
+      "format": "uuid",
+      "title": "Network Id",
+      "type": "string"
+     },
+     "option": {
+      "additionalProperties": true,
+      "title": "Option",
+      "type": "object"
+     },
+     "params": {
+      "additionalProperties": true,
+      "title": "Params",
+      "type": "object"
+     }
+    },
+    "required": [
+     "kind",
+     "network_id",
+     "chart",
+     "params",
+     "option",
+     "frame",
+     "frame_defaults",
+     "directive"
+    ],
+    "title": "AgentPlotRenderResponse",
+    "type": "object"
+   },
    "AgentReportCreate": {
     "properties": {
      "markdown": {
@@ -1484,6 +1732,11 @@
    },
    "AgentRunCreatedResponse": {
     "properties": {
+     "monitor_id": {
+      "format": "uuid",
+      "title": "Monitor Id",
+      "type": "string"
+     },
      "name": {
       "title": "Name",
       "type": "string"
@@ -1501,7 +1754,8 @@
     "required": [
      "run_id",
      "status",
-     "name"
+     "name",
+     "monitor_id"
     ],
     "title": "AgentRunCreatedResponse",
     "type": "object"
@@ -1899,24 +2153,56 @@
       ],
       "title": "Model"
      },
+     "monitors": {
+      "items": {
+       "$ref": "#/components/schemas/MonitorResponse"
+      },
+      "title": "Monitors",
+      "type": "array"
+     },
      "name": {
       "title": "Name",
       "type": "string"
      },
-     "pending_run": {
+     "parent_message_id": {
       "anyOf": [
        {
-        "$ref": "#/components/schemas/PendingRun"
+        "format": "uuid",
+        "type": "string"
        },
        {
         "type": "null"
        }
-      ]
+      ],
+      "title": "Parent Message Id"
+     },
+     "parent_session_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Parent Session Id"
      },
      "project_id": {
       "format": "uuid",
       "title": "Project Id",
       "type": "string"
+     },
+     "subagent_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Subagent Name"
      },
      "updated_at": {
       "format": "date-time",
@@ -2123,7 +2409,7 @@
     "type": "object"
    },
    "AgentWorkspaceCreate": {
-    "description": "Create the session project's workspace, cloning ``workflow`` at ``ref``.\n\nA null ``workflow`` falls back to the project's pinned workflow, or the\napp's default workflow when the project has no pin yet.",
+    "description": "Create the session project's workspace, cloning ``workflow`` at ``ref``.\n\n``workflow`` accepts a catalog model id or an http(s) git URL (unambiguous\nsince a URL has a scheme). A null value falls back to the project's pinned\nworkflow, or the app's default workflow when the project has no pin yet.",
     "properties": {
      "ref": {
       "anyOf": [
@@ -2153,6 +2439,11 @@
    },
    "AgentWorkspaceCreatedResponse": {
     "properties": {
+     "monitor_id": {
+      "format": "uuid",
+      "title": "Monitor Id",
+      "type": "string"
+     },
      "status": {
       "const": "pending",
       "default": "pending",
@@ -2165,7 +2456,8 @@
      }
     },
     "required": [
-     "task_id"
+     "task_id",
+     "monitor_id"
     ],
     "title": "AgentWorkspaceCreatedResponse",
     "type": "object"
@@ -2391,34 +2683,6 @@
     "title": "BackendResponse",
     "type": "object"
    },
-   "BatchStatisticsParams": {
-    "description": "Several statistics over one load of the same networks.",
-    "properties": {
-     "network_ids": {
-      "items": {
-       "type": "string"
-      },
-      "minItems": 1,
-      "title": "Network Ids",
-      "type": "array"
-     },
-     "specs": {
-      "items": {
-       "$ref": "#/components/schemas/StatisticSpec"
-      },
-      "maxItems": 30,
-      "minItems": 1,
-      "title": "Specs",
-      "type": "array"
-     }
-    },
-    "required": [
-     "network_ids",
-     "specs"
-    ],
-    "title": "BatchStatisticsParams",
-    "type": "object"
-   },
    "Body_create_agent_figure_api_v1_agent_figures_post": {
     "properties": {
      "caption": {
@@ -2485,6 +2749,45 @@
     "title": "Body_create_network_from_url_api_v1_networks_from_url_post",
     "type": "object"
    },
+   "Body_create_project_figure_bundle_api_v1_agent_project_figures_post": {
+    "properties": {
+     "file": {
+      "contentMediaType": "application/octet-stream",
+      "title": "File",
+      "type": "string"
+     },
+     "meta": {
+      "title": "Meta",
+      "type": "string"
+     },
+     "script": {
+      "maxLength": 100000,
+      "title": "Script",
+      "type": "string"
+     }
+    },
+    "required": [
+     "file",
+     "script",
+     "meta"
+    ],
+    "title": "Body_create_project_figure_bundle_api_v1_agent_project_figures_post",
+    "type": "object"
+   },
+   "Body_replace_project_figure_bundle_api_v1_agent_project_figures__figure_id__put": {
+    "properties": {
+     "file": {
+      "contentMediaType": "application/octet-stream",
+      "title": "File",
+      "type": "string"
+     }
+    },
+    "required": [
+     "file"
+    ],
+    "title": "Body_replace_project_figure_bundle_api_v1_agent_project_figures__figure_id__put",
+    "type": "object"
+   },
    "Body_upload_network_api_v1_networks__post": {
     "properties": {
      "file": {
@@ -2529,24 +2832,6 @@
      "path"
     ],
     "title": "Body_upload_project_workdir_file_api_v1_projects__project_id__workdir_files_post",
-    "type": "object"
-   },
-   "CachedNetworkEntry": {
-    "properties": {
-     "cached_at": {
-      "title": "Cached At",
-      "type": "string"
-     },
-     "record_path": {
-      "title": "Record Path",
-      "type": "string"
-     }
-    },
-    "required": [
-     "record_path",
-     "cached_at"
-    ],
-    "title": "CachedNetworkEntry",
     "type": "object"
    },
    "ChangeCardPart": {
@@ -2623,84 +2908,6 @@
      "deletions"
     ],
     "title": "ChangedFileEntry",
-    "type": "object"
-   },
-   "ChartBlock": {
-    "description": "A statistic drawn as a chart. The engine is chosen from ``viz``, not here.",
-    "properties": {
-     "id": {
-      "title": "Id",
-      "type": "string"
-     },
-     "parameters": {
-      "additionalProperties": true,
-      "title": "Parameters",
-      "type": "object"
-     },
-     "statistic": {
-      "enum": [
-       "capacity_factor",
-       "capex",
-       "curtailment",
-       "energy_balance",
-       "expanded_capacity",
-       "expanded_capex",
-       "fom",
-       "installed_capacity",
-       "installed_capex",
-       "market_value",
-       "opex",
-       "optimal_capacity",
-       "overnight_cost",
-       "prices",
-       "revenue",
-       "supply",
-       "system_cost",
-       "transmission",
-       "withdrawal"
-      ],
-      "title": "Statistic",
-      "type": "string"
-     },
-     "title": {
-      "default": "",
-      "title": "Title",
-      "type": "string"
-     },
-     "type": {
-      "const": "chart",
-      "title": "Type",
-      "type": "string"
-     },
-     "viz": {
-      "enum": [
-       "area",
-       "bar",
-       "box",
-       "histogram",
-       "line",
-       "map",
-       "scatter",
-       "violin"
-      ],
-      "title": "Viz",
-      "type": "string"
-     },
-     "width": {
-      "default": 1.0,
-      "exclusiveMinimum": 0.0,
-      "maximum": 1.0,
-      "title": "Width",
-      "type": "number"
-     }
-    },
-    "required": [
-     "type",
-     "id",
-     "statistic",
-     "viz"
-    ],
-    "title": "ChartBlock",
     "type": "object"
    },
    "ClearCacheResponse": {
@@ -2844,6 +3051,42 @@
      "deviations"
     ],
     "title": "ConfigDeviationsResponse",
+    "type": "object"
+   },
+   "CustomFigurePart": {
+    "description": "A custom figure bundle a turn created or regenerated, rendered inline\nin chat and reused from a report alike.",
+    "properties": {
+     "directive": {
+      "title": "Directive",
+      "type": "string"
+     },
+     "figure_id": {
+      "title": "Figure Id",
+      "type": "string"
+     },
+     "project_id": {
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "type": {
+      "const": "custom-figure",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "type",
+     "figure_id",
+     "project_id",
+     "title",
+     "directive"
+    ],
+    "title": "CustomFigurePart",
     "type": "object"
    },
    "DiffFileEntry": {
@@ -3072,6 +3315,187 @@
     "title": "DirectoryListingResponse",
     "type": "object"
    },
+   "FigureListItemResponse": {
+    "description": "One bundle in a project's figure list: its meta plus the id it's\naddressed by.",
+    "properties": {
+     "caption": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Caption"
+     },
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "figure_id": {
+      "title": "Figure Id",
+      "type": "string"
+     },
+     "networks": {
+      "anyOf": [
+       {
+        "items": {
+         "format": "uuid",
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "const": "custom",
+        "type": "string"
+       }
+      ],
+      "title": "Networks"
+     },
+     "session_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Session Id"
+     },
+     "source": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source"
+     },
+     "subtitle": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Subtitle"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "title": "Updated At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "title",
+     "networks",
+     "created_at",
+     "updated_at",
+     "figure_id"
+    ],
+    "title": "FigureListItemResponse",
+    "type": "object"
+   },
+   "FigureMetaResponse": {
+    "description": "A bundle's `meta.json`, as served back to a client.",
+    "properties": {
+     "caption": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Caption"
+     },
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "networks": {
+      "anyOf": [
+       {
+        "items": {
+         "format": "uuid",
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "const": "custom",
+        "type": "string"
+       }
+      ],
+      "title": "Networks"
+     },
+     "session_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Session Id"
+     },
+     "source": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source"
+     },
+     "subtitle": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Subtitle"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "title": "Updated At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "title",
+     "networks",
+     "created_at",
+     "updated_at"
+    ],
+    "title": "FigureMetaResponse",
+    "type": "object"
+   },
    "FigurePart": {
     "description": "A figure a turn stored under the session, rendered inline in chat.",
     "properties": {
@@ -3203,85 +3627,6 @@
      "source"
     ],
     "title": "KnowledgeDocument",
-    "type": "object"
-   },
-   "KpiBlock": {
-    "description": "One number, aggregated client-side from a statistic.",
-    "properties": {
-     "agg": {
-      "default": "sum",
-      "enum": [
-       "sum",
-       "mean",
-       "max",
-       "min"
-      ],
-      "title": "Agg",
-      "type": "string"
-     },
-     "id": {
-      "title": "Id",
-      "type": "string"
-     },
-     "parameters": {
-      "additionalProperties": true,
-      "title": "Parameters",
-      "type": "object"
-     },
-     "statistic": {
-      "enum": [
-       "capacity_factor",
-       "capex",
-       "curtailment",
-       "energy_balance",
-       "expanded_capacity",
-       "expanded_capex",
-       "fom",
-       "installed_capacity",
-       "installed_capex",
-       "market_value",
-       "opex",
-       "optimal_capacity",
-       "overnight_cost",
-       "prices",
-       "revenue",
-       "supply",
-       "system_cost",
-       "transmission",
-       "withdrawal"
-      ],
-      "title": "Statistic",
-      "type": "string"
-     },
-     "title": {
-      "title": "Title",
-      "type": "string"
-     },
-     "type": {
-      "const": "kpi",
-      "title": "Type",
-      "type": "string"
-     },
-     "unit": {
-      "default": "",
-      "title": "Unit",
-      "type": "string"
-     },
-     "width": {
-      "default": 1.0,
-      "exclusiveMinimum": 0.0,
-      "maximum": 1.0,
-      "title": "Width",
-      "type": "number"
-     }
-    },
-    "required": [
-     "type",
-     "id",
-     "title",
-     "statistic"
-    ],
-    "title": "KpiBlock",
     "type": "object"
    },
    "ListMeta": {
@@ -3646,6 +3991,26 @@
       "title": "Component",
       "type": "array"
      },
+     "geometry": {
+      "items": {
+       "anyOf": [
+        {
+         "items": {
+          "items": {
+           "type": "number"
+          },
+          "type": "array"
+         },
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "title": "Geometry",
+      "type": "array"
+     },
      "length": {
       "items": {
        "anyOf": [
@@ -3721,13 +4086,219 @@
      "x1",
      "y1",
      "capacity",
-     "length"
+     "length",
+     "geometry"
     ],
     "title": "MapEdges",
     "type": "object"
    },
+   "MapFrameBranches": {
+    "properties": {
+     "carrier": {
+      "items": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "title": "Carrier",
+      "type": "array"
+     },
+     "component": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Component",
+      "type": "array"
+     },
+     "flow": {
+      "items": {
+       "items": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "type": "array"
+      },
+      "title": "Flow",
+      "type": "array"
+     },
+     "name": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Name",
+      "type": "array"
+     }
+    },
+    "required": [
+     "name",
+     "component",
+     "carrier",
+     "flow"
+    ],
+    "title": "MapFrameBranches",
+    "type": "object"
+   },
+   "MapFrameBuses": {
+    "properties": {
+     "bus": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Bus",
+      "type": "array"
+     },
+     "carrier": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Carrier",
+      "type": "array"
+     },
+     "energy": {
+      "items": {
+       "items": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "type": "array"
+      },
+      "title": "Energy",
+      "type": "array"
+     }
+    },
+    "required": [
+     "bus",
+     "carrier",
+     "energy"
+    ],
+    "title": "MapFrameBuses",
+    "type": "object"
+   },
+   "MapFrameSteps": {
+    "properties": {
+     "start": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Start",
+      "type": "array"
+     },
+     "weight": {
+      "items": {
+       "type": "number"
+      },
+      "title": "Weight",
+      "type": "array"
+     }
+    },
+    "required": [
+     "start",
+     "weight"
+    ],
+    "title": "MapFrameSteps",
+    "type": "object"
+   },
+   "MapFramesResponse": {
+    "description": "Time-varying energy balance and flow for one bus carrier, per step.\n\nSee `services.statistics.frames.network_map_frames`.",
+    "properties": {
+     "branches": {
+      "$ref": "#/components/schemas/MapFrameBranches"
+     },
+     "buses": {
+      "$ref": "#/components/schemas/MapFrameBuses"
+     },
+     "carrier": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Carrier"
+     },
+     "datetime": {
+      "title": "Datetime",
+      "type": "boolean"
+     },
+     "has_results": {
+      "title": "Has Results",
+      "type": "boolean"
+     },
+     "horizon": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/MapHorizon"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "step": {
+      "enum": [
+       "all",
+       "M",
+       "W",
+       "D",
+       "snapshot"
+      ],
+      "title": "Step",
+      "type": "string"
+     },
+     "steps": {
+      "$ref": "#/components/schemas/MapFrameSteps"
+     },
+     "transmission_carriers": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Transmission Carriers",
+      "type": "array"
+     },
+     "units": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "title": "Units",
+      "type": "object"
+     }
+    },
+    "required": [
+     "carrier",
+     "has_results",
+     "datetime",
+     "step",
+     "units",
+     "horizon",
+     "transmission_carriers",
+     "steps",
+     "buses",
+     "branches"
+    ],
+    "title": "MapFramesResponse",
+    "type": "object"
+   },
    "MapGeoResponse": {
-    "description": "The map lens' payload for one bus carrier. See `services.map_geo.network_map`.",
+    "description": "The map lens' payload for one bus carrier.\n\nSee `services.statistics.geo.network_map`.",
     "properties": {
      "carrier": {
       "anyOf": [
@@ -3788,6 +4359,29 @@
      "conversions"
     ],
     "title": "MapGeoResponse",
+    "type": "object"
+   },
+   "MapHorizon": {
+    "properties": {
+     "count": {
+      "title": "Count",
+      "type": "integer"
+     },
+     "end": {
+      "title": "End",
+      "type": "string"
+     },
+     "start": {
+      "title": "Start",
+      "type": "string"
+     }
+    },
+    "required": [
+     "start",
+     "end",
+     "count"
+    ],
+    "title": "MapHorizon",
     "type": "object"
    },
    "MapLocations": {
@@ -3861,7 +4455,7 @@
     "type": "object"
    },
    "MapMetricsResponse": {
-    "description": "Capacity statistics for one bus carrier.\n\nSee `services.map_metrics.network_map_metrics`.",
+    "description": "Capacity statistics for one bus carrier.\n\nSee `services.statistics.metrics.network_map_metrics`.",
     "properties": {
      "branches": {
       "$ref": "#/components/schemas/MapBranchMetrics"
@@ -3908,6 +4502,75 @@
      "branches"
     ],
     "title": "MapMetricsResponse",
+    "type": "object"
+   },
+   "MapSnapshotsResponse": {
+    "description": "The whole snapshot axis, raw values ascending, plus its horizon.\n\nSee `services.statistics.time.network_map_snapshots`.",
+    "properties": {
+     "datetime": {
+      "title": "Datetime",
+      "type": "boolean"
+     },
+     "horizon": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/MapHorizon"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "snapshots": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Snapshots",
+      "type": "array"
+     }
+    },
+    "required": [
+     "datetime",
+     "horizon",
+     "snapshots"
+    ],
+    "title": "MapSnapshotsResponse",
+    "type": "object"
+   },
+   "MapSourcesResponse": {
+    "description": "The whole map source catalog for one network: statistics plus columns.\n\nSee `services.map.catalog.network_map_sources`.",
+    "properties": {
+     "columns": {
+      "additionalProperties": {
+       "items": {
+        "$ref": "#/components/schemas/SourceEntry"
+       },
+       "type": "array"
+      },
+      "title": "Columns",
+      "type": "object"
+     },
+     "has_results": {
+      "title": "Has Results",
+      "type": "boolean"
+     },
+     "statistics": {
+      "additionalProperties": {
+       "items": {
+        "$ref": "#/components/schemas/SourceEntry"
+       },
+       "type": "array"
+      },
+      "title": "Statistics",
+      "type": "object"
+     }
+    },
+    "required": [
+     "has_results",
+     "statistics",
+     "columns"
+    ],
+    "title": "MapSourcesResponse",
     "type": "object"
    },
    "MapUnitGroup": {
@@ -3975,50 +4638,79 @@
     "title": "MessageResponse",
     "type": "object"
    },
-   "NetworkCacheStatsResponse": {
+   "MonitorResponse": {
+    "description": "One armed or settled watch over a run, Prefect task, or subagent.",
     "properties": {
-     "cached_networks": {
-      "items": {
-       "$ref": "#/components/schemas/CachedNetworkEntry"
-      },
-      "title": "Cached Networks",
-      "type": "array"
+     "child_session_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Child Session Id"
      },
-     "hit_rate_percent": {
-      "title": "Hit Rate Percent",
-      "type": "number"
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
      },
-     "hits": {
-      "title": "Hits",
-      "type": "integer"
+     "kind": {
+      "enum": [
+       "run",
+       "task",
+       "subagent"
+      ],
+      "title": "Kind",
+      "type": "string"
      },
-     "max_size": {
-      "title": "Max Size",
-      "type": "integer"
+     "name": {
+      "title": "Name",
+      "type": "string"
      },
-     "misses": {
-      "title": "Misses",
-      "type": "integer"
+     "run_status": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RunStatus"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
-     "size": {
-      "title": "Size",
-      "type": "integer"
+     "started_at": {
+      "format": "date-time",
+      "title": "Started At",
+      "type": "string"
      },
-     "ttl_seconds": {
-      "title": "Ttl Seconds",
-      "type": "integer"
+     "state": {
+      "enum": [
+       "armed",
+       "fired",
+       "expired",
+       "cleared"
+      ],
+      "title": "State",
+      "type": "string"
+     },
+     "subject_id": {
+      "format": "uuid",
+      "title": "Subject Id",
+      "type": "string"
      }
     },
     "required": [
-     "size",
-     "max_size",
-     "ttl_seconds",
-     "hits",
-     "misses",
-     "hit_rate_percent",
-     "cached_networks"
+     "id",
+     "kind",
+     "subject_id",
+     "name",
+     "state",
+     "started_at"
     ],
-    "title": "NetworkCacheStatsResponse",
+    "title": "MonitorResponse",
     "type": "object"
    },
    "NetworkListMeta": {
@@ -4321,26 +5013,6 @@
     "title": "PasswordResetRequest",
     "type": "object"
    },
-   "PendingRun": {
-    "description": "The session's one non-terminal, not-yet-resumed run. Drives the waiting UI.",
-    "properties": {
-     "run_id": {
-      "format": "uuid",
-      "title": "Run Id",
-      "type": "string"
-     },
-     "status": {
-      "title": "Status",
-      "type": "string"
-     }
-    },
-    "required": [
-     "run_id",
-     "status"
-    ],
-    "title": "PendingRun",
-    "type": "object"
-   },
    "PermissionsResponse": {
     "description": "The permission catalogue and what each role is granted",
     "properties": {
@@ -4369,72 +5041,445 @@
     "title": "PermissionsResponse",
     "type": "object"
    },
-   "PlotParams": {
-    "description": "Request schema for plot generation (extends StatisticsParams with plot_type)",
+   "PlotBatchError": {
     "properties": {
-     "network_ids": {
-      "description": "List of network UUIDs (single or multiple)",
+     "detail": {
+      "title": "Detail",
+      "type": "string"
+     },
+     "status": {
+      "title": "Status",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "status",
+     "detail"
+    ],
+    "title": "PlotBatchError",
+    "type": "object"
+   },
+   "PlotBatchItem": {
+    "properties": {
+     "error": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PlotBatchError"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "ok": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PlotRenderResponse"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "title": "PlotBatchItem",
+    "type": "object"
+   },
+   "PlotBatchRequest": {
+    "additionalProperties": false,
+    "properties": {
+     "specs": {
+      "items": {
+       "$ref": "#/components/schemas/PlotBatchSpec"
+      },
+      "maxItems": 30,
+      "minItems": 1,
+      "title": "Specs",
+      "type": "array"
+     }
+    },
+    "required": [
+     "specs"
+    ],
+    "title": "PlotBatchRequest",
+    "type": "object"
+   },
+   "PlotBatchResponse": {
+    "properties": {
+     "results": {
+      "additionalProperties": {
+       "$ref": "#/components/schemas/PlotBatchItem"
+      },
+      "title": "Results",
+      "type": "object"
+     }
+    },
+    "required": [
+     "results"
+    ],
+    "title": "PlotBatchResponse",
+    "type": "object"
+   },
+   "PlotBatchSpec": {
+    "additionalProperties": false,
+    "properties": {
+     "key": {
+      "title": "Key",
+      "type": "string"
+     },
+     "kind": {
+      "title": "Kind",
+      "type": "string"
+     },
+     "network_id": {
+      "format": "uuid",
+      "title": "Network Id",
+      "type": "string"
+     },
+     "params": {
+      "additionalProperties": true,
+      "title": "Params",
+      "type": "object"
+     }
+    },
+    "required": [
+     "key",
+     "kind",
+     "network_id"
+    ],
+    "title": "PlotBatchSpec",
+    "type": "object"
+   },
+   "PlotFrameDefaults": {
+    "description": "A kind's own wording for the frame it renders, before any client override.",
+    "properties": {
+     "subtitle": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Subtitle"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "unit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Unit"
+     }
+    },
+    "required": [
+     "title"
+    ],
+    "title": "PlotFrameDefaults",
+    "type": "object"
+   },
+   "PlotFramePayload": {
+    "properties": {
+     "columns": {
       "items": {
        "type": "string"
       },
-      "minItems": 1,
-      "title": "Network Ids",
+      "title": "Columns",
       "type": "array"
      },
-     "parameters": {
-      "additionalProperties": true,
-      "description": "Parameters for the statistics method",
-      "title": "Parameters",
-      "type": "object"
+     "rows": {
+      "items": {
+       "items": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "type": "array"
+      },
+      "title": "Rows",
+      "type": "array"
+     }
+    },
+    "required": [
+     "columns",
+     "rows"
+    ],
+    "title": "PlotFramePayload",
+    "type": "object"
+   },
+   "PlotKindInfo": {
+    "description": "One registered kind, as `GET /plots/kinds` lists it.",
+    "properties": {
+     "chart_types": {
+      "items": {
+       "enum": [
+        "bar",
+        "horizontal_bar",
+        "stacked_bar",
+        "line",
+        "area",
+        "heatmap"
+       ],
+       "type": "string"
+      },
+      "title": "Chart Types",
+      "type": "array"
      },
-     "plot_type": {
-      "description": "Plot method (e.g., 'bar', 'area', 'line')",
+     "default_chart": {
       "enum": [
-       "area",
        "bar",
-       "box",
-       "histogram",
+       "horizontal_bar",
+       "stacked_bar",
        "line",
-       "map",
-       "scatter",
-       "violin"
+       "area",
+       "heatmap"
       ],
-      "title": "Plot Type",
+      "title": "Default Chart",
       "type": "string"
      },
-     "statistic": {
-      "description": "Statistics method to call",
-      "enum": [
-       "capacity_factor",
-       "capex",
-       "curtailment",
-       "energy_balance",
-       "expanded_capacity",
-       "expanded_capex",
-       "fom",
-       "installed_capacity",
-       "installed_capex",
-       "market_value",
-       "opex",
-       "optimal_capacity",
-       "overnight_cost",
-       "prices",
-       "revenue",
-       "supply",
-       "system_cost",
-       "transmission",
-       "withdrawal"
-      ],
-      "title": "Statistic",
+     "frame_defaults": {
+      "$ref": "#/components/schemas/PlotFrameDefaults"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "needs_results": {
+      "title": "Needs Results",
+      "type": "boolean"
+     },
+     "params": {
+      "items": {
+       "$ref": "#/components/schemas/PlotParamFieldInfo"
+      },
+      "title": "Params",
+      "type": "array"
+     },
+     "title": {
+      "title": "Title",
       "type": "string"
      }
     },
     "required": [
-     "network_ids",
-     "statistic",
-     "plot_type"
+     "name",
+     "title",
+     "needs_results",
+     "chart_types",
+     "default_chart",
+     "params",
+     "frame_defaults"
     ],
-    "title": "PlotParams",
+    "title": "PlotKindInfo",
+    "type": "object"
+   },
+   "PlotKindsResponse": {
+    "properties": {
+     "kinds": {
+      "items": {
+       "$ref": "#/components/schemas/PlotKindInfo"
+      },
+      "title": "Kinds",
+      "type": "array"
+     }
+    },
+    "required": [
+     "kinds"
+    ],
+    "title": "PlotKindsResponse",
+    "type": "object"
+   },
+   "PlotParamFieldInfo": {
+    "description": "One `params_model` field, as the client needs to build a control for it.",
+    "properties": {
+     "choices": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Choices"
+     },
+     "default": {
+      "title": "Default"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "required": {
+      "title": "Required",
+      "type": "boolean"
+     },
+     "role": {
+      "anyOf": [
+       {
+        "enum": [
+         "bus_carrier",
+         "component",
+         "source",
+         "step",
+         "chart"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Role"
+     },
+     "type": {
+      "enum": [
+       "string",
+       "number",
+       "boolean",
+       "enum"
+      ],
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "type",
+     "required"
+    ],
+    "title": "PlotParamFieldInfo",
+    "type": "object"
+   },
+   "PlotPart": {
+    "description": "A deterministic chart a turn rendered, drawn by the report page's own\nplot component from the same registry the render came from.",
+    "properties": {
+     "directive": {
+      "title": "Directive",
+      "type": "string"
+     },
+     "kind": {
+      "title": "Kind",
+      "type": "string"
+     },
+     "network_id": {
+      "format": "uuid",
+      "title": "Network Id",
+      "type": "string"
+     },
+     "params": {
+      "additionalProperties": true,
+      "title": "Params",
+      "type": "object"
+     },
+     "type": {
+      "const": "plot",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "type",
+     "kind",
+     "network_id",
+     "directive"
+    ],
+    "title": "PlotPart",
+    "type": "object"
+   },
+   "PlotRenderRequest": {
+    "additionalProperties": false,
+    "properties": {
+     "kind": {
+      "title": "Kind",
+      "type": "string"
+     },
+     "network_id": {
+      "format": "uuid",
+      "title": "Network Id",
+      "type": "string"
+     },
+     "params": {
+      "additionalProperties": true,
+      "title": "Params",
+      "type": "object"
+     }
+    },
+    "required": [
+     "kind",
+     "network_id"
+    ],
+    "title": "PlotRenderRequest",
+    "type": "object"
+   },
+   "PlotRenderResponse": {
+    "properties": {
+     "chart": {
+      "enum": [
+       "bar",
+       "horizontal_bar",
+       "stacked_bar",
+       "line",
+       "area",
+       "heatmap"
+      ],
+      "title": "Chart",
+      "type": "string"
+     },
+     "frame": {
+      "$ref": "#/components/schemas/PlotFramePayload"
+     },
+     "frame_defaults": {
+      "$ref": "#/components/schemas/PlotFrameDefaults"
+     },
+     "kind": {
+      "title": "Kind",
+      "type": "string"
+     },
+     "network_id": {
+      "format": "uuid",
+      "title": "Network Id",
+      "type": "string"
+     },
+     "option": {
+      "additionalProperties": true,
+      "title": "Option",
+      "type": "object"
+     },
+     "params": {
+      "additionalProperties": true,
+      "title": "Params",
+      "type": "object"
+     }
+    },
+    "required": [
+     "kind",
+     "network_id",
+     "chart",
+     "params",
+     "option",
+     "frame",
+     "frame_defaults"
+    ],
+    "title": "PlotRenderResponse",
     "type": "object"
    },
    "ProjectContentsResponse": {
@@ -5013,45 +6058,19 @@
     "title": "RegisterRequest",
     "type": "object"
    },
-   "ReportContent": {
-    "description": "The whole document.",
-    "properties": {
-     "sections": {
-      "items": {
-       "$ref": "#/components/schemas/Section"
-      },
-      "title": "Sections",
-      "type": "array"
-     }
-    },
-    "title": "ReportContent",
-    "type": "object"
-   },
    "ReportCreate": {
     "properties": {
-     "content": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/ReportContent"
-       },
-       {
-        "type": "null"
-       }
-      ]
+     "markdown": {
+      "default": "",
+      "maxLength": 200000,
+      "title": "Markdown",
+      "type": "string"
      },
      "name": {
       "maxLength": 255,
       "minLength": 1,
       "title": "Name",
       "type": "string"
-     },
-     "network_ids": {
-      "items": {
-       "format": "uuid",
-       "type": "string"
-      },
-      "title": "Network Ids",
-      "type": "array"
      },
      "project_id": {
       "format": "uuid",
@@ -5064,6 +6083,47 @@
      "project_id"
     ],
     "title": "ReportCreate",
+    "type": "object"
+   },
+   "ReportListItem": {
+    "properties": {
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "effective_role": {
+      "$ref": "#/components/schemas/ProjectRole"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "project_id": {
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "title": "Updated At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "project_id",
+     "effective_role",
+     "created_at",
+     "updated_at"
+    ],
+    "title": "ReportListItem",
     "type": "object"
    },
    "ReportRefPart": {
@@ -5093,9 +6153,6 @@
    },
    "ReportResponse": {
     "properties": {
-     "content": {
-      "$ref": "#/components/schemas/ReportContent"
-     },
      "created_at": {
       "format": "date-time",
       "title": "Created At",
@@ -5109,17 +6166,13 @@
       "title": "Id",
       "type": "string"
      },
+     "markdown": {
+      "title": "Markdown",
+      "type": "string"
+     },
      "name": {
       "title": "Name",
       "type": "string"
-     },
-     "network_ids": {
-      "items": {
-       "format": "uuid",
-       "type": "string"
-      },
-      "title": "Network Ids",
-      "type": "array"
      },
      "project_id": {
       "format": "uuid",
@@ -5135,12 +6188,11 @@
     "required": [
      "id",
      "name",
-     "network_ids",
-     "content",
      "project_id",
      "effective_role",
      "created_at",
-     "updated_at"
+     "updated_at",
+     "markdown"
     ],
     "title": "ReportResponse",
     "type": "object"
@@ -5148,15 +6200,17 @@
    "ReportUpdate": {
     "description": "A save, carrying the updated_at it was based on as a concurrency token.\n\nA report's project is fixed at creation, so there is no ``project_id``\nfield here.",
     "properties": {
-     "content": {
+     "markdown": {
       "anyOf": [
        {
-        "$ref": "#/components/schemas/ReportContent"
+        "maxLength": 200000,
+        "type": "string"
        },
        {
         "type": "null"
        }
-      ]
+      ],
+      "title": "Markdown"
      },
      "name": {
       "anyOf": [
@@ -5168,21 +6222,6 @@
        }
       ],
       "title": "Name"
-     },
-     "network_ids": {
-      "anyOf": [
-       {
-        "items": {
-         "format": "uuid",
-         "type": "string"
-        },
-        "type": "array"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Network Ids"
      },
      "updated_at": {
       "format": "date-time",
@@ -6022,6 +7061,11 @@
       "title": "Kind",
       "type": "string"
      },
+     "monitored": {
+      "default": false,
+      "title": "Monitored",
+      "type": "boolean"
+     },
      "networks": {
       "default": [],
       "items": {
@@ -6104,7 +7148,7 @@
     "type": "object"
    },
    "RunStatus": {
-    "description": "Coarse run status, shared by every execution backend.\n\nThe launcher's job state and Prefect's StateType each collapse onto these\nsix members through the mapping tables in ``services/run_status.py``,\nrather than the app tracking either vocabulary's finer-grained states.",
+    "description": "Coarse run status, shared by every execution backend.\n\nThe launcher's job state and Prefect's StateType each collapse onto these\nsix members through the mapping tables in ``services/runs/status.py``,\nrather than the app tracking either vocabulary's finer-grained states.",
     "enum": [
      "QUEUED",
      "RUNNING",
@@ -6239,6 +7283,11 @@
       "title": "Kind",
       "type": "string"
      },
+     "monitored": {
+      "default": false,
+      "title": "Monitored",
+      "type": "boolean"
+     },
      "project_id": {
       "format": "uuid",
       "title": "Project Id",
@@ -6296,49 +7345,6 @@
      "workflow"
     ],
     "title": "RunSummary",
-    "type": "object"
-   },
-   "Section": {
-    "properties": {
-     "blocks": {
-      "items": {
-       "discriminator": {
-        "mapping": {
-         "chart": "#/components/schemas/ChartBlock",
-         "kpi": "#/components/schemas/KpiBlock",
-         "text": "#/components/schemas/TextBlock"
-        },
-        "propertyName": "type"
-       },
-       "oneOf": [
-        {
-         "$ref": "#/components/schemas/ChartBlock"
-        },
-        {
-         "$ref": "#/components/schemas/KpiBlock"
-        },
-        {
-         "$ref": "#/components/schemas/TextBlock"
-        }
-       ]
-      },
-      "title": "Blocks",
-      "type": "array"
-     },
-     "id": {
-      "title": "Id",
-      "type": "string"
-     },
-     "title": {
-      "title": "Title",
-      "type": "string"
-     }
-    },
-    "required": [
-     "id",
-     "title"
-    ],
-    "title": "Section",
     "type": "object"
    },
    "SessionFileContent": {
@@ -6489,102 +7495,423 @@
     "title": "SkillActivate",
     "type": "object"
    },
-   "StatisticSpec": {
-    "description": "One statistic in a batch, tagged with the key its result comes back under.",
+   "SourceEntry": {
+    "description": "One selectable map source, catalog metadata only - no values.\n\nSee `services.map.catalog.SourceEntry`.",
     "properties": {
-     "key": {
-      "description": "Caller's id for this spec",
-      "title": "Key",
-      "type": "string"
-     },
-     "parameters": {
-      "additionalProperties": true,
-      "title": "Parameters",
-      "type": "object"
-     },
-     "statistic": {
-      "enum": [
-       "capacity_factor",
-       "capex",
-       "curtailment",
-       "energy_balance",
-       "expanded_capacity",
-       "expanded_capex",
-       "fom",
-       "installed_capacity",
-       "installed_capex",
-       "market_value",
-       "opex",
-       "optimal_capacity",
-       "overnight_cost",
-       "prices",
-       "revenue",
-       "supply",
-       "system_cost",
-       "transmission",
-       "withdrawal"
+     "aggregation": {
+      "anyOf": [
+       {
+        "enum": [
+         "sum",
+         "mean"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
       ],
-      "title": "Statistic",
+      "title": "Aggregation"
+     },
+     "default": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "string"
+       },
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Default"
+     },
+     "dtype": {
+      "enum": [
+       "numeric",
+       "categorical"
+      ],
+      "title": "Dtype",
       "type": "string"
+     },
+     "location": {
+      "enum": [
+       "statistic",
+       "static",
+       "input",
+       "output"
+      ],
+      "title": "Location",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "needs_results": {
+      "title": "Needs Results",
+      "type": "boolean"
+     },
+     "signed": {
+      "title": "Signed",
+      "type": "boolean"
+     },
+     "time_varying": {
+      "title": "Time Varying",
+      "type": "boolean"
+     },
+     "unit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Unit"
      }
     },
     "required": [
-     "key",
-     "statistic"
+     "name",
+     "location",
+     "unit",
+     "default",
+     "dtype",
+     "signed",
+     "time_varying",
+     "aggregation",
+     "needs_results"
     ],
-    "title": "StatisticSpec",
+    "title": "SourceEntry",
     "type": "object"
    },
-   "StatisticsParams": {
-    "description": "Request for statistics data\n\nFor single network: Maps to Network.statistics.<statistic>(<parameters>)\nFor multiple networks:\n    Maps to NetworkCollection.statistics.<statistic>(<parameters>)",
+   "SourceValuesResponse": {
+    "description": "One source's actual per-member (and, if time-varying, per-step) data.\n\nSee `services.map.catalog.network_source_values`.",
     "properties": {
-     "network_ids": {
-      "description": "List of network UUIDs (single or multiple)",
+     "aggregation": {
+      "anyOf": [
+       {
+        "enum": [
+         "sum",
+         "mean"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Aggregation"
+     },
+     "component": {
+      "title": "Component",
+      "type": "string"
+     },
+     "datetime": {
+      "title": "Datetime",
+      "type": "boolean"
+     },
+     "dtype": {
+      "enum": [
+       "numeric",
+       "categorical"
+      ],
+      "title": "Dtype",
+      "type": "string"
+     },
+     "horizon": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/MapHorizon"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "name": {
       "items": {
        "type": "string"
       },
-      "minItems": 1,
-      "title": "Network Ids",
+      "title": "Name",
       "type": "array"
      },
-     "parameters": {
+     "source": {
+      "title": "Source",
+      "type": "string"
+     },
+     "step": {
+      "enum": [
+       "all",
+       "M",
+       "W",
+       "D",
+       "snapshot"
+      ],
+      "title": "Step",
+      "type": "string"
+     },
+     "steps": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/MapFrameSteps"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "time_varying": {
+      "title": "Time Varying",
+      "type": "boolean"
+     },
+     "unit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Unit"
+     },
+     "values": {
+      "items": {
+       "items": {
+        "anyOf": [
+         {
+          "type": "number"
+         },
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ]
+       },
+       "type": "array"
+      },
+      "title": "Values",
+      "type": "array"
+     }
+    },
+    "required": [
+     "component",
+     "source",
+     "unit",
+     "dtype",
+     "time_varying",
+     "aggregation",
+     "datetime",
+     "step",
+     "horizon",
+     "steps",
+     "name",
+     "values"
+    ],
+    "title": "SourceValuesResponse",
+    "type": "object"
+   },
+   "SubagentDispatchRequest": {
+    "description": "A parent turn's dispatch call, relayed to the back channel to spawn\nthe child session.",
+    "properties": {
+     "call_id": {
+      "anyOf": [
+       {
+        "maxLength": 255,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Call Id"
+     },
+     "input": {
       "additionalProperties": true,
-      "description": "Parameters for the statistics method",
-      "title": "Parameters",
+      "title": "Input",
       "type": "object"
      },
-     "statistic": {
-      "description": "Statistics method to call",
-      "enum": [
-       "capacity_factor",
-       "capex",
-       "curtailment",
-       "energy_balance",
-       "expanded_capacity",
-       "expanded_capex",
-       "fom",
-       "installed_capacity",
-       "installed_capex",
-       "market_value",
-       "opex",
-       "optimal_capacity",
-       "overnight_cost",
-       "prices",
-       "revenue",
-       "supply",
-       "system_cost",
-       "transmission",
-       "withdrawal"
-      ],
-      "title": "Statistic",
+     "name": {
+      "maxLength": 255,
+      "minLength": 1,
+      "title": "Name",
       "type": "string"
      }
     },
     "required": [
-     "network_ids",
-     "statistic"
+     "name",
+     "input"
     ],
-    "title": "StatisticsParams",
+    "title": "SubagentDispatchRequest",
+    "type": "object"
+   },
+   "SubagentDispatchResponse": {
+    "properties": {
+     "monitor_id": {
+      "format": "uuid",
+      "title": "Monitor Id",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "session_id": {
+      "format": "uuid",
+      "title": "Session Id",
+      "type": "string"
+     },
+     "status": {
+      "const": "dispatched",
+      "title": "Status",
+      "type": "string"
+     }
+    },
+    "required": [
+     "monitor_id",
+     "session_id",
+     "name",
+     "status"
+    ],
+    "title": "SubagentDispatchResponse",
+    "type": "object"
+   },
+   "SubagentInputPart": {
+    "description": "The input a dispatch call handed to a subagent, replayed in the parent turn.",
+    "properties": {
+     "input": {
+      "additionalProperties": true,
+      "title": "Input",
+      "type": "object"
+     },
+     "type": {
+      "const": "subagent-input",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "type",
+     "input"
+    ],
+    "title": "SubagentInputPart",
+    "type": "object"
+   },
+   "SubagentOutputPart": {
+    "description": "A subagent's own turn result, the phase 1 ``SubagentEnvelope`` shape\n(``output``, ``error``, ``requests``, ``input_tokens``, ``output_tokens``).",
+    "properties": {
+     "envelope": {
+      "additionalProperties": true,
+      "title": "Envelope",
+      "type": "object"
+     },
+     "type": {
+      "const": "output",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "type",
+     "envelope"
+    ],
+    "title": "SubagentOutputPart",
+    "type": "object"
+   },
+   "SubagentRefPart": {
+    "description": "A dispatched subagent call as the parent session sees it, a link to\nthe child session plus the envelope it resumed with.\n\n``session_id`` and ``envelope`` are null when the settled outcome carries\nneither (an expired watch never learned the child session's outcome).",
+    "properties": {
+     "envelope": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Envelope"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     },
+     "finished_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Finished At"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "session_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Session Id"
+     },
+     "started_at": {
+      "format": "date-time",
+      "title": "Started At",
+      "type": "string"
+     },
+     "status": {
+      "enum": [
+       "finished",
+       "failed",
+       "timed_out",
+       "cancelled"
+      ],
+      "title": "Status",
+      "type": "string"
+     },
+     "type": {
+      "const": "subagent-ref",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "type",
+     "session_id",
+     "name",
+     "status",
+     "error",
+     "envelope",
+     "started_at",
+     "finished_at"
+    ],
+    "title": "SubagentRefPart",
     "type": "object"
    },
    "SubagentSummary": {
@@ -6614,6 +7941,80 @@
     "title": "SubagentSummary",
     "type": "object"
    },
+   "TaskListItem": {
+    "description": "One owned task row in the listing, with its live Prefect-mapped state.",
+    "properties": {
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     },
+     "label": {
+      "title": "Label",
+      "type": "string"
+     },
+     "monitored": {
+      "title": "Monitored",
+      "type": "boolean"
+     },
+     "state": {
+      "enum": [
+       "PENDING",
+       "PROGRESS",
+       "SUCCESS",
+       "FAILURE",
+       "REVOKED"
+      ],
+      "title": "State",
+      "type": "string"
+     },
+     "task_id": {
+      "title": "Task Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "task_id",
+     "label",
+     "state",
+     "created_at",
+     "monitored"
+    ],
+    "title": "TaskListItem",
+    "type": "object"
+   },
+   "TaskListResponse": {
+    "description": "The caller's owned background tasks.",
+    "properties": {
+     "data": {
+      "items": {
+       "$ref": "#/components/schemas/TaskListItem"
+      },
+      "title": "Data",
+      "type": "array"
+     },
+     "meta": {
+      "$ref": "#/components/schemas/ListMeta"
+     }
+    },
+    "required": [
+     "data",
+     "meta"
+    ],
+    "title": "TaskListResponse",
+    "type": "object"
+   },
    "TaskQueuedResponse": {
     "description": "Response when a task is queued",
     "properties": {
@@ -6636,6 +8037,74 @@
      "status_url"
     ],
     "title": "TaskQueuedResponse",
+    "type": "object"
+   },
+   "TaskRefPart": {
+    "description": "A watched background task's settled outcome, as the parent session\nsees it, replayed as a chip instead of the model's own text.",
+    "properties": {
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     },
+     "finished_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Finished At"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "started_at": {
+      "format": "date-time",
+      "title": "Started At",
+      "type": "string"
+     },
+     "status": {
+      "enum": [
+       "finished",
+       "failed",
+       "timed_out",
+       "cancelled"
+      ],
+      "title": "Status",
+      "type": "string"
+     },
+     "task_id": {
+      "format": "uuid",
+      "title": "Task Id",
+      "type": "string"
+     },
+     "type": {
+      "const": "task-ref",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "type",
+     "task_id",
+     "name",
+     "status",
+     "error",
+     "started_at",
+     "finished_at"
+    ],
+    "title": "TaskRefPart",
     "type": "object"
    },
    "TaskStatusResponse": {
@@ -6715,38 +8184,6 @@
      "state"
     ],
     "title": "TaskStatusResponse",
-    "type": "object"
-   },
-   "TextBlock": {
-    "description": "Narration between the charts.",
-    "properties": {
-     "id": {
-      "title": "Id",
-      "type": "string"
-     },
-     "text": {
-      "default": "",
-      "title": "Text",
-      "type": "string"
-     },
-     "type": {
-      "const": "text",
-      "title": "Type",
-      "type": "string"
-     },
-     "width": {
-      "default": 1.0,
-      "exclusiveMinimum": 0.0,
-      "maximum": 1.0,
-      "title": "Width",
-      "type": "number"
-     }
-    },
-    "required": [
-     "type",
-     "id"
-    ],
-    "title": "TextBlock",
     "type": "object"
    },
    "TextPart": {
@@ -7327,8 +8764,64 @@
     "title": "WorkdirListingResponse",
     "type": "object"
    },
+   "WorkflowCatalogEntryResponse": {
+    "description": "One curated workflow, as the model dropdown shows it.\n\nNever carries a token value, only the ``private`` flag.",
+    "properties": {
+     "display_name": {
+      "title": "Display Name",
+      "type": "string"
+     },
+     "model": {
+      "title": "Model",
+      "type": "string"
+     },
+     "pinned_ref": {
+      "title": "Pinned Ref",
+      "type": "string"
+     },
+     "private": {
+      "title": "Private",
+      "type": "boolean"
+     },
+     "repo_url": {
+      "title": "Repo Url",
+      "type": "string"
+     }
+    },
+    "required": [
+     "model",
+     "display_name",
+     "repo_url",
+     "pinned_ref",
+     "private"
+    ],
+    "title": "WorkflowCatalogEntryResponse",
+    "type": "object"
+   },
+   "WorkflowCatalogResponse": {
+    "description": "The curated catalog plus the instance's default workflow.",
+    "properties": {
+     "default": {
+      "title": "Default",
+      "type": "string"
+     },
+     "entries": {
+      "items": {
+       "$ref": "#/components/schemas/WorkflowCatalogEntryResponse"
+      },
+      "title": "Entries",
+      "type": "array"
+     }
+    },
+    "required": [
+     "entries",
+     "default"
+    ],
+    "title": "WorkflowCatalogResponse",
+    "type": "object"
+   },
    "WorkspaceCreateRequest": {
-    "description": "Create a project workspace by cloning ``workflow`` at ``ref``.\n\nA falsy ``workflow`` (absent or empty) falls back to the app's default\nworkflow on an unpinned project.",
+    "description": "Create a project workspace by cloning ``workflow`` at ``ref``.\n\n``workflow`` accepts a catalog model id or an http(s) git URL (unambiguous\nsince a URL has a scheme). A falsy value (absent or empty) falls back to\nthe app's default workflow on an unpinned project.",
     "properties": {
      "ref": {
       "anyOf": [
@@ -7357,7 +8850,7 @@
     "type": "object"
    },
    "WorkspaceStatusResponse": {
-    "description": "Where a project's workflow clone stands, and its pinned workflow.\n\n``absent`` when no clone was ever requested, ``pending`` while one runs,\n``ready`` once the checkout exists, ``failed`` when the last attempt\nfailed, with the reason in ``error``.",
+    "description": "Whether a project's workflow clone exists, and its pinned workflow.\n\n`pending` while a workflow is pinned but its clone has not landed yet.\n`failed` reports the last clone attempt's error text, and a retry (same\nurl, or none) clears it back to `pending` until the clone lands.",
     "properties": {
      "error": {
       "anyOf": [
@@ -7568,50 +9061,6 @@
      }
     },
     "summary": "Set Backend Allowlist",
-    "tags": [
-     "admin"
-    ]
-   }
-  },
-  "/api/v1/admin/cache/networks": {
-   "delete": {
-    "description": "Clear this worker's in-memory PyPSA network cache.",
-    "operationId": "clear_network_cache_api_v1_admin_cache_networks_delete",
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/MessageResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     }
-    },
-    "summary": "Clear Network Cache",
-    "tags": [
-     "admin"
-    ]
-   }
-  },
-  "/api/v1/admin/cache/networks/stats": {
-   "get": {
-    "description": "Get in-memory PyPSA network cache statistics",
-    "operationId": "get_network_cache_stats_api_v1_admin_cache_networks_stats_get",
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/NetworkCacheStatsResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     }
-    },
-    "summary": "Get Network Cache Stats",
     "tags": [
      "admin"
     ]
@@ -8217,7 +9666,7 @@
   },
   "/api/v1/admin/sessions/{session_id}": {
    "delete": {
-    "description": "Delete any assistant session (admin only).",
+    "description": "Delete any assistant session (admin only).\n\nAsync so task.cancel() runs on the event loop that owns the task, same\nreason as the agent-facing cancel/delete routes.",
     "operationId": "delete_session_admin_api_v1_admin_sessions__session_id__delete",
     "parameters": [
      {
@@ -8849,7 +10298,7 @@
   },
   "/api/v1/agent/artifacts/{name}": {
    "get": {
-    "description": "Read a session artifact, scaffolding report.md/specs.yaml on first read.",
+    "description": "Read a session artifact, scaffolding specs.yaml on first read.",
     "operationId": "get_agent_artifact_api_v1_agent_artifacts__name__get",
     "parameters": [
      {
@@ -9555,6 +11004,59 @@
     ]
    }
   },
+  "/api/v1/agent/monitors": {
+   "post": {
+    "description": "Arm a watch over a project run the session did not start, or a task\nthe caller queued in an earlier turn. Either way, viewer access is\nenough, arming only ever watches and never dispatches anything new.",
+    "operationId": "create_agent_monitor_api_v1_agent_monitors_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AgentMonitorArm"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MonitorResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Create Agent Monitor",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
   "/api/v1/agent/networks": {
    "get": {
     "description": "The session project's networks, the summary the landing block carries.",
@@ -9771,9 +11273,312 @@
     ]
    }
   },
+  "/api/v1/agent/networks/{network_id}/query": {
+   "post": {
+    "description": "Run a read-only SQL query against a network's record.\n\n404, same message either way, when the network is not in the session's\nproject or its record has gone from disk - a listing mismatch should not\nlet the model tell \"not mine\" apart from \"record gone\".",
+    "operationId": "query_agent_network_api_v1_agent_networks__network_id__query_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "network_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Network Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AgentNetworkQuery"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentNetworkQueryResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Query Agent Network",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/plots/kinds": {
+   "get": {
+    "description": "Every registered plot kind, exactly as the public discovery route lists it.",
+    "operationId": "list_agent_plot_kinds_api_v1_agent_plots_kinds_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PlotKindsResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "List Agent Plot Kinds",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/plots/render": {
+   "post": {
+    "description": "Render one chart for a network in the turn's project.\n\nThe response is what the model sees: the frame rows are the numbers it\nmay quote, and `directive` is the `::plot{...}` text it can paste\nverbatim into a chat message or a report.",
+    "operationId": "render_agent_plot_api_v1_agent_plots_render_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PlotRenderRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentPlotRenderResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Render Agent Plot",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/project-figures": {
+   "post": {
+    "description": "Store a new bundle under the session's project.\n\n`meta` is the `AgentFigureBundleCreate` shape as a JSON string (a plain\nmultipart field can't carry a nested object). `file` is the figure.json\nbytes, capped independently of the network-upload limit -- see\n`FIGURE_JSON_MAX_BYTES`.",
+    "operationId": "create_project_figure_bundle_api_v1_agent_project_figures_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "$ref": "#/components/schemas/Body_create_project_figure_bundle_api_v1_agent_project_figures_post"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentFigureBundleResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Create Project Figure Bundle",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/project-figures/{figure_id}": {
+   "get": {
+    "description": "A bundle's script and meta, viewer access.",
+    "operationId": "get_project_figure_bundle_api_v1_agent_project_figures__figure_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "figure_id",
+      "required": true,
+      "schema": {
+       "title": "Figure Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentFigureBundleDetail"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Project Figure Bundle",
+    "tags": [
+     "agent"
+    ]
+   },
+   "put": {
+    "description": "Replace a bundle's figure.json in place, keeping its script and id.",
+    "operationId": "replace_project_figure_bundle_api_v1_agent_project_figures__figure_id__put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "figure_id",
+      "required": true,
+      "schema": {
+       "title": "Figure Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "$ref": "#/components/schemas/Body_replace_project_figure_bundle_api_v1_agent_project_figures__figure_id__put"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentFigureBundleResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Replace Project Figure Bundle",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
   "/api/v1/agent/reports": {
    "post": {
-    "description": "Save agent markdown as a regular report, filed where the session is.\n\nA report the agent writes belongs to the same project as the chat that\nasked for it, so it reads like the rest of the project's work.",
+    "description": "Save agent markdown as the session's own report, filed where the session is.\n\nOne report per session, created lazily on the first call and updated by\nevery later one, so calling this twice in a session updates the same\nreport instead of creating a second one. The markdown is stored verbatim,\nheadings and directives untouched.",
     "operationId": "create_agent_report_api_v1_agent_reports_post",
     "parameters": [
      {
@@ -9951,6 +11756,25 @@
        "description": "JSON filter AST",
        "title": "Filter Q"
       }
+     },
+     {
+      "description": "List this message's child sessions instead",
+      "in": "query",
+      "name": "parent_message",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "uuid",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "List this message's child sessions instead",
+       "title": "Parent Message"
+      }
      }
     ],
     "responses": {
@@ -10027,6 +11851,7 @@
   },
   "/api/v1/agent/sessions/{session_id}": {
    "delete": {
+    "description": "Async so task.cancel() runs on the event loop that owns the task,\nsame reason as the cancel route above.",
     "operationId": "delete_session_api_v1_agent_sessions__session_id__delete",
     "parameters": [
      {
@@ -10056,6 +11881,47 @@
      }
     },
     "summary": "Delete Session",
+    "tags": [
+     "agent"
+    ]
+   },
+   "get": {
+    "operationId": "get_session_api_v1_agent_sessions__session_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "session_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Session Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentSessionResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Session",
     "tags": [
      "agent"
     ]
@@ -10829,6 +12695,59 @@
      }
     },
     "summary": "List Session Tools",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/subagents": {
+   "post": {
+    "description": "Spawn ``body.name``'s child session off the calling turn and start its\nown turn in the background.\n\nDispatch spends budget and grants may write, matching the runs back\nchannel's own EDITOR requirement.",
+    "operationId": "create_subagent_dispatch_api_v1_agent_subagents_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SubagentDispatchRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SubagentDispatchResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Create Subagent Dispatch",
     "tags": [
      "agent"
     ]
@@ -11696,7 +13615,7 @@
   },
   "/api/v1/networks/{network_id}/export": {
    "get": {
-    "description": "Build the network on demand and hand it back as netCDF.\n\nGenerated fresh into a temp file per request and unlinked once the\nresponse has streamed. The LRU behind `load_network` caches the built\n`pypsa.Network`, never these bytes, so nothing netcdf is stored.",
+    "description": "Build the network on demand and hand it back as netCDF.\n\n`load_network` builds fresh on every call - records are immutable, so\nthere is nothing to invalidate, and the route sits behind the expensive\nrate limit. Generated into a temp file per request and unlinked once the\nresponse has streamed; nothing netcdf is stored.",
     "operationId": "export_network_api_v1_networks__network_id__export_get",
     "parameters": [
      {
@@ -11800,6 +13719,125 @@
     ]
    }
   },
+  "/api/v1/networks/{network_id}/map/frames": {
+   "get": {
+    "description": "One bus carrier's time-varying energy balance and flow, per step.\n\nRead straight from the record, no network built and nothing cached\nserver-side. `start`/`end` window the snapshots, inclusive/exclusive.",
+    "operationId": "get_network_map_frames_api_v1_networks__network_id__map_frames_get",
+    "parameters": [
+     {
+      "description": "Network UUID",
+      "in": "path",
+      "name": "network_id",
+      "required": true,
+      "schema": {
+       "description": "Network UUID",
+       "format": "uuid",
+       "title": "Network Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "carrier",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Carrier"
+      }
+     },
+     {
+      "in": "query",
+      "name": "step",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "all",
+          "M",
+          "W",
+          "D",
+          "snapshot"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Step"
+      }
+     },
+     {
+      "in": "query",
+      "name": "start",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date-time",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Start"
+      }
+     },
+     {
+      "in": "query",
+      "name": "end",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date-time",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "End"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MapFramesResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Network Map Frames",
+    "tags": [
+     "networks"
+    ]
+   }
+  },
   "/api/v1/networks/{network_id}/map/metrics": {
    "get": {
     "description": "One bus carrier's capacity statistics, read straight from the record.\n\nNo network is built for this either, and nothing here is cached server-side.",
@@ -11862,26 +13900,30 @@
     ]
    }
   },
-  "/api/v1/plots/generate": {
-   "post": {
-    "description": "Generate plot from PyPSA network or NetworkCollection statistics",
-    "operationId": "generate_plot_api_v1_plots_generate_post",
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/PlotParams"
-       }
+  "/api/v1/networks/{network_id}/map/snapshots": {
+   "get": {
+    "description": "The whole snapshot axis, raw values ascending, plus its horizon.\n\nRead straight from the record, no network built and nothing cached\nserver-side.",
+    "operationId": "get_network_map_snapshots_api_v1_networks__network_id__map_snapshots_get",
+    "parameters": [
+     {
+      "description": "Network UUID",
+      "in": "path",
+      "name": "network_id",
+      "required": true,
+      "schema": {
+       "description": "Network UUID",
+       "format": "uuid",
+       "title": "Network Id",
+       "type": "string"
       }
-     },
-     "required": true
-    },
+     }
+    ],
     "responses": {
      "200": {
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/TaskQueuedResponse"
+         "$ref": "#/components/schemas/MapSnapshotsResponse"
         }
        }
       },
@@ -11898,7 +13940,280 @@
       "description": "Validation Error"
      }
     },
-    "summary": "Generate Plot",
+    "summary": "Get Network Map Snapshots",
+    "tags": [
+     "networks"
+    ]
+   }
+  },
+  "/api/v1/networks/{network_id}/map/sources": {
+   "get": {
+    "description": "The map source catalog, read straight from the record.\n\nNo network is built for this either, and nothing here is cached server-side.",
+    "operationId": "get_network_map_sources_api_v1_networks__network_id__map_sources_get",
+    "parameters": [
+     {
+      "description": "Network UUID",
+      "in": "path",
+      "name": "network_id",
+      "required": true,
+      "schema": {
+       "description": "Network UUID",
+       "format": "uuid",
+       "title": "Network Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MapSourcesResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Network Map Sources",
+    "tags": [
+     "networks"
+    ]
+   }
+  },
+  "/api/v1/networks/{network_id}/map/values": {
+   "get": {
+    "description": "One source's per-member (and, if time-varying, per-step) data.\n\nRead straight from the record, no network built and nothing cached\nserver-side. `start`/`end` window the snapshots, inclusive/exclusive.",
+    "operationId": "get_network_map_values_api_v1_networks__network_id__map_values_get",
+    "parameters": [
+     {
+      "description": "Network UUID",
+      "in": "path",
+      "name": "network_id",
+      "required": true,
+      "schema": {
+       "description": "Network UUID",
+       "format": "uuid",
+       "title": "Network Id",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "component",
+      "required": true,
+      "schema": {
+       "title": "Component",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "source",
+      "required": true,
+      "schema": {
+       "title": "Source",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "step",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "all",
+          "M",
+          "W",
+          "D",
+          "snapshot"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Step"
+      }
+     },
+     {
+      "in": "query",
+      "name": "start",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date-time",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Start"
+      }
+     },
+     {
+      "in": "query",
+      "name": "end",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date-time",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "End"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SourceValuesResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Network Map Values",
+    "tags": [
+     "networks"
+    ]
+   }
+  },
+  "/api/v1/plots/batch": {
+   "post": {
+    "description": "Render every spec in one request, each spec's failure kept to itself.",
+    "operationId": "post_plot_batch_api_v1_plots_batch_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PlotBatchRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PlotBatchResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Post Plot Batch",
+    "tags": [
+     "plots"
+    ]
+   }
+  },
+  "/api/v1/plots/kinds": {
+   "get": {
+    "description": "Every registered plot kind, with its own param fields.",
+    "operationId": "get_plot_kinds_api_v1_plots_kinds_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PlotKindsResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Get Plot Kinds",
+    "tags": [
+     "plots"
+    ]
+   }
+  },
+  "/api/v1/plots/render": {
+   "post": {
+    "description": "Render one chart for one network, computed fresh from its record.\n\nDeliberately does not pre-check `network.record_missing` the way the\nother network routes do: that stat would run on every call, including a\ncache hit, defeating the cache's own guarantee that a hit never touches\nthe record. `render_plot`'s compute closure checks it instead, so the\ncheck only happens on a miss - see `RecordMissingError`.",
+    "operationId": "post_plot_render_api_v1_plots_render_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PlotRenderRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PlotRenderResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Post Plot Render",
     "tags": [
      "plots"
     ]
@@ -12559,6 +14874,217 @@
     ]
    }
   },
+  "/api/v1/projects/{project_id}/figures": {
+   "get": {
+    "description": "List a project's figure bundles, newest-updated first.",
+    "operationId": "list_project_figures_api_v1_projects__project_id__figures_get",
+    "parameters": [
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/FigureListItemResponse"
+         },
+         "title": "Response List Project Figures Api V1 Projects  Project Id  Figures Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Project Figures",
+    "tags": [
+     "projects"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/figures/{figure_id}/figure.json": {
+   "get": {
+    "description": "Serve a phase-3 bundle's figure.json, read-only ahead of its write path.\n\nThe bundle layout lives under the app-owned tree, so this is the same\ninline-with-nosniff shape the agent's session figures get, minus the\nsandbox CSP since a figure.json is JSON data, never markup.",
+    "operationId": "get_project_figure_api_v1_projects__project_id__figures__figure_id__figure_json_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "figure_id",
+      "required": true,
+      "schema": {
+       "title": "Figure Id",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Project Figure",
+    "tags": [
+     "projects"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/figures/{figure_id}/meta.json": {
+   "get": {
+    "description": "Serve a bundle's meta.json, the same inline-with-nosniff shape as the\nfigure.json route above.",
+    "operationId": "get_project_figure_meta_api_v1_projects__project_id__figures__figure_id__meta_json_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "figure_id",
+      "required": true,
+      "schema": {
+       "title": "Figure Id",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Project Figure Meta",
+    "tags": [
+     "projects"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/figures/{figure_id}/regenerate": {
+   "post": {
+    "description": "Queue a rerun of a bundle's stored script, the human pill's Regenerate.\n\nRefuses up front, before queuing, when code execution is disabled\ninstance-wide, rather than queue a flow that is doomed to fail. 404s an\nunknown bundle before ever queuing too, the same check the tools use to\nread one back.",
+    "operationId": "regenerate_project_figure_api_v1_projects__project_id__figures__figure_id__regenerate_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "figure_id",
+      "required": true,
+      "schema": {
+       "title": "Figure Id",
+       "type": "string"
+      }
+     },
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "202": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TaskQueuedResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Regenerate Project Figure",
+    "tags": [
+     "projects"
+    ]
+   }
+  },
   "/api/v1/projects/{project_id}/members": {
    "get": {
     "description": "List every membership row on a project, owners first.",
@@ -13174,28 +15700,9 @@
   },
   "/api/v1/reports/": {
    "get": {
-    "description": "Reports visible to the caller, newest first. Scoped to a network if given.\n\nVisibility follows only the report's own project, not the networks it\nreferences.",
+    "description": "Reports visible to the caller, newest first. No file reads: a list\nnever carries the markdown body.",
     "operationId": "list_reports_api_v1_reports__get",
     "parameters": [
-     {
-      "description": "Network the reports are about",
-      "in": "query",
-      "name": "network_id",
-      "required": false,
-      "schema": {
-       "anyOf": [
-        {
-         "format": "uuid",
-         "type": "string"
-        },
-        {
-         "type": "null"
-        }
-       ],
-       "description": "Network the reports are about",
-       "title": "Network Id"
-      }
-     },
      {
       "description": "JSON filter AST",
       "in": "query",
@@ -13221,7 +15728,7 @@
        "application/json": {
         "schema": {
          "items": {
-          "$ref": "#/components/schemas/ReportResponse"
+          "$ref": "#/components/schemas/ReportListItem"
          },
          "title": "Response List Reports Api V1 Reports  Get",
          "type": "array"
@@ -13247,7 +15754,7 @@
     ]
    },
    "post": {
-    "description": "Create a report in a project the caller can edit, over networks they can view.\n\nOmitting ``content`` asks for the default template \u2014 this endpoint is the\ntemplate mechanism, so there is nothing else to keep in step with it.",
+    "description": "Create a report in a project the caller can edit.",
     "operationId": "create_report_api_v1_reports__post",
     "requestBody": {
      "content": {
@@ -13698,7 +16205,7 @@
   },
   "/api/v1/runs/{run_id}/cancel": {
    "post": {
-    "description": "Cancel a running run. Keeps the record visible.\n\nEvery run, local or HPC, executes as a Prefect flow now, so stopping that\nflow is what actually tears down execution either way \u2014 the flow's own\n``finally`` does the process killing (local) or the remote cancel (HPC).\n``run_control.cancel_run`` settles the row and hands back its callback,\nsent here once the response itself has gone out.",
+    "description": "Cancel a running run. Keeps the record visible.\n\nEvery run, local or HPC, executes as a Prefect flow now, so stopping that\nflow is what actually tears down execution either way \u2014 the flow's own\n``finally`` does the process killing (local) or the remote cancel (HPC).\n``control.cancel_run`` settles the row and hands back its callback,\nsent here once the response itself has gone out.",
     "operationId": "cancel_run_api_v1_runs__run_id__cancel_post",
     "parameters": [
      {
@@ -13836,7 +16343,7 @@
   },
   "/api/v1/runs/{run_id}/jobs": {
    "get": {
-    "description": "Every ``run_jobs`` row for this run, plus per-rule aggregates and the DAG.\n\nOne query over the projected rows (``services/run_record.py``), identical\nfor a live and a finished run.",
+    "description": "Every ``run_jobs`` row for this run, plus per-rule aggregates and the DAG.\n\nOne query over the projected rows (``services/runs/record.py``), identical\nfor a live and a finished run.",
     "operationId": "get_run_jobs_api_v1_runs__run_id__jobs_get",
     "parameters": [
      {
@@ -13882,7 +16389,7 @@
   },
   "/api/v1/runs/{run_id}/logs": {
    "get": {
-    "description": "Stream the run's app-side console log via SSE, or plain text with\n?format=text.\n\nReads only ``services/run_logs.py``'s tail over the log file the flow\nitself appended to (``services/run_storage.py``) plus the row's own\nstatus; no backend and no Prefect involved. A run that has not launched\nyet streams an empty file until its row turns terminal or lines land.",
+    "description": "Stream the run's app-side console log via SSE, or plain text with\n?format=text.\n\nReads only ``services/runs/logs.py``'s tail over the log file the flow\nitself appended to (``services/runs/storage.py``) plus the row's own\nstatus; no backend and no Prefect involved. A run that has not launched\nyet streams an empty file until its row turns terminal or lines land.",
     "operationId": "stream_run_logs_api_v1_runs__run_id__logs_get",
     "parameters": [
      {
@@ -14079,87 +16586,25 @@
     ]
    }
   },
-  "/api/v1/statistics/": {
-   "post": {
-    "description": "Get raw statistics data without plotting",
-    "operationId": "get_statistics_api_v1_statistics__post",
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/StatisticsParams"
-       }
-      }
-     },
-     "required": true
-    },
+  "/api/v1/tasks/": {
+   "get": {
+    "description": "List the caller's own background tasks with a live Prefect state.\n\nInherently scoped to the caller, no separate access check needed.",
+    "operationId": "list_tasks_api_v1_tasks__get",
     "responses": {
      "200": {
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/TaskQueuedResponse"
+         "$ref": "#/components/schemas/TaskListResponse"
         }
        }
       },
       "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
      }
     },
-    "summary": "Get Statistics",
+    "summary": "List Tasks",
     "tags": [
-     "statistics"
-    ]
-   }
-  },
-  "/api/v1/statistics/batch": {
-   "post": {
-    "description": "Get several statistics in one task, keyed by the caller's spec keys.\n\nA report mounts a dozen blocks at once; this is what keeps that one task\nand one network load instead of a dozen of each.",
-    "operationId": "get_statistics_batch_api_v1_statistics_batch_post",
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/BatchStatisticsParams"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/TaskQueuedResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get Statistics Batch",
-    "tags": [
-     "statistics"
+     "tasks"
     ]
    }
   },
@@ -14207,6 +16652,50 @@
     ]
    }
   },
+  "/api/v1/tasks/{task_id}/cancel": {
+   "post": {
+    "description": "Cancel a background task the caller queued.\n\nBest-effort and idempotent. A terminal or already-vanished task still\nanswers 200, its Prefect flow run is set Cancelling, and any monitor the\nassistant armed on it is cleared so no resume turn fires for it.",
+    "operationId": "cancel_task_api_v1_tasks__task_id__cancel_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "task_id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "title": "Task Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MessageResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Cancel Task",
+    "tags": [
+     "tasks"
+    ]
+   }
+  },
   "/api/v1/version/": {
    "get": {
     "description": "The single bootstrap payload the frontend branches on.",
@@ -14226,6 +16715,28 @@
     "summary": "Get Version",
     "tags": [
      "version"
+    ]
+   }
+  },
+  "/api/v1/workflows/": {
+   "get": {
+    "description": "The curated catalog plus the instance's default workflow.",
+    "operationId": "list_workflows_api_v1_workflows__get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/WorkflowCatalogResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "List Workflows",
+    "tags": [
+     "workflows"
     ]
    }
   },

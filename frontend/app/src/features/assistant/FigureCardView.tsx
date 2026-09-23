@@ -31,7 +31,7 @@ export function FigureCardView({
   spec,
   isLoading = false,
   loadError = false,
-  style,
+  figureStyle,
   onRenderFailure,
 }: {
   name: string
@@ -40,7 +40,7 @@ export function FigureCardView({
   isLoading?: boolean
   loadError?: boolean
   /** Carrier colours and display names, from the focused network's registry. */
-  style: FigureStyle
+  figureStyle: FigureStyle
   /**
    * The chart could not render: `bindFigure` threw on the spec, or the tooltip
    * probe threw once the option applied. Called with the error message; the
@@ -64,11 +64,11 @@ export function FigureCardView({
   const { bound, bindError } = useMemo<{ bound: BoundFigure | null; bindError: string | null }>(() => {
     if (!spec) return { bound: null, bindError: null }
     try {
-      return { bound: bindFigure(spec, style), bindError: null }
+      return { bound: bindFigure(spec, figureStyle), bindError: null }
     } catch (err) {
       return { bound: null, bindError: err instanceof Error ? err.message : String(err) }
     }
-  }, [spec, style])
+  }, [spec, figureStyle])
   const option = bound?.option ?? null
   const maps = bound?.maps
   const height = bound?.height ?? DEFAULT_FIGURE_HEIGHT
@@ -163,7 +163,7 @@ export function FigureCardView({
       {/* One chart instance at a time. The card's own slot stays mounted so
           fullscreen's dialog holds the second, viewport-height instance. */}
       <Dialog open={fullscreen} onOpenChange={setFullscreen}>
-        <DialogContent className="flex h-[85vh] flex-col md:max-w-[85vw]">
+        <DialogContent className="flex h-5/6 flex-col md:max-w-5/6">
           <DialogTitle>{name}</DialogTitle>
           <div className="min-h-0 flex-1">
             {fullscreen && option && !renderError && <EChart option={option} maps={maps} />}
@@ -172,7 +172,7 @@ export function FigureCardView({
       </Dialog>
 
       <Dialog open={showSource} onOpenChange={setShowSource}>
-        <DialogContent className="flex h-[85vh] flex-col md:max-w-[85vw]">
+        <DialogContent className="flex h-5/6 flex-col md:max-w-5/6">
           <DialogTitle>{name} source</DialogTitle>
           <pre className="min-h-0 flex-1 overflow-auto rounded-md bg-muted p-3 text-xs">
             {spec ? JSON.stringify(spec.option, null, 2) : ""}

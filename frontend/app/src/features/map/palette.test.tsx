@@ -32,6 +32,7 @@ const GEO: MapGeoResponse = {
     y1: [1, 1],
     capacity: [5, 10],
     length: [1, 1],
+    geometry: [null, null],
   },
 }
 
@@ -49,6 +50,9 @@ const renderPalette = (overrides: Partial<Parameters<typeof MapPalette>[0]> = {}
             keys: branchKeys(GEO),
             hidden: new Set(),
             onToggle: vi.fn(),
+            hasGeometry: false,
+            geometry: false,
+            onGeometry: vi.fn(),
             basemap: "light",
             onBasemap: vi.fn(),
           }}
@@ -70,6 +74,61 @@ describe("MapPalette layers menu", () => {
     expect(screen.getByRole("menuitemcheckbox", { name: "Line" })).toBeInTheDocument()
     expect(screen.getByRole("menuitemcheckbox", { name: "Link · H2" })).toBeInTheDocument()
     expect(screen.getByRole("menuitemradio", { name: "Light" })).toBeInTheDocument()
+  })
+
+  it("omits the real line paths item when hasGeometry is false", async () => {
+    const user = userEvent.setup()
+    renderPalette()
+
+    await user.click(screen.getByRole("button", { name: "Layers" }))
+
+    expect(await screen.findByText("Basemap")).toBeInTheDocument()
+    expect(screen.queryByRole("menuitemcheckbox", { name: "Real line paths" })).not.toBeInTheDocument()
+  })
+
+  it("shows the real line paths item checked per geometry when hasGeometry is true", async () => {
+    const user = userEvent.setup()
+    renderPalette({
+      layers: {
+        keys: branchKeys(GEO),
+        hidden: new Set(),
+        onToggle: vi.fn(),
+        hasGeometry: true,
+        geometry: true,
+        onGeometry: vi.fn(),
+        basemap: "light",
+        onBasemap: vi.fn(),
+      },
+    })
+
+    await user.click(screen.getByRole("button", { name: "Layers" }))
+
+    expect(await screen.findByRole("menuitemcheckbox", { name: "Real line paths" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    )
+  })
+
+  it("toggles onGeometry with the flipped value", async () => {
+    const user = userEvent.setup()
+    const onGeometry = vi.fn()
+    renderPalette({
+      layers: {
+        keys: branchKeys(GEO),
+        hidden: new Set(),
+        onToggle: vi.fn(),
+        hasGeometry: true,
+        geometry: false,
+        onGeometry,
+        basemap: "light",
+        onBasemap: vi.fn(),
+      },
+    })
+
+    await user.click(screen.getByRole("button", { name: "Layers" }))
+    await user.click(await screen.findByRole("menuitemcheckbox", { name: "Real line paths" }))
+
+    expect(onGeometry).toHaveBeenCalledWith(true)
   })
 })
 

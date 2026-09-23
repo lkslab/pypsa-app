@@ -7,6 +7,7 @@ slow import flow does not sit between the assertion and what it is about.
 
 from __future__ import annotations
 
+import logging
 import shutil
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -16,9 +17,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from pypsa_app.backend.api.routes.networks import router as networks_router
-from pypsa_app.backend.cache import get_network_cache
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Network
+from pypsa_app.backend.services import record as record_module
 from tests.helpers.networks import write_record_network
 
 if TYPE_CHECKING:
@@ -192,14 +193,26 @@ def test_a_missing_record_reads_as_gone(sited: MapClient) -> None:
     assert res.json()["detail"] == "Network record not found"
 
 
-def test_reading_the_map_never_builds_the_network(sited: MapClient) -> None:
-    cache = get_network_cache()
-    cache.clear()
+def test_reading_the_map_never_builds_the_network(
+    sited: MapClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The map route reads the record through the SQL door, never through a
+    full `pypsa.Network` build.
+
+    Patches the deepest build seam, `PyPSA.build` itself, rather than
+    `record_module.build_network`: `networks.load.load_network` imports
+    `build_network` by name, so a patch on the module attribute never reaches
+    that already-bound reference. `PyPSA` is a shared singleton, so patching
+    its `build` method catches every path that ends up calling it.
+    """
+
+    def _boom(record: object) -> pypsa.Network:
+        msg = f"PyPSA.build should never be called, got {record}"
+        raise AssertionError(msg)
+
+    monkeypatch.setattr(record_module.PyPSA, "build", _boom)
 
     sited.fetch()
-
-    assert cache.stats()["size"] == 0
-    assert cache.stats()["misses"] == 0
 
 
 def test_a_network_without_a_location_column_maps_every_bus_to_itself(
@@ -232,3 +245,104 @@ def test_a_network_whose_buses_all_lack_coordinates_is_empty_but_not_dropped_sil
     assert body["locations"]["name"] == []
     assert body["edges"]["name"] == []
     assert body["dropped"] == 2
+
+
+def _two_bus_line_network() -> pypsa.Network:
+    n = pypsa.Network()
+    n.add("Bus", "b0", carrier="AC", x=0.0, y=0.0)
+    n.add("Bus", "b1", carrier="AC", x=1.0, y=1.0)
+    n.add("Line", "l0", bus0="b0", bus1="b1", s_nom=100.0)
+    return n
+
+
+def test_a_line_with_wkt_linestring_geometry_round_trips_as_vertex_pairs(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    n = _two_bus_line_network()
+    n.lines.loc["l0", "geometry"] = "LINESTRING (0 0, 0.5 0.5, 1 1)"
+
+    client = _write(app, n, tmp_path)
+    body = client.fetch()
+
+    idx = body["edges"]["name"].index("l0")
+    assert body["edges"]["geometry"][idx] == [[0.0, 0.0], [0.5, 0.5], [1.0, 1.0]]
+
+
+def test_invalid_wkt_geometry_gives_null(app: FastAPI, tmp_path: Path) -> None:
+    n = _two_bus_line_network()
+    n.lines.loc["l0", "geometry"] = "not a geometry"
+
+    client = _write(app, n, tmp_path)
+    body = client.fetch()
+
+    idx = body["edges"]["name"].index("l0")
+    assert body["edges"]["geometry"][idx] is None
+
+
+def test_a_record_without_the_geometry_column_gives_all_null(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    n = _two_bus_line_network()
+
+    client = _write(app, n, tmp_path)
+    body = client.fetch()
+
+    assert body["edges"]["geometry"] == [None]
+
+
+def test_an_empty_string_geometry_gives_null_without_logging_a_failure(
+    app: FastAPI, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A netCDF round-trip turns a missing geometry into `""`, not null.
+
+    That is the common shape for a partially-drawn network, not a parse
+    failure, so it must resolve to `None` without ever reaching the
+    except/warning path.
+    """
+    n = _two_bus_line_network()
+    n.lines.loc["l0", "geometry"] = ""
+
+    client = _write(app, n, tmp_path)
+    with caplog.at_level("WARNING"):
+        body = client.fetch()
+
+    idx = body["edges"]["name"].index("l0")
+    assert body["edges"]["geometry"][idx] is None
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+
+
+def test_3d_wkt_geometry_drops_the_z_ordinate(app: FastAPI, tmp_path: Path) -> None:
+    n = _two_bus_line_network()
+    n.lines.loc["l0", "geometry"] = "LINESTRING Z (0 0 5, 1 1 6)"
+
+    client = _write(app, n, tmp_path)
+    body = client.fetch()
+
+    idx = body["edges"]["name"].index("l0")
+    assert body["edges"]["geometry"][idx] == [[0.0, 0.0], [1.0, 1.0]]
+
+
+def test_a_mergeable_multilinestring_gives_coordinates(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    n = _two_bus_line_network()
+    n.lines.loc["l0", "geometry"] = "MULTILINESTRING ((0 0, 0.5 0.5), (0.5 0.5, 1 1))"
+
+    client = _write(app, n, tmp_path)
+    body = client.fetch()
+
+    idx = body["edges"]["name"].index("l0")
+    assert body["edges"]["geometry"][idx] == [[0.0, 0.0], [0.5, 0.5], [1.0, 1.0]]
+
+
+def test_an_unmergeable_multilinestring_gives_null(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    n = _two_bus_line_network()
+    n.lines.loc["l0", "geometry"] = "MULTILINESTRING ((0 0, 0.5 0.5), (5 5, 6 6))"
+
+    client = _write(app, n, tmp_path)
+    body = client.fetch()
+
+    idx = body["edges"]["name"].index("l0")
+    assert body["edges"]["geometry"][idx] is None

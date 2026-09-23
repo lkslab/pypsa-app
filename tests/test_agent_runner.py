@@ -22,6 +22,7 @@ from pydantic_ai.usage import RunUsage
 from agent import tools
 from agent.deps import TurnDeps
 from agent.diagnostician import Fix
+from agent.nested_agents import SUBAGENTS
 from agent.runner import (
     RUNNER_INSTRUCTIONS,
     BundleBrief,
@@ -32,7 +33,6 @@ from agent.runner import (
     runner_agent,
 )
 from agent.schemas import KnowledgeConfig, ProjectDirInfo, Stage
-from agent.subagents import SUBAGENTS
 
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 RUN_ID = "8a3a2e6e-0000-0000-0000-000000000000"

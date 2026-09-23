@@ -17,9 +17,9 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from agent.skills import STUDY_SKILL
-from pypsa_app.backend.services.network_import import commit_imported_network
-from pypsa_app.backend.services.project_workdir import promote_network
+from agent.contract import STUDY_SKILL
+from pypsa_app.backend.services.networks.importer import commit_imported_network
+from pypsa_app.backend.services.projects.workdir import promote_network
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session

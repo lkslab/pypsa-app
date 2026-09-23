@@ -8,6 +8,7 @@ asserted through HTTP like the other resources. Anonymous gets 401, pending gets
 import json
 import logging
 import uuid
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -28,12 +29,24 @@ from pypsa_app.backend.models import (
     Run,
     User,
     UserStatus,
+    utcnow,
 )
 from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
-from pypsa_app.backend.services import workdir_git
-from pypsa_app.backend.services.project_workdir import project_dir
+from pypsa_app.backend.services.projects import git as workdir_git
+from pypsa_app.backend.services.projects.workdir import (
+    project_dir,
+    report_file_path,
+    write_report_file,
+)
+from pypsa_app.backend.services.projects.workspace import (
+    clone_workspace,
+    default_workflow_url,
+    record_workspace_failure,
+)
 from pypsa_app.backend.settings import settings
+from pypsa_app.backend.workflow_catalog import CATALOG
+from tests.helpers.git import git
 from tests.helpers.networks import add_network as _add_network_row
 from tests.helpers.users import (
     add_member,
@@ -450,6 +463,23 @@ def test_contents_lists_all_four_kinds(app: FastAPI, db: Session) -> None:
     assert body["sessions"] == [{"id": str(session.id), "name": "in-sess"}]
 
 
+def test_contents_lists_networks_newest_first(app: FastAPI, db: Session) -> None:
+    owner = admin_user(db)
+    project = add_project(db, owner)
+    older = add_network(db, project, name="older-net")
+    older.created_at = utcnow() - timedelta(minutes=10)
+    db.commit()
+    newer = add_network(db, project, name="newer-net")
+
+    res = TestClient(app).get(f"/projects/{project.id}/contents")
+
+    assert res.status_code == 200
+    assert [entry["id"] for entry in res.json()["networks"]] == [
+        str(newer.id),
+        str(older.id),
+    ]
+
+
 def test_delete_takes_the_whole_project_with_it(app: FastAPI, db: Session) -> None:
     owner = admin_user(db)
     project = add_project(db, owner)
@@ -474,6 +504,28 @@ def test_delete_takes_the_whole_project_with_it(app: FastAPI, db: Session) -> No
         assert fresh.get(Project, project_id) is None
     assert not network_record.exists()
     assert not project_workdir.exists()
+
+
+def test_delete_of_a_registered_project_still_removes_its_report_files(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    """A registered directory's own tree is never touched by delete (it
+    belongs to the user), but a report's file lives in the app-owned
+    `.pypsa-app/` inside it regardless, and would otherwise outlive its row."""
+    owner = admin_user(db)
+    project = add_project(db, owner)
+    project.path = str(tmp_path)
+    db.commit()
+    report = add_report(db, project)
+    write_report_file(project, report.id, "body")
+    path = report_file_path(project, report.id)
+    assert path.is_file()
+
+    res = TestClient(app).delete(f"/projects/{project.id}")
+
+    assert res.status_code == 200
+    assert not path.exists()
+    assert tmp_path.exists()  # the registered directory itself is untouched
 
 
 def test_delete_leaves_everything_outside_the_project_alone(
@@ -628,17 +680,18 @@ def test_create_workspace_with_empty_body_falls_back_to_the_default_workflow(
     assert res.status_code == 202, res.text
     assert calls == [
         {
+            "label": "Workspace clone",
             "project_id": str(project.id),
-            "workflow_url": settings.default_workflow_repo,
-            "ref": settings.default_workflow_ref,
+            "workflow_url": default_workflow_url(),
+            "ref": CATALOG["pypsa-eur"].pinned_ref,
         }
     ]
     # The pin lands at request time, not once the (never-run, here) clone
     # finishes: the agent's narration keys on this field for the whole
     # materializing window.
     db.refresh(project)
-    assert project.workflow_url == settings.default_workflow_repo
-    assert project.workflow_ref == settings.default_workflow_ref
+    assert project.workflow_url == default_workflow_url()
+    assert project.workflow_ref == CATALOG["pypsa-eur"].pinned_ref
 
 
 def test_create_workspace_with_explicit_workflow_and_no_ref_queues_ref_none(
@@ -665,6 +718,7 @@ def test_create_workspace_with_explicit_workflow_and_no_ref_queues_ref_none(
     assert res.status_code == 202, res.text
     assert calls == [
         {
+            "label": "Workspace clone",
             "project_id": str(project.id),
             "workflow_url": "https://example.com/study.git",
             "ref": None,
@@ -700,8 +754,50 @@ def test_create_workspace_second_post_with_a_different_url_is_a_pin_conflict(
     assert "already pinned to a different workflow" in second.json()["detail"]
 
 
+def _init_git_repo(dest: Path) -> None:
+    """A real, throwaway git repo at ``dest``, standing in for a landed clone."""
+    dest.mkdir(parents=True, exist_ok=True)
+    git("init", "-b", "main", cwd=dest)
+    git("commit", "--allow-empty", "-m", "i", cwd=dest)
+    (dest / ".git" / "info" / "exclude").write_text(".pypsa-app/\n")
+
+
+def test_a_successful_clone_clears_a_stale_error_and_wins_over_a_late_failure(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A stale error from a previous attempt must not survive a clone that
+    lands, and a failure recorded after the fact (e.g. a race between the
+    flow's own failure path and a concurrent success) must not stamp an
+    error onto an otherwise-ready workspace."""
+    owner = add_user(db)
+    project = add_project(db, owner)
+    project.workflow_url = "https://example.com/study.git"
+    project.workspace_error = "stale error from a previous attempt"
+    db.commit()
+
+    def fake_clone_repo(_url: str, dest: Path, _ref: str | None = None) -> None:
+        _init_git_repo(dest)
+
+    monkeypatch.setattr(workdir_git, "clone_repo", fake_clone_repo)
+
+    sha = clone_workspace(
+        project_id=project.id, workflow_url=project.workflow_url, ref=None
+    )
+    assert sha
+
+    db.refresh(project)
+    assert project.workflow_sha == sha
+    assert project.workspace_error is None
+
+    # A landed clone always wins, a late failure record racing behind it is
+    # dropped rather than stamping a stale error onto a ready workspace.
+    record_workspace_failure(project.id, "late failure, arrived after the clone")
+    db.refresh(project)
+    assert project.workspace_error is None
+
+
 @pytest.mark.prefect
-def test_create_workspace_clears_the_pin_when_the_clone_fails(
+def test_create_workspace_clone_failure_leaves_the_pin_and_records_the_error(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     owner = add_user(db)
@@ -721,26 +817,144 @@ def test_create_workspace_clears_the_pin_when_the_clone_fails(
     )
     assert res.status_code == 202, res.text
 
-    def _pin_cleared() -> bool | None:
+    def _failure_recorded() -> bool | None:
         with new_session() as session:
             refreshed = session.get(Project, project.id)
-            if refreshed is not None and refreshed.workflow_url is None:
+            if refreshed is not None and refreshed.workspace_error is not None:
                 return True
             return None
 
     wait_for(
-        _pin_cleared,
+        _failure_recorded,
         timeout=20,
         interval=0.05,
-        message="the failed clone never cleared the pin",
+        message="the failed clone never recorded an error",
     )
 
-    # Retryable with a different url now that the failed clone unwound its pin.
-    retry = client.post(
+    # The pin stays, a retry must pass the same url or none, not a fresh one.
+    db.refresh(project)
+    assert project.workflow_url == "https://example.invalid/study.git"
+
+    status = client.get(f"/projects/{project.id}/workspace")
+    assert status.status_code == 200, status.text
+    assert status.json()["status"] == "failed"
+    assert status.json()["error"] == "repository not found"
+
+
+def test_create_workspace_second_post_with_a_different_url_is_a_conflict_while_failed(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = add_user(db)
+    project = add_project(db, owner)
+    project.workflow_url = "https://example.invalid/study.git"
+    project.workspace_error = "repository not found"
+    db.commit()
+    authenticate_as(app, owner)
+
+    async def fake_queue_task(flow, *, owner, db, **kwargs):
+        return TaskQueuedResponse(task_id="fake-task-id", status_url="/fake")
+
+    monkeypatch.setattr(projects_module, "queue_task", fake_queue_task)
+    client = TestClient(app)
+
+    res = client.post(
         f"/projects/{project.id}/workspace",
         json={"workflow": "https://example.com/other/repo.git"},
     )
+
+    assert res.status_code == 409, res.text
+    assert "already pinned to a different workflow" in res.json()["detail"]
+
+
+@pytest.mark.prefect
+def test_create_workspace_retry_clears_the_error_then_lands_ready(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = add_user(db)
+    project = add_project(db, owner)
+    authenticate_as(app, owner)
+
+    calls = {"n": 0}
+
+    def flaky_clone(_url: str, dest: Path, _ref: str | None = None) -> None:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            msg = "repository not found"
+            raise GitError(msg)
+        _init_git_repo(dest)
+
+    monkeypatch.setattr(workdir_git, "clone_repo", flaky_clone)
+    client = TestClient(app)
+
+    first = client.post(
+        f"/projects/{project.id}/workspace",
+        json={"workflow": "https://example.invalid/study.git"},
+    )
+    assert first.status_code == 202, first.text
+
+    def _failed() -> bool | None:
+        with new_session() as session:
+            refreshed = session.get(Project, project.id)
+            if refreshed is not None and refreshed.workspace_error is not None:
+                return True
+            return None
+
+    wait_for(
+        _failed, timeout=20, interval=0.05, message="clone never recorded a failure"
+    )
+
+    # No url reuses the pin and clears the error.
+    retry = client.post(f"/projects/{project.id}/workspace", json={})
     assert retry.status_code == 202, retry.text
+
+    status = client.get(f"/projects/{project.id}/workspace")
+    assert status.json()["error"] is None
+    assert status.json()["status"] in ("absent", "pending", "ready")
+
+    def _ready() -> bool | None:
+        with new_session() as session:
+            refreshed = session.get(Project, project.id)
+            if refreshed is not None and refreshed.workflow_sha is not None:
+                return True
+            return None
+
+    wait_for(
+        _ready, timeout=20, interval=0.05, message="the retried clone never landed"
+    )
+
+    final = client.get(f"/projects/{project.id}/workspace")
+    assert final.json()["status"] == "ready"
+    assert final.json()["error"] is None
+
+
+def test_create_workspace_queue_task_failure_records_the_error_and_reports_failed(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = add_user(db)
+    project = add_project(db, owner)
+    authenticate_as(app, owner)
+
+    async def boom_queue_task(flow, *, owner, db, **kwargs):
+        msg = "submission failed"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(projects_module, "queue_task", boom_queue_task)
+    client = TestClient(app, raise_server_exceptions=False)
+
+    res = client.post(
+        f"/projects/{project.id}/workspace",
+        json={"workflow": "https://example.invalid/study.git"},
+    )
+    assert res.status_code == 500, res.text
+
+    db.refresh(project)
+    assert project.workflow_url == "https://example.invalid/study.git"
+    # sanitize_task_error: a bare RuntimeError carries no client-facing text.
+    assert project.workspace_error == "An unexpected error occurred"
+
+    status = client.get(f"/projects/{project.id}/workspace")
+    assert status.json()["status"] == "failed"
+    assert status.json()["error"] == "An unexpected error occurred"
 
 
 def test_create_workspace_requeue_uses_the_pinned_ref_not_the_request_ref(
@@ -773,11 +987,13 @@ def test_create_workspace_requeue_uses_the_pinned_ref_not_the_request_ref(
     assert second.status_code == 202, second.text
     assert calls == [
         {
+            "label": "Workspace clone",
             "project_id": str(project.id),
             "workflow_url": "https://example.com/study.git",
             "ref": "release-v1",
         },
         {
+            "label": "Workspace clone",
             "project_id": str(project.id),
             "workflow_url": "https://example.com/study.git",
             "ref": "release-v1",

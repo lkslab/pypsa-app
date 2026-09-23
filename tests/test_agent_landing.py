@@ -10,7 +10,7 @@ from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.models import Network
 from pypsa_app.backend.services.agent.artifacts import ensure_specs
 from pypsa_app.backend.services.agent.landing import landing_state, project_networks
-from pypsa_app.backend.services.project_workdir import create_session_dir
+from pypsa_app.backend.services.projects.workdir import create_session_dir
 from tests.helpers.networks import add_network, solved, write_record_network
 from tests.test_agent_bundle import AGENT_PREFIX, KNOWLEDGE_ROOT, _system_session
 
@@ -71,7 +71,7 @@ def test_landing_state_carries_the_specs_once_scaffolded(
 ) -> None:
     _user, project, session = _system_session(db, tmp_path)
     create_session_dir(project, session.id)
-    ensure_specs(project, session.id)
+    ensure_specs(db, session)
 
     state = landing_state(db, project, session.id)
 

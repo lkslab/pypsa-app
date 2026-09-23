@@ -32,7 +32,7 @@ from pypsa_app.backend.services.agent.overlay import (
     revert_overlay,
     stage_overlay,
 )
-from pypsa_app.backend.services.project_workdir import (
+from pypsa_app.backend.services.projects.workdir import (
     create_session_dir,
     project_dir,
     session_files_dir,

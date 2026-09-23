@@ -29,6 +29,7 @@ from agent.artifact_tools import SPECS_HEADING, render_specs
 from agent.deps import TurnDeps
 from agent.interview import KNOWLEDGE_RULES
 from agent.network_tools import network_toolset
+from agent.plot_tools import plot_toolset
 from agent.project_tools import project_toolset
 from agent.report_tools import report_toolset
 from agent.run_tools import run_toolset
@@ -36,7 +37,12 @@ from agent.schemas import ProjectDirInfo, ProjectNetwork
 from agent.scope_tools import scope_toolset
 from agent.skills import STUDY_SKILL, skill_descriptions
 from agent.tools import agent as consultant
-from agent.tools import project_instructions, session_instructions
+from agent.tools import (
+    monitor_instructions,
+    project_instructions,
+    session_instructions,
+    tools_available,
+)
 
 BOB = """\
 You are Bob, the assistant of this PyPSA project. You help the user read,
@@ -145,14 +151,19 @@ bob_agent: Agent[TurnDeps, str] = Agent(
     deps_type=TurnDeps,
     instructions=INSTRUCTIONS,
     toolsets=[
-        scope_toolset,
-        run_toolset.filtered(_analyse_only),
-        network_toolset,
-        report_toolset,
-        project_toolset,
+        ts.filtered(tools_available)
+        for ts in (
+            scope_toolset,
+            run_toolset.filtered(_analyse_only),
+            network_toolset,
+            report_toolset,
+            project_toolset,
+            plot_toolset,
+        )
     ],
 )
 bob_agent.instructions(project_instructions)
+bob_agent.instructions(monitor_instructions)
 
 
 @bob_agent.instructions

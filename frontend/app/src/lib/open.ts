@@ -2,7 +2,8 @@ import { useCallback } from "react"
 import { useNavigate } from "react-router"
 import { useNetwork, useProjectContents, useReport, useRun } from "@/lib/api/queries"
 import type { ProjectContentsResponse } from "@/lib/api/client"
-import { encodePath, openTab, type TabDescriptor } from "@/stores/tabs"
+import { openTab, type TabDescriptor } from "@/stores/tabs"
+import { encodeUrlPath } from "@/lib/url-path"
 
 /**
  * Artifact navigation and project-membership logic, built on queries, the
@@ -117,11 +118,11 @@ export const projectPath = (projectId: string, desc: TabDescriptor): string => {
   if (desc.kind === "network") return `${base}/networks/${desc.networkId}`
   if (desc.kind === "report") return `${base}/reports/${desc.reportId}`
   if (desc.kind === "run") return `${base}/runs/${desc.runId}`
-  if (desc.kind === "file") return `${base}/files/${encodePath(desc.path)}`
+  if (desc.kind === "file") return `${base}/files/${encodeUrlPath(desc.path)}`
   if (desc.kind === "figures") return `${base}/figures`
   if (desc.kind === "context") return `${base}/context/${encodeURIComponent(desc.sessionId)}`
   if (desc.kind === "knowledge") {
-    const path = `${base}/knowledge/${encodeURIComponent(desc.sessionId)}/${encodePath(desc.path)}`
+    const path = `${base}/knowledge/${encodeURIComponent(desc.sessionId)}/${encodeUrlPath(desc.path)}`
     return desc.query ? `${path}?${desc.query}` : path
   }
   return `${base}/changes`

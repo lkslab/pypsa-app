@@ -19,9 +19,9 @@ from pypsa_app.backend.pagination import FilteredListParams
 from pypsa_app.backend.policy import effective_role, satisfies
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.run import RunListResponse
-from pypsa_app.backend.services import run_control
-from pypsa_app.backend.services.backend_registry import BackendRegistry
-from pypsa_app.backend.services.run_queries import list_all_runs_page
+from pypsa_app.backend.services.runs import control
+from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
+from pypsa_app.backend.services.runs.queries import list_all_runs_page
 from pypsa_app.backend.settings import settings
 
 router = APIRouter()
@@ -60,6 +60,6 @@ def delete_run_admin(
     if access.via_admin or not satisfies(access, ProjectRole.EDITOR):
         audit_admin_override(admin, run.project, action="delete run")
 
-    run_control.delete_run(db, run, registry)
+    control.delete_run(db, run, registry)
     logger.info("Run deleted by admin: %s by %s", run_id, admin.username)
     return MessageResponse(message="Run removed")

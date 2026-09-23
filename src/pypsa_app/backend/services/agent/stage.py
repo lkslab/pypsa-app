@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 
 from pypsa_app.backend.referee.specs import check_specs
 from pypsa_app.backend.services.agent.bundle import latest_settled_submission
-from pypsa_app.backend.services.project_workdir import session_dir
+from pypsa_app.backend.services.projects.workdir import session_dir
 
 if TYPE_CHECKING:
     import uuid

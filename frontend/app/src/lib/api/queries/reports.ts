@@ -22,16 +22,6 @@ export class ReportConflictError extends Error {
   }
 }
 
-export function useNetworkReports(networkId: string | undefined) {
-  return useQuery({
-    queryKey: keys.networkReports(networkId),
-    queryFn: async () =>
-      unwrap(await api.GET("/api/v1/reports/", { params: { query: { network_id: networkId! } } })),
-    enabled: !!networkId,
-    staleTime: 60_000,
-  })
-}
-
 /**
  * Every report the caller may read, detached ones included. The list endpoint
  * neither pages nor sorts, but it does filter, so the facets go to the server
@@ -117,24 +107,15 @@ export function useDeleteReport() {
  * the create rather than a second write that could fail on its own. The
  * project's contents are refetched before this resolves, so the caller's tab
  * meets a contents list that already knows the report.
- *
- * A report over a network gets the server's default template, since there is
- * something to fill it with. A detached one starts empty.
  */
 export async function createProjectReport(
   projectId: string,
-  networkIds: string[] = [],
   name = "New report",
 ): Promise<ReportResponse | undefined> {
   try {
     const report = unwrap(
       await api.POST("/api/v1/reports/", {
-        body: {
-          name,
-          project_id: projectId,
-          network_ids: networkIds,
-          content: networkIds.length ? undefined : { sections: [] },
-        },
+        body: { name, project_id: projectId, markdown: "" },
       }),
     )
     queryClient.setQueryData(keys.report(report.id), report)

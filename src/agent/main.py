@@ -11,12 +11,15 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import FastAPI, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
+from agent.executor import ExecutorError
+from agent.figure_run import FigureRunRequest, FigureRunResult, run_figure_script
 from agent.loop import turn_sse
 from agent.runtime import ExecRuntime, build_runtime
 from agent.schemas import TurnRequest
 from agent.settings import AgentSettings
+from agent.title import TitleRequest, TitleResponse, generate_title
 
 
 @asynccontextmanager
@@ -53,3 +56,34 @@ def post_turn(turn_request: TurnRequest, request: Request) -> StreamingResponse:
     return StreamingResponse(
         turn_sse(turn_request, executor=executor), media_type="text/event-stream"
     )
+
+
+@app.post("/figures/run", response_model=None)
+async def post_figure_run(
+    body: FigureRunRequest, request: Request
+) -> FigureRunResult | JSONResponse:
+    """Run one figure script, shared by the create/regenerate figure tools
+    and the human pill's regenerate flow (in-process in local mode, over this
+    route in server mode)."""
+    runtime: ExecRuntime = request.app.state.runtime
+    if not runtime.exec_allowed:
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "Code execution is disabled on this instance"},
+        )
+    executor = runtime.executor_for(body.user_id)
+    try:
+        return await run_figure_script(
+            executor, script=body.script, exec_config=body.exec, project=body.project
+        )
+    except ExecutorError as e:
+        # Mirrors tools._run_exec's own mapping: admission exhaustion or a
+        # sandbox that failed to start is a retryable service condition, not
+        # a server bug.
+        return JSONResponse(status_code=503, content={"detail": e.detail})
+
+
+@app.post("/titles")
+async def post_title(body: TitleRequest) -> TitleResponse:
+    """Generate a session title. Needs no exec runtime."""
+    return TitleResponse(title=await generate_title(body))

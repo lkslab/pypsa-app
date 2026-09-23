@@ -11,6 +11,7 @@ POSTGRES_URL = "postgresql+psycopg2://u:p@localhost:5432/db"
 REDIS_URL = "redis://localhost:6379/0"
 
 EXPECTED_SERVER_ONLY = {
+    "network_cache_ttl",
     "auth_registration_enabled",
     "auth_registration_approval",
     "oidc_issuer_url",
@@ -50,11 +51,8 @@ EXPECTED_SERVER_ONLY = {
     "agent_dryrun_timeout",
     "agent_session_file_max_bytes",
     "knowledge_repo_token",
-    "agent_default_workflow_repo",
     "redis_url",
     "plot_cache_ttl",
-    "network_cache_ttl",
-    "max_cache_size_mb",
     "ratelimit_enabled",
     "ratelimit_default",
     "ratelimit_login",
@@ -221,37 +219,38 @@ def test_ratelimit_active_is_false_in_local() -> None:
     assert Settings(**server_kwargs()).ratelimit_active is True
 
 
-def test_local_mode_boots_with_default_workflow_repo_set(
+def test_local_mode_boots_with_default_workflow_set(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """default_workflow_repo is a both-mode setting, not the server-only matrix."""
-    monkeypatch.setenv("DEFAULT_WORKFLOW_REPO", "https://github.com/other/repo")
+    """default_workflow is a both-mode setting, not the server-only matrix."""
+    monkeypatch.setenv("DEFAULT_WORKFLOW", "https://github.com/other/repo")
     s = Settings()
     assert s.mode == "local"
-    assert s.default_workflow_repo == "https://github.com/other/repo"
+    assert s.default_workflow == "https://github.com/other/repo"
 
 
 def test_default_workflow_ref_and_token_are_both_modes() -> None:
     """Neither field is in the server-only matrix, so a later server_only
     marker on either is a deliberate change."""
+    assert "default_workflow" not in SERVER_ONLY_FIELDS
     assert "default_workflow_ref" not in SERVER_ONLY_FIELDS
-    assert "workflow_repo_token" not in SERVER_ONLY_FIELDS
+    assert "pypsa_eur_workflow_token" not in SERVER_ONLY_FIELDS
 
 
 def test_default_workflow_ref_and_token_construct_in_local_mode() -> None:
-    s = Settings(default_workflow_ref="deadbeef", workflow_repo_token="tok")
+    s = Settings(default_workflow_ref="deadbeef", pypsa_eur_workflow_token="tok")
     assert s.mode == "local"
     assert s.default_workflow_ref == "deadbeef"
-    assert s.workflow_repo_token == "tok"
+    assert s.pypsa_eur_workflow_token == "tok"
 
 
 def test_default_workflow_ref_and_token_construct_in_server_mode() -> None:
     s = Settings(
-        **server_kwargs(default_workflow_ref="deadbeef", workflow_repo_token="tok")
+        **server_kwargs(default_workflow_ref="deadbeef", pypsa_eur_workflow_token="tok")
     )
     assert s.mode == "server"
     assert s.default_workflow_ref == "deadbeef"
-    assert s.workflow_repo_token == "tok"
+    assert s.pypsa_eur_workflow_token == "tok"
 
 
 def test_agent_exec_runtime_resolves_per_mode_and_explicit_wins() -> None:

@@ -3,12 +3,12 @@
 One flow run is one app run: the flow-run id *is* ``Run.id``, so the flow
 takes no parameters and loads its own row instead of being handed one. Local
 and HPC runs alike execute through the same synchronous ``ComputeBackend``
-seam (``services/compute/``): ``prepare`` validates the workdir, ``launch``
+seam (``services/runs/compute/``): ``prepare`` validates the workdir, ``launch``
 creates the job, ``monitor`` polls its status and tails its console/events
-streams onto ``run_jobs`` rows (``services/run_record.py``) and the app-side
-console log (``services/run_storage.py``). Both fire the run's callback
+streams onto ``run_jobs`` rows (``services/runs/record.py``) and the app-side
+console log (``services/runs/storage.py``). Both fire the run's callback
 themselves on a fresh terminal transition, per ``apply_launcher_status``'s
-own contract (``services/run_status.py``); ``finalize`` is the catch-all for
+own contract (``services/runs/status.py``); ``finalize`` is the catch-all for
 every other way the flow ends — a forced crash, a preparation failure, a
 submit-time exception, Prefect's own cancellation — and a guarded no-op
 otherwise.
@@ -36,29 +36,29 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.observability.correlation import bound
 from pypsa_app.backend.observability.logging import configure_logging
-from pypsa_app.backend.services import run_storage
-from pypsa_app.backend.services.callback import (
+from pypsa_app.backend.services.projects.workdir import (
+    bundle_run_key,
+    exclude_app_dir,
+    project_dir,
+)
+from pypsa_app.backend.services.runs import storage
+from pypsa_app.backend.services.runs.callback import (
     PendingCallback,
     pending_callback,
     send_pending,
 )
-from pypsa_app.backend.services.compute import (
+from pypsa_app.backend.services.runs.compute import (
     TRANSIENT_STATUSES,
     ComputeError,
     JobNotFoundError,
     compute_backend_for,
 )
-from pypsa_app.backend.services.project_workdir import (
-    bundle_run_key,
-    exclude_app_dir,
-    project_dir,
-)
-from pypsa_app.backend.services.run_limits import (
+from pypsa_app.backend.services.runs.limits import (
     ensure_run_vm_limits_sync,
     hold_run_vm_slot,
 )
-from pypsa_app.backend.services.run_record import apply_events
-from pypsa_app.backend.services.run_status import (
+from pypsa_app.backend.services.runs.record import apply_events
+from pypsa_app.backend.services.runs.status import (
     REASON_ADOPTION_FAILED,
     REASON_BACKEND_UNREACHABLE,
     REASON_JOB_UNKNOWN,
@@ -81,7 +81,7 @@ if TYPE_CHECKING:
     from prefect.client.schemas.objects import State
     from prefect.tasks import Task
 
-    from pypsa_app.backend.services.compute import ComputeBackend
+    from pypsa_app.backend.services.runs.compute import ComputeBackend
     from snakedispatch.control import Stream
     from snakedispatch.models import JobStatusResponse, Runtime
 
@@ -270,7 +270,7 @@ def prepare(spec: RunSpec) -> None:
     exclude_app_dir(spec.workdir)
     # A stale log from an earlier attempt at this same flow run must not be
     # appended to: monitor always tails console output from offset 0.
-    run_storage.console_log_path(spec.run_id).unlink(missing_ok=True)
+    storage.console_log_path(spec.run_id).unlink(missing_ok=True)
 
 
 @task(
@@ -382,7 +382,7 @@ def monitor(
                 backend, spec, "console", console_offset
             )
             if console_text:
-                run_storage.append_console(spec.run_id, console_text)
+                storage.append_console(spec.run_id, console_text)
             events_text, events_offset = _drain(backend, spec, "events", events_offset)
         except ComputeError as exc:
             # A JobNotFoundError (never transient, always 404) and any other
@@ -428,7 +428,7 @@ def _launch_and_monitor(spec: RunSpec, backend: ComputeBackend) -> JobStatusResp
 
     No timeout on the wait. A run with no free slot stays QUEUED, which
     `RUN_MAX_QUEUE_AGE` only punishes once no worker is alive to eventually
-    pick it up (`services/run_reconcile.py`).
+    pick it up (`services/runs/reconcile.py`).
     """
     if _backend_runtime(backend) != "microvm":
         launch(spec, backend)
@@ -658,7 +658,7 @@ def adopt_run_flow(run_id: uuid.UUID) -> None:
             job_status = monitor(
                 spec,
                 backend,
-                console_offset=run_storage.console_size(spec.run_id),
+                console_offset=storage.console_size(spec.run_id),
                 events_offset=0,
             )
             may_still_be_running = False

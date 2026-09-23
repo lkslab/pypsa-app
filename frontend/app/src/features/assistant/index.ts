@@ -5,4 +5,3 @@
 export { default as ProjectAssistantPanel } from "./ProjectAssistantPanel"
 export { knowledgeTitle, INSTRUCTIONS_PATH } from "./context"
 export { requestNewChat } from "./new-chat"
-export { RenameInput } from "./RenameInput"

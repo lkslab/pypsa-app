@@ -31,8 +31,8 @@ from pypsa_app.backend.database import _session_factory, get_engine, new_session
 from pypsa_app.backend.migrations import run_migrations
 from pypsa_app.backend.models import User, UserRole, UserStatus
 from pypsa_app.backend.services.agent.turns import TurnRegistry
-from pypsa_app.backend.services.backend_registry import BackendRegistry
 from pypsa_app.backend.services.record import write_network_record
+from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import settings
 from snakedispatch.vmhost import kvm_available
 
@@ -402,7 +402,7 @@ def _eager_flow_runs(request: pytest.FixtureRequest, fresh_engine, monkeypatch):
     theirs, so a still-running flow finishes against its own test's engine and
     settings instead of leaking into the next.
     """
-    from pypsa_app.backend.services import run_dispatch
+    from pypsa_app.backend.services.runs import dispatch as run_dispatch
     from pypsa_app.backend.tasks import dispatch
     from pypsa_app.backend.tasks.serving import LocalPrefect
 

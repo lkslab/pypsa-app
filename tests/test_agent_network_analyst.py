@@ -23,6 +23,7 @@ from pydantic_ai.usage import RunUsage
 
 from agent.artifact_tools import SPECS_HEADING
 from agent.deps import TurnDeps
+from agent.nested_agents import SUBAGENTS
 from agent.network_analyst import (
     NETWORK_INSTRUCTIONS,
     NetworkBrief,
@@ -31,7 +32,6 @@ from agent.network_analyst import (
     run_network_analyst,
 )
 from agent.schemas import ProjectDirInfo
-from agent.subagents import SUBAGENTS
 
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 NETWORK_ID = "22222222-2222-2222-2222-222222222222"

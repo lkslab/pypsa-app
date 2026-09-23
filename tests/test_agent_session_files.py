@@ -22,7 +22,7 @@ from pypsa_app.backend.services.agent.session_files import (
     read_session_file,
     write_session_file,
 )
-from pypsa_app.backend.services.project_workdir import (
+from pypsa_app.backend.services.projects.workdir import (
     create_session_dir,
     session_files_dir,
 )

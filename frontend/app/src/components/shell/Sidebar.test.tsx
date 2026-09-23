@@ -15,6 +15,7 @@ import { TooltipProvider } from "@/components/ui/tooltip"
 import { useShellStore } from "@/stores/shell"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { Sidebar } from "./Sidebar"
+import { shortVersion } from "./version"
 
 let authState = {
   mode: "single-user" as string,
@@ -25,14 +26,13 @@ let authState = {
   isDark: false,
 }
 
-let taskCount = 0
-
 vi.mock("@/stores/auth", () => ({
   useAuth: () => authState,
   logout: () => {},
 }))
 
 let activeRunCount = { active: 0, failed: false }
+let taskItems: { state: string }[] = []
 
 vi.mock("@/lib/api/queries", () => ({
   useActiveRunCount: () => activeRunCount,
@@ -43,21 +43,22 @@ vi.mock("@/lib/api/queries", () => ({
   useCreateProject: () => ({ mutateAsync: async () => ({}), isPending: false }),
   useUpdateAgentSession: () => ({ mutate: () => {} }),
   useDeleteAgentSession: () => ({ mutate: () => {} }),
+  useTasks: () => ({
+    data: { data: taskItems, meta: { count: taskItems.length, limit: 50, offset: 0, total: taskItems.length } },
+  }),
+  isRunningTaskState: (s: string) => s === "PENDING" || s === "PROGRESS",
   PROJECT_NAME_LOOKUP: {},
 }))
-
-vi.mock("@/stores/tasks", () => ({ useActiveTaskCount: () => taskCount }))
 
 // The Tasks popover lazy-loads its heavy body. A stub keeps opening it cheap.
 vi.mock("@/features/tasks/TasksTool", () => ({
   default: () => <div>tasks tool</div>,
-  ClearFinishedTasks: () => null,
 }))
 
 beforeEach(() => {
   authState = { mode: "single-user", user: null, version: null, runsEnabled: true, canAdminister: true, isDark: false }
   activeRunCount = { active: 0, failed: false }
-  taskCount = 0
+  taskItems = []
   localStorage.removeItem("pypsa-version-cache")
   useShellStore.setState({ tasksOpen: false })
   useWorkspaceLayout.setState({ sidebar: true, currentProjectId: "", recentProjects: [], foldedCategories: [] })
@@ -127,7 +128,7 @@ describe("Sidebar toggle", () => {
 
 describe("Sidebar tasks row", () => {
   it("shows the label and count badge when expanded", () => {
-    taskCount = 3
+    taskItems = [{ state: "PROGRESS" }, { state: "PROGRESS" }, { state: "PROGRESS" }]
     useWorkspaceLayout.setState({ sidebar: true })
     renderSidebar()
     const tasks = screen.getByRole("button", { name: "Tasks" })
@@ -206,11 +207,25 @@ describe("Sidebar version badge", () => {
     expect(screen.queryByText(/^v\d/)).not.toBeInTheDocument()
   })
 
-  it("trims the local segment, keeping only the release and dev count", () => {
+  it("trims the local segment, keeping the release and an abbreviated dev count", () => {
     authState = { ...authState, version: { version: "0.1.0a2.dev362+g1f07f5db.d20260821", pypsa_version: "0.35" } }
     renderSidebar()
-    expect(screen.getByText("v0.1.0a2.dev362")).toBeInTheDocument()
+    expect(screen.getByText("v0.1.0a2.d362")).toBeInTheDocument()
     expect(screen.queryByText(/g1f07f5db/)).not.toBeInTheDocument()
+  })
+})
+
+describe("shortVersion", () => {
+  it("drops the local and post segments and abbreviates the dev suffix", () => {
+    expect(shortVersion("2026.9.0a0.post1.dev82+g9e061058e")).toBe("2026.9.0a0.d82")
+  })
+
+  it("abbreviates a bare dev suffix, two-digit month included", () => {
+    expect(shortVersion("2026.12.0a0.dev123")).toBe("2026.12.0a0.d123")
+  })
+
+  it("leaves a release version unchanged", () => {
+    expect(shortVersion("2026.9.0a0")).toBe("2026.9.0a0")
   })
 })
 

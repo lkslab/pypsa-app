@@ -22,7 +22,12 @@ from sqlalchemy import (
     UniqueConstraint,
     Uuid,
 )
-from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
+from sqlalchemy.orm import (
+    Mapped,
+    column_property,
+    mapped_column,
+    relationship,
+)
 from sqlalchemy.sql import false, func
 
 from pypsa_app.backend.database import Base
@@ -61,7 +66,7 @@ class SnakedispatchBackend(Base):
 
     A backend with no ``allowlist_users`` rows is open to every active
     member; one or more rows restrict it to admins plus the listed users
-    (see ``services/run_dispatch.get_user_backends``).
+    (see ``services/runs/dispatch.get_user_backends``).
     """
 
     __tablename__ = "snakedispatch_backends"
@@ -312,32 +317,11 @@ class ProjectMember(Base):
     user: Mapped["User"] = relationship(foreign_keys=[user_id])
 
 
-report_networks = Table(
-    "report_networks",
-    Base.metadata,
-    Column(
-        "report_id",
-        Uuid,
-        ForeignKey("reports.id", ondelete="CASCADE"),
-        primary_key=True,
-    ),
-    Column(
-        "network_id",
-        Uuid,
-        ForeignKey("networks.id", ondelete="CASCADE"),
-        primary_key=True,
-        index=True,
-    ),
-    # Order the report presents its networks in, for multi-network comparison.
-    Column("position", Integer, nullable=False, default=0),
-)
-
-
 class Report(Base):
-    """A narrated document over one or more networks.
+    """A document's metadata. The markdown body lives in a workdir file.
 
-    Its own table rather than a blob on the network, because a report may span
-    several networks and "the reports for network X" is the primary read path.
+    Its own table rather than a blob on the network: a report is a project-level
+    artifact, and ``updated_at`` doubles as the save endpoint's concurrency token.
     """
 
     __tablename__ = "reports"
@@ -352,8 +336,6 @@ class Report(Base):
     project: Mapped["Project"] = relationship(foreign_keys=[project_id])
 
     name: Mapped[str] = mapped_column(String(255))
-    # Validated as ReportContent at the API boundary, stored opaque.
-    content: Mapped[Any] = mapped_column(JSON, default=dict)
 
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False
@@ -365,14 +347,6 @@ class Report(Base):
         server_default=func.now(),
         nullable=False,
     )
-
-    networks: Mapped[list["Network"]] = relationship(
-        secondary=report_networks, order_by=report_networks.c.position
-    )
-
-    @property
-    def network_ids(self) -> list[uuid.UUID]:
-        return [n.id for n in self.networks]
 
 
 DEFAULT_SESSION_NAME = "New session"
@@ -406,6 +380,29 @@ class AgentSession(Base):
     instructions: Mapped[str | None] = mapped_column(Text, default=None)
     # Null means light mode, else the name of the skill governing this session.
     active_skill: Mapped[str | None] = mapped_column(String(255), default=None)
+    # The dispatched subagent's registered name, model-facing, set only on a
+    # subagent's own child session.
+    subagent_name: Mapped[str | None] = mapped_column(String(255), default=None)
+    # The session's own report, created lazily on first write. Deleting the
+    # session leaves the report behind (a report is a project deliverable,
+    # not scratch space that dies with its chat) since nothing cascades that
+    # direction; SET NULL instead fires the other way, clearing this column
+    # when the report itself is deleted.
+    report_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("reports.id", ondelete="SET NULL"),
+        index=True,
+        default=None,
+    )
+    report: Mapped["Report | None"] = relationship(foreign_keys=[report_id])
+    # The parent session's message whose dispatch call spawned this child
+    # session. No FK (would be circular between agent_sessions and
+    # agent_messages in the squashed migration, same as AgentMonitor.subject_id),
+    # so the delete cascade is service-owned.
+    parent_message_id: Mapped[uuid.UUID | None] = mapped_column(
+        index=True, default=None
+    )
+    # The dispatch call's tool-call id, echoed back to the parent turn on resume.
+    dispatch_call_id: Mapped[str | None] = mapped_column(String(255), default=None)
 
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False
@@ -423,6 +420,27 @@ class AgentSession(Base):
         cascade="all, delete-orphan",
         order_by="AgentMessage.created_at",
     )
+    # Named distinctly from the API's ``monitors`` (the armed, status-joined
+    # shape in ``AgentSessionResponse``), so the two never collide under
+    # ``from_attributes``, which would otherwise lazy-load every settled row
+    # on every list instead of the real service query.
+    monitor_rows: Mapped[list["AgentMonitor"]] = relationship(
+        back_populates="session",
+        cascade="all, delete-orphan",
+        order_by="AgentMonitor.created_at",
+    )
+    # No FK backing `parent_message_id` (see above), so the join is spelled
+    # out and the relationship stays read-only.
+    parent_message: Mapped["AgentMessage | None"] = relationship(
+        primaryjoin="foreign(AgentSession.parent_message_id) == AgentMessage.id",
+        viewonly=True,
+    )
+
+    @property
+    def parent_session_id(self) -> uuid.UUID | None:
+        """The parent session's id, via the dispatching message, or null for
+        a non-subagent session."""
+        return self.parent_message.session_id if self.parent_message else None
 
 
 class AgentMessage(Base):
@@ -458,13 +476,75 @@ class AgentMessage(Base):
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False
     )
+    # Stamped when the row moves out of "streaming" into a terminal status.
+    # Null for a row created already complete (created_at suffices there).
+    completed_at: Mapped[datetime | None] = mapped_column(TIMESTAMP, default=None)
+
+
+class MonitorKind(enum.StrEnum):
+    """What an ``AgentMonitor`` watches, a run's own flow-run id or a
+    background task's."""
+
+    RUN = "run"
+    TASK = "task"
+    SUBAGENT = "subagent"
+
+
+class MonitorState(enum.StrEnum):
+    """An ``AgentMonitor``'s lifecycle state.
+
+    ARMED is the only open state, FIRED, EXPIRED and CLEARED are all settled,
+    distinguished by why the watch ended.
+    """
+
+    ARMED = "armed"
+    FIRED = "fired"
+    EXPIRED = "expired"
+    CLEARED = "cleared"
+
+
+class AgentMonitor(Base):
+    """One armed watch over a run or Prefect task, owned by a chat session.
+
+    Evaluated by the reconcile tick rather than a dedicated polling loop.
+    Settling (fired/expired/cleared) stamps ``settled_at``, and a later turn
+    that actually carries the outcome to the model stamps ``delivered_at``.
+    """
+
+    __tablename__ = "agent_monitors"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("agent_sessions.id", ondelete="CASCADE"),
+        index=True,
+    )
+    session: Mapped["AgentSession"] = relationship(back_populates="monitor_rows")
+
+    # The flow-run id being watched.
+    subject_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    kind: Mapped[MonitorKind] = mapped_column(String(8))
+    # Display name, e.g. a run's configfile or `workspace clone`.
+    name: Mapped[str] = mapped_column(String(255))
+    # What armed it, model-facing.
+    message: Mapped[str] = mapped_column(Text)
+    deadline: Mapped[datetime | None] = mapped_column(TIMESTAMP)
+    state: Mapped[MonitorState] = mapped_column(
+        String(8), default=MonitorState.ARMED, nullable=False, index=True
+    )
+    outcome: Mapped[Any | None] = mapped_column(JSON)
+
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP, default=utcnow, server_default=func.now(), nullable=False
+    )
+    settled_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
+    delivered_at: Mapped[datetime | None] = mapped_column(TIMESTAMP)
 
 
 class RunStatus(enum.StrEnum):
     """Coarse run status, shared by every execution backend.
 
     The launcher's job state and Prefect's StateType each collapse onto these
-    six members through the mapping tables in ``services/run_status.py``,
+    six members through the mapping tables in ``services/runs/status.py``,
     rather than the app tracking either vocabulary's finer-grained states.
     """
 
@@ -489,7 +569,7 @@ class RunJob(Base):
     """One Snakemake job within a run, projected from the launcher's event stream.
 
     Rows are keyed by ``(run_id, snakemake_job_id)`` and written only by
-    ``services/run_record.py``'s ``apply_events``, which upserts them as the
+    ``services/runs/record.py``'s ``apply_events``, which upserts them as the
     run's event stream is tailed rather than the launcher or plugin writing
     them directly.
     """
@@ -534,7 +614,7 @@ class Run(Base):
     """Persists run metadata for statistics.
 
     Job metadata is projected from the launcher's event stream onto
-    ``run_jobs`` rows (``services/run_record.py``) and survives after the
+    ``run_jobs`` rows (``services/runs/record.py``) and survives after the
     launcher itself garbage collects the job.
     """
 
@@ -567,10 +647,6 @@ class Run(Base):
     )
     agent_session: Mapped["AgentSession | None"] = relationship(
         foreign_keys=[agent_session_id]
-    )
-    # Cross-process marker so the reconcile loop fires the resume turn only once.
-    agent_resumed: Mapped[bool] = mapped_column(
-        Boolean, default=False, server_default=false(), nullable=False
     )
     # What kind of run this is, a plain study or one scenario of a bundle
     # submission onto its folded config. See schemas/run.py's RunKind for
@@ -633,14 +709,14 @@ class Run(Base):
     def failed_job(self) -> "RunJob | None":
         """The run's earliest failed job, over the already-loaded ``jobs``.
 
-        Delegates to ``run_record.failed_job_of`` rather than duplicating its
-        tie-break rule. Imported lazily: ``services/run_record.py`` imports
+        Delegates to ``record.failed_job_of`` rather than duplicating its
+        tie-break rule. Imported lazily: ``services/runs/record.py`` imports
         this module at its own top level, so a top-level import back the
         other way would be a cycle.
         """
-        from pypsa_app.backend.services import run_record  # noqa: PLC0415
+        from pypsa_app.backend.services.runs import record  # noqa: PLC0415
 
-        return run_record.failed_job_of(self)
+        return record.failed_job_of(self)
 
 
 class TaskOwner(Base):
@@ -658,6 +734,7 @@ class TaskOwner(Base):
         ForeignKey("users.id", ondelete="CASCADE"),
         index=True,
     )
+    label: Mapped[str] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP, server_default=func.now(), nullable=False, index=True
     )

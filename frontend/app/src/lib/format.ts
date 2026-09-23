@@ -16,6 +16,11 @@ export function formatNumber(value: unknown, digits = 4): string {
   return n.toLocaleString("en-US", { maximumSignificantDigits: digits })
 }
 
+/** Compact token count, e.g. 175,983 -> 175k. Under 1000 stays exact. */
+export function compactTokens(n: number): string {
+  return n < 1000 ? String(n) : `${Math.floor(n / 1000)}k`
+}
+
 export function formatBytes(bytes: number | null | undefined): string {
   if (bytes === null || bytes === undefined || !Number.isFinite(bytes)) return "–"
   if (bytes < 1024) return `${bytes} B`
@@ -65,6 +70,19 @@ export function relativeDateGroup(iso: string): DateGroup {
   if (days === 1) return "Yesterday"
   if (days <= 7) return "Previous 7 days"
   return "Older"
+}
+
+/** Calendar-day label for a grouped list, "Today", "Yesterday", or the day
+ * as "MMM d", with the year appended ("MMM d, yyyy") outside the current
+ * year. A future timestamp counts as today, as relativeDateGroup does. */
+export function dayGroupLabel(iso: string): string {
+  const date = parseServerDate(iso)
+  const now = new Date()
+  const days = differenceInCalendarDays(now, date)
+  if (days <= 0) return "Today"
+  if (days === 1) return "Yesterday"
+  const sameYear = date.getFullYear() === now.getFullYear()
+  return formatDateFns(date, sameYear ? "MMM d" : "MMM d, yyyy")
 }
 
 const RELATIVE_UNITS: [label: string, seconds: number][] = [
@@ -123,12 +141,36 @@ export function formatSeconds(seconds: number | null | undefined): string {
   return parts.join(" ")
 }
 
-/** Elapsed time between two server timestamps, formatted through formatSeconds. End defaults to now. */
+/**
+ * Elapsed time between two server timestamps, formatted through formatSeconds.
+ * End defaults to now. Server timestamps are naive UTC, so this parses via
+ * parseServerDate rather than local time, or a viewer off UTC reads the
+ * elapsed skewed by their offset.
+ */
 export function formatDuration(startIso: string, endIso?: string | null): string {
-  const start = parseISO(startIso)
-  const end = endIso ? parseISO(endIso) : new Date()
+  const start = parseServerDate(startIso)
+  const end = endIso ? parseServerDate(endIso) : new Date()
   if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return "–"
   return formatSeconds((end.getTime() - start.getTime()) / 1000)
+}
+
+/**
+ * Elapsed time as a colon clock: `m:ss` under an hour (`0:47`, `4:12`), `h:mm:ss`
+ * from one hour (`1:03:09`). Seconds floored, end defaulting to now, an
+ * unparseable date returning the dash placeholder as formatDuration does. Server
+ * timestamps are naive UTC, so parse them as UTC (parseServerDate) rather than
+ * local, or a viewer off UTC reads the elapsed skewed by their offset.
+ */
+export function formatClock(startIso: string, endIso?: string | null): string {
+  const start = parseServerDate(startIso)
+  const end = endIso ? parseServerDate(endIso) : new Date()
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return "–"
+  const total = Math.max(0, Math.floor((end.getTime() - start.getTime()) / 1000))
+  const hours = Math.floor(total / 3600)
+  const minutes = Math.floor((total % 3600) / 60)
+  const seconds = total % 60
+  const pad = (n: number) => String(n).padStart(2, "0")
+  return hours > 0 ? `${hours}:${pad(minutes)}:${pad(seconds)}` : `${minutes}:${pad(seconds)}`
 }
 
 /** Megabytes formatted through formatBytes, for job/rule memory figures. */

@@ -11,7 +11,14 @@ import pytest
 from sqlalchemy import select
 
 from pypsa_app.backend.api.routes.agent import router as agent_router
-from pypsa_app.backend.models import Network, RunStatus
+from pypsa_app.backend.models import (
+    AgentSession,
+    MonitorKind,
+    MonitorState,
+    Network,
+    Run,
+    RunStatus,
+)
 from pypsa_app.backend.referee.verdict import Verdict
 from pypsa_app.backend.services.agent import bundle as bundle_module
 from pypsa_app.backend.services.agent import handover as handover_module
@@ -22,8 +29,9 @@ from pypsa_app.backend.services.agent.handover import (
     UNSOLVED_LINE,
     complete_study,
 )
+from pypsa_app.backend.services.agent.monitors import Delivery, arm_monitor
 from pypsa_app.backend.services.agent.resume import start_resume_turn
-from pypsa_app.backend.services.project_workdir import create_session_dir, project_dir
+from pypsa_app.backend.services.projects.workdir import create_session_dir, project_dir
 from tests.test_agent_bundle import (
     AGENT_PREFIX,
     KNOWLEDGE_ROOT,
@@ -65,6 +73,27 @@ def clean_asserts(monkeypatch: pytest.MonkeyPatch) -> None:
         "check_network_asserts",
         lambda *_a, **_k: Verdict(checker="network-asserts"),
     )
+
+
+def _fired_run_delivery(db: Session, session: AgentSession, run: Run) -> Delivery:
+    """A run monitor on `run`, fired, claimed as the session's delivery: what
+    the tick hands `start_resume_turn` once the submission settles."""
+    monitor = arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name=run.configfile or "bundle",
+        message="watching",
+    )
+    monitor.state = MonitorState.FIRED
+    monitor.outcome = {
+        "status": run.status.value,
+        "exit_code": run.exit_code,
+        "status_reason": None,
+    }
+    db.commit()
+    return Delivery(session_id=session.id, monitor_ids=[monitor.id])
 
 
 def _study_session(
@@ -127,7 +156,8 @@ def test_the_resume_turn_after_a_handover_runs_without_the_study_skill(
     calls: list[dict] = []
     monkeypatch.setattr(app.state.turns, "start", lambda **kw: calls.append(kw))
 
-    asyncio.run(start_resume_turn(run.id, app.state.backend_registry, app.state.turns))
+    delivery = _fired_run_delivery(db, session, run)
+    asyncio.run(start_resume_turn(delivery, app.state.turns))
 
     assert len(calls) == 1
     assert calls[0]["active_skill"] is None

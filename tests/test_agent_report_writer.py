@@ -18,6 +18,7 @@ from pydantic_ai.usage import RunUsage
 
 from agent import tools
 from agent.deps import TurnDeps
+from agent.nested_agents import SUBAGENTS
 from agent.report_writer import (
     ReportBrief,
     ReportFailure,
@@ -26,7 +27,6 @@ from agent.report_writer import (
     run_report_writer,
 )
 from agent.schemas import ProjectDirInfo, Stage
-from agent.subagents import SUBAGENTS
 
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 BASE = "http://app:8000/api/v1/agent"

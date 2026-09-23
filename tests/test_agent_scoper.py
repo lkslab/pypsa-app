@@ -21,9 +21,9 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.usage import RunUsage
 
 from agent.deps import TurnDeps
+from agent.nested_agents import SUBAGENTS
 from agent.schemas import KnowledgeConfig
 from agent.scoper import ScopingBrief, ScopingFailure, run_scoper, scoper_agent
-from agent.subagents import SUBAGENTS
 
 FIXTURE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 

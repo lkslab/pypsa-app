@@ -5,7 +5,11 @@ rest exercises `pypsa_app.backend.migrations`: `verify_schema` against a live
 database and the startup refusal `create_app` wires into its lifespan.
 """
 
+from pathlib import Path
+
 import pytest
+from alembic.config import Config
+from alembic.script import ScriptDirectory
 from fastapi.testclient import TestClient
 from pytest_alembic.tests import (  # noqa: F401
     test_model_definitions_match_ddl,
@@ -23,6 +27,17 @@ from pypsa_app.backend.migrations import (
     verify_schema,
 )
 from pypsa_app.backend.models import Project, ProjectMember, ProjectRole, User
+
+_ALEMBIC_DIR = Path(__file__).parent.parent / "src/pypsa_app/backend/alembic"
+
+
+def _current_head() -> str:
+    """The revision id this build's script directory is squashed to."""
+    cfg = Config()
+    cfg.set_main_option("script_location", str(_ALEMBIC_DIR))
+    head = ScriptDirectory.from_config(cfg).get_current_head()
+    assert head is not None
+    return head
 
 
 def test_verify_schema_passes_on_a_freshly_migrated_database(
@@ -69,7 +84,7 @@ def test_run_migrations_refuses_an_unknown_stamped_revision(
 
     message = str(excinfo.value)
     assert "deadbeef" in message
-    assert "0011" in message  # the head this build knows
+    assert _current_head() in message
 
 
 def test_run_migrations_resets_on_unknown_revision_when_enabled(

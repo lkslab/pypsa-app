@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Seed a freshly deployed preview: one "seed" project with one snakemake run of
-# the fixture workflow's network target, that run's imported network output, and
-# two bundled example networks (eur-validation-run, scigrid-de) for reviewers to
-# browse. Everything lands in the seed project. The run's network comes from a
-# real run with real logs; the examples ship in seed-networks/ so seeding never
-# depends on an external download.
+# Seed a freshly deployed preview: one "seed" project with a workspace pinned to
+# the deployment's default workflow (real pypsa-eur on dev/previews) and two
+# bundled example networks (eur-validation-run, scigrid-de) for reviewers to
+# browse. Runless by design: it never submits a solve, so a reseed is fast and
+# cannot hinge on a solver succeeding. The examples ship in seed-networks/ so
+# seeding never depends on an external download.
 # Idempotent, a stack that already holds the seed project is left alone.
 # Run from the deployed checkout root. Usage: preview_seed.sh <base-url>
 #   <base-url>  app root, e.g. https://pr-7.dev.pypsa.org (a bare port is
@@ -15,8 +15,7 @@ BASE=${1:?usage: preview_seed.sh <base-url>}
 [[ "$BASE" =~ ^[0-9]+$ ]] && BASE="http://127.0.0.1:$BASE"
 API="${BASE%/}/api/v1"
 JAR=$(mktemp)
-NC=$(mktemp)
-trap 'rm -f "$JAR" "$NC"' EXIT
+trap 'rm -f "$JAR"' EXIT
 
 # Bundled example networks live next to this script in the checkout.
 SEED_NETWORKS="$(cd "$(dirname "${BASH_SOURCE[0]}")/seed-networks" && pwd)"
@@ -55,42 +54,19 @@ fi
 
 pid=$(api POST /projects/ -H 'Content-Type: application/json' -d '{"name":"seed"}' | field id)
 
-# A project needs a materialized workspace before its first run: it pins the
-# workflow the run used to carry inline. Creation queues a background clone, so
-# poll the workspace until it is ready before submitting the run.
-api POST "/projects/$pid/workspace" -H 'Content-Type: application/json' \
-  -d '{"workflow":"http://gitserver/workflow.git"}' -o /dev/null
+# Pin a workspace so the seed project is ready to run interactively. Omit the
+# workflow so the deployment default applies (real pypsa-eur on dev/previews,
+# the fixture on a bare test stack) rather than hardcoding a URL here. Creation
+# queues a background clone; a real pypsa-eur clone is the one slow step, so the
+# poll window is generous. No run is submitted.
+api POST "/projects/$pid/workspace" -H 'Content-Type: application/json' -d '{}' -o /dev/null
 wsstatus=""
-for _ in $(seq 1 30); do
+for _ in $(seq 1 90); do
   wsstatus=$(api GET "/projects/$pid/workspace" | field status)
   [[ "$wsstatus" == ready ]] && break
   sleep 2
 done
 [[ "$wsstatus" == ready ]] || { echo "seed workspace stuck in $wsstatus" >&2; exit 1; }
-
-rid=$(api POST /runs/ -H 'Content-Type: application/json' \
-  -d "{\"project_id\":\"$pid\",\"configfile\":\"config/network.yaml\"}" | field id)
-
-# The workflow has no dependencies, so the run finishes in seconds.
-status=PENDING
-for _ in $(seq 1 60); do
-  status=$(api GET "/runs/$rid" | field status)
-  case "$status" in
-    COMPLETED) break ;;
-    FAILED|ERROR|CANCELLED|CRASHED) echo "seed run ended $status" >&2; exit 1 ;;
-  esac
-  sleep 5
-done
-[[ "$status" == COMPLETED ]] || { echo "seed run stuck in $status" >&2; exit 1; }
-
-# The workdir is the workflow checkout, so the run's output lists under
-# results/ with no prefix.
-ncpath=$(api GET "/projects/$pid/workdir?path=results" | python3 -c '
-import json, sys
-print(next(e["path"] for e in json.load(sys.stdin)["entries"] if e["path"].endswith("results/network.nc")))')
-dl=$(api GET "/runs/$rid/outputs/$ncpath" -o "$NC" -w "%{http_code}")
-[[ "$dl" == 200 ]] || { echo "network download returned $dl" >&2; exit 1; }
-api POST /networks/ -F "file=@$NC;filename=network.nc" -F "project_id=$pid" -o /dev/null
 
 # Two realistic example networks for reviewers to browse: a pypsa-eur validation
 # run and a solved SciGRID model of the German grid. Both ship in the checkout,
@@ -98,9 +74,9 @@ api POST /networks/ -F "file=@$NC;filename=network.nc" -F "project_id=$pid" -o /
 api POST /networks/ -F "file=@$SEED_NETWORKS/eur-validation-run.nc;filename=eur-validation-run.nc" -F "project_id=$pid" -o /dev/null
 api POST /networks/ -F "file=@$SEED_NETWORKS/scigrid-de.nc;filename=scigrid-de.nc" -F "project_id=$pid" -o /dev/null
 
-# The imports are queued tasks. Confirm all three landed before calling it good.
+# The imports are queued tasks. Confirm both landed before calling it good.
 for _ in $(seq 1 24); do
-  [[ $(api GET "/networks/?project_id=$pid" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["data"]))') -ge 3 ]] && { echo "seeded project, run, run network, and two example networks"; exit 0; }
+  [[ $(api GET "/networks/?project_id=$pid" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["data"]))') -ge 2 ]] && { echo "seeded project, workspace, and two example networks"; exit 0; }
   sleep 5
 done
 echo "network imports did not all land" >&2

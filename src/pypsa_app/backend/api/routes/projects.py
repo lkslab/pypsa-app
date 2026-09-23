@@ -13,7 +13,12 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, UploadFile
 from fastapi import Path as PathParam
-from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
+from fastapi.responses import (
+    FileResponse,
+    JSONResponse,
+    PlainTextResponse,
+    StreamingResponse,
+)
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
@@ -34,6 +39,7 @@ from pypsa_app.backend.pagination import FilteredListParams
 from pypsa_app.backend.policy import Access
 from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.schemas.common import MessageResponse
+from pypsa_app.backend.schemas.figures import FigureListItemResponse
 from pypsa_app.backend.schemas.network import NetworkResponse
 from pypsa_app.backend.schemas.project import (
     DiffFileEntry,
@@ -53,11 +59,23 @@ from pypsa_app.backend.schemas.project import (
 )
 from pypsa_app.backend.schemas.run import ConfigDeviationsResponse
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
-from pypsa_app.backend.services.backend_registry import BackendRegistry
-from pypsa_app.backend.services.config_deviations import compute_deviations
-from pypsa_app.backend.services.network_import import commit_imported_network
-from pypsa_app.backend.services.network_queries import network_response
-from pypsa_app.backend.services.project import (
+from pypsa_app.backend.services.figure_bundles import (
+    FigureBundleError,
+    list_bundles,
+    read_bundle,
+)
+from pypsa_app.backend.services.networks.importer import commit_imported_network
+from pypsa_app.backend.services.networks.queries import network_response
+from pypsa_app.backend.services.projects.config_deviations import compute_deviations
+from pypsa_app.backend.services.projects.git import (
+    commit_tree_of,
+    diff_summary,
+    file_patch,
+    head_sha,
+    show_file,
+    snapshot_tree,
+)
+from pypsa_app.backend.services.projects.project import (
     PersonalProjectError,
     create_project,
     delete_project_cascade,
@@ -66,38 +84,36 @@ from pypsa_app.backend.services.project import (
     project_response,
     update_project,
 )
-from pypsa_app.backend.services.project_registry import (
+from pypsa_app.backend.services.projects.registry import (
     browse_directory,
     register_project_dir,
 )
-from pypsa_app.backend.services.project_workdir import (
+from pypsa_app.backend.services.projects.workdir import (
     has_workflow_clone,
     list_workdir,
+    project_figure_file_path,
+    project_figure_json_path,
     promote_network,
+    read_workdir_text,
     resolve_workdir_file,
     write_workdir_file,
 )
-from pypsa_app.backend.services.workdir_git import (
-    commit_tree_of,
-    diff_summary,
-    file_patch,
-    head_sha,
-    show_file,
-    snapshot_tree,
-)
-from pypsa_app.backend.services.workspace import (
+from pypsa_app.backend.services.projects.workspace import (
+    begin_workspace_attempt,
     ensure_ground_truth,
     pin_workspace_workflow,
-    unpin_workspace_workflow,
+    record_workspace_failure,
     workspace_status,
 )
+from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks import (
     create_workspace_flow,
     queue_task,
+    regenerate_figure_flow,
     register_cloned_workflow_flow,
 )
-from pypsa_app.backend.utils.validation import InvalidPathError
+from pypsa_app.backend.utils.errors import sanitize_task_error
 
 router = APIRouter()
 local_router = APIRouter()
@@ -232,6 +248,7 @@ async def register_project(
             register_cloned_workflow_flow,
             owner=user,
             db=db,
+            label=f"Clone into {body.path}",
             path=body.path,
             workflow_url=body.workflow,
             ref=body.ref,
@@ -273,19 +290,21 @@ async def create_project_workspace(
     if workspace_status(project) == "ready" or project.workflow_sha is not None:
         raise HTTPException(409, "project already has a workspace")
     workflow_url, ref = pin_workspace_workflow(db, project, body.workflow, body.ref)
+    begin_workspace_attempt(db, project)
     try:
         return await queue_task(
             create_workspace_flow,
             owner=auth.user,
             db=db,
+            label="Workspace clone",
             project_id=str(project.id),
             workflow_url=workflow_url,
             ref=ref,
         )
-    except Exception:
-        # The pin already committed above; if it never even made it onto a
-        # queue, nothing else will ever clear it.
-        unpin_workspace_workflow(db, project)
+    except Exception as exc:
+        # The pin already committed above, so if it never even made it onto a
+        # queue, nothing else will ever run the flow's own failure path.
+        record_workspace_failure(project.id, sanitize_task_error(exc))
         raise
 
 
@@ -302,10 +321,10 @@ def get_project_workspace(
         ensure_ground_truth(db, project)
     return WorkspaceStatusResponse(
         status=workspace_status(project),
+        error=project.workspace_error,
         workflow_url=project.workflow_url,
         workflow_ref=project.workflow_ref,
         workflow_sha=project.workflow_sha,
-        error=project.workspace_error,
     )
 
 
@@ -387,11 +406,9 @@ def get_project_config_deviations(
     default_yaml = show_file(project, pin, settings.workflow_default_config)
     if default_yaml is None:
         raise HTTPException(404, "default config is absent at the pinned commit")
-    try:
-        user_path = resolve_workdir_file(project, configfile)
-        user_yaml = user_path.read_text()
-    except (InvalidPathError, OSError) as exc:
-        raise HTTPException(404, "configfile not found in the workspace") from exc
+    user_yaml = read_workdir_text(
+        project, configfile, missing_detail="configfile not found in the workspace"
+    )
     deviations = compute_deviations(default_yaml, user_yaml)
     return ConfigDeviationsResponse(
         base_sha=pin,
@@ -446,6 +463,90 @@ def upload_project_workdir_file(
     entry = write_workdir_file(auth.model, path, iter_upload_file(file), max_bytes)
     return WorkdirEntryResponse(
         name=entry.name, path=entry.path, kind=entry.kind, size=entry.size
+    )
+
+
+@router.get("/{project_id}/figures")
+def list_project_figures(
+    auth: Annotated[Authorized[Project], Depends(require_project())],
+) -> list[FigureListItemResponse]:
+    """List a project's figure bundles, newest-updated first."""
+    return [
+        FigureListItemResponse(figure_id=item.figure_id, **item.meta.model_dump())
+        for item in list_bundles(auth.model)
+    ]
+
+
+@router.get("/{project_id}/figures/{figure_id}/figure.json")
+def get_project_figure(
+    auth: Annotated[Authorized[Project], Depends(require_project())],
+    figure_id: str,
+) -> FileResponse:
+    """Serve a phase-3 bundle's figure.json, read-only ahead of its write path.
+
+    The bundle layout lives under the app-owned tree, so this is the same
+    inline-with-nosniff shape the agent's session figures get, minus the
+    sandbox CSP since a figure.json is JSON data, never markup.
+    """
+    path = project_figure_json_path(auth.model, figure_id)
+    if not path.is_file():
+        raise HTTPException(404, "Figure not found")
+    return FileResponse(
+        path,
+        media_type="application/json",
+        headers={
+            "Content-Disposition": "inline",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.get("/{project_id}/figures/{figure_id}/meta.json")
+def get_project_figure_meta(
+    auth: Annotated[Authorized[Project], Depends(require_project())],
+    figure_id: str,
+) -> FileResponse:
+    """Serve a bundle's meta.json, the same inline-with-nosniff shape as the
+    figure.json route above."""
+    path = project_figure_file_path(auth.model, figure_id, "meta.json")
+    if not path.is_file():
+        raise HTTPException(404, "Figure not found")
+    return FileResponse(
+        path,
+        media_type="application/json",
+        headers={
+            "Content-Disposition": "inline",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.post("/{project_id}/figures/{figure_id}/regenerate", status_code=202)
+async def regenerate_project_figure(
+    figure_id: str,
+    auth: Annotated[Authorized[Project], Depends(require_project(ProjectRole.EDITOR))],
+    db: Annotated[Session, Depends(get_db)],
+) -> TaskQueuedResponse:
+    """Queue a rerun of a bundle's stored script, the human pill's Regenerate.
+
+    Refuses up front, before queuing, when code execution is disabled
+    instance-wide, rather than queue a flow that is doomed to fail. 404s an
+    unknown bundle before ever queuing too, the same check the tools use to
+    read one back.
+    """
+    if not settings.agent_exec_active:
+        msg = "Code execution is disabled on this instance"
+        raise FigureBundleError(msg)
+    project = auth.model
+    await run_in_threadpool(read_bundle, project, figure_id)
+    return await queue_task(
+        regenerate_figure_flow,
+        owner=auth.user,
+        db=db,
+        label="Figure regeneration",
+        project_id=str(project.id),
+        figure_id=figure_id,
+        user_id=str(auth.user.id),
     )
 
 

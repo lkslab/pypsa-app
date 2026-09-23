@@ -21,8 +21,8 @@ from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import RegistrationError
 from pypsa_app.backend.models import AgentSession, Project, User
-from pypsa_app.backend.services import workdir_git
-from pypsa_app.backend.services.project_registry import (
+from pypsa_app.backend.services.projects import git as workdir_git
+from pypsa_app.backend.services.projects.registry import (
     clone_and_register,
     register_project_dir,
 )

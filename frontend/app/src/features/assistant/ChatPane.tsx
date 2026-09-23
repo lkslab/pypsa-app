@@ -1,16 +1,15 @@
 import { useQueryClient } from "@tanstack/react-query"
-import { Loader2 } from "lucide-react"
 import type { KeyboardEvent } from "react"
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Conversation, ConversationContent } from "@/components/ai-elements/conversation"
 import { PromptInput } from "@/components/ai-elements/prompt-input"
-import { RunChip } from "@/features/runs"
 import { ChatMessage } from "./ChatMessage"
 import { ModelPicker } from "./ModelPicker"
+import { MonitorCard } from "./MonitorCard"
 import { SlashMenu } from "./SlashMenu"
 import { matchSlashCommands } from "./slash-commands"
-import { partsText, type TurnView } from "./turn"
-import { type AgentTurnStatus, useAgentTurn } from "@/lib/api/agent-stream"
+import { liveStatus, partsText, toTurnView } from "./turn"
+import { useAgentTurn } from "@/lib/api/agent-stream"
 import type { AgentMessageResponse } from "@/lib/api/client"
 import {
   isTerminalRun,
@@ -24,6 +23,7 @@ import {
   useUpdateAgentSession,
   projectFilterQ,
 } from "@/lib/api/queries"
+import { PlotDataProvider } from "@/features/reports"
 import { useAuth } from "@/stores/auth"
 import { openTab } from "@/stores/tabs"
 
@@ -68,7 +68,11 @@ export function ChatPane({
   const [liveMessageId, setLiveMessageId] = useState<string | null>(null)
   const turn = useAgentTurn(sessionId, liveMessageId)
   const activeRuns = useActiveRunSummaries()
-  const pendingRun = sessions?.find((s) => s.id === sessionId)?.pending_run ?? null
+  const monitors = useMemo(
+    () => sessions?.find((s) => s.id === sessionId)?.monitors ?? [],
+    [sessions, sessionId],
+  )
+  const runMonitors = useMemo(() => monitors.filter((m) => m.kind === "run"), [monitors])
   // Fired-once guard so a settled run invalidates exactly once, and a run seen
   // live so its later absence reads as "finished" rather than "not yet listed".
   const handledRunRef = useRef<Set<string>>(new Set())
@@ -118,26 +122,41 @@ export function ChatPane({
     refetch().then(() => setLiveMessageId((cur) => (cur === liveMessageId ? null : cur)))
   }, [turn.status, turn.error, refetch, liveMessageId, qc, projectId])
 
-  // Live pickup: once the pending run settles (terminal in the active list, or
+  // Live pickup: once a monitored run settles (terminal in the active list, or
   // gone after being seen there), refresh messages so the resume effect above
-  // arms the new streaming turn, and sessions so the waiting line clears.
+  // arms the new streaming turn, and sessions so the monitor card clears.
+  // Several monitors settling in the same pass still fire one shared refresh.
   useEffect(() => {
-    if (!pendingRun || activeRuns == null) return
-    const id = pendingRun.run_id
-    if (handledRunRef.current.has(id)) return
-    const row = activeRuns.find((r) => r.id === id)
-    if (row && !isTerminalRun(row.status)) {
-      seenActiveRef.current.add(id)
-      return
+    if (activeRuns == null) return
+    let anySettled = false
+    for (const monitor of runMonitors) {
+      const id = monitor.subject_id
+      if (handledRunRef.current.has(id)) continue
+      const row = activeRuns.find((r) => r.id === id)
+      if (row && !isTerminalRun(row.status)) {
+        seenActiveRef.current.add(id)
+        continue
+      }
+      const terminal = row != null && isTerminalRun(row.status)
+      const gone = row == null && seenActiveRef.current.has(id)
+      if (!terminal && !gone) continue
+      handledRunRef.current.add(id)
+      anySettled = true
     }
-    const terminal = row != null && isTerminalRun(row.status)
-    const gone = row == null && seenActiveRef.current.has(id)
-    if (!terminal && !gone) return
-    handledRunRef.current.add(id)
+    if (!anySettled) return
     qc.invalidateQueries({ queryKey: ["agent-messages", sessionId] })
     qc.invalidateQueries({ queryKey: keys.agentSessions() })
     setAwaitingResume(true)
-  }, [pendingRun, activeRuns, qc, sessionId])
+  }, [runMonitors, activeRuns, qc, sessionId])
+
+  // Live pickup for a subagent monitor: MonitorCard's own useSubagentTurn calls
+  // this once the child's turn settles, the same trigger the run settle effect
+  // above uses, reusing the same resume-poll machinery.
+  const handleSubagentSettled = useCallback(() => {
+    qc.invalidateQueries({ queryKey: keys.agentSessions() })
+    qc.invalidateQueries({ queryKey: keys.agentMessages(sessionId) })
+    setAwaitingResume(true)
+  }, [qc, sessionId])
 
   // The settle above races the server's not-yet-committed resume turn, so poll
   // the messages until it arrives (the resume effect then arms it) or give up.
@@ -157,7 +176,7 @@ export function ChatPane({
   }, [awaitingResume, liveMessageId, refetch])
 
   // A run dispatched mid-turn should surface as a pending session at once, so the
-  // waiting line and badges appear without waiting on the sessions poll.
+  // monitor card appears without waiting on the sessions poll.
   useEffect(() => {
     runRefCountRef.current = 0
     changeCardCountRef.current = 0
@@ -183,10 +202,6 @@ export function ChatPane({
 
   const persisted = (messages ?? []).filter((m) => m.id !== liveMessageId)
   const streaming = liveMessageId !== null && turn.status === "streaming"
-  // Name comes from the polled shell list, so a run past its 50-row window shows
-  // the generic label. ponytail: fine until sessions routinely outrun the window.
-  const waitingRun = activeRuns?.find((r) => r.id === pendingRun?.run_id)
-  const waitingName = waitingRun?.configfile ?? waitingRun?.workflow ?? "run"
 
   /** Sends one message and arms the stream of the turn it starts. */
   const startTurn = (content: string, onSent?: () => void) => {
@@ -323,72 +338,44 @@ export function ChatPane({
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <Conversation>
-        <ConversationContent className="mx-auto w-full max-w-3xl gap-4 px-6 py-6">
-          {persisted.map((m, i) => (
-            <ChatMessage
-              key={m.id}
-              view={toTurnView(m, sessionId, liveErrorsRef.current.get(m.id))}
-              onRetry={retryHandler(m, i)}
-              isLast={!liveMessageId && i === persisted.length - 1}
-            />
-          ))}
-          {liveMessageId && (
-            <ChatMessage
-              view={{
-                id: liveMessageId,
-                sessionId,
-                role: "assistant",
-                parts: turn.parts,
-                status: liveStatus(turn.status),
-                usage: turn.usage,
-                error: turn.error,
-              }}
-              isLast
-            />
-          )}
-        </ConversationContent>
-      </Conversation>
+      <PlotDataProvider>
+        <Conversation>
+          <ConversationContent className="mx-auto w-full max-w-3xl gap-4 px-6 py-6">
+            {persisted.map((m, i) => (
+              <ChatMessage
+                key={m.id}
+                view={toTurnView(m, sessionId, liveErrorsRef.current.get(m.id))}
+                onRetry={retryHandler(m, i)}
+                isLast={!liveMessageId && i === persisted.length - 1}
+              />
+            ))}
+            {liveMessageId && (
+              <ChatMessage
+                view={{
+                  id: liveMessageId,
+                  sessionId,
+                  role: "assistant",
+                  parts: turn.parts,
+                  status: liveStatus(turn.status),
+                  usage: turn.usage,
+                  error: turn.error,
+                }}
+                isLast
+              />
+            )}
+          </ConversationContent>
+        </Conversation>
+      </PlotDataProvider>
       <div className="px-6 pb-4">
-        {pendingRun && !streaming && (
-          <div className="mx-auto flex w-full max-w-3xl items-center gap-2 pb-2 text-xs text-muted-foreground">
-            <Loader2 className="size-3.5 shrink-0 animate-spin" />
-            <span>Waiting for run to finish — will resume automatically</span>
-            <RunChip runId={pendingRun.run_id} name={waitingName} />
-          </div>
+        {!streaming && (
+          <MonitorCard
+            monitors={monitors}
+            sessionId={sessionId}
+            onSubagentSettled={handleSubagentSettled}
+          />
         )}
         {composer}
       </div>
     </div>
   )
-}
-
-function toTurnView(message: AgentMessageResponse, sessionId: string, error?: string): TurnView {
-  const { input_tokens, output_tokens, cache_read_tokens, cache_write_tokens } = message
-  return {
-    id: message.id,
-    sessionId,
-    role: message.role,
-    parts: message.parts.parts ?? [],
-    status: message.status,
-    createdAt: message.created_at,
-    error,
-    usage:
-      input_tokens != null && output_tokens != null
-        ? {
-            input_tokens,
-            output_tokens,
-            cache_read_tokens: cache_read_tokens ?? 0,
-            cache_write_tokens: cache_write_tokens ?? 0,
-          }
-        : null,
-  }
-}
-
-/** Maps the stream's status values onto the ones a rendered turn uses. */
-function liveStatus(status: AgentTurnStatus): TurnView["status"] {
-  if (status === "error") return "error"
-  if (status === "cancelled") return "cancelled"
-  if (status === "done") return "complete"
-  return "streaming"
 }

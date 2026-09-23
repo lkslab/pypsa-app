@@ -11,12 +11,12 @@ from pypsa_app.backend.api.routes.agent.backchannel.auth import (
     TurnContext,
     require_editor,
 )
-from pypsa_app.backend.models import Report
 from pypsa_app.backend.schemas.agent import (
     AgentReportCreate,
     AgentReportCreatedResponse,
 )
-from pypsa_app.backend.services.agent.report import markdown_to_report_content
+from pypsa_app.backend.services import report as report_service
+from pypsa_app.backend.services.agent.session_report import ensure_session_report
 
 logger = logging.getLogger(__name__)
 
@@ -29,22 +29,20 @@ def create_agent_report(
     db: Annotated[Session, Depends(get_db)],
     context: Annotated[TurnContext, Depends(require_editor)],
 ) -> AgentReportCreatedResponse:
-    """Save agent markdown as a regular report, filed where the session is.
+    """Save agent markdown as the session's own report, filed where the session is.
 
-    A report the agent writes belongs to the same project as the chat that
-    asked for it, so it reads like the rest of the project's work.
+    One report per session, created lazily on the first call and updated by
+    every later one, so calling this twice in a session updates the same
+    report instead of creating a second one. The markdown is stored verbatim,
+    headings and directives untouched.
     """
     user = context.user
-    project = context.project
-    content = markdown_to_report_content(body.markdown)
-    report = Report(
-        project_id=project.id,
-        name=body.name,
-        content=content.model_dump(mode="json"),
+    session = context.turn.session
+    report = ensure_session_report(db, session, name=body.name)
+    report = report_service.save_report(
+        db, report, name=body.name, markdown=body.markdown
     )
-    db.add(report)
-    db.commit()
-    db.refresh(report)
+
     logger.info(
         "Agent report created",
         extra={"report_id": str(report.id), "created_by": user.username},

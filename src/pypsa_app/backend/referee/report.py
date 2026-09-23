@@ -4,9 +4,9 @@ report.md is a session's deliverable: one title plus five sections, always in
 the same order, prose filled as capped bullets. `SECTIONS` transcribes the
 schema (section order, anchors, bullet limits, figure specs, stage gates) so
 it exists exactly once. `report_scaffold` renders the empty skeleton a fresh
-session starts from, `check_report` is the pure oracle (session dir in,
-`Verdict` out), and `repair_report` restores missing headings/anchors without
-touching prose.
+session starts from, `check_report` is the pure oracle (text in, `Verdict`
+out, with the session dir only to resolve figure embeds), and `repair_report`
+restores missing headings/anchors without touching prose.
 
 Ported from zygon's referee/check_report.py, replacing the loaded YAML dict
 with the SECTIONS spec below and the print-based Report with Verdict.
@@ -375,8 +375,13 @@ def _slot_span(
 
 
 # ── figure checks ────────────────────────────────────────────────────────────
-def _figure_matches(lines: list[str], sdir: Path) -> tuple[str | None, list[str]]:
+def _figure_matches(
+    lines: list[str], sdir: Path | None
+) -> tuple[str | None, list[str]]:
     """The first embed in these lines whose target file exists under sdir/figures.
+
+    With no session dir to resolve against (a check on bare text) every embed
+    falls short, since only an attached figure counts.
 
     Returns (src, []) on a hit, or (None, reasons) with why every embed found
     fell short. A src that resolves outside sdir/figures (`../` traversal, an
@@ -385,12 +390,17 @@ def _figure_matches(lines: list[str], sdir: Path) -> tuple[str | None, list[str]
     echo the model-authored src verbatim, and no server-side path is ever
     included.
     """
-    figures_root = (sdir / "figures").resolve()
+    figures_root = (sdir / "figures").resolve() if sdir is not None else None
     reasons: list[str] = []
     for line in _strip_comments(lines):
         for src in _EMBED_RE.findall(line):
             if src.startswith(("http://", "https://")):
                 reasons.append(f"{src} is an external link, not an attached figure")
+                continue
+            if sdir is None or figures_root is None:
+                reasons.append(
+                    f"{src} cannot be resolved without the session's figures/"
+                )
                 continue
             path = (sdir / src).resolve()
             if not path.is_relative_to(figures_root):
@@ -451,7 +461,7 @@ def _survey_sections(
     spans: dict[str, tuple[int, int]],
     heads: list[tuple[int, int, str]],
     anchor_idx: dict[str, int],
-    sdir: Path,
+    sdir: Path | None,
 ) -> list[_SectionEntry]:
     """Per-section facts: each text slot's bullets, each figure's match."""
     out: list[_SectionEntry] = []
@@ -863,24 +873,21 @@ def _check_refs(text: str, knowledge_root: Path | None, verdict: Verdict) -> Non
 
 
 def check_report(
-    sdir: Path,
+    text: str,
     stage: Stage,
     knowledge_root: Path | None = None,
+    *,
+    session_dir: Path | None = None,
 ) -> Verdict:
-    """Validate sdir/report.md against SECTIONS for the given stage.
+    """Validate a report's markdown text against SECTIONS for the given stage.
 
     knowledge_root=None turns the refs-unresolvable check into a SKIP.
+    `session_dir` is where a figure embed (`figures/<figure_id>`) resolves;
+    without it no embed satisfies a required figure. An empty string is
+    checked like any other text -- the report row always has a body.
     """
     verdict = Verdict(checker="report")
-    report_path = sdir / "report.md"
-    if not report_path.is_file():
-        verdict.fail(
-            "report-missing",
-            "report.md does not exist -- write report_scaffold()'s output there first",
-        )
-        return verdict
-
-    text = report_path.read_text()
+    sdir = session_dir
     lines = text.split("\n")
     heads = _headings_of(lines)
     spans, order = _sections_of(lines, heads)
@@ -996,20 +1003,16 @@ def _ensure_anchors(lines: list[str], sec: SectionSpec) -> tuple[list[str], list
     return added, guessed
 
 
-def repair_report(sdir: Path) -> Verdict:
-    """Restore missing headings and anchors into sdir/report.md. Never touches prose.
+def repair_report(text: str) -> tuple[str, Verdict]:
+    """Restore missing headings and anchors into a report's text. Never
+    touches prose. Returns the repaired text and the verdict.
 
     A restored anchor goes where the contract says it belongs, immediately
     before the next anchor of that section that IS present, so the slot it
     delimits is the one the writer actually filled.
     """
     verdict = Verdict(checker="report")
-    report_path = sdir / "report.md"
-    if not report_path.is_file():
-        verdict.fail("report-missing", "report.md does not exist")
-        return verdict
-
-    lines = report_path.read_text().split("\n")
+    lines = text.split("\n")
     added: list[str] = []
     guessed: list[str] = []
 
@@ -1023,9 +1026,9 @@ def repair_report(sdir: Path) -> Verdict:
 
     if not added:
         verdict.ok("repair", "nothing missing")
-        return verdict
+        return text, verdict
 
-    report_path.write_text("\n".join(lines).rstrip() + "\n")
+    repaired = "\n".join(lines).rstrip() + "\n"
     verdict.ok("repair", "restored " + ", ".join(added))
     if guessed:
         verdict.warn(
@@ -1036,4 +1039,4 @@ def repair_report(sdir: Path) -> Verdict:
             "anchor. Read those slots back; if the prose landed in the "
             "wrong one, move the anchor line yourself",
         )
-    return verdict
+    return repaired, verdict

@@ -16,13 +16,11 @@ import { isTabDragData, type TabDragData, type TailDropData } from "./use-tab-dr
 import { useEdgeDraggable } from "./use-edge-drag"
 import { useNetwork, useReport, useRun } from "@/lib/api/queries"
 import { useAuth } from "@/stores/auth"
-import { ReportsMenu } from "@/features/reports"
 import { RunStatusDot } from "@/components/run-status"
 import { basename, formatDate } from "@/lib/format"
 import { runLabel } from "@/lib/run-label"
 import { requestCloseOthers, requestCloseTab } from "@/stores/close-guard"
 import {
-  activeEntry,
   focusedGroupIdOf,
   groupsOf,
   useTabStore,
@@ -92,7 +90,9 @@ function TabLabel({ desc }: { desc: TabDescriptor }) {
     return (
       <>
         <FileCode2 className="size-3.5 shrink-0 opacity-60" />
-        <span className="truncate">{basename(desc.path)}</span>
+        <span className="truncate" title={desc.path}>
+          {basename(desc.path)}
+        </span>
       </>
     )
   if (desc.kind === "context")
@@ -185,7 +185,7 @@ function Tab({
               "group relative flex h-full max-w-52 shrink-0 cursor-pointer select-none items-center gap-1.5 border-r border-chrome-border px-3 text-panel",
               active
                 ? focused
-                  ? "bg-editor text-foreground shadow-[inset_0_1px_0_0_var(--primary)]"
+                  ? "bg-editor text-foreground shadow-tab-active"
                   : "bg-editor text-muted-foreground"
                 : "bg-chrome text-muted-foreground hover:text-foreground",
               dragging && "opacity-40",
@@ -234,7 +234,6 @@ function Tab({
 }
 
 export function TabStrip({ group }: { group: TabGroup }) {
-  const active = activeEntry(group)
   const focused = useTabStore((s) => focusedGroupIdOf(s) === group.id)
   const soleGroup = useTabStore((s) => groupsOf(s).length === 1)
   const listRef = useRef<HTMLDivElement>(null)
@@ -272,7 +271,6 @@ export function TabStrip({ group }: { group: TabGroup }) {
           />
         ))}
       </div>
-      {active?.desc.kind === "network" && <ReportsMenu networkId={active.desc.networkId} />}
     </div>
   )
 }

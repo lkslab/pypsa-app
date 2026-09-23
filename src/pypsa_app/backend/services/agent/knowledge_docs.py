@@ -33,6 +33,7 @@ from agent.deps import TurnDeps
 from agent.interview import CHAT, CONSULTANT, project_instructions_text, study_text
 from agent.inventory import ToolSpec, subagent_tools, visible_tools
 from agent.knowledge import CarrierBook, Model
+from agent.nested_agents import SUBAGENTS, SubagentSpec
 from agent.registry import (
     TABLES,
     RegistryError,
@@ -43,16 +44,18 @@ from agent.registry import (
 )
 from agent.schemas import ExecConfig, KnowledgeConfig, ProjectDirInfo
 from agent.skills import STUDY_SKILL
-from agent.subagents import SUBAGENTS, SubagentSpec
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import AgentSession
 from pypsa_app.backend.referee.verdict import Stage
 from pypsa_app.backend.services.agent.landing import landing_state
-from pypsa_app.backend.services.project_workdir import (
+from pypsa_app.backend.services.projects.workdir import (
     WorkspaceNotReadyError,
     project_dir,
 )
-from pypsa_app.backend.services.workspace import workspace_status
+from pypsa_app.backend.services.projects.workspace import (
+    default_workflow_url,
+    workspace_status,
+)
 from pypsa_app.backend.settings import settings
 
 logger = logging.getLogger(__name__)
@@ -62,7 +65,7 @@ POLICY_PREFIX = "policy"
 TOOLS_PREFIX = "tools"
 SUBAGENTS_PREFIX = "subagents"
 # Where the subagent registry lives, for the index document.
-SUBAGENTS_SOURCE = "src/agent/subagents.py"
+SUBAGENTS_SOURCE = "src/agent/nested_agents.py"
 # Where the tool definitions are assembled from, for the reader who wants to
 # see the code behind a description.
 TOOLS_SOURCE = "src/agent/tools.py"
@@ -281,7 +284,7 @@ def _session_deps(
             python=settings.agent_exec_python,
             timeout=settings.agent_exec_timeout,
             output_cap=settings.agent_exec_output_cap,
-            default_repo_url=settings.agent_default_workflow_repo,
+            default_repo_url=default_workflow_url(),
             dryrun_timeout=settings.agent_dryrun_timeout,
         )
     return TurnDeps(

@@ -68,7 +68,10 @@ from pypsa_app.backend.referee.network_asserts import (
 )
 from pypsa_app.backend.referee.specs import check_specs, settled_entries
 from pypsa_app.backend.referee.verdict import Finding, Verdict
-from pypsa_app.backend.services.agent.artifacts import peek_artifact, read_artifact
+from pypsa_app.backend.services.agent.artifacts import (
+    peek_session_artifact,
+    read_session_artifact,
+)
 from pypsa_app.backend.services.agent.model_profile import (
     ModelProfile,
     SharingDecision,
@@ -90,8 +93,7 @@ from pypsa_app.backend.services.agent.overlay import (
     needs_overlay,
     stage_overlay,
 )
-from pypsa_app.backend.services.backend_registry import is_local_backend
-from pypsa_app.backend.services.project_workdir import (
+from pypsa_app.backend.services.projects.workdir import (
     SESSION_RUNS_DIR,
     SUBMISSION_CONFIG,
     SUBMISSION_SCENARIOS,
@@ -103,12 +105,13 @@ from pypsa_app.backend.services.project_workdir import (
     submission_dir,
     submission_file_relpath,
 )
-from pypsa_app.backend.services.run_dispatch import (
+from pypsa_app.backend.services.runs.backend_registry import is_local_backend
+from pypsa_app.backend.services.runs.dispatch import (
     RunCreateParams,
     dispatch_run,
     resolve_run_target,
 )
-from pypsa_app.backend.services.run_status import TERMINAL_STATUSES, active_run_ids
+from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES, active_run_ids
 from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
@@ -228,8 +231,8 @@ def _gate(
     study in specs.yaml alone, the report is written on request.
     """
     sdir = session_dir(project, session_id)
-    text = read_artifact(project, session_id, "bundle.yaml")
-    specs_text = peek_artifact(project, session_id, "specs.yaml")
+    text = read_session_artifact(project, session_id, "bundle.yaml")
+    specs_text = peek_session_artifact(project, session_id, "specs.yaml")
 
     parsed, parse_verdict = check_bundle(text)
     if parsed is None:
@@ -570,7 +573,7 @@ async def submit_bundle(
     submission = build_submission(
         project, session.id, settings.knowledge_path, index=index
     )
-    bundle_text = read_artifact(project, session.id, "bundle.yaml")
+    bundle_text = read_session_artifact(project, session.id, "bundle.yaml")
     bundle_sha = hashlib.sha256(bundle_text.encode()).hexdigest()
 
     # A registered directory is never stitched into (the gate refused any
@@ -797,7 +800,7 @@ def _settle_scenarios(
 ) -> tuple[Verdict, list[ScenarioResult]]:
     """Every scenario's post-run checks, and the submission-level verdict
     that merges them, each finding prefixed with its scenario."""
-    bundle_text = read_artifact(project, session_id, "bundle.yaml")
+    bundle_text = read_session_artifact(project, session_id, "bundle.yaml")
     bundle, _parse_verdict = check_bundle(bundle_text)
     if bundle is None:
         return _one_fail("bundle-unparseable", "bundle.yaml no longer parses"), []

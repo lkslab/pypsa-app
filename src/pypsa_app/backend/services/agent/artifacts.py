@@ -1,12 +1,13 @@
-"""Artifact service: report.md, specs.yaml, bundle.yaml under a session dir.
+"""Artifact service: report.md (the session's report row), specs.yaml and
+bundle.yaml (both session-dir files).
 
-Each artifact is a plain file the agent reads, writes, and edits through the
-back-channel. Every write runs the matching referee check, so the returned
-Verdict tells the caller whether the file it just wrote passes -- the write
-itself always persists, even on a failing verdict, so the agent can fix the
-file in a follow-up edit. A bundle write also stages the overlay the bundle
-needs (`services/agent/overlay.py`), so a stale payload patch or a missing
-data source surfaces here, at write time, not at submit.
+Each artifact is read, written, and edited through the back-channel. Every
+write runs the matching referee check, so the returned Verdict tells the
+caller whether the file it just wrote passes -- the write itself always
+persists, even on a failing verdict, so the agent can fix the file in a
+follow-up edit. A bundle write also stages the overlay the bundle needs
+(`services/agent/overlay.py`), so a stale payload patch or a missing data
+source surfaces here, at write time, not at submit.
 """
 
 from __future__ import annotations
@@ -23,13 +24,24 @@ from pypsa_app.backend.services.agent.overlay import (
     needs_overlay,
     stage_overlay,
 )
-from pypsa_app.backend.services.project_workdir import project_dir, session_dir
+from pypsa_app.backend.services.agent.session_report import (
+    ensure_session_report,
+    session_report,
+)
+from pypsa_app.backend.services.projects.workdir import (
+    project_dir,
+    read_report_file,
+    session_dir,
+)
+from pypsa_app.backend.services.report import save_report
 from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
     import uuid
 
-    from pypsa_app.backend.models import Project
+    from sqlalchemy.orm import Session
+
+    from pypsa_app.backend.models import AgentSession, Project
     from pypsa_app.backend.referee.verdict import Stage, Verdict
 
 SPECS = "specs.yaml"
@@ -42,13 +54,19 @@ class ArtifactError(DomainError):
     status_code = 422
 
 
+class ArtifactNotFoundError(DomainError):
+    """An observer peeked an unknown artifact name or one never written."""
+
+    status_code = 404
+
+
 def _require_known(name: str) -> None:
     if name not in ARTIFACT_NAMES:
         msg = f"unknown artifact: {name}"
         raise ArtifactError(msg)
 
 
-def ensure_specs(project: Project, session_id: uuid.UUID) -> None:
+def ensure_specs(db: Session, session: AgentSession) -> None:
     """Scaffold the session's specs.yaml when it is not there yet.
 
     Called at session creation, so every session carries a specs file from
@@ -56,45 +74,95 @@ def ensure_specs(project: Project, session_id: uuid.UUID) -> None:
     main agent reads as context in a session that never ran one. Idempotent,
     the same first-read scaffolding `read_artifact` does.
     """
-    read_artifact(project, session_id, SPECS)
+    read_artifact(db, session, SPECS)
 
 
-def read_artifact(project: Project, session_id: uuid.UUID, name: str) -> str:
-    """Read an artifact, scaffolding report.md/specs.yaml on first read.
+def _report_text(db: Session, session: AgentSession) -> str:
+    """report.md's current text: its report row's file, or the scaffold
+    before the session's first write. Never creates a report."""
+    report = session_report(db, session)
+    if report is None:
+        return report_scaffold()
+    return read_report_file(session.project, report.id)
 
-    bundle.yaml has no scaffold -- it does not exist until the agent's first
-    bundle write, so a missing one is an error rather than a blank file.
+
+def read_session_artifact(project: Project, session_id: uuid.UUID, name: str) -> str:
+    """Read a session-dir artifact (specs.yaml, bundle.yaml) by project and
+    session id, scaffolding specs.yaml on first read.
+
+    The bundle service and the landing state read these off the session dir
+    with no session row in hand; report.md lives on the report row and is
+    only reachable through `read_artifact`.
     """
     _require_known(name)
+    if name == "report.md":
+        msg = "report.md is read through the session, not the session dir"
+        raise ArtifactError(msg)
     path = session_dir(project, session_id) / name
     if path.is_file():
         return path.read_text()
     if name == "bundle.yaml":
         msg = "bundle.yaml does not exist yet"
         raise ArtifactError(msg)
-    scaffold = report_scaffold() if name == "report.md" else specs_scaffold()
-    (session_dir(project, session_id) / name).write_text(scaffold)
+    scaffold = specs_scaffold()
+    path.write_text(scaffold)
     return scaffold
 
 
-def peek_artifact(project: Project, session_id: uuid.UUID, name: str) -> str | None:
-    """Read an artifact without scaffolding. None when the file does not exist.
-
-    For an observer, not the model. Unlike `read_artifact`, a fresh
-    session's report.md/specs.yaml stay unwritten, so a read leaves no
-    trace.
-    """
+def peek_session_artifact(
+    project: Project, session_id: uuid.UUID, name: str
+) -> str | None:
+    """`read_session_artifact` without scaffolding: None when never written."""
     _require_known(name)
     path = session_dir(project, session_id) / name
     return path.read_text() if path.is_file() else None
 
 
-def _check(
-    project: Project, session_id: uuid.UUID, name: str, text: str, stage: Stage
-) -> Verdict:
-    sdir = session_dir(project, session_id)
+def read_artifact(db: Session, session: AgentSession, name: str) -> str:
+    """Read an artifact, scaffolding tracker.yaml on first read.
+
+    report.md's scaffold is never written anywhere -- it exists only until
+    the session's first write creates its report row. bundle.yaml has no
+    scaffold, it does not exist until the agent's first bundle write, so a
+    missing one is an error rather than a blank file.
+    """
+    _require_known(name)
     if name == "report.md":
-        return check_report(sdir, stage, knowledge_root=settings.knowledge_path)
+        return _report_text(db, session)
+    return read_session_artifact(session.project, session.id, name)
+
+
+def peek_artifact(db: Session, session: AgentSession, name: str) -> str:
+    """Read an artifact without scaffolding.
+
+    For an observer, not the model. Unlike `read_artifact`, a fresh
+    session's report/specs.yaml stay unwritten, so a read leaves no
+    trace. Raises ArtifactNotFoundError for a name outside ARTIFACT_NAMES or
+    one that has never been written.
+    """
+    if name not in ARTIFACT_NAMES:
+        msg = "Unknown artifact"
+        raise ArtifactNotFoundError(msg)
+    if name == "report.md":
+        report = session_report(db, session)
+        if report is None:
+            msg = f"{name} does not exist yet"
+            raise ArtifactNotFoundError(msg)
+        return read_report_file(session.project, report.id)
+    path = session_dir(session.project, session.id) / name
+    if not path.is_file():
+        msg = f"{name} does not exist yet"
+        raise ArtifactNotFoundError(msg)
+    return path.read_text()
+
+
+def _check(session: AgentSession, name: str, text: str, stage: Stage) -> Verdict:
+    project = session.project
+    sdir = session_dir(project, session.id)
+    if name == "report.md":
+        return check_report(
+            text, stage, knowledge_root=settings.knowledge_path, session_dir=sdir
+        )
     if name == "specs.yaml":
         return check_specs(sdir, stage)
     # The overlay (method payloads, code/rule/data changes) is staged
@@ -106,13 +174,13 @@ def _check(
         return parse_verdict
     if needs_overlay(parsed):
         overlay, overlay_verdict = stage_overlay(
-            project, session_id, parsed, settings.knowledge_path
+            project, session.id, parsed, settings.knowledge_path
         )
     else:
         overlay, overlay_verdict = empty_overlay(""), None
     _bundle, verdict = check_bundle_static(
         text,
-        peek_artifact(project, session_id, "specs.yaml"),
+        peek_session_artifact(project, session.id, SPECS) or "",
         project_dir(project),
         settings.knowledge_path,
         project.workflow_sha,
@@ -124,8 +192,8 @@ def _check(
 
 
 def write_artifact(
-    project: Project,
-    session_id: uuid.UUID,
+    db: Session,
+    session: AgentSession,
     name: str,
     content: str,
     stage: Stage = "scoping",
@@ -134,16 +202,22 @@ def write_artifact(
 
     Persists even on a failing verdict. The stage is the study's current
     one (see `services.agent.stage`), so a report written once every
-    scoping key is settled is judged by the pre-bundle rules.
+    scoping key is settled is judged by the pre-bundle rules. report.md's
+    first write creates the session's report row (lazily, and never for a
+    subagent's own child session); later writes update it.
     """
     _require_known(name)
-    (session_dir(project, session_id) / name).write_text(content)
-    return _check(project, session_id, name, content, stage)
+    if name == "report.md":
+        report = ensure_session_report(db, session)
+        save_report(db, report, name=None, markdown=content)
+    else:
+        (session_dir(session.project, session.id) / name).write_text(content)
+    return _check(session, name, content, stage)
 
 
 def edit_artifact(
-    project: Project,
-    session_id: uuid.UUID,
+    db: Session,
+    session: AgentSession,
     name: str,
     old_string: str,
     new_string: str,
@@ -155,7 +229,7 @@ def edit_artifact(
     anything is written.
     """
     _require_known(name)
-    content = read_artifact(project, session_id, name)
+    content = read_artifact(db, session, name)
     count = content.count(old_string)
     if count == 0:
         msg = f"old_string not found in {name}"
@@ -164,22 +238,20 @@ def edit_artifact(
         msg = f"old_string is not unique in {name} ({count} matches), add more context"
         raise ArtifactError(msg)
     new_content = content.replace(old_string, new_string)
-    return write_artifact(project, session_id, name, new_content, stage)
+    return write_artifact(db, session, name, new_content, stage)
 
 
 def check_artifacts(
-    project: Project, session_id: uuid.UUID, stage: Stage
+    db: Session, session: AgentSession, stage: Stage
 ) -> dict[str, Verdict]:
-    """Run the report and specs checks at stage. Read-only, scaffolds on first read.
-
-    Reads both artifacts through `read_artifact` first, so a fresh session
-    scaffolds them exactly like the artifact routes do, then checks each
-    against the same session dir.
-    """
-    read_artifact(project, session_id, "report.md")
-    read_artifact(project, session_id, "specs.yaml")
-    sdir = session_dir(project, session_id)
+    """Run the report and specs checks at stage. Read-only, scaffolds
+    specs.yaml on first read. report.md's scaffold is never written."""
+    report_text = read_artifact(db, session, "report.md")
+    read_artifact(db, session, "specs.yaml")
+    sdir = session_dir(session.project, session.id)
     return {
-        "report.md": check_report(sdir, stage, knowledge_root=settings.knowledge_path),
+        "report.md": check_report(
+            report_text, stage, knowledge_root=settings.knowledge_path, session_dir=sdir
+        ),
         "specs.yaml": check_specs(sdir, stage),
     }

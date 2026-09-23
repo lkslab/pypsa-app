@@ -212,7 +212,7 @@ describe("AppRoutes sidebar", () => {
 
     const sidebar = await sidebarInner()
     await within(sidebar).findByRole("button", { name: "Acme" })
-    for (const heading of ["Networks", "Runs", "Reports", "Chats"]) {
+    for (const heading of ["Networks", "Runs", "Reports"]) {
       expect(within(sidebar).getByRole("button", { name: heading })).toBeInTheDocument()
     }
   })
@@ -225,7 +225,7 @@ describe("AppRoutes sidebar", () => {
     const sidebar = await sidebarInner()
     await within(sidebar).findByRole("button", { name: "Open a project" })
     expect(within(sidebar).getByRole("link", { name: "All runs" })).toBeInTheDocument()
-    for (const heading of ["Networks", "Runs", "Reports", "Chats"]) {
+    for (const heading of ["Networks", "Runs", "Reports"]) {
       expect(within(sidebar).queryByRole("button", { name: heading })).not.toBeInTheDocument()
     }
   })
@@ -237,7 +237,7 @@ describe("AppRoutes sidebar", () => {
 
     const sidebar = await sidebarInner()
     await within(sidebar).findByRole("button", { name: "Open a project" })
-    for (const heading of ["Networks", "Runs", "Reports", "Chats"]) {
+    for (const heading of ["Networks", "Runs", "Reports"]) {
       expect(within(sidebar).queryByRole("button", { name: heading })).not.toBeInTheDocument()
     }
     expect(http.requests.some((r) => r.path.includes("/contents"))).toBe(false)
@@ -417,8 +417,7 @@ describe("AppRoutes mis-filed artifacts", () => {
         id: "r1",
         name: "Findings",
         project_id: "p1",
-        network_ids: [],
-        content: { sections: [] },
+        markdown: "",
         effective_role: "editor",
         created_at: "2026-01-01T00:00:00Z",
         updated_at: "2026-01-01T00:00:00Z",

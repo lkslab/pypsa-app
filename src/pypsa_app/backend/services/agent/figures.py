@@ -18,13 +18,13 @@ from sqlalchemy import select
 
 from pypsa_app.backend.errors import DomainError, UnsupportedSourceError
 from pypsa_app.backend.models import AgentMessage, utcnow
-from pypsa_app.backend.services.agent.figure_spec import (
+from pypsa_app.backend.services.figure_spec import (
     FigureSpecError,
     render_findings,
     validate_figure,
 )
-from pypsa_app.backend.services.project_workdir import session_dir
-from pypsa_app.backend.services.uploads import stream_to_file_with_limit
+from pypsa_app.backend.services.networks.uploads import stream_to_file_with_limit
+from pypsa_app.backend.services.projects.workdir import session_dir
 
 if TYPE_CHECKING:
     from collections.abc import Iterable

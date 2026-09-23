@@ -1,6 +1,6 @@
 /**
  * A segmented control for switching between peer lenses of one entity (Map/Tables
- * for networks, Read/Live/Source for reports). Stateless and controlled, it reads
+ * for networks, Summary/Diff for changes). Stateless and controlled, it reads
  * as one choice and rides inside the IdentityBar's actions slot.
  */
 import type { LucideIcon } from "lucide-react"
@@ -9,7 +9,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 export interface LensOption<T extends string> {
   id: T
   label: string
-  /** Omit for label-only lenses like reports. Present for networks. */
+  /** Omit for label-only lenses like a run's config (Deviations/Raw). Present for networks. */
   icon?: LucideIcon
 }
 

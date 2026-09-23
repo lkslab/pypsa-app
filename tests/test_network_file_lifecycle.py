@@ -13,7 +13,7 @@ from fastapi import FastAPI
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.models import Network, Project, User, UserRole, UserStatus
-from pypsa_app.backend.services.network_queries import delete_network_and_record
+from pypsa_app.backend.services.networks.queries import delete_network_and_record
 from pypsa_app.backend.settings import settings
 
 

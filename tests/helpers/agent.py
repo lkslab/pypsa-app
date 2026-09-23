@@ -12,7 +12,7 @@ from pydantic_ai.usage import RunUsage
 from agent import tools
 from pypsa_app.backend.models import AgentMessage, AgentSession
 from pypsa_app.backend.services.agent.artifacts import ensure_specs
-from pypsa_app.backend.services.project_workdir import create_session_dir
+from pypsa_app.backend.services.projects.workdir import create_session_dir
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 
 if TYPE_CHECKING:
@@ -57,7 +57,7 @@ def mint_turn(db: Session, user: User, project: Project) -> tuple[str, AgentSess
     db.add(session)
     db.flush()
     create_session_dir(project, session.id)
-    ensure_specs(project, session.id)
+    ensure_specs(db, session)
     turn = AgentMessage(session_id=session.id, role="user", parts={})
     db.add(turn)
     db.commit()

@@ -25,11 +25,20 @@ const CancelRunConfirm = lazy(() =>
 const DeleteRunConfirm = lazy(() =>
   import("@/features/runs/confirms").then((m) => ({ default: m.DeleteRunConfirm })),
 )
+const CancelTaskConfirm = lazy(() =>
+  import("@/features/tasks/confirms").then((m) => ({ default: m.CancelTaskConfirm })),
+)
 const DeleteReportConfirm = lazy(() =>
   import("@/features/reports/confirms").then((m) => ({ default: m.DeleteReportConfirm })),
 )
+const SwapNetworkDialog = lazy(() =>
+  import("@/features/reports/SwapNetworkDialog").then((m) => ({ default: m.SwapNetworkDialog })),
+)
 const DiscardEditsConfirm = lazy(() =>
   import("@/features/reports/confirms").then((m) => ({ default: m.DiscardEditsConfirm })),
+)
+const InsertFigureDialog = lazy(() =>
+  import("@/features/reports/InsertFigureDialog").then((m) => ({ default: m.InsertFigureDialog })),
 )
 const OpenLocalDialog = lazy(() =>
   import("@/features/projects/dialogs").then((m) => ({ default: m.OpenLocalDialog })),
@@ -80,8 +89,26 @@ export function AppDialogs() {
       )}
       {open?.kind === "deleteRun" && <DeleteRunConfirm request={open} onOpenChange={onOpenChange} />}
       {open?.kind === "cancelRun" && <CancelRunConfirm request={open} onOpenChange={onOpenChange} />}
+      {open?.kind === "cancelTask" && <CancelTaskConfirm request={open} onOpenChange={onOpenChange} />}
       {open?.kind === "deleteReport" && (
         <DeleteReportConfirm request={open} onOpenChange={onOpenChange} />
+      )}
+      {open?.kind === "swapNetwork" && (
+        <SwapNetworkDialog
+          projectId={open.projectId}
+          plotNetworks={open.plotNetworks}
+          swap={open.swap}
+          open
+          onOpenChange={onOpenChange}
+        />
+      )}
+      {open?.kind === "insertFigure" && (
+        <InsertFigureDialog
+          projectId={open.projectId}
+          insert={open.insert}
+          open
+          onOpenChange={onOpenChange}
+        />
       )}
       {open?.kind === "discardTab" && (
         <DiscardEditsConfirm request={open} onOpenChange={onOpenChange} />

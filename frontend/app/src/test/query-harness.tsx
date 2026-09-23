@@ -8,7 +8,13 @@ import type { ReactNode } from "react"
 import { MemoryRouter } from "react-router"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { vi } from "vitest"
-import type { MapGeoResponse, MapMetricsResponse } from "@/lib/api/client"
+import type {
+  MapFramesResponse,
+  MapGeoResponse,
+  MapMetricsResponse,
+  MapSourcesResponse,
+  SourceValuesResponse,
+} from "@/lib/api/client"
 import type { components, paths } from "@/lib/api/schema"
 
 type SchemaKey = keyof paths & string
@@ -78,6 +84,7 @@ export const EMPTY_MAP_GEO: MapGeoResponse = {
     y1: [],
     capacity: [],
     length: [],
+    geometry: [],
   },
 }
 
@@ -113,6 +120,55 @@ export const EMPTY_MAP_METRICS: MapMetricsResponse = {
     optimal_capacity: null,
     expanded_capacity: null,
   },
+}
+
+/**
+ * A map frames response with nothing to draw, the unsolved-network shape:
+ * has_results false, steps/buses/branches empty. Route it at
+ * `/api/v1/networks/{id}/map/frames` alongside EMPTY_MAP_GEO and EMPTY_MAP_METRICS.
+ */
+export const EMPTY_MAP_FRAMES: MapFramesResponse = {
+  carrier: null,
+  has_results: false,
+  datetime: true,
+  step: "W",
+  horizon: null,
+  units: { energy_balance: "MWh", flow: "MW" },
+  transmission_carriers: [],
+  steps: { start: [], weight: [] },
+  buses: { bus: [], carrier: [], energy: [] },
+  branches: { name: [], component: [], carrier: [], flow: [] },
+}
+
+/**
+ * A map source catalog with nothing to bind to, for tests that mount the
+ * encoding editor without exercising its source pickers. Route it at
+ * `/api/v1/networks/{id}/map/sources` alongside the other EMPTY_MAP_* bodies.
+ */
+export const EMPTY_MAP_SOURCES: MapSourcesResponse = {
+  has_results: false,
+  statistics: {},
+  columns: {},
+}
+
+/**
+ * A single-row source values response, the static (non-time-varying) shape:
+ * one member, no time axis. Route it at `/api/v1/networks/{id}/map/values`
+ * alongside EMPTY_MAP_SOURCES.
+ */
+export const EMPTY_SOURCE_VALUES: SourceValuesResponse = {
+  aggregation: null,
+  component: "Generator",
+  datetime: false,
+  dtype: "numeric",
+  horizon: null,
+  name: [],
+  source: "",
+  step: "snapshot",
+  steps: null,
+  time_varying: false,
+  unit: null,
+  values: [[]],
 }
 
 /**
@@ -167,6 +223,7 @@ export const RUN: components["schemas"]["RunResponse"] = {
   project_id: "p1",
   effective_role: "editor",
   has_config_snapshot: false,
+  monitored: false,
   networks: [],
 }
 
@@ -306,6 +363,25 @@ export function stubFetch(): FetchStub {
     },
     last: () => requests.at(-1),
   }
+}
+
+/**
+ * Swaps in a recording clipboard and returns the write spy plus a restore
+ * function. Call `restore` in `afterEach`, since `vi.unstubAllGlobals()`
+ * doesn't undo an `Object.defineProperty` override. `userEvent.setup()`
+ * installs its own clipboard stub on first use, which would otherwise
+ * clobber this one, so call `stubClipboard` after setup/render, right
+ * before the click that exercises it.
+ */
+export function stubClipboard(): { writeText: ReturnType<typeof vi.fn>; restore: () => void } {
+  const writeText = vi.fn(() => Promise.resolve())
+  const original = Object.getOwnPropertyDescriptor(navigator, "clipboard")
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true })
+  const restore = () => {
+    if (original) Object.defineProperty(navigator, "clipboard", original)
+    else Reflect.deleteProperty(navigator, "clipboard")
+  }
+  return { writeText, restore }
 }
 
 export function testQueryClient(): QueryClient {

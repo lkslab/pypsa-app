@@ -25,7 +25,7 @@ from sqlalchemy.exc import OperationalError
 
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.observability import health as health_module
-from pypsa_app.backend.services.backend_registry import BackendRegistry
+from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from snakedispatch.models import HealthResponse
 from tests.helpers.compute import FakeComputeBackend
 from tests.test_app_wiring import build, build_authenticated
@@ -352,7 +352,9 @@ def test_agent_unparseable_payload_is_unhealthy_with_a_distinct_detail() -> None
 def _registry_with_backends(
     monkeypatch: pytest.MonkeyPatch, healths: dict[str, HealthResponse | None]
 ) -> BackendRegistry:
-    from pypsa_app.backend.services import backend_registry as backend_registry_module
+    from pypsa_app.backend.services.runs import (
+        backend_registry as backend_registry_module,
+    )
 
     monkeypatch.setattr(
         backend_registry_module,
@@ -514,7 +516,9 @@ async def test_snakedispatch_check_times_out_on_a_hanging_backend(
     decides how long a caller waits.
     """
     monkeypatch.setattr(health_module, "SNAKEDISPATCH_PROBE_TIMEOUT", 0.1)
-    from pypsa_app.backend.services import backend_registry as backend_registry_module
+    from pypsa_app.backend.services.runs import (
+        backend_registry as backend_registry_module,
+    )
 
     slow = _SlowBackend(
         2.0, HealthResponse(status="ok", transport=True, runtime="disabled")
@@ -549,7 +553,9 @@ def test_snakedispatch_check_probes_backends_concurrently(
     monkeypatch.setattr(
         health_module, "get_cache_service", lambda: SimpleNamespace(ping=lambda: True)
     )
-    from pypsa_app.backend.services import backend_registry as backend_registry_module
+    from pypsa_app.backend.services.runs import (
+        backend_registry as backend_registry_module,
+    )
 
     delay = 0.5
     healths = {

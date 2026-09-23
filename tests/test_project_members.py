@@ -19,7 +19,7 @@ from pypsa_app.backend.api.routes.project_members import router as members_route
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import ProjectRole, UserStatus
-from pypsa_app.backend.services.project_members import lookup_users
+from pypsa_app.backend.services.projects.members import lookup_users
 from pypsa_app.backend.settings import settings
 from tests.helpers.users import (
     add_member,

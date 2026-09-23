@@ -40,6 +40,7 @@ import { readJson, writeJson } from "@/lib/storage"
 import { logout, useAuth } from "@/stores/auth"
 import { usePaletteStore } from "@/stores/palette"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
+import { shortVersion } from "./version"
 import { cn } from "@/lib/utils"
 import { ProjectSwitcher } from "./ProjectSwitcher"
 import { SidebarExplorer } from "./SidebarExplorer"
@@ -131,15 +132,14 @@ function VersionBadge() {
   }, [freshVersion])
 
   if (!version) return null
-  // Drop the local segment (+g<sha>.d<date>) and the .postN tag, the badge keeps just the release and dev count.
-  const short = version.version.split("+")[0].replace(/\.post\d+/, "")
+  const short = shortVersion(version.version)
   return (
     <Tooltip>
       <TooltipTrigger
         render={
           <Badge
             variant="default"
-            className="ml-auto group-data-[collapsible=icon]:hidden"
+            className="ml-auto text-2xs px-1.5 group-data-[collapsible=icon]:hidden"
           >
             v{short}
           </Badge>

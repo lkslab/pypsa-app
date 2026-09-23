@@ -273,6 +273,12 @@ def study_text(stage: Stage) -> str:
     return "\n".join([STUDY_CORE, STUDY_STAGES[stage]])
 
 
+TITLE = """\
+Write a short title for this conversation, at most six words. No quotes, no
+trailing period, in the conversation's own language.
+"""
+
+
 def study_instructions(ctx: RunContext[TurnDeps]) -> str:
     """The interview method, for a project session with the study skill
     active, at its stage. Light mode (no active skill) reads none of it."""

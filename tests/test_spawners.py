@@ -1,4 +1,4 @@
-"""`services.spawners`: the shared health payload shape and the boot-time
+"""`services.runs.spawners`: the shared health payload shape and the boot-time
 verification that the agent service's reported runtime matches what this
 process is configured to expect.
 
@@ -13,8 +13,8 @@ import httpx
 import pytest
 import respx
 
-from pypsa_app.backend.services.backend_registry import BackendRegistry
-from pypsa_app.backend.services.spawners import (
+from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
+from pypsa_app.backend.services.runs.spawners import (
     SpawnerHealth,
     SpawnerMismatchError,
     probe_agent,
@@ -43,7 +43,9 @@ def _server_settings(**overrides: object) -> Settings:
 def _registry_with(
     monkeypatch: pytest.MonkeyPatch, name: str, health: HealthResponse | None
 ) -> BackendRegistry:
-    from pypsa_app.backend.services import backend_registry as backend_registry_module
+    from pypsa_app.backend.services.runs import (
+        backend_registry as backend_registry_module,
+    )
 
     monkeypatch.setattr(
         backend_registry_module,

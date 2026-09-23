@@ -293,6 +293,32 @@ function tooltipFormatter(
 }
 
 /**
+ * Colours every series in `seriesValue` (a single entry or an array, as
+ * ECharts' own `option.series` accepts) whose `name` resolves through
+ * `colorFor` and carries no colour of its own. Mutates each series entry in
+ * place. Shared by `bindFigure` below and
+ * `bindPlotOption` (`@/features/reports/bind-option`), so an assistant
+ * figure and a report chart colour their series by exactly the same rule.
+ */
+export function colorSeriesByName(
+  seriesValue: unknown,
+  colorFor: (name: string) => string | undefined,
+): void {
+  for (const series of asList<SeriesEntry>(seriesValue)) {
+    if (!series.name) continue
+    const hasOwnColor =
+      series.color !== undefined ||
+      series.itemStyle?.color !== undefined ||
+      series.lineStyle?.color !== undefined ||
+      series.areaStyle?.color !== undefined
+    if (hasOwnColor) continue
+    const color = colorFor(series.name)
+    if (!color) continue
+    series.itemStyle = { ...series.itemStyle, color }
+  }
+}
+
+/**
  * Deep-copies the option, fills every `dataset[i]` that has an `id` and no
  * `source` from `datasets[id]`, colours every series (and named data item)
  * that carries no colour of its own, installs display-name formatters (the

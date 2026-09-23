@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest"
 import {
+  MAX_ARROW_PX,
   MAX_RADIUS_PX,
+  arrowHead,
+  arrowPolygon,
   branchWidth,
   degPerPx,
+  halfWedgeAngles,
   ladderFloor,
   legendReferences,
   maxVisibleTotal,
@@ -106,6 +110,53 @@ describe("wedgePolygon", () => {
   })
 })
 
+describe("halfWedgeAngles", () => {
+  const dpp = { x: 1, y: 1 }
+
+  it("upper half spans -pi/2 to +pi/2, end vertex of a full half lands west of centre", () => {
+    const wedges = halfWedgeAngles([{ carrier: "wind", value: 1 }], "upper")
+    expect(wedges[0].start).toBeCloseTo(-Math.PI / 2)
+    expect(wedges[0].end).toBeCloseTo(Math.PI / 2)
+    const poly = wedgePolygon([0, 0], 10, wedges[0].start, wedges[0].end, dpp)
+    const end = poly[poly.length - 2]
+    expect(end[0]).toBeCloseTo(-10)
+    expect(end[1]).toBeCloseTo(0)
+  })
+
+  it("lower half spans -pi/2 down to -3pi/2, decreasing, arc runs east then west below centre", () => {
+    const wedges = halfWedgeAngles([{ carrier: "wind", value: 1 }], "lower")
+    expect(wedges[0].start).toBeCloseTo(-Math.PI / 2)
+    expect(wedges[0].end).toBeCloseTo((-3 * Math.PI) / 2)
+    // start > end: wedgePolygon must sample the arc clockwise (east -> south -> west).
+    const poly = wedgePolygon([0, 0], 10, wedges[0].start, wedges[0].end, dpp)
+    const first = poly[1]
+    const last = poly[poly.length - 2]
+    expect(first[0]).toBeCloseTo(10) // east (3 o'clock)
+    expect(first[1]).toBeCloseTo(0)
+    expect(last[0]).toBeCloseTo(-10) // west (9 o'clock), reached via south
+    expect(last[1]).toBeCloseTo(0)
+  })
+
+  it("two upper wedges share their boundary angle, in input order", () => {
+    const wedges = halfWedgeAngles(
+      [
+        { carrier: "wind", value: 1 },
+        { carrier: "solar", value: 1 },
+      ],
+      "upper",
+    )
+    expect(wedges[1].start).toBeCloseTo(wedges[0].end)
+    expect(wedges[0].start).toBeCloseTo(-Math.PI / 2)
+    expect(wedges[1].end).toBeCloseTo(Math.PI / 2)
+  })
+
+  it("degenerates to zero-width wedges when the half's total is zero", () => {
+    const wedges = halfWedgeAngles([{ carrier: "wind", value: 0 }], "upper")
+    expect(wedges[0].start).toBeCloseTo(-Math.PI / 2)
+    expect(wedges[0].end).toBeCloseTo(-Math.PI / 2)
+  })
+})
+
 describe("radiusFor", () => {
   it("is area-true: radius doubles (area quadruples) when the value quadruples", () => {
     const base = radiusFor(10, 100, MAX_RADIUS_PX)
@@ -170,6 +221,73 @@ describe("branchWidth", () => {
 
   it("is 1px when maxValue is 0", () => {
     expect(branchWidth(10, 0, 8)).toBe(1)
+  })
+})
+
+describe("MAX_ARROW_PX", () => {
+  it("is 24", () => {
+    expect(MAX_ARROW_PX).toBe(24)
+  })
+})
+
+describe("arrowHead", () => {
+  it("follows sqrt scaling", () => {
+    expect(arrowHead(25, 100, MAX_ARROW_PX)).toBeCloseTo(MAX_ARROW_PX / 2)
+  })
+
+  it("is 0 for a null value", () => {
+    expect(arrowHead(null, 100, MAX_ARROW_PX)).toBe(0)
+  })
+
+  it("is 0 for a zero value", () => {
+    expect(arrowHead(0, 100, MAX_ARROW_PX)).toBe(0)
+  })
+
+  it("is 0 for a non-positive max", () => {
+    expect(arrowHead(10, 0, MAX_ARROW_PX)).toBe(0)
+    expect(arrowHead(10, -5, MAX_ARROW_PX)).toBe(0)
+  })
+
+  it("scales by the absolute value, so a negative flow still produces a head", () => {
+    expect(arrowHead(-25, 100, MAX_ARROW_PX)).toBeCloseTo(MAX_ARROW_PX / 2)
+  })
+})
+
+describe("arrowPolygon", () => {
+  const dpp = { x: 1, y: 1 }
+
+  it("returns an empty polygon when headPx is 0", () => {
+    expect(arrowPolygon([0, 0], [10, 0], 0, dpp)).toEqual([])
+  })
+
+  it("places the tip beyond the midpoint toward `to`", () => {
+    const poly = arrowPolygon([0, 0], [10, 0], 4, dpp)
+    const tip = poly[0]!
+    // midpoint (5,0) + dir(1,0) * headPx/2(2) = (7,0)
+    expect(tip[0]).toBeCloseTo(7)
+    expect(tip[1]).toBeCloseTo(0)
+  })
+
+  it("bases sit perpendicular to the direction, straddling the point behind the midpoint", () => {
+    const poly = arrowPolygon([0, 0], [10, 0], 4, dpp)
+    const [base1, base2] = [poly[1]!, poly[2]!]
+    // midpoint (5,0) - dir(1,0) * headPx/2(2) = (3,0), then +/- perp(0,1) * headPx/2(2)
+    expect(base1[0]).toBeCloseTo(3)
+    expect(base2[0]).toBeCloseTo(3)
+    expect([base1[1], base2[1]].sort((a, b) => a - b)).toEqual([-2, 2])
+  })
+
+  it("scales x and y through their own dpp component", () => {
+    // dpp.x=2 halves the pixel distance along x (5px, not 10), dpp.y=5 turns
+    // the 2px perpendicular offset into 10 degrees of latitude.
+    const anisotropic = { x: 2, y: 5 }
+    const poly = arrowPolygon([0, 0], [10, 0], 4, anisotropic)
+    const [tip, base1, base2] = [poly[0]!, poly[1]!, poly[2]!]
+    expect(tip[0]).toBeCloseTo(9)
+    expect(tip[1]).toBeCloseTo(0)
+    expect(base1[0]).toBeCloseTo(1)
+    expect(base2[0]).toBeCloseTo(1)
+    expect([base1[1], base2[1]].sort((a, b) => a - b)).toEqual([-10, 10])
   })
 })
 

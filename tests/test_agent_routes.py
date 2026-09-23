@@ -3,14 +3,16 @@
 import json
 import time
 import uuid
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import Mock
 
 import httpx
+import pypsa
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
 from agent.bob import LANDING_HEADING, STATE_EMPTY
@@ -20,11 +22,15 @@ from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.api.routes.agent.backchannel import (
     workspace as agent_workspace_module,
 )
+from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.api.routes.version import router as version_router
-from pypsa_app.backend.database import new_session
+from pypsa_app.backend.database import get_engine, new_session
 from pypsa_app.backend.models import (
     AgentMessage,
+    AgentMonitor,
     AgentSession,
+    MonitorKind,
+    MonitorState,
     Network,
     Project,
     ProjectMember,
@@ -35,26 +41,34 @@ from pypsa_app.backend.models import (
     RunJobStatus,
     RunStatus,
     SnakedispatchBackend,
+    TaskOwner,
     User,
     UserRole,
     UserStatus,
 )
+from pypsa_app.backend.schemas.agent import AgentSessionResponse, MonitorResponse
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
-from pypsa_app.backend.services import backend_registry as registry_module
+from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent.artifacts import (
+    ArtifactNotFoundError,
     ensure_specs,
     peek_artifact,
     write_artifact,
 )
-from pypsa_app.backend.services.project import ensure_personal_project
-from pypsa_app.backend.services.project_workdir import (
+from pypsa_app.backend.services.projects.project import ensure_personal_project
+from pypsa_app.backend.services.projects.workdir import (
     create_session_dir,
     project_dir,
+    read_report_file,
     session_dir,
 )
-from pypsa_app.backend.settings import API_V1_PREFIX, settings
+from pypsa_app.backend.services.projects.workspace import default_workflow_url
+from pypsa_app.backend.services.record import write_network_record
+from pypsa_app.backend.services.runs import backend_registry as registry_module
+from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.tasks import run_flow
 from pypsa_app.backend.utils.agent_token import mint_turn_token
+from pypsa_app.backend.workflow_catalog import CATALOG
 from snakedispatch.models import JobStatusResponse
 from tests.helpers.flows import local_git_origin
 from tests.helpers.networks import add_network
@@ -146,7 +160,7 @@ def test_backchannel_creates_report(agent_client: TestClient, db: Session) -> No
     report = db.get(Report, uuid.UUID(body["report_id"]))
     assert report is not None
     assert report.project_id == personal.id
-    assert report.content["sections"][0]["title"] == "Findings"
+    assert read_report_file(personal, report.id) == "## Findings\nWind dominates."
 
 
 def test_backchannel_report_joins_the_sessions_project(
@@ -159,6 +173,37 @@ def test_backchannel_report_joins_the_sessions_project(
     report = db.get(Report, uuid.UUID(body["report_id"]))
     assert report is not None
     assert report.project_id == project.id
+
+
+def test_backchannel_report_saved_twice_updates_the_same_report(
+    agent_client: TestClient, db: Session
+) -> None:
+    """One report per session: calling the back channel twice updates the
+    same row (and renames it) instead of creating a second one."""
+    test_user = add_user(db)
+    project = _add_project(db, test_user)
+    token = _mint_turn(db, test_user, project)
+
+    first = agent_client.post(
+        f"{AGENT_PREFIX}/reports",
+        json={"name": "Draft", "markdown": "## A\nfirst"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert first.status_code == 201, first.text
+
+    second = agent_client.post(
+        f"{AGENT_PREFIX}/reports",
+        json={"name": "Final", "markdown": "## A\nsecond"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert second.status_code == 201, second.text
+
+    assert second.json()["report_id"] == first.json()["report_id"]
+    assert second.json()["name"] == "Final"
+    report = db.get(Report, uuid.UUID(second.json()["report_id"]))
+    assert report is not None
+    assert report.name == "Final"
+    assert read_report_file(project, report.id) == "## A\nsecond"
 
 
 def test_backchannel_activates_skill(agent_client: TestClient, db: Session) -> None:
@@ -255,12 +300,21 @@ def test_backchannel_editor_token_creates_a_report_in_the_sessions_project(
     assert report.project_id == project.id
 
 
-def _add_network(db: Session, owner: User, name: str, project: "Project") -> Network:
+def _add_network(
+    db: Session, owner: User, name: str, project: "Project", tmp_path: Path
+) -> Network:
+    """A `Network` row in `project`, backed by a real (empty) record on disk.
+
+    The agent-facing listing omits a network whose record has gone missing,
+    so a caller wanting to be found in that listing needs a real record.
+    """
+    record_path = tmp_path / "records" / uuid.uuid4().hex
+    write_network_record(pypsa.Network(), record_path)
     network = Network(
         project_id=project.id,
         name=name,
         filename=f"{name}.nc",
-        record_path=f"/tmp/{uuid.uuid4().hex}",
+        record_path=str(record_path),
     )
     db.add(network)
     db.commit()
@@ -292,13 +346,13 @@ def _network_names(client: TestClient, token: str) -> set[str]:
 
 
 def test_backchannel_lists_only_the_sessions_project(
-    agent_client: TestClient, db: Session
+    agent_client: TestClient, db: Session, tmp_path: Path
 ) -> None:
     test_user = add_user(db)
     project = _add_project(db, test_user)
-    _add_network(db, test_user, "inside", project)
-    _add_network(db, test_user, "outside", _add_project(db, test_user))
-    _add_network(db, test_user, "other-project", _add_project(db, test_user))
+    _add_network(db, test_user, "inside", project, tmp_path)
+    _add_network(db, test_user, "outside", _add_project(db, test_user), tmp_path)
+    _add_network(db, test_user, "other-project", _add_project(db, test_user), tmp_path)
 
     names = _network_names(agent_client, _mint_turn(db, test_user, project))
 
@@ -443,12 +497,77 @@ def test_session_crud(agent_client) -> None:
     assert agent_client.get(f"{AGENT_PREFIX}/sessions/").json() == []
 
 
+def test_deleting_a_session_keeps_its_report(
+    agent_client: TestClient, db: Session
+) -> None:
+    """A report is a project deliverable, not scratch space that dies with
+    its chat: the FK is SET NULL, so the row survives its session's delete."""
+    admin = db.scalars(select(User).where(User.username == "system")).one()
+    project = ensure_personal_project(db, admin)
+    token = _mint_turn(db, admin, project)
+    session = db.scalars(
+        select(AgentSession).where(AgentSession.project_id == project.id)
+    ).one()
+
+    body = _create_report(agent_client, token)
+    report_id = uuid.UUID(body["report_id"])
+    session_id = session.id
+
+    r = agent_client.delete(f"{AGENT_PREFIX}/sessions/{session_id}")
+    assert r.status_code == 204
+
+    db.expire_all()
+    remaining = db.scalars(
+        select(AgentSession).where(AgentSession.id == session_id)
+    ).first()
+    assert remaining is None
+    report = db.get(Report, report_id)
+    assert report is not None
+    assert report.project_id == project.id
+
+
+def test_get_session_returns_own_session(agent_client) -> None:
+    session_id = _create_session(agent_client)
+    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["id"] == session_id
+    assert body["monitors"] == []
+
+
+def test_get_session_attaches_monitors(agent_client, db: Session) -> None:
+    session_id = _create_session(agent_client)
+    session = db.get(AgentSession, uuid.UUID(session_id))
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.TASK,
+        subject_id=uuid.uuid4(),
+        name="workspace clone",
+        message="watching the task",
+    )
+
+    body = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}").json()
+
+    assert [m["id"] for m in body["monitors"]] == [str(monitor.id)]
+
+
+def test_get_other_users_session_is_404(agent_client, other_user_client) -> None:
+    session_id = _create_session(agent_client)
+    r = other_user_client.get(f"{AGENT_PREFIX}/sessions/{session_id}")
+    assert r.status_code == 404
+
+
+def test_get_random_session_id_is_404(agent_client) -> None:
+    r = agent_client.get(f"{AGENT_PREFIX}/sessions/{uuid.uuid4()}")
+    assert r.status_code == 404
+
+
 def _link_run(
     db: Session,
     session_id: str,
     *,
     status: RunStatus,
-    agent_resumed: bool = False,
 ) -> Run:
     session = db.get(AgentSession, uuid.UUID(session_id))
     project = Project(name="p")
@@ -464,7 +583,6 @@ def _link_run(
         workflow="pypsa-eur",
         status=status,
         agent_session_id=session.id,
-        agent_resumed=agent_resumed,
     )
     db.add(run)
     db.commit()
@@ -476,27 +594,124 @@ def _session_row(agent_client, session_id: str) -> dict:
     return next(s for s in rows if s["id"] == session_id)
 
 
-def test_pending_run_absent_without_runs(agent_client) -> None:
+def test_session_monitors_empty_without_armed_monitors(agent_client) -> None:
     session_id = _create_session(agent_client)
-    assert _session_row(agent_client, session_id)["pending_run"] is None
+    assert _session_row(agent_client, session_id)["monitors"] == []
 
 
-def test_pending_run_reported_for_in_flight_run(agent_client, db: Session) -> None:
-    session_id = _create_session(agent_client)
-    run = _link_run(db, session_id, status=RunStatus.RUNNING)
-
-    pending = _session_row(agent_client, session_id)["pending_run"]
-    assert pending["run_id"] == str(run.id)
-    assert pending["status"] == "RUNNING"
-
-
-def test_pending_run_clears_once_terminal_and_resumed(
+def test_session_monitors_lists_run_and_task_ordered_by_arming_time(
     agent_client, db: Session
 ) -> None:
     session_id = _create_session(agent_client)
-    _link_run(db, session_id, status=RunStatus.COMPLETED, agent_resumed=True)
+    session = db.get(AgentSession, uuid.UUID(session_id))
+    run = _link_run(db, session_id, status=RunStatus.RUNNING)
+    run_monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name="cfg.yaml",
+        message="watching the run",
+    )
+    task_monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.TASK,
+        subject_id=uuid.uuid4(),
+        name="workspace clone",
+        message="watching the task",
+    )
 
-    assert _session_row(agent_client, session_id)["pending_run"] is None
+    monitors = _session_row(agent_client, session_id)["monitors"]
+
+    assert [m["id"] for m in monitors] == [str(run_monitor.id), str(task_monitor.id)]
+    assert monitors[0]["kind"] == "run"
+    assert monitors[0]["subject_id"] == str(run.id)
+    assert monitors[0]["run_status"] == "RUNNING"
+    assert monitors[1]["kind"] == "task"
+    assert monitors[1]["run_status"] is None
+
+
+def test_session_monitors_drops_a_fired_monitor(agent_client, db: Session) -> None:
+    session_id = _create_session(agent_client)
+    session = db.get(AgentSession, uuid.UUID(session_id))
+    run = _link_run(db, session_id, status=RunStatus.COMPLETED)
+    monitor = monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name="cfg.yaml",
+        message="watching the run",
+    )
+    monitor.state = MonitorState.FIRED
+    db.commit()
+
+    assert _session_row(agent_client, session_id)["monitors"] == []
+
+
+def test_agent_session_response_model_validate_does_not_select_monitor_rows(
+    agent_client, db: Session
+) -> None:
+    """``model_validate(session)`` must never touch (and so never lazy-load)
+    ``AgentSession.monitor_rows``. An earlier fix routed the field through a
+    ``mode="before"`` validator that discarded the rows only after
+    ``from_attributes`` had already loaded them, one query per session in
+    ``list_sessions``.
+    """
+    session_id = _create_session(agent_client)
+    session = db.get(AgentSession, uuid.UUID(session_id))
+    monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=uuid.uuid4(),
+        name="a.yaml",
+        message="watching",
+    )
+    db.expire_all()
+    fresh = db.get(AgentSession, uuid.UUID(session_id))
+
+    statements: list[str] = []
+
+    def _capture(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    engine = get_engine()
+    event.listen(engine, "before_cursor_execute", _capture)
+    try:
+        AgentSessionResponse.model_validate(fresh)
+    finally:
+        event.remove(engine, "before_cursor_execute", _capture)
+
+    assert not any("agent_monitors" in s for s in statements)
+
+
+def test_agent_session_response_explicit_monitors_kwarg_survives_validation() -> None:
+    """A direct construction with ``monitors=[...]`` must keep the value, the
+    field name carries no alias or before-validator that could silently
+    empty it, unlike the earlier (buggy) fix for the ORM name collision.
+    """
+    monitor = MonitorResponse(
+        id=uuid.uuid4(),
+        kind="run",
+        subject_id=uuid.uuid4(),
+        name="a.yaml",
+        state="armed",
+        started_at=datetime.now(UTC),
+    )
+
+    response = AgentSessionResponse(
+        id=uuid.uuid4(),
+        name="s",
+        model=None,
+        project_id=uuid.uuid4(),
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
+        monitors=[monitor],
+    )
+
+    assert response.monitors == [monitor]
 
 
 def test_event_role_message_serializes(agent_client, db: Session) -> None:
@@ -679,6 +894,7 @@ def test_other_users_session_is_404(agent_client, other_user_client) -> None:
 
 def _assert_every_route_is_404(agent_client: TestClient, session_id: str) -> None:
     """Every read and write on someone else's session 404s, uniformly."""
+    assert agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}").status_code == 404
     assert (
         agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/messages").status_code
         == 404
@@ -1208,6 +1424,7 @@ def test_events_for_orphaned_streaming_message_self_heals(
 
     db.refresh(orphan)
     assert orphan.status == "interrupted"
+    assert orphan.completed_at is not None
 
 
 def test_a_stranger_cannot_reach_or_self_heal_someone_else_s_orphan(
@@ -1405,11 +1622,35 @@ def test_agent_run_happy_path(
     ]
 
 
+def test_agent_run_response_carries_an_armed_monitor(
+    agent_client: TestClient, db: Session, monkeypatch
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, session, project = _mint_turn_with_project(db, user)
+    _mark_workflow_cloned(project)
+    _add_backend(db)
+    _mock_client(monkeypatch)
+
+    r = _submit_run(agent_client, token, configfile="config/test.yaml")
+
+    assert r.status_code == 201, r.text
+    body = r.json()
+    monitor_id = uuid.UUID(body["monitor_id"])
+    with new_session() as fresh:
+        monitor = fresh.get(AgentMonitor, monitor_id)
+        assert monitor is not None
+        assert monitor.session_id == session.id
+        assert monitor.subject_id == uuid.UUID(body["run_id"])
+        assert monitor.kind == MonitorKind.RUN
+        assert monitor.name == "config/test.yaml"
+        assert monitor.state == MonitorState.ARMED
+
+
 def test_agent_run_local_backend_dispatches_the_flow(
     agent_client: TestClient, db: Session
 ) -> None:
     """The local branch maps targets and links the session same as the HPC
-    branch, but dispatches through run_dispatch onto the run-workflow-local
+    branch, but dispatches through dispatch onto the run-workflow-local
     flow instead of a ComputeBackend."""
     user = add_user(db, UserRole.ADMIN)
     origin = local_git_origin()
@@ -1705,7 +1946,7 @@ def test_agent_run_status_of_a_bundle_run_names_its_scenarios(
 ) -> None:
     """The results analyst reads every scenario of the run's submission with
     the network its manifest declares, as far as it exists on disk."""
-    from pypsa_app.backend.services.project_workdir import (
+    from pypsa_app.backend.services.projects.workdir import (
         submission_dir,
         submission_file_relpath,
     )
@@ -1873,7 +2114,7 @@ def _session_with_project(db: Session, user: User) -> tuple[str, Project]:
     db.add(session)
     db.commit()
     create_session_dir(project, session.id)
-    ensure_specs(project, session.id)
+    ensure_specs(db, session)
     _mark_workflow_cloned(project)
     return str(session.id), project
 
@@ -1891,8 +2132,10 @@ def test_owner_artifact_missing_before_any_write_is_404(
 def test_owner_artifact_reads_back_exact_written_content(
     agent_client: TestClient, db: Session
 ) -> None:
-    session_id, project = _session_with_project(db, _caller(db))
-    write_artifact(project, uuid.UUID(session_id), "report.md", "# My Study\n")
+    session_id, _project = _session_with_project(db, _caller(db))
+    session = db.get(AgentSession, uuid.UUID(session_id))
+    assert session is not None
+    write_artifact(db, session, "report.md", "# My Study\n")
 
     r = agent_client.get(f"{AGENT_PREFIX}/sessions/{session_id}/artifacts/report.md")
 
@@ -1978,10 +2221,12 @@ def test_peek_artifact_leaves_a_fresh_session_dir_without_report(
 ) -> None:
     """The observer route never scaffolds and leaves no trace."""
     session_id, project = _session_with_project(db, _caller(db))
+    session = db.get(AgentSession, uuid.UUID(session_id))
+    assert session is not None
 
-    content = peek_artifact(project, uuid.UUID(session_id), "report.md")
+    with pytest.raises(ArtifactNotFoundError):
+        peek_artifact(db, session, "report.md")
 
-    assert content is None
     assert not (session_dir(project, uuid.UUID(session_id)) / "report.md").is_file()
 
 
@@ -2001,7 +2246,7 @@ def local_agent_client(
     """
     import subprocess
 
-    from pypsa_app.backend.services import workspace as workspace_module
+    from pypsa_app.backend.services.projects import workspace as workspace_module
 
     def _fake_clone(_url: str, dest: Path, _ref: str | None = None) -> None:
         dest.mkdir(parents=True, exist_ok=True)
@@ -2106,7 +2351,7 @@ def test_agent_workspace_without_workflow_falls_back_to_the_default_workflow(
 
     async def fake_queue_task(flow, *, owner, db, **kwargs):
         calls.append(kwargs)
-        return TaskQueuedResponse(task_id="fake-task-id", status_url="/fake")
+        return TaskQueuedResponse(task_id=str(uuid.uuid4()), status_url="/fake")
 
     monkeypatch.setattr(agent_workspace_module, "queue_task", fake_queue_task)
 
@@ -2120,17 +2365,18 @@ def test_agent_workspace_without_workflow_falls_back_to_the_default_workflow(
     assert r.json()["status"] == "pending"
     assert calls == [
         {
+            "label": "Workspace clone",
             "project_id": str(project.id),
-            "workflow_url": settings.default_workflow_repo,
-            "ref": settings.default_workflow_ref,
+            "workflow_url": default_workflow_url(),
+            "ref": CATALOG["pypsa-eur"].pinned_ref,
         }
     ]
     # Recorded at request time, not once the (never-run, here) clone
     # finishes: the agent's own narration keys on this field for the whole
     # materializing window.
     db.refresh(project)
-    assert project.workflow_url == settings.default_workflow_repo
-    assert project.workflow_ref == settings.default_workflow_ref
+    assert project.workflow_url == default_workflow_url()
+    assert project.workflow_ref == CATALOG["pypsa-eur"].pinned_ref
 
 
 def test_agent_workspace_request_ref_wins_over_the_default_pin(
@@ -2143,7 +2389,7 @@ def test_agent_workspace_request_ref_wins_over_the_default_pin(
 
     async def fake_queue_task(flow, *, owner, db, **kwargs):
         calls.append(kwargs)
-        return TaskQueuedResponse(task_id="fake-task-id", status_url="/fake")
+        return TaskQueuedResponse(task_id=str(uuid.uuid4()), status_url="/fake")
 
     monkeypatch.setattr(agent_workspace_module, "queue_task", fake_queue_task)
 
@@ -2157,8 +2403,9 @@ def test_agent_workspace_request_ref_wins_over_the_default_pin(
     assert r.json()["status"] == "pending"
     assert calls == [
         {
+            "label": "Workspace clone",
             "project_id": str(project.id),
-            "workflow_url": settings.default_workflow_repo,
+            "workflow_url": default_workflow_url(),
             "ref": "feature-branch",
         }
     ]
@@ -2171,7 +2418,7 @@ def test_agent_workspace_second_post_with_a_different_url_is_a_pin_conflict(
     token, _, _ = _mint_turn_with_project(db, user, workflow_url=None)
 
     async def fake_queue_task(flow, *, owner, db, **kwargs):
-        return TaskQueuedResponse(task_id="fake-task-id", status_url="/fake")
+        return TaskQueuedResponse(task_id=str(uuid.uuid4()), status_url="/fake")
 
     monkeypatch.setattr(agent_workspace_module, "queue_task", fake_queue_task)
 
@@ -2205,7 +2452,7 @@ def test_agent_workspace_requeue_uses_the_pinned_ref_not_the_request_ref(
 
     async def fake_queue_task(flow, *, owner, db, **kwargs):
         calls.append(kwargs)
-        return TaskQueuedResponse(task_id="fake-task-id", status_url="/fake")
+        return TaskQueuedResponse(task_id=str(uuid.uuid4()), status_url="/fake")
 
     monkeypatch.setattr(agent_workspace_module, "queue_task", fake_queue_task)
 
@@ -2228,16 +2475,108 @@ def test_agent_workspace_requeue_uses_the_pinned_ref_not_the_request_ref(
     assert second.status_code == 200, second.text
     assert calls == [
         {
+            "label": "Workspace clone",
             "project_id": str(project.id),
             "workflow_url": "https://example.com/study.git",
             "ref": "release-v1",
         },
         {
+            "label": "Workspace clone",
             "project_id": str(project.id),
             "workflow_url": "https://example.com/study.git",
             "ref": "release-v1",
         },
     ]
+
+
+def test_agent_workspace_queue_task_failure_records_the_error_and_reports_failed(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _, project = _mint_turn_with_project(db, user, workflow_url=None)
+
+    async def boom_queue_task(flow, *, owner, db, **kwargs):
+        msg = "submission failed"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(agent_workspace_module, "queue_task", boom_queue_task)
+    client = TestClient(app, raise_server_exceptions=False)
+
+    res = client.post(
+        f"{AGENT_PREFIX}/workspace",
+        json={"workflow": "https://example.invalid/study.git"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert res.status_code == 500, res.text
+
+    db.refresh(project)
+    assert project.workflow_url == "https://example.invalid/study.git"
+    # sanitize_task_error: a bare RuntimeError carries no client-facing text.
+    assert project.workspace_error == "An unexpected error occurred"
+
+    status = client.get(
+        f"{AGENT_PREFIX}/workspace", headers={"Authorization": f"Bearer {token}"}
+    )
+    assert status.json()["status"] == "failed"
+    assert status.json()["error"] == "An unexpected error occurred"
+
+
+def test_agent_workspace_get_matches_the_project_route(
+    app: FastAPI, db: Session
+) -> None:
+    """The back channel and the project route read the same service, so a
+    failed workspace reports identically through both."""
+    app.include_router(projects_router, prefix="/projects")
+    client = TestClient(app)
+    user = add_user(db, UserRole.ADMIN)
+    token, _, project = _mint_turn_with_project(db, user)
+    project.workspace_error = "repository not found"
+    db.commit()
+
+    agent_res = client.get(
+        f"{AGENT_PREFIX}/workspace", headers={"Authorization": f"Bearer {token}"}
+    )
+    project_res = client.get(f"/projects/{project.id}/workspace")
+
+    assert agent_res.status_code == 200, agent_res.text
+    assert project_res.status_code == 200, project_res.text
+    assert agent_res.json()["status"] == project_res.json()["status"] == "failed"
+    assert (
+        agent_res.json()["error"]
+        == project_res.json()["error"]
+        == "repository not found"
+    )
+
+
+def test_agent_workspace_response_carries_an_armed_task_monitor(
+    agent_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, session, _project = _mint_turn_with_project(db, user, workflow_url=None)
+    fake_task_id = str(uuid.uuid4())
+
+    async def fake_queue_task(flow, *, owner, db, **kwargs):
+        return TaskQueuedResponse(task_id=fake_task_id, status_url="/fake")
+
+    monkeypatch.setattr(agent_workspace_module, "queue_task", fake_queue_task)
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/workspace",
+        json={},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 200, r.text
+    monitor_id = uuid.UUID(r.json()["monitor_id"])
+    with new_session() as fresh:
+        monitor = fresh.get(AgentMonitor, monitor_id)
+        assert monitor is not None
+        assert monitor.session_id == session.id
+        assert monitor.subject_id == uuid.UUID(fake_task_id)
+        assert monitor.kind == MonitorKind.TASK
+        assert monitor.name == "workspace clone"
+        assert monitor.state == MonitorState.ARMED
+        assert monitor.deadline is not None
 
 
 def test_agent_promote_run_from_another_project_is_422(
@@ -2418,7 +2757,7 @@ def test_a_fresh_project_session_hands_the_model_the_scoping_toolset(
 def test_a_settled_specs_moves_the_session_to_the_pre_bundle_toolset(
     agent_client: TestClient, db: Session
 ) -> None:
-    from pypsa_app.backend.services.project_workdir import create_session_dir
+    from pypsa_app.backend.services.projects.workdir import create_session_dir
     from tests.test_referee_specs import GOOD_SPECS
 
     session_id, project = _session_with_project(db, _caller(db))
@@ -2669,3 +3008,185 @@ def test_agent_network_figure_of_an_unknown_network_is_404(
     )
 
     assert r.status_code == 404
+
+
+# --- POST /agent/monitors --------------------------------------------------
+
+
+def test_post_monitor_arms_a_project_run_the_session_did_not_start(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, session, project = _mint_turn_with_project(db, user)
+    backend = _add_backend(db)
+    run = Run(
+        id=uuid.uuid4(),
+        backend_id=backend.id,
+        project_id=project.id,
+        workflow="x",
+        configfile="ui.yaml",
+        status=RunStatus.RUNNING,
+    )
+    db.add(run)
+    db.commit()
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/monitors",
+        json={"subject_id": str(run.id)},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["kind"] == "run"
+    assert body["subject_id"] == str(run.id)
+    assert body["state"] == "armed"
+    assert body["run_status"] == "RUNNING"
+    with new_session() as fresh:
+        monitor = fresh.get(AgentMonitor, uuid.UUID(body["id"]))
+        assert monitor is not None
+        assert monitor.session_id == session.id
+        assert monitor.kind == MonitorKind.RUN
+        assert monitor.deadline is None
+
+
+def test_post_monitor_arms_the_callers_task_with_thirty_minute_deadline(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, session, _project = _mint_turn_with_project(db, user)
+    task_id = uuid.uuid4()
+    db.add(TaskOwner(task_id=str(task_id), user_id=user.id, label="a task"))
+    db.commit()
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/monitors",
+        json={"subject_id": str(task_id)},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["kind"] == "task"
+    assert body["subject_id"] == str(task_id)
+    assert body["run_status"] is None
+    with new_session() as fresh:
+        monitor = fresh.get(AgentMonitor, uuid.UUID(body["id"]))
+        assert monitor is not None
+        assert monitor.session_id == session.id
+        assert monitor.kind == MonitorKind.TASK
+        assert monitor.deadline is not None
+        delta = monitor.deadline - monitors_module.utcnow()
+        assert delta <= monitors_module.TASK_DEFAULT_TIMEOUT
+        assert delta > monitors_module.TASK_DEFAULT_TIMEOUT - timedelta(minutes=1)
+
+
+def test_post_monitor_unknown_subject_is_404(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _session, _project = _mint_turn_with_project(db, user)
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/monitors",
+        json={"subject_id": str(uuid.uuid4())},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 404, r.text
+
+
+def test_post_monitor_run_in_another_project_is_404(
+    agent_client: TestClient, db: Session
+) -> None:
+    """A run id that exists, but not in the turn's own project, must read as
+    unknown rather than leaking another project's run."""
+    user = add_user(db, UserRole.ADMIN)
+    token, _session, _project = _mint_turn_with_project(db, user)
+    _other_token, _other_session, other_project = _mint_turn_with_project(db, user)
+    backend = _add_backend(db)
+    run = Run(
+        id=uuid.uuid4(),
+        backend_id=backend.id,
+        project_id=other_project.id,
+        workflow="x",
+        status=RunStatus.RUNNING,
+    )
+    db.add(run)
+    db.commit()
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/monitors",
+        json={"subject_id": str(run.id)},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 404, r.text
+
+
+def test_post_monitor_task_owned_by_another_user_is_404(
+    agent_client: TestClient, db: Session
+) -> None:
+    """A task id that exists, but was queued by someone else, must read as
+    unknown rather than letting a caller watch another user's task."""
+    user = add_user(db, UserRole.ADMIN)
+    token, _session, _project = _mint_turn_with_project(db, user)
+    other_user = add_user(db, UserRole.ADMIN)
+    task_id = uuid.uuid4()
+    db.add(TaskOwner(task_id=str(task_id), user_id=other_user.id, label="a task"))
+    db.commit()
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/monitors",
+        json={"subject_id": str(task_id)},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 404, r.text
+
+
+def test_post_monitor_timeout_above_cap_is_422(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _session, _project = _mint_turn_with_project(db, user)
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/monitors",
+        json={"subject_id": str(uuid.uuid4()), "timeout": 7201},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 422, r.text
+
+
+def test_post_monitor_passed_timeout_sets_the_deadline(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _session, project = _mint_turn_with_project(db, user)
+    backend = _add_backend(db)
+    run = Run(
+        id=uuid.uuid4(),
+        backend_id=backend.id,
+        project_id=project.id,
+        workflow="x",
+        status=RunStatus.RUNNING,
+    )
+    db.add(run)
+    db.commit()
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/monitors",
+        json={"subject_id": str(run.id), "timeout": 60},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 200, r.text
+    with new_session() as fresh:
+        monitor = fresh.get(AgentMonitor, uuid.UUID(r.json()["id"]))
+        assert monitor is not None
+        assert monitor.deadline is not None
+        delta = monitor.deadline - monitors_module.utcnow()
+        assert delta <= timedelta(seconds=60)
+        assert delta > timedelta(seconds=55)

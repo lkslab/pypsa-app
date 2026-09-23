@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
+  dayGroupLabel,
   formatBytes,
+  formatClock,
   formatDuration,
   formatMb,
   formatNumber,
@@ -135,6 +137,38 @@ describe("relativeDateGroup", () => {
   })
 })
 
+describe("dayGroupLabel", () => {
+  it("labels today and yesterday", () => {
+    vi.useFakeTimers()
+    // Midday anchor so yesterday and today stay on their own calendar days.
+    vi.setSystemTime(new Date("2026-01-10T12:00:00Z"))
+    expect(dayGroupLabel("2026-01-10T08:00:00Z")).toBe("Today")
+    expect(dayGroupLabel("2026-01-09T08:00:00Z")).toBe("Yesterday")
+    vi.useRealTimers()
+  })
+
+  it("shows the calendar day for a same-year date", () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date("2026-01-10T12:00:00Z"))
+    expect(dayGroupLabel("2026-01-03T08:00:00Z")).toBe("Jan 3")
+    vi.useRealTimers()
+  })
+
+  it("appends the year for a prior-year date", () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date("2026-01-10T12:00:00Z"))
+    expect(dayGroupLabel("2025-12-31T08:00:00Z")).toBe("Dec 31, 2025")
+    vi.useRealTimers()
+  })
+
+  it("treats a future timestamp as today", () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date("2026-01-10T12:00:00Z"))
+    expect(dayGroupLabel("2026-01-11T08:00:00Z")).toBe("Today")
+    vi.useRealTimers()
+  })
+})
+
 describe("formatDuration", () => {
   const START = "2026-01-01T00:00:00Z"
   const at = (iso: string, s: number) => new Date(new Date(iso).getTime() + s * 1000).toISOString()
@@ -163,6 +197,54 @@ describe("formatDuration", () => {
 
   it("clamps a negative span to zero", () => {
     expect(formatDuration(at(START, 10), START)).toBe("0s")
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+})
+
+describe("formatClock", () => {
+  const START = "2026-01-01T00:00:00Z"
+  const at = (iso: string, s: number) => new Date(new Date(iso).getTime() + s * 1000).toISOString()
+
+  it("renders sub-minute spans as 0:ss", () => {
+    expect(formatClock(START, at(START, 7))).toBe("0:07")
+    expect(formatClock(START, at(START, 47))).toBe("0:47")
+  })
+
+  it("renders minutes with zero-padded seconds", () => {
+    expect(formatClock(START, at(START, 4 * 60 + 12))).toBe("4:12")
+    expect(formatClock(START, at(START, 12 * 60 + 5))).toBe("12:05")
+  })
+
+  it("renders one hour and up as h:mm:ss", () => {
+    expect(formatClock(START, at(START, 3600 + 3 * 60 + 9))).toBe("1:03:09")
+    expect(formatClock(START, at(START, 3600))).toBe("1:00:00")
+  })
+
+  it("floors fractional seconds", () => {
+    expect(formatClock(START, at(START, 47.9))).toBe("0:47")
+  })
+
+  it("measures against now when the end is omitted", () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(at(START, 90)))
+    expect(formatClock(START)).toBe("1:30")
+    vi.useRealTimers()
+  })
+
+  it("reads a naive-UTC start as UTC, not local time", () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date("2026-01-01T00:05:00Z"))
+    // Server timestamps carry no offset; parsed as UTC this is a flat 5:00
+    // regardless of the viewer's timezone.
+    expect(formatClock("2026-01-01T00:00:00")).toBe("5:00")
+    vi.useRealTimers()
+  })
+
+  it("returns the dash placeholder for an unparseable start", () => {
+    expect(formatClock("not-a-date")).toBe("–")
   })
 
   afterEach(() => {

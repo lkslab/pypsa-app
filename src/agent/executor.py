@@ -8,6 +8,7 @@ import asyncio
 import contextlib
 import os
 import signal
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal, Protocol
 
@@ -40,6 +41,7 @@ class Executor(Protocol):
         output_cap: int,
         *,
         job: JobClass = "tool",
+        readonly_paths: Sequence[Path] = (),
     ) -> ExecResult: ...
 
 
@@ -107,6 +109,7 @@ class LocalExecutor:
         output_cap: int,
         *,
         job: JobClass = "tool",  # noqa: ARG002 required by Executor protocol, unused here
+        readonly_paths: Sequence[Path] = (),  # noqa: ARG002 host paths are readable as-is
     ) -> ExecResult:
         resolved_cwd = cwd.resolve()  # noqa: ASYNC240 single cheap local-FS resolve, acceptable
         lock = workdir_lock(resolved_cwd)

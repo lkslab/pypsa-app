@@ -9,12 +9,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { Confirmation } from "@/components/ai-elements/confirmation"
 import { AuthProvider } from "@/stores/auth-provider"
 import { useTabStore } from "@/stores/tabs"
+import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import type { components } from "@/lib/api/schema"
 import {
   LIST_META,
   ME,
   recordInvalidations,
   RUN,
+  stubClipboard,
   stubFetch,
   testQueryClient,
   VERSION,
@@ -22,48 +24,13 @@ import {
   type FetchStub,
   type RecordedRequest,
 } from "@/test/query-harness"
+import { ScriptedEventSource } from "@/test/scripted-event-source"
 import type { ExtendedPart } from "./turn"
 import { ChatPane } from "./ChatPane"
 
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
 }))
-
-type ScriptedEvent = [type: string, data?: unknown]
-
-/** An EventSource that replays a scripted turn once the hook has subscribed. */
-class ScriptedEventSource {
-  static instances: ScriptedEventSource[] = []
-  static script: ScriptedEvent[] = []
-  url: string
-  closed = false
-  private listeners = new Map<string, ((e: MessageEvent) => void)[]>()
-
-  constructor(url: string) {
-    this.url = url
-    ScriptedEventSource.instances.push(this)
-    queueMicrotask(() => {
-      for (const [type, data] of ScriptedEventSource.script) this.emit(type, data)
-    })
-  }
-
-  addEventListener(type: string, fn: (e: MessageEvent) => void) {
-    this.listeners.set(type, [...(this.listeners.get(type) ?? []), fn])
-  }
-
-  removeEventListener(type: string, fn: (e: MessageEvent) => void) {
-    this.listeners.set(type, (this.listeners.get(type) ?? []).filter((l) => l !== fn))
-  }
-
-  close() {
-    this.closed = true
-  }
-
-  emit(type: string, data?: unknown) {
-    const payload = data === undefined ? undefined : JSON.stringify(data)
-    for (const fn of this.listeners.get(type) ?? []) fn({ data: payload } as MessageEvent)
-  }
-}
 
 let http: FetchStub
 let restoreClipboard: (() => void) | undefined
@@ -78,8 +45,12 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals()
   useTabStore.setState({ projects: {}, activeProjectId: null })
+  useWorkspaceLayout.setState({ subagentSessions: {} })
   restoreClipboard?.()
   restoreClipboard = undefined
+  // The monitor card persists its collapse toggle per session, so a test that
+  // collapses it must not leave the key set for the next one.
+  localStorage.clear()
 })
 
 const MESSAGES_PATH = "/api/v1/agent/sessions/s1/messages"
@@ -99,18 +70,6 @@ const holdBack = (path: string, ms = 150) => {
     }
     return inner(input, init)
   })
-}
-
-/** Swaps in a recording clipboard and registers the original for restoring. */
-const stubClipboard = () => {
-  const writeText = vi.fn(() => Promise.resolve())
-  const original = Object.getOwnPropertyDescriptor(navigator, "clipboard")
-  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true })
-  restoreClipboard = () => {
-    if (original) Object.defineProperty(navigator, "clipboard", original)
-    else Reflect.deleteProperty(navigator, "clipboard")
-  }
-  return writeText
 }
 
 type AgentMessage = components["schemas"]["AgentMessageResponse"]
@@ -731,7 +690,8 @@ describe("ChatPane turn controls", () => {
   })
 
   it("shows when the turn landed and copies its text", async () => {
-    const writeText = stubClipboard()
+    const { writeText, restore } = stubClipboard()
+    restoreClipboard = restore
     setup({ messages: [answered] })
 
     expect(await screen.findByText(/17 Aug/)).toBeTruthy()
@@ -756,7 +716,8 @@ describe("ChatPane turn controls", () => {
   })
 
   it("copies what a stopped turn managed to write", async () => {
-    const writeText = stubClipboard()
+    const { writeText, restore } = stubClipboard()
+    restoreClipboard = restore
     setup({
       messages: [
         assistantMessage({
@@ -1024,31 +985,123 @@ describe("ChatPane model selector", () => {
 
 const RUNS_KEY = ["runs", { limit: 50, sort_by: "created_at", sort_dir: "desc" }]
 
-describe("ChatPane waiting on a run", () => {
-  const withPending = {
-    sessions: [session({ pending_run: { run_id: "run-1", status: "RUNNING" } })],
+type Monitor = components["schemas"]["MonitorResponse"]
+
+const runMonitor = (over: Partial<Monitor> = {}): Monitor => ({
+  id: "mon-1",
+  kind: "run",
+  subject_id: "run-1",
+  name: "cfg.yaml",
+  state: "armed",
+  started_at: "2026-08-17T09:00:00Z",
+  run_status: "RUNNING",
+  ...over,
+})
+
+const taskMonitor = (over: Partial<Monitor> = {}): Monitor => ({
+  id: "mon-2",
+  kind: "task",
+  subject_id: "task-1",
+  name: "Import network",
+  state: "armed",
+  started_at: "2026-08-17T09:00:00Z",
+  run_status: null,
+  ...over,
+})
+
+const subagentMonitor = (over: Partial<Monitor> = {}): Monitor => ({
+  id: "mon-4",
+  kind: "subagent",
+  subject_id: "sub-1",
+  name: "Investigate solar capacity",
+  state: "armed",
+  started_at: "2026-08-17T09:00:00Z",
+  run_status: null,
+  child_session_id: "child-1",
+  ...over,
+})
+
+describe("ChatPane waiting on monitors", () => {
+  const withRunMonitor = {
+    sessions: [session({ monitors: [runMonitor()] })],
     runs: [{ ...RUN, id: "run-1", status: "RUNNING" as const, configfile: "cfg.yaml" }],
   }
 
-  it("shows the waiting line and a chip for the pending run", async () => {
-    setup(withPending)
+  const withRunAndTask = {
+    sessions: [session({ monitors: [runMonitor(), taskMonitor()] })],
+    runs: [{ ...RUN, id: "run-1", status: "RUNNING" as const, configfile: "cfg.yaml" }],
+  }
 
-    expect(await screen.findByText(/waiting for run to finish/i)).toBeInTheDocument()
-    await waitFor(() =>
-      expect(screen.getByRole("link")).toHaveAttribute("href", "/projects/p1/runs/run-1"),
-    )
-  })
-
-  it("shows no waiting line without a pending run", async () => {
-    setup({ sessions: [session()] })
+  it("renders no card without monitors", async () => {
+    setup({ sessions: [session({ monitors: [] })] })
 
     await screen.findByPlaceholderText(/ask/i)
-    expect(screen.queryByText(/waiting for run to finish/i)).toBeNull()
+    expect(screen.queryByText(/waiting on/i)).toBeNull()
+    expect(screen.queryByText("cfg.yaml")).toBeNull()
   })
 
-  it("invalidates messages and sessions once the pending run settles", async () => {
-    const { client } = setup(withPending)
-    await screen.findByText(/waiting for run to finish/i)
+  it("renders a single monitor as one header-less row", async () => {
+    setup(withRunMonitor)
+
+    await screen.findByText("cfg.yaml")
+    expect(screen.queryByRole("button", { name: /waiting on/i })).toBeNull()
+    expect(screen.queryByText(/waiting on/i)).toBeNull()
+  })
+
+  it("counts monitors by kind in the header above one row each", async () => {
+    setup({
+      sessions: [
+        session({
+          monitors: [runMonitor(), runMonitor({ id: "mon-3", subject_id: "run-2", name: "cfg2.yaml" }), taskMonitor()],
+        }),
+      ],
+      runs: [{ ...RUN, id: "run-1", status: "RUNNING" as const, configfile: "cfg.yaml" }],
+    })
+
+    expect(await screen.findByText("Waiting on 2 runs and 1 task")).toBeInTheDocument()
+    expect(screen.getByText("cfg.yaml")).toBeInTheDocument()
+    expect(screen.getByText("cfg2.yaml")).toBeInTheDocument()
+    expect(screen.getByText("Import network")).toBeInTheDocument()
+  })
+
+  it("links a run row to its run tab and shows the runs view's badge", async () => {
+    setup(withRunMonitor)
+
+    const link = await screen.findByRole("link")
+    expect(link).toHaveAttribute("href", "/projects/p1/runs/run-1")
+    expect(screen.getByText("Running")).toBeInTheDocument()
+  })
+
+  it("renders a task row inert, with no link and no badge", async () => {
+    setup(withRunAndTask)
+
+    const task = await screen.findByText("Import network")
+    expect(task.closest("a")).toBeNull()
+    // Only the run row is a link; the task carries no status badge.
+    expect(screen.getAllByRole("link")).toHaveLength(1)
+  })
+
+  it("remembers the collapsed toggle across a remount, opening expanded on a fresh key", async () => {
+    const first = setup(withRunAndTask)
+    const header = await screen.findByRole("button", { name: /waiting on/i })
+    // No stored value on the first arm, so the card opens expanded.
+    expect(header).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByText("Import network")).toBeInTheDocument()
+
+    await userEvent.click(header)
+    expect(header).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByText("Import network")).toBeNull()
+
+    first.view.unmount()
+    setup(withRunAndTask)
+    const restored = await screen.findByRole("button", { name: /waiting on/i })
+    expect(restored).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByText("Import network")).toBeNull()
+  })
+
+  it("invalidates messages and sessions exactly once when the run monitor's run settles", async () => {
+    const { client } = setup(withRunMonitor)
+    await screen.findByRole("link")
 
     const invalidated = recordInvalidations(client)
     // The run reaches a terminal status in the polled list.
@@ -1064,8 +1117,91 @@ describe("ChatPane waiting on a run", () => {
     })
 
     await waitFor(() => {
-      expect(invalidated).toContainEqual(["agent-messages", "s1"])
-      expect(invalidated).toContainEqual(["agent-sessions"])
+      expect(invalidated.filter((k) => k[0] === "agent-messages" && k[1] === "s1")).toHaveLength(1)
+      expect(invalidated.filter((k) => k[0] === "agent-sessions")).toHaveLength(1)
     })
+  })
+
+  it("invalidates messages and sessions exactly once when two run monitors settle together", async () => {
+    const { client } = setup({
+      sessions: [session({ monitors: [runMonitor(), runMonitor({ id: "mon-3", subject_id: "run-2" })] })],
+      runs: [
+        { ...RUN, id: "run-1", status: "RUNNING" as const, configfile: "cfg.yaml" },
+        { ...RUN, id: "run-2", status: "RUNNING" as const, configfile: "cfg2.yaml" },
+      ],
+    })
+    await screen.findByText(/waiting on 2 runs/i)
+
+    const invalidated = recordInvalidations(client)
+    // Both runs reach a terminal status in the same polled list update.
+    http.route("/api/v1/runs/", {
+      data: [
+        { ...RUN, id: "run-1", status: "COMPLETED", configfile: "cfg.yaml" },
+        { ...RUN, id: "run-2", status: "COMPLETED", configfile: "cfg2.yaml" },
+      ],
+      meta: LIST_META,
+    })
+    act(() => {
+      client.setQueryData(RUNS_KEY, {
+        data: [
+          { id: "run-1", status: "COMPLETED", configfile: "cfg.yaml" },
+          { id: "run-2", status: "COMPLETED", configfile: "cfg2.yaml" },
+        ],
+        meta: {},
+      })
+    })
+
+    await waitFor(() => {
+      expect(invalidated.filter((k) => k[0] === "agent-messages" && k[1] === "s1")).toHaveLength(1)
+      expect(invalidated.filter((k) => k[0] === "agent-sessions")).toHaveLength(1)
+    })
+  })
+})
+
+const CHILD_MESSAGES_PATH = "/api/v1/agent/sessions/child-1/messages"
+
+describe("ChatPane subagent monitor", () => {
+  it("shows the subagent's name and current tool once the stream reports one, no status badge", async () => {
+    http.route(CHILD_MESSAGES_PATH, [assistantMessage({ id: "c1", status: "streaming" })], 200)
+    ScriptedEventSource.script = [["tool-call", { id: "t1", name: "list_networks", args: {} }]]
+    setup({ sessions: [session({ monitors: [subagentMonitor()] })] })
+
+    await screen.findByText("Investigate solar capacity")
+    expect(await screen.findByText("list_networks")).toBeTruthy()
+    expect(screen.queryByText("Running")).toBeNull()
+    expect(screen.queryByText("Queued")).toBeNull()
+  })
+
+  it("opens the child session in the workspace layout store when clicked", async () => {
+    useTabStore.getState().setActiveProject("p1")
+    http.route(CHILD_MESSAGES_PATH, [])
+    setup({ sessions: [session({ monitors: [subagentMonitor()] })] })
+
+    const row = await screen.findByRole("button", { name: /Investigate solar capacity/ })
+    await userEvent.click(row)
+
+    expect(useWorkspaceLayout.getState().subagentSessions.p1).toBe("child-1")
+  })
+
+  it("invalidates sessions and the parent's messages once the child settles", async () => {
+    http.route(CHILD_MESSAGES_PATH, [assistantMessage({ id: "c1", status: "streaming" })], 200)
+    ScriptedEventSource.script = [["done"]]
+    const { client } = setup({ sessions: [session({ monitors: [subagentMonitor()] })] })
+
+    const invalidated = recordInvalidations(client)
+    await waitFor(() => {
+      expect(invalidated.filter((k) => k[0] === "agent-messages" && k[1] === "s1")).toHaveLength(1)
+      expect(invalidated.some((k) => k[0] === "agent-sessions")).toBe(true)
+    })
+  })
+
+  it("adds a subagent clause to the summary, after runs and tasks", async () => {
+    http.route(CHILD_MESSAGES_PATH, [])
+    setup({
+      sessions: [session({ monitors: [runMonitor(), taskMonitor(), subagentMonitor()] })],
+      runs: [{ ...RUN, id: "run-1", status: "RUNNING" as const, configfile: "cfg.yaml" }],
+    })
+
+    expect(await screen.findByText("Waiting on 1 run and 1 task and 1 subagent")).toBeInTheDocument()
   })
 })

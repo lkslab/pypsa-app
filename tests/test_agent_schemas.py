@@ -3,11 +3,22 @@
 import pytest
 from pydantic import ValidationError
 
-from agent.schemas import ExecConfig, KnowledgeConfig, ProjectDirInfo, TurnRequest
+from agent.schemas import (
+    ArmedMonitor,
+    ExecConfig,
+    KnowledgeConfig,
+    MonitorContext,
+    ProjectDirInfo,
+    TurnRequest,
+)
 from pypsa_app.backend.schemas.agent import (
     AgentMessageParts,
     AgentMessageResponse,
+    AgentSessionResponse,
     AgentSessionUpdate,
+    MonitorResponse,
+    SubagentDispatchRequest,
+    SubagentDispatchResponse,
 )
 
 
@@ -37,6 +48,25 @@ def test_parts_roundtrip() -> None:
 def test_unknown_part_type_rejected() -> None:
     with pytest.raises(ValidationError):
         AgentMessageParts.model_validate({"version": 1, "parts": [{"type": "bogus"}]})
+
+
+def test_monitor_context_validates_with_an_armed_subagent_kind_monitor() -> None:
+    """An armed subagent-kind monitor must validate: a parent turn opened (or
+    resumed) while a child dispatch is still in flight serialises one of
+    these into the turn payload."""
+    monitors = MonitorContext(
+        armed=[
+            ArmedMonitor(
+                id="mon-1",
+                kind="subagent",
+                subject_id="msg-1",
+                name="researcher",
+                started_at="2026-01-01T00:00:00",
+                deadline="2026-01-01T00:30:00",
+            )
+        ]
+    )
+    assert monitors.armed[0].kind == "subagent"
 
 
 def test_change_card_part_roundtrip() -> None:
@@ -148,6 +178,227 @@ def test_agent_session_update_distinguishes_omitted_from_null_instructions() -> 
     set_value = AgentSessionUpdate.model_validate({"instructions": "be terse"})
     assert "instructions" in set_value.model_fields_set
     assert set_value.instructions == "be terse"
+
+
+def test_plot_part_roundtrip() -> None:
+    raw = {
+        "version": 1,
+        "parts": [
+            {
+                "type": "plot",
+                "kind": "capacity_mix",
+                "network_id": "8a3a2e6e-0000-0000-0000-000000000000",
+                "params": {"step": "2030"},
+                "directive": '::plot{kind="capacity_mix" network=8a3a2e6e}',
+            }
+        ],
+    }
+    parsed = AgentMessageParts.model_validate(raw)
+    part = parsed.parts[0]
+    assert part.type == "plot"
+    assert part.kind == "capacity_mix"
+    assert str(part.network_id) == "8a3a2e6e-0000-0000-0000-000000000000"
+    assert part.params == {"step": "2030"}
+
+
+def test_custom_figure_part_roundtrip() -> None:
+    raw = {
+        "version": 1,
+        "parts": [
+            {
+                "type": "custom-figure",
+                "figure_id": "deadbeef" * 4,
+                "project_id": "8a3a2e6e-0000-0000-0000-000000000001",
+                "title": "Capacity mix",
+                "directive": f'::figure{{id="{"deadbeef" * 4}"}}',
+            }
+        ],
+    }
+    parsed = AgentMessageParts.model_validate(raw)
+    part = parsed.parts[0]
+    assert part.type == "custom-figure"
+    assert part.figure_id == "deadbeef" * 4
+    assert str(part.project_id) == "8a3a2e6e-0000-0000-0000-000000000001"
+    assert part.title == "Capacity mix"
+
+
+def test_subagent_input_part_roundtrip() -> None:
+    raw = {
+        "version": 1,
+        "parts": [{"type": "subagent-input", "input": {"question": "why?"}}],
+    }
+    parsed = AgentMessageParts.model_validate(raw)
+    part = parsed.parts[0]
+    assert part.type == "subagent-input"
+    assert part.input == {"question": "why?"}
+
+
+def test_subagent_output_part_roundtrip() -> None:
+    envelope = {
+        "output": {"answer": "42"},
+        "error": None,
+        "requests": 2,
+        "input_tokens": 10,
+        "output_tokens": 5,
+    }
+    raw = {"version": 1, "parts": [{"type": "output", "envelope": envelope}]}
+    parsed = AgentMessageParts.model_validate(raw)
+    part = parsed.parts[0]
+    assert part.type == "output"
+    assert part.envelope == envelope
+
+
+def test_subagent_ref_part_roundtrip() -> None:
+    raw = {
+        "version": 1,
+        "parts": [
+            {
+                "type": "subagent-ref",
+                "session_id": "8a3a2e6e-0000-0000-0000-000000000000",
+                "name": "researcher",
+                "status": "finished",
+                "error": None,
+                "envelope": {
+                    "output": "done",
+                    "error": None,
+                    "requests": 1,
+                    "input_tokens": 3,
+                    "output_tokens": 4,
+                },
+                "started_at": "2026-01-01T00:00:00",
+                "finished_at": "2026-01-01T00:05:00",
+            }
+        ],
+    }
+    parsed = AgentMessageParts.model_validate(raw)
+    part = parsed.parts[0]
+    assert part.type == "subagent-ref"
+    assert part.name == "researcher"
+    assert str(part.session_id) == "8a3a2e6e-0000-0000-0000-000000000000"
+    assert part.status == "finished"
+
+
+def test_subagent_ref_part_allows_null_session_id_and_envelope() -> None:
+    """An expired watch never learns the child session's outcome, so its
+    ref part carries no session id or envelope, just the collapsed status."""
+    raw = {
+        "version": 1,
+        "parts": [
+            {
+                "type": "subagent-ref",
+                "session_id": None,
+                "name": "researcher",
+                "status": "timed_out",
+                "error": None,
+                "envelope": None,
+                "started_at": "2026-01-01T00:00:00",
+                "finished_at": "2026-01-01T00:05:00",
+            }
+        ],
+    }
+    parsed = AgentMessageParts.model_validate(raw)
+    part = parsed.parts[0]
+    assert part.type == "subagent-ref"
+    assert part.session_id is None
+    assert part.envelope is None
+    assert part.status == "timed_out"
+
+
+def test_task_ref_part_roundtrip() -> None:
+    raw = {
+        "version": 1,
+        "parts": [
+            {
+                "type": "task-ref",
+                "task_id": "8a3a2e6e-0000-0000-0000-000000000000",
+                "name": "workspace clone",
+                "status": "failed",
+                "error": "boom",
+                "started_at": "2026-01-01T00:00:00",
+                "finished_at": "2026-01-01T00:05:00",
+            }
+        ],
+    }
+    parsed = AgentMessageParts.model_validate(raw)
+    part = parsed.parts[0]
+    assert part.type == "task-ref"
+    assert str(part.task_id) == "8a3a2e6e-0000-0000-0000-000000000000"
+    assert part.name == "workspace clone"
+    assert part.status == "failed"
+    assert part.error == "boom"
+    assert part.finished_at is not None
+
+
+def test_subagent_dispatch_request_requires_name_and_bounds_call_id() -> None:
+    with pytest.raises(ValidationError):
+        SubagentDispatchRequest.model_validate({"name": "", "input": {}})
+
+    with pytest.raises(ValidationError):
+        SubagentDispatchRequest.model_validate(
+            {"name": "researcher", "input": {}, "call_id": "x" * 256}
+        )
+
+    parsed = SubagentDispatchRequest.model_validate(
+        {"name": "researcher", "input": {"q": "1"}, "call_id": "call-1"}
+    )
+    assert parsed.name == "researcher"
+    assert parsed.call_id == "call-1"
+
+
+def test_subagent_dispatch_response_status_is_fixed() -> None:
+    response = SubagentDispatchResponse.model_validate(
+        {
+            "monitor_id": "8a3a2e6e-0000-0000-0000-000000000000",
+            "session_id": "8a3a2e6e-0000-0000-0000-000000000001",
+            "name": "researcher",
+            "status": "dispatched",
+        }
+    )
+    assert response.status == "dispatched"
+
+    with pytest.raises(ValidationError):
+        SubagentDispatchResponse.model_validate(
+            {
+                "monitor_id": "8a3a2e6e-0000-0000-0000-000000000000",
+                "session_id": "8a3a2e6e-0000-0000-0000-000000000001",
+                "name": "researcher",
+                "status": "bogus",
+            }
+        )
+
+
+def test_monitor_response_accepts_subagent_kind_and_child_session_id() -> None:
+    monitor = MonitorResponse.model_validate(
+        {
+            "id": "8a3a2e6e-0000-0000-0000-000000000000",
+            "kind": "subagent",
+            "subject_id": "8a3a2e6e-0000-0000-0000-000000000001",
+            "name": "researcher",
+            "state": "armed",
+            "started_at": "2026-01-01T00:00:00",
+            "child_session_id": "8a3a2e6e-0000-0000-0000-000000000002",
+        }
+    )
+    assert monitor.kind == "subagent"
+    assert str(monitor.child_session_id) == "8a3a2e6e-0000-0000-0000-000000000002"
+
+
+def test_agent_session_response_carries_subagent_lineage_fields() -> None:
+    response = AgentSessionResponse.model_validate(
+        {
+            "id": "8a3a2e6e-0000-0000-0000-000000000000",
+            "name": "child",
+            "model": None,
+            "project_id": "8a3a2e6e-0000-0000-0000-000000000001",
+            "subagent_name": "researcher",
+            "parent_message_id": "8a3a2e6e-0000-0000-0000-000000000002",
+            "parent_session_id": "8a3a2e6e-0000-0000-0000-000000000003",
+            "created_at": "2026-01-01T00:00:00",
+            "updated_at": "2026-01-01T00:00:00",
+        }
+    )
+    assert response.subagent_name == "researcher"
+    assert str(response.parent_session_id) == "8a3a2e6e-0000-0000-0000-000000000003"
 
 
 def test_agent_message_response_cache_tokens_default_to_null() -> None:

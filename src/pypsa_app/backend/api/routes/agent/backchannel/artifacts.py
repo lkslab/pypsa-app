@@ -44,10 +44,9 @@ def check_agent_artifacts(
     ``post-oracle``: the run ids of the session's newest settled bundle
     submission, empty when none has settled.
     """
-    project = context.project
     session = context.turn.session
     run_prefixes = oracle_run_ids(db, session.id) if stage == "post-oracle" else []
-    verdicts = check_artifacts(project, session.id, stage)
+    verdicts = check_artifacts(db, session, stage)
     report = verdicts["report.md"]
     specs = verdicts["specs.yaml"]
     return AgentArtifactCheckResponse(
@@ -62,10 +61,11 @@ def check_agent_artifacts(
 @router.get("/artifacts/{name}")
 def get_agent_artifact(
     name: str,
+    db: Annotated[Session, Depends(get_db)],
     context: Annotated[TurnContext, Depends(get_turn_context)],
 ) -> ArtifactContent:
-    """Read a session artifact, scaffolding report.md/specs.yaml on first read."""
-    content = read_artifact(context.project, context.turn.session.id, name)
+    """Read a session artifact, scaffolding specs.yaml on first read."""
+    content = read_artifact(db, context.turn.session, name)
     return ArtifactContent(name=name, content=content)
 
 
@@ -80,10 +80,9 @@ def put_agent_artifact(
 
     Persists regardless of the verdict.
     """
-    project = context.project
-    session_id = context.turn.session.id
-    stage = study_stage(db, project, session_id)
-    verdict = write_artifact(project, session_id, name, body.content, stage)
+    session = context.turn.session
+    stage = study_stage(db, context.project, session.id)
+    verdict = write_artifact(db, session, name, body.content, stage)
     return ArtifactVerdict(name=name, verdict=verdict)
 
 
@@ -99,8 +98,8 @@ def edit_agent_artifact(
     session_id = context.turn.session.id
     stage = study_stage(db, project, session_id)
     verdict = edit_artifact(
-        project,
-        session_id,
+        db,
+        context.turn.session,
         name,
         body.old_string,
         body.new_string,

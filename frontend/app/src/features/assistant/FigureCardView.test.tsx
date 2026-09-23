@@ -49,7 +49,7 @@ const plain = { colorFor: () => undefined, nameFor: (n: string) => n }
 
 describe("FigureCardView", () => {
   it("renders the name and caption and binds the spec into a chart", async () => {
-    render(<FigureCardView name="fig-result" caption="two scenarios" spec={SPEC} style={plain} />)
+    render(<FigureCardView name="fig-result" caption="two scenarios" spec={SPEC} figureStyle={plain} />)
 
     expect(screen.getByText("fig-result")).toBeInTheDocument()
     expect(screen.getByText("two scenarios")).toBeInTheDocument()
@@ -58,7 +58,7 @@ describe("FigureCardView", () => {
 
   it("shows the could-not-load slot and reports a bind error", async () => {
     const onRenderFailure = vi.fn()
-    render(<FigureCardView name="fig-result" spec={BAD_SPEC} style={plain} onRenderFailure={onRenderFailure} />)
+    render(<FigureCardView name="fig-result" spec={BAD_SPEC} figureStyle={plain} onRenderFailure={onRenderFailure} />)
 
     expect(screen.getByText("Could not load this figure.")).toBeInTheDocument()
     await waitFor(() => expect(onRenderFailure).toHaveBeenCalledWith('figure references unknown dataset "missing"'))
@@ -71,7 +71,7 @@ describe("FigureCardView", () => {
       throw new Error("showTip crashed")
     })
     const onRenderFailure = vi.fn()
-    render(<FigureCardView name="fig-result" spec={SPEC} style={plain} onRenderFailure={onRenderFailure} />)
+    render(<FigureCardView name="fig-result" spec={SPEC} figureStyle={plain} onRenderFailure={onRenderFailure} />)
 
     await waitFor(() => expect(screen.getByText("Tooltip broken")).toBeInTheDocument())
     expect(onRenderFailure).toHaveBeenCalledWith("showTip crashed")
@@ -82,7 +82,7 @@ describe("FigureCardView", () => {
       throw new Error("Sankey is a DAG, the original data has cycle!")
     })
     const onRenderFailure = vi.fn()
-    render(<FigureCardView name="fig-energy-flows" spec={SPEC} style={plain} onRenderFailure={onRenderFailure} />)
+    render(<FigureCardView name="fig-energy-flows" spec={SPEC} figureStyle={plain} onRenderFailure={onRenderFailure} />)
 
     await waitFor(() => expect(screen.getByText("Could not render this figure.")).toBeInTheDocument())
     expect(onRenderFailure).toHaveBeenCalledWith("Sankey is a DAG, the original data has cycle!")
@@ -90,7 +90,7 @@ describe("FigureCardView", () => {
   })
 
   it("colours a series by name through colorFor", async () => {
-    render(<FigureCardView name="fig-result" spec={SPEC} style={{ colorFor: (n) => (n === "onwind" ? "#123456" : undefined), nameFor: (n) => n }} />)
+    render(<FigureCardView name="fig-result" spec={SPEC} figureStyle={{ colorFor: (n) => (n === "onwind" ? "#123456" : undefined), nameFor: (n) => n }} />)
 
     await waitFor(() => expect(setOption).toHaveBeenCalled())
     const option = (setOption.mock.calls[0] as unknown[])[0] as { series: { itemStyle?: { color?: string } }[] }

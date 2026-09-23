@@ -1,5 +1,6 @@
 """Prefect flows for long-running PyPSA operations"""
 
+import asyncio
 import logging
 import uuid as _uuid
 from collections.abc import Callable
@@ -11,29 +12,33 @@ import httpx
 from prefect import flow
 from prefect.context import FlowRunContext, get_run_context
 
-from pypsa_app.backend.cache import cache
 from pypsa_app.backend.database import new_session
+from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import Project
 from pypsa_app.backend.observability.correlation import bound
 from pypsa_app.backend.observability.logging import configure_logging
 from pypsa_app.backend.schemas.task import TaskResult, TaskResultResponse
-from pypsa_app.backend.services.network_import import (
+from pypsa_app.backend.services.agent.turns import (
+    exec_payload,
+    project_networks_payload,
+)
+from pypsa_app.backend.services.figure_bundles import (
+    FigureBundleError,
+    regenerate_bundle,
+)
+from pypsa_app.backend.services.networks.importer import (
     check_source_suffix,
     commit_imported_network,
     import_network_file,
 )
-from pypsa_app.backend.services.project_registry import clone_and_register
-from pypsa_app.backend.services.statistics import get_plot as get_plot_service
-from pypsa_app.backend.services.statistics import (
-    get_statistics as get_statistics_service,
+from pypsa_app.backend.services.networks.uploads import (
+    make_temp_path,
+    stream_to_file_with_limit,
 )
-from pypsa_app.backend.services.statistics import (
-    get_statistics_batch as get_statistics_batch_service,
-)
-from pypsa_app.backend.services.uploads import make_temp_path, stream_to_file_with_limit
-from pypsa_app.backend.services.workspace import (
+from pypsa_app.backend.services.projects.registry import clone_and_register
+from pypsa_app.backend.services.projects.workspace import (
     clone_workspace,
-    fail_workspace,
+    record_workspace_failure,
 )
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.errors import sanitize_task_error
@@ -72,7 +77,7 @@ def _execute(name: str, func: Callable[..., Any], **kwargs: Any) -> TaskResult:
                     generated_at=datetime.now(UTC).replace(tzinfo=None).isoformat(),
                     data=data,
                     request=kwargs,
-                ).model_dump(),
+                ).model_dump(mode="json"),
             )
         except Exception as e:
             logger.exception(
@@ -89,60 +94,8 @@ def _execute(name: str, func: Callable[..., Any], **kwargs: Any) -> TaskResult:
                 "TaskResult",
                 TaskResultResponse(
                     status="error", task_id=task_id, error=sanitize_task_error(e)
-                ).model_dump(),
+                ).model_dump(mode="json"),
             )
-
-
-@flow(persist_result=True)
-def get_statistics_flow(
-    *, record_paths: list[str], statistic: str, parameters: dict[str, Any]
-) -> TaskResult:
-    """Background flow for statistics generation"""
-    func = cache("statistics", ttl=settings.plot_cache_ttl)(get_statistics_service)
-    return _execute(
-        "Statistics generation",
-        func,
-        record_paths=record_paths,
-        statistic=statistic,
-        parameters=parameters,
-    )
-
-
-@flow(persist_result=True)
-def get_statistics_batch_flow(
-    *, record_paths: list[str], specs: list[dict[str, Any]]
-) -> TaskResult:
-    """Background flow for several statistics over one network load.
-
-    Uncached as a whole. The service caches each spec individually, so a batch
-    that differs by one block still reuses the rest.
-    """
-    return _execute(
-        "Statistics batch",
-        get_statistics_batch_service,
-        record_paths=record_paths,
-        specs=specs,
-    )
-
-
-@flow(persist_result=True)
-def get_plot_flow(
-    *,
-    record_paths: list[str],
-    statistic: str,
-    plot_type: str,
-    parameters: dict[str, Any],
-) -> TaskResult:
-    """Background flow for plot generation"""
-    func = cache("plot", ttl=settings.plot_cache_ttl)(get_plot_service)
-    return _execute(
-        "Plot generation",
-        func,
-        record_paths=record_paths,
-        statistic=statistic,
-        plot_type=plot_type,
-        parameters=parameters,
-    )
 
 
 def _import_from_file(
@@ -207,27 +160,23 @@ def _import_from_url(*, url: str, user_id: str, project_id: str) -> dict[str, An
     )
 
 
-def _clone_workspace_unwinding_pin(
+def _clone_workspace_recording_failure(
     *, project_id: _uuid.UUID, workflow_url: str, ref: str | None
 ) -> str:
-    """Clone the workflow, recording the failure on the project if it fails.
+    """Clone the workflow, recording the error on the project if it fails.
 
-    `pin_workspace_workflow` commits `workflow_url`/`workflow_ref` before this
-    flow is even queued, so nothing else ever clears it once `clone_workspace`
-    raises. Cleanup-then-reraise: the caller (`_execute`) formats the error
-    response, this first unwinds the pin and leaves the sanitized reason on
-    the row (`fail_workspace`), so the workspace reads "failed" to the
-    project's status route and the assistant instead of silently untouched.
+    The pin (`pin_workspace_workflow`, committed before this flow is even
+    queued) stays put either way, a retry must pass the same url or none.
+    Cleanup-then-reraise, the caller (`_execute`) formats the error response,
+    this only records the failure text first, sanitized the same way (git's
+    own stderr for a `GitError`, generic for an OS or DB error).
     """
     try:
         return clone_workspace(
             project_id=project_id, workflow_url=workflow_url, ref=ref
         )
     except Exception as exc:
-        with new_session() as db:
-            project = db.get(Project, project_id)
-            if project is not None:
-                fail_workspace(db, project, sanitize_task_error(exc))
+        record_workspace_failure(project_id, sanitize_task_error(exc))
         raise
 
 
@@ -238,7 +187,7 @@ def create_workspace_flow(
     """Clone and pin a project's workflow in the background."""
     return _execute(
         "Workspace creation",
-        _clone_workspace_unwinding_pin,
+        _clone_workspace_recording_failure,
         project_id=_uuid.UUID(project_id),
         workflow_url=workflow_url,
         ref=ref,
@@ -286,4 +235,48 @@ def import_network_from_url_flow(
         url=url,
         user_id=user_id,
         project_id=project_id,
+    )
+
+
+def _regenerate_figure(
+    *, project_id: str, figure_id: str, user_id: str
+) -> dict[str, Any]:
+    """Rerun a figure bundle's script and re-validate its output.
+
+    Synchronous, driving the async service with ``asyncio.run``: a flow's own
+    task runs in a plain thread, not an event loop.
+    """
+    exec_config = exec_payload()
+    if exec_config is None:
+        msg = "Code execution is disabled on this instance"
+        raise FigureBundleError(msg)
+    with new_session() as db:
+        project = db.get(Project, _uuid.UUID(project_id))
+        if project is None:
+            msg = "Project not found"
+            raise DomainError(msg, status_code=404)
+        networks = project_networks_payload(db, project.id)
+    meta = asyncio.run(
+        regenerate_bundle(
+            project,
+            figure_id,
+            user_id=user_id,
+            exec_config=exec_config,
+            networks=networks,
+        )
+    )
+    return meta.model_dump(mode="json")
+
+
+@flow(persist_result=True)
+def regenerate_figure_flow(
+    *, project_id: str, figure_id: str, user_id: str
+) -> TaskResult:
+    """Rerun a figure bundle's script in the background, the human pill's path."""
+    return _execute(
+        "Figure regeneration",
+        _regenerate_figure,
+        project_id=project_id,
+        figure_id=figure_id,
+        user_id=user_id,
     )

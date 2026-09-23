@@ -81,46 +81,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/admin/cache/networks": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /**
-         * Clear Network Cache
-         * @description Clear this worker's in-memory PyPSA network cache.
-         */
-        delete: operations["clear_network_cache_api_v1_admin_cache_networks_delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/admin/cache/networks/stats": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Network Cache Stats
-         * @description Get in-memory PyPSA network cache statistics
-         */
-        get: operations["get_network_cache_stats_api_v1_admin_cache_networks_stats_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/admin/cache/redis": {
         parameters: {
             query?: never;
@@ -320,6 +280,9 @@ export interface paths {
         /**
          * Delete Session Admin
          * @description Delete any assistant session (admin only).
+         *
+         *     Async so task.cancel() runs on the event loop that owns the task, same
+         *     reason as the agent-facing cancel/delete routes.
          */
         delete: operations["delete_session_admin_api_v1_admin_sessions__session_id__delete"];
         options?: never;
@@ -533,7 +496,7 @@ export interface paths {
         };
         /**
          * Get Agent Artifact
-         * @description Read a session artifact, scaffolding report.md/specs.yaml on first read.
+         * @description Read a session artifact, scaffolding specs.yaml on first read.
          */
         get: operations["get_agent_artifact_api_v1_agent_artifacts__name__get"];
         /**
@@ -782,6 +745,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent/monitors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Agent Monitor
+         * @description Arm a watch over a project run the session did not start, or a task
+         *     the caller queued in an earlier turn. Either way, viewer access is
+         *     enough, arming only ever watches and never dispatches anything new.
+         */
+        post: operations["create_agent_monitor_api_v1_agent_monitors_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/networks": {
         parameters: {
             query?: never;
@@ -862,6 +847,123 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent/networks/{network_id}/query": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Query Agent Network
+         * @description Run a read-only SQL query against a network's record.
+         *
+         *     404, same message either way, when the network is not in the session's
+         *     project or its record has gone from disk - a listing mismatch should not
+         *     let the model tell "not mine" apart from "record gone".
+         */
+        post: operations["query_agent_network_api_v1_agent_networks__network_id__query_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/plots/kinds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Agent Plot Kinds
+         * @description Every registered plot kind, exactly as the public discovery route lists it.
+         */
+        get: operations["list_agent_plot_kinds_api_v1_agent_plots_kinds_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/plots/render": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Render Agent Plot
+         * @description Render one chart for a network in the turn's project.
+         *
+         *     The response is what the model sees: the frame rows are the numbers it
+         *     may quote, and `directive` is the `::plot{...}` text it can paste
+         *     verbatim into a chat message or a report.
+         */
+        post: operations["render_agent_plot_api_v1_agent_plots_render_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/project-figures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Project Figure Bundle
+         * @description Store a new bundle under the session's project.
+         *
+         *     `meta` is the `AgentFigureBundleCreate` shape as a JSON string (a plain
+         *     multipart field can't carry a nested object). `file` is the figure.json
+         *     bytes, capped independently of the network-upload limit -- see
+         *     `FIGURE_JSON_MAX_BYTES`.
+         */
+        post: operations["create_project_figure_bundle_api_v1_agent_project_figures_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/project-figures/{figure_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Project Figure Bundle
+         * @description A bundle's script and meta, viewer access.
+         */
+        get: operations["get_project_figure_bundle_api_v1_agent_project_figures__figure_id__get"];
+        /**
+         * Replace Project Figure Bundle
+         * @description Replace a bundle's figure.json in place, keeping its script and id.
+         */
+        put: operations["replace_project_figure_bundle_api_v1_agent_project_figures__figure_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/reports": {
         parameters: {
             query?: never;
@@ -873,10 +975,12 @@ export interface paths {
         put?: never;
         /**
          * Create Agent Report
-         * @description Save agent markdown as a regular report, filed where the session is.
+         * @description Save agent markdown as the session's own report, filed where the session is.
          *
-         *     A report the agent writes belongs to the same project as the chat that
-         *     asked for it, so it reads like the rest of the project's work.
+         *     One report per session, created lazily on the first call and updated by
+         *     every later one, so calling this twice in a session updates the same
+         *     report instead of creating a second one. The markdown is stored verbatim,
+         *     headings and directives untouched.
          */
         post: operations["create_agent_report_api_v1_agent_reports_post"];
         delete?: never;
@@ -967,10 +1071,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Get Session */
+        get: operations["get_session_api_v1_agent_sessions__session_id__get"];
         put?: never;
         post?: never;
-        /** Delete Session */
+        /**
+         * Delete Session
+         * @description Async so task.cancel() runs on the event loop that owns the task,
+         *     same reason as the cancel route above.
+         */
         delete: operations["delete_session_api_v1_agent_sessions__session_id__delete"];
         options?: never;
         head?: never;
@@ -1249,6 +1358,30 @@ export interface paths {
         get: operations["list_session_tools_api_v1_agent_sessions__session_id__tools_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/subagents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Subagent Dispatch
+         * @description Spawn ``body.name``'s child session off the calling turn and start its
+         *     own turn in the background.
+         *
+         *     Dispatch spends budget and grants may write, matching the runs back
+         *     channel's own EDITOR requirement.
+         */
+        post: operations["create_subagent_dispatch_api_v1_agent_subagents_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1562,9 +1695,10 @@ export interface paths {
          * Export Network
          * @description Build the network on demand and hand it back as netCDF.
          *
-         *     Generated fresh into a temp file per request and unlinked once the
-         *     response has streamed. The LRU behind `load_network` caches the built
-         *     `pypsa.Network`, never these bytes, so nothing netcdf is stored.
+         *     `load_network` builds fresh on every call - records are immutable, so
+         *     there is nothing to invalidate, and the route sits behind the expensive
+         *     rate limit. Generated into a temp file per request and unlinked once the
+         *     response has streamed; nothing netcdf is stored.
          */
         get: operations["export_network_api_v1_networks__network_id__export_get"];
         put?: never;
@@ -1597,6 +1731,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/networks/{network_id}/map/frames": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Network Map Frames
+         * @description One bus carrier's time-varying energy balance and flow, per step.
+         *
+         *     Read straight from the record, no network built and nothing cached
+         *     server-side. `start`/`end` window the snapshots, inclusive/exclusive.
+         */
+        get: operations["get_network_map_frames_api_v1_networks__network_id__map_frames_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/networks/{network_id}/map/metrics": {
         parameters: {
             query?: never;
@@ -1619,7 +1776,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/plots/generate": {
+    "/api/v1/networks/{network_id}/map/snapshots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Network Map Snapshots
+         * @description The whole snapshot axis, raw values ascending, plus its horizon.
+         *
+         *     Read straight from the record, no network built and nothing cached
+         *     server-side.
+         */
+        get: operations["get_network_map_snapshots_api_v1_networks__network_id__map_snapshots_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/networks/{network_id}/map/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Network Map Sources
+         * @description The map source catalog, read straight from the record.
+         *
+         *     No network is built for this either, and nothing here is cached server-side.
+         */
+        get: operations["get_network_map_sources_api_v1_networks__network_id__map_sources_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/networks/{network_id}/map/values": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Network Map Values
+         * @description One source's per-member (and, if time-varying, per-step) data.
+         *
+         *     Read straight from the record, no network built and nothing cached
+         *     server-side. `start`/`end` window the snapshots, inclusive/exclusive.
+         */
+        get: operations["get_network_map_values_api_v1_networks__network_id__map_values_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plots/batch": {
         parameters: {
             query?: never;
             header?: never;
@@ -1629,10 +1854,56 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Generate Plot
-         * @description Generate plot from PyPSA network or NetworkCollection statistics
+         * Post Plot Batch
+         * @description Render every spec in one request, each spec's failure kept to itself.
          */
-        post: operations["generate_plot_api_v1_plots_generate_post"];
+        post: operations["post_plot_batch_api_v1_plots_batch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plots/kinds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Plot Kinds
+         * @description Every registered plot kind, with its own param fields.
+         */
+        get: operations["get_plot_kinds_api_v1_plots_kinds_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plots/render": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Plot Render
+         * @description Render one chart for one network, computed fresh from its record.
+         *
+         *     Deliberately does not pre-check `network.record_missing` the way the
+         *     other network routes do: that stat would run on every call, including a
+         *     cache hit, defeating the cache's own guarantee that a hit never touches
+         *     the record. `render_plot`'s compute closure checks it instead, so the
+         *     check only happens on a miss - see `RecordMissingError`.
+         */
+        post: operations["post_plot_render_api_v1_plots_render_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1834,6 +2105,96 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/figures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Project Figures
+         * @description List a project's figure bundles, newest-updated first.
+         */
+        get: operations["list_project_figures_api_v1_projects__project_id__figures_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/figures/{figure_id}/figure.json": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Project Figure
+         * @description Serve a phase-3 bundle's figure.json, read-only ahead of its write path.
+         *
+         *     The bundle layout lives under the app-owned tree, so this is the same
+         *     inline-with-nosniff shape the agent's session figures get, minus the
+         *     sandbox CSP since a figure.json is JSON data, never markup.
+         */
+        get: operations["get_project_figure_api_v1_projects__project_id__figures__figure_id__figure_json_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/figures/{figure_id}/meta.json": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Project Figure Meta
+         * @description Serve a bundle's meta.json, the same inline-with-nosniff shape as the
+         *     figure.json route above.
+         */
+        get: operations["get_project_figure_meta_api_v1_projects__project_id__figures__figure_id__meta_json_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/figures/{figure_id}/regenerate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Regenerate Project Figure
+         * @description Queue a rerun of a bundle's stored script, the human pill's Regenerate.
+         *
+         *     Refuses up front, before queuing, when code execution is disabled
+         *     instance-wide, rather than queue a flow that is doomed to fail. 404s an
+         *     unknown bundle before ever queuing too, the same check the tools use to
+         *     read one back.
+         */
+        post: operations["regenerate_project_figure_api_v1_projects__project_id__figures__figure_id__regenerate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/members": {
         parameters: {
             query?: never;
@@ -2020,19 +2381,14 @@ export interface paths {
         };
         /**
          * List Reports
-         * @description Reports visible to the caller, newest first. Scoped to a network if given.
-         *
-         *     Visibility follows only the report's own project, not the networks it
-         *     references.
+         * @description Reports visible to the caller, newest first. No file reads: a list
+         *     never carries the markdown body.
          */
         get: operations["list_reports_api_v1_reports__get"];
         put?: never;
         /**
          * Create Report
-         * @description Create a report in a project the caller can edit, over networks they can view.
-         *
-         *     Omitting ``content`` asks for the default template — this endpoint is the
-         *     template mechanism, so there is nothing else to keep in step with it.
+         * @description Create a report in a project the caller can edit.
          */
         post: operations["create_report_api_v1_reports__post"];
         delete?: never;
@@ -2160,7 +2516,7 @@ export interface paths {
          *     Every run, local or HPC, executes as a Prefect flow now, so stopping that
          *     flow is what actually tears down execution either way — the flow's own
          *     ``finally`` does the process killing (local) or the remote cancel (HPC).
-         *     ``run_control.cancel_run`` settles the row and hands back its callback,
+         *     ``control.cancel_run`` settles the row and hands back its callback,
          *     sent here once the response itself has gone out.
          */
         post: operations["cancel_run_api_v1_runs__run_id__cancel_post"];
@@ -2224,7 +2580,7 @@ export interface paths {
          * Get Run Jobs
          * @description Every ``run_jobs`` row for this run, plus per-rule aggregates and the DAG.
          *
-         *     One query over the projected rows (``services/run_record.py``), identical
+         *     One query over the projected rows (``services/runs/record.py``), identical
          *     for a live and a finished run.
          */
         get: operations["get_run_jobs_api_v1_runs__run_id__jobs_get"];
@@ -2248,8 +2604,8 @@ export interface paths {
          * @description Stream the run's app-side console log via SSE, or plain text with
          *     ?format=text.
          *
-         *     Reads only ``services/run_logs.py``'s tail over the log file the flow
-         *     itself appended to (``services/run_storage.py``) plus the row's own
+         *     Reads only ``services/runs/logs.py``'s tail over the log file the flow
+         *     itself appended to (``services/runs/storage.py``) plus the row's own
          *     status; no backend and no Prefect involved. A run that has not launched
          *     yet streams an empty file until its row turns terminal or lines land.
          */
@@ -2306,43 +2662,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/statistics/": {
+    "/api/v1/tasks/": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
-        put?: never;
         /**
-         * Get Statistics
-         * @description Get raw statistics data without plotting
-         */
-        post: operations["get_statistics_api_v1_statistics__post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/statistics/batch": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Get Statistics Batch
-         * @description Get several statistics in one task, keyed by the caller's spec keys.
+         * List Tasks
+         * @description List the caller's own background tasks with a live Prefect state.
          *
-         *     A report mounts a dozen blocks at once; this is what keeps that one task
-         *     and one network load instead of a dozen of each.
+         *     Inherently scoped to the caller, no separate access check needed.
          */
-        post: operations["get_statistics_batch_api_v1_statistics_batch_post"];
+        get: operations["list_tasks_api_v1_tasks__get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2378,6 +2713,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tasks/{task_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Task
+         * @description Cancel a background task the caller queued.
+         *
+         *     Best-effort and idempotent. A terminal or already-vanished task still
+         *     answers 200, its Prefect flow run is set Cancelling, and any monitor the
+         *     assistant armed on it is cleared so no resume turn fires for it.
+         */
+        post: operations["cancel_task_api_v1_tasks__task_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/version/": {
         parameters: {
             query?: never;
@@ -2390,6 +2749,26 @@ export interface paths {
          * @description The single bootstrap payload the frontend branches on.
          */
         get: operations["get_version_api_v1_version__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workflows/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Workflows
+         * @description The curated catalog plus the instance's default workflow.
+         */
+        get: operations["list_workflows_api_v1_workflows__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2649,6 +3028,11 @@ export interface components {
              * @enum {string}
              */
             model: "pypsa-eur" | "pypsa-earth";
+            /**
+             * Monitor Id
+             * Format: uuid
+             */
+            monitor_id: string;
             /** Name */
             name: string;
             /** Overlay Files */
@@ -2691,6 +3075,28 @@ export interface components {
             name: string;
             /** Regions File */
             regions_file?: string | null;
+        };
+        /** AgentFigureBundleDetail */
+        AgentFigureBundleDetail: {
+            /** Figure Id */
+            figure_id: string;
+            meta: components["schemas"]["FigureMetaResponse"];
+            /** Script */
+            script: string;
+        };
+        /** AgentFigureBundleResponse */
+        AgentFigureBundleResponse: {
+            /** Directive */
+            directive: string;
+            /** Figure Id */
+            figure_id: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Title */
+            title: string;
         };
         /** AgentFigureCreatedResponse */
         AgentFigureCreatedResponse: {
@@ -2781,7 +3187,7 @@ export interface components {
          */
         AgentMessageParts: {
             /** Parts */
-            parts?: (components["schemas"]["TextPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["FigurePart"])[];
+            parts?: (components["schemas"]["TextPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["TaskRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["FigurePart"] | components["schemas"]["PlotPart"] | components["schemas"]["CustomFigurePart"] | components["schemas"]["SubagentInputPart"] | components["schemas"]["SubagentOutputPart"] | components["schemas"]["SubagentRefPart"])[];
             /**
              * Version
              * @default 1
@@ -2795,6 +3201,8 @@ export interface components {
             cache_read_tokens?: number | null;
             /** Cache Write Tokens */
             cache_write_tokens?: number | null;
+            /** Completed At */
+            completed_at?: string | null;
             /**
              * Created At
              * Format: date-time
@@ -2820,6 +3228,19 @@ export interface components {
              * @enum {string}
              */
             status: "complete" | "streaming" | "error" | "cancelled" | "interrupted";
+        };
+        /**
+         * AgentMonitorArm
+         * @description Arm a watch over a run or task the caller did not itself start.
+         */
+        AgentMonitorArm: {
+            /**
+             * Subject Id
+             * Format: uuid
+             */
+            subject_id: string;
+            /** Timeout */
+            timeout?: number | null;
         };
         /**
          * AgentNetworkFigureRequest
@@ -2899,6 +3320,8 @@ export interface components {
              * @default false
              */
             record_missing: boolean;
+            /** Record Path */
+            record_path?: string | null;
             snapshots?: components["schemas"]["AgentNetworkSnapshots"] | null;
             /** Solved */
             solved: boolean;
@@ -2914,6 +3337,24 @@ export interface components {
              * Format: uuid
              */
             network_id: string;
+        };
+        /** AgentNetworkQuery */
+        AgentNetworkQuery: {
+            /** Sql */
+            sql: string;
+        };
+        /** AgentNetworkQueryResponse */
+        AgentNetworkQueryResponse: {
+            /** Columns */
+            columns: string[];
+            /** Row Count */
+            row_count: number;
+            /** Rows */
+            rows: unknown[][];
+            /** Truncated */
+            truncated: boolean;
+            /** Views */
+            views: string[];
         };
         /** AgentNetworkSnapshots */
         AgentNetworkSnapshots: {
@@ -2958,6 +3399,37 @@ export interface components {
             /** Path */
             path: string;
         };
+        /**
+         * AgentPlotRenderResponse
+         * @description `PlotRenderResponse` plus the `::plot{...}` directive text the agent
+         *     can quote back into a chat message or a report.
+         */
+        AgentPlotRenderResponse: {
+            /**
+             * Chart
+             * @enum {string}
+             */
+            chart: "bar" | "horizontal_bar" | "stacked_bar" | "line" | "area" | "heatmap";
+            /** Directive */
+            directive: string;
+            frame: components["schemas"]["PlotFramePayload"];
+            frame_defaults: components["schemas"]["PlotFrameDefaults"];
+            /** Kind */
+            kind: string;
+            /**
+             * Network Id
+             * Format: uuid
+             */
+            network_id: string;
+            /** Option */
+            option: {
+                [key: string]: unknown;
+            };
+            /** Params */
+            params: {
+                [key: string]: unknown;
+            };
+        };
         /** AgentReportCreate */
         AgentReportCreate: {
             /** Markdown */
@@ -2988,6 +3460,11 @@ export interface components {
         };
         /** AgentRunCreatedResponse */
         AgentRunCreatedResponse: {
+            /**
+             * Monitor Id
+             * Format: uuid
+             */
+            monitor_id: string;
             /** Name */
             name: string;
             /**
@@ -3128,14 +3605,21 @@ export interface components {
             instructions?: string | null;
             /** Model */
             model: string | null;
+            /** Monitors */
+            monitors?: components["schemas"]["MonitorResponse"][];
             /** Name */
             name: string;
-            pending_run?: components["schemas"]["PendingRun"] | null;
+            /** Parent Message Id */
+            parent_message_id?: string | null;
+            /** Parent Session Id */
+            parent_session_id?: string | null;
             /**
              * Project Id
              * Format: uuid
              */
             project_id: string;
+            /** Subagent Name */
+            subagent_name?: string | null;
             /**
              * Updated At
              * Format: date-time
@@ -3225,8 +3709,9 @@ export interface components {
          * AgentWorkspaceCreate
          * @description Create the session project's workspace, cloning ``workflow`` at ``ref``.
          *
-         *     A null ``workflow`` falls back to the project's pinned workflow, or the
-         *     app's default workflow when the project has no pin yet.
+         *     ``workflow`` accepts a catalog model id or an http(s) git URL (unambiguous
+         *     since a URL has a scheme). A null value falls back to the project's pinned
+         *     workflow, or the app's default workflow when the project has no pin yet.
          */
         AgentWorkspaceCreate: {
             /** Ref */
@@ -3236,6 +3721,11 @@ export interface components {
         };
         /** AgentWorkspaceCreatedResponse */
         AgentWorkspaceCreatedResponse: {
+            /**
+             * Monitor Id
+             * Format: uuid
+             */
+            monitor_id: string;
             /**
              * Status
              * @default pending
@@ -3339,16 +3829,6 @@ export interface components {
             /** Url */
             url: string;
         };
-        /**
-         * BatchStatisticsParams
-         * @description Several statistics over one load of the same networks.
-         */
-        BatchStatisticsParams: {
-            /** Network Ids */
-            network_ids: string[];
-            /** Specs */
-            specs: components["schemas"]["StatisticSpec"][];
-        };
         /** Body_create_agent_figure_api_v1_agent_figures_post */
         Body_create_agent_figure_api_v1_agent_figures_post: {
             /**
@@ -3373,6 +3853,20 @@ export interface components {
              */
             url: string;
         };
+        /** Body_create_project_figure_bundle_api_v1_agent_project_figures_post */
+        Body_create_project_figure_bundle_api_v1_agent_project_figures_post: {
+            /** File */
+            file: string;
+            /** Meta */
+            meta: string;
+            /** Script */
+            script: string;
+        };
+        /** Body_replace_project_figure_bundle_api_v1_agent_project_figures__figure_id__put */
+        Body_replace_project_figure_bundle_api_v1_agent_project_figures__figure_id__put: {
+            /** File */
+            file: string;
+        };
         /** Body_upload_network_api_v1_networks__post */
         Body_upload_network_api_v1_networks__post: {
             /** File */
@@ -3389,13 +3883,6 @@ export interface components {
              * @description Workdir-relative destination
              */
             path: string;
-        };
-        /** CachedNetworkEntry */
-        CachedNetworkEntry: {
-            /** Cached At */
-            cached_at: string;
-            /** Record Path */
-            record_path: string;
         };
         /**
          * ChangeCardPart
@@ -3427,43 +3914,6 @@ export interface components {
             path: string;
             /** Status */
             status: string;
-        };
-        /**
-         * ChartBlock
-         * @description A statistic drawn as a chart. The engine is chosen from ``viz``, not here.
-         */
-        ChartBlock: {
-            /** Id */
-            id: string;
-            /** Parameters */
-            parameters?: {
-                [key: string]: unknown;
-            };
-            /**
-             * Statistic
-             * @enum {string}
-             */
-            statistic: "capacity_factor" | "capex" | "curtailment" | "energy_balance" | "expanded_capacity" | "expanded_capex" | "fom" | "installed_capacity" | "installed_capex" | "market_value" | "opex" | "optimal_capacity" | "overnight_cost" | "prices" | "revenue" | "supply" | "system_cost" | "transmission" | "withdrawal";
-            /**
-             * Title
-             * @default
-             */
-            title: string;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "chart";
-            /**
-             * Viz
-             * @enum {string}
-             */
-            viz: "area" | "bar" | "box" | "histogram" | "line" | "map" | "scatter" | "violin";
-            /**
-             * Width
-             * @default 1
-             */
-            width: number;
         };
         /** ClearCacheResponse */
         ClearCacheResponse: {
@@ -3518,6 +3968,29 @@ export interface components {
             default_config_path: string;
             /** Deviations */
             deviations: components["schemas"]["ConfigDeviation"][];
+        };
+        /**
+         * CustomFigurePart
+         * @description A custom figure bundle a turn created or regenerated, rendered inline
+         *     in chat and reused from a report alike.
+         */
+        CustomFigurePart: {
+            /** Directive */
+            directive: string;
+            /** Figure Id */
+            figure_id: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Title */
+            title: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "custom-figure";
         };
         /**
          * DiffFileEntry
@@ -3602,6 +4075,65 @@ export interface components {
             path: string;
         };
         /**
+         * FigureListItemResponse
+         * @description One bundle in a project's figure list: its meta plus the id it's
+         *     addressed by.
+         */
+        FigureListItemResponse: {
+            /** Caption */
+            caption?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Figure Id */
+            figure_id: string;
+            /** Networks */
+            networks: string[] | "custom";
+            /** Session Id */
+            session_id?: string | null;
+            /** Source */
+            source?: string | null;
+            /** Subtitle */
+            subtitle?: string | null;
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * FigureMetaResponse
+         * @description A bundle's `meta.json`, as served back to a client.
+         */
+        FigureMetaResponse: {
+            /** Caption */
+            caption?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Networks */
+            networks: string[] | "custom";
+            /** Session Id */
+            session_id?: string | null;
+            /** Source */
+            source?: string | null;
+            /** Subtitle */
+            subtitle?: string | null;
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
          * FigurePart
          * @description A figure a turn stored under the session, rendered inline in chat.
          */
@@ -3674,46 +4206,6 @@ export interface components {
             source: string;
             /** Title */
             title: string;
-        };
-        /**
-         * KpiBlock
-         * @description One number, aggregated client-side from a statistic.
-         */
-        KpiBlock: {
-            /**
-             * Agg
-             * @default sum
-             * @enum {string}
-             */
-            agg: "sum" | "mean" | "max" | "min";
-            /** Id */
-            id: string;
-            /** Parameters */
-            parameters?: {
-                [key: string]: unknown;
-            };
-            /**
-             * Statistic
-             * @enum {string}
-             */
-            statistic: "capacity_factor" | "capex" | "curtailment" | "energy_balance" | "expanded_capacity" | "expanded_capex" | "fom" | "installed_capacity" | "installed_capex" | "market_value" | "opex" | "optimal_capacity" | "overnight_cost" | "prices" | "revenue" | "supply" | "system_cost" | "transmission" | "withdrawal";
-            /** Title */
-            title: string;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "kpi";
-            /**
-             * Unit
-             * @default
-             */
-            unit: string;
-            /**
-             * Width
-             * @default 1
-             */
-            width: number;
         };
         /**
          * ListMeta
@@ -3799,6 +4291,8 @@ export interface components {
             carrier: (string | null)[];
             /** Component */
             component: string[];
+            /** Geometry */
+            geometry: (number[][] | null)[];
             /** Length */
             length: (number | null)[];
             /** Loc0 */
@@ -3816,9 +4310,67 @@ export interface components {
             /** Y1 */
             y1: number[];
         };
+        /** MapFrameBranches */
+        MapFrameBranches: {
+            /** Carrier */
+            carrier: (string | null)[];
+            /** Component */
+            component: string[];
+            /** Flow */
+            flow: (number | null)[][];
+            /** Name */
+            name: string[];
+        };
+        /** MapFrameBuses */
+        MapFrameBuses: {
+            /** Bus */
+            bus: string[];
+            /** Carrier */
+            carrier: string[];
+            /** Energy */
+            energy: (number | null)[][];
+        };
+        /** MapFrameSteps */
+        MapFrameSteps: {
+            /** Start */
+            start: string[];
+            /** Weight */
+            weight: number[];
+        };
+        /**
+         * MapFramesResponse
+         * @description Time-varying energy balance and flow for one bus carrier, per step.
+         *
+         *     See `services.statistics.frames.network_map_frames`.
+         */
+        MapFramesResponse: {
+            branches: components["schemas"]["MapFrameBranches"];
+            buses: components["schemas"]["MapFrameBuses"];
+            /** Carrier */
+            carrier: string | null;
+            /** Datetime */
+            datetime: boolean;
+            /** Has Results */
+            has_results: boolean;
+            horizon: components["schemas"]["MapHorizon"] | null;
+            /**
+             * Step
+             * @enum {string}
+             */
+            step: "all" | "M" | "W" | "D" | "snapshot";
+            steps: components["schemas"]["MapFrameSteps"];
+            /** Transmission Carriers */
+            transmission_carriers: string[];
+            /** Units */
+            units: {
+                [key: string]: string;
+            };
+        };
         /**
          * MapGeoResponse
-         * @description The map lens' payload for one bus carrier. See `services.map_geo.network_map`.
+         * @description The map lens' payload for one bus carrier.
+         *
+         *     See `services.statistics.geo.network_map`.
          */
         MapGeoResponse: {
             /** Carrier */
@@ -3837,6 +4389,15 @@ export interface components {
             units: {
                 [key: string]: components["schemas"]["MapUnitGroup"][];
             };
+        };
+        /** MapHorizon */
+        MapHorizon: {
+            /** Count */
+            count: number;
+            /** End */
+            end: string;
+            /** Start */
+            start: string;
         };
         /** MapLocations */
         MapLocations: {
@@ -3857,7 +4418,7 @@ export interface components {
          * MapMetricsResponse
          * @description Capacity statistics for one bus carrier.
          *
-         *     See `services.map_metrics.network_map_metrics`.
+         *     See `services.statistics.metrics.network_map_metrics`.
          */
         MapMetricsResponse: {
             branches: components["schemas"]["MapBranchMetrics"];
@@ -3871,6 +4432,37 @@ export interface components {
             /** Units */
             units: {
                 [key: string]: string;
+            };
+        };
+        /**
+         * MapSnapshotsResponse
+         * @description The whole snapshot axis, raw values ascending, plus its horizon.
+         *
+         *     See `services.statistics.time.network_map_snapshots`.
+         */
+        MapSnapshotsResponse: {
+            /** Datetime */
+            datetime: boolean;
+            horizon: components["schemas"]["MapHorizon"] | null;
+            /** Snapshots */
+            snapshots: string[];
+        };
+        /**
+         * MapSourcesResponse
+         * @description The whole map source catalog for one network: statistics plus columns.
+         *
+         *     See `services.map.catalog.network_map_sources`.
+         */
+        MapSourcesResponse: {
+            /** Columns */
+            columns: {
+                [key: string]: components["schemas"]["SourceEntry"][];
+            };
+            /** Has Results */
+            has_results: boolean;
+            /** Statistics */
+            statistics: {
+                [key: string]: components["schemas"]["SourceEntry"][];
             };
         };
         /** MapUnitGroup */
@@ -3897,22 +4489,41 @@ export interface components {
             /** Message */
             message: string;
         };
-        /** NetworkCacheStatsResponse */
-        NetworkCacheStatsResponse: {
-            /** Cached Networks */
-            cached_networks: components["schemas"]["CachedNetworkEntry"][];
-            /** Hit Rate Percent */
-            hit_rate_percent: number;
-            /** Hits */
-            hits: number;
-            /** Max Size */
-            max_size: number;
-            /** Misses */
-            misses: number;
-            /** Size */
-            size: number;
-            /** Ttl Seconds */
-            ttl_seconds: number;
+        /**
+         * MonitorResponse
+         * @description One armed or settled watch over a run, Prefect task, or subagent.
+         */
+        MonitorResponse: {
+            /** Child Session Id */
+            child_session_id?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "run" | "task" | "subagent";
+            /** Name */
+            name: string;
+            run_status?: components["schemas"]["RunStatus"] | null;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "armed" | "fired" | "expired" | "cleared";
+            /**
+             * Subject Id
+             * Format: uuid
+             */
+            subject_id: string;
         };
         /**
          * NetworkListMeta
@@ -4028,19 +4639,6 @@ export interface components {
             password: string;
         };
         /**
-         * PendingRun
-         * @description The session's one non-terminal, not-yet-resumed run. Drives the waiting UI.
-         */
-        PendingRun: {
-            /**
-             * Run Id
-             * Format: uuid
-             */
-            run_id: string;
-            /** Status */
-            status: string;
-        };
-        /**
          * PermissionsResponse
          * @description The permission catalogue and what each role is granted
          */
@@ -4052,35 +4650,176 @@ export interface components {
                 [key: string]: string[];
             };
         };
+        /** PlotBatchError */
+        PlotBatchError: {
+            /** Detail */
+            detail: string;
+            /** Status */
+            status: number;
+        };
+        /** PlotBatchItem */
+        PlotBatchItem: {
+            error?: components["schemas"]["PlotBatchError"] | null;
+            ok?: components["schemas"]["PlotRenderResponse"] | null;
+        };
+        /** PlotBatchRequest */
+        PlotBatchRequest: {
+            /** Specs */
+            specs: components["schemas"]["PlotBatchSpec"][];
+        };
+        /** PlotBatchResponse */
+        PlotBatchResponse: {
+            /** Results */
+            results: {
+                [key: string]: components["schemas"]["PlotBatchItem"];
+            };
+        };
+        /** PlotBatchSpec */
+        PlotBatchSpec: {
+            /** Key */
+            key: string;
+            /** Kind */
+            kind: string;
+            /**
+             * Network Id
+             * Format: uuid
+             */
+            network_id: string;
+            /** Params */
+            params?: {
+                [key: string]: unknown;
+            };
+        };
         /**
-         * PlotParams
-         * @description Request schema for plot generation (extends StatisticsParams with plot_type)
+         * PlotFrameDefaults
+         * @description A kind's own wording for the frame it renders, before any client override.
          */
-        PlotParams: {
+        PlotFrameDefaults: {
+            /** Subtitle */
+            subtitle?: string | null;
+            /** Title */
+            title: string;
+            /** Unit */
+            unit?: string | null;
+        };
+        /** PlotFramePayload */
+        PlotFramePayload: {
+            /** Columns */
+            columns: string[];
+            /** Rows */
+            rows: (number | string | null)[][];
+        };
+        /**
+         * PlotKindInfo
+         * @description One registered kind, as `GET /plots/kinds` lists it.
+         */
+        PlotKindInfo: {
+            /** Chart Types */
+            chart_types: ("bar" | "horizontal_bar" | "stacked_bar" | "line" | "area" | "heatmap")[];
             /**
-             * Network Ids
-             * @description List of network UUIDs (single or multiple)
+             * Default Chart
+             * @enum {string}
              */
-            network_ids: string[];
+            default_chart: "bar" | "horizontal_bar" | "stacked_bar" | "line" | "area" | "heatmap";
+            frame_defaults: components["schemas"]["PlotFrameDefaults"];
+            /** Name */
+            name: string;
+            /** Needs Results */
+            needs_results: boolean;
+            /** Params */
+            params: components["schemas"]["PlotParamFieldInfo"][];
+            /** Title */
+            title: string;
+        };
+        /** PlotKindsResponse */
+        PlotKindsResponse: {
+            /** Kinds */
+            kinds: components["schemas"]["PlotKindInfo"][];
+        };
+        /**
+         * PlotParamFieldInfo
+         * @description One `params_model` field, as the client needs to build a control for it.
+         */
+        PlotParamFieldInfo: {
+            /** Choices */
+            choices?: string[] | null;
+            /** Default */
+            default?: unknown;
+            /** Name */
+            name: string;
+            /** Required */
+            required: boolean;
+            /** Role */
+            role?: ("bus_carrier" | "component" | "source" | "step" | "chart") | null;
             /**
-             * Parameters
-             * @description Parameters for the statistics method
+             * Type
+             * @enum {string}
              */
-            parameters?: {
+            type: "string" | "number" | "boolean" | "enum";
+        };
+        /**
+         * PlotPart
+         * @description A deterministic chart a turn rendered, drawn by the report page's own
+         *     plot component from the same registry the render came from.
+         */
+        PlotPart: {
+            /** Directive */
+            directive: string;
+            /** Kind */
+            kind: string;
+            /**
+             * Network Id
+             * Format: uuid
+             */
+            network_id: string;
+            /** Params */
+            params?: {
                 [key: string]: unknown;
             };
             /**
-             * Plot Type
-             * @description Plot method (e.g., 'bar', 'area', 'line')
+             * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
-            plot_type: "area" | "bar" | "box" | "histogram" | "line" | "map" | "scatter" | "violin";
+            type: "plot";
+        };
+        /** PlotRenderRequest */
+        PlotRenderRequest: {
+            /** Kind */
+            kind: string;
             /**
-             * Statistic
-             * @description Statistics method to call
+             * Network Id
+             * Format: uuid
+             */
+            network_id: string;
+            /** Params */
+            params?: {
+                [key: string]: unknown;
+            };
+        };
+        /** PlotRenderResponse */
+        PlotRenderResponse: {
+            /**
+             * Chart
              * @enum {string}
              */
-            statistic: "capacity_factor" | "capex" | "curtailment" | "energy_balance" | "expanded_capacity" | "expanded_capex" | "fom" | "installed_capacity" | "installed_capex" | "market_value" | "opex" | "optimal_capacity" | "overnight_cost" | "prices" | "revenue" | "supply" | "system_cost" | "transmission" | "withdrawal";
+            chart: "bar" | "horizontal_bar" | "stacked_bar" | "line" | "area" | "heatmap";
+            frame: components["schemas"]["PlotFramePayload"];
+            frame_defaults: components["schemas"]["PlotFrameDefaults"];
+            /** Kind */
+            kind: string;
+            /**
+             * Network Id
+             * Format: uuid
+             */
+            network_id: string;
+            /** Option */
+            option: {
+                [key: string]: unknown;
+            };
+            /** Params */
+            params: {
+                [key: string]: unknown;
+            };
         };
         /**
          * ProjectContentsResponse
@@ -4340,26 +5079,46 @@ export interface components {
             /** Username */
             username: string;
         };
-        /**
-         * ReportContent
-         * @description The whole document.
-         */
-        ReportContent: {
-            /** Sections */
-            sections?: components["schemas"]["Section"][];
-        };
         /** ReportCreate */
         ReportCreate: {
-            content?: components["schemas"]["ReportContent"] | null;
+            /**
+             * Markdown
+             * @default
+             */
+            markdown: string;
             /** Name */
             name: string;
-            /** Network Ids */
-            network_ids?: string[];
             /**
              * Project Id
              * Format: uuid
              */
             project_id: string;
+        };
+        /** ReportListItem */
+        ReportListItem: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            effective_role: components["schemas"]["ProjectRole"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
         };
         /** ReportRefPart */
         ReportRefPart: {
@@ -4378,7 +5137,6 @@ export interface components {
         };
         /** ReportResponse */
         ReportResponse: {
-            content: components["schemas"]["ReportContent"];
             /**
              * Created At
              * Format: date-time
@@ -4390,10 +5148,10 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Markdown */
+            markdown: string;
             /** Name */
             name: string;
-            /** Network Ids */
-            network_ids: string[];
             /**
              * Project Id
              * Format: uuid
@@ -4413,11 +5171,10 @@ export interface components {
          *     field here.
          */
         ReportUpdate: {
-            content?: components["schemas"]["ReportContent"] | null;
+            /** Markdown */
+            markdown?: string | null;
             /** Name */
             name?: string | null;
-            /** Network Ids */
-            network_ids?: string[] | null;
             /**
              * Updated At
              * Format: date-time
@@ -4690,6 +5447,11 @@ export interface components {
              */
             kind: "study" | "bundle";
             /**
+             * Monitored
+             * @default false
+             */
+            monitored: boolean;
+            /**
              * Networks
              * @default []
              */
@@ -4716,7 +5478,7 @@ export interface components {
          * @description Coarse run status, shared by every execution backend.
          *
          *     The launcher's job state and Prefect's StateType each collapse onto these
-         *     six members through the mapping tables in ``services/run_status.py``,
+         *     six members through the mapping tables in ``services/runs/status.py``,
          *     rather than the app tracking either vocabulary's finer-grained states.
          * @enum {string}
          */
@@ -4766,6 +5528,11 @@ export interface components {
              */
             kind: "study" | "bundle";
             /**
+             * Monitored
+             * @default false
+             */
+            monitored: boolean;
+            /**
              * Project Id
              * Format: uuid
              */
@@ -4779,15 +5546,6 @@ export interface components {
             total_job_count?: number | null;
             /** Workflow */
             workflow: string;
-        };
-        /** Section */
-        Section: {
-            /** Blocks */
-            blocks?: (components["schemas"]["ChartBlock"] | components["schemas"]["KpiBlock"] | components["schemas"]["TextBlock"])[];
-            /** Id */
-            id: string;
-            /** Title */
-            title: string;
         };
         /** SessionFileContent */
         SessionFileContent: {
@@ -4858,52 +5616,175 @@ export interface components {
             skill: string;
         };
         /**
-         * StatisticSpec
-         * @description One statistic in a batch, tagged with the key its result comes back under.
+         * SourceEntry
+         * @description One selectable map source, catalog metadata only - no values.
+         *
+         *     See `services.map.catalog.SourceEntry`.
          */
-        StatisticSpec: {
+        SourceEntry: {
+            /** Aggregation */
+            aggregation: ("sum" | "mean") | null;
+            /** Default */
+            default: number | string | boolean | null;
             /**
-             * Key
-             * @description Caller's id for this spec
-             */
-            key: string;
-            /** Parameters */
-            parameters?: {
-                [key: string]: unknown;
-            };
-            /**
-             * Statistic
+             * Dtype
              * @enum {string}
              */
-            statistic: "capacity_factor" | "capex" | "curtailment" | "energy_balance" | "expanded_capacity" | "expanded_capex" | "fom" | "installed_capacity" | "installed_capex" | "market_value" | "opex" | "optimal_capacity" | "overnight_cost" | "prices" | "revenue" | "supply" | "system_cost" | "transmission" | "withdrawal";
+            dtype: "numeric" | "categorical";
+            /**
+             * Location
+             * @enum {string}
+             */
+            location: "statistic" | "static" | "input" | "output";
+            /** Name */
+            name: string;
+            /** Needs Results */
+            needs_results: boolean;
+            /** Signed */
+            signed: boolean;
+            /** Time Varying */
+            time_varying: boolean;
+            /** Unit */
+            unit: string | null;
         };
         /**
-         * StatisticsParams
-         * @description Request for statistics data
+         * SourceValuesResponse
+         * @description One source's actual per-member (and, if time-varying, per-step) data.
          *
-         *     For single network: Maps to Network.statistics.<statistic>(<parameters>)
-         *     For multiple networks:
-         *         Maps to NetworkCollection.statistics.<statistic>(<parameters>)
+         *     See `services.map.catalog.network_source_values`.
          */
-        StatisticsParams: {
+        SourceValuesResponse: {
+            /** Aggregation */
+            aggregation: ("sum" | "mean") | null;
+            /** Component */
+            component: string;
+            /** Datetime */
+            datetime: boolean;
             /**
-             * Network Ids
-             * @description List of network UUIDs (single or multiple)
+             * Dtype
+             * @enum {string}
              */
-            network_ids: string[];
+            dtype: "numeric" | "categorical";
+            horizon: components["schemas"]["MapHorizon"] | null;
+            /** Name */
+            name: string[];
+            /** Source */
+            source: string;
             /**
-             * Parameters
-             * @description Parameters for the statistics method
+             * Step
+             * @enum {string}
              */
-            parameters?: {
+            step: "all" | "M" | "W" | "D" | "snapshot";
+            steps: components["schemas"]["MapFrameSteps"] | null;
+            /** Time Varying */
+            time_varying: boolean;
+            /** Unit */
+            unit: string | null;
+            /** Values */
+            values: (number | string | null)[][];
+        };
+        /**
+         * SubagentDispatchRequest
+         * @description A parent turn's dispatch call, relayed to the back channel to spawn
+         *     the child session.
+         */
+        SubagentDispatchRequest: {
+            /** Call Id */
+            call_id?: string | null;
+            /** Input */
+            input: {
+                [key: string]: unknown;
+            };
+            /** Name */
+            name: string;
+        };
+        /** SubagentDispatchResponse */
+        SubagentDispatchResponse: {
+            /**
+             * Monitor Id
+             * Format: uuid
+             */
+            monitor_id: string;
+            /** Name */
+            name: string;
+            /**
+             * Session Id
+             * Format: uuid
+             */
+            session_id: string;
+            /**
+             * Status
+             * @constant
+             */
+            status: "dispatched";
+        };
+        /**
+         * SubagentInputPart
+         * @description The input a dispatch call handed to a subagent, replayed in the parent turn.
+         */
+        SubagentInputPart: {
+            /** Input */
+            input: {
                 [key: string]: unknown;
             };
             /**
-             * Statistic
-             * @description Statistics method to call
+             * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
-            statistic: "capacity_factor" | "capex" | "curtailment" | "energy_balance" | "expanded_capacity" | "expanded_capex" | "fom" | "installed_capacity" | "installed_capex" | "market_value" | "opex" | "optimal_capacity" | "overnight_cost" | "prices" | "revenue" | "supply" | "system_cost" | "transmission" | "withdrawal";
+            type: "subagent-input";
+        };
+        /**
+         * SubagentOutputPart
+         * @description A subagent's own turn result, the phase 1 ``SubagentEnvelope`` shape
+         *     (``output``, ``error``, ``requests``, ``input_tokens``, ``output_tokens``).
+         */
+        SubagentOutputPart: {
+            /** Envelope */
+            envelope: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "output";
+        };
+        /**
+         * SubagentRefPart
+         * @description A dispatched subagent call as the parent session sees it, a link to
+         *     the child session plus the envelope it resumed with.
+         *
+         *     ``session_id`` and ``envelope`` are null when the settled outcome carries
+         *     neither (an expired watch never learned the child session's outcome).
+         */
+        SubagentRefPart: {
+            /** Envelope */
+            envelope: {
+                [key: string]: unknown;
+            } | null;
+            /** Error */
+            error: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /** Name */
+            name: string;
+            /** Session Id */
+            session_id: string | null;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "finished" | "failed" | "timed_out" | "cancelled";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "subagent-ref";
         };
         /**
          * SubagentSummary
@@ -4916,6 +5797,39 @@ export interface components {
             source: string;
             /** Tools */
             tools: components["schemas"]["ToolSpec"][];
+        };
+        /**
+         * TaskListItem
+         * @description One owned task row in the listing, with its live Prefect-mapped state.
+         */
+        TaskListItem: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Error */
+            error?: string | null;
+            /** Label */
+            label: string;
+            /** Monitored */
+            monitored: boolean;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "PENDING" | "PROGRESS" | "SUCCESS" | "FAILURE" | "REVOKED";
+            /** Task Id */
+            task_id: string;
+        };
+        /**
+         * TaskListResponse
+         * @description The caller's owned background tasks.
+         */
+        TaskListResponse: {
+            /** Data */
+            data: components["schemas"]["TaskListItem"][];
+            meta: components["schemas"]["ListMeta"];
         };
         /**
          * TaskQueuedResponse
@@ -4931,6 +5845,39 @@ export interface components {
             status_url: string;
             /** Task Id */
             task_id: string;
+        };
+        /**
+         * TaskRefPart
+         * @description A watched background task's settled outcome, as the parent session
+         *     sees it, replayed as a chip instead of the model's own text.
+         */
+        TaskRefPart: {
+            /** Error */
+            error: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "finished" | "failed" | "timed_out" | "cancelled";
+            /**
+             * Task Id
+             * Format: uuid
+             */
+            task_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "task-ref";
         };
         /**
          * TaskStatusResponse
@@ -4954,29 +5901,6 @@ export interface components {
             task_id: string;
             /** Total */
             total?: number | null;
-        };
-        /**
-         * TextBlock
-         * @description Narration between the charts.
-         */
-        TextBlock: {
-            /** Id */
-            id: string;
-            /**
-             * Text
-             * @default
-             */
-            text: string;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "text";
-            /**
-             * Width
-             * @default 1
-             */
-            width: number;
         };
         /** TextPart */
         TextPart: {
@@ -5241,11 +6165,40 @@ export interface components {
             path: string;
         };
         /**
+         * WorkflowCatalogEntryResponse
+         * @description One curated workflow, as the model dropdown shows it.
+         *
+         *     Never carries a token value, only the ``private`` flag.
+         */
+        WorkflowCatalogEntryResponse: {
+            /** Display Name */
+            display_name: string;
+            /** Model */
+            model: string;
+            /** Pinned Ref */
+            pinned_ref: string;
+            /** Private */
+            private: boolean;
+            /** Repo Url */
+            repo_url: string;
+        };
+        /**
+         * WorkflowCatalogResponse
+         * @description The curated catalog plus the instance's default workflow.
+         */
+        WorkflowCatalogResponse: {
+            /** Default */
+            default: string;
+            /** Entries */
+            entries: components["schemas"]["WorkflowCatalogEntryResponse"][];
+        };
+        /**
          * WorkspaceCreateRequest
          * @description Create a project workspace by cloning ``workflow`` at ``ref``.
          *
-         *     A falsy ``workflow`` (absent or empty) falls back to the app's default
-         *     workflow on an unpinned project.
+         *     ``workflow`` accepts a catalog model id or an http(s) git URL (unambiguous
+         *     since a URL has a scheme). A falsy value (absent or empty) falls back to
+         *     the app's default workflow on an unpinned project.
          */
         WorkspaceCreateRequest: {
             /** Ref */
@@ -5255,11 +6208,11 @@ export interface components {
         };
         /**
          * WorkspaceStatusResponse
-         * @description Where a project's workflow clone stands, and its pinned workflow.
+         * @description Whether a project's workflow clone exists, and its pinned workflow.
          *
-         *     ``absent`` when no clone was ever requested, ``pending`` while one runs,
-         *     ``ready`` once the checkout exists, ``failed`` when the last attempt
-         *     failed, with the reason in ``error``.
+         *     `pending` while a workflow is pinned but its clone has not landed yet.
+         *     `failed` reports the last clone attempt's error text, and a retry (same
+         *     url, or none) clears it back to `pending` until the clone lands.
          */
         WorkspaceStatusResponse: {
             /** Error */
@@ -5389,46 +6342,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    clear_network_cache_api_v1_admin_cache_networks_delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MessageResponse"];
-                };
-            };
-        };
-    };
-    get_network_cache_stats_api_v1_admin_cache_networks_stats_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["NetworkCacheStatsResponse"];
                 };
             };
         };
@@ -6554,6 +7467,41 @@ export interface operations {
             };
         };
     };
+    create_agent_monitor_api_v1_agent_monitors_post: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentMonitorArm"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_agent_networks_api_v1_agent_networks_get: {
         parameters: {
             query?: never;
@@ -6692,6 +7640,203 @@ export interface operations {
             };
         };
     };
+    query_agent_network_api_v1_agent_networks__network_id__query_post: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path: {
+                network_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentNetworkQuery"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentNetworkQueryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_agent_plot_kinds_api_v1_agent_plots_kinds_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlotKindsResponse"];
+                };
+            };
+        };
+    };
+    render_agent_plot_api_v1_agent_plots_render_post: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlotRenderRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentPlotRenderResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_project_figure_bundle_api_v1_agent_project_figures_post: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_create_project_figure_bundle_api_v1_agent_project_figures_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentFigureBundleResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_project_figure_bundle_api_v1_agent_project_figures__figure_id__get: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path: {
+                figure_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentFigureBundleDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    replace_project_figure_bundle_api_v1_agent_project_figures__figure_id__put: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path: {
+                figure_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_replace_project_figure_bundle_api_v1_agent_project_figures__figure_id__put"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentFigureBundleResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     create_agent_report_api_v1_agent_reports_post: {
         parameters: {
             query?: never;
@@ -6800,6 +7945,8 @@ export interface operations {
             query?: {
                 /** @description JSON filter AST */
                 filter_q?: string | null;
+                /** @description List this message's child sessions instead */
+                parent_message?: string | null;
             };
             header?: never;
             path?: never;
@@ -6842,6 +7989,37 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentSessionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_session_api_v1_agent_sessions__session_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7339,6 +8517,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ToolSpec"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_subagent_dispatch_api_v1_agent_subagents_post: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubagentDispatchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubagentDispatchResponse"];
                 };
             };
             /** @description Validation Error */
@@ -7958,6 +9171,43 @@ export interface operations {
             };
         };
     };
+    get_network_map_frames_api_v1_networks__network_id__map_frames_get: {
+        parameters: {
+            query?: {
+                carrier?: string | null;
+                step?: ("all" | "M" | "W" | "D" | "snapshot") | null;
+                start?: string | null;
+                end?: string | null;
+            };
+            header?: never;
+            path: {
+                /** @description Network UUID */
+                network_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapFramesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_network_map_metrics_api_v1_networks__network_id__map_metrics_get: {
         parameters: {
             query?: {
@@ -7992,7 +9242,109 @@ export interface operations {
             };
         };
     };
-    generate_plot_api_v1_plots_generate_post: {
+    get_network_map_snapshots_api_v1_networks__network_id__map_snapshots_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Network UUID */
+                network_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapSnapshotsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_network_map_sources_api_v1_networks__network_id__map_sources_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Network UUID */
+                network_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapSourcesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_network_map_values_api_v1_networks__network_id__map_values_get: {
+        parameters: {
+            query: {
+                component: string;
+                source: string;
+                step?: ("all" | "M" | "W" | "D" | "snapshot") | null;
+                start?: string | null;
+                end?: string | null;
+            };
+            header?: never;
+            path: {
+                /** @description Network UUID */
+                network_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceValuesResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_plot_batch_api_v1_plots_batch_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -8001,7 +9353,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["PlotParams"];
+                "application/json": components["schemas"]["PlotBatchRequest"];
             };
         };
         responses: {
@@ -8011,7 +9363,60 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TaskQueuedResponse"];
+                    "application/json": components["schemas"]["PlotBatchResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_plot_kinds_api_v1_plots_kinds_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlotKindsResponse"];
+                };
+            };
+        };
+    };
+    post_plot_render_api_v1_plots_render_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlotRenderRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlotRenderResponse"];
                 };
             };
             /** @description Validation Error */
@@ -8394,6 +9799,137 @@ export interface operations {
                 };
                 content: {
                     "text/plain": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_project_figures_api_v1_projects__project_id__figures_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FigureListItemResponse"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_project_figure_api_v1_projects__project_id__figures__figure_id__figure_json_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                figure_id: string;
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_project_figure_meta_api_v1_projects__project_id__figures__figure_id__meta_json_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                figure_id: string;
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    regenerate_project_figure_api_v1_projects__project_id__figures__figure_id__regenerate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                figure_id: string;
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskQueuedResponse"];
                 };
             };
             /** @description Validation Error */
@@ -8792,8 +10328,6 @@ export interface operations {
     list_reports_api_v1_reports__get: {
         parameters: {
             query?: {
-                /** @description Network the reports are about */
-                network_id?: string | null;
                 /** @description JSON filter AST */
                 filter_q?: string | null;
             };
@@ -8809,7 +10343,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ReportResponse"][];
+                    "application/json": components["schemas"]["ReportListItem"][];
                 };
             };
             /** @description Validation Error */
@@ -9362,18 +10896,14 @@ export interface operations {
             };
         };
     };
-    get_statistics_api_v1_statistics__post: {
+    list_tasks_api_v1_tasks__get: {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["StatisticsParams"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -9381,49 +10911,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TaskQueuedResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_statistics_batch_api_v1_statistics_batch_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["BatchStatisticsParams"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TaskQueuedResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["TaskListResponse"];
                 };
             };
         };
@@ -9459,6 +10947,37 @@ export interface operations {
             };
         };
     };
+    cancel_task_api_v1_tasks__task_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_version_api_v1_version__get: {
         parameters: {
             query?: never;
@@ -9475,6 +10994,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VersionResponse"];
+                };
+            };
+        };
+    };
+    list_workflows_api_v1_workflows__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowCatalogResponse"];
                 };
             };
         };

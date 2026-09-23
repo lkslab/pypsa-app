@@ -363,6 +363,30 @@ def _dtype_name(dtype: object) -> str:
     return _DTYPE_NAMES.get(base, base.lower())
 
 
+class SourceSpec(TypedDict):
+    """One manifest-declared input attribute, in record.py's own vocabulary.
+
+    `datarecord.AttributeSpec` never leaves this module, a caller building a
+    source catalog gets this instead.
+
+    `dtype` is the DuckDB type the record door actually serves for the
+    attribute - `"DOUBLE"` for a varying one, since `attribute()`'s long view
+    always casts `value` to DOUBLE regardless of what the manifest declares.
+    `time_varying` is whether the manifest declares any dims for the
+    attribute (a long input row rather than a wide static column).
+    `connection` is whether it is scoped to a component's connection (a port)
+    rather than the component itself, e.g. a `Link`'s per-port `efficiency`.
+    Non-finite defaults (`inf` capacity bounds) pass through as-is, cleaning
+    one for a response is the caller's job.
+    """
+
+    dtype: str
+    default: Any
+    unit: str | None
+    time_varying: bool
+    connection: bool
+
+
 class RecordSQL:
     """Named DuckDB views over one record, for callers that write their own SQL.
 
@@ -373,6 +397,7 @@ class RecordSQL:
 
     def __init__(self, record: DirectoryRecord) -> None:
         self._record = record
+        self.con = record.con
         self.components = frozenset(record.components)
         self.connections = frozenset(record.connections)
         self.outputs = frozenset(record.outputs)
@@ -385,6 +410,47 @@ class RecordSQL:
         Raises `ComponentNotFoundError` when the record holds no such component.
         """
         return self._member_view("static", component, self._record.components)
+
+    def attribute_specs(self, component: str) -> dict[str, SourceSpec]:
+        """The manifest's declared input-attribute specs for `component`.
+
+        `{}` for a type the manifest does not declare - an absent
+        declaration, not an error, since a source catalog build asks every
+        component type in turn.
+
+        A varying attribute's `dtype` is `"DOUBLE"` regardless of what the
+        manifest declares, since `attribute()`'s long view always casts
+        `value` to DOUBLE (PyPSA's registry declares some varying attributes,
+        e.g. `efficiency`, as `"static or series"`, which reaches the
+        manifest as VARCHAR even though the long view never serves a string).
+        """
+        return {
+            attribute: {
+                "dtype": "DOUBLE" if spec.varying else spec.dtype,
+                "default": spec.default,
+                "unit": spec.unit,
+                "time_varying": spec.varying,
+                "connection": spec.bus == "connection",
+            }
+            for attribute, spec in self._record.schema.attributes.get(
+                component, {}
+            ).items()
+        }
+
+    def static_columns(self, component: str) -> dict[str, str]:
+        """`component`'s static frame, column name to DuckDB type.
+
+        Bookkeeping columns (`name`, `scenario`, `order_key`) are how a
+        record files a row, not attributes of the component, and are
+        excluded. Raises `ComponentNotFoundError` like `static()`.
+        """
+        view = self.static(component)
+        relation = cast("DuckDBPyRelation", self._record.con.table(view))
+        return {
+            name: str(dtype)
+            for name, dtype in zip(relation.columns, relation.types, strict=True)
+            if name != _NAME_COLUMN and name not in _BOOKKEEPING_COLUMNS
+        }
 
     def connections_of(self, component: str) -> str:
         """The `conn_<component>` view name, the component's connection rows.
@@ -417,6 +483,55 @@ class RecordSQL:
         except Exception as exc:
             msg = "the record could not be queried"
             raise RecordError(msg) from exc
+
+    @property
+    def snapshot_axis(self) -> str:
+        """The `dim_snapshot` view name, the record's whole snapshot axis.
+
+        One column, `snapshot`. Created lazily like the others.
+        """
+        view = "dim_snapshot"
+        if view not in self._views:
+            relation = cast(
+                "DuckDBPyRelation", self._record.dims["snapshot"].to_native()
+            )
+            relation.project("snapshot").create_view(view)
+            self._views.add(view)
+        return view
+
+    @property
+    def snapshot_is_timestamp(self) -> bool:
+        """Whether the snapshot axis' DuckDB column type is a TIMESTAMP variant."""
+        relation = cast("DuckDBPyRelation", self._record.dims["snapshot"].to_native())
+        dtype = str(relation.types[relation.columns.index("snapshot")])
+        return dtype.upper().startswith("TIMESTAMP")
+
+    def materialize_views(self) -> list[str]:
+        """Create every view this record can serve, and return their names sorted.
+
+        Static and connection views for every component type, `output_<a>`
+        for every attribute the record holds results for, `input_<a>` for
+        every attribute any component's manifest declares as time-varying,
+        and the snapshot axis - all up front, so a caller writing its own SQL
+        (or a DuckDB error naming an unknown view) sees the whole schema
+        rather than only the views an earlier lookup happened to create.
+        """
+        for component in self.components:
+            self.static(component)
+        for component in self.connections:
+            self.connections_of(component)
+        for name in self.outputs:
+            self.output(name)
+        varying = {
+            attribute
+            for component in self.components | self.connections
+            for attribute, spec in self.attribute_specs(component).items()
+            if spec["time_varying"]
+        }
+        for attribute in varying:
+            self.attribute(attribute)
+        _ = self.snapshot_axis
+        return sorted(self._views)
 
     def _member_view(self, prefix: str, component: str, frames: LazyFrames) -> str:
         view = f"{prefix}_{component}"

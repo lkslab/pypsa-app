@@ -1,153 +1,129 @@
-"""Reports: their default content, and the network associations behind them.
+"""Reports: owns the row+file invariant, plus response assembly.
 
-Server-side rather than in the frontend, so every client — and every future one —
-opens the same document, and so a report created by the API is complete.
+The row carries metadata and the concurrency token. The markdown body lives in
+a workdir file (`projects.workdir.report_file_path`), read only where a caller
+actually needs the text. Create, save and delete all touch both the row and
+the file, so they live here rather than in the routes, which stay thin
+dependency/response wiring.
 """
 
 from __future__ import annotations
 
-import uuid
+import logging
 from typing import TYPE_CHECKING
-from uuid import uuid4
 
-from pypsa_app.backend.models import Report, report_networks
-from pypsa_app.backend.schemas.report import (
-    ChartBlock,
-    KpiBlock,
-    ReportContent,
-    ReportResponse,
-    Section,
+from pypsa_app.backend.models import Report, utcnow
+from pypsa_app.backend.schemas.report import ReportListItem, ReportResponse
+from pypsa_app.backend.services.projects.workdir import (
+    delete_report_file,
+    read_report_file,
+    write_report_file,
 )
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from pypsa_app.backend.models import Project, ProjectRole
     from pypsa_app.backend.policy import Access
-    from pypsa_app.backend.utils.allowlists import StatisticName
+
+logger = logging.getLogger(__name__)
 
 
-def report_response(report: Report, access: Access) -> ReportResponse:
-    """A report's response, stamped with the access it was resolved under.
-
-    ``access.role`` is only ``None`` before any access check runs, which
+def _role(access: Access) -> ProjectRole:
+    """``access.role`` is only ``None`` before any access check runs, which
     never happens here because every caller already resolved the access
     that reached this report.
     """
     role = access.role
     if role is None:  # pragma: no cover, access is always resolved by this point
-        msg = "report_response called without a resolved role"
+        msg = "report response built without a resolved role"
         raise AssertionError(msg)
-    return ReportResponse(
+    return role
+
+
+def report_list_item(report: Report, access: Access) -> ReportListItem:
+    """A report's list entry, stamped with the access it was resolved under.
+    No file read: a list never needs the markdown body.
+    """
+    return ReportListItem(
         id=report.id,
         name=report.name,
-        network_ids=report.network_ids,
-        content=ReportContent.model_validate(report.content),
         project_id=report.project_id,
-        effective_role=role,
+        effective_role=_role(access),
         created_at=report.created_at,
         updated_at=report.updated_at,
     )
 
 
-def _bar(statistic: StatisticName, title: str) -> ChartBlock:
-    return ChartBlock(
-        type="chart",
-        id=uuid4().hex[:8],
-        title=title,
-        statistic=statistic,
-        viz="bar",
-        parameters={"groupby": ["carrier"], "nice_names": True},
-        width=0.5,
+def report_response(report: Report, access: Access) -> ReportResponse:
+    """A report's full response, its markdown read from the workdir file."""
+    return ReportResponse(
+        id=report.id,
+        name=report.name,
+        project_id=report.project_id,
+        markdown=read_report_file(report.project, report.id),
+        effective_role=_role(access),
+        created_at=report.created_at,
+        updated_at=report.updated_at,
     )
 
 
-def default_report_content() -> ReportContent:
-    """Capacity, then dispatch, then costs, the order the story is told in."""
-    return ReportContent(
-        sections=[
-            Section(
-                id=uuid4().hex[:8],
-                title="Headlines",
-                blocks=[
-                    KpiBlock(
-                        type="kpi",
-                        id=uuid4().hex[:8],
-                        title="Optimal Capacity",
-                        statistic="optimal_capacity",
-                        unit="MW",
-                        width=0.33,
-                    ),
-                    KpiBlock(
-                        type="kpi",
-                        id=uuid4().hex[:8],
-                        title="System Cost",
-                        statistic="system_cost",
-                        unit="EUR",
-                        width=0.33,
-                    ),
-                    KpiBlock(
-                        type="kpi",
-                        id=uuid4().hex[:8],
-                        title="Curtailment",
-                        statistic="curtailment",
-                        unit="MWh",
-                        width=0.33,
-                    ),
-                ],
-            ),
-            Section(
-                id=uuid4().hex[:8],
-                title="Capacity",
-                blocks=[
-                    _bar("optimal_capacity", "Optimal capacity by carrier"),
-                    _bar("installed_capacity", "Installed capacity by carrier"),
-                ],
-            ),
-            Section(
-                id=uuid4().hex[:8],
-                title="Dispatch",
-                blocks=[
-                    ChartBlock(
-                        type="chart",
-                        id=uuid4().hex[:8],
-                        title="Energy balance over time",
-                        statistic="energy_balance",
-                        viz="area",
-                        parameters={
-                            "groupby": ["carrier"],
-                            "aggregate_time": False,
-                            "nice_names": True,
-                        },
-                        width=1.0,
-                    )
-                ],
-            ),
-            Section(
-                id=uuid4().hex[:8],
-                title="Costs",
-                blocks=[
-                    _bar("capex", "Capital expenditure by carrier"),
-                    _bar("opex", "Operational expenditure by carrier"),
-                ],
-            ),
-        ],
-    )
+def create_report(db: Session, project: Project, name: str, markdown: str) -> Report:
+    """Create a report row and its markdown file as one unit.
 
-
-def set_report_networks(
-    db: Session, report: Report, network_ids: list[uuid.UUID]
-) -> None:
-    """Replace a report's association rows, keeping the caller's order as position.
-
-    A plain secondary relationship cannot fill ``position``, so the rows are
-    written by hand.
+    Flushes first to assign the id inside the still-open transaction, writes
+    the file, then commits — a file-write failure rolls the row back with it
+    instead of leaving a committed row with no file behind it.
     """
-    db.execute(report_networks.delete().where(report_networks.c.report_id == report.id))
-    if network_ids:
-        db.execute(
-            report_networks.insert(),
-            [
-                {"report_id": report.id, "network_id": nid, "position": i}
-                for i, nid in enumerate(network_ids)
-            ],
+    report = Report(project_id=project.id, name=name)
+    db.add(report)
+    db.flush()
+    write_report_file(project, report.id, markdown)
+    db.commit()
+    db.refresh(report)
+    return report
+
+
+def save_report(
+    db: Session, report: Report, *, name: str | None, markdown: str | None
+) -> Report:
+    """Apply a validated name/markdown update, then stamp and commit.
+
+    The concurrency-token check and its 409 stay at the route (the sanctioned
+    `HTTPException` site): by the time this runs the write has already been
+    decided.
+    """
+    if name is not None:
+        report.name = name
+    if markdown is not None:
+        write_report_file(report.project, report.id, markdown)
+    # Stamped by hand rather than relying on the ORM's onupdate: a
+    # markdown-only save touches no mapped column, so no UPDATE (and no
+    # onupdate) would fire.
+    report.updated_at = utcnow()
+    db.commit()
+    db.refresh(report)
+    return report
+
+
+def delete_report(db: Session, report: Report) -> None:
+    """Delete a report's row, commit, then its file.
+
+    Project and id are captured before the delete: the ORM instance's
+    attributes are unusable once it's gone from the session. The file removal
+    is best-effort: the row is already gone and committed by the time it
+    runs, so a filesystem failure here (permissions, a vanished mount) must
+    not turn an otherwise-successful delete into a 500 — it's logged instead.
+    """
+    project = report.project
+    report_id = report.id
+    db.delete(report)
+    db.commit()
+    try:
+        delete_report_file(project, report_id)
+    except OSError:
+        logger.warning(
+            "Could not remove report file after deleting its row",
+            extra={"report_id": str(report_id)},
+            exc_info=True,
         )

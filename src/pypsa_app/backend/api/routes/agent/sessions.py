@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from agent.inventory import ToolSpec
+from agent.contract import ToolSpec
 from pypsa_app.backend.api.deps import (
     get_active_user,
     get_db,
@@ -27,8 +27,8 @@ from pypsa_app.backend.models import (
     AgentMessage,
     AgentSession,
     ProjectRole,
-    Run,
     User,
+    utcnow,
 )
 from pypsa_app.backend.referee.verdict import Stage
 from pypsa_app.backend.schemas.agent import (
@@ -39,7 +39,6 @@ from pypsa_app.backend.schemas.agent import (
     AgentSessionResponse,
     AgentSessionUpdate,
     FigureRenderFailure,
-    PendingRun,
     SkillActivate,
     ToolCallDetail,
     TurnStartedResponse,
@@ -66,18 +65,18 @@ from pypsa_app.backend.services.agent.knowledge_docs import (
     session_subagents,
     session_tools,
 )
+from pypsa_app.backend.services.agent.monitors import active_monitors
 from pypsa_app.backend.services.agent.session import (
     activate_skill as activate_skill_service,
 )
 from pypsa_app.backend.services.agent.session import (
+    cancel_session_turns,
     delete_agent_session,
     find_tool_call,
-    open_turn,
 )
 from pypsa_app.backend.services.agent.stage import session_stage
-from pypsa_app.backend.services.agent.turns import TurnRegistry
-from pypsa_app.backend.services.project_workdir import create_session_dir, project_dir
-from pypsa_app.backend.services.run_status import TERMINAL_STATUSES
+from pypsa_app.backend.services.agent.turns import TurnRegistry, open_turn
+from pypsa_app.backend.services.projects.workdir import create_session_dir, project_dir
 
 router = APIRouter()
 
@@ -100,50 +99,46 @@ def _validated_model(db: Session, model: str | None, user_id: uuid.UUID) -> str 
     return model
 
 
-def _pending_runs(
-    db: Session, session_ids: list[uuid.UUID]
-) -> dict[uuid.UUID, PendingRun]:
-    """One query mapping each session to its in-flight run, at most one apiece."""
-    if not session_ids:
-        return {}
-    rows = db.execute(
-        select(Run.agent_session_id, Run.id, Run.status)
-        .where(
-            Run.agent_session_id.in_(session_ids),
-            Run.status.notin_(TERMINAL_STATUSES),
-            Run.agent_resumed.is_(False),
-        )
-        # Newest first, so the first row per session is the one kept below. One
-        # in-flight run per session by the one-active-run rule, so this only
-        # decides the tie if that ever fails to hold.
-        .order_by(Run.created_at.desc())
-    ).all()
-    pending: dict[uuid.UUID, PendingRun] = {}
-    for sid, run_id, status in rows:
-        pending.setdefault(sid, PendingRun(run_id=run_id, status=status.value))
-    return pending
-
-
 @router.get("/sessions/")
 def list_sessions(
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
     filter_q: Annotated[str | None, Query(description="JSON filter AST")] = None,
+    parent_message: Annotated[
+        uuid.UUID | None,
+        Query(description="List this message's child sessions instead"),
+    ] = None,
 ) -> list[AgentSessionResponse]:
     query = select(AgentSession).where(AgentSession.user_id == user.id)
+    if parent_message is None:
+        query = query.where(AgentSession.parent_message_id.is_(None))
+    else:
+        query = query.where(AgentSession.parent_message_id == parent_message)
     query = apply_filter_to_query(
         query,
         filter_q,
         {"project": FieldSpec(AgentSession.project_id, project_coercer)},
     )
     sessions = list(db.scalars(query.order_by(AgentSession.updated_at.desc())))
-    pending = _pending_runs(db, [s.id for s in sessions])
+    monitors_by_session = active_monitors(db, [s.id for s in sessions])
     responses = []
     for session in sessions:
         response = AgentSessionResponse.model_validate(session)
-        response.pending_run = pending.get(session.id)
+        response.monitors = monitors_by_session.get(session.id, [])
         responses.append(response)
     return responses
+
+
+@router.get("/sessions/{session_id}")
+def get_session(
+    session_id: uuid.UUID,
+    db: Annotated[Session, Depends(get_db)],
+    user: Annotated[User, Depends(get_active_user)],
+) -> AgentSessionResponse:
+    session = _own_session(db, user, session_id)
+    response = AgentSessionResponse.model_validate(session)
+    response.monitors = active_monitors(db, [session.id]).get(session.id, [])
+    return response
 
 
 @router.post("/sessions/", response_model=AgentSessionResponse, status_code=201)
@@ -170,7 +165,7 @@ def create_session(
     db.commit()
     db.refresh(session)
     create_session_dir(project, session.id)
-    ensure_specs(project, session.id)
+    ensure_specs(db, session)
     return session
 
 
@@ -219,12 +214,15 @@ def activate_skill(
 
 
 @router.delete("/sessions/{session_id}", status_code=204)
-def delete_session(
+async def delete_session(
     session_id: uuid.UUID,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
+    turns: Annotated[TurnRegistry, Depends(get_turn_registry)],
 ) -> None:
-    delete_agent_session(_own_session(db, user, session_id), db)
+    """Async so task.cancel() runs on the event loop that owns the task,
+    same reason as the cancel route above."""
+    delete_agent_session(_own_session(db, user, session_id), db, turns)
 
 
 @router.get(
@@ -312,7 +310,7 @@ def check_session_artifacts(
     session = _own_session(db, user, session_id)
     run_prefixes = oracle_run_ids(db, session.id) if stage == "post-oracle" else []
     try:
-        verdicts = check_artifacts(session.project, session.id, stage)
+        verdicts = check_artifacts(db, session, stage)
     except ArtifactError as exc:
         raise HTTPException(422, str(exc)) from exc
     report = verdicts["report.md"]
@@ -339,12 +337,7 @@ def get_session_artifact(
     A fresh report.md/specs.yaml stay unwritten.
     """
     session = _own_session(db, user, session_id)
-    try:
-        content = peek_artifact(session.project, session.id, name)
-    except ArtifactError as exc:
-        raise HTTPException(404, "Unknown artifact") from exc
-    if content is None:
-        raise HTTPException(404, f"{name} does not exist yet")
+    content = peek_artifact(db, session, name)
     return ArtifactContent(name=name, content=content)
 
 
@@ -432,6 +425,7 @@ async def post_message(
         model=session.model,
         instructions=session.instructions,
         active_skill=session.active_skill,
+        monitors=opened.monitors,
         # In local mode the back-channel dials the address the browser reached
         # the app on, since no app URL is configured there.
         app_url=str(request.base_url).rstrip("/"),
@@ -463,6 +457,7 @@ def stream_events(
     buffer = turns.get_buffer(message)
     if buffer is None and row.status == "streaming":
         row.status = "interrupted"
+        row.completed_at = utcnow()
         db.commit()
 
     async def generate() -> AsyncIterator[str]:
@@ -484,7 +479,5 @@ async def cancel(
 ) -> dict[str, bool]:
     """Async so task.cancel() runs on the event loop that owns the task."""
     session = _own_session(db, user, session_id)
-    cancelled = any(
-        turns.cancel(m.id) for m in session.messages if m.status == "streaming"
-    )
+    cancelled = cancel_session_turns(db, session, turns)
     return {"cancelled": cancelled}

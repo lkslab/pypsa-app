@@ -20,9 +20,9 @@ from typing import TYPE_CHECKING
 import httpx
 import pytest
 
-from pypsa_app.backend.services.compute import ComputeError, JobNotFoundError
-from pypsa_app.backend.services.compute.http import HttpComputeBackend
-from pypsa_app.backend.services.compute.local import LocalComputeBackend
+from pypsa_app.backend.services.runs.compute import ComputeError, JobNotFoundError
+from pypsa_app.backend.services.runs.compute.http import HttpComputeBackend
+from pypsa_app.backend.services.runs.compute.local import LocalComputeBackend
 from snakedispatch.backend import ShellBackend, build_backend
 from snakedispatch.config import LauncherConfig
 from snakedispatch.main import create_app
@@ -36,7 +36,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-    from pypsa_app.backend.services.compute import ComputeBackend
+    from pypsa_app.backend.services.runs.compute import ComputeBackend
     from snakedispatch.models import JobStatusResponse
 
 JOB_ID = "job-1"

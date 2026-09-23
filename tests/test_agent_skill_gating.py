@@ -57,6 +57,10 @@ BOB_PROJECT_TOOLS = {
     "list_workflow_configs",
     "create_workspace",
     "workspace_status",
+    "monitor",
+    "query_network",
+    "list_plots",
+    "render_plot",
     "plot_network",
     "compile_report",
 }

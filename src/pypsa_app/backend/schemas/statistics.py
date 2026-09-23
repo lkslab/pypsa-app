@@ -1,3 +1,5 @@
+"""Request and result shapes of the agent's per-network statistics batch."""
+
 from typing import Any
 
 from pydantic import BaseModel, Field

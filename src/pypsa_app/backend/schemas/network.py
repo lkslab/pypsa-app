@@ -1,7 +1,7 @@
 """Network response schemas"""
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, model_validator
@@ -121,6 +121,7 @@ class MapEdges(BaseModel):
     y1: list[float]
     capacity: list[float | None]
     length: list[float | None]
+    geometry: list[list[list[float]] | None]
 
 
 class MapUnitGroup(BaseModel):
@@ -139,7 +140,10 @@ class MapConversion(BaseModel):
 
 
 class MapGeoResponse(BaseModel):
-    """The map lens' payload for one bus carrier. See `services.map_geo.network_map`."""
+    """The map lens' payload for one bus carrier.
+
+    See `services.statistics.geo.network_map`.
+    """
 
     carrier: str | None
     carriers: list[MapCarrier]
@@ -171,7 +175,7 @@ class MapBranchMetrics(BaseModel):
 class MapMetricsResponse(BaseModel):
     """Capacity statistics for one bus carrier.
 
-    See `services.map_metrics.network_map_metrics`.
+    See `services.statistics.metrics.network_map_metrics`.
     """
 
     carrier: str | None
@@ -180,3 +184,104 @@ class MapMetricsResponse(BaseModel):
     transmission_carriers: list[str]
     buses: MapBusMetrics
     branches: MapBranchMetrics
+
+
+class MapHorizon(BaseModel):
+    start: str
+    end: str
+    count: int
+
+
+class MapFrameSteps(BaseModel):
+    start: list[str]
+    weight: list[float]
+
+
+class MapFrameBuses(BaseModel):
+    bus: list[str]
+    carrier: list[str]
+    energy: list[list[float | None]]  # energy[k][j]: step k, row j
+
+
+class MapFrameBranches(BaseModel):
+    name: list[str]
+    component: list[str]
+    carrier: list[str | None]
+    flow: list[list[float | None]]  # flow[k][i]: step k, row i
+
+
+class MapFramesResponse(BaseModel):
+    """Time-varying energy balance and flow for one bus carrier, per step.
+
+    See `services.statistics.frames.network_map_frames`.
+    """
+
+    carrier: str | None
+    has_results: bool
+    datetime: bool
+    step: Literal["all", "M", "W", "D", "snapshot"]
+    units: dict[str, str]
+    horizon: MapHorizon | None
+    transmission_carriers: list[str]
+    steps: MapFrameSteps
+    buses: MapFrameBuses
+    branches: MapFrameBranches
+
+
+class MapSnapshotsResponse(BaseModel):
+    """The whole snapshot axis, raw values ascending, plus its horizon.
+
+    See `services.statistics.time.network_map_snapshots`.
+    """
+
+    datetime: bool
+    horizon: MapHorizon | None
+    snapshots: list[str]
+
+
+class SourceEntry(BaseModel):
+    """One selectable map source, catalog metadata only - no values.
+
+    See `services.map.catalog.SourceEntry`.
+    """
+
+    name: str
+    location: Literal["statistic", "static", "input", "output"]
+    unit: str | None
+    default: float | str | bool | None
+    dtype: Literal["numeric", "categorical"]
+    signed: bool
+    time_varying: bool
+    aggregation: Literal["sum", "mean"] | None
+    needs_results: bool
+
+
+class MapSourcesResponse(BaseModel):
+    """The whole map source catalog for one network: statistics plus columns.
+
+    See `services.map.catalog.network_map_sources`.
+    """
+
+    has_results: bool
+    statistics: dict[str, list[SourceEntry]]
+    columns: dict[str, list[SourceEntry]]
+
+
+class SourceValuesResponse(BaseModel):
+    """One source's actual per-member (and, if time-varying, per-step) data.
+
+    See `services.map.catalog.network_source_values`.
+    """
+
+    component: str
+    source: str
+    unit: str | None
+    dtype: Literal["numeric", "categorical"]
+    time_varying: bool
+    aggregation: Literal["sum", "mean"] | None
+    datetime: bool
+    step: Literal["all", "M", "W", "D", "snapshot"]
+    horizon: MapHorizon | None
+    steps: MapFrameSteps | None
+    name: list[str]
+    values: list[list[float | str | None]]
