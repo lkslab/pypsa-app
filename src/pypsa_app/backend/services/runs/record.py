@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
-from pypsa_app.backend.models import Run, RunJob, RunJobStatus
+from pypsa_app.backend.models import Run, RunJob, RunJobCache, RunJobStatus
 from pypsa_app.backend.schemas.run import RuleAggregate, RunJobResponse, RunJobsResponse
 
 if TYPE_CHECKING:
@@ -36,6 +36,11 @@ if TYPE_CHECKING:
 # `finished_at` yet (should not happen for a FAILED job, but never raise
 # over it).
 _EPOCH = datetime(1970, 1, 1)  # noqa: DTZ001 naive, matching the TIMESTAMP columns
+
+# Lowercase wire values (the plugin's `cache` field) to the upper-case StrEnum
+# members the row stores; any other value (including a missing key) is left
+# for the caller to treat as "leave the column untouched".
+_CACHE_OUTCOMES = {"hit": RunJobCache.HIT, "stored": RunJobCache.STORED}
 
 
 def _parse_ts(value: object) -> datetime | None:
@@ -121,6 +126,10 @@ class _EventProjector:
         row.shellcmd = event.get("shellcmd")
         row.log_path = _first_log_path(event.get("log"))
         row.benchmark_path = event.get("benchmark")
+        reason = event.get("reason")
+        row.reason = (
+            reason if reason is None or isinstance(reason, str) else str(reason)
+        )
 
     def _apply_job_started(self, event: RunEvent) -> None:
         ts = _parse_ts(event.get("ts"))
@@ -139,6 +148,12 @@ class _EventProjector:
         row = self._row(jobid)
         row.status = RunJobStatus.COMPLETED
         row.finished_at = ts
+        cache_value = event.get("cache")
+        cache = (
+            _CACHE_OUTCOMES.get(cache_value) if isinstance(cache_value, str) else None
+        )
+        if cache is not None:
+            row.cache = cache
         # Only computed from the started/finished delta when a `benchmark`
         # for this job has not already set a more precise value, this batch
         # or an earlier one (the plugin always emits `benchmark`, when it
@@ -261,6 +276,7 @@ def rule_aggregates(jobs: Sequence[RunJob]) -> list[RuleAggregate]:
                 peak_rss_mb=max(rss) if rss else None,
                 cpu_seconds=sum(cpu) if cpu else None,
                 mem_mb_requested_max=max(mem_requested) if mem_requested else None,
+                cached=sum(1 for job in rule_jobs if job.cache == RunJobCache.HIT),
             )
         )
     return aggregates

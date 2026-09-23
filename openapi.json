@@ -5139,6 +5139,10 @@
    "RuleAggregate": {
     "description": "Per-rule roll-up of a run's job rows.",
     "properties": {
+     "cached": {
+      "title": "Cached",
+      "type": "integer"
+     },
      "completed": {
       "title": "Completed",
       "type": "integer"
@@ -5215,7 +5219,8 @@
      "rule",
      "jobs",
      "completed",
-     "failed"
+     "failed",
+     "cached"
     ],
     "title": "RuleAggregate",
     "type": "object"
@@ -5306,6 +5311,15 @@
     "title": "RunCreate",
     "type": "object"
    },
+   "RunJobCache": {
+    "description": "Whether a completed job reused or populated Snakemake's job cache.",
+    "enum": [
+     "HIT",
+     "STORED"
+    ],
+    "title": "RunJobCache",
+    "type": "string"
+   },
    "RunJobFailure": {
     "description": "Summary of a run's earliest failed job, surfaced on ``RunResponse``.\n\n``from_attributes`` so it validates straight off a ``RunJob`` ORM row\n(``Run.failed_job``'s return type), field-for-field the same names as\n``RunJobResponse``.",
     "properties": {
@@ -5384,6 +5398,16 @@
       ],
       "title": "Benchmark Path"
      },
+     "cache": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RunJobCache"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "cpu_seconds": {
       "anyOf": [
        {
@@ -5461,6 +5485,17 @@
        }
       ],
       "title": "Max Rss Mb"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reason"
      },
      "resources": {
       "anyOf": [

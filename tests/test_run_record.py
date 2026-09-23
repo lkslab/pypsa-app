@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import Project, Run, RunJobStatus, RunStatus
+from pypsa_app.backend.models import Project, Run, RunJobCache, RunJobStatus, RunStatus
 from pypsa_app.backend.services.runs.record import (
     apply_events,
     failed_job_of,
@@ -284,6 +284,93 @@ class TestApplyEventsBenchmark:
         assert job.wall_seconds == 12.5
 
 
+class TestApplyEventsCacheAndReason:
+    def test_job_finished_with_cache_hit_sets_hit(self, db: Session) -> None:
+        run = _run(db)
+        events = [
+            {"event": "job_info", "jobid": 1, "rule": "solve"},
+            {"event": "job_finished", "jobid": 1, "cache": "hit"},
+        ]
+        apply_events(db, run, events)
+        db.commit()
+
+        (job,) = job_rows(db, run.id)
+        assert job.cache == RunJobCache.HIT
+
+    def test_job_finished_with_cache_stored_sets_stored(self, db: Session) -> None:
+        run = _run(db)
+        events = [
+            {"event": "job_info", "jobid": 1, "rule": "solve"},
+            {"event": "job_finished", "jobid": 1, "cache": "stored"},
+        ]
+        apply_events(db, run, events)
+        db.commit()
+
+        (job,) = job_rows(db, run.id)
+        assert job.cache == RunJobCache.STORED
+
+    def test_job_finished_without_cache_key_leaves_cache_none(
+        self, db: Session
+    ) -> None:
+        run = _run(db)
+        events = [
+            {"event": "job_info", "jobid": 1, "rule": "solve"},
+            {"event": "job_finished", "jobid": 1},
+        ]
+        apply_events(db, run, events)
+        db.commit()
+
+        (job,) = job_rows(db, run.id)
+        assert job.cache is None
+
+    def test_job_finished_with_unknown_cache_value_leaves_cache_none(
+        self, db: Session
+    ) -> None:
+        run = _run(db)
+        events = [
+            {"event": "job_info", "jobid": 1, "rule": "solve"},
+            {"event": "job_finished", "jobid": 1, "cache": "bogus"},
+        ]
+        apply_events(db, run, events)
+        db.commit()
+
+        (job,) = job_rows(db, run.id)
+        assert job.cache is None
+
+    def test_job_info_reason_lands_on_the_row(self, db: Session) -> None:
+        run = _run(db)
+        events = [
+            {
+                "event": "job_info",
+                "jobid": 1,
+                "rule": "solve",
+                "reason": "Missing output files",
+            },
+        ]
+        apply_events(db, run, events)
+        db.commit()
+
+        (job,) = job_rows(db, run.id)
+        assert job.reason == "Missing output files"
+
+    def test_replaying_cache_and_reason_events_twice_is_idempotent(
+        self, db: Session
+    ) -> None:
+        run = _run(db)
+        events = [
+            {"event": "job_info", "jobid": 1, "rule": "solve", "reason": "Rule solve"},
+            {"event": "job_finished", "jobid": 1, "cache": "hit"},
+        ]
+        apply_events(db, run, events)
+        db.commit()
+        apply_events(db, run, events)
+        db.commit()
+
+        (job,) = job_rows(db, run.id)
+        assert job.cache == RunJobCache.HIT
+        assert job.reason == "Rule solve"
+
+
 class TestRuleAggregates:
     def test_counts_max_sums_and_requested_memory(self, db: Session) -> None:
         run = _run(db)
@@ -327,6 +414,24 @@ class TestRuleAggregates:
         assert aggregate.peak_rss_mb == 50.0
         assert aggregate.cpu_seconds == 20.0
         assert aggregate.mem_mb_requested_max == 2000
+        assert aggregate.cached == 0
+
+    def test_cached_counts_only_hit_rows(self, db: Session) -> None:
+        run = _run(db)
+        events = [
+            {"event": "job_info", "jobid": 1, "rule": "solve"},
+            {"event": "job_info", "jobid": 2, "rule": "solve"},
+            {"event": "job_info", "jobid": 3, "rule": "solve"},
+            {"event": "job_finished", "jobid": 1, "cache": "hit"},
+            {"event": "job_finished", "jobid": 2, "cache": "stored"},
+            {"event": "job_finished", "jobid": 3},
+        ]
+        apply_events(db, run, events)
+        db.commit()
+
+        jobs = job_rows(db, run.id)
+        (aggregate,) = rule_aggregates(jobs)
+        assert aggregate.cached == 1
 
 
 class TestFailedJobOf:
