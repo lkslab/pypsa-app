@@ -165,7 +165,7 @@ describe("AtMenu", () => {
     // `Running` also labels the RunStatusDot's own <svg><title>, so scope to the meta span.
     expect(screen.getByText("Running", { selector: "span" })).toBeTruthy()
     expect(screen.getByText("from run")).toBeTruthy()
-    expect(screen.getByText(/^updated /)).toBeTruthy()
+    expect(screen.getByText(/ago$/)).toBeTruthy()
   })
 
   it("a run row's RunStatusDot renders", async () => {

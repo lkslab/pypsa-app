@@ -50,13 +50,13 @@ export function AtMenu({ items, selectedIndex, onHighlight, onSelect }: Suggesti
                   onMouseEnter={() => onHighlight(itemIndex)}
                   onClick={() => onSelect(item)}
                   className={cn(
-                    "flex w-full cursor-default items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-hidden select-none",
+                    "flex w-full cursor-default items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-hidden select-none pointer-coarse:min-h-11",
                     highlighted && "bg-muted text-foreground",
                   )}
                 >
                   {itemIcon(item)}
-                  <span className="flex-1 truncate">{item.label}</span>
-                  <span className="text-xs whitespace-nowrap text-muted-foreground">{item.meta}</span>
+                  <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                  <span className="max-w-28 shrink truncate text-xs text-muted-foreground">{item.meta}</span>
                 </button>
               )
             })}

@@ -126,7 +126,7 @@ describe("fetchAtItems", () => {
       kind: "report",
       id: "rep1",
       label: "CO2 targets",
-      meta: expect.stringMatching(/^updated /),
+      meta: expect.stringMatching(/ago$/),
     })
   })
 

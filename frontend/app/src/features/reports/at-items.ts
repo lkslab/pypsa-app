@@ -103,7 +103,7 @@ async function fetchReportItems(projectId: string, query: string, signal?: Abort
       // A list row is a `ReportListItem`, not the `ReportResponse` `KINDS.report.label`
       // expects (it lacks `markdown`), so this stays its own one-liner.
       label: r.name,
-      meta: `updated ${formatRelative(r.updated_at)}`,
+      meta: formatRelative(r.updated_at),
     }))
 }
 
