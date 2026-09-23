@@ -3,18 +3,21 @@
  * curated model table it feeds, one place to point the assistant at an
  * OpenAI-compatible endpoint, refresh its catalogue, and decide which of its
  * models the assistant may pick from. Mounted in Admin > Models and, in
- * local mode only, in Settings, with the caller supplying the surrounding
- * card or section, this renders only its own content.
+ * local mode only, in Settings; the connection form renders card-free and
+ * only the model table carries its own `Card`, so either caller can drop
+ * this straight into a plain section without doubling up on containers.
  */
 import { useMemo, useRef, useState } from "react"
-import { Loader2, RefreshCw, Search, Star } from "lucide-react"
+import { ChevronRight, Loader2, RefreshCw, Star } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Card } from "@/components/ui/card"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { PasswordInput } from "@/components/password-input"
+import { SearchInput } from "@/components/list-controls"
 import { Switch } from "@/components/ui/switch"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -29,6 +32,7 @@ import {
 } from "@/lib/api/queries"
 import { compactTokens } from "@/lib/format"
 import { splitModelId } from "@/lib/model-names"
+import { cn } from "@/lib/utils"
 
 /** A blank input clears the base URL override, so it goes to the server as null. */
 const orNull = (value: string) => (value.trim() === "" ? null : value.trim())
@@ -125,9 +129,12 @@ function ModelRow({ model }: { model: AgentModelEntry }) {
         )}
       </div>
       <div className="flex min-w-0 flex-1 items-baseline gap-2">
-        <span className="truncate font-medium">{name}</span>
-        {prefix && <span className="truncate text-xs text-muted-foreground">{prefix}</span>}
-        {!model.available && <Badge variant="secondary">Not returned by endpoint</Badge>}
+        {/* The name keeps its natural width so a short one never shrinks along
+            with the prefix; only the prefix (usually much longer) gives up
+            space when the row is tight. */}
+        <span className="shrink-0 truncate font-medium">{name}</span>
+        {prefix && <span className="min-w-0 truncate text-xs text-muted-foreground">{prefix}</span>}
+        {!model.available && <Badge variant="secondary" className="shrink-0">Not returned by endpoint</Badge>}
       </div>
       <span className="w-14 shrink-0 text-right text-xs text-muted-foreground">
         {model.context_length !== null ? compactTokens(model.context_length) : "–"}
@@ -159,8 +166,11 @@ function GroupSection({
   return (
     <Collapsible open={open} onOpenChange={onOpenChange}>
       <CollapsibleTrigger className="flex w-full items-center justify-between gap-2 border-b bg-muted/40 px-3 py-1.5 text-left text-xs font-medium text-muted-foreground">
-        <span className="truncate">{prefix}</span>
-        <span>{enabledCount} enabled</span>
+        <span className="flex min-w-0 items-center gap-1.5">
+          <ChevronRight className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")} />
+          <span className="truncate">{prefix}</span>
+        </span>
+        <span className="shrink-0">{enabledCount} enabled</span>
       </CollapsibleTrigger>
       <CollapsibleContent>
         {models.map((model) => (
@@ -233,30 +243,30 @@ export function AgentModelsPanel() {
 
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative w-56">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <SearchInput
+              className="w-56"
+              inputClassName="h-8"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={setSearch}
               placeholder="Search models"
               aria-label="Search models"
-              className="h-8 pl-8 text-sm"
             />
+            <ToggleGroup
+              variant="outline"
+              spacing={0}
+              size="sm"
+              value={[enabledOnly ? "enabled" : "all"]}
+              onValueChange={(v) => v[0] && setEnabledOnly(v[0] === "enabled")}
+            >
+              <ToggleGroupItem value="all">All</ToggleGroupItem>
+              <ToggleGroupItem value="enabled">Enabled</ToggleGroupItem>
+            </ToggleGroup>
+            <Button variant="outline" size="sm" onClick={onRefresh} disabled={refreshing}>
+              {refreshing ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
+              Refresh
+            </Button>
           </div>
-          <ToggleGroup
-            variant="outline"
-            spacing={0}
-            size="sm"
-            value={[enabledOnly ? "enabled" : "all"]}
-            onValueChange={(v) => v[0] && setEnabledOnly(v[0] === "enabled")}
-          >
-            <ToggleGroupItem value="all">All</ToggleGroupItem>
-            <ToggleGroupItem value="enabled">Enabled</ToggleGroupItem>
-          </ToggleGroup>
-          <Button variant="outline" size="sm" className="ml-auto" onClick={onRefresh} disabled={refreshing}>
-            {refreshing ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
-            Refresh
-          </Button>
         </div>
 
         {data?.error && (
@@ -266,7 +276,7 @@ export function AgentModelsPanel() {
         )}
 
         {!isPending && (
-          <div className="overflow-hidden rounded-md border">
+          <Card className="gap-0 py-0">
             {groups.map(([prefix, groupModels]) => (
               <GroupSection
                 key={prefix}
@@ -276,7 +286,7 @@ export function AgentModelsPanel() {
                 onOpenChange={(open) => setOpenOverrides((prev) => ({ ...prev, [prefix]: open }))}
               />
             ))}
-          </div>
+          </Card>
         )}
       </div>
     </div>

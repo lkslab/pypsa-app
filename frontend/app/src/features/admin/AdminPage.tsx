@@ -54,10 +54,14 @@ export default function AdminPage() {
         </div>
 
         <div className="flex flex-col gap-3">
-          <Tabs value={active} onValueChange={(r) => navigate(`/admin/${r}`)}>
-            <TabsList>
+          <Tabs
+            value={active}
+            onValueChange={(r) => navigate(`/admin/${r}`)}
+            className="w-full overflow-x-auto"
+          >
+            <TabsList className="shrink-0">
               {RESOURCES.map((r) => (
-                <TabsTrigger key={r} value={r} className="capitalize">
+                <TabsTrigger key={r} value={r} className="shrink-0 capitalize">
                   {r}
                 </TabsTrigger>
               ))}
@@ -93,7 +97,11 @@ export default function AdminPage() {
               <SessionsTab />
             </div>
           )}
-          {active === "models" && <ModelsTab />}
+          {active === "models" && (
+            <div className="px-3 py-2">
+              <ModelsTab />
+            </div>
+          )}
         </div>
       </div>
     </div>
