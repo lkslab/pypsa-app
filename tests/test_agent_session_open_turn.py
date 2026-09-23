@@ -237,6 +237,19 @@ def test_apply_generated_title_writes_on_a_still_default_name(db: Session) -> No
     assert session.name == "A generated title"
 
 
+def test_apply_generated_title_leaves_updated_at_unchanged(db: Session) -> None:
+    user = _user(db)
+    session = _session(db, user, name=DEFAULT_SESSION_NAME)
+    open_turn(db, session, user, "What is the peak load?")
+    prior_updated_at = session.updated_at
+
+    result = apply_generated_title(db, session.id, "Peak load analysis")
+
+    assert result is True
+    db.refresh(session)
+    assert session.updated_at == prior_updated_at
+
+
 def test_apply_generated_title_writes_on_the_app_derived_name(db: Session) -> None:
     user = _user(db)
     session = _session(db, user, name=DEFAULT_SESSION_NAME)

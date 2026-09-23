@@ -6,7 +6,7 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from agent.contract import is_known_skill
 from pypsa_app.backend.errors import DomainError
@@ -107,7 +107,9 @@ def _titling_guard_text(session: AgentSession) -> str | None:
     app-set default or the truncated title derived from it; else ``None``.
     """
     first_user = next((m for m in session.messages if m.role == "user"), None)
-    user_text = _parts_text(first_user.parts) if first_user else ""
+    if first_user is None:
+        return None
+    user_text = _parts_text(first_user.parts)
     if session.name == DEFAULT_SESSION_NAME or session.name == derive_title(user_text):
         return user_text
     return None
@@ -159,7 +161,14 @@ def apply_generated_title(db: Session, session_id: uuid.UUID, title: str) -> boo
     new_title = derive_title(title)
     if not new_title:
         return False
-    session.name = new_title
+    # A Core update, not `session.name = new_title`: naming updated_at's prior
+    # value explicitly in the SET clause is what suppresses the column's own
+    # `onupdate`, so the write bumps nothing else on the row.
+    db.execute(
+        update(AgentSession)
+        .where(AgentSession.id == session_id)
+        .values(name=new_title, updated_at=session.updated_at)
+    )
     db.commit()
     return True
 
