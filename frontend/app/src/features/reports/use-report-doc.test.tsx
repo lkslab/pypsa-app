@@ -588,6 +588,43 @@ describe("useReportDoc", () => {
     expect(result.current.editor?.getText()).not.toContain("Mine, unsaved.")
   })
 
+  it("adopts a later refetch that arrives after a resolved conflict", async () => {
+    // A conflict resolves (stash written, saveError cleared, editor holding
+    // the server's copy) and the tab stays mounted. The stash survives the
+    // resolution — it is only cleared by a later successful save, an
+    // explicit discard, or deletion — so a subsequent assistant push must
+    // still be adopted, not blocked by the mere presence of that stash.
+    http.route("/api/v1/reports/r1", report())
+    const { result } = setup()
+    await waitFor(() => expect(result.current.editor).toBeTruthy())
+
+    type(result, " Mine.")
+    const theirs = report({ markdown: "Theirs.", updated_at: "2026-08-04T11:00:00" })
+    http.reply({ detail: { message: "changed", report: theirs } }, 409)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(900)
+    })
+    await waitFor(() => expect(result.current.report?.markdown).toBe("Theirs."))
+    expect(result.current.saveState).toBe("saved")
+    expect(peekStash("r1")).toBeTruthy()
+
+    // A later assistant push lands with a newer token while the stash from
+    // the resolved conflict is still sitting there.
+    http.route(
+      "/api/v1/reports/r1",
+      report({ markdown: "From the assistant, later.", updated_at: "2026-08-04T13:00:00" }),
+    )
+    await act(async () => {
+      await result.current.refetch()
+    })
+
+    await waitFor(() =>
+      expect(result.current.editor?.getText()).toContain("From the assistant, later."),
+    )
+    expect(result.current.editor?.getText()).not.toContain("Theirs.")
+    expect(result.current.report?.updated_at).toBe("2026-08-04T13:00:00")
+  })
+
   it("renames through the same debounced save", async () => {
     http.route("/api/v1/reports/r1", report())
     const { result } = setup()

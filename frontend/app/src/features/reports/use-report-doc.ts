@@ -254,6 +254,11 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
   // lives in the next effect instead, which depends on nothing and so only
   // ever runs once, on the real unmount.
   const seeded = useRef<string | null>(null)
+  // The exact `fetched` reference the seed effect (or a prior idle adoption)
+  // has already consumed, so the idle-adoption effect below only ever acts
+  // on a genuine *later* refetch, never on the object the seed pass itself
+  // just handled.
+  const handledFetch = useRef<ReportResponse | null>(null)
   useEffect(() => {
     if (!fetched || seeded.current === fetched.id) return
     seeded.current = fetched.id
@@ -263,6 +268,7 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
     const stashed = peekStash(fetched.id)
     const source = stashed?.report ?? fetched
     apply(source)
+    handledFetch.current = fetched
     if (stashed) setSaveError(stashed.error)
 
     const created = newReportEditor({
@@ -309,19 +315,24 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
   // `current.current.updated_at` to the token just adopted, so the identical
   // condition is false on the re-run this effect's own `apply` triggers.
   //
-  // `saveError` alone is not enough on the very first run after a mount that
-  // restored a stash: the seed effect above calls `setSaveError` but that
-  // state does not take effect until the next render, so this effect (run in
-  // the same flush, right after the seed effect) would still read the stale,
-  // pre-restore `null`. `peekStash` is synchronous and reflects the restore
-  // immediately, so it is what actually stops a fresher fetch from
-  // clobbering the just-restored stash on that first pass.
+  // `handledFetch` (not a stash check) is what skips the seed pass: a mount
+  // that restores a stash runs this effect in the same flush as the seed
+  // effect, before `setSaveError` has taken effect, so `saveError` here would
+  // still read the stale, pre-restore `null` and this effect would clobber
+  // the just-restored content. `handledFetch` catches that case directly —
+  // the seed effect already set it to this exact `fetched` reference — without
+  // also catching the case a stash merely *survives* a resolved conflict
+  // (`send`'s 409 branch clears `saveError` but leaves the stash in place
+  // until a later successful save, an explicit discard, or deletion): a
+  // *later* refetch is a new `fetched` object, so it is not `handledFetch`,
+  // and `saveError` being null correctly lets it through.
   useEffect(() => {
     if (!fetched || seeded.current !== fetched.id) return
+    if (fetched === handledFetch.current) return
     if (!(fetched.updated_at > (current.current?.updated_at ?? ""))) return
     if (pending.current || save.isPending || saveError) return
-    if (peekStash(fetched.id)) return
     apply(fetched)
+    handledFetch.current = fetched
     const liveEditor = editorRef.current
     if (liveEditor && !liveEditor.isDestroyed) {
       liveEditor.commands.setContent(fetched.markdown, { contentType: "markdown", emitUpdate: false })
