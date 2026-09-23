@@ -35,7 +35,6 @@ from microsandbox import (
     ExecEventType,
     ExecHandle,
     ExecTimeoutError,
-    HostPermissions,  # noqa: F401 re-exported: tests assert mounts against this binding
     Image,
     MicrosandboxError,
     MountConfig,

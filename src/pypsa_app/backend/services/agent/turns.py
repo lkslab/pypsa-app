@@ -557,12 +557,6 @@ def _persist(message_id: uuid.UUID, acc: _PartsAccumulator) -> None:
         db.commit()
 
 
-# Must follow exec_payload and project_networks_payload. monitor_context's own
-# import chain (monitors -> bundle -> runs.dispatch -> tasks -> tasks.flows)
-# imports those two names back from this module, so an earlier import here
-# re-enters this module mid-initialization and fails.
-from pypsa_app.backend.services.agent.monitors import monitor_context  # noqa: E402
-
 TITLE_MAX_LENGTH = 80
 
 
@@ -610,6 +604,14 @@ def open_turn(
     carries its monitor's outcome to the parent never goes through here, so a
     posted user message on one is never legitimate.
     """
+    # Local import: monitor_context's own import chain (monitors -> bundle ->
+    # runs.dispatch -> tasks -> tasks.flows) imports exec_payload and
+    # project_networks_payload back from this module, so importing it at
+    # module scope re-enters this module mid-initialization and fails.
+    from pypsa_app.backend.services.agent.monitors import (  # noqa: PLC0415
+        monitor_context,
+    )
+
     if session.subagent_name is not None:
         msg = "This session belongs to a subagent and is read-only."
         raise SubagentSessionError(msg)

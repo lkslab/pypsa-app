@@ -25,6 +25,7 @@ from agent.sandbox import MicroVMRuntime
 from agent.settings import AgentSettings
 from snakedispatch import vmguest
 from snakedispatch.control import APP_DIR
+from snakedispatch.vmguest import HostPermissions
 from snakedispatch.vmhost import VmHostError
 from snakedispatch.vmimage import PreparedImage, VmImageError
 
@@ -345,7 +346,7 @@ def test_tool_volumes_every_bind_is_mirror(tmp_path: Path) -> None:
 
     assert volumes
     for mount in volumes.values():
-        assert mount.host_permissions == sandbox_module.HostPermissions.MIRROR
+        assert mount.host_permissions == HostPermissions.MIRROR
 
 
 def test_tool_volumes_adds_one_readonly_noexec_bind_per_record_path(
@@ -369,7 +370,7 @@ def test_tool_volumes_adds_one_readonly_noexec_bind_per_record_path(
         assert mount.bind == str(record)
         assert mount.readonly is True
         assert (mount.noexec, mount.nosuid, mount.nodev) == (True, True, True)
-        assert mount.host_permissions == sandbox_module.HostPermissions.MIRROR
+        assert mount.host_permissions == HostPermissions.MIRROR
 
 
 def test_dryrun_volumes_adds_the_pixi_cache_bind(tmp_path: Path) -> None:
@@ -384,7 +385,7 @@ def test_dryrun_volumes_adds_the_pixi_cache_bind(tmp_path: Path) -> None:
     pixi_mount = volumes[str(tmp_path / "pixi-cache")]
     assert pixi_mount.bind == str(tmp_path / "pixi-cache")
     assert pixi_mount.quota_mib == settings.cache_quota_mib
-    assert pixi_mount.host_permissions == sandbox_module.HostPermissions.MIRROR
+    assert pixi_mount.host_permissions == HostPermissions.MIRROR
     # tool_volumes' own three entries plus the pixi cache.
     assert len(volumes) == 4
 
@@ -404,7 +405,7 @@ def test_dryrun_volumes_adds_the_download_cache_bind_when_set(tmp_path: Path) ->
     download_mount = volumes["/home/appuser/.cache"]
     assert download_mount.bind == str(tmp_path / "downloads")
     assert download_mount.quota_mib == settings.cache_quota_mib
-    assert download_mount.host_permissions == sandbox_module.HostPermissions.MIRROR
+    assert download_mount.host_permissions == HostPermissions.MIRROR
     assert len(volumes) == 5
 
 
@@ -427,7 +428,7 @@ def test_dryrun_volumes_adds_the_output_cache_bind_read_only_when_set(
     assert output_mount.bind == str(output_cache)
     assert output_mount.readonly is True
     assert output_mount.quota_mib == settings.cache_quota_mib
-    assert output_mount.host_permissions == sandbox_module.HostPermissions.MIRROR
+    assert output_mount.host_permissions == HostPermissions.MIRROR
     # The bind target is created if missing, so a project that never populated
     # the cache still starts its dry-run VM.
     assert output_cache.is_dir()
@@ -450,7 +451,7 @@ def test_dryrun_volumes_every_bind_is_mirror(tmp_path: Path) -> None:
 
     assert volumes
     for mount in volumes.values():
-        assert mount.host_permissions == sandbox_module.HostPermissions.MIRROR
+        assert mount.host_permissions == HostPermissions.MIRROR
 
 
 def test_dryrun_env_carries_the_pixi_cache_dir() -> None:
@@ -594,7 +595,7 @@ async def test_run_threads_readonly_paths_into_the_sandbox_volumes(
     mount = call["volumes"][str(record_path)]
     assert mount.bind == str(record_path)
     assert mount.readonly is True
-    assert mount.host_permissions == sandbox_module.HostPermissions.MIRROR
+    assert mount.host_permissions == HostPermissions.MIRROR
 
 
 async def test_dryrun_run_boots_the_runner_image_with_public_network_and_pixi_cache(
@@ -625,6 +626,6 @@ async def test_dryrun_run_boots_the_runner_image_with_public_network_and_pixi_ca
     pixi_cache_dir = runtime.settings.pixi_cache_dir
     assert pixi_cache_dir is not None
     volumes = call["volumes"]
-    mirror = sandbox_module.HostPermissions.MIRROR
+    mirror = HostPermissions.MIRROR
     assert volumes[pixi_cache_dir].bind == pixi_cache_dir
     assert volumes[pixi_cache_dir].host_permissions == mirror
