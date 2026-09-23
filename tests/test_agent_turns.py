@@ -125,9 +125,9 @@ def seed_streaming_message(db: Session) -> tuple[User, AgentSession, AgentMessag
 def seed_first_exchange_session(
     db: Session, user_text: str = "What is the peak load?"
 ) -> tuple[User, AgentSession, AgentMessage]:
-    """A session shaped exactly like a fresh first exchange: one user message,
-    then a streaming assistant message, the session still under its app-set
-    default name."""
+    """A session shaped exactly like a fresh first exchange, one user message
+    then a streaming assistant message, still under its app-set default
+    name."""
     test_user = add_user(db)
     project = Project(name="p")
     project.members.append(ProjectMember(user_id=test_user.id, role=ProjectRole.OWNER))
@@ -1672,7 +1672,7 @@ async def test_run_turn_skips_titling_a_subagent_child_session(
     db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
 ) -> None:
     """A subagent's own child session (`parent_message_id` set) is never
-    auto-titled: `first_exchange` refuses it outright."""
+    auto-titled, `first_exchange` refuses it outright."""
     test_user, parent_session, parent_msg = seed_first_exchange_session(db)
     child = AgentSession(
         user_id=test_user.id,
@@ -1813,9 +1813,8 @@ async def test_run_turn_keeps_a_rename_committed_while_titling_is_in_flight(
     )
     task = registry._tasks[msg.id]
 
-    # Let the task actually reach the blocking await inside fake_request_title
-    # before renaming, so the rename genuinely lands while the model call is
-    # still in flight rather than merely before the task ever started.
+    # Give the task time to reach the blocking await in fake_request_title, so
+    # the rename lands while the model call is genuinely in flight.
     await asyncio.sleep(0.01)
     with new_session() as renaming:
         renamed_session = renaming.get(AgentSession, session.id)

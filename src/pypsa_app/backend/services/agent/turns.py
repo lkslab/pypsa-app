@@ -546,9 +546,9 @@ def _first_exchange_in_session(session_id: uuid.UUID) -> "FirstExchange | None":
     """Open its own session since it runs in a worker thread, mirroring
     `snapshot_turn`.
 
-    Imports `session.py` lazily: that module's own import chain (through
-    `monitors` -> `bundle` -> `runs.dispatch` -> `tasks`) reaches back into
-    this module at module load time, so a module-level import here would
+    Imports `session.py` lazily because that module's own import chain
+    (through `monitors` -> `bundle` -> `runs.dispatch` -> `tasks`) reaches
+    back into this module at load time, so a module-level import here would
     cycle.
     """
     from pypsa_app.backend.services.agent.session import first_exchange  # noqa: PLC0415
@@ -560,7 +560,7 @@ def _first_exchange_in_session(session_id: uuid.UUID) -> "FirstExchange | None":
 async def _title_session(session_id: uuid.UUID, model_block: dict[str, Any]) -> None:
     """Generate and apply a session title, never delaying or failing the turn.
 
-    Best-effort: any exception, including a timeout or a request failure, is
+    Best-effort. Any exception, including a timeout or a request failure, is
     swallowed with a WARNING carrying the session id.
     """
     try:

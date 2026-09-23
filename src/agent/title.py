@@ -1,4 +1,4 @@
-"""One-shot session title generator: user text plus assistant text in,
+"""One-shot session title generator. User text plus assistant text in,
 a short title out, no tools and no conversation state carried across calls.
 """
 

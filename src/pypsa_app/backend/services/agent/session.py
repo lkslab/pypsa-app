@@ -104,7 +104,7 @@ _FIRST_EXCHANGE_MESSAGE_COUNT = 2
 
 def _titling_guard_text(session: AgentSession) -> str | None:
     """The session's first user text, if the current name still matches the
-    app-set default or the truncated title derived from it; else ``None``.
+    app-set default or the truncated title derived from it, else ``None``.
     """
     first_user = next((m for m in session.messages if m.role == "user"), None)
     if first_user is None:
@@ -119,7 +119,7 @@ def first_exchange(db: Session, session_id: uuid.UUID) -> FirstExchange | None:
     """The opening user/assistant pair, if ``session_id`` is still eligible
     for auto-titling.
 
-    Eligible means: the session exists, is not a subagent child, has exactly
+    Eligible means the session exists, is not a subagent child, has exactly
     one user message followed by one completed assistant message with
     non-empty text, and its name is still the app-set default or the
     truncated title `open_turn` derived from that user message.
@@ -150,10 +150,8 @@ def apply_generated_title(db: Session, session_id: uuid.UUID, title: str) -> boo
     """Write a model-generated title, guarded by a fresh read of the session's
     current name so a user rename during the model call wins.
 
-    Re-reads the session and re-applies the same name guard `first_exchange`
-    checked before the call. Refuses (returns ``False``, no write) when the
-    session is gone, the guard fails, or the derived title is empty. Bumps
-    nothing else on the row.
+    Returns ``False`` without writing when the session is gone, the guard no
+    longer matches, or the derived title is empty.
     """
     session = db.get(AgentSession, session_id)
     if session is None or _titling_guard_text(session) is None:
@@ -161,9 +159,9 @@ def apply_generated_title(db: Session, session_id: uuid.UUID, title: str) -> boo
     new_title = derive_title(title)
     if not new_title:
         return False
-    # A Core update, not `session.name = new_title`: naming updated_at's prior
-    # value explicitly in the SET clause is what suppresses the column's own
-    # `onupdate`, so the write bumps nothing else on the row.
+    # Uses a Core update instead of `session.name = new_title`. Naming
+    # updated_at's prior value explicitly in the SET clause suppresses the
+    # column's own `onupdate`, so the write bumps nothing else on the row.
     db.execute(
         update(AgentSession)
         .where(AgentSession.id == session_id)

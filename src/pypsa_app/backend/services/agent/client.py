@@ -148,7 +148,7 @@ async def _request_title_local(payload: dict[str, Any]) -> str:
 
 
 async def request_title(payload: dict[str, Any]) -> str:
-    """Generate a session title: in-process in local mode, else POST to the
+    """Generate a session title, in-process in local mode, else POST to the
     agent service's `/titles` route. Same error mapping as
     `run_figure_script`."""
     if settings.is_local:
