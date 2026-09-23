@@ -1,0 +1,38 @@
+[
+ {
+  "viewport": 1280,
+  "scheme": "light",
+  "errors": [],
+  "overflow": {
+   "count": 0
+  },
+  "file": "chips-1280-light.png"
+ },
+ {
+  "viewport": 1280,
+  "scheme": "dark",
+  "errors": [],
+  "overflow": {
+   "count": 0
+  },
+  "file": "chips-1280-dark.png"
+ },
+ {
+  "viewport": 375,
+  "scheme": "light",
+  "errors": [],
+  "overflow": {
+   "count": 0
+  },
+  "file": "chips-375-light.png"
+ },
+ {
+  "viewport": 375,
+  "scheme": "dark",
+  "errors": [],
+  "overflow": {
+   "count": 0
+  },
+  "file": "chips-375-dark.png"
+ }
+]
