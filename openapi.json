@@ -514,7 +514,6 @@
          "figure": "#/components/schemas/FigurePart",
          "output": "#/components/schemas/SubagentOutputPart",
          "plot": "#/components/schemas/PlotPart",
-         "report-ref": "#/components/schemas/ReportRefPart",
          "run-ref": "#/components/schemas/RunRefPart",
          "subagent-input": "#/components/schemas/SubagentInputPart",
          "subagent-ref": "#/components/schemas/SubagentRefPart",
@@ -530,9 +529,6 @@
         },
         {
          "$ref": "#/components/schemas/ToolCallPart"
-        },
-        {
-         "$ref": "#/components/schemas/ReportRefPart"
         },
         {
          "$ref": "#/components/schemas/RunRefPart"
@@ -5067,31 +5063,6 @@
      "updated_at"
     ],
     "title": "ReportListItem",
-    "type": "object"
-   },
-   "ReportRefPart": {
-    "properties": {
-     "name": {
-      "title": "Name",
-      "type": "string"
-     },
-     "report_id": {
-      "format": "uuid",
-      "title": "Report Id",
-      "type": "string"
-     },
-     "type": {
-      "const": "report-ref",
-      "title": "Type",
-      "type": "string"
-     }
-    },
-    "required": [
-     "type",
-     "report_id",
-     "name"
-    ],
-    "title": "ReportRefPart",
     "type": "object"
    },
    "ReportResponse": {

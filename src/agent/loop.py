@@ -60,14 +60,7 @@ logger = logging.getLogger(__name__)
 # result dict rides as the event's data either way, so the model still sees
 # every field regardless of whether the gate suppresses the chip.
 _REF_EVENTS: dict[str, tuple[str, str, str | None]] = {
-    "save_report": ("report-created", "report_id", None),
-    "snakemake": ("run-created", "run_id", None),
-    "run_config": ("run-created", "run_id", None),
-    # A reused baseline still returns run_id, but only a freshly dispatched
-    # one should surface a new run chip.
-    "ensure_baseline": ("run-created", "run_id", "created"),
     "attach_figure": ("figure", "figure_id", None),
-    "submit_bundle": ("run-created", "run_id", None),
     "render_plot": ("plot", "kind", None),
     "create_figure": ("custom-figure", "figure_id", None),
     "regenerate_figure": ("custom-figure", "figure_id", None),

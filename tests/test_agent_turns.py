@@ -515,12 +515,6 @@ def test_turn_request_requires_message_id() -> None:
         TurnRequest.model_validate(payload)
 
 
-def test_accumulator_folds_run_created_into_run_ref() -> None:
-    acc = turns._PartsAccumulator()
-    acc.take(TurnEvent("run-created", {"run_id": "r1", "name": "run-x"}))
-    assert acc.parts == [{"type": "run-ref", "run_id": "r1", "name": "run-x"}]
-
-
 def test_accumulator_folds_figure_event_into_figure_part() -> None:
     acc = turns._PartsAccumulator()
     acc.take(

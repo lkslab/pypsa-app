@@ -54,23 +54,6 @@ afterEach(() => {
 })
 
 describe("ChatMessage parts", () => {
-  it("renders a run-ref part as a chip linking to the run", async () => {
-    const fetch = stubFetch()
-    fetch.route("/api/v1/runs/", { data: [], meta: LIST_META })
-    fetch.route(`/api/v1/runs/${RUN_ID}`, { ...RUN, id: RUN_ID, status: "COMPLETED" })
-    renderTurn(assistantTurn([{ type: "run-ref", run_id: RUN_ID, name: "cfg.yaml" }]))
-
-    const link = await screen.findByRole("link", { name: /cfg\.yaml/ })
-    expect(link).toHaveAttribute("href", `/projects/p1/runs/${RUN_ID}`)
-  })
-
-  it("renders a report-ref part as a report link", () => {
-    stubFetch()
-    renderTurn(assistantTurn([{ type: "report-ref", report_id: "r1", name: "Dispatch summary" }]))
-
-    expect(screen.getByText("Dispatch summary")).toBeInTheDocument()
-  })
-
   it("renders nothing for an unknown part type", () => {
     stubFetch()
     renderTurn(assistantTurn([{ type: "mystery" } as unknown as MessagePart]))

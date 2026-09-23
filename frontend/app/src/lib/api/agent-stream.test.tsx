@@ -62,7 +62,7 @@ afterEach(() => {
 })
 
 describe("useAgentTurn", () => {
-  it("folds deltas, tool calls and reports into ordered parts", () => {
+  it("folds deltas and tool calls into ordered parts", () => {
     vi.useFakeTimers()
     const { result } = renderHook(() => useAgentTurn("s1", "m1"))
     const source = MockEventSource.last()
@@ -73,7 +73,6 @@ describe("useAgentTurn", () => {
       source.emit("text-delta", { delta: "lo" })
       source.emit("tool-call", { id: "t1", name: "list_networks", args: { limit: 5 } })
       source.emit("tool-result", { id: "t1", name: "list_networks", summary: "2 networks" })
-      source.emit("report-created", { report_id: "r1", name: "Dispatch summary" })
       source.emit("text-delta", { delta: "Done." })
       vi.advanceTimersByTime(200)
     })
@@ -81,24 +80,9 @@ describe("useAgentTurn", () => {
     expect(result.current.parts).toEqual([
       { type: "text", text: "Hello" },
       { type: "tool-call", id: "t1", name: "list_networks", args: { limit: 5 }, summary: "2 networks" },
-      { type: "report-ref", report_id: "r1", name: "Dispatch summary" },
       { type: "text", text: "Done." },
     ])
     expect(result.current.status).toBe("streaming")
-  })
-
-  it("folds a run-created event into a run-ref part", () => {
-    vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
-    const source = MockEventSource.last()
-
-    act(() => {
-      source.emitOpen()
-      source.emit("run-created", { run_id: "run-1", name: "cfg.yaml" })
-      vi.advanceTimersByTime(200)
-    })
-
-    expect(result.current.parts).toEqual([{ type: "run-ref", run_id: "run-1", name: "cfg.yaml" }])
   })
 
   it("folds a change-card event into a change-card part", () => {

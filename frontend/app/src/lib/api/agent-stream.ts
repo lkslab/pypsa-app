@@ -4,16 +4,7 @@
  * state resets on open. That makes native EventSource reconnects safe.
  */
 import { useEffect, useRef, useState } from "react"
-import type {
-  ChangeCardPart,
-  CustomFigurePart,
-  FigurePart,
-  MessagePart,
-  PlotPart,
-  ReportRefPart,
-  RunRefPart,
-  ToolCallPart,
-} from "./client"
+import type { ChangeCardPart, CustomFigurePart, FigurePart, MessagePart, PlotPart, ToolCallPart } from "./client"
 import { keys } from "./queries/keys"
 import { queryClient } from "./query-client"
 
@@ -126,24 +117,6 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
       partsRef.current = partsRef.current.map((part) =>
         part.type === "tool-call" && part.id === data.id ? { ...part, summary: data.summary } : part,
       )
-      dirty = true
-    })
-    source.addEventListener("report-created", (e) => {
-      const data = parse<Omit<ReportRefPart, "type">>(e, "report-created")
-      if (!data) return
-      partsRef.current = [
-        ...partsRef.current,
-        { type: "report-ref", report_id: data.report_id, name: data.name },
-      ]
-      dirty = true
-    })
-    source.addEventListener("run-created", (e) => {
-      const data = parse<Omit<RunRefPart, "type">>(e, "run-created")
-      if (!data) return
-      partsRef.current = [
-        ...partsRef.current,
-        { type: "run-ref", run_id: data.run_id, name: data.name },
-      ]
       dirty = true
     })
     source.addEventListener("change-card", (e) => {

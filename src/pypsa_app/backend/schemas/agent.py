@@ -28,12 +28,6 @@ class ToolCallPart(BaseModel):
     summary: str = ""
 
 
-class ReportRefPart(BaseModel):
-    type: Literal["report-ref"]
-    report_id: UUID
-    name: str
-
-
 class RunRefPart(BaseModel):
     type: Literal["run-ref"]
     run_id: UUID
@@ -144,7 +138,6 @@ class SubagentRefPart(BaseModel):
 MessagePart = Annotated[
     TextPart
     | ToolCallPart
-    | ReportRefPart
     | RunRefPart
     | TaskRefPart
     | ChangeCardPart

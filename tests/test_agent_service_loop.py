@@ -529,7 +529,7 @@ async def test_usage_carries_cache_token_counts() -> None:
 
 
 @respx.mock
-async def test_save_report_emits_report_created() -> None:
+async def test_save_report_emits_no_report_created() -> None:
     respx.post("http://app:8000/api/v1/agent/reports").mock(
         return_value=httpx.Response(
             201,
@@ -547,12 +547,13 @@ async def test_save_report_emits_report_created() -> None:
     with agent.override(model=FunctionModel(stream_function=stream_model)):
         events = [e async for e in turn_events(_request())]
 
-    created = next(d for n, d in events if n == "report-created")
-    assert created["name"] == "R"
+    names = [n for n, _ in events]
+    assert "tool-result" in names
+    assert "report-created" not in names
 
 
 @respx.mock
-async def test_snakemake_execute_emits_run_created() -> None:
+async def test_snakemake_execute_emits_no_run_created() -> None:
     run_id = "8a3a2e6e-0000-0000-0000-000000000000"
     respx.post("http://app:8000/api/v1/agent/runs").mock(
         return_value=httpx.Response(
@@ -576,13 +577,13 @@ async def test_snakemake_execute_emits_run_created() -> None:
     with agent.override(model=FunctionModel(stream_function=stream_model)):
         events = [e async for e in turn_events(_exec_request())]
 
-    created = next(d for n, d in events if n == "run-created")
-    assert created["run_id"] == run_id
-    assert created["name"] == "run-x"
+    names = [n for n, _ in events]
+    assert "tool-result" in names
+    assert "run-created" not in names
 
 
 @respx.mock
-async def test_run_config_emits_run_created() -> None:
+async def test_run_config_emits_no_run_created() -> None:
     run_id = "8a3a2e6e-0000-0000-0000-000000000000"
     route = respx.post("http://app:8000/api/v1/agent/runs").mock(
         return_value=httpx.Response(
@@ -616,9 +617,8 @@ async def test_run_config_emits_run_created() -> None:
         "snakemake_args": None,
         "backend_id": None,
     }
-    created = next(d for n, d in events if n == "run-created")
-    assert created["run_id"] == run_id
-    assert created["name"] == "config.yaml"
+    names = [n for n, _ in events]
+    assert "run-created" not in names
 
 
 @respx.mock
@@ -666,8 +666,8 @@ async def test_run_config_available_without_exec_config() -> None:
     with agent.override(model=FunctionModel(stream_function=stream_model)):
         events = [e async for e in turn_events(request)]
 
-    created = next(d for n, d in events if n == "run-created")
-    assert created["run_id"] == run_id
+    result = next(d for n, d in events if n == "tool-result")
+    assert run_id in result["summary"]
 
 
 @respx.mock
@@ -695,7 +695,7 @@ async def test_run_config_unknown_configfile_surfaces_error() -> None:
 
 
 @respx.mock
-async def test_ensure_baseline_emits_run_created() -> None:
+async def test_ensure_baseline_emits_no_run_created() -> None:
     run_id = "8a3a2e6e-0000-0000-0000-000000000000"
     respx.post("http://app:8000/api/v1/agent/baseline").mock(
         return_value=httpx.Response(
@@ -723,47 +723,13 @@ async def test_ensure_baseline_emits_run_created() -> None:
     with agent.override(model=FunctionModel(stream_function=stream_model)):
         events = [e async for e in turn_events(_exec_request(active_skill="study"))]
 
-    created = next(d for n, d in events if n == "run-created")
-    assert created["run_id"] == run_id
-    assert created["name"]
-
-
-@respx.mock
-async def test_ensure_baseline_reuse_emits_no_run_created() -> None:
-    """A reused baseline (created=False) must not surface a duplicate chip."""
-    run_id = "8a3a2e6e-0000-0000-0000-000000000000"
-    respx.post("http://app:8000/api/v1/agent/baseline").mock(
-        return_value=httpx.Response(
-            201,
-            json={
-                "run_id": run_id,
-                "name": "config.yaml",
-                "status": "completed",
-                "variant": "config.yaml",
-                "solved_path": "results/networks/base.nc",
-                "ready": True,
-                "created": False,
-            },
-        )
-    )
-
-    async def stream_model(messages, info: AgentInfo):
-        if len(messages) == 1:
-            args = json.dumps({"model": "pypsa-eur", "variant": "config.yaml"})
-            yield {0: DeltaToolCall(name="ensure_baseline", json_args=args)}
-        else:
-            yield "The baseline is ready."
-
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = [e async for e in turn_events(_exec_request(active_skill="study"))]
-
     names = [n for n, _ in events]
     assert "tool-result" in names
     assert "run-created" not in names
 
 
 @respx.mock
-async def test_submit_bundle_emits_run_created() -> None:
+async def test_submit_bundle_emits_no_run_created() -> None:
     run_id = "8a3a2e6e-0000-0000-0000-000000000000"
     respx.post("http://app:8000/api/v1/agent/bundle/submit").mock(
         return_value=httpx.Response(
@@ -791,9 +757,10 @@ async def test_submit_bundle_emits_run_created() -> None:
     with agent.override(model=FunctionModel(stream_function=stream_model)):
         events = [e async for e in turn_events(_exec_request(active_skill="study"))]
 
-    created = next(d for n, d in events if n == "run-created")
-    assert created["run_id"] == run_id
-    assert created["name"] == "bundle-run-1"
+    result = next(d for n, d in events if n == "tool-result")
+    assert run_id in result["summary"]
+    names = [n for n, _ in events]
+    assert "run-created" not in names
 
 
 @respx.mock

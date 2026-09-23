@@ -1,7 +1,6 @@
 import { format } from "date-fns"
 import { Check, CircleStop, Copy, Info, RotateCw, TriangleAlert, Unplug, Workflow } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
-import { Link } from "react-router"
 import { Message, MessageContent } from "@/components/ai-elements/message"
 import { Reasoning } from "@/components/ai-elements/reasoning"
 import { Response } from "@/components/ai-elements/response"
@@ -14,7 +13,6 @@ import type { AgentUsage } from "@/lib/api/agent-stream"
 import type { FigurePart, MessagePart } from "@/lib/api/client"
 import { copyToClipboard } from "@/lib/clipboard"
 import { compactTokens } from "@/lib/format"
-import { projectPath } from "@/lib/open"
 import { ChangeCard } from "@/features/changes"
 import { RunChip } from "@/features/runs"
 import { useTabStore } from "@/stores/tabs"
@@ -255,7 +253,7 @@ function TurnActions({ view, isLast }: { view: TurnView; isLast?: boolean }) {
   )
 }
 
-/** Text, report links, run chips and figures. Tool calls are grouped a level up. */
+/** Text, change cards and figures. Tool calls are grouped a level up. */
 function PartView({
   part,
   sessionId,
@@ -263,15 +261,9 @@ function PartView({
   part: Exclude<MessagePart, { type: "tool-call" }>
   sessionId: string
 }) {
-  // Chat only renders inside a workspace, which is also the only place a report
-  // opens. Without a project there is nowhere to send the reader, so the name
-  // stands on its own rather than as a link that goes nowhere.
-  const projectId = useTabStore((s) => s.activeProjectId)
   switch (part.type) {
     case "text":
       return <Response>{part.text}</Response>
-    case "run-ref":
-      return <RunChip runId={part.run_id} name={part.name} />
     case "change-card":
       return <ChangeCard part={part} />
     case "figure":
@@ -281,16 +273,6 @@ function PartView({
       return <ChartPartCard part={part} />
     case "output":
       return <OutputCard envelope={parseEnvelope(part.envelope)} />
-    case "report-ref":
-      if (!projectId) return <span className="w-fit text-sm">{part.name}</span>
-      return (
-        <Link
-          to={projectPath(projectId, { kind: "report", reportId: part.report_id })}
-          className="w-fit text-sm hover:underline"
-        >
-          {part.name}
-        </Link>
-      )
     default:
       return null
   }
