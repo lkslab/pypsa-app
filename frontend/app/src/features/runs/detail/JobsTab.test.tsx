@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { act, render, screen, waitFor, within } from "@testing-library/react"
+import { act, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { RUN, RUN_JOBS, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import type { RunResponse } from "@/lib/api/client"
@@ -208,8 +208,9 @@ describe("JobsTab", () => {
     renderTab()
 
     await screen.findByText("per_sample")
-    const header = document.querySelector(".border-b")
-    expect(within(header as HTMLElement).getByText("1 cached")).toBeInTheDocument()
+    // Two "1 cached" texts: the header badge and the per_sample lane's cell,
+    // asserted below by scoping into its own <td> rather than a styling hook.
+    expect(screen.getAllByText("1 cached")).toHaveLength(2)
     expect(screen.getByRole("switch", { name: "Dim cached" })).toBeInTheDocument()
     expect(screen.getByText("2/2").closest("td")).toHaveTextContent("1 cached")
     expect(screen.getByText("Cached")).toBeInTheDocument()

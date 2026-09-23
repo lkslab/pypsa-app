@@ -74,7 +74,13 @@ export function JobDrawer({
             <RunStatusBadge status={shown.status} />
           </Row>
           <Row label="Cache">
-            {shown.cache === "HIT" ? "hit" : shown.cache === "STORED" ? "stored" : "not cacheable"}
+            {shown.cache === "HIT"
+              ? "hit"
+              : shown.cache === "STORED"
+                ? "stored"
+                : shown.status === "COMPLETED"
+                  ? "not cacheable"
+                  : "–"}
           </Row>
           <Row label="Reason">{shown.reason ?? "–"}</Row>
           <Row label="Duration">{formatSeconds(jobDurationNow(shown))}</Row>
