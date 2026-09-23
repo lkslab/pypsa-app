@@ -17,6 +17,7 @@ import logging
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 from typing import TYPE_CHECKING, Any, Literal
 
 import yaml
@@ -56,6 +57,7 @@ from pypsa_app.backend.services.projects.workdir import (
     project_dir,
     session_dir,
 )
+from pypsa_app.backend.services.refs import unresolved_entity_refs
 from pypsa_app.backend.services.runs.backend_registry import LOCAL_BACKEND_URL
 from pypsa_app.backend.services.runs.dispatch import RunCreateParams, dispatch_run
 from pypsa_app.backend.settings import settings
@@ -151,7 +153,12 @@ def gate_bundle(db: Session, session: AgentSession) -> tuple[Bundle, str]:
 
     report_text = read_artifact(db, session, "report.md")
     verdict.merge(
-        check_report(report_text, "pre-bundle", knowledge_root=settings.knowledge_path)
+        check_report(
+            report_text,
+            "pre-bundle",
+            knowledge_root=settings.knowledge_path,
+            entity_resolver=partial(unresolved_entity_refs, db, session.project_id),
+        )
     )
     verdict.merge(check_tracker(sdir, "pre-bundle"))
 

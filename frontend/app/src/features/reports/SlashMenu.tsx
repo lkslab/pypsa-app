@@ -7,16 +7,10 @@
  * hold JSX.
  */
 import { cn } from "@/lib/utils"
+import type { SuggestionMenuProps } from "./doc/extensions"
 import type { SlashItem } from "./slash-items"
 
-export interface SlashMenuProps {
-  items: SlashItem[]
-  selectedIndex: number
-  onHighlight: (index: number) => void
-  onSelect: (item: SlashItem) => void
-}
-
-export function SlashMenu({ items, selectedIndex, onHighlight, onSelect }: SlashMenuProps) {
+export function SlashMenu({ items, selectedIndex, onHighlight, onSelect }: SuggestionMenuProps<SlashItem>) {
   if (items.length === 0) return null
 
   return (

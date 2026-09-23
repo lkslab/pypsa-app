@@ -276,6 +276,7 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
       editable: canEdit(source.effective_role),
       placeholder: PLACEHOLDER,
       slashMenu: true,
+      atPicker: { projectId: source.project_id },
       onUpdate: () => schedule(),
     })
     editorRef.current = created
