@@ -5,12 +5,12 @@
  * off a project route or while the sidebar is collapsed.
  */
 import { ChevronDown, ChevronRight, FileText, Plus } from "lucide-react"
-import { matchPath, useLocation } from "react-router"
+import { matchPath, useLocation, useNavigate } from "react-router"
 import { Row } from "@/components/list-rows"
 import { PypsaIcon } from "@/components/PypsaIcon"
 import { RunStatusDot } from "@/components/run-status"
 import { createProjectReport, useProject, useProjectContents } from "@/lib/api/queries"
-import { useOpenInProject } from "@/lib/open"
+import { runPath, useOpenInProject } from "@/lib/open"
 import { canEdit } from "@/lib/roles"
 import { runLabel } from "@/lib/run-label"
 import { tabKey, useVisibleTabKeys, type TabDescriptor } from "@/stores/tabs"
@@ -81,6 +81,7 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
   const { data: project } = useProject(projectId)
   const open = useOpenInProject(projectId)
   const visible = useVisibleTabKeys()
+  const navigate = useNavigate()
 
   if (!expanded || !projectId) return null
 
@@ -113,14 +114,11 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
       </Category>
       <Category title="Runs" count={runs.length}>
         {runs.map((run) => {
-          const desc = { kind: "run", runId: run.id } as TabDescriptor
-          const key = tabKey(desc)
           const label = runLabel(run.configfile, run.workflow)
           return (
             <Row
-              key={key}
-              active={visible.has(key)}
-              onClick={() => open(desc)}
+              key={run.id}
+              onClick={() => navigate(runPath(projectId, run.id))}
               icon={<RunStatusDot status={run.status} />}
               label={label}
               title={label}

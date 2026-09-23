@@ -7,6 +7,7 @@ import { EditorGroup, EmptyEditor } from "./EditorGroup"
 import { useTabDropMonitor } from "./use-tab-drop"
 
 const ProjectOverview = lazy(() => import("@/features/projects/ProjectOverview"))
+const RunPage = lazy(() => import("@/features/runs/RunPage"))
 
 /**
  * The editor groups: one full-size, or two side by side. A location the store
@@ -30,7 +31,11 @@ export function EditorArea() {
   if (page) {
     return (
       <Suspense fallback={<PageSkeleton />}>
-        <ProjectOverview projectId={page.projectId} section={page.page.section} />
+        {page.page.kind === "run" ? (
+          <RunPage projectId={page.projectId} runId={page.page.runId} />
+        ) : (
+          <ProjectOverview projectId={page.projectId} section={page.page.section} />
+        )}
       </Suspense>
     )
   }

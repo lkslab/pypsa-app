@@ -23,7 +23,6 @@ export type TabDescriptor =
   | { kind: "network"; networkId: string }
   | { kind: "report"; reportId: string }
   | { kind: "changes" }
-  | { kind: "run"; runId: string }
   | { kind: "file"; path: string }
 
 /** Per-tab state keys that mirror the URL, as opposed to the store-only rest. */
@@ -32,8 +31,6 @@ export type AddressableField =
   | "row"
   | "view"
   | "carrier"
-  | "section"
-  | "job"
   | "size"
   | "buscolor"
   | "width"
@@ -77,11 +74,9 @@ export const tabKey = (d: TabDescriptor): string =>
     ? `network:${d.networkId}`
     : d.kind === "report"
       ? `report:${d.reportId}`
-      : d.kind === "run"
-        ? `run:${d.runId}`
-        : d.kind === "file"
-          ? `file:${d.path}`
-          : "changes"
+      : d.kind === "file"
+        ? `file:${d.path}`
+        : "changes"
 
 /**
  * Addressable fields whose change is a history entry (like switching a page),
@@ -104,7 +99,6 @@ const PUSH_FIELDS: Record<TabDescriptor["kind"], AddressableField[]> = {
   ],
   report: [],
   changes: [],
-  run: [],
   file: [],
 }
 
@@ -138,15 +132,6 @@ export function tabPath(projectId: string, entry: TabEntry): string {
   if (desc.kind === "changes") return `${base}/changes`
   if (desc.kind === "file") return `${base}/files/${encodeUrlPath(desc.path)}`
   if (desc.kind === "report") return `${base}/reports/${desc.reportId}`
-  if (desc.kind === "run") {
-    const section = str(state.section)
-    const job = str(state.job)
-    const params = new URLSearchParams()
-    if (section) params.set("section", section)
-    if (job) params.set("job", job)
-    const query = params.toString()
-    return query ? `${base}/runs/${desc.runId}?${query}` : `${base}/runs/${desc.runId}`
-  }
   const params = new URLSearchParams()
   const component = str(state.component)
   const row = str(state.row)
@@ -189,20 +174,30 @@ const OVERVIEW_SECTIONS = new Set<OverviewSection>(["networks", "runs", "reports
 
 /**
  * A workspace page: a project-scoped route the URL sync never turns into a
- * tab, rendered by EditorArea in place of the editor groups instead. Task 3
- * widens this with a run member.
+ * tab, rendered by EditorArea in place of the editor groups instead.
  */
-export type WorkspacePage = { kind: "overview"; section: OverviewSection | null }
+export type WorkspacePage =
+  | { kind: "overview"; section: OverviewSection | null }
+  | { kind: "run"; runId: string }
 
 /** Resolve a location to the workspace page it addresses, or null for a tab route. */
 export function resolvePage(pathname: string, search = ""): { projectId: string; page: WorkspacePage } | null {
   const overview = matchPath("/projects/:projectId/overview", pathname)
-  if (!overview?.params.projectId) return null
-  const section = new URLSearchParams(search).get("section")
-  return {
-    projectId: overview.params.projectId,
-    page: { kind: "overview", section: OVERVIEW_SECTIONS.has(section as OverviewSection) ? (section as OverviewSection) : null },
+  if (overview?.params.projectId) {
+    const section = new URLSearchParams(search).get("section")
+    return {
+      projectId: overview.params.projectId,
+      page: {
+        kind: "overview",
+        section: OVERVIEW_SECTIONS.has(section as OverviewSection) ? (section as OverviewSection) : null,
+      },
+    }
   }
+  const run = matchPath("/projects/:projectId/runs/:id", pathname)
+  if (run?.params.projectId && run.params.id) {
+    return { projectId: run.params.projectId, page: { kind: "run", runId: run.params.id } }
+  }
+  return null
 }
 
 export interface ResolvedTab {
@@ -227,14 +222,6 @@ export function resolveTab(pathname: string, search = ""): ResolvedTab | null {
       projectId: report.params.projectId,
       desc: { kind: "report", reportId: report.params.id },
       addressable: {},
-    }
-  }
-  const run = matchPath("/projects/:projectId/runs/:id", pathname)
-  if (run?.params.projectId && run.params.id) {
-    return {
-      projectId: run.params.projectId,
-      desc: { kind: "run", runId: run.params.id },
-      addressable: { section: q.get("section"), job: q.get("job") },
     }
   }
   // A splat, not a single `:id` segment, a project file's path is its own

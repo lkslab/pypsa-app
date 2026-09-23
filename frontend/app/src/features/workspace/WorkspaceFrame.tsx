@@ -22,7 +22,7 @@ import { useIsMobile } from "@/hooks/use-mobile"
 import { useProjectContents } from "@/lib/api/queries"
 import { isMac, KEYS } from "@/lib/keys"
 import { cn } from "@/lib/utils"
-import { isEditorEmpty, useTabStore } from "@/stores/tabs"
+import { isEditorEmpty, resolvePage, useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 
 /** The split's key in the layout store's per-surface sizes. */
@@ -36,13 +36,17 @@ const CONTENT_LISTS = ["networks", "runs", "reports", "sessions"] as const
  * Loading counts as untouched too, so a fresh project doesn't flash the
  * overview before settling back to empty. This is the one state where the
  * chat fills the whole frame and cannot be hidden, shared by the frame, the
- * split condition and the toggle so they never disagree.
+ * split condition and the toggle so they never disagree. A run page is exempt:
+ * it addresses one specific artifact rather than the project's aggregate
+ * contents, so it must render (or its own error/redirect state) even when a
+ * mis-filed link names a project the run does not otherwise appear to belong to.
  */
 function useChatFill(): boolean {
   const editorEmpty = useTabStore(isEditorEmpty)
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
   const projectId = matchPath("/projects/:projectId/*", pathname)?.params.projectId
   const { data: contents, isLoading } = useProjectContents(projectId)
+  if (resolvePage(pathname, search)?.page.kind === "run") return false
   const untouched = isLoading || !contents || CONTENT_LISTS.every((key) => contents[key].length === 0)
   return editorEmpty && untouched
 }

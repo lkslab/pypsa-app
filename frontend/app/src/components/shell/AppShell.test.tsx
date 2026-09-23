@@ -37,6 +37,18 @@ describe("ShellBreadcrumbs", () => {
     expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/")
   })
 
+  it("renders no breadcrumb root for the withdrawn /reports route", () => {
+    renderCrumbs("/reports")
+    expect(screen.queryByRole("link", { name: "Reports" })).not.toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/")
+  })
+
+  it("renders no breadcrumb root for the withdrawn /workspace route", () => {
+    renderCrumbs("/workspace")
+    expect(screen.queryByRole("link", { name: "Workspace" })).not.toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/")
+  })
+
   it("renders a trailing segment without href as the current page", () => {
     useBreadcrumbStore.setState({ segments: [{ label: "grid.nc" }] })
     renderCrumbs("/projects/p1/networks/n1")

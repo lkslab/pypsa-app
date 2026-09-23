@@ -39,7 +39,7 @@ import {
 } from "@/stores/tabs"
 import { useThemeStore } from "@/stores/theme"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
-import { projectPath } from "@/lib/open"
+import { projectPath, runPath } from "@/lib/open"
 import { runLabel } from "@/lib/run-label"
 
 export interface CommandCtx {
@@ -342,7 +342,7 @@ export function runCommands(
     label: runLabel(r.configfile, r.workflow),
     group: "Open run",
     icon: Play,
-    run: (c) => c.navigate(projectPath(r.project_id, { kind: "run", runId: r.id })),
+    run: (c) => c.navigate(runPath(r.project_id, r.id)),
   }))
 }
 

@@ -129,7 +129,7 @@ describe("SidebarExplorer rows", () => {
     expect(screen.getByRole("button", { name: /base case/i })).toHaveAttribute("aria-current", "true")
   })
 
-  it("labels a run by its config file, opens it as a tab and marks it active", async () => {
+  it("labels a run by its config file and navigates to its own page on click", async () => {
     fetchStub.route("/api/v1/projects/A/contents", {
       ...EMPTY_CONTENTS,
       runs: [
@@ -145,10 +145,8 @@ describe("SidebarExplorer rows", () => {
 
     await userEvent.click(await screen.findByText("config.validator.yaml"))
 
-    expect(screen.getByRole("button", { name: /config\.validator\.yaml/ })).toHaveAttribute(
-      "aria-current",
-      "true",
-    )
+    // A run is a routed page, not a tab, so the URL itself is what marks it current.
+    expect(path()).toBe("/projects/A/runs/j1")
   })
 
   it("falls back to the repo name when a run has no config file", async () => {

@@ -163,7 +163,7 @@
       // button opting out of an Alert's red, a muted trigger). no-restyle still
       // polices these components everywhere else.
       "files": [
-        "src/features/runs/RunTab.tsx",
+        "src/features/runs/RunPage.tsx",
         "src/features/map/editor.tsx",
         "src/components/list-rows.tsx"
       ],

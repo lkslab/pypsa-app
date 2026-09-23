@@ -8,7 +8,7 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import { DateTime } from "@/components/date-time"
 import { EmptyList } from "@/components/list-rows"
 import { RunStatusBadge } from "@/components/run-status"
-import { projectPath } from "@/lib/open"
+import { runPath } from "@/lib/open"
 import { isRunningTaskState, isTerminalRun, useActiveRunSummaries, useTasks } from "@/lib/api/queries"
 import type { RunSummary, TaskListItem } from "@/lib/api/client"
 import { showDialog } from "@/stores/dialogs"
@@ -79,7 +79,7 @@ function RunRow({ run }: { run: RunSummary }) {
   return (
     <div className="flex items-center gap-3 border-b px-3 py-2 text-sm last:border-b-0">
       <Link
-        to={projectPath(run.project_id, { kind: "run", runId: run.id })}
+        to={runPath(run.project_id, run.id)}
         className="flex min-w-0 flex-1 items-center gap-3"
       >
         <span className="shrink-0">

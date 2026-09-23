@@ -5,6 +5,7 @@ import { PypsaIcon } from "@/components/PypsaIcon"
 import { RunStatusDot } from "@/components/run-status"
 import type { NetworkResponse, ReportResponse, RunResponse } from "@/lib/api/client"
 import { useNetwork, useReport, useRun } from "@/lib/api/queries"
+import { runPath } from "@/lib/open"
 import { runLabel } from "@/lib/run-label"
 import type { TabDescriptor } from "@/stores/tabs"
 import { NetworkCard, ReportCard, RunCard } from "./cards"
@@ -18,6 +19,16 @@ export function isRefKind(s: string): s is RefKind {
 }
 
 /**
+ * Where a resolved reference opens: an editor artifact becomes a tab in the
+ * active project's workspace, a routed page (a run) navigates straight to its
+ * own address instead, since it is not gated by project membership the way a
+ * tab is.
+ */
+export type RefTarget =
+  | { kind: "tab"; descriptor(id: string): TabDescriptor }
+  | { kind: "page"; path(projectId: string, id: string): string }
+
+/**
  * Everything a reference chip needs to resolve, label and render one kind of
  * entity. The query that fetches it, how to check it belongs to the active
  * project, its inline label and icon, where it opens, and its hover-card body.
@@ -28,7 +39,7 @@ export interface RefKindSpec<T> {
   projectId(entity: T): string
   label(entity: T): string
   Icon(entity: T | undefined): ReactNode
-  descriptor(id: string): TabDescriptor
+  target: RefTarget
   Card: ComponentType<{ entity: T }>
 }
 
@@ -38,7 +49,7 @@ const run: RefKindSpec<RunResponse> = {
   projectId: (r) => r.project_id,
   label: (r) => r.configfile ?? runLabel(undefined, r.workflow),
   Icon: (r) => (r ? <RunStatusDot status={r.status} className="size-3" /> : <Play className="size-3" />),
-  descriptor: (id) => ({ kind: "run", runId: id }),
+  target: { kind: "page", path: runPath },
   Card: RunCard,
 }
 
@@ -48,7 +59,7 @@ const network: RefKindSpec<NetworkResponse> = {
   projectId: (n) => n.project_id,
   label: (n) => n.name || n.filename,
   Icon: () => <PypsaIcon className="size-3.5" />,
-  descriptor: (id) => ({ kind: "network", networkId: id }),
+  target: { kind: "tab", descriptor: (id) => ({ kind: "network", networkId: id }) },
   Card: NetworkCard,
 }
 
@@ -58,7 +69,7 @@ const report: RefKindSpec<ReportResponse> = {
   projectId: (r) => r.project_id,
   label: (r) => r.name,
   Icon: () => <FileText className="size-3.5" />,
-  descriptor: (id) => ({ kind: "report", reportId: id }),
+  target: { kind: "tab", descriptor: (id) => ({ kind: "report", reportId: id }) },
   Card: ReportCard,
 }
 

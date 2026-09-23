@@ -9,6 +9,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react"
 import { FileText, MessageSquare, Play, Plus, Upload } from "lucide-react"
 import { toast } from "sonner"
+import { useNavigate } from "react-router"
 import { EmptyList, ErrorState, Row } from "@/components/list-rows"
 import { ListShell } from "@/components/list-page"
 import { PypsaIcon } from "@/components/PypsaIcon"
@@ -28,7 +29,7 @@ import {
   useProjectDiff,
   useWorkflowCatalog,
 } from "@/lib/api/queries"
-import { useOpenInProject } from "@/lib/open"
+import { runPath, useOpenInProject } from "@/lib/open"
 import { runLabel } from "@/lib/run-label"
 import { canEdit, ROLE_LABEL } from "@/lib/roles"
 import { useAuth } from "@/stores/auth"
@@ -179,6 +180,7 @@ export default function ProjectOverview({
   const { data: catalog } = useWorkflowCatalog()
   const open = useOpenInProject(projectId)
   const visible = useVisibleTabKeys()
+  const navigate = useNavigate()
   const { deploymentMode } = useAuth()
   const sectionEls = useRef<Partial<Record<OverviewSection, HTMLDivElement | null>>>({})
 
@@ -327,14 +329,11 @@ export default function ProjectOverview({
             <EmptyList>No runs yet</EmptyList>
           ) : (
             runs.map((run) => {
-              const desc: TabDescriptor = { kind: "run", runId: run.id }
-              const key = tabKey(desc)
               const label = runLabel(run.configfile, run.workflow)
               return (
                 <Row
-                  key={key}
-                  active={visible.has(key)}
-                  onClick={() => open(desc)}
+                  key={run.id}
+                  onClick={() => navigate(runPath(projectId, run.id))}
                   icon={<RunStatusDot status={run.status} />}
                   label={label}
                   title={label}

@@ -74,8 +74,6 @@ function DevBanner() {
 const SECTIONS: Record<string, string> = {
   runs: "All runs",
   projects: "Projects",
-  reports: "Reports",
-  workspace: "Workspace",
   settings: "Settings",
   admin: "Admin",
 }

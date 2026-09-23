@@ -1,20 +1,18 @@
 /**
- * RunTab decides what a viewer is allowed to do with someone else's run, and
+ * RunPage decides what a viewer is allowed to do with someone else's run, and
  * the server will refuse anything it gets wrong. The branches that matter
  * (runs switched off, a run you do not own, a run that has already finished)
- * are invisible to tsc, so they are rendered here. Ported from RunDetailPage's
- * suite onto the tab context, section and job now live in the tab's own state
- * instead of the URL.
+ * are invisible to tsc, so they are rendered here. Section and job now live in
+ * the route's query string instead of tab state, and RunPage takes its
+ * project and run ids as props rather than reading them off a tab.
  */
 import { act, render, screen, waitFor } from "@testing-library/react"
-import { MemoryRouter } from "react-router"
+import { MemoryRouter, useLocation } from "react-router"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { AuthProvider } from "@/stores/auth-provider"
 import { useDialogStore } from "@/stores/dialogs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
-import { TabProvider } from "@/stores/tab-providers"
-import { useTabStore, type TabEntry } from "@/stores/tabs"
 import {
   LIST_META,
   ME,
@@ -28,7 +26,7 @@ import {
 import { useRunConfig, useRunConfigDeviations } from "@/lib/api/queries"
 import { ApiError } from "@/lib/api/client"
 import type { ConfigDeviationsResponse } from "@/lib/api/client"
-import RunTab from "./RunTab"
+import RunPage from "./RunPage"
 
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
@@ -61,7 +59,7 @@ vi.mock("@pierre/diffs/react", () => ({
   ),
 }))
 
-// The snapshot fetch is the tab's seam, so drive it here rather than through the
+// The snapshot fetch is the page's seam, so drive it here rather than through the
 // JSON fetch stub, which cannot return text/plain cleanly.
 vi.mock("@/lib/api/queries", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api/queries")>()),
@@ -86,7 +84,6 @@ const noDeviations = () =>
 
 const RUN_ID = "11111111-1111-1111-1111-111111111111"
 const PROJECT_ID = "p1"
-const TAB_KEY = `run:${RUN_ID}`
 
 const run = (overrides: Partial<typeof RUN> = {}) => ({
   ...RUN,
@@ -109,29 +106,37 @@ beforeEach(() => {
   http = stubFetch()
   useDialogStore.setState({ open: null })
   useWorkspaceLayout.setState({ activeSessions: {}, chat: false })
-  useTabStore.setState({ projects: {}, activeProjectId: null })
   noDeviations()
 })
 
-/** Reads the live tab entry so a store-driven state patch re-renders the tab. */
-function Harness() {
-  const entry = useTabStore((s) => s.projects[PROJECT_ID]?.groups[0].entries[0])
-  if (!entry) return null
+/** Exposes the current route so a test can assert on a redirect or a rewritten query. */
+function LocationProbe() {
+  const location = useLocation()
+  const search = Object.fromEntries(new URLSearchParams(location.search))
   return (
-    <TabProvider groupId="g1" entry={entry} isFocused>
-      <RunTab />
-    </TabProvider>
+    <>
+      <div data-testid="pathname">{location.pathname}</div>
+      <div data-testid="search">{JSON.stringify(search)}</div>
+    </>
   )
 }
 
-const seedTab = (state: Record<string, unknown> = {}) => {
-  const entry: TabEntry = { key: TAB_KEY, desc: { kind: "run", runId: RUN_ID }, state }
-  useTabStore.setState({
-    activeProjectId: PROJECT_ID,
-    projects: {
-      [PROJECT_ID]: { groups: [{ id: "g1", entries: [entry], activeKey: TAB_KEY }], focusedGroupId: "g1" },
-    },
-  })
+const pathname = () => screen.getByTestId("pathname").textContent
+const search = () => JSON.parse(screen.getByTestId("search").textContent ?? "{}") as Record<string, string>
+
+function renderPage(path = `/projects/${PROJECT_ID}/runs/${RUN_ID}`, routeProjectId = PROJECT_ID) {
+  const client = testQueryClient()
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <QueryClientProvider client={client}>
+        <AuthProvider>
+          <RunPage projectId={routeProjectId} runId={RUN_ID} />
+          <LocationProbe />
+        </AuthProvider>
+      </QueryClientProvider>
+    </MemoryRouter>,
+  )
+  return client
 }
 
 /** Signs in as `username`, with the deployment's runs flag as given. */
@@ -143,7 +148,8 @@ const setup = ({
   runMissing = false,
   runsList = [] as Partial<typeof RUN>[],
   mode = "server" as "server" | "local",
-  tabState = {} as Record<string, unknown>,
+  path = `/projects/${PROJECT_ID}/runs/${RUN_ID}`,
+  routeProjectId = PROJECT_ID,
 } = {}) => {
   http.route("/api/v1/version/", { ...VERSION, mode, runs_enabled: runsEnabled })
   http.route("/api/v1/auth/me", { ...ME, username, permissions })
@@ -156,26 +162,10 @@ const setup = ({
   // A literal path keeps the route schema-checked against RUN.project_id, a template string would widen it to `string`.
   http.route(`/api/v1/projects/${PROJECT_ID}/workdir`, { path: "", entries: [] })
 
-  seedTab(tabState)
-
-  const client = testQueryClient()
-  render(
-    <MemoryRouter>
-      <QueryClientProvider client={client}>
-        <AuthProvider>
-          <Harness />
-        </AuthProvider>
-      </QueryClientProvider>
-    </MemoryRouter>,
-  )
-  return client
+  return renderPage(path, routeProjectId)
 }
 
-/** The run tab's own stored state, straight from the store. */
-const tabState = () =>
-  useTabStore.getState().projects[PROJECT_ID]?.groups[0].entries.find((e) => e.key === TAB_KEY)?.state ?? {}
-
-describe("RunTab", () => {
+describe("RunPage", () => {
   it("says so when the server has runs switched off", async () => {
     setup({ runsEnabled: false })
     expect(await screen.findByText(/runs are not enabled/i)).toBeInTheDocument()
@@ -311,15 +301,15 @@ describe("RunTab", () => {
       },
     })
     // The Jobs tab fetches this on mount, so job 3 must be in the payload or
-    // the tab's own "not in the payload" handling clears the field being asserted on.
+    // the page's own "not in the payload" handling clears the field being asserted on.
     http.route(`/api/v1/runs/${RUN_ID}/jobs`, RUN_JOBS)
     await screen.findByText("pypsa-eur")
     await userEvent.click(await screen.findByRole("button", { name: /show job/i }))
 
     // The drawer is a modal, so Base UI marks the rest of the page inert.
-    // Assert on the tab's own state, not the now-hidden tablist.
+    // Assert on the route's own query string, not the now-hidden tablist.
     expect(await screen.findByRole("heading", { name: "write_output" })).toBeInTheDocument()
-    await waitFor(() => expect(tabState()).toMatchObject({ section: "jobs", job: "3" }))
+    await waitFor(() => expect(search()).toMatchObject({ section: "jobs", job: "3" }))
   })
 
   it("reopens the dispatching chat on the session that owns it, without navigating away", async () => {
@@ -389,15 +379,15 @@ describe("RunTab", () => {
     expect(await screen.findByRole("menuitem", { name: /delete/i })).toBeInTheDocument()
   })
 
-  it("offers Close tab for a run that is gone, instead of spinning", async () => {
+  it("offers Back to project for a run that is gone, instead of spinning", async () => {
     const { default: userEvent } = await import("@testing-library/user-event")
     setup({ runMissing: true })
     expect(await screen.findByText(/could not load/i)).toBeInTheDocument()
     expect(screen.getByText(/run not found/i)).toBeInTheDocument()
     expect(screen.getByRole("button", { name: /try again/i })).toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole("button", { name: /close tab/i }))
-    await waitFor(() => expect(screen.queryByText(/could not load/i)).not.toBeInTheDocument())
+    await userEvent.click(screen.getByRole("button", { name: /back to project/i }))
+    await waitFor(() => expect(pathname()).toBe(`/projects/${PROJECT_ID}`))
   })
 
   it("renders no Output files card on the overview and never asks for an outputs list", async () => {
@@ -407,9 +397,14 @@ describe("RunTab", () => {
     expect(screen.queryByText("Output files")).not.toBeInTheDocument()
     expect(http.requests.some((r) => r.path === `/api/v1/runs/${RUN_ID}/outputs`)).toBe(false)
   })
+
+  it("redirects to the run's own project when the route names a different one", async () => {
+    setup({ routeProjectId: "other-project", path: `/projects/other-project/runs/${RUN_ID}` })
+    await waitFor(() => expect(pathname()).toBe(`/projects/${PROJECT_ID}/runs/${RUN_ID}`))
+  })
 })
 
-describe("RunTab sections", () => {
+describe("RunPage sections", () => {
   it("shows the workflow name and status badge in the identity bar", async () => {
     setup()
     expect(await screen.findByText("pypsa-eur")).toBeInTheDocument()
@@ -460,19 +455,19 @@ describe("RunTab sections", () => {
     expect(screen.getByRole("tab", { name: /overview/i })).toHaveAttribute("aria-selected", "true")
   })
 
-  it("honours a stored section=config regardless of status", async () => {
+  it("honours a ?section=config query param regardless of status", async () => {
     vi.mocked(useRunConfig).mockImplementation(((id?: string) =>
       id === RUN_ID ? cfg({ data: "run:\n  co2limit: 0" }) : cfg({})) as typeof useRunConfig)
-    setup({ tabState: { section: "config" } })
+    setup({ path: `/projects/${PROJECT_ID}/runs/${RUN_ID}?section=config` })
     await screen.findByText("pypsa-eur")
     expect(screen.getByRole("tab", { name: /config/i })).toHaveAttribute("aria-selected", "true")
     expect(await screen.findByTestId("config-file")).toBeInTheDocument()
   })
 
-  it("falls back to the default section for a stale section the retired Workflow tab left behind", async () => {
+  it("falls back to the default section for a stale ?section= the retired Workflow tab left behind", async () => {
     setup({
       runOverrides: { status: "COMPLETED" },
-      tabState: { section: "workflow" },
+      path: `/projects/${PROJECT_ID}/runs/${RUN_ID}?section=workflow`,
     })
     await screen.findByText("pypsa-eur")
     expect(screen.getByRole("tab", { name: /overview/i })).toHaveAttribute("aria-selected", "true")
@@ -520,12 +515,12 @@ describe("RunTab sections", () => {
     ).toBeInTheDocument()
   })
 
-  it("writes the chosen section to the tab's own state", async () => {
+  it("rewrites ?section= into the query string on a section click, replacing rather than pushing", async () => {
     const { default: userEvent } = await import("@testing-library/user-event")
     setup()
     await screen.findByText("pypsa-eur")
     await userEvent.click(screen.getByRole("tab", { name: /outputs/i }))
-    await waitFor(() => expect(tabState()).toMatchObject({ section: "outputs" }))
+    await waitFor(() => expect(search()).toMatchObject({ section: "outputs" }))
   })
 })
 
@@ -545,7 +540,7 @@ const openConfigTab = async () => {
   return userEvent
 }
 
-describe("RunTab outputs tab", () => {
+describe("RunPage outputs tab", () => {
   it("renders the promoted networks and the project workdir tree", async () => {
     const { default: userEvent } = await import("@testing-library/user-event")
     setup({
@@ -593,7 +588,7 @@ describe("RunTab outputs tab", () => {
   })
 })
 
-describe("RunTab config tab", () => {
+describe("RunPage config tab", () => {
   it("defaults to the deviations lens and renders paths, default and current", async () => {
     vi.mocked(useRunConfig).mockImplementation(((id?: string) =>
       id === RUN_ID ? cfg({ data: "run:\n  co2limit: 0" }) : cfg({})) as typeof useRunConfig)
@@ -708,7 +703,7 @@ describe("RunTab config tab", () => {
   })
 })
 
-describe("RunTab duration chip", () => {
+describe("RunPage duration chip", () => {
   afterEach(() => {
     vi.useRealTimers()
   })
