@@ -10,6 +10,7 @@ follow-up edit.
 
 from __future__ import annotations
 
+from functools import partial
 from typing import TYPE_CHECKING
 
 from sqlalchemy import select
@@ -29,6 +30,7 @@ from pypsa_app.backend.services.projects.workdir import (
     read_report_file,
     session_dir,
 )
+from pypsa_app.backend.services.refs import unresolved_entity_refs
 from pypsa_app.backend.services.report import save_report
 from pypsa_app.backend.settings import settings
 
@@ -120,9 +122,14 @@ def peek_artifact(db: Session, session: AgentSession, name: str) -> str:
     return path.read_text()
 
 
-def _check(session: AgentSession, name: str, text: str) -> Verdict:
+def _check(db: Session, session: AgentSession, name: str, text: str) -> Verdict:
     if name == "report.md":
-        return check_report(text, _STAGE, knowledge_root=settings.knowledge_path)
+        return check_report(
+            text,
+            _STAGE,
+            knowledge_root=settings.knowledge_path,
+            entity_resolver=partial(unresolved_entity_refs, db, session.project_id),
+        )
     sdir = session_dir(session.project, session.id)
     if name == "tracker.yaml":
         return check_tracker(sdir, _STAGE)
@@ -150,7 +157,7 @@ def write_artifact(
         save_report(db, report, name=None, markdown=content)
     else:
         (session_dir(session.project, session.id) / name).write_text(content)
-    return _check(session, name, content)
+    return _check(db, session, name, content)
 
 
 def edit_artifact(
@@ -207,7 +214,10 @@ def check_artifacts(
     sdir = session_dir(session.project, session.id)
     return {
         "report.md": check_report(
-            report_text, stage, knowledge_root=settings.knowledge_path
+            report_text,
+            stage,
+            knowledge_root=settings.knowledge_path,
+            entity_resolver=partial(unresolved_entity_refs, db, session.project_id),
         ),
         "tracker.yaml": check_tracker(sdir, stage),
     }
