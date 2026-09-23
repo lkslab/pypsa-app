@@ -465,6 +465,19 @@ def _result_row(rng: random.Random) -> dict[str, Any]:
                 _result_data(rng, six, ["base"], unit="GW"),
             ),
             _drawn(
+                "Brownfield and model investment",
+                "The capacity chart's shape: every bar in its carrier's colour, "
+                "the brownfield bar full and the model investment bar shaded, "
+                "grey swatches in the legend.",
+                "grouped_bars",
+                {
+                    **_result_data(
+                        rng, six, ["brownfield", "model investment"], unit="GW"
+                    ),
+                    "colour_by": "category",
+                },
+            ),
+            _drawn(
                 "Energy with negative values",
                 "Storage carriers dip below zero; the axis straddles it and "
                 "the bars hang from the zero line.",

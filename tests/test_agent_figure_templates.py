@@ -92,6 +92,32 @@ def test_grouped_bars_one_series_per_scenario_in_palette_order() -> None:
     assert figure["height"] == 360
 
 
+def test_grouped_bars_colour_by_category_shades_the_series() -> None:
+    figure = ft.draw(
+        "grouped_bars",
+        {
+            "categories": ["onwind", "solar"],
+            "series": [
+                {"name": "brownfield", "data": [10, 20]},
+                {"name": "model investment", "data": [12, 25]},
+            ],
+            "unit": "GW",
+            "colour_by": "category",
+        },
+    )
+
+    _valid(figure)
+    option = figure["option"]
+    for series in option["series"]:
+        assert series["colorBy"] == "data"
+        assert [d["name"] for d in series["data"]] == ["onwind", "solar"]
+        assert "color" not in series["itemStyle"]
+    assert [s["itemStyle"]["opacity"] for s in option["series"]] == [1.0, 0.35]
+    swatches = option["legend"]["data"]
+    assert [s["name"] for s in swatches] == ["brownfield", "model investment"]
+    assert [s["itemStyle"]["opacity"] for s in swatches] == [1.0, 0.35]
+
+
 def test_grouped_bars_single_series_colours_bars_by_category() -> None:
     figure = ft.draw(
         "grouped_bars",

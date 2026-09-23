@@ -174,11 +174,19 @@ class NamedSeries(BaseModel):
 
 
 class GroupedBarsData(BaseModel):
-    """Categories (carrier ids) with one series per scenario, in scenario order."""
+    """Categories (carrier ids) with one series per scenario, in scenario order.
+
+    `colour_by` "series" paints each series in the scenario palette;
+    "category" paints every bar in its carrier's colour and tells the series
+    apart by shading (the first full, the later ones fading), the way a
+    brownfield and a model-investment bar of one carrier read as one
+    technology in two states.
+    """
 
     categories: list[str] = Field(min_length=1)
     series: list[NamedSeries] = Field(min_length=1)
     unit: str = Field(min_length=1)
+    colour_by: Literal["series", "category"] = "series"
 
 
 class StackedBarsData(BaseModel):
@@ -429,13 +437,31 @@ def _bar_height(n_categories: int, bars_per_category: int, *, horizontal: bool) 
 # ── grouped bars ──────────────────────────────────────────────────────────
 
 
+def _shade_legend(names: list[str]) -> dict[str, Any]:
+    """Grey swatches fading like the series they stand for."""
+    return {
+        **_LEGEND,
+        "data": [
+            {
+                "name": name,
+                "itemStyle": {
+                    "color": _HORIZON_SWATCH,
+                    "opacity": _horizon_opacity(index, len(names)),
+                },
+            }
+            for index, name in enumerate(names)
+        ],
+    }
+
+
 def grouped_bars(data: GroupedBarsData) -> dict[str, Any]:
     """Bars per category, one series per scenario in scenario order.
 
     Many or long categories flip the chart horizontal, sorted by the first
-    series so the biggest sits on top. A single series colours each bar by
-    its category (the client resolves carrier colours per item); several
-    take the scenario palette in order.
+    series so the biggest sits on top. A single series, or `colour_by`
+    "category", colours each bar by its category (the client resolves
+    carrier colours per item), several series then telling apart by
+    shading; otherwise the series take the scenario palette in order.
     """
     _check_lengths(data.series, len(data.categories), "categories")
     horizontal = _goes_horizontal(data.categories)
@@ -445,6 +471,7 @@ def grouped_bars(data: GroupedBarsData) -> dict[str, Any]:
         order.sort(key=lambda i: -(first[i] or 0.0))
     categories = [data.categories[i] for i in order]
     single = len(data.series) == 1
+    by_category = single or data.colour_by == "category"
     series: list[dict[str, Any]] = []
     for index, entry in enumerate(data.series):
         values = [entry.data[i] for i in order]
@@ -454,11 +481,15 @@ def grouped_bars(data: GroupedBarsData) -> dict[str, Any]:
             "barMaxWidth": _BAR_MAX_WIDTH,
             "emphasis": {"focus": "series"},
         }
-        if single:
+        if by_category:
             item["colorBy"] = "data"
             item["data"] = [
                 {"name": c, "value": v} for c, v in zip(categories, values, strict=True)
             ]
+            if not single:
+                item["itemStyle"] = {
+                    "opacity": _horizon_opacity(index, len(data.series))
+                }
         else:
             item["data"] = values
             item["itemStyle"] = {
@@ -477,7 +508,10 @@ def grouped_bars(data: GroupedBarsData) -> dict[str, Any]:
         "series": series,
     }
     if not single:
-        option["legend"] = {**_LEGEND, "data": [s.name for s in data.series]}
+        names = [s.name for s in data.series]
+        option["legend"] = (
+            _shade_legend(names) if by_category else {**_LEGEND, "data": names}
+        )
     return _finish(
         option,
         {},

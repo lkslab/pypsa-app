@@ -391,10 +391,20 @@ def _metrics_by_carrier(
     return installed, optimal, solved
 
 
+# The chart's names for the two capacity quantities: what the network
+# came with, and what the optimisation built on top.
+BROWNFIELD = "brownfield"
+MODEL_INVESTMENT = "model investment"
+
+
 def capacity_bars_data(
     record_path: Path, bus_carrier: str | None, quantity: Quantity
 ) -> ChartPayload:
-    """Capacity by carrier on the electricity buses (or the one named), in GW."""
+    """Capacity by carrier on the electricity buses (or the one named), in GW.
+
+    Every bar takes its carrier's colour; the brownfield and the model
+    investment bar of a carrier are told apart by shading.
+    """
     group = _electricity_group(record_path, bus_carrier)
     installed, optimal, solved = _metrics_by_carrier(record_path, group)
     if quantity == "optimal" and not solved:
@@ -415,21 +425,31 @@ def capacity_bars_data(
         carriers = [*kept, "other"]
         notes.append(f"{len(folded)} small carriers folded into other")
     series = [
-        {"name": "installed", "data": [_round(installed.get(c, 0.0)) for c in carriers]}
+        {"name": BROWNFIELD, "data": [_round(installed.get(c, 0.0)) for c in carriers]}
     ]
     if solved:
         series.append(
-            {"name": "optimal", "data": [_round(optimal.get(c, 0.0)) for c in carriers]}
+            {
+                "name": MODEL_INVESTMENT,
+                "data": [_round(optimal.get(c, 0.0)) for c in carriers],
+            }
         )
     summary = {
         "bus_carrier": group[0] if len(group) == 1 else ELECTRICITY,
         "quantity": quantity,
         "unit": "GW",
-        "installed_gw": {c: _round(v) for c, v in _top(installed).items()},
+        "brownfield_gw": {c: _round(v) for c, v in _top(installed).items()},
     }
     if solved:
-        summary["optimal_gw"] = {c: _round(v) for c, v in _top(optimal).items()}
-    data = {"categories": carriers, "series": series, "unit": "GW"}
+        summary["model_investment_gw"] = {
+            c: _round(v) for c, v in _top(optimal).items()
+        }
+    data = {
+        "categories": carriers,
+        "series": series,
+        "unit": "GW",
+        "colour_by": "category",
+    }
     return ChartPayload(data=data, summary=summary, notes=notes)
 
 

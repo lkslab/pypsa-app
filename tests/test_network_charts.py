@@ -228,9 +228,17 @@ def test_capacity_bars_add_the_optimal_series_once_solved(solved_record: Path) -
 
     payload = capacity_bars_data(solved_record, None, "optimal")
 
-    assert [s["name"] for s in payload.data["series"]] == ["installed", "optimal"]
-    assert "optimal_gw" in payload.summary
-    draw("grouped_bars", payload.data)
+    assert [s["name"] for s in payload.data["series"]] == [
+        "brownfield",
+        "model investment",
+    ]
+    assert "model_investment_gw" in payload.summary
+    assert payload.data["colour_by"] == "category"
+    figure = draw("grouped_bars", payload.data)
+    # Every bar in its carrier's colour, the two series told apart by shading.
+    assert all(s["colorBy"] == "data" for s in figure["option"]["series"])
+    shades = [s["itemStyle"]["opacity"] for s in figure["option"]["series"]]
+    assert shades == [1.0, 0.35]
 
 
 # --- flows, dispatch and cost ---------------------------------------------------

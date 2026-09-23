@@ -51,7 +51,9 @@ basic set, in this order:
    model's structure. Every network.
 2. net-capacity, kind capacity_bars: capacity by carrier on the
    electricity buses, quantity "installed" for an unsolved network,
-   "optimal" for a solved one (both bars then show).
+   "optimal" for a solved one (both bars then show, each in its
+   carrier's colour: the brownfield bar full, the model investment bar
+   shaded; call them so, never installed and optimal).
 3. net-capacity-map, kind capacity_map: the same quantity on a map, one
    pie per location.
 4. net-energy-flows, kind energy_flows: the year's energy balance as

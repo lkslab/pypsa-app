@@ -44,7 +44,7 @@ results analyst's charts:
 | kind | template | anchor | needs results |
 |---|---|---|---|
 | `conversion_graph` | `conversion_graph` | `net-structure` | no |
-| `capacity_bars` | `grouped_bars` (installed, plus optimal once solved) | `net-capacity` | no |
+| `capacity_bars` | `grouped_bars` (brownfield, plus model investment once solved; `colour_by: category`) | `net-capacity` | no |
 | `capacity_map` | `capacity_map` | `net-capacity-map` | no |
 | `energy_flows` | `sankey` | `net-energy-flows` | yes |
 | `dispatch` | `energy_balance` (auto-resampled to stay under 4000 snapshots) | `net-dispatch` | yes |
@@ -94,7 +94,10 @@ scenario and horizon series. Rules worth knowing before changing one:
 - A vertical value axis' unit is rotated at the axis middle and the grid gets a
   44 px left margin for it (`containLabel` does not reserve room for names).
   Horizontal charts put the unit under the axis instead.
-- Single-series bars use `colorBy: "data"` so each carrier gets its colour.
+- Single-series bars use `colorBy: "data"` so each carrier gets its colour;
+  `grouped_bars` with `colour_by: "category"` does the same for several series
+  and tells them apart by shading (grey swatches in the legend), as the
+  capacity chart's brownfield and model investment bars.
 - `energy_balance` is the ECharts "area-rainfall" shape: two grids, supply
   stacked on grid 0, withdrawal stacked and `inverse` on grid 1, top x axis
   labels in the gap, linked axis pointer, slider plus inside dataZoom on both,
