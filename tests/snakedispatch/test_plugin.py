@@ -580,6 +580,10 @@ class TestCacheOutcome:
         handler.emit(_record("job_started", jobs=[1]))
         outdir = tmp_path / "outdir"
         outdir.mkdir()
+        # `.` sorts before every real entry, so a hit's `.snakemake_timestamp`
+        # marker (written by Snakemake's postprocess touch, after the fetch)
+        # must not be mistaken for the cached entry itself.
+        (outdir / ".snakemake_timestamp").write_text("")
         (outdir / "a_entry").symlink_to(cache_file)
         handler.emit(_record("job_finished", job_id=1))
         handler.close()
@@ -599,8 +603,12 @@ class TestCacheOutcome:
         path = tmp_path / "events.jsonl"
         handler = _handler(path)
         handler.emit(_record("job_info", jobid=1, output=["out.txt"]))
+        # Patched to a value no real ctime can exceed *before* job_started:
+        # a mtime-based reference is untouched by this and still yields
+        # "stored"; a reference that read `time.time()` at job_started would
+        # record infinity and wrongly yield "hit" instead.
+        monkeypatch.setattr(time, "time", lambda: float("inf"))
         handler.emit(_record("job_started", jobs=[1]))
-        monkeypatch.setattr(time, "time", lambda: 0)
         time.sleep(0.01)
         self._store(cache_file)
         (tmp_path / "out.txt").symlink_to(cache_file)

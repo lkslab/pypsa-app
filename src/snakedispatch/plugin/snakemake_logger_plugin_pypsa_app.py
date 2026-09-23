@@ -164,19 +164,29 @@ def _parse_benchmark_row(path: Path) -> dict[str, float | None] | None:
     return {name: _num(name) for name in _BENCHMARK_FIELDS}
 
 
+# The regular file Snakemake's `_IOFile.touch()` drops inside a recreated
+# `directory()` output right after a cache fetch, to record the postprocess
+# timestamp. It sorts before every real entry (`.` precedes alphanumerics),
+# so `_cache_ctime` must skip it when picking the first sorted entry.
+_SNAKEMAKE_TIMESTAMP = ".snakemake_timestamp"
+
+
 def _cache_ctime(output: str, cache_root: Path) -> float | None:
     """The ctime of `output`'s cache file, or None when it isn't cached.
 
-    A `directory()` output resolves to its first entry in sorted order first
-    (a hit recreates the directory with per-entry symlinks; an empty
-    directory reads as uncached). Anything else — a regular file, a symlink
+    A `directory()` output resolves to its first entry in sorted order first,
+    skipping `_SNAKEMAKE_TIMESTAMP` (a hit recreates the directory with
+    per-entry symlinks plus that marker file; a directory with no other
+    entries reads as uncached). Anything else — a regular file, a symlink
     outside `cache_root`, or a missing path — is uncached too. Never raises:
     any `OSError` reading the filesystem falls through to `None`.
     """
     try:
         path = Path(output)
         if path.is_dir() and not path.is_symlink():
-            entries = sorted(path.iterdir())
+            entries = sorted(
+                entry for entry in path.iterdir() if entry.name != _SNAKEMAKE_TIMESTAMP
+            )
             if not entries:
                 return None
             path = entries[0]
