@@ -35,8 +35,8 @@ export function MonitorChip({
     <>
       {dot}
       <span className="font-medium">{name}</span>
-      <span className="text-muted-foreground">{label}</span>
-      {duration && <span className="text-muted-foreground">{duration}</span>}
+      <span className="whitespace-nowrap text-muted-foreground">{label}</span>
+      {duration && <span className="whitespace-nowrap text-muted-foreground">{duration}</span>}
     </>
   )
 
