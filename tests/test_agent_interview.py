@@ -140,4 +140,11 @@ def test_consultant_reports_report_format_and_save_report() -> None:
     normalized = " ".join(CONSULTANT.split())
     assert "never a `# ` title line" in normalized
     assert "save_report" in normalized
-    assert "renames it" in normalized
+
+
+def test_consultant_carries_the_report_token_rule() -> None:
+    """read_report before changing it, save the whole document with the
+    token it returned, merge and retry on a conflict, name only to rename."""
+    normalized = " ".join(CONSULTANT.split())
+    assert "read_report" in normalized
+    assert "updated_at" in normalized

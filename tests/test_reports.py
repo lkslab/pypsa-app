@@ -6,6 +6,7 @@ metadata plus a concurrency token. The markdown body lives in a workdir file.
 """
 
 import uuid
+from datetime import UTC, timedelta
 
 import pytest
 from fastapi import FastAPI
@@ -309,6 +310,39 @@ def test_a_save_carrying_the_current_token_wins(
     row = db.get(Report, uuid.UUID(report["id"]))
     assert row is not None
     assert read_report_file(row.project, row.id) == "new body"
+
+
+def test_a_save_carrying_an_aware_current_token_wins(
+    client: TestClient, db: Session, project: Project
+) -> None:
+    """The stored token is naive UTC; a client that echoes it back with a
+    zone must still match, or every save from such a client would 409."""
+    report = create(client, project, markdown="old")
+    aware_token = f"{report['updated_at']}+00:00"
+
+    res = client.put(
+        f"/reports/{report['id']}",
+        json={"updated_at": aware_token, "name": "Renamed"},
+    )
+
+    assert res.status_code == 200, res.text
+    assert res.json()["name"] == "Renamed"
+
+
+def test_is_current_treats_an_aware_token_as_the_naive_stored_value(
+    db: Session, project: Project
+) -> None:
+    report = report_service.create_report(db, project, "R", "")
+    aware = report.updated_at.replace(tzinfo=UTC)
+
+    assert report_service.is_current(report, aware)
+
+
+def test_is_current_rejects_a_mismatched_token(db: Session, project: Project) -> None:
+    report = report_service.create_report(db, project, "R", "")
+    stale = report.updated_at - timedelta(seconds=1)
+
+    assert not report_service.is_current(report, stale)
 
 
 def test_a_save_rewrites_file_bytes_on_disk(

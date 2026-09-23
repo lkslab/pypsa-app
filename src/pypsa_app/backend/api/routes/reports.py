@@ -6,7 +6,6 @@ workdir file the caller only pays for when it's actually asked for
 """
 
 import logging
-from datetime import UTC
 from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -115,13 +114,7 @@ def save_report(
     """
     report = auth.model
 
-    # Stored naive-UTC, so a client that echoed the timestamp back with a zone
-    # would otherwise never match and every save would 409.
-    token = body.updated_at
-    if token.tzinfo is not None:
-        token = token.astimezone(UTC).replace(tzinfo=None)
-
-    if token != report.updated_at:
+    if not report_service.is_current(report, body.updated_at):
         raise HTTPException(
             409,
             detail={

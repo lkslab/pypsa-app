@@ -722,6 +722,15 @@ export function useFocusedNetworkId(): string | undefined {
 export const networkIdOf = (d: TabDescriptor | undefined): string | undefined =>
   d?.kind === "network" ? d.networkId : undefined
 
+/** The focused report, or undefined when the focused tab is not a report. */
+export function useFocusedReportId(): string | undefined {
+  return useTabStore((s) => reportIdOf(activeEntry(focusedGroup(s))?.desc))
+}
+
+/** Narrow a descriptor to its report id. The one place that knows the payload shape. */
+export const reportIdOf = (d: TabDescriptor | undefined): string | undefined =>
+  d?.kind === "report" ? d.reportId : undefined
+
 /** Patch the focused tab's addressable state — how workspace panels act on whatever is focused. */
 export function setFocusedTabState(patch: Partial<Record<AddressableField, string | null>>) {
   const s = useTabStore.getState()

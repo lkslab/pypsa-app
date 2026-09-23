@@ -814,7 +814,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Get Agent Report
+         * @description Read the session's bound report, markdown plus the ``updated_at``
+         *     token a later ``POST`` must echo back.
+         */
+        get: operations["get_agent_report_api_v1_agent_reports_get"];
         put?: never;
         /**
          * Create Agent Report
@@ -824,6 +829,12 @@ export interface paths {
          *     every later one, so calling this twice in a session updates the same
          *     report instead of creating a second one. The markdown is stored verbatim,
          *     headings and directives untouched.
+         *
+         *     Once the session has a report, ``updated_at`` must match its current
+         *     value, the same optimistic-concurrency check the report PUT route uses.
+         *     A missing or stale token 409s with the current report instead of
+         *     overwriting it, so the assistant adopts an open editor's save through
+         *     the same path the editor itself would hit.
          */
         post: operations["create_agent_report_api_v1_agent_reports_post"];
         delete?: never;
@@ -895,7 +906,13 @@ export interface paths {
          * Create Session
          * @description Create a session in ``body.project_id``, the caller's personal project
          *     when omitted. Either way requires EDITOR there, a viewer of an explicit
-         *     project gets 403, a stranger's project id gets 404.
+         *     project gets 403, a stranger's project id gets 404 -- both before
+         *     ``body.report_id`` is looked at, so a viewer never learns whether a
+         *     report id is valid.
+         *
+         *     A set ``report_id`` is validated against the resolved project and bound
+         *     to the new session; a report from another project or an unknown id both
+         *     get the same 404.
          */
         post: operations["create_session_api_v1_agent_sessions__post"];
         delete?: never;
@@ -2874,12 +2891,20 @@ export interface components {
                 [key: string]: unknown;
             };
         };
-        /** AgentReportCreate */
+        /**
+         * AgentReportCreate
+         * @description ``name`` omitted keeps the report's current name (or, on the first
+         *     save, names it after the session). ``updated_at`` is the concurrency
+         *     token a later save must echo, required once the session already has a
+         *     report and ignored for the first save that creates one.
+         */
         AgentReportCreate: {
             /** Markdown */
             markdown: string;
             /** Name */
-            name: string;
+            name?: string | null;
+            /** Updated At */
+            updated_at?: string | null;
         };
         /** AgentReportCreatedResponse */
         AgentReportCreatedResponse: {
@@ -2890,6 +2915,28 @@ export interface components {
              * Format: uuid
              */
             report_id: string;
+        };
+        /**
+         * AgentReportResponse
+         * @description The session's bound report as the back channel hands it to the model,
+         *     ``updated_at`` doubling as the optimistic-concurrency token a later
+         *     ``save_report`` call must echo back.
+         */
+        AgentReportResponse: {
+            /** Markdown */
+            markdown: string;
+            /** Name */
+            name: string;
+            /**
+             * Report Id
+             * Format: uuid
+             */
+            report_id: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
         };
         /** AgentRunCreate */
         AgentRunCreate: {
@@ -2978,6 +3025,9 @@ export interface components {
         /**
          * AgentSessionCreate
          * @description A null ``project_id`` lands the session in the caller's personal project.
+         *
+         *     A set ``report_id`` must name a report already in that project; it binds
+         *     the new session to it so the assistant's saves land there.
          */
         AgentSessionCreate: {
             /** Instructions */
@@ -2991,6 +3041,8 @@ export interface components {
             name: string;
             /** Project Id */
             project_id?: string | null;
+            /** Report Id */
+            report_id?: string | null;
         };
         /** AgentSessionListResponse */
         AgentSessionListResponse: {
@@ -3029,6 +3081,8 @@ export interface components {
              * Format: uuid
              */
             project_id: string;
+            /** Report Id */
+            report_id?: string | null;
             /** Subagent Name */
             subagent_name?: string | null;
             /**
@@ -6798,6 +6852,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentFigureBundleResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_agent_report_api_v1_agent_reports_get: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentReportResponse"];
                 };
             };
             /** @description Validation Error */

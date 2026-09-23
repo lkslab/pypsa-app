@@ -6,7 +6,8 @@
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { createAgentSession, showApiError } from "@/lib/api/queries"
+import { createAgentSession, showApiError, useReport } from "@/lib/api/queries"
+import { useTabStore, type TabEntry } from "@/stores/tabs"
 import { SUGGESTIONS } from "./suggestions"
 import { NewChatComposer } from "./NewChatComposer"
 
@@ -19,21 +20,39 @@ vi.mock("@/stores/auth", () => ({
 vi.mock("@/lib/api/queries", () => ({
   createAgentSession: vi.fn(),
   showApiError: vi.fn(),
+  useReport: vi.fn(),
 }))
 
 const created = vi.mocked(createAgentSession)
 const errored = vi.mocked(showApiError)
+const reportQuery = vi.mocked(useReport)
 
 const PROJECT = "p1"
+const REPORT_ID = "r1"
 
 const session = { id: "s9", name: "New session", model: null, project_id: PROJECT }
+
+/** Seeds a focused report tab, the same shape `ReportTab.test.tsx` seeds. */
+function focusReportTab(reportId: string) {
+  const entry: TabEntry = { key: `report:${reportId}`, desc: { kind: "report", reportId }, state: {} }
+  useTabStore.setState({
+    activeProjectId: PROJECT,
+    projects: {
+      [PROJECT]: { groups: [{ id: "g1", entries: [entry], activeKey: entry.key }], focusedGroupId: "g1" },
+    },
+  })
+}
 
 beforeEach(() => {
   agentModels = ["model-a", "model-b"]
   created.mockResolvedValue(session as never)
+  reportQuery.mockReturnValue({ data: undefined } as never)
 })
 
-afterEach(() => vi.clearAllMocks())
+afterEach(() => {
+  vi.clearAllMocks()
+  useTabStore.setState({ projects: {}, activeProjectId: null })
+})
 
 describe("NewChatComposer", () => {
   it("renders the Direction A hero with no sparkle, subline or footer", () => {
@@ -104,5 +123,40 @@ describe("NewChatComposer", () => {
 
     expect(screen.getByPlaceholderText(/ask/i)).toHaveValue(SUGGESTIONS[0])
     expect(created).not.toHaveBeenCalled()
+  })
+
+  it("shows a chip naming the focused report and sends its id on create", async () => {
+    focusReportTab(REPORT_ID)
+    reportQuery.mockReturnValue({ data: { name: "Q3 Overview" } } as never)
+    render(<NewChatComposer projectId={PROJECT} onStarted={vi.fn()} />)
+
+    expect(screen.getByText("Q3 Overview")).toBeTruthy()
+
+    const box = screen.getByPlaceholderText(/ask/i)
+    await userEvent.type(box, "Hello")
+    await userEvent.click(screen.getByRole("button", { name: "Send" }))
+
+    await waitFor(() => expect(created).toHaveBeenCalledWith(PROJECT, null, REPORT_ID))
+  })
+
+  it("dismissing the chip creates the session without a report id", async () => {
+    focusReportTab(REPORT_ID)
+    reportQuery.mockReturnValue({ data: { name: "Q3 Overview" } } as never)
+    render(<NewChatComposer projectId={PROJECT} onStarted={vi.fn()} />)
+
+    await userEvent.click(screen.getByRole("button", { name: /unbind report/i }))
+    expect(screen.queryByText("Q3 Overview")).toBeNull()
+
+    const box = screen.getByPlaceholderText(/ask/i)
+    await userEvent.type(box, "Hello")
+    await userEvent.click(screen.getByRole("button", { name: "Send" }))
+
+    await waitFor(() => expect(created).toHaveBeenCalledWith(PROJECT, null))
+  })
+
+  it("shows no chip and sends no report id when no report tab is focused", () => {
+    render(<NewChatComposer projectId={PROJECT} onStarted={vi.fn()} />)
+
+    expect(screen.queryByRole("button", { name: /unbind report/i })).toBeNull()
   })
 })

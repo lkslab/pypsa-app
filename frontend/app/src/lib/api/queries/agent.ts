@@ -81,15 +81,23 @@ export function useCreateAgentSession({ projectId, onCreated }: CreateAgentSessi
  * id once the project exists, so it cannot hand one to the hook above. A model
  * chosen before the first message is passed at create time. A null (the default)
  * is left off, so the session follows a later change of the instance default.
- * Errors reach the caller, which decides what to do with a project it cannot fill.
+ * A report id, when the composer was started with a report tab focused, binds
+ * the session so the assistant's saves land in that document; left off the same
+ * way when unset. Errors reach the caller, which decides what to do with a
+ * project it cannot fill.
  */
 export async function createAgentSession(
   projectId: string,
   model?: string | null,
+  reportId?: string | null,
 ): Promise<AgentSessionResponse> {
   const session = unwrap(
     await api.POST("/api/v1/agent/sessions/", {
-      body: { project_id: projectId, ...(model ? { model } : {}) } as AgentSessionCreate,
+      body: {
+        project_id: projectId,
+        ...(model ? { model } : {}),
+        ...(reportId ? { report_id: reportId } : {}),
+      } as AgentSessionCreate,
     }),
   )
   void queryClient.invalidateQueries({ queryKey: keys.agentSessions() })

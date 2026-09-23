@@ -87,6 +87,25 @@ describe("useAgentTurn", () => {
     expect(result.current.status).toBe("streaming")
   })
 
+  it("invalidates the saved report's query when a report-created event lands", () => {
+    vi.useFakeTimers()
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
+    const source = MockEventSource.last()
+
+    act(() => {
+      source.emitOpen()
+      source.emit("report-created", { report_id: "r1", name: "Dispatch summary" })
+      vi.advanceTimersByTime(200)
+    })
+
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: keys.report("r1") })
+    expect(result.current.parts).toEqual([
+      { type: "report-ref", report_id: "r1", name: "Dispatch summary" },
+    ])
+    invalidateSpy.mockRestore()
+  })
+
   it("folds a run-created event into a run-ref part", () => {
     vi.useFakeTimers()
     const { result } = renderHook(() => useAgentTurn("s1", "m1"))
