@@ -78,16 +78,22 @@ interface SetupOptions {
   agent?: "unavailable" | "unconfigured" | "ready"
   mode?: "local" | "server"
   sessions?: ReturnType<typeof session>[]
+  permissions?: string[]
 }
 
-const routes = ({ agent = "ready", mode = "server", sessions = [] }: SetupOptions = {}) => {
+const routes = ({
+  agent = "ready",
+  mode = "server",
+  sessions = [],
+  permissions = [],
+}: SetupOptions = {}) => {
   http.route("/api/v1/version/", { ...VERSION, mode, agent })
   http.route("/api/v1/auth/me", {
     id: ME,
     username: "alice",
     role: "member",
     status: "active",
-    permissions: [],
+    permissions,
     created_at: "2025-01-01T00:00:00Z",
   })
   http.route("/api/v1/projects/", {
@@ -530,28 +536,50 @@ describe("ProjectAssistantPanel", () => {
     expect(screen.queryByRole("button", { name: /show chat/i })).not.toBeInTheDocument()
   })
 
-  it("renders the unconfigured gate through Empty, without fetching sessions", async () => {
+  it("renders the unconfigured gate through Empty for a local-mode user, without fetching sessions, linking to Settings", async () => {
     routes({ agent: "unconfigured", mode: "local", sessions: [session("s1", "x", ALPHA)] })
-    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+    renderUi(
+      <>
+        <ProjectAssistantPanel projectId={ALPHA} />
+        <Routes>
+          <Route path="/settings" element={<div>SETTINGS PAGE</div>} />
+        </Routes>
+      </>,
+    )
 
-    expect(
-      await screen.findByText("The assistant needs a model and API key"),
-    ).toBeInTheDocument()
-    expect(screen.getByText(/Add one in settings to start chatting\./)).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Open settings" })).toBeInTheDocument()
-    expect(screen.queryByText(/ask your admin/)).not.toBeInTheDocument()
+    expect(await screen.findByText("Configure a model")).toBeInTheDocument()
+    expect(screen.queryByText("Assistant not configured")).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "New chat" })).not.toBeInTheDocument()
     expect(http.requests.some((r) => r.path === SESSIONS_PATH)).toBe(false)
+
+    await userEvent.click(screen.getByRole("button", { name: "Manage models" }))
+    expect(await screen.findByText("SETTINGS PAGE")).toBeInTheDocument()
   })
 
-  it("adds the instance-wide hint when unconfigured on a server", async () => {
+  it("shows the same gate, linked to Admin > Models, for a server admin", async () => {
+    routes({ agent: "unconfigured", mode: "server", permissions: ["users:manage"] })
+    renderUi(
+      <>
+        <ProjectAssistantPanel projectId={ALPHA} />
+        <Routes>
+          <Route path="/admin/models" element={<div>ADMIN MODELS PAGE</div>} />
+        </Routes>
+      </>,
+    )
+
+    expect(await screen.findByText("Configure a model")).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole("button", { name: "Manage models" }))
+    expect(await screen.findByText("ADMIN MODELS PAGE")).toBeInTheDocument()
+  })
+
+  it("shows an unlinked gate for a member on a server", async () => {
     routes({ agent: "unconfigured", mode: "server" })
     renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
 
-    expect(
-      await screen.findByText(/Or ask your admin to configure it for the instance\./),
-    ).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Open settings" })).toBeInTheDocument()
+    expect(await screen.findByText("Assistant not configured")).toBeInTheDocument()
+    expect(screen.getByText("Ask your admin to enable a model.")).toBeInTheDocument()
+    expect(screen.queryByRole("button")).not.toBeInTheDocument()
   })
 
   it("points at the admin, with no button, when the instance has no assistant", async () => {
@@ -825,9 +853,7 @@ describe("shell header chat toggle", () => {
     routes({ agent: "unconfigured" })
     renderShell(`/projects/${ALPHA}`)
 
-    expect(
-      await screen.findByText("The assistant needs a model and API key"),
-    ).toBeInTheDocument()
+    expect(await screen.findByText("Assistant not configured")).toBeInTheDocument()
     expect(await screen.findByRole("button", { name: /hide chat/i })).toBeInTheDocument()
   })
 

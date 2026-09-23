@@ -5,6 +5,7 @@
  */
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { MemoryRouter } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createAgentSession, showApiError, useReport } from "@/lib/api/queries"
 import { useTabStore, type TabEntry } from "@/stores/tabs"
@@ -12,10 +13,19 @@ import { SUGGESTIONS } from "./suggestions"
 import { NewChatComposer } from "./NewChatComposer"
 
 let agentModels: string[] = ["model-a", "model-b"]
+let canAdminister = false
+let deploymentMode: "local" | "server" = "server"
 
 vi.mock("@/stores/auth", () => ({
-  useAuth: () => ({ agentModels }),
+  useAuth: () => ({ agentModels, canAdminister, deploymentMode }),
 }))
+
+const renderComposer = (props: React.ComponentProps<typeof NewChatComposer>) =>
+  render(
+    <MemoryRouter>
+      <NewChatComposer {...props} />
+    </MemoryRouter>,
+  )
 
 vi.mock("@/lib/api/queries", () => ({
   createAgentSession: vi.fn(),
@@ -45,6 +55,8 @@ function focusReportTab(reportId: string) {
 
 beforeEach(() => {
   agentModels = ["model-a", "model-b"]
+  canAdminister = false
+  deploymentMode = "server"
   created.mockResolvedValue(session as never)
   reportQuery.mockReturnValue({ data: undefined } as never)
 })
@@ -56,7 +68,7 @@ afterEach(() => {
 
 describe("NewChatComposer", () => {
   it("renders the Direction A hero with no sparkle, subline or footer", () => {
-    render(<NewChatComposer projectId={PROJECT} onStarted={vi.fn()} />)
+    renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
 
     expect(screen.getByRole("heading", { name: "Where would you like to start?" })).toBeTruthy()
     expect(screen.getByPlaceholderText(/ask/i)).toBeTruthy()
@@ -71,15 +83,15 @@ describe("NewChatComposer", () => {
 
   it("shows the default model as a plain label when only one is configured", () => {
     agentModels = ["only-model"]
-    render(<NewChatComposer projectId={PROJECT} onStarted={vi.fn()} />)
+    renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
 
     expect(screen.getByText("only-model")).toBeTruthy()
-    expect(screen.queryByRole("combobox")).toBeNull()
+    expect(screen.queryByRole("button", { name: "only-model" })).toBeNull()
   })
 
   it("creates a default-model session and hands back the id and text on send", async () => {
     const onStarted = vi.fn()
-    render(<NewChatComposer projectId={PROJECT} onStarted={onStarted} />)
+    renderComposer({ projectId: PROJECT, onStarted })
 
     const box = screen.getByPlaceholderText(/ask/i)
     await userEvent.type(box, "First question")
@@ -90,10 +102,10 @@ describe("NewChatComposer", () => {
   })
 
   it("passes a non-default model chosen before the first message", async () => {
-    render(<NewChatComposer projectId={PROJECT} onStarted={vi.fn()} />)
+    renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
 
-    await userEvent.click(screen.getByRole("combobox"))
-    await userEvent.click(await screen.findByRole("option", { name: "model-b" }))
+    await userEvent.click(screen.getByRole("button", { name: "model-a" }))
+    await userEvent.click(await screen.findByRole("option", { name: /model-b/ }))
 
     const box = screen.getByPlaceholderText(/ask/i)
     await userEvent.type(box, "Hello")
@@ -105,7 +117,7 @@ describe("NewChatComposer", () => {
   it("keeps the text and skips onStarted when the create fails", async () => {
     created.mockRejectedValueOnce(new Error("boom"))
     const onStarted = vi.fn()
-    render(<NewChatComposer projectId={PROJECT} onStarted={onStarted} />)
+    renderComposer({ projectId: PROJECT, onStarted })
 
     const box = screen.getByPlaceholderText(/ask/i)
     await userEvent.type(box, "Kept text")
@@ -117,7 +129,7 @@ describe("NewChatComposer", () => {
   })
 
   it("fills the composer from an opener chip without sending", async () => {
-    render(<NewChatComposer projectId={PROJECT} onStarted={vi.fn()} />)
+    renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
 
     await userEvent.click(screen.getByRole("button", { name: SUGGESTIONS[0] }))
 
@@ -128,7 +140,7 @@ describe("NewChatComposer", () => {
   it("shows a chip naming the focused report and sends its id on create", async () => {
     focusReportTab(REPORT_ID)
     reportQuery.mockReturnValue({ data: { name: "Q3 Overview" } } as never)
-    render(<NewChatComposer projectId={PROJECT} onStarted={vi.fn()} />)
+    renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
 
     expect(screen.getByText("Q3 Overview")).toBeTruthy()
 
@@ -142,7 +154,7 @@ describe("NewChatComposer", () => {
   it("dismissing the chip creates the session without a report id", async () => {
     focusReportTab(REPORT_ID)
     reportQuery.mockReturnValue({ data: { name: "Q3 Overview" } } as never)
-    render(<NewChatComposer projectId={PROJECT} onStarted={vi.fn()} />)
+    renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
 
     await userEvent.click(screen.getByRole("button", { name: /unbind report/i }))
     expect(screen.queryByText("Q3 Overview")).toBeNull()
@@ -155,8 +167,19 @@ describe("NewChatComposer", () => {
   })
 
   it("shows no chip and sends no report id when no report tab is focused", () => {
-    render(<NewChatComposer projectId={PROJECT} onStarted={vi.fn()} />)
+    renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
 
     expect(screen.queryByRole("button", { name: /unbind report/i })).toBeNull()
+  })
+
+  it("shows the Manage models… footer only when canAdminister", async () => {
+    canAdminister = true
+    renderComposer({ projectId: PROJECT, onStarted: vi.fn() })
+
+    await userEvent.click(screen.getByRole("button", { name: "model-a" }))
+    expect(await screen.findByRole("link", { name: "Manage models…" })).toHaveAttribute(
+      "href",
+      "/admin/models",
+    )
   })
 })

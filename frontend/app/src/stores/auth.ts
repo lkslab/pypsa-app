@@ -18,10 +18,13 @@ export type AuthMode = "loading" | "authenticated" | "anonymous" | "single-user"
 /** The assistant surface, missing from the instance, present but lacking an LLM config, or usable. */
 export type AgentState = "unavailable" | "unconfigured" | "ready"
 
+/** A local single-user install or a shared server. */
+export type DeploymentMode = "local" | "server"
+
 export interface AuthState {
   mode: AuthMode
-  /** Where the app is deployed, a local single-user install or a shared server. */
-  deploymentMode: "local" | "server"
+  /** Where the app is deployed. */
+  deploymentMode: DeploymentMode
   user: UserResponse | null
   version: VersionResponse | null
   runsEnabled: boolean

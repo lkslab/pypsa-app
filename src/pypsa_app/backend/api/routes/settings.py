@@ -1,59 +1,94 @@
-"""Agent LLM settings routes, scoped to the current user.
+"""The instance-wide assistant connection and its curated model catalogue.
 
-In server mode each user has their own config; in local (single-user or no
-auth) mode there is no user, so the write falls back to the global store.
+Every route requires SYSTEM_MANAGE. Mounted under /api/v1/settings/ rather
+than the admin router, so local mode reaches it through its synthetic admin
+while the admin router itself stays server-only.
 """
 
 from typing import Annotated
-from uuid import UUID
 
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.api.deps import get_current_user_optional, get_db
-from pypsa_app.backend.models import User
+from pypsa_app.backend.api.deps import get_db, require_permission
+from pypsa_app.backend.models import Permission, User
 from pypsa_app.backend.schemas.settings import (
     AgentLLMSettingsResponse,
     AgentLLMSettingsUpdate,
+    AgentModelEntry,
+    AgentModelsResponse,
+    AgentModelUpdate,
 )
-from pypsa_app.backend.services import runtime_settings
+from pypsa_app.backend.services.agent import llm
 
 router = APIRouter()
 
 
-def _response(db: Session, user_id: UUID | None) -> AgentLLMSettingsResponse:
-    config = runtime_settings.resolve_agent_llm(db, user_id)
+def _llm_response(db: Session) -> AgentLLMSettingsResponse:
+    base_url, has_api_key, configured = llm.connection_settings(db)
     return AgentLLMSettingsResponse(
-        models=config.models,
-        # Only this scope's stored key, never the env fallback, so a server-mode
-        # user is never shown the shared/global provider key.
-        api_key=runtime_settings.get_value(db, runtime_settings.KEY_API_KEY, user_id),
-        base_url=config.base_url,
-        configured=runtime_settings.agent_llm_config(db, user_id) is not None,
+        base_url=base_url, has_api_key=has_api_key, configured=configured
+    )
+
+
+def _models_response(view: llm.ModelsView) -> AgentModelsResponse:
+    return AgentModelsResponse(
+        models=[
+            AgentModelEntry(
+                id=m.id,
+                context_length=m.context_length,
+                enabled=m.enabled,
+                default=m.default,
+                available=m.available,
+            )
+            for m in view.models
+        ],
+        error=view.error,
     )
 
 
 @router.get("/agent-llm")
 def get_agent_llm_settings(
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User | None, Depends(get_current_user_optional)],
+    admin: Annotated[User, Depends(require_permission(Permission.SYSTEM_MANAGE))],  # noqa: ARG001 auth dependency gates the route
 ) -> AgentLLMSettingsResponse:
-    """The resolved agent LLM settings for this user, with plaintext key for the UI."""
-    return _response(db, user.id if user is not None else None)
+    """The resolved connection. Never returns the key, only whether one is set."""
+    return _llm_response(db)
 
 
 @router.put("/agent-llm")
 def update_agent_llm_settings(
     body: AgentLLMSettingsUpdate,
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User | None, Depends(get_current_user_optional)],
+    admin: Annotated[User, Depends(require_permission(Permission.SYSTEM_MANAGE))],  # noqa: ARG001 auth dependency gates the route
 ) -> AgentLLMSettingsResponse:
-    """Set or clear each override. A null field clears it back to the default."""
-    user_id = user.id if user is not None else None
-    models = None if body.models is None else ",".join(body.models)
-    runtime_settings.set_value(db, runtime_settings.KEY_MODELS, models, user_id)
-    runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, body.api_key, user_id)
-    runtime_settings.set_value(
-        db, runtime_settings.KEY_BASE_URL, body.base_url, user_id
+    """Set or clear each override. A null field clears it back to env.
+
+    A base URL change drops every curated model, since the enabled set only
+    ever describes one provider.
+    """
+    llm.save_connection(db, body.model_dump(exclude_unset=True))
+    return _llm_response(db)
+
+
+@router.get("/agent-models")
+def get_agent_models(
+    db: Annotated[Session, Depends(get_db)],
+    admin: Annotated[User, Depends(require_permission(Permission.SYSTEM_MANAGE))],  # noqa: ARG001 auth dependency gates the route
+    *,
+    refresh: bool = False,
+) -> AgentModelsResponse:
+    """The endpoint's catalogue merged with the curated rows."""
+    return _models_response(llm.list_models(db, refresh=refresh))
+
+
+@router.patch("/agent-models")
+def patch_agent_model(
+    body: AgentModelUpdate,
+    db: Annotated[Session, Depends(get_db)],
+    admin: Annotated[User, Depends(require_permission(Permission.SYSTEM_MANAGE))],  # noqa: ARG001 auth dependency gates the route
+) -> AgentModelsResponse:
+    """Enable, disable or star one model."""
+    return _models_response(
+        llm.update_model(db, body.id, enabled=body.enabled, default=body.default)
     )
-    return _response(db, user_id)

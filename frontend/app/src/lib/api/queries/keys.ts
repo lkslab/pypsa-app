@@ -155,6 +155,7 @@ export const keys = {
   agentMessages: (sessionId: string | undefined) => ["agent-messages", sessionId],
 
   agentLLMSettings: () => ["settings", "agent-llm"],
+  agentModels: () => ["settings", "agent-models"],
 
   workflowCatalog: () => ["workflow-catalog"],
 }

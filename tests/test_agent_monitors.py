@@ -35,14 +35,26 @@ from pypsa_app.backend.models import (
     User,
 )
 from pypsa_app.backend.services import runtime_settings
+from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent import resume as resume_module
 from pypsa_app.backend.services.agent.monitors import Delivery
 from pypsa_app.backend.services.agent.turns import open_turn
 from pypsa_app.backend.services.runs import storage
+from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.helpers.flows import new_flow_run
 from tests.helpers.networks import add_network as _add_network_row
 from tests.helpers.users import add_project, add_user
+
+
+@pytest.fixture(autouse=True)
+def _isolate_discovery(monkeypatch: pytest.MonkeyPatch):
+    """Empty the discovery cache each side of a test and default the fetch to
+    fail, so a `_make_ready` row counts as available with no real provider."""
+    llm._discovery_cache.clear()
+    stub_models_fetch(monkeypatch)
+    yield
+    llm._discovery_cache.clear()
 
 
 @pytest.fixture
@@ -166,7 +178,7 @@ def _make_ready(db: Session) -> None:
     """Store a usable model config, the precondition `open_turn` checks
     (through `agent_capability`) before it will open a turn at all."""
     runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
-    runtime_settings.set_value(db, runtime_settings.KEY_MODELS, "m1")
+    seed_agent_models(db, "m1")
 
 
 # --- arm_monitor -------------------------------------------------------------
@@ -1770,7 +1782,7 @@ async def test_open_turn_returns_armed_list_and_stamps_a_cleared_note_delivered(
     assert cleared.state == MonitorState.CLEARED
     assert cleared.delivered_at is None
 
-    opened = open_turn(db, session, user, "hi")
+    opened = open_turn(db, session, "hi")
 
     assert opened.monitors["armed"] == [
         {
@@ -1792,7 +1804,7 @@ async def test_open_turn_returns_armed_list_and_stamps_a_cleared_note_delivered(
         message.status = "complete"
     db.commit()
 
-    opened_again = open_turn(db, session, user, "and now?")
+    opened_again = open_turn(db, session, "and now?")
 
     assert opened_again.monitors["notes"] == []
     assert opened_again.monitors["armed"] == opened.monitors["armed"]
@@ -1820,7 +1832,7 @@ async def test_open_turn_cleared_deleted_run_note_says_deleted_not_cancelled(
     assert monitor.state == MonitorState.CLEARED
     assert monitor.outcome == {"status": "deleted"}
 
-    opened = open_turn(db, session, user, "hi")
+    opened = open_turn(db, session, "hi")
 
     assert opened.monitors["notes"] == [monitors_module.outcome_text(db, monitor)]
     assert "deleted" in opened.monitors["notes"][0]
@@ -1843,7 +1855,7 @@ def test_open_turn_leaves_armed_monitors_armed(app: FastAPI, db: Session) -> Non
         message="watching",
     )
 
-    open_turn(db, session, user, "hi")
+    open_turn(db, session, "hi")
 
     db.refresh(monitor)
     assert monitor.state == MonitorState.ARMED
@@ -1874,7 +1886,7 @@ async def test_open_turn_fired_undelivered_monitor_becomes_a_note_not_redelivere
     assert monitor.state == MonitorState.FIRED
     assert monitor.delivered_at is None
 
-    opened = open_turn(db, session, user, "hi")
+    opened = open_turn(db, session, "hi")
 
     assert len(opened.monitors["notes"]) == 1
     assert opened.monitors["notes"][0] == monitors_module.outcome_text(db, monitor)
