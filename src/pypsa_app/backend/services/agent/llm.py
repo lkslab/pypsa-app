@@ -103,7 +103,7 @@ def connection_settings(db: Session) -> tuple[str, bool, bool]:
     """(base_url, has_api_key, configured) for the settings GET response."""
     base_url = _resolved_base_url(db)
     has_api_key = _resolved_api_key(db) is not None
-    configured = resolve_connection(db) is not None and bool(allowed_models(db))
+    configured = bool(allowed_models(db))
     return base_url, has_api_key, configured
 
 
@@ -113,18 +113,23 @@ def save_connection(db: Session, updates: dict[str, str | None]) -> None:
     A None or blank value clears that override back to env. When the
     resolved base URL changes (ignoring a trailing slash), every curated
     model is dropped, since an enabled set only ever describes one provider.
+    The setting writes and that wipe land in one commit, so a mid-way
+    failure cannot save the new URL while leaving the old provider's rows
+    (or vice versa).
     """
     before = _resolved_base_url(db).rstrip("/")
     if "base_url" in updates:
         runtime_settings.set_value(
-            db, runtime_settings.KEY_BASE_URL, updates["base_url"]
+            db, runtime_settings.KEY_BASE_URL, updates["base_url"], commit=False
         )
     if "api_key" in updates:
-        runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, updates["api_key"])
+        runtime_settings.set_value(
+            db, runtime_settings.KEY_API_KEY, updates["api_key"], commit=False
+        )
     after = _resolved_base_url(db).rstrip("/")
     if before != after:
         db.query(AgentModel).delete()
-        db.commit()
+    db.commit()
 
 
 def _fetch_models(base_url: str, api_key: str | None, *, refresh: bool) -> _FetchResult:
@@ -280,9 +285,9 @@ def update_model(
     row = db.get(AgentModel, model_id)
 
     if default is True:
+        if not offered:
+            raise ModelCurationError(not_offered_msg)
         if row is None:
-            if not offered:
-                raise ModelCurationError(not_offered_msg)
             row = AgentModel(id=model_id)
             db.add(row)
         current_default = db.scalar(
@@ -297,8 +302,10 @@ def update_model(
         if row is None:
             if not offered:
                 raise ModelCurationError(not_offered_msg)
-            is_first = db.query(AgentModel).first() is None
-            db.add(AgentModel(id=model_id, is_default=is_first))
+            # Reaching here means `offered` fetched successfully, so
+            # `_fetch_and_bootstrap` has already seeded the table if it was
+            # empty: this row is never the first.
+            db.add(AgentModel(id=model_id))
             db.commit()
         # Already enabled, a no-op.
     elif enabled is False:

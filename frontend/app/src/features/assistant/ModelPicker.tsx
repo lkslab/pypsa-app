@@ -21,7 +21,7 @@ function filterModels(ids: readonly string[], names: Record<string, string>, que
   const q = query.trim()
   if (!q) return [...ids]
   return ids
-    .map((id) => ({ id, score: commandScore(id, q, [names[id] ?? id]) }))
+    .map((id) => ({ id, score: commandScore(id, q, [names[id]]) }))
     .filter(({ score }) => score > 0)
     .sort((a, b) => b.score - a.score)
     .map(({ id }) => id)
@@ -89,10 +89,11 @@ export function ModelPicker({
                   onClick={() => {
                     onChange(id)
                     setOpen(false)
+                    setQuery("")
                   }}
                 >
                   <div className="flex min-w-0 flex-1 flex-col">
-                    <span className="truncate">{names[id] ?? id}</span>
+                    <span className="truncate">{names[id]}</span>
                     {prefix && <span className="truncate text-xs text-muted-foreground">{prefix}</span>}
                   </div>
                   {isDefault && <Badge variant="secondary">default</Badge>}

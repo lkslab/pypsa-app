@@ -29,7 +29,6 @@ from pypsa_app.backend.models import (
     AgentMessage,
     AgentSession,
     Network,
-    User,
     utcnow,
 )
 from pypsa_app.backend.services.agent.capability import agent_capability
@@ -655,7 +654,6 @@ def derive_title(content: str) -> str:
 def open_turn(
     db: Session,
     session: AgentSession,
-    user: User,  # noqa: ARG001 kept for the caller's shape, capability is instance-wide not per-user
     content: str,
 ) -> OpenedTurn:
     """The sync block of posting a message: validate, persist, and hand back
@@ -682,7 +680,10 @@ def open_turn(
         msg = "This session belongs to a subagent and is read-only."
         raise SubagentSessionError(msg)
     if agent_capability(db).state != "ready":
-        msg = "The assistant is not configured. Set an LLM provider in Settings."
+        msg = (
+            "The assistant is not configured. Ask an admin to enable one in "
+            "Admin > Models."
+        )
         raise AssistantUnavailableError(msg)
     if any(m.status == "streaming" for m in session.messages):
         msg = "A turn is already running in this session"

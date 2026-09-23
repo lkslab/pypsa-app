@@ -6,7 +6,7 @@
  * local mode only, in Settings, with the caller supplying the surrounding
  * card or section, this renders only its own content.
  */
-import { useMemo, useState } from "react"
+import { useMemo, useRef, useState } from "react"
 import { Loader2, RefreshCw, Search, Star } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
@@ -20,6 +20,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import type { AgentLLMSettingsUpdate, AgentModelEntry } from "@/lib/api/client"
 import {
+  showApiError,
   useAgentLLMSettings,
   useAgentModels,
   useRefreshAgentModels,
@@ -48,7 +49,12 @@ function ConnectionForm() {
     // A blank key never clears the saved one, since the API cannot echo it back
     // to distinguish an untouched field from an intentional clear.
     if (apiKey.trim() !== "") body.api_key = apiKey.trim()
-    update.mutate(body, { onSuccess: () => setApiKey("") })
+    update.mutate(body, {
+      onSuccess: () => {
+        setApiKey("")
+        setBaseUrl(null)
+      },
+    })
   }
 
   return (
@@ -194,22 +200,28 @@ export function AgentModelsPanel() {
     return [...byPrefix.entries()].sort((a, b) => comparePrefixes(a[0], b[0]))
   }, [filtered])
 
-  // A group defaults open the first time it is seen holding an enabled model,
-  // independent of the current search/enabled filter, so filtering never
-  // resets a manually collapsed or expanded group.
-  const defaultOpen = useMemo(() => {
+  // A group defaults open the first time its data is seen holding an enabled
+  // model, taken once from the first load and never recomputed on a later
+  // refetch, so disabling a group's last enabled model doesn't collapse it
+  // out from under the admin, and filtering never resets a manually
+  // collapsed or expanded group either.
+  const defaultOpenRef = useRef<Map<string, boolean> | null>(null)
+  if (defaultOpenRef.current === null && data) {
     const hasEnabled = new Map<string, boolean>()
-    for (const m of models) {
+    for (const m of data.models) {
       const { prefix } = splitModelId(m.id)
       if (m.enabled) hasEnabled.set(prefix, true)
     }
-    return hasEnabled
-  }, [models])
+    defaultOpenRef.current = hasEnabled
+  }
+  const defaultOpen = defaultOpenRef.current ?? new Map<string, boolean>()
 
   const onRefresh = async () => {
     setRefreshing(true)
     try {
       await refreshModels()
+    } catch (err) {
+      showApiError(err)
     } finally {
       setRefreshing(false)
     }

@@ -536,23 +536,41 @@ describe("ProjectAssistantPanel", () => {
     expect(screen.queryByRole("button", { name: /show chat/i })).not.toBeInTheDocument()
   })
 
-  it("renders the unconfigured gate through Empty for a local-mode user, without fetching sessions", async () => {
+  it("renders the unconfigured gate through Empty for a local-mode user, without fetching sessions, linking to Settings", async () => {
     routes({ agent: "unconfigured", mode: "local", sessions: [session("s1", "x", ALPHA)] })
-    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+    renderUi(
+      <>
+        <ProjectAssistantPanel projectId={ALPHA} />
+        <Routes>
+          <Route path="/settings" element={<div>SETTINGS PAGE</div>} />
+        </Routes>
+      </>,
+    )
 
     expect(await screen.findByText("Configure a model")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Manage models" })).toBeInTheDocument()
     expect(screen.queryByText("Assistant not configured")).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "New chat" })).not.toBeInTheDocument()
     expect(http.requests.some((r) => r.path === SESSIONS_PATH)).toBe(false)
+
+    await userEvent.click(screen.getByRole("button", { name: "Manage models" }))
+    expect(await screen.findByText("SETTINGS PAGE")).toBeInTheDocument()
   })
 
   it("shows the same gate, linked to Admin > Models, for a server admin", async () => {
     routes({ agent: "unconfigured", mode: "server", permissions: ["users:manage"] })
-    renderUi(<ProjectAssistantPanel projectId={ALPHA} />)
+    renderUi(
+      <>
+        <ProjectAssistantPanel projectId={ALPHA} />
+        <Routes>
+          <Route path="/admin/models" element={<div>ADMIN MODELS PAGE</div>} />
+        </Routes>
+      </>,
+    )
 
     expect(await screen.findByText("Configure a model")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Manage models" })).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole("button", { name: "Manage models" }))
+    expect(await screen.findByText("ADMIN MODELS PAGE")).toBeInTheDocument()
   })
 
   it("shows an unlinked gate for a member on a server", async () => {

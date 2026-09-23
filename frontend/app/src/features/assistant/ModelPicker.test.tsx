@@ -65,6 +65,18 @@ describe("ModelPicker", () => {
     expect(onChange).toHaveBeenCalledWith("model-b")
   })
 
+  it("clears the search query on a pick, not just on a manual close", async () => {
+    agentModels = ["model-a", "model-b", "other-c"]
+    renderPicker({ value: "model-a" })
+
+    await userEvent.click(screen.getByRole("button"))
+    await userEvent.type(screen.getByPlaceholderText("Search models…"), "other")
+    await userEvent.click(await screen.findByRole("option", { name: /other-c/ }))
+
+    await userEvent.click(screen.getByRole("button"))
+    expect(await screen.findByRole("option", { name: /model-b/ })).toBeInTheDocument()
+  })
+
   it("narrows the rows as the user types", async () => {
     agentModels = ["model-a", "model-b", "other-c"]
     renderPicker({ value: "model-a" })

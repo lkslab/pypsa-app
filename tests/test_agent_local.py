@@ -98,7 +98,7 @@ def test_local_unconfigured_turn_start_returns_409(client: TestClient) -> None:
         f"{AGENT_PREFIX}/sessions/{session_id}/messages", json={"content": "hi"}
     )
     assert r.status_code == 409
-    assert "Settings" in r.json()["detail"]
+    assert "Admin > Models" in r.json()["detail"]
 
 
 def test_server_capability_matches_env(

@@ -40,11 +40,13 @@ export function useUpdateAgentLLMSettings() {
 }
 
 /** The endpoint's model catalogue merged with the curated rows. */
-export function useAgentModels(refresh = false) {
+export function useAgentModels() {
   return useQuery({
     queryKey: keys.agentModels(),
     queryFn: async () =>
-      unwrap(await api.GET("/api/v1/settings/agent-models", { params: { query: { refresh } } })),
+      unwrap(
+        await api.GET("/api/v1/settings/agent-models", { params: { query: { refresh: false } } }),
+      ),
     staleTime: 60_000,
   })
 }

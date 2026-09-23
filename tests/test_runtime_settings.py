@@ -337,6 +337,33 @@ def test_enabling_an_unoffered_id_is_422(
     assert res.status_code == 422, res.text
 
 
+def test_starring_an_enabled_but_vanished_model_is_422(
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An enabled row the endpoint stopped returning cannot be made the
+    default: the `not offered` refusal applies to an existing row too, not
+    just a fresh one."""
+    _mark_base_url_set_via_env(monkeypatch)
+    stub_models_fetch(monkeypatch, {"data": [{"id": "llama3"}, {"id": "mistral"}]})
+    local_app.get(f"{API}/settings/agent-models")  # bootstraps llama3 as default
+    local_app.patch(
+        f"{API}/settings/agent-models", json={"id": "mistral", "enabled": True}
+    )
+
+    stub_models_fetch(monkeypatch, {"data": [{"id": "llama3"}]})
+    local_app.get(f"{API}/settings/agent-models", params={"refresh": "true"})
+
+    res = local_app.patch(
+        f"{API}/settings/agent-models", json={"id": "mistral", "default": True}
+    )
+
+    assert res.status_code == 422, res.text
+    with new_session() as db:
+        row = db.get(llm.AgentModel, "mistral")
+        assert row is not None
+        assert row.is_default is False
+
+
 # --- base URL change, availability, failed fetch ----------------------------
 
 
@@ -359,6 +386,32 @@ def test_base_url_change_clears_models_then_rebootstraps(
     assert models["gpt-x"]["default"] is True
     assert models["gpt-x"]["enabled"] is True
     assert models["gpt-y"]["enabled"] is False
+
+
+def test_base_url_change_is_a_single_commit(
+    local_app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The setting write and the curated-model wipe land in one commit, so a
+    failure between them (a crash, a lost connection) cannot save the new
+    URL while leaving the old provider's rows in place."""
+    _mark_base_url_set_via_env(monkeypatch)
+    stub_models_fetch(monkeypatch, {"data": [{"id": "llama3"}]})
+    local_app.get(f"{API}/settings/agent-models")  # bootstraps llama3 as default
+
+    from sqlalchemy.orm import Session as OrmSession
+
+    commits = {"n": 0}
+    original_commit = OrmSession.commit
+
+    def counting_commit(self: OrmSession) -> None:
+        commits["n"] += 1
+        original_commit(self)
+
+    monkeypatch.setattr(OrmSession, "commit", counting_commit)
+    with new_session() as db:
+        llm.save_connection(db, {"base_url": "http://new-proxy/v1"})
+
+    assert commits["n"] == 1
 
 
 def test_refresh_marks_a_vanished_enabled_model_unavailable(

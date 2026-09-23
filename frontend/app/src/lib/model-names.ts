@@ -21,13 +21,11 @@ export function shortNames(ids: readonly string[]): Record<string, string> {
   const suffix = (segs: string[], k: number) => segs.slice(-k).join("/")
 
   const result: Record<string, string> = {}
-  for (const id of ids) {
-    const segs = segments.get(id)
-    if (!segs) continue
+  for (const [id, segs] of segments) {
     let k = 1
     while (
       k < segs.length &&
-      ids.some((other) => other !== id && suffix(segments.get(other) ?? [], k) === suffix(segs, k))
+      ids.some((other) => other !== id && suffix(segments.get(other)!, k) === suffix(segs, k))
     ) {
       k++
     }

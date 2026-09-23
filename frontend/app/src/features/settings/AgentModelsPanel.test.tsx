@@ -169,6 +169,30 @@ describe("AgentModelsPanel model table", () => {
     expect(screen.getByText("gpt-4o")).toBeInTheDocument()
   })
 
+  it("keeps a group open once disabling its last enabled model, not recomputing from the refetch", async () => {
+    setup()
+    await screen.findByText("mistral-large")
+
+    const headerFor = (text: string) =>
+      screen
+        .getAllByRole("button")
+        .filter((b) => b.getAttribute("aria-expanded") !== null)
+        .find((b) => b.textContent === text)
+    expect(headerFor("1 enabled")).toHaveAttribute("aria-expanded", "true")
+
+    // The next fetch (triggered by the PATCH's invalidation) reports the
+    // unlabelled group's only enabled model as disabled.
+    http.route(MODELS_PATH, {
+      ...MODELS,
+      models: MODELS.models.map((m) => (m.id === "mistral-large" ? { ...m, enabled: false } : m)),
+    })
+    const toggle = screen.getByRole("switch", { name: "Disable mistral-large" })
+    await userEvent.click(toggle)
+
+    await screen.findByRole("switch", { name: "Enable mistral-large" })
+    expect(headerFor("0 enabled")).toHaveAttribute("aria-expanded", "true")
+  })
+
   it("narrows by id substring and opens every matching group", async () => {
     setup()
     await screen.findByText("gpt-4o")

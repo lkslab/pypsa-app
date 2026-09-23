@@ -22,19 +22,27 @@ def get_value(db: Session, key: str) -> str | None:
     return row.value if row is not None else None
 
 
-def set_value(db: Session, key: str, value: str | None) -> None:
-    """Set the override for key. A None or blank value deletes the row."""
+def set_value(db: Session, key: str, value: str | None, *, commit: bool = True) -> None:
+    """Set the override for key. A None or blank value deletes the row.
+
+    `commit=False` flushes the write instead, so a later read on `db` in the
+    same transaction sees it, without ending the transaction the caller may
+    still need to extend (`services/agent/llm.py`'s `save_connection` folds a
+    base URL change and the curated-model wipe it can trigger into one
+    commit).
+    """
     row = db.get(RuntimeSetting, key)
     if value is None or not value.strip():
         if row is not None:
             db.delete(row)
-            db.commit()
-        return
-    if row is None:
+    elif row is None:
         db.add(RuntimeSetting(key=key, value=value))
     else:
         row.value = value
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
 
 
 def password_login_enabled(db: Session) -> bool:

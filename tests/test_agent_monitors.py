@@ -1782,7 +1782,7 @@ async def test_open_turn_returns_armed_list_and_stamps_a_cleared_note_delivered(
     assert cleared.state == MonitorState.CLEARED
     assert cleared.delivered_at is None
 
-    opened = open_turn(db, session, user, "hi")
+    opened = open_turn(db, session, "hi")
 
     assert opened.monitors["armed"] == [
         {
@@ -1804,7 +1804,7 @@ async def test_open_turn_returns_armed_list_and_stamps_a_cleared_note_delivered(
         message.status = "complete"
     db.commit()
 
-    opened_again = open_turn(db, session, user, "and now?")
+    opened_again = open_turn(db, session, "and now?")
 
     assert opened_again.monitors["notes"] == []
     assert opened_again.monitors["armed"] == opened.monitors["armed"]
@@ -1832,7 +1832,7 @@ async def test_open_turn_cleared_deleted_run_note_says_deleted_not_cancelled(
     assert monitor.state == MonitorState.CLEARED
     assert monitor.outcome == {"status": "deleted"}
 
-    opened = open_turn(db, session, user, "hi")
+    opened = open_turn(db, session, "hi")
 
     assert opened.monitors["notes"] == [monitors_module.outcome_text(db, monitor)]
     assert "deleted" in opened.monitors["notes"][0]
@@ -1855,7 +1855,7 @@ def test_open_turn_leaves_armed_monitors_armed(app: FastAPI, db: Session) -> Non
         message="watching",
     )
 
-    open_turn(db, session, user, "hi")
+    open_turn(db, session, "hi")
 
     db.refresh(monitor)
     assert monitor.state == MonitorState.ARMED
@@ -1886,7 +1886,7 @@ async def test_open_turn_fired_undelivered_monitor_becomes_a_note_not_redelivere
     assert monitor.state == MonitorState.FIRED
     assert monitor.delivered_at is None
 
-    opened = open_turn(db, session, user, "hi")
+    opened = open_turn(db, session, "hi")
 
     assert len(opened.monitors["notes"]) == 1
     assert opened.monitors["notes"][0] == monitors_module.outcome_text(db, monitor)
