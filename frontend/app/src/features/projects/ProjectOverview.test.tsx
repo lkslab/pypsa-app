@@ -11,6 +11,7 @@ import { QueryClientProvider } from "@tanstack/react-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { useNewChatIntent } from "@/features/assistant/new-chat"
 import { ProjectUrlSync } from "@/features/workspace/WorkspaceShell"
+import type { RunSummary } from "@/lib/api/client"
 import { queryClient } from "@/lib/api/query-client"
 import { AuthContext, type AuthState } from "@/stores/auth"
 import { useDialogStore } from "@/stores/dialogs"
@@ -31,6 +32,21 @@ vi.mock("sonner", () => {
 })
 
 const ALPHA = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+
+const runSummary = (overrides: Partial<RunSummary> = {}): RunSummary => ({
+  id: "run-1",
+  status: "RUNNING",
+  kind: "study",
+  workflow: "https://github.com/PyPSA/pypsa-eur",
+  configfile: "config/a.yaml",
+  backend: { id: "b1", name: "local", is_active: true },
+  created_at: "2026-01-01T00:00:00Z",
+  project_id: ALPHA,
+  effective_role: "editor",
+  has_config_snapshot: false,
+  monitored: false,
+  ...overrides,
+})
 
 const project = (overrides: Partial<Record<string, unknown>> = {}) => ({
   id: ALPHA,
@@ -70,7 +86,7 @@ beforeEach(() => {
   useTabStore.setState({ projects: {}, activeProjectId: ALPHA })
   useDialogStore.setState({ open: null })
   useNewChatIntent.setState({ projectId: null })
-  useWorkspaceLayout.setState({ chat: false })
+  useWorkspaceLayout.setState({ chat: false, runs: false, paneRuns: {} })
   fetchStub.route(`/api/v1/projects/${ALPHA}/contents`, EMPTY_CONTENTS)
   fetchStub.route(`/api/v1/projects/${ALPHA}/diff`, { body: null }, 404)
 })
@@ -292,6 +308,38 @@ describe("ProjectOverview", () => {
 
     expect(groupsOf(useTabStore.getState())[0].entries.map((e) => e.key)).toEqual(["network:n1"])
     expect(screen.getByRole("button", { name: /base case/i })).toHaveAttribute("aria-current", "true")
+  })
+
+  it("opens a run row in the runs pane instead of navigating", async () => {
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
+    fetchStub.route(`/api/v1/projects/${ALPHA}/contents`, {
+      ...EMPTY_CONTENTS,
+      runs: [runSummary()],
+    })
+    renderOverview()
+
+    await userEvent.click(await screen.findByText("a.yaml"))
+
+    expect(useWorkspaceLayout.getState().paneRuns[ALPHA]?.active).toBe("run-1")
+    expect(useWorkspaceLayout.getState().runs).toBe(true)
+    // Still on the overview, nothing navigated away.
+    expect(await screen.findByRole("heading", { name: "Alpha" })).toBeInTheDocument()
+  })
+
+  it("marks the run row active once its pane tab is the one showing", async () => {
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
+    fetchStub.route(`/api/v1/projects/${ALPHA}/contents`, {
+      ...EMPTY_CONTENTS,
+      runs: [runSummary()],
+    })
+    useWorkspaceLayout.setState({
+      runs: true,
+      paneRuns: { [ALPHA]: { active: "run-1", opened: ["run-1"], dismissed: [] } },
+    })
+    renderOverview()
+
+    const row = await screen.findByRole("button", { name: /a\.yaml/i })
+    expect(row).toHaveAttribute("aria-current", "true")
   })
 
   it("fires the not-implemented toast for Launch run", async () => {

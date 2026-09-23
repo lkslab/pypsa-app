@@ -9,7 +9,6 @@
 import { type ReactNode, useEffect, useRef, useState } from "react"
 import { FileText, MessageSquare, Play, Plus, Upload } from "lucide-react"
 import { toast } from "sonner"
-import { useNavigate } from "react-router"
 import { EmptyList, ErrorState, Row } from "@/components/list-rows"
 import { ListShell } from "@/components/list-page"
 import { PypsaIcon } from "@/components/PypsaIcon"
@@ -20,6 +19,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { requestNewChat } from "@/features/assistant"
+import { openRunInPane } from "@/features/runs"
 import type { WorkflowCatalogEntryResponse } from "@/lib/api/client"
 import {
   createProjectReport,
@@ -29,12 +29,13 @@ import {
   useProjectDiff,
   useWorkflowCatalog,
 } from "@/lib/api/queries"
-import { runPath, useOpenInProject } from "@/lib/open"
+import { useOpenInProject } from "@/lib/open"
 import { runLabel } from "@/lib/run-label"
 import { canEdit, ROLE_LABEL } from "@/lib/roles"
 import { useAuth } from "@/stores/auth"
 import { showDialog } from "@/stores/dialogs"
 import { openTab, tabKey, useVisibleTabKeys, type OverviewSection, type TabDescriptor } from "@/stores/tabs"
+import { useWorkspaceLayout } from "@/stores/workspace-layout"
 
 function Section({
   id,
@@ -180,7 +181,8 @@ export default function ProjectOverview({
   const { data: catalog } = useWorkflowCatalog()
   const open = useOpenInProject(projectId)
   const visible = useVisibleTabKeys()
-  const navigate = useNavigate()
+  const runsOpen = useWorkspaceLayout((s) => s.runs)
+  const activePaneRun = useWorkspaceLayout((s) => s.paneRuns[projectId]?.active)
   const { deploymentMode } = useAuth()
   const sectionEls = useRef<Partial<Record<OverviewSection, HTMLDivElement | null>>>({})
 
@@ -333,7 +335,8 @@ export default function ProjectOverview({
               return (
                 <Row
                   key={run.id}
-                  onClick={() => navigate(runPath(projectId, run.id))}
+                  active={runsOpen && activePaneRun === run.id}
+                  onClick={() => openRunInPane(projectId, run.id)}
                   icon={<RunStatusDot status={run.status} />}
                   label={label}
                   title={label}

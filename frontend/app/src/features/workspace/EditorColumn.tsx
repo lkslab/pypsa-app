@@ -1,0 +1,64 @@
+/**
+ * The editor column: EditorArea plus the dockable runs pane docked beneath
+ * it. The pane's own vertical split persists to sizes["runs-pane"], the same
+ * way WorkspaceSplit persists the editor/chat split. Hidden while the chat
+ * fills the frame (there is nothing running yet to follow) and while the
+ * viewer has not opened it. Maximizing is ephemeral component state, owned
+ * here since only EditorColumn can decide whether the editor above the pane
+ * renders at all.
+ */
+import { useEffect, useState } from "react"
+import { EditorArea } from "@/components/shell/EditorArea"
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup, type Layout } from "@/components/ui/resizable"
+import { RunsPane, useAutoOpenRunsPane } from "@/features/runs"
+import { isMac } from "@/lib/keys"
+import { useWorkspaceLayout } from "@/stores/workspace-layout"
+import { useChatFill } from "./use-chat-fill"
+
+/** The vertical split's key in the layout store's per-surface sizes. */
+const SURFACE = "runs-pane"
+
+export function EditorColumn({ projectId }: { projectId: string }) {
+  useAutoOpenRunsPane(projectId)
+  const runsOpen = useWorkspaceLayout((s) => s.runs)
+  const chatFill = useChatFill()
+  const [maximized, setMaximized] = useState(false)
+  // Read at mount, mirroring WorkspaceSplit: a remount snaps to the latest
+  // dragged height instead of a stale closure.
+  const [layout] = useState(() => useWorkspaceLayout.getState().sizes[SURFACE] as Layout | undefined)
+
+  // mod+J toggles the pane, mirroring WorkspaceFrame's own mod+alt+B for chat.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(isMac ? e.metaKey : e.ctrlKey) || e.shiftKey || e.altKey) return
+      if (e.key.toLowerCase() !== "j") return
+      e.preventDefault()
+      useWorkspaceLayout.getState().toggle("runs")
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [])
+
+  if (!runsOpen || chatFill) return <EditorArea />
+
+  if (maximized) {
+    return <RunsPane projectId={projectId} maximized onToggleMaximize={() => setMaximized(false)} />
+  }
+
+  return (
+    <ResizablePanelGroup
+      orientation="vertical"
+      className="min-h-0 flex-1"
+      defaultLayout={layout}
+      onLayoutChanged={(l) => useWorkspaceLayout.getState().setSizes(SURFACE, l)}
+    >
+      <ResizablePanel id="editor" minSize="20%">
+        <EditorArea />
+      </ResizablePanel>
+      <ResizableHandle />
+      <ResizablePanel id="pane" defaultSize="30%" minSize="120px">
+        <RunsPane projectId={projectId} onToggleMaximize={() => setMaximized(true)} />
+      </ResizablePanel>
+    </ResizablePanelGroup>
+  )
+}
