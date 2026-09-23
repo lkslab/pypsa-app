@@ -242,6 +242,49 @@ describe("useAgentTurn", () => {
     invalidateSpy.mockRestore()
   })
 
+  it("invalidates the report cache when a save_report tool call settles", () => {
+    vi.useFakeTimers()
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
+    const source = MockEventSource.last()
+
+    act(() => {
+      source.emitOpen()
+      source.emit("tool-call", { id: "t1", name: "save_report", args: { name: "Renamed", markdown: "# Hi" } })
+      source.emit("tool-result", { id: "t1", name: "save_report", summary: '{"report_id": "r1", "name": "Renamed"}' })
+      vi.advanceTimersByTime(200)
+    })
+
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: keys.reportRoot() })
+    expect(result.current.parts).toEqual([
+      {
+        type: "tool-call",
+        id: "t1",
+        name: "save_report",
+        args: { name: "Renamed", markdown: "# Hi" },
+        summary: '{"report_id": "r1", "name": "Renamed"}',
+      },
+    ])
+    invalidateSpy.mockRestore()
+  })
+
+  it("does not invalidate the report cache for an unrelated tool call", () => {
+    vi.useFakeTimers()
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+    renderHook(() => useAgentTurn("s1", "m1"))
+    const source = MockEventSource.last()
+
+    act(() => {
+      source.emitOpen()
+      source.emit("tool-call", { id: "t1", name: "list_networks", args: {} })
+      source.emit("tool-result", { id: "t1", name: "list_networks", summary: "2 networks" })
+      vi.advanceTimersByTime(200)
+    })
+
+    expect(invalidateSpy).not.toHaveBeenCalledWith({ queryKey: keys.reportRoot() })
+    invalidateSpy.mockRestore()
+  })
+
   it("patches each tool call's summary by id when results arrive out of order", () => {
     vi.useFakeTimers()
     const { result } = renderHook(() => useAgentTurn("s1", "m1"))

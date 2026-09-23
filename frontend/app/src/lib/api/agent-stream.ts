@@ -112,11 +112,18 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
       dirty = true
     })
     source.addEventListener("tool-result", (e) => {
-      const data = parse<{ id: string; summary: string }>(e, "tool-result")
+      const data = parse<{ id: string; name?: string; summary: string }>(e, "tool-result")
       if (!data) return
       partsRef.current = partsRef.current.map((part) =>
         part.type === "tool-call" && part.id === data.id ? { ...part, summary: data.summary } : part,
       )
+      // save_report renames the session's report on every call, and the report
+      // chip's useReport has a 60s staleTime: without this, a chat chip for the
+      // report keeps showing the pre-rename name until that staleTime lapses.
+      // No id rides the summary, so the whole report-query prefix invalidates.
+      if (data.name === "save_report") {
+        void queryClient.invalidateQueries({ queryKey: keys.reportRoot() })
+      }
       dirty = true
     })
     source.addEventListener("change-card", (e) => {
