@@ -13,7 +13,9 @@ artifact/report.md/tracker.yaml/bundle procedural guidance that method
 needs. The code-execution dispatch/promote/attach_figure workflow and the
 figure-script guide (`create_figure`/`regenerate_figure`, exec-only) live in
 `tools.py`'s `project_instructions` instead, since those tools are visible
-whenever exec is on, study active or not.
+whenever exec is on, study active or not. `TITLE` is the one-shot session
+title generator's instruction text (`agent.title`), unrelated to the turn
+loop above.
 Ported from zygon's context/CONTEXT.md and reworded around this app's own
 tools, dropping narration lines, the AskUserQuestion prohibition, the
 baseline.txt and SESSION COMPLETE sentinels, the compute-envelope gate, and
@@ -183,6 +185,12 @@ run alone; a sensitivity (seeing what a change does) keeps the first run's
 results, with the delta leading and a comparison figure against the first
 run. Present the updated result the same way, and close only when the user
 says they have what they need.
+"""
+
+
+TITLE = """\
+Write a short title for this conversation, at most six words. No quotes, no
+trailing period, in the conversation's own language.
 """
 
 

@@ -3,21 +3,25 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from agent.contract import is_known_skill
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.filters import FieldMap, apply_filter_to_query
-from pypsa_app.backend.models import AgentSession
+from pypsa_app.backend.models import DEFAULT_SESSION_NAME, AgentSession
 from pypsa_app.backend.pagination import apply_pagination, list_meta
 from pypsa_app.backend.schemas.agent import (
     AgentSessionAdminResponse,
     AgentSessionListResponse,
 )
+from pypsa_app.backend.services.agent.turns import derive_title
 
 if TYPE_CHECKING:
+    import uuid
+
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.pagination import FilteredListParams
@@ -37,6 +41,94 @@ class UnknownSkillError(DomainError):
     """Refused: activation named a skill the app does not know."""
 
     status_code = 422
+
+
+@dataclass(frozen=True)
+class FirstExchange:
+    """A titling candidate's opening user message and the assistant's reply."""
+
+    user_text: str
+    assistant_text: str
+
+
+def _parts_text(parts: Any) -> str:
+    """Concatenate the ``text`` fields of a message's text parts."""
+    return "".join(
+        part["text"] for part in parts.get("parts", []) if part.get("type") == "text"
+    )
+
+
+# A titling candidate has exactly a user message and its assistant reply.
+_FIRST_EXCHANGE_MESSAGE_COUNT = 2
+
+
+def _titling_guard_text(session: AgentSession) -> str | None:
+    """The session's first user text, if the current name still matches the
+    app-set default or the truncated title derived from it, else ``None``.
+    """
+    first_user = next((m for m in session.messages if m.role == "user"), None)
+    if first_user is None:
+        return None
+    user_text = _parts_text(first_user.parts)
+    if session.name == DEFAULT_SESSION_NAME or session.name == derive_title(user_text):
+        return user_text
+    return None
+
+
+def first_exchange(db: Session, session_id: uuid.UUID) -> FirstExchange | None:
+    """The opening user/assistant pair, if ``session_id`` is still eligible
+    for auto-titling.
+
+    Eligible means the session exists, is not a subagent child, has exactly
+    one user message followed by one completed assistant message with
+    non-empty text, and its name is still the app-set default or the
+    truncated title `open_turn` derived from that user message.
+    """
+    session = db.get(AgentSession, session_id)
+    if session is None or session.parent_message_id is not None:
+        return None
+    messages = session.messages
+    if (
+        len(messages) != _FIRST_EXCHANGE_MESSAGE_COUNT
+        or messages[0].role != "user"
+        or messages[1].role != "assistant"
+    ):
+        return None
+    assistant_message = messages[1]
+    if assistant_message.status != "complete":
+        return None
+    assistant_text = _parts_text(assistant_message.parts)
+    if not assistant_text:
+        return None
+    user_text = _titling_guard_text(session)
+    if user_text is None:
+        return None
+    return FirstExchange(user_text=user_text, assistant_text=assistant_text)
+
+
+def apply_generated_title(db: Session, session_id: uuid.UUID, title: str) -> bool:
+    """Write a model-generated title, guarded by a fresh read of the session's
+    current name so a user rename during the model call wins.
+
+    Returns ``False`` without writing when the session is gone, the guard no
+    longer matches, or the derived title is empty.
+    """
+    session = db.get(AgentSession, session_id)
+    if session is None or _titling_guard_text(session) is None:
+        return False
+    new_title = derive_title(title)
+    if not new_title:
+        return False
+    # Uses a Core update instead of `session.name = new_title`. Naming
+    # updated_at's prior value explicitly in the SET clause suppresses the
+    # column's own `onupdate`, so the write bumps nothing else on the row.
+    db.execute(
+        update(AgentSession)
+        .where(AgentSession.id == session_id)
+        .values(name=new_title, updated_at=session.updated_at)
+    )
+    db.commit()
+    return True
 
 
 def activate_skill(db: Session, session: AgentSession, skill: str) -> None:

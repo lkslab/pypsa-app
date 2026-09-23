@@ -321,6 +321,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `subagent_tools.py`: Grant-derived toolsets and the cached Agent builder for subagents.
 - `subagents.py`: Subagent config vocabulary, grants, deps, envelope, and the config registry.
 - `telemetry.py`: OpenTelemetry tracing for assistant turns, gated on the OTLP endpoint env var.
+- `title.py`: One-shot session title generator. User text plus assistant text in, a short title out, no tools and no conversation state carried across calls.
 - `tools.py`: The assistant agent and its tools.
 
 ## src/snakedispatch

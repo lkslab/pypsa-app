@@ -14,6 +14,10 @@ from pypsa_app.backend.models import (
     ProjectRole,
     User,
 )
+from pypsa_app.backend.services.agent.session import (
+    apply_generated_title,
+    first_exchange,
+)
 from pypsa_app.backend.services.agent.turns import (
     AssistantUnavailableError,
     TurnInProgressError,
@@ -106,3 +110,184 @@ def test_open_turn_when_the_capability_is_disabled_raises(
         open_turn(db, session, user, "hello")
 
     assert len(db.scalars(select(AgentMessage)).all()) == 0
+
+
+def test_first_exchange_returns_both_texts_for_a_fresh_completed_pair(
+    db: Session,
+) -> None:
+    user = _user(db)
+    session = _session(db, user, name=DEFAULT_SESSION_NAME)
+    open_turn(db, session, user, "What is the peak load?")
+    assistant_message = db.scalars(
+        select(AgentMessage).where(AgentMessage.role == "assistant")
+    ).one()
+    assistant_message.status = "complete"
+    assistant_message.parts = {
+        "version": 1,
+        "parts": [{"type": "text", "text": "It is 80 GW."}],
+    }
+    db.commit()
+
+    exchange = first_exchange(db, session.id)
+
+    assert exchange is not None
+    assert exchange.user_text == "What is the peak load?"
+    assert exchange.assistant_text == "It is 80 GW."
+
+
+def test_first_exchange_returns_none_for_a_subagent_child_session(
+    db: Session,
+) -> None:
+    user = _user(db)
+    parent = _session(db, user, name=DEFAULT_SESSION_NAME)
+    open_turn(db, parent, user, "spawn a subagent")
+    parent_message = db.scalars(
+        select(AgentMessage).where(AgentMessage.role == "user")
+    ).one()
+    child = _session(
+        db, user, name=DEFAULT_SESSION_NAME, parent_message_id=parent_message.id
+    )
+    db.add(
+        AgentMessage(
+            session_id=child.id,
+            role="user",
+            parts={"version": 1, "parts": [{"type": "text", "text": "hi"}]},
+        )
+    )
+    db.add(
+        AgentMessage(
+            session_id=child.id,
+            role="assistant",
+            status="complete",
+            parts={"version": 1, "parts": [{"type": "text", "text": "hello"}]},
+        )
+    )
+    db.commit()
+
+    assert first_exchange(db, child.id) is None
+
+
+def test_first_exchange_returns_none_when_the_assistant_message_errored(
+    db: Session,
+) -> None:
+    user = _user(db)
+    session = _session(db, user, name=DEFAULT_SESSION_NAME)
+    open_turn(db, session, user, "a question")
+    assistant_message = db.scalars(
+        select(AgentMessage).where(AgentMessage.role == "assistant")
+    ).one()
+    assistant_message.status = "error"
+    assistant_message.parts = {
+        "version": 1,
+        "parts": [{"type": "text", "text": "partial"}],
+    }
+    db.commit()
+
+    assert first_exchange(db, session.id) is None
+
+
+def test_first_exchange_returns_none_when_the_assistant_message_has_no_text(
+    db: Session,
+) -> None:
+    user = _user(db)
+    session = _session(db, user, name=DEFAULT_SESSION_NAME)
+    open_turn(db, session, user, "a question")
+    assistant_message = db.scalars(
+        select(AgentMessage).where(AgentMessage.role == "assistant")
+    ).one()
+    assistant_message.status = "complete"
+    assistant_message.parts = {
+        "version": 1,
+        "parts": [{"type": "tool-call", "id": "1", "name": "x", "args": {}}],
+    }
+    db.commit()
+
+    assert first_exchange(db, session.id) is None
+
+
+def test_first_exchange_returns_none_for_a_session_with_four_messages(
+    db: Session,
+) -> None:
+    user = _user(db)
+    session = _session(db, user, name=DEFAULT_SESSION_NAME)
+    open_turn(db, session, user, "first question")
+    for message in db.scalars(select(AgentMessage)):
+        message.status = "complete"
+        message.parts = {"version": 1, "parts": [{"type": "text", "text": "reply"}]}
+    db.commit()
+    open_turn(db, session, user, "second question")
+
+    assert first_exchange(db, session.id) is None
+
+
+def test_apply_generated_title_writes_on_a_still_default_name(db: Session) -> None:
+    user = _user(db)
+    session = _session(db, user, name=DEFAULT_SESSION_NAME)
+    db.add(
+        AgentMessage(
+            session_id=session.id,
+            role="user",
+            parts={"version": 1, "parts": [{"type": "text", "text": "a question"}]},
+        )
+    )
+    db.commit()
+
+    result = apply_generated_title(db, session.id, "A generated title")
+
+    assert result is True
+    db.refresh(session)
+    assert session.name == "A generated title"
+
+
+def test_apply_generated_title_leaves_updated_at_unchanged(db: Session) -> None:
+    user = _user(db)
+    session = _session(db, user, name=DEFAULT_SESSION_NAME)
+    open_turn(db, session, user, "What is the peak load?")
+    prior_updated_at = session.updated_at
+
+    result = apply_generated_title(db, session.id, "Peak load analysis")
+
+    assert result is True
+    db.refresh(session)
+    assert session.updated_at == prior_updated_at
+
+
+def test_apply_generated_title_writes_on_the_app_derived_name(db: Session) -> None:
+    user = _user(db)
+    session = _session(db, user, name=DEFAULT_SESSION_NAME)
+    open_turn(db, session, user, "What is the peak load?")
+    assert session.name == "What is the peak load?"
+
+    result = apply_generated_title(db, session.id, "Peak load analysis")
+
+    assert result is True
+    db.refresh(session)
+    assert session.name == "Peak load analysis"
+
+
+def test_apply_generated_title_leaves_a_user_renamed_session_untouched(
+    db: Session,
+) -> None:
+    user = _user(db)
+    session = _session(db, user, name=DEFAULT_SESSION_NAME)
+    open_turn(db, session, user, "What is the peak load?")
+    session.name = "My own title"
+    db.commit()
+
+    result = apply_generated_title(db, session.id, "Peak load analysis")
+
+    assert result is False
+    db.refresh(session)
+    assert session.name == "My own title"
+
+
+def test_apply_generated_title_returns_false_on_an_empty_title(db: Session) -> None:
+    user = _user(db)
+    session = _session(db, user, name=DEFAULT_SESSION_NAME)
+    open_turn(db, session, user, "What is the peak load?")
+
+    result = apply_generated_title(db, session.id, "   ")
+
+    assert result is False
+    db.refresh(session)
+    assert session.name == "What is the peak load?"

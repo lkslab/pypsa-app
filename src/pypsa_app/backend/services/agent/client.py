@@ -130,3 +130,38 @@ async def run_figure_script(payload: dict[str, Any]) -> dict[str, Any]:
         raise AgentServiceError(503, "Agent service is unreachable") from e
     except httpx.TimeoutException as e:
         raise AgentServiceError(504, "Agent service request timed out") from e
+
+
+async def _request_title_local(payload: dict[str, Any]) -> str:
+    """Drive the title generator in-process, the local-mode counterpart of
+    `_run_figure_local` above."""
+    # Lazy so the agent package is only required when actually running local.
+    # Sanctioned backend->agent import, alongside this module's own agent.loop
+    # and agent.figure_run imports.
+    from agent.title import TitleRequest, generate_title  # noqa: PLC0415
+
+    try:
+        request = TitleRequest.model_validate(payload)
+    except ValidationError as e:
+        raise AgentServiceError(502, f"Agent service error: {str(e)[:500]}") from e
+    return await generate_title(request)
+
+
+async def request_title(payload: dict[str, Any]) -> str:
+    """Generate a session title, in-process in local mode, else POST to the
+    agent service's `/titles` route. Same error mapping as
+    `run_figure_script`."""
+    if settings.is_local:
+        return await _request_title_local(payload)
+    url = f"{(settings.agent_service_url or '').rstrip('/')}/titles"
+    timeout = httpx.Timeout(10.0, read=None)
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as http_client:
+            response = await http_client.post(url, json=payload)
+        if response.status_code >= HTTPStatus.BAD_REQUEST:
+            raise AgentServiceError(502, f"Agent service error: {response.text[:500]}")
+        return cast("str", response.json()["title"])
+    except httpx.ConnectError as e:
+        raise AgentServiceError(503, "Agent service is unreachable") from e
+    except httpx.TimeoutException as e:
+        raise AgentServiceError(504, "Agent service request timed out") from e

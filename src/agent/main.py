@@ -19,6 +19,7 @@ from agent.loop import turn_sse
 from agent.runtime import ExecRuntime, build_runtime
 from agent.schemas import TurnRequest
 from agent.settings import AgentSettings
+from agent.title import TitleRequest, TitleResponse, generate_title
 
 
 @asynccontextmanager
@@ -80,3 +81,9 @@ async def post_figure_run(
         # sandbox that failed to start is a retryable service condition, not
         # a server bug.
         return JSONResponse(status_code=503, content={"detail": e.detail})
+
+
+@app.post("/titles")
+async def post_title(body: TitleRequest) -> TitleResponse:
+    """Generate a session title. Needs no exec runtime."""
+    return TitleResponse(title=await generate_title(body))
