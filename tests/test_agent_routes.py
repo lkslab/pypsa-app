@@ -46,6 +46,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.schemas.agent import AgentSessionResponse, MonitorResponse
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
+from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent.artifacts import (
     ArtifactNotFoundError,
@@ -68,12 +69,27 @@ from pypsa_app.backend.tasks import run_flow
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 from pypsa_app.backend.workflow_catalog import CATALOG
 from snakedispatch.models import JobStatusResponse
+from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.helpers.flows import local_git_origin
 from tests.helpers.users import add_member, authenticate_as
 
 pytestmark = pytest.mark.prefect
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
+
+
+@pytest.fixture(autouse=True)
+def _isolate_discovery(monkeypatch: pytest.MonkeyPatch):
+    """Empty the discovery cache each side of a test and default the fetch to
+    a single fetched id, auto-bootstrapped as the default the moment anything
+    reads capability -- the `app` fixture's `agent_llm_api_key` resolves a
+    connection for every test here, so this keeps the assistant `ready` by
+    default the way the old env model list did. A test that cares about a
+    specific curated set overrides the stub itself."""
+    llm._discovery_cache.clear()
+    stub_models_fetch(monkeypatch, {"data": [{"id": "default-model"}]})
+    yield
+    llm._discovery_cache.clear()
 
 
 @pytest.fixture
@@ -498,10 +514,28 @@ def _create_session(agent_client) -> str:
     return r.json()["id"]
 
 
-def test_session_model_selection(agent_client, monkeypatch) -> None:
-    import pypsa_app.backend.settings as settings_module
+def test_session_create_rejects_a_model_outside_the_allowed_list(
+    agent_client, db: Session, monkeypatch
+) -> None:
+    stub_models_fetch(monkeypatch, {"data": [{"id": "model-a"}]})
+    seed_agent_models(db, "model-a")
 
-    monkeypatch.setattr(settings_module.settings, "agent_llm_models", "model-a,model-b")
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/", json={"name": "chat", "model": "not-allowed"}
+    )
+    assert r.status_code == 422
+    assert r.json()["detail"] == "Model is not in the allowed list"
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/", json={"name": "chat", "model": "model-a"}
+    )
+    assert r.status_code == 201
+    assert r.json()["model"] == "model-a"
+
+
+def test_session_model_selection(agent_client, db: Session, monkeypatch) -> None:
+    stub_models_fetch(monkeypatch, {"data": [{"id": "model-a"}, {"id": "model-b"}]})
+    seed_agent_models(db, "model-a", "model-b")
 
     r = agent_client.post(f"{AGENT_PREFIX}/sessions/", json={"name": "chat"})
     assert r.status_code == 201
@@ -1078,10 +1112,11 @@ def test_null_name_patch_is_a_no_op(agent_client) -> None:
     assert r.json()["name"] == "Q1 scenarios"
 
 
-def test_empty_patch_leaves_name_and_model_alone(agent_client, monkeypatch) -> None:
-    import pypsa_app.backend.settings as settings_module
-
-    monkeypatch.setattr(settings_module.settings, "agent_llm_models", "model-a")
+def test_empty_patch_leaves_name_and_model_alone(
+    agent_client, db: Session, monkeypatch
+) -> None:
+    stub_models_fetch(monkeypatch, {"data": [{"id": "model-a"}]})
+    seed_agent_models(db, "model-a")
     session_id = _create_session(agent_client)
     agent_client.patch(
         f"{AGENT_PREFIX}/sessions/{session_id}",
@@ -1095,10 +1130,11 @@ def test_empty_patch_leaves_name_and_model_alone(agent_client, monkeypatch) -> N
     assert r.json()["model"] == "model-a"
 
 
-def test_patching_only_the_model_keeps_the_name(agent_client, monkeypatch) -> None:
-    import pypsa_app.backend.settings as settings_module
-
-    monkeypatch.setattr(settings_module.settings, "agent_llm_models", "model-a")
+def test_patching_only_the_model_keeps_the_name(
+    agent_client, db: Session, monkeypatch
+) -> None:
+    stub_models_fetch(monkeypatch, {"data": [{"id": "model-a"}]})
+    seed_agent_models(db, "model-a")
     session_id = _create_session(agent_client)
     agent_client.patch(
         f"{AGENT_PREFIX}/sessions/{session_id}", json={"name": "Q1 scenarios"}

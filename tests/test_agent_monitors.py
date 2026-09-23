@@ -35,14 +35,26 @@ from pypsa_app.backend.models import (
     User,
 )
 from pypsa_app.backend.services import runtime_settings
+from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.agent import resume as resume_module
 from pypsa_app.backend.services.agent.monitors import Delivery
 from pypsa_app.backend.services.agent.turns import open_turn
 from pypsa_app.backend.services.runs import storage
+from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 from tests.helpers.flows import new_flow_run
 from tests.helpers.networks import add_network as _add_network_row
 from tests.helpers.users import add_project, add_user
+
+
+@pytest.fixture(autouse=True)
+def _isolate_discovery(monkeypatch: pytest.MonkeyPatch):
+    """Empty the discovery cache each side of a test and default the fetch to
+    fail, so a `_make_ready` row counts as available with no real provider."""
+    llm._discovery_cache.clear()
+    stub_models_fetch(monkeypatch)
+    yield
+    llm._discovery_cache.clear()
 
 
 @pytest.fixture
@@ -166,7 +178,7 @@ def _make_ready(db: Session) -> None:
     """Store a usable model config, the precondition `open_turn` checks
     (through `agent_capability`) before it will open a turn at all."""
     runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
-    runtime_settings.set_value(db, runtime_settings.KEY_MODELS, "m1")
+    seed_agent_models(db, "m1")
 
 
 # --- arm_monitor -------------------------------------------------------------

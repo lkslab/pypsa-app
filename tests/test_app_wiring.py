@@ -12,9 +12,25 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import pypsa_app.backend.settings as settings_module
+from pypsa_app.backend.auth.authenticate import _auth_disabled_user_id
+from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.migrations import run_migrations
+from pypsa_app.backend.models import User, UserRole, UserStatus
+from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.settings import API_V1_PREFIX, Settings
+from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
+
+
+@pytest.fixture(autouse=True)
+def _isolate_discovery(monkeypatch: pytest.MonkeyPatch):
+    """Empty the discovery cache each side of a test and default the fetch to
+    fail, so no test reaches a real provider or leaks cache state."""
+    llm._discovery_cache.clear()
+    stub_models_fetch(monkeypatch)
+    yield
+    llm._discovery_cache.clear()
+
 
 # Server mode wants postgres plus redis. Nothing connects: create_app only
 # assembles, the DB and cache are touched in lifespan.
@@ -187,16 +203,26 @@ def test_version_agent_flags_flip_after_a_settings_put(
     """Local capability is per-request, so a saved LLM config takes immediately."""
     monkeypatch.setattr(settings_module.settings, "mode", "local")
     _migrate(monkeypatch, tmp_path)
+    stub_models_fetch(monkeypatch, {"data": [{"id": "gpt-4o"}]})
+    # The PUT below needs SYSTEM_MANAGE, resolved from the auth-disabled
+    # synthetic admin that boot normally provisions via ensure_system_user;
+    # this build() never runs the lifespan (its own fresh Settings() would
+    # migrate the real data_dir instead of the tmp_path _migrate patched the
+    # global settings onto), so seed the row directly rather than pull in
+    # ensure_system_user's personal-project provisioning, which needs that
+    # same unpatched data_dir.
+    _auth_disabled_user_id.cache_clear()
+    with new_session() as db:
+        db.add(User(username="system", role=UserRole.ADMIN, status=UserStatus.ACTIVE))
+        db.commit()
     client = TestClient(build())
 
     before = client.get(VERSION_PATH).json()
     assert before["agent"] == "unconfigured"
     assert before["agent_models"] == []
 
-    client.put(
-        AGENT_LLM_PATH,
-        json={"models": ["gpt-4o"], "api_key": "sk-test", "base_url": None},
-    )
+    put_res = client.put(AGENT_LLM_PATH, json={"api_key": "sk-test", "base_url": None})
+    assert put_res.status_code == 200, put_res.text
 
     after = client.get(VERSION_PATH).json()
     assert after["agent"] == "ready"
@@ -209,6 +235,7 @@ def test_version_reports_agent_tri_state_in_server_mode(
     """No agent service is unavailable, a service without a key is unconfigured."""
     monkeypatch.setattr(settings_module.settings, "mode", "server")
     _migrate(monkeypatch, tmp_path)
+    stub_models_fetch(monkeypatch, {"data": [{"id": "gpt-4o"}]})
 
     # The version route reads the module-global settings, so the tri-state is
     # driven by patching those rather than the app's own Settings.
@@ -224,6 +251,47 @@ def test_version_reports_agent_tri_state_in_server_mode(
 
     monkeypatch.setattr(settings_module.settings, "agent_llm_api_key", "sk-test")
     assert client.get(VERSION_PATH).json()["agent"] == "ready"
+
+
+def test_version_lists_enabled_models_default_first_and_drops_vanished(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """`agent_models` mirrors `allowed_models`: default first, rest sorted,
+    and a later fetch that stops offering an enabled model drops it from the
+    list (its row survives, merely unavailable, until curated away)."""
+    monkeypatch.setattr(settings_module.settings, "mode", "local")
+    _migrate(monkeypatch, tmp_path)
+    monkeypatch.setattr(settings_module.settings, "agent_llm_api_key", "sk-test")
+    stub_models_fetch(monkeypatch, {"data": [{"id": "a"}, {"id": "b"}]})
+    with new_session() as db:
+        seed_agent_models(db, "a", "b", default="b")
+    client = TestClient(build())
+
+    assert client.get(VERSION_PATH).json()["agent_models"] == ["b", "a"]
+
+    # The endpoint stops offering "a"; the cache must not paper over that.
+    stub_models_fetch(monkeypatch, {"data": [{"id": "b"}]})
+    llm._discovery_cache.clear()
+
+    assert client.get(VERSION_PATH).json()["agent_models"] == ["b"]
+
+
+def test_version_keeps_every_enabled_model_when_the_fetch_fails(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A failed `/models` fetch must not empty the allowlist a turn already
+    trusts -- every curated row stays allowed and the assistant stays ready."""
+    monkeypatch.setattr(settings_module.settings, "mode", "local")
+    _migrate(monkeypatch, tmp_path)
+    monkeypatch.setattr(settings_module.settings, "agent_llm_api_key", "sk-test")
+    with new_session() as db:
+        seed_agent_models(db, "a", "b")
+
+    # No stub call: the file's autouse fixture defaults the fetch to fail.
+    body = TestClient(build()).get(VERSION_PATH).json()
+
+    assert body["agent"] == "ready"
+    assert set(body["agent_models"]) == {"a", "b"}
 
 
 REGISTER_PATH = f"{API_V1_PREFIX}/projects/register"

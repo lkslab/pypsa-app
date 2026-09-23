@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.schemas.version import AgentState
-from pypsa_app.backend.services.agent.llm import allowed_models, resolve_connection
+from pypsa_app.backend.services.agent.llm import allowed_models
 from pypsa_app.backend.settings import settings
 
 
@@ -30,7 +30,5 @@ def agent_capability(db: Session) -> AgentCapability:
     if not settings.is_local and not settings.agent_enabled:
         return AgentCapability(state="unavailable", models=[])
     models = allowed_models(db)
-    state: AgentState = (
-        "ready" if resolve_connection(db) is not None and models else "unconfigured"
-    )
+    state: AgentState = "ready" if models else "unconfigured"
     return AgentCapability(state=state, models=models)

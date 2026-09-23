@@ -1,13 +1,12 @@
 """The instance-wide assistant connection and curated-model routes.
 
 Every case that exercises curation goes through HTTP, `/models` faked by the
-hand-rolled `httpx.Client` stub below (the seam this suite has always used).
-Authorization uses the same 401/403 ladder as the other admin-gated routers
+shared `stub_models_fetch` helper (the seam this suite has always used, moved
+to `tests/helpers/` so other agent test modules share it). Authorization uses
+the same 401/403 ladder as the other admin-gated routers
 (`test_admin_authorization.py`); the local-mode fixture proves every route
 also works through the synthetic admin with no auth header at all.
 """
-
-from typing import Self
 
 import pytest
 from fastapi import FastAPI
@@ -21,6 +20,7 @@ from pypsa_app.backend.main import create_app
 from pypsa_app.backend.services import runtime_settings
 from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.settings import Settings
+from tests.helpers.agent_llm import stub_models_fetch
 from tests.helpers.users import add_user, anonymous, authenticate_as
 
 API = "/api/v1"
@@ -51,55 +51,6 @@ def app(app_factory) -> FastAPI:
     return app_factory((settings_routes.router, "/settings"))
 
 
-def _install_fake_models(monkeypatch: pytest.MonkeyPatch, payload: dict) -> dict:
-    """Patch httpx.Client to serve `payload` from /models, counting fetches."""
-    calls = {"n": 0}
-
-    class _Resp:
-        def raise_for_status(self) -> None:
-            pass
-
-        def json(self) -> dict:
-            return payload
-
-    class _Client:
-        def __init__(self, *args: object, **kwargs: object) -> None:
-            pass
-
-        def __enter__(self) -> Self:
-            return self
-
-        def __exit__(self, *args: object) -> bool:
-            return False
-
-        def get(self, url: str, headers: dict | None = None) -> _Resp:
-            calls["n"] += 1
-            return _Resp()
-
-    monkeypatch.setattr("httpx.Client", _Client)
-    return calls
-
-
-def _install_failing_models(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Patch httpx.Client so every /models fetch raises."""
-    import httpx
-
-    class _Client:
-        def __init__(self, *args: object, **kwargs: object) -> None:
-            pass
-
-        def __enter__(self) -> Self:
-            return self
-
-        def __exit__(self, *args: object) -> bool:
-            return False
-
-        def get(self, url: str, headers: dict | None = None) -> object:
-            raise httpx.ConnectError("boom")
-
-    monkeypatch.setattr("httpx.Client", _Client)
-
-
 def _mark_base_url_set_via_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """Simulate AGENT_LLM_BASE_URL set in the environment (a keyless local
     endpoint), so a connection resolves with no saved override at all."""
@@ -113,7 +64,7 @@ def _isolate_discovery(monkeypatch: pytest.MonkeyPatch):
     """Empty the discovery cache each side of a test and default the fetch to a
     no-network stub, so no test reaches a real provider or leaks cache state."""
     llm._discovery_cache.clear()
-    _install_fake_models(monkeypatch, {"data": []})
+    stub_models_fetch(monkeypatch, {"data": []})
     yield
     llm._discovery_cache.clear()
 
@@ -186,7 +137,7 @@ def test_get_agent_llm_never_leaks_the_key(local_app: TestClient) -> None:
 def test_put_api_key_persists_and_survives_new_session(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _install_fake_models(monkeypatch, {"data": [{"id": "llama3"}]})
+    stub_models_fetch(monkeypatch, {"data": [{"id": "llama3"}]})
 
     res = local_app.put(f"{API}/settings/agent-llm", json={"api_key": "sk-secret"})
 
@@ -202,7 +153,7 @@ def test_put_api_key_persists_and_survives_new_session(
 def test_saved_base_url_with_no_key_configures(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _install_fake_models(monkeypatch, {"data": [{"id": "llama3"}]})
+    stub_models_fetch(monkeypatch, {"data": [{"id": "llama3"}]})
 
     res = local_app.put(
         f"{API}/settings/agent-llm", json={"base_url": "http://localhost:11434/v1"}
@@ -260,7 +211,7 @@ def test_env_only_connection_lists_fetched_models(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _mark_base_url_set_via_env(monkeypatch)
-    _install_fake_models(monkeypatch, {"data": [{"id": "llama3"}, {"id": "mistral"}]})
+    stub_models_fetch(monkeypatch, {"data": [{"id": "llama3"}, {"id": "mistral"}]})
 
     res = local_app.get(f"{API}/settings/agent-models")
 
@@ -273,7 +224,7 @@ def test_bootstrap_enables_first_model_as_default(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _mark_base_url_set_via_env(monkeypatch)
-    _install_fake_models(monkeypatch, {"data": [{"id": "llama3"}, {"id": "mistral"}]})
+    stub_models_fetch(monkeypatch, {"data": [{"id": "llama3"}, {"id": "mistral"}]})
 
     res = local_app.get(f"{API}/settings/agent-models")
 
@@ -297,7 +248,7 @@ def test_refresh_bypasses_cache_plain_get_does_not(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _mark_base_url_set_via_env(monkeypatch)
-    calls = _install_fake_models(monkeypatch, {"data": [{"id": "llama3"}]})
+    calls = stub_models_fetch(monkeypatch, {"data": [{"id": "llama3"}]})
 
     local_app.get(f"{API}/settings/agent-models")
     assert calls["n"] == 1
@@ -316,7 +267,7 @@ def test_enable_and_star_via_patch(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _mark_base_url_set_via_env(monkeypatch)
-    _install_fake_models(monkeypatch, {"data": [{"id": "llama3"}, {"id": "mistral"}]})
+    stub_models_fetch(monkeypatch, {"data": [{"id": "llama3"}, {"id": "mistral"}]})
     local_app.get(f"{API}/settings/agent-models")  # bootstraps llama3 as default
 
     enable_res = local_app.patch(
@@ -345,7 +296,7 @@ def test_starring_a_disabled_model_enables_it(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _mark_base_url_set_via_env(monkeypatch)
-    _install_fake_models(monkeypatch, {"data": [{"id": "llama3"}, {"id": "mistral"}]})
+    stub_models_fetch(monkeypatch, {"data": [{"id": "llama3"}, {"id": "mistral"}]})
     local_app.get(f"{API}/settings/agent-models")  # bootstraps llama3 as default
 
     res = local_app.patch(
@@ -362,7 +313,7 @@ def test_disabling_the_default_is_422(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _mark_base_url_set_via_env(monkeypatch)
-    _install_fake_models(monkeypatch, {"data": [{"id": "llama3"}]})
+    stub_models_fetch(monkeypatch, {"data": [{"id": "llama3"}]})
     local_app.get(f"{API}/settings/agent-models")  # bootstraps llama3 as default
 
     res = local_app.patch(
@@ -376,7 +327,7 @@ def test_enabling_an_unoffered_id_is_422(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _mark_base_url_set_via_env(monkeypatch)
-    _install_fake_models(monkeypatch, {"data": [{"id": "llama3"}]})
+    stub_models_fetch(monkeypatch, {"data": [{"id": "llama3"}]})
     local_app.get(f"{API}/settings/agent-models")  # bootstraps llama3 as default
 
     res = local_app.patch(
@@ -393,10 +344,10 @@ def test_base_url_change_clears_models_then_rebootstraps(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _mark_base_url_set_via_env(monkeypatch)
-    _install_fake_models(monkeypatch, {"data": [{"id": "llama3"}]})
+    stub_models_fetch(monkeypatch, {"data": [{"id": "llama3"}]})
     local_app.get(f"{API}/settings/agent-models")  # bootstraps llama3 as default
 
-    _install_fake_models(monkeypatch, {"data": [{"id": "gpt-x"}, {"id": "gpt-y"}]})
+    stub_models_fetch(monkeypatch, {"data": [{"id": "gpt-x"}, {"id": "gpt-y"}]})
     put_res = local_app.put(
         f"{API}/settings/agent-llm", json={"base_url": "http://new-proxy/v1"}
     )
@@ -414,13 +365,13 @@ def test_refresh_marks_a_vanished_enabled_model_unavailable(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _mark_base_url_set_via_env(monkeypatch)
-    _install_fake_models(monkeypatch, {"data": [{"id": "llama3"}, {"id": "mistral"}]})
+    stub_models_fetch(monkeypatch, {"data": [{"id": "llama3"}, {"id": "mistral"}]})
     local_app.get(f"{API}/settings/agent-models")  # bootstraps llama3 as default
     local_app.patch(
         f"{API}/settings/agent-models", json={"id": "mistral", "enabled": True}
     )
 
-    _install_fake_models(monkeypatch, {"data": [{"id": "llama3"}]})
+    stub_models_fetch(monkeypatch, {"data": [{"id": "llama3"}]})
     res = local_app.get(f"{API}/settings/agent-models", params={"refresh": "true"})
 
     models = _by_id(res.json())
@@ -438,10 +389,10 @@ def test_failed_fetch_reports_error_and_keeps_enabled_models_available(
     local_app: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _mark_base_url_set_via_env(monkeypatch)
-    _install_fake_models(monkeypatch, {"data": [{"id": "llama3"}]})
+    stub_models_fetch(monkeypatch, {"data": [{"id": "llama3"}]})
     local_app.get(f"{API}/settings/agent-models")  # bootstraps llama3 as default
 
-    _install_failing_models(monkeypatch)
+    stub_models_fetch(monkeypatch)
     res = local_app.get(f"{API}/settings/agent-models", params={"refresh": "true"})
 
     assert res.status_code == 200, res.text
