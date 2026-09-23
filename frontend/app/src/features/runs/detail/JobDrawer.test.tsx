@@ -25,4 +25,25 @@ describe("JobDrawer", () => {
     rerender(<JobDrawer run={RUN} job={undefined} open={false} onClose={vi.fn()} />)
     expect(screen.getByRole("heading", { name: job.rule })).toBeInTheDocument()
   })
+
+  it("shows the cache outcome and reason for a cache-hit job", () => {
+    render(<JobDrawer run={RUN} job={job} open={true} onClose={vi.fn()} />)
+    expect(job.cache).toBe("HIT")
+    expect(screen.getByText("hit")).toBeInTheDocument()
+    expect(screen.getByText(job.reason!)).toBeInTheDocument()
+  })
+
+  it("shows 'not cacheable' for a job with no cache outcome", () => {
+    const uncached = RUN_JOBS.jobs[2]!
+    expect(uncached.cache).toBeNull()
+    render(<JobDrawer run={RUN} job={uncached} open={true} onClose={vi.fn()} />)
+    expect(screen.getByText("not cacheable")).toBeInTheDocument()
+  })
+
+  it("shows a dash when the job has no reason", () => {
+    const noReason = { ...job, cache: "STORED" as const, reason: null }
+    render(<JobDrawer run={RUN} job={noReason} open={true} onClose={vi.fn()} />)
+    expect(screen.getByText("stored")).toBeInTheDocument()
+    expect(screen.getByText("Reason").nextElementSibling).toHaveTextContent("–")
+  })
 })

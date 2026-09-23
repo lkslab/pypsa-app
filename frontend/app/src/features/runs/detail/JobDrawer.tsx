@@ -73,6 +73,10 @@ export function JobDrawer({
           <Row label="Status">
             <RunStatusBadge status={shown.status} />
           </Row>
+          <Row label="Cache">
+            {shown.cache === "HIT" ? "hit" : shown.cache === "STORED" ? "stored" : "not cacheable"}
+          </Row>
+          <Row label="Reason">{shown.reason ?? "–"}</Row>
           <Row label="Duration">{formatSeconds(jobDurationNow(shown))}</Row>
           <Row label="Requested memory">{formatMb(requestedMb(shown))}</Row>
           <Row label="Peak memory">

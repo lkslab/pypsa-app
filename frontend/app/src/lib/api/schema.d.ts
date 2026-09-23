@@ -4513,6 +4513,8 @@ export interface components {
          * @description Per-rule roll-up of a run's job rows.
          */
         RuleAggregate: {
+            /** Cached */
+            cached: number;
             /** Completed */
             completed: number;
             /** Cpu Seconds */
@@ -4572,6 +4574,12 @@ export interface components {
             snakemake_args?: string[] | null;
         };
         /**
+         * RunJobCache
+         * @description Whether a completed job reused or populated Snakemake's job cache.
+         * @enum {string}
+         */
+        RunJobCache: "HIT" | "STORED";
+        /**
          * RunJobFailure
          * @description Summary of a run's earliest failed job, surfaced on ``RunResponse``.
          *
@@ -4602,6 +4610,7 @@ export interface components {
         RunJobResponse: {
             /** Benchmark Path */
             benchmark_path?: string | null;
+            cache?: components["schemas"]["RunJobCache"] | null;
             /** Cpu Seconds */
             cpu_seconds?: number | null;
             /** Error Message */
@@ -4616,6 +4625,8 @@ export interface components {
             log_path?: string | null;
             /** Max Rss Mb */
             max_rss_mb?: number | null;
+            /** Reason */
+            reason?: string | null;
             /** Resources */
             resources?: {
                 [key: string]: unknown;
