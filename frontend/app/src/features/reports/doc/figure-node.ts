@@ -8,7 +8,7 @@
 import { Node } from "@tiptap/core"
 import { ReactNodeViewRenderer } from "@tiptap/react"
 import { FigureNodeView } from "../FigureNodeView"
-import { formatAttrs } from "./directive-attrs"
+import { formatAttrs } from "@/lib/directive-attrs"
 
 export const FIGURE_NAME = "figureDirective"
 

@@ -1,0 +1,71 @@
+import type { ComponentType, ReactNode } from "react"
+import type { UseQueryResult } from "@tanstack/react-query"
+import { FileText, Play } from "lucide-react"
+import { PypsaIcon } from "@/components/PypsaIcon"
+import { RunStatusDot } from "@/components/run-status"
+import type { NetworkResponse, ReportResponse, RunResponse } from "@/lib/api/client"
+import { useNetwork, useReport, useRun } from "@/lib/api/queries"
+import { runLabel } from "@/lib/run-label"
+import type { TabDescriptor } from "@/stores/tabs"
+import { NetworkCard, ReportCard, RunCard } from "./cards"
+
+export type RefKind = "run" | "network" | "report"
+
+export const REF_KINDS: readonly RefKind[] = ["run", "network", "report"]
+
+export function isRefKind(s: string): s is RefKind {
+  return (REF_KINDS as readonly string[]).includes(s)
+}
+
+/**
+ * Everything a reference chip needs to resolve, label and render one kind of
+ * entity: the query that fetches it, how to check it belongs to the active
+ * project, its inline label and icon, where it opens, and its hover-card body.
+ */
+export interface RefKindSpec<T> {
+  noun: string
+  useEntity(id: string): UseQueryResult<T>
+  projectId(entity: T): string
+  label(entity: T): string
+  Icon(entity: T | undefined): ReactNode
+  descriptor(id: string): TabDescriptor
+  Card: ComponentType<{ entity: T }>
+}
+
+const run: RefKindSpec<RunResponse> = {
+  noun: "Run",
+  useEntity: useRun,
+  projectId: (r) => r.project_id,
+  label: (r) => r.configfile ?? runLabel(undefined, r.workflow),
+  Icon: (r) => (r ? <RunStatusDot status={r.status} className="size-3" /> : <Play className="size-3" />),
+  descriptor: (id) => ({ kind: "run", runId: id }),
+  Card: RunCard,
+}
+
+const network: RefKindSpec<NetworkResponse> = {
+  noun: "Network",
+  useEntity: useNetwork,
+  projectId: (n) => n.project_id,
+  label: (n) => n.name || n.filename,
+  Icon: () => <PypsaIcon className="size-3.5" />,
+  descriptor: (id) => ({ kind: "network", networkId: id }),
+  Card: NetworkCard,
+}
+
+const report: RefKindSpec<ReportResponse> = {
+  noun: "Report",
+  useEntity: useReport,
+  projectId: (r) => r.project_id,
+  label: (r) => r.name,
+  Icon: () => <FileText className="size-3.5" />,
+  descriptor: (id) => ({ kind: "report", reportId: id }),
+  Card: ReportCard,
+}
+
+interface EntityByKind {
+  run: RunResponse
+  network: NetworkResponse
+  report: ReportResponse
+}
+
+export const KINDS: { [K in RefKind]: RefKindSpec<EntityByKind[K]> } = { run, network, report }
