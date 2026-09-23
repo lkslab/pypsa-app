@@ -83,6 +83,87 @@ def derive_title(content: str) -> str:
     return title
 
 
+@dataclass(frozen=True)
+class FirstExchange:
+    """A titling candidate's opening user message and the assistant's reply."""
+
+    user_text: str
+    assistant_text: str
+
+
+def _parts_text(parts: Any) -> str:
+    """Concatenate the ``text`` fields of a message's text parts."""
+    return "".join(
+        part["text"] for part in parts.get("parts", []) if part.get("type") == "text"
+    )
+
+
+# A titling candidate has exactly a user message and its assistant reply.
+_FIRST_EXCHANGE_MESSAGE_COUNT = 2
+
+
+def _titling_guard_text(session: AgentSession) -> str | None:
+    """The session's first user text, if the current name still matches the
+    app-set default or the truncated title derived from it; else ``None``.
+    """
+    first_user = next((m for m in session.messages if m.role == "user"), None)
+    user_text = _parts_text(first_user.parts) if first_user else ""
+    if session.name == DEFAULT_SESSION_NAME or session.name == derive_title(user_text):
+        return user_text
+    return None
+
+
+def first_exchange(db: Session, session_id: uuid.UUID) -> FirstExchange | None:
+    """The opening user/assistant pair, if ``session_id`` is still eligible
+    for auto-titling.
+
+    Eligible means: the session exists, is not a subagent child, has exactly
+    one user message followed by one completed assistant message with
+    non-empty text, and its name is still the app-set default or the
+    truncated title `open_turn` derived from that user message.
+    """
+    session = db.get(AgentSession, session_id)
+    if session is None or session.parent_message_id is not None:
+        return None
+    messages = session.messages
+    if (
+        len(messages) != _FIRST_EXCHANGE_MESSAGE_COUNT
+        or messages[0].role != "user"
+        or messages[1].role != "assistant"
+    ):
+        return None
+    assistant_message = messages[1]
+    if assistant_message.status != "complete":
+        return None
+    assistant_text = _parts_text(assistant_message.parts)
+    if not assistant_text:
+        return None
+    user_text = _titling_guard_text(session)
+    if user_text is None:
+        return None
+    return FirstExchange(user_text=user_text, assistant_text=assistant_text)
+
+
+def apply_generated_title(db: Session, session_id: uuid.UUID, title: str) -> bool:
+    """Write a model-generated title, guarded by a fresh read of the session's
+    current name so a user rename during the model call wins.
+
+    Re-reads the session and re-applies the same name guard `first_exchange`
+    checked before the call. Refuses (returns ``False``, no write) when the
+    session is gone, the guard fails, or the derived title is empty. Bumps
+    nothing else on the row.
+    """
+    session = db.get(AgentSession, session_id)
+    if session is None or _titling_guard_text(session) is None:
+        return False
+    new_title = derive_title(title)
+    if not new_title:
+        return False
+    session.name = new_title
+    db.commit()
+    return True
+
+
 def open_turn(
     db: Session, session: AgentSession, user: User, content: str
 ) -> OpenedTurn:
