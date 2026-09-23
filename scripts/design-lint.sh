@@ -16,7 +16,7 @@ SRC=${SRC:-"$repo_root/frontend/app/src"}
 cd "$SRC"
 
 # Test files and the three exempt component dirs never count toward a rule.
-EXCLUDE='components/ui/|components/niko-table/|components/ai-elements/|\.test\.(ts|tsx):'
+EXCLUDE='components/ui/|components/niko-table/|features/assistant/ai-elements/|\.test\.(ts|tsx):'
 
 fail=0
 

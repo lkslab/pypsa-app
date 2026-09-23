@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { PromptInput } from "@/components/ai-elements/prompt-input"
+import { PromptInput } from "./ai-elements/prompt-input"
 import { createAgentSession, showApiError } from "@/lib/api/queries"
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/stores/auth"
