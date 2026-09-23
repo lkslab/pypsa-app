@@ -12,32 +12,12 @@ import { MapboxOverlay, type MapboxOverlayProps } from "@deck.gl/mapbox"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Spinner } from "@/components/ui/spinner"
 import { errorMessage, type MapFrameSteps } from "@/lib/api/client"
-import {
-  useMapFrames,
-  useMapGeo,
-  useMapMetrics,
-  useMapSnapshots,
-  useMapSources,
-  useMapValues,
-  useVersion,
-} from "@/lib/api/queries"
+import { useMapFrames, useMapGeo, useMapMetrics, useMapSources, useMapValues, useVersion } from "@/lib/api/queries"
 import { useCarrierColors } from "@/lib/registry/carriers"
 import { useIsDark } from "@/stores/theme"
 import { useSetTabState, useTabField, useTabState } from "@/stores/tab-context"
-import { colorScale, parseColormap, type Colormap } from "./color-scale"
-import {
-  channelLabel,
-  channelUnit,
-  formatSourceRef,
-  parseSourceRef,
-  pieApplicable,
-  resolveChannel,
-  splitApplicable,
-  anyTimeVarying,
-  type Channel,
-  type ChannelResolution,
-  type SourceRef,
-} from "./encoding"
+import { colorScale } from "./color-scale"
+import { channelLabel, channelUnit, formatSourceRef, type ChannelResolution } from "./encoding"
 import { bounds, lassoHits, type LngLat } from "./geometry"
 import { branchKeys, buildLayers, maxAbs, type BranchKey } from "./layers"
 import { MapHoverCard, type HoverTarget } from "./hover"
@@ -58,21 +38,11 @@ import { legendReferences, maxVisibleTotal, MAX_RADIUS_PX, MAX_WIDTH_PX } from "
 import { MapPalette, type Basemap } from "./palette"
 import { branchKeyOf, clear, click, lasso, parseBranch, type MapMode, type Selection } from "./selection"
 import { TimeStrip } from "./time-strip"
-import {
-  ALL,
-  axisOf,
-  bucketStarts,
-  formatSelection,
-  frameIndex,
-  frameTables,
-  frameValues,
-  parseSelection,
-  requestFor,
-  type Axis,
-  type TimeSelection,
-} from "./time"
+import { frameIndex, frameTables, frameValues, type Axis } from "./time"
 import { MapToolbar } from "./toolbar"
 import { basemapStyle } from "./use-basemap"
+import { columnRefOf, columnTimeVarying, useMapEncoding } from "./use-map-encoding"
+import { useMapTime } from "./use-map-time"
 
 type ClickHandler = NonNullable<MapboxOverlayProps["onClick"]>
 type HoverHandler = NonNullable<MapboxOverlayProps["onHover"]>
@@ -106,12 +76,6 @@ function resolveThemeColor(varName: string): string {
 // module scope rather than being reallocated as a closure every render.
 function isEdgeLayer(id: string | undefined): boolean {
   return id === "edges" || id === "flows"
-}
-
-/** The `{ component, name }` a channel's resolution points at when it's an active column source - null for a statistic, or any non-active resolution. */
-function columnRefOf(res: ChannelResolution): { component: string; name: string } | null {
-  if (res.state !== "active" || res.ref.kind !== "column") return null
-  return { component: res.ref.component, name: res.ref.name }
 }
 
 /**
@@ -166,16 +130,6 @@ export default function MapView({ networkId }: { networkId: string }) {
     hiddenCarriers: [] as string[],
     geometry: false,
   })
-  const [sizeField] = useTabField("size", "")
-  const [buscolorField] = useTabField("buscolor", "")
-  const [widthField] = useTabField("width", "")
-  const [branchcolorField] = useTabField("branchcolor", "")
-  const [buscmapField, setBuscmapField] = useTabField("buscmap", "")
-  const [branchcmapField, setBranchcmapField] = useTabField("branchcmap", "")
-  const [flowField] = useTabField("flow", "")
-  const [pieField] = useTabField("pie", "")
-  const [splitField] = useTabField("split", "")
-  const [scaleField, setScaleField] = useTabField("scale", "")
   const setTabState = useSetTabState()
   const { data: version } = useVersion()
   const { data: geo, isLoading, error } = useMapGeo(networkId, carrier)
@@ -184,41 +138,27 @@ export default function MapView({ networkId }: { networkId: string }) {
   const { colorFor, nameFor } = useCarrierColors(networkId)
   const isDark = useIsDark()
 
-  const scale = Number(scaleField) || 1
-  // Pie defaults on (serialized only as "0"), split defaults off (serialized only as "1").
-  const pie = pieField !== "0"
-  const split = splitField === "1"
-
-  const resolutions = useMemo<Record<Channel, ChannelResolution>>(
-    () => ({
-      size: resolveChannel(sources, "size", parseSourceRef(sizeField)),
-      buscolor: resolveChannel(sources, "buscolor", parseSourceRef(buscolorField)),
-      width: resolveChannel(sources, "width", parseSourceRef(widthField)),
-      branchcolor: resolveChannel(sources, "branchcolor", parseSourceRef(branchcolorField)),
-      flow: resolveChannel(sources, "flow", parseSourceRef(flowField)),
-    }),
-    [sources, sizeField, buscolorField, widthField, branchcolorField, flowField],
-  )
-
-  const onChannel = useCallback(
-    (channel: Channel, ref: SourceRef | null) => setTabState({ [channel]: ref ? formatSourceRef(ref) : "" }),
-    [setTabState],
-  )
-  const onPie = useCallback((v: boolean) => setTabState({ pie: v ? "" : "0" }), [setTabState])
-  const onSplit = useCallback((v: boolean) => setTabState({ split: v ? "1" : "" }), [setTabState])
-
-  const busColormap = parseColormap(buscmapField)
-  const branchColormap = parseColormap(branchcmapField)
-  const onBusColormap = useCallback((c: Colormap) => setBuscmapField(c), [setBuscmapField])
-  const onBranchColormap = useCallback((c: Colormap) => setBranchcmapField(c), [setBranchcmapField])
-
   const hasResults = metrics?.has_results ?? false
-
-  // All five channels - size, buscolor, width, branchcolor, flow - are
-  // resolved, fetched and drawn.
-  const grouped = pieApplicable(resolutions.size) && pie
-  const mono = resolutions.size.state === "active" && !grouped
-  const splitActive = split && splitApplicable(resolutions.size)
+  const {
+    resolutions,
+    pie,
+    split,
+    scale,
+    grouped,
+    mono,
+    splitActive,
+    busColormap,
+    branchColormap,
+    timeVarying,
+    locked,
+    framesEnabled,
+    onChannel,
+    onPie,
+    onSplit,
+    onScale,
+    onBusColormap,
+    onBranchColormap,
+  } = useMapEncoding(sources, hasResults)
 
   const sizeColumn = columnRefOf(resolutions.size)
   const buscolorColumn = columnRefOf(resolutions.buscolor)
@@ -226,66 +166,7 @@ export default function MapView({ networkId }: { networkId: string }) {
   const branchcolorColumn = columnRefOf(resolutions.branchcolor)
   const flowColumn = columnRefOf(resolutions.flow)
 
-  // The frames endpoint serves the only two time-varying statistics this
-  // phase exposes, energy_balance (bus) and flow (branch). The values
-  // endpoint serves column sources only (phase 1 contract), so an active
-  // column never drives the frames request.
-  const statisticTimeVarying = (res: ChannelResolution): boolean =>
-    res.state === "active" && res.ref.kind === "statistic" && res.entry.time_varying
-  const framesEnabled =
-    (statisticTimeVarying(resolutions.size) ||
-      statisticTimeVarying(resolutions.buscolor) ||
-      statisticTimeVarying(resolutions.width) ||
-      statisticTimeVarying(resolutions.branchcolor) ||
-      statisticTimeVarying(resolutions.flow)) &&
-    hasResults
-
-  // An active column's own time-varying flag, distinct from the statistic
-  // check above - drives whether that channel's values query keys off the
-  // shared step/window at all (below) or stays on one static cache entry.
-  const columnTimeVarying = (res: ChannelResolution): boolean =>
-    res.state === "active" && res.ref.kind === "column" && res.entry.time_varying
-
-  // Time strip mounts whenever any channel's resolution is time-varying
-  // (chosen-not-resolved still counts, docking the strip locked). It locks
-  // specifically when the driving choice needs a solve it doesn't have yet.
-  const allResolutions = [resolutions.size, resolutions.buscolor, resolutions.width, resolutions.branchcolor, resolutions.flow]
-  const timeVarying = anyTimeVarying(allResolutions)
-  const locked = allResolutions.some((res) => res.state === "locked" && res.entry.time_varying)
-
-  // The snapshot axis every time-varying query keys off. Fetched once and
-  // cached forever, like useMapGeo - the axis itself never changes shape
-  // mid-session.
-  const snapshots = useMapSnapshots(networkId, timeVarying)
-  const axis = useMemo(() => (snapshots.data ? axisOf(snapshots.data) : null), [snapshots.data])
-
-  const [t, setT] = useTabField("t", "")
-  // `committed` is the selection `t` encodes - ALL for an empty, unparsable
-  // or (before the axis loads) unresolvable field. `live` tracks it while
-  // scrubbing, following it whenever it changes (a fresh `t`, a new axis)
-  // rather than only on mount.
-  const committed = useMemo(() => (axis ? parseSelection(t, axis) : ALL), [t, axis])
-  const [live, setLive] = useState<TimeSelection>(committed)
-  useEffect(() => {
-    setLive(committed)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [committed.step, committed.index])
-
-  // A `networkId` change after mount clears `t` and resets `live` directly -
-  // when `t` was already "" on both networks, `committed` stays ALL on both
-  // and the effect above never fires, so a stale `live` (mid-scrub or
-  // mid-play) would otherwise survive the switch. TimeStrip is keyed on
-  // `networkId` below for the same reason: its own `playing` state must not
-  // keep ticking onto the new axis.
-  const prevNetworkId = useRef(networkId)
-  useEffect(() => {
-    if (prevNetworkId.current === networkId) return
-    prevNetworkId.current = networkId
-    setT("")
-    setLive(ALL)
-  }, [networkId, setT])
-
-  const request = axis ? requestFor(live, axis) : { step: "all" as const, window: null }
+  const { axis, live, setLive, onCommit, request, current, error: timeError } = useMapTime(networkId, timeVarying)
 
   const { data: frames, error: framesError } = useMapFrames(networkId, carrier, request.step, request.window, framesEnabled)
 
@@ -345,12 +226,6 @@ export default function MapView({ networkId }: { networkId: string }) {
     flowValuesWindow,
     !!flowColumn,
   )
-
-  // The bucket currently scrubbed to, in axis units - shared across every
-  // payload's own `frameIndex` lookup below, since they all fetch at the
-  // same step/window and therefore share one grid of bucket starts.
-  const starts = useMemo(() => (axis ? bucketStarts(axis, live.step) : []), [axis, live.step])
-  const current = starts[live.index]
 
   const selection: Selection = useMemo(() => new Set(mapState.selection), [mapState.selection])
   const hidden = useMemo(() => new Set(mapState.hidden), [mapState.hidden])
@@ -952,7 +827,7 @@ export default function MapView({ networkId }: { networkId: string }) {
     error ??
     metricsError ??
     sourcesError ??
-    snapshots.error ??
+    timeError ??
     framesError ??
     sizeValuesError ??
     buscolorValuesError ??
@@ -974,7 +849,7 @@ export default function MapView({ networkId }: { networkId: string }) {
         split={split}
         onSplit={onSplit}
         scale={scale}
-        onScale={(s) => setScaleField(String(s))}
+        onScale={onScale}
         busColormap={busColormap}
         onBusColormap={onBusColormap}
         branchColormap={branchColormap}
@@ -1119,18 +994,7 @@ export default function MapView({ networkId }: { networkId: string }) {
       </div>
 
       {timeVarying && (
-        <TimeStrip
-          key={networkId}
-          axis={axis}
-          value={live}
-          onChange={setLive}
-          onCommit={(s) => {
-            if (!axis) return
-            setLive(s)
-            setT(formatSelection(s, axis))
-          }}
-          locked={locked}
-        />
+        <TimeStrip key={networkId} axis={axis} value={live} onChange={setLive} onCommit={onCommit} locked={locked} />
       )}
     </div>
   )
