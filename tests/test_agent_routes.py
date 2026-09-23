@@ -82,7 +82,7 @@ AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 def _isolate_discovery(monkeypatch: pytest.MonkeyPatch):
     """Empty the discovery cache each side of a test and default the fetch to
     a single fetched id, auto-bootstrapped as the default the moment anything
-    reads capability -- the `app` fixture's `agent_llm_api_key` resolves a
+    reads capability. The `app` fixture's `agent_llm_api_key` resolves a
     connection for every test here, so this keeps the assistant `ready` by
     default the way the old env model list did. A test that cares about a
     specific curated set overrides the stub itself."""

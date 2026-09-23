@@ -123,7 +123,7 @@ export default function ProjectAssistantPanel({
 
   if (mode === "loading") return null
 
-  // Same condition as the picker's own "Manage models…" footer: the local user is the admin.
+  // Mirrors the model picker footer's own admin check, keep the two in sync.
   const canConfigureModels = canAdminister || deploymentMode === "local"
 
   // Say what is missing in the panel's slot, so the surface exists before any key does.

@@ -4,8 +4,8 @@ Every case that exercises curation goes through HTTP, `/models` faked by the
 shared `stub_models_fetch` helper (the seam this suite has always used, moved
 to `tests/helpers/` so other agent test modules share it). Authorization uses
 the same 401/403 ladder as the other admin-gated routers
-(`test_admin_authorization.py`); the local-mode fixture proves every route
-also works through the synthetic admin with no auth header at all.
+(`test_admin_authorization.py`), and the local-mode fixture proves every
+route also works through the synthetic admin with no auth header at all.
 """
 
 import pytest

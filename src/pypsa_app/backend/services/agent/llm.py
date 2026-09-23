@@ -3,10 +3,10 @@
 One connection (a base URL and an optional key, saved value over env) backs
 every user's assistant. `allowed_models` is the single source `capability`,
 `/version`, session validation and the turn payload read for which model ids
-a turn may use; the settings routes are thin adapters over the functions
+a turn may use, and the settings routes are thin adapters over the functions
 here.
 
-The catalogue is the `agent_models` table: one row per *enabled* model, with
+The catalogue is the `agent_models` table, one row per *enabled* model, with
 a partial unique index enforcing at most one `is_default` row. A disabled
 model has no row. The live `GET {base_url}/models` fetch is cached per
 (base_url, api_key) for `_DISCOVERY_TTL_SECONDS`, including failures, so
@@ -37,7 +37,7 @@ _FetchedModel = tuple[str, int | None]
 # A successful fetch's ids, or None paired with a client-facing error string.
 _FetchResult = tuple[list[_FetchedModel] | None, str | None]
 
-# Per (base_url, api_key): the monotonic fetch time and its result, success
+# Per (base_url, api_key), the monotonic fetch time and its result, success
 # or failure alike, so a failing endpoint is not retried every request.
 _discovery_cache: dict[tuple[str, str | None], tuple[float, _FetchResult]] = {}
 
@@ -64,7 +64,7 @@ class ModelsView:
 
 
 class ModelCurationError(DomainError):
-    """Refused: a curation edit would violate the one-default invariant or
+    """Raised when a curation edit would violate the one-default invariant or
     enable a model the endpoint does not currently offer."""
 
     status_code = 422
@@ -108,7 +108,7 @@ def connection_settings(db: Session) -> tuple[str, bool, bool]:
 
 
 def save_connection(db: Session, updates: dict[str, str | None]) -> None:
-    """Apply the given overrides; keys absent from `updates` are untouched.
+    """Apply the given overrides, keys absent from `updates` stay untouched.
 
     A None or blank value clears that override back to env. When the
     resolved base URL changes (ignoring a trailing slash), every curated
@@ -130,7 +130,7 @@ def save_connection(db: Session, updates: dict[str, str | None]) -> None:
 def _fetch_models(base_url: str, api_key: str | None, *, refresh: bool) -> _FetchResult:
     """The endpoint's model ids and context lengths, cached with failures.
 
-    A refresh bypasses and overwrites the cache; otherwise a cache hit inside
+    A refresh bypasses and overwrites the cache. Otherwise a cache hit inside
     the TTL, success or failure, is returned with no network call.
     """
     cache_key = (base_url, api_key)
@@ -175,7 +175,7 @@ def _fetch_models(base_url: str, api_key: str | None, *, refresh: bool) -> _Fetc
 def _bootstrap(db: Session, fetched: list[_FetchedModel] | None) -> None:
     """Seed the first fetched id as the default when the table is empty.
 
-    Idempotent under concurrency: a race with another bootstrap loses its
+    Idempotent under concurrency, a race with another bootstrap loses its
     insert to the partial unique index and is silently ignored.
     """
     if not fetched:
@@ -264,7 +264,7 @@ def update_model(
 
     `default=True` implies enabling, refused with `ModelCurationError` for an
     id the last successful fetch did not return (or when the fetch failed).
-    `enabled=False` on the default row is refused the same way; disabling
+    `enabled=False` on the default row is refused the same way, disabling
     any other row (available or not) deletes it. A no-op edit (already
     enabled, missing row, or `default=False` alone) leaves the table as-is.
     """
@@ -300,14 +300,14 @@ def update_model(
             is_first = db.query(AgentModel).first() is None
             db.add(AgentModel(id=model_id, is_default=is_first))
             db.commit()
-        # Already enabled: a no-op.
+        # Already enabled, a no-op.
     elif enabled is False:
         if row is not None:
             if row.is_default:
                 raise ModelCurationError(still_default_msg)
             db.delete(row)
             db.commit()
-    # default=False alone (or both flags absent): nothing moves, the default
+    # default=False alone (or both flags absent) moves nothing, the default
     # only ever changes by starring another model.
 
     return list_models(db)

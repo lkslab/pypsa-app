@@ -12,8 +12,7 @@ class AgentLLMSettingsResponse(BaseModel):
 
 
 class AgentLLMSettingsUpdate(BaseModel):
-    # An omitted field is left unchanged (the route reads
-    # model_dump(exclude_unset=True)); a null or blank field clears that
+    # An omitted field stays unchanged, a null or blank field clears that
     # override back to the env default.
     base_url: str | None = None
     api_key: str | None = None

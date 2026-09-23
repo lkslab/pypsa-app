@@ -1,5 +1,5 @@
 /**
- * The connection form and the curated model table. What matters: grouping by
+ * The connection form and the curated model table, covering grouping by
  * prefix, open/closed defaults driven by whether a group holds an enabled
  * model, the enabled/search filters, the switch and star PATCH bodies, and
  * that the connection form never renders or sends a key value it doesn't
@@ -101,8 +101,7 @@ describe("AgentModelsPanel model table", () => {
     setup()
     await screen.findByText("gpt-4o")
 
-    // Group headers are the only buttons carrying aria-expanded; the star and
-    // switch controls inside the rows are not.
+    // Group headers are the only buttons carrying aria-expanded, unlike the star and switch controls inside the rows.
     const headers = screen.getAllByRole("button").filter((b) => b.getAttribute("aria-expanded") !== null)
     const headerFor = (text: string) => headers.find((b) => b.textContent === text)
 
@@ -115,11 +114,8 @@ describe("AgentModelsPanel model table", () => {
     const anthropic = headerFor("anthropic0 enabled")
     expect(anthropic).toHaveAttribute("aria-expanded", "false")
 
-    // The disabled group's row is not in the document while collapsed.
     expect(screen.queryByText("claude-3")).toBeNull()
-    // The enabled group's rows are visible.
     expect(screen.getByText("gpt-4o-mini")).toBeInTheDocument()
-    // The unlabelled model shows no prefix.
     expect(screen.getByText("mistral-large")).toBeInTheDocument()
   })
 
@@ -176,7 +172,7 @@ describe("AgentModelsPanel model table", () => {
   it("narrows by id substring and opens every matching group", async () => {
     setup()
     await screen.findByText("gpt-4o")
-    // The anthropic group starts collapsed; a search matching it must force it open.
+    // The anthropic group starts collapsed, so a search matching it must force it open.
     await userEvent.type(screen.getByLabelText("Search models"), "claude")
     expect(await screen.findByText("claude-3")).toBeInTheDocument()
     expect(screen.queryByText("gpt-4o", { exact: true })).toBeNull()

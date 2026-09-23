@@ -106,7 +106,7 @@ def test_server_capability_matches_env(
 ) -> None:
     """Url + secret is still a precondition, and an env api key still enables.
 
-    `unavailable` never fetches or reports models, curated or not: the
+    `unavailable` never fetches or reports models, curated or not, since the
     service being off is the whole story.
     """
     monkeypatch.setattr(settings_module.settings, "mode", "server")

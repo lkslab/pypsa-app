@@ -1,8 +1,7 @@
 /**
  * Pure id-shaping helpers for a catalogue of provider-qualified model ids
- * (e.g. `openai/gpt-4o`). Nothing here touches the network; the models panel
- * groups rows off `splitModelId`, and the chat picker disambiguates its
- * options off `shortNames`.
+ * (e.g. `openai/gpt-4o`), used by the models panel's grouping and the chat
+ * picker's disambiguation.
  */
 import type { DeploymentMode } from "@/stores/auth"
 
@@ -13,12 +12,9 @@ export function splitModelId(id: string): { prefix: string; name: string } {
 }
 
 /**
- * The shortest right-anchored, whole-segment slice of each id that is unique
- * across the set: start from the last segment and extend leftwards one
- * segment at a time while it still collides with another id's same-length
- * slice. An id that runs out of segments before it is unique (every segment
- * shared with another id) stops at its full id, which is unique by
- * construction since the ids themselves are.
+ * The shortest right-anchored, whole-segment slice of each id that is
+ * unique across the set, falling back to the full id when every segment
+ * is shared with another id.
  */
 export function shortNames(ids: readonly string[]): Record<string, string> {
   const segments = new Map(ids.map((id) => [id, id.split("/")]))
@@ -40,7 +36,7 @@ export function shortNames(ids: readonly string[]): Record<string, string> {
   return result
 }
 
-/** Where "Manage models…" sends an admin: the local Settings page has no Admin section. */
+/** Local mode has no Admin section, so "Manage models…" sends an admin to Settings instead. */
 export function modelsPath(deploymentMode: DeploymentMode): string {
   return deploymentMode === "local" ? "/settings" : "/admin/models"
 }

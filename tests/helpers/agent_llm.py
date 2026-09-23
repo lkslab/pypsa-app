@@ -1,12 +1,12 @@
-"""Shared assistant-connection seeding: a curated `AgentModel` row set plus
+"""Shared assistant-connection seeding, a curated `AgentModel` row set plus
 the `/models` fetch stub, so callers never seed the deleted `KEY_MODELS`
 runtime setting or hand-roll an `httpx.Client` fake.
 
 Seeding rows alone is not enough to make `allowed_models`/`agent_capability`
-see them: `resolve_connection` also needs a resolved connection (an api key
+see them. `resolve_connection` also needs a resolved connection (an api key
 via `runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, ...)` is
 the simplest), and `allowed_models` fetches `/models` before trusting a row,
-so a seeded test also calls `stub_models_fetch` -- with a payload naming the
+so a seeded test also calls `stub_models_fetch`, with a payload naming the
 seeded ids as available, or with no payload at all so a failed fetch falls
 back to trusting every curated row.
 """

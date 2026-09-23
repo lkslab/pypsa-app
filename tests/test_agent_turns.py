@@ -55,8 +55,8 @@ def registry() -> TurnRegistry:
 @pytest.fixture(autouse=True)
 def _isolate_discovery():
     """Empty the discovery cache each side of a test. Deliberately no default
-    stub: some tests below need the assistant unconfigured on purpose, so
-    readiness is opt-in per test through `_ready_model`."""
+    stub, since some tests below need the assistant unconfigured on purpose,
+    so readiness is opt-in per test through `_ready_model`."""
     llm._discovery_cache.clear()
     yield
     llm._discovery_cache.clear()
@@ -64,11 +64,11 @@ def _isolate_discovery():
 
 def _ready_model(db: Session, monkeypatch: pytest.MonkeyPatch, *ids: str) -> None:
     """Resolve a connection and curate `ids` (one placeholder model by
-    default) as the fetched, enabled allowlist `_model_block` reads -- the
+    default) as the fetched, enabled allowlist `_model_block` reads, the
     precondition every payload-building test below needs before the model
-    block will resolve instead of raising the 503 "no assistant model"
-    error. A no-op past the first call on a given db/test, so a test that
-    runs several turns through the same session can call it once per turn
+    block resolves instead of raising the 503 "no assistant model" error.
+    A no-op past the first call on a given db/test, so a test that runs
+    several turns through the same session can call it once per turn
     without re-seeding the same rows.
     """
     resolved = ids or ("default-model",)
@@ -445,7 +445,7 @@ def test_build_payload_model_falls_back_for_an_enabled_but_vanished_model(
 ) -> None:
     """A session model with a curated, enabled row the last fetch stopped
     returning degrades to the default too, the same as a model with no
-    row at all -- `allowed_models` filters both the same way."""
+    row at all, since `allowed_models` filters both the same way."""
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
     seed_agent_models(db, "default-model", "other-model")
@@ -462,7 +462,7 @@ def test_build_payload_model_resolves_a_curated_model_when_the_fetch_fails(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A failed `/models` fetch must not empty the allowlist a turn already
-    trusts -- the session's curated, non-default model still resolves."""
+    trusts, the session's curated, non-default model still resolves."""
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
     seed_agent_models(db, "default-model", "other-model")

@@ -655,7 +655,7 @@ def derive_title(content: str) -> str:
 def open_turn(
     db: Session,
     session: AgentSession,
-    user: User,  # noqa: ARG001 kept for the caller's shape; capability is instance-wide, not per-user
+    user: User,  # noqa: ARG001 kept for the caller's shape, capability is instance-wide not per-user
     content: str,
 ) -> OpenedTurn:
     """The sync block of posting a message: validate, persist, and hand back

@@ -205,12 +205,9 @@ def test_version_agent_flags_flip_after_a_settings_put(
     _migrate(monkeypatch, tmp_path)
     stub_models_fetch(monkeypatch, {"data": [{"id": "gpt-4o"}]})
     # The PUT below needs SYSTEM_MANAGE, resolved from the auth-disabled
-    # synthetic admin that boot normally provisions via ensure_system_user;
-    # this build() never runs the lifespan (its own fresh Settings() would
-    # migrate the real data_dir instead of the tmp_path _migrate patched the
-    # global settings onto), so seed the row directly rather than pull in
-    # ensure_system_user's personal-project provisioning, which needs that
-    # same unpatched data_dir.
+    # synthetic admin normally provisioned by ensure_system_user, which this
+    # build() never runs (no lifespan) and which would need the real
+    # data_dir anyway, so seed the admin row directly instead.
     _auth_disabled_user_id.cache_clear()
     with new_session() as db:
         db.add(User(username="system", role=UserRole.ADMIN, status=UserStatus.ACTIVE))
@@ -256,7 +253,7 @@ def test_version_reports_agent_tri_state_in_server_mode(
 def test_version_lists_enabled_models_default_first_and_drops_vanished(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """`agent_models` mirrors `allowed_models`: default first, rest sorted,
+    """`agent_models` mirrors `allowed_models`, default first, rest sorted,
     and a later fetch that stops offering an enabled model drops it from the
     list (its row survives, merely unavailable, until curated away)."""
     monkeypatch.setattr(settings_module.settings, "mode", "local")
@@ -269,7 +266,7 @@ def test_version_lists_enabled_models_default_first_and_drops_vanished(
 
     assert client.get(VERSION_PATH).json()["agent_models"] == ["b", "a"]
 
-    # The endpoint stops offering "a"; the cache must not paper over that.
+    # The endpoint stops offering "a", the cache must not paper over that.
     stub_models_fetch(monkeypatch, {"data": [{"id": "b"}]})
     llm._discovery_cache.clear()
 
@@ -280,14 +277,14 @@ def test_version_keeps_every_enabled_model_when_the_fetch_fails(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """A failed `/models` fetch must not empty the allowlist a turn already
-    trusts -- every curated row stays allowed and the assistant stays ready."""
+    trusts, every curated row stays allowed and the assistant stays ready."""
     monkeypatch.setattr(settings_module.settings, "mode", "local")
     _migrate(monkeypatch, tmp_path)
     monkeypatch.setattr(settings_module.settings, "agent_llm_api_key", "sk-test")
     with new_session() as db:
         seed_agent_models(db, "a", "b")
 
-    # No stub call: the file's autouse fixture defaults the fetch to fail.
+    # No stub call, the file's autouse fixture defaults the fetch to fail.
     body = TestClient(build()).get(VERSION_PATH).json()
 
     assert body["agent"] == "ready"

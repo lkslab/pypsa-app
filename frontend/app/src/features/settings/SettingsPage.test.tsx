@@ -1,5 +1,5 @@
 /**
- * Where the assistant model panel is (and is not) reachable: local mode
+ * Where the assistant model panel is (and is not) reachable. Local mode
  * mounts it right here in Settings, server mode reaches it only through
  * Admin > Models instead. AgentModelsPanel's own behaviour is exercised in
  * its own test file.

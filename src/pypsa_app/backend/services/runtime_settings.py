@@ -1,9 +1,9 @@
 """Generic global key-value settings store.
 
 A small table a local user (or, for the password-login override, an admin)
-edits from the UI. Server mode keeps most of these env-only; the password
-login override is the one used escape hatch. `services/agent/llm.py` is the
-only other reader, for the two agent connection keys.
+edits from the UI. Server mode keeps most of these env-only, aside from the
+password login override. `services/agent/llm.py` is the only other reader,
+for the two agent connection keys.
 """
 
 from sqlalchemy.orm import Session

@@ -1,5 +1,5 @@
 /**
- * The assistant's LLM configuration: the instance-wide connection and its
+ * The assistant's LLM configuration, the instance-wide connection and its
  * curated model catalogue.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"

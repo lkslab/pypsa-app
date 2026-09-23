@@ -770,11 +770,8 @@ class AgentModel(Base):
 
     __tablename__ = "agent_models"
     __table_args__ = (
-        # SQLite stores booleans as 0/1 and has no bare-boolean predicate;
-        # Postgres accepts the column itself as a boolean predicate. Two
-        # dialect-specific clauses, rather than one shared expression, so
-        # each renders correctly rather than alembic reusing one dialect's
-        # compiled text for both.
+        # SQLite has no bare-boolean predicate and needs `is_default = 1`, while
+        # Postgres accepts the bare column, hence two dialect-specific where clauses.
         Index(
             "uq_agent_models_default",
             "is_default",

@@ -1,6 +1,6 @@
 /**
- * Route-level wiring only: an admin visiting /admin/models sees the Models
- * tab, which is where AgentModelsPanel's own behaviour is exercised.
+ * Route-level wiring only, an admin visiting /admin/models sees the Models
+ * tab. AgentModelsPanel's own behaviour is exercised in its own test file.
  */
 import { QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter, Route, Routes } from "react-router"

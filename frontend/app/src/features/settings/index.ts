@@ -1,5 +1,5 @@
 /**
- * The settings domain's public surface: the one routed page, plus the
+ * The settings domain's public surface, the one routed page plus the
  * assistant model panel it mounts in local mode (also mounted directly by
  * Admin's Models tab).
  */

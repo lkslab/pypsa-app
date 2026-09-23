@@ -1,10 +1,10 @@
 /**
  * The instance-wide assistant connection (base URL + API key) and the
- * curated model table it feeds: one place to point the assistant at an
+ * curated model table it feeds, one place to point the assistant at an
  * OpenAI-compatible endpoint, refresh its catalogue, and decide which of its
  * models the assistant may pick from. Mounted in Admin > Models and, in
- * local mode only, in Settings — the caller supplies the surrounding card or
- * section, this renders only its own content.
+ * local mode only, in Settings, with the caller supplying the surrounding
+ * card or section, this renders only its own content.
  */
 import { useMemo, useState } from "react"
 import { Loader2, RefreshCw, Search, Star } from "lucide-react"
@@ -45,9 +45,8 @@ function ConnectionForm() {
   const save = () => {
     const body: AgentLLMSettingsUpdate = {}
     if (shownBaseUrl !== resolvedBaseUrl) body.base_url = orNull(shownBaseUrl)
-    // A blank key never clears the saved one — the API cannot echo it back for
-    // a reveal, so there is no way to tell "leave it" from "clear it" other
-    // than simply never sending an empty key.
+    // A blank key never clears the saved one, since the API cannot echo it back
+    // to distinguish an untouched field from an intentional clear.
     if (apiKey.trim() !== "") body.api_key = apiKey.trim()
     update.mutate(body, { onSuccess: () => setApiKey("") })
   }
