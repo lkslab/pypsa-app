@@ -210,6 +210,14 @@ describe("entity references", () => {
     const md = '::plot{kind="capacity" network="base"}'
     expect(roundtrip(md)).toBe(md)
   })
+
+  /** Regression: `renderMarkdown` must emit the id verbatim, not through `formatAttrs`,
+   *  whose escaping (meant for the brace-attrs directive grammar) would turn the literal
+   *  backslash into `\\` and break the round trip. */
+  it("round trips an id containing a literal backslash byte-identically", () => {
+    const md = ':run{id="a\\b"}'
+    expect(roundtrip(md)).toBe(md)
+  })
 })
 
 describe("directive paste", () => {

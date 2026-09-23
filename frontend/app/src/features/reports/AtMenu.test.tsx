@@ -248,6 +248,33 @@ describe("AtMenu", () => {
     expect(screen.getByRole("option", { name: /baseline\.yaml/ })).toBeTruthy()
   })
 
+  it("lets Enter through on the first open while the fetch is still pending (no stale list to hold)", async () => {
+    setup()
+
+    let resolvePending: (items: AtItem[]) => void = () => {}
+    const pending = new Promise<AtItem[]>((resolve) => {
+      resolvePending = resolve
+    })
+    vi.mocked(fetchAtItems).mockReturnValueOnce(pending)
+
+    editor.commands.insertContent("@")
+
+    // Wait past the debounce so the fetch is actually in flight (loading, no items yet)
+    // before asserting on it, rather than racing the still-pending debounce timer.
+    await waitFor(() => expect(fetchAtItems).toHaveBeenCalled())
+    // No resolved list yet: the popup renders nothing (`AtMenu` returns null for zero items).
+    expect(screen.queryByRole("listbox")).toBeNull()
+
+    fireEvent.keyDown(pmDom(), { key: "Enter" })
+
+    // Nothing to swallow Enter for, so the editor's own handling applies: the paragraph
+    // holding "@" splits into two.
+    expect(editor.getJSON().content).toHaveLength(2)
+
+    resolvePending([])
+    await waitFor(() => expect(fetchAtItems).toHaveResolvedWith([]))
+  })
+
   it("Escape closes the menu and leaves the typed @ text", async () => {
     setup()
     await openMenu()

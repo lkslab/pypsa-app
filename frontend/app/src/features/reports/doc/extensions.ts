@@ -161,21 +161,22 @@ function renderSuggestion<T>(Component: ComponentType<SuggestionMenuProps<T>>) {
         // dispatches a metadata-only exit transaction on Escape regardless of what this
         // returns, reaching `onExit` (= `teardown`) through the normal started/stopped
         // transition, so a second teardown here would be redundant.
+        // A fetch is in flight: only hold the keystroke back when there's a stale
+        // (non-empty) list still on screen to navigate/commit. An empty list, e.g. the
+        // first open before any fetch has resolved, has no popup visible (`AtMenu` renders
+        // nothing for zero items) and nothing to hold onto, so these fall through instead.
         if (event.key === "ArrowDown") {
-          if (isLoading) return true
+          if (isLoading && currentItems.length > 0) return true
           highlight(selectedIndex + 1)
           return true
         }
         if (event.key === "ArrowUp") {
-          if (isLoading) return true
+          if (isLoading && currentItems.length > 0) return true
           highlight(selectedIndex - 1)
           return true
         }
         if (event.key === "Enter") {
-          // A fetch is in flight: `currentItems` is the previous (possibly stale) list, so
-          // neither commit it nor fall through to a paragraph break - swallow the keystroke
-          // until the refetch settles.
-          if (isLoading) return true
+          if (isLoading && currentItems.length > 0) return true
           const item = currentItems[selectedIndex]
           // Nothing to select (a query matching zero items) - let Enter through rather
           // than swallowing a keystroke that does nothing here.

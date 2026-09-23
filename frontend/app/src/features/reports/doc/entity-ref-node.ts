@@ -15,7 +15,6 @@ import type { MarkdownToken, MarkdownTokenizer } from "@tiptap/core"
 import { ReactNodeViewRenderer } from "@tiptap/react"
 import { EntityRefNodeView } from "../EntityRefNodeView"
 import { REF_KINDS } from "@/components/references/kinds"
-import { formatAttrs } from "@/lib/directive-attrs"
 
 export const ENTITY_REF_NAME = "entityRef"
 
@@ -99,6 +98,9 @@ export const EntityRefNode = Node.create({
 
   renderMarkdown: node => {
     const attrs = (node.attrs ?? {}) as { kind?: string; id?: string }
-    return `:${attrs.kind}{${formatAttrs({ id: attrs.id ?? "" })}}`
+    // Unlike the brace-attrs directive grammar (`formatAttrs`/`parseAttrs`), the id here is
+    // never escaped on parse (see `ENTITY_REF` above, a raw `[^"\n]*` capture), so it must go
+    // back out as-is too, not through `formatAttrs`, which would double an id's own backslash.
+    return `:${attrs.kind}{id="${attrs.id ?? ""}"}`
   },
 })
