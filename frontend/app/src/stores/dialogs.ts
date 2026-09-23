@@ -34,6 +34,13 @@ export type DialogRequest =
       plotNetworks: string[]
       swap: (from: string, to: string) => number
     }
+  /**
+   * The Figure slash item's picker (`slash-items.ts`): `insert` replaces the
+   * block the item was invoked on with the chosen bundle's figure node,
+   * captured at that call site the same way `swapNetwork`'s `swap` is bound
+   * to its own caller's editor.
+   */
+  | { kind: "insertFigure"; projectId: string; insert: (figureId: string) => void }
   /** Closing tabs whose edits exist nowhere but memory. See stores/close-guard.ts. */
   | { kind: "discardTab"; groupId: string; key: string; mode: "close" | "closeOthers" }
   | { kind: "deleteUser"; id: string; label: string }

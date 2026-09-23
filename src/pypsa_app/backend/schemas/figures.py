@@ -21,6 +21,13 @@ class FigureMetaResponse(BaseModel):
     updated_at: datetime
 
 
+class FigureListItemResponse(FigureMetaResponse):
+    """One bundle in a project's figure list: its meta plus the id it's
+    addressed by."""
+
+    figure_id: str
+
+
 class AgentFigureBundleCreate(BaseModel):
     """The `meta` multipart field's JSON content. `file` (figure.json) and
     `script` arrive as their own separate multipart parts -- see the route."""

@@ -26,6 +26,19 @@ globalThis.ResizeObserver ??= class {
 
 Element.prototype.scrollIntoView ??= () => {}
 
+// jsdom ships no ClipboardEvent constructor; `EditorView.pasteText` builds one itself
+// when a test doesn't pass an event, so simulated paste tests need this stand-in.
+if (typeof globalThis.ClipboardEvent === "undefined") {
+  class FakeClipboardEvent extends Event {
+    clipboardData: DataTransfer | null
+    constructor(type: string, eventInitDict?: ClipboardEventInit) {
+      super(type, eventInitDict)
+      this.clipboardData = eventInitDict?.clipboardData ?? null
+    }
+  }
+  globalThis.ClipboardEvent = FakeClipboardEvent as unknown as typeof ClipboardEvent
+}
+
 // jsdom has no WebGL2 canvas, which both maplibre-gl and deck.gl's mapbox
 // overlay require to construct. Every test that merely mounts a network tab,
 // not testing the map itself, gets an inert stand-in instead of a

@@ -8,6 +8,7 @@ asserted through HTTP like the other resources. Anonymous gets 401, pending gets
 import json
 import logging
 import uuid
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -28,6 +29,7 @@ from pypsa_app.backend.models import (
     Run,
     User,
     UserStatus,
+    utcnow,
 )
 from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
@@ -459,6 +461,23 @@ def test_contents_lists_all_four_kinds(app: FastAPI, db: Session) -> None:
     ]
     assert body["reports"] == [{"id": str(report.id), "name": "in-rep"}]
     assert body["sessions"] == [{"id": str(session.id), "name": "in-sess"}]
+
+
+def test_contents_lists_networks_newest_first(app: FastAPI, db: Session) -> None:
+    owner = admin_user(db)
+    project = add_project(db, owner)
+    older = add_network(db, project, name="older-net")
+    older.created_at = utcnow() - timedelta(minutes=10)
+    db.commit()
+    newer = add_network(db, project, name="newer-net")
+
+    res = TestClient(app).get(f"/projects/{project.id}/contents")
+
+    assert res.status_code == 200
+    assert [entry["id"] for entry in res.json()["networks"]] == [
+        str(newer.id),
+        str(older.id),
+    ]
 
 
 def test_delete_takes_the_whole_project_with_it(app: FastAPI, db: Session) -> None:

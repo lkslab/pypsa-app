@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { editorMarkdown, newReportEditor } from "./editor"
+import { FIGURE_NAME } from "./figure-node"
+import { PLOT_NAME } from "./plot-node"
 import { ROW_NAME } from "./row-node"
 
 /** The seam every test in this file exercises, markdown in, markdown out. */
@@ -92,6 +94,26 @@ describe("plot directive", () => {
       '::plot{kind="capacity" network="base" width="1/2" title="Capacity" subtitle="By carrier" caption="Fig. 1" source="pypsa-eur" carrier="AC" year="2030"}'
     expect(roundtrip(md)).toBe(md)
   })
+
+  /** `fresh` is what the slash menu's Chart item sets to open the pill's params popover on
+   *  insertion, editor-only state rather than a directive attr, so it must never round trip
+   *  into a saved report (which would reopen the popover on every reload). */
+  it("drops fresh from serialized markdown and reparses it as false", () => {
+    const editor = newReportEditor({ content: "", editable: true })
+    editor.commands.insertContentAt(0, {
+      type: PLOT_NAME,
+      attrs: { kind: "capacity", network: "base", fresh: true },
+    })
+    const saved = editorMarkdown(editor)
+    editor.destroy()
+
+    expect(saved).toBe('::plot{kind="capacity" network="base"}')
+
+    const reloaded = newReportEditor({ content: saved, editable: true })
+    const node = reloaded.getJSON().content?.[0]
+    expect(node?.attrs?.fresh).toBe(false)
+    reloaded.destroy()
+  })
 })
 
 describe("figure directive", () => {
@@ -108,6 +130,55 @@ describe("figure directive", () => {
   it("round trips an unknown brace attr instead of dropping it", () => {
     const md = '::figure{id="x" note="y"}'
     expect(roundtrip(md)).toBe(md)
+  })
+})
+
+describe("directive paste", () => {
+  it("becomes a plot node when a plot directive line is pasted", () => {
+    const editor = newReportEditor({ content: "", editable: true })
+    const network = "123e4567-e89b-12d3-a456-426614174000"
+    editor.view.pasteText(`::plot{kind="installed_capacity" network="${network}"}`)
+    const node = editor.getJSON().content?.[0]
+    expect(node?.type).toBe(PLOT_NAME)
+    expect(node?.attrs?.kind).toBe("installed_capacity")
+    expect(node?.attrs?.network).toBe(network)
+    editor.destroy()
+  })
+
+  it("becomes a figure node when a figure directive line is pasted", () => {
+    const editor = newReportEditor({ content: "", editable: true })
+    editor.view.pasteText('::figure{id="deadbeef"}')
+    const node = editor.getJSON().content?.[0]
+    expect(node?.type).toBe(FIGURE_NAME)
+    expect(node?.attrs?.id).toBe("deadbeef")
+    editor.destroy()
+  })
+
+  it("leaves a plain sentence as a paragraph", () => {
+    const editor = newReportEditor({ content: "", editable: true })
+    editor.view.pasteText("Just a plain sentence.")
+    const node = editor.getJSON().content?.[0]
+    expect(node?.type).toBe("paragraph")
+    editor.destroy()
+  })
+
+  /** Regression: the PasteRule matcher only ever sees the pasted substring, not the whole
+   *  paragraph, so a naive `^...$` match would fire mid-sentence too and split the
+   *  surrounding prose around a new block node. It must stay plain text unless the paste
+   *  replaces a whole block's content. */
+  it("stays plain text when a directive is pasted alongside other prose in the same paragraph", () => {
+    const editor = newReportEditor({ content: "start end", editable: true })
+    // Doc position 1 is the start of the paragraph's text content; "start " is 6 characters,
+    // so 7 lands the cursor right before "end".
+    editor.commands.setTextSelection(1 + 6)
+    editor.view.pasteText('::plot{kind="capacity" network="base"}')
+
+    const content = editor.getJSON().content
+    expect(content).toHaveLength(1)
+    expect(content?.[0].type).toBe("paragraph")
+    const text = (content?.[0].content ?? []).map(n => ("text" in n ? n.text : "")).join("")
+    expect(text).toBe('start ::plot{kind="capacity" network="base"}end')
+    editor.destroy()
   })
 })
 

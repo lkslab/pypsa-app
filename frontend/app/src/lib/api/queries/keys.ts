@@ -90,6 +90,10 @@ export const keys = {
     configfile,
   ],
   projectMembers: (id: string | undefined) => ["project", id, "members"],
+  /** A project's whole figure list, the Figure slash item's picker. Distinct from
+   *  `projectFigure`'s per-bundle key below, so listing and reading one bundle
+   *  invalidate independently. */
+  projectFigures: (projectId: string | undefined) => ["project", projectId, "figures"],
   projectFigure: (projectId: string | undefined, figureId: string | undefined) => [
     "project",
     projectId,
