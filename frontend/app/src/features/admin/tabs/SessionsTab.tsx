@@ -85,7 +85,9 @@ export function SessionsTab() {
             <DropdownMenuContent align="end">
               <DropdownMenuItem
                 variant="destructive"
-                onClick={() => showDialog({ kind: "deleteSession", id: s.id, label: s.name })}
+                onClick={() =>
+                  showDialog({ kind: "deleteSession", id: s.id, label: s.name, admin: true })
+                }
               >
                 <Trash2 className="size-4" />
                 Delete session

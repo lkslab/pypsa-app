@@ -59,7 +59,12 @@ describe("SessionsTab", () => {
     await userEvent.click(screen.getByRole("button", { name: "Session actions" }))
     await userEvent.click(await screen.findByRole("menuitem", { name: "Delete session" }))
 
-    expect(useDialogStore.getState().open).toEqual({ kind: "deleteSession", id: "s1", label: "Grid study" })
+    expect(useDialogStore.getState().open).toEqual({
+      kind: "deleteSession",
+      id: "s1",
+      label: "Grid study",
+      admin: true,
+    })
     expect(http.requests.some((r) => r.method === "DELETE")).toBe(false)
   })
 
