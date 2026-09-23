@@ -70,5 +70,5 @@ export function remarkEntityRefs() {
  * the last text part mid-stream, once the turn settles the literal text should show as-is.
  */
 export function hideTrailingRef(text: string): string {
-  return text.replace(/(?<=^|\s):[a-z]{0,7}(?:\{[^}\n]*)?$/, "")
+  return text.replace(/(?<!\w):[a-z]{0,7}(?:\{[^}\n]*)?$/, "")
 }
