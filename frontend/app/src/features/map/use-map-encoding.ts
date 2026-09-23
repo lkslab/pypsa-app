@@ -35,7 +35,6 @@ export function columnTimeVarying(res: ChannelResolution): boolean {
 
 export interface MapEncoding {
   resolutions: Record<Channel, ChannelResolution>
-  allResolutions: ChannelResolution[]
   pie: boolean
   split: boolean
   scale: number
@@ -126,7 +125,6 @@ export function useMapEncoding(sources: MapSourcesResponse | undefined, hasResul
 
   return {
     resolutions,
-    allResolutions,
     pie,
     split,
     scale,

@@ -27,9 +27,9 @@ export interface MapLayers {
   layers: Layer[]
   legend: {
     title: string
-    busUnit: string | null
-    branchUnit: string | null
-    flowUnit: string | null
+    busUnit: string
+    branchUnit: string
+    flowUnit: string
     entries: { carrier: string; name: string; color: string; hidden: boolean }[]
     references: ReturnType<typeof legendReferences>
     colorbars: LegendColorbar[]

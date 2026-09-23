@@ -81,14 +81,14 @@ export function useMapSelection(args: {
   setMapState(patch: Partial<MapTabState>): void
   setTabState: ReturnType<typeof useSetTabState>
   geo: MapGeoResponse | undefined
-  // Read through a ref inside onMapClick rather than depended on directly -
-  // layers.glyphs is only known once useMapLayers runs, after this hook, so
-  // onMapClick resolves a pick against whatever glyph list was last stored
-  // here instead of forcing a call-order cycle between the two hooks.
-  glyphs: BusGlyph[]
+  // The single ref MapView writes `layers.glyphs` into after useMapLayers
+  // runs - read (not depended on) inside onMapClick, since layers.glyphs is
+  // only known once useMapLayers runs, after this hook, so a shared ref
+  // resolves a pick without forcing a call-order cycle between the two hooks.
+  glyphsRef: React.RefObject<BusGlyph[]>
   map: Pick<Maplibre, "mapRef" | "containerRef">
 }): MapSelection {
-  const { mapState, setMapState, setTabState, geo, glyphs, map } = args
+  const { mapState, setMapState, setTabState, geo, glyphsRef, map } = args
 
   const selection: Selection = useMemo(() => new Set(mapState.selection), [mapState.selection])
   const hidden = useMemo(() => new Set(mapState.hidden), [mapState.hidden])
@@ -99,9 +99,6 @@ export function useMapSelection(args: {
   // falling back to it once `selection` is non-empty would show a stale "1".
   const selectionCount = selection.size > 0 ? selection.size : selectedBranch ? 1 : 0
   const clearSelection = useCallback(() => setMapState({ selection: [], branch: "" }), [setMapState])
-
-  const glyphsRef = useRef(glyphs)
-  glyphsRef.current = glyphs
 
   const [hover, setHover] = useState<HoverState | null>(null)
   const hoverCardRef = useRef<HTMLDivElement>(null)
@@ -159,7 +156,7 @@ export function useMapSelection(args: {
         setMapState({ selection: [...click(selection, glyph.location, shift)] })
       }
     },
-    [mapState.mode, geo, selection, setMapState],
+    [mapState.mode, geo, selection, setMapState, glyphsRef],
   )
 
   // A carrier switch (or any refetch) swaps `geo` for a payload with its own

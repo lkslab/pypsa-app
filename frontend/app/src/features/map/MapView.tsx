@@ -102,11 +102,11 @@ export default function MapView({ networkId }: { networkId: string }) {
   const mode = mapState.mode
   const map = useMaplibre({ version, style, mode, geo })
 
-  // Bridges last render's glyphs into useMapSelection (called first, so
-  // onMapClick's identity stays stable) - refreshed right below, well before
-  // a click could land on the stale value.
+  // layers.glyphs is only known once useMapLayers runs, after this hook, so
+  // onMapClick (inside useMapSelection) resolves a pick off this shared ref
+  // instead of a plain value - written below, current by click time.
   const glyphsRef = useRef<BusGlyph[]>([])
-  const selection = useMapSelection({ mapState, setMapState, setTabState, geo, glyphs: glyphsRef.current, map })
+  const selection = useMapSelection({ mapState, setMapState, setTabState, geo, glyphsRef, map })
 
   const layers = useMapLayers({
     geo,
@@ -125,9 +125,9 @@ export default function MapView({ networkId }: { networkId: string }) {
 
   useOverlayProps(map, layers.layers, selection.onMapHover, selection.onMapClick)
 
-  const busUnit = layers.legend.busUnit ?? ""
-  const branchUnit = layers.legend.branchUnit ?? ""
-  const flowUnit = layers.legend.flowUnit ?? ""
+  const busUnit = layers.legend.busUnit
+  const branchUnit = layers.legend.branchUnit
+  const flowUnit = layers.legend.flowUnit
 
   const focusSurface = () => surfaceRef.current?.focus()
 
