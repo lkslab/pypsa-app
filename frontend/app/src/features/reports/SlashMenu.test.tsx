@@ -12,7 +12,7 @@ import type { Editor } from "@tiptap/core"
 import { EditorContent } from "@tiptap/react"
 import { NodeSelection } from "@tiptap/pm/state"
 import { QueryClientProvider } from "@tanstack/react-query"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { NetworkResponse, PlotKindsResponse, PlotRenderResponse, ProjectContentsResponse } from "@/lib/api/client"
 import { queryClient } from "@/lib/api/query-client"
 import { keys } from "@/lib/api/queries/keys"
@@ -20,12 +20,15 @@ import { stubFetch, type FetchStub } from "@/test/query-harness"
 import { useDialogStore } from "@/stores/dialogs"
 import { useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
+import { requestNewChat } from "@/features/assistant"
 import { editorMarkdown, newReportEditor } from "./doc/editor"
 import { PlotDataProvider } from "./plot-data"
 
 Range.prototype.getClientRects = () =>
   ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] }) as never
 Range.prototype.getBoundingClientRect = () => new DOMRect()
+
+vi.mock("@/features/assistant", () => ({ requestNewChat: vi.fn() }))
 
 let editor: Editor
 
@@ -143,6 +146,7 @@ afterEach(() => {
   queryClient.clear()
   useTabStore.setState({ projects: {}, activeProjectId: null })
   useDialogStore.setState({ open: null })
+  vi.clearAllMocks()
 })
 
 describe("SlashMenu", () => {
@@ -282,13 +286,23 @@ describe("SlashMenu", () => {
     expect(editorMarkdown(editor)).toContain('::figure{id="fig-1"}')
   })
 
-  it("picking Ask the assistant opens the workspace chat panel, with no prefill", async () => {
+  it("picking Ask the assistant requests a new chat for the active project, with no prefill", async () => {
+    useTabStore.setState({ activeProjectId: PROJECT_ID })
     setup()
     await openMenu()
     await userEvent.click(screen.getByRole("option", { name: "Ask the assistant" }))
 
-    await waitFor(() => expect(useWorkspaceLayout.getState().chat).toBe(true))
+    await waitFor(() => expect(requestNewChat).toHaveBeenCalledWith(PROJECT_ID))
     expect(editor.getText()).toBe("")
+  })
+
+  it("picking Ask the assistant with no active project requests nothing", async () => {
+    setup()
+    await openMenu()
+    await userEvent.click(screen.getByRole("option", { name: "Ask the assistant" }))
+
+    await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull())
+    expect(requestNewChat).not.toHaveBeenCalled()
   })
 
   it("picking Heading turns the block into an H2", async () => {

@@ -20,11 +20,11 @@ import {
   type LucideIcon,
 } from "lucide-react"
 import type { PlotKindsResponse, ProjectContentsResponse } from "@/lib/api/client"
+import { requestNewChat } from "@/features/assistant"
 import { queryClient } from "@/lib/api/query-client"
 import { keys } from "@/lib/api/queries/keys"
 import { showDialog } from "@/stores/dialogs"
 import { useTabStore } from "@/stores/tabs"
-import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { CALLOUT_NAME } from "./doc/callout"
 import { FIGURE_NAME } from "./doc/figure-node"
 import { PLOT_NAME } from "./doc/plot-node"
@@ -160,7 +160,8 @@ export const SLASH_ITEMS: SlashItem[] = [
     label: "Ask the assistant",
     icon: MessageSquare,
     run: () => {
-      useWorkspaceLayout.getState().show("chat")
+      const projectId = useTabStore.getState().activeProjectId
+      if (projectId) requestNewChat(projectId)
     },
   },
 ]
