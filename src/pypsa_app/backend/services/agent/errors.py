@@ -28,3 +28,12 @@ class ReportNotInProjectError(DomainError):
 
     def __init__(self) -> None:
         super().__init__("Report not found")
+
+
+class NoSessionReportError(DomainError):
+    """Refused: the session has no report yet, so there is nothing to read."""
+
+    status_code = 404
+
+    def __init__(self) -> None:
+        super().__init__("No report yet")

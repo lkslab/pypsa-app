@@ -855,6 +855,7 @@
     "type": "object"
    },
    "AgentReportCreate": {
+    "description": "``name`` omitted keeps the report's current name (or, on the first\nsave, names it after the session). ``updated_at`` is the concurrency\ntoken a later save must echo, required once the session already has a\nreport and ignored for the first save that creates one.",
     "properties": {
      "markdown": {
       "maxLength": 200000,
@@ -862,14 +863,32 @@
       "type": "string"
      },
      "name": {
-      "maxLength": 255,
-      "minLength": 1,
-      "title": "Name",
-      "type": "string"
+      "anyOf": [
+       {
+        "maxLength": 255,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     },
+     "updated_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Updated At"
      }
     },
     "required": [
-     "name",
      "markdown"
     ],
     "title": "AgentReportCreate",
@@ -892,6 +911,37 @@
      "name"
     ],
     "title": "AgentReportCreatedResponse",
+    "type": "object"
+   },
+   "AgentReportResponse": {
+    "description": "The session's bound report as the back channel hands it to the model,\n``updated_at`` doubling as the optimistic-concurrency token a later\n``save_report`` call must echo back.",
+    "properties": {
+     "markdown": {
+      "title": "Markdown",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "report_id": {
+      "format": "uuid",
+      "title": "Report Id",
+      "type": "string"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "title": "Updated At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "report_id",
+     "name",
+     "markdown",
+     "updated_at"
+    ],
+    "title": "AgentReportResponse",
     "type": "object"
    },
    "AgentRunCreate": {
@@ -9900,8 +9950,49 @@
    }
   },
   "/api/v1/agent/reports": {
+   "get": {
+    "description": "Read the session's bound report, markdown plus the ``updated_at``\ntoken a later ``POST`` must echo back.",
+    "operationId": "get_agent_report_api_v1_agent_reports_get",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentReportResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Agent Report",
+    "tags": [
+     "agent"
+    ]
+   },
    "post": {
-    "description": "Save agent markdown as the session's own report, filed where the session is.\n\nOne report per session, created lazily on the first call and updated by\nevery later one, so calling this twice in a session updates the same\nreport instead of creating a second one. The markdown is stored verbatim,\nheadings and directives untouched.",
+    "description": "Save agent markdown as the session's own report, filed where the session is.\n\nOne report per session, created lazily on the first call and updated by\nevery later one, so calling this twice in a session updates the same\nreport instead of creating a second one. The markdown is stored verbatim,\nheadings and directives untouched.\n\nOnce the session has a report, ``updated_at`` must match its current\nvalue, the same optimistic-concurrency check the report PUT route uses.\nA missing or stale token 409s with the current report instead of\noverwriting it, so the assistant adopts an open editor's save through\nthe same path the editor itself would hit.",
     "operationId": "create_agent_report_api_v1_agent_reports_post",
     "parameters": [
      {

@@ -319,9 +319,26 @@ class TurnStartedResponse(BaseModel):
     message_id: UUID
 
 
+class AgentReportResponse(BaseModel):
+    """The session's bound report as the back channel hands it to the model,
+    ``updated_at`` doubling as the optimistic-concurrency token a later
+    ``save_report`` call must echo back."""
+
+    report_id: UUID
+    name: str
+    markdown: str
+    updated_at: datetime
+
+
 class AgentReportCreate(BaseModel):
-    name: str = Field(min_length=1, max_length=255)
+    """``name`` omitted keeps the report's current name (or, on the first
+    save, names it after the session). ``updated_at`` is the concurrency
+    token a later save must echo, required once the session already has a
+    report and ignored for the first save that creates one."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=255)
     markdown: str = Field(max_length=200_000)
+    updated_at: datetime | None = None
 
 
 class AgentReportCreatedResponse(BaseModel):

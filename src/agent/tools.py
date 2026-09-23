@@ -647,17 +647,54 @@ async def promote_network_impl(
 
 
 @core_toolset.tool
+async def read_report(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
+    """Read the session's bound report, its markdown and the `updated_at`
+    token save_report needs to save over it, or {"error": "No report yet"}
+    before the session's first save.
+    """
+    try:
+        response = await ctx.deps.http.get(
+            f"{ctx.deps.app_base_url}/api/v1/agent/reports",
+            headers=_headers(ctx.deps),
+        )
+    except httpx.HTTPError as e:
+        return {"error": f"Could not read the report: {e}"}
+    if response.status_code == HTTPStatus.NOT_FOUND:
+        return {"error": "No report yet"}
+    if response.is_success:
+        return json_dict(response)
+    return {"error": _back_channel_error(response)}
+
+
+@core_toolset.tool
 async def save_report(
-    ctx: RunContext[TurnDeps], name: str, markdown: str
+    ctx: RunContext[TurnDeps],
+    markdown: str,
+    updated_at: str | None = None,
+    name: str | None = None,
 ) -> dict[str, Any]:
-    """Save a markdown report into the app. Returns the created report reference."""
-    response = await ctx.deps.http.post(
-        f"{ctx.deps.app_base_url}/api/v1/agent/reports",
-        headers=_headers(ctx.deps),
-        json={"name": name, "markdown": markdown},
-    )
-    response.raise_for_status()
-    return json_dict(response)
+    """Save the session's whole report, replacing its markdown.
+
+    Pass the `updated_at` token `read_report` or the previous save returned.
+    A stale or missing token, once the report already exists, returns
+    {"error": ..., "current": {...}} instead of overwriting it -- merge your
+    change into `current["markdown"]` and retry with `current["updated_at"]`.
+    `name` only renames, omit it to keep the report's current name.
+    """
+    try:
+        response = await ctx.deps.http.post(
+            f"{ctx.deps.app_base_url}/api/v1/agent/reports",
+            headers=_headers(ctx.deps),
+            json={"markdown": markdown, "updated_at": updated_at, "name": name},
+        )
+    except httpx.HTTPError as e:
+        return {"error": f"Could not save the report: {e}"}
+    if response.status_code == HTTPStatus.CONFLICT:
+        detail = response.json()["detail"]
+        return {"error": detail["message"], "current": detail["report"]}
+    if response.is_success:
+        return json_dict(response)
+    return {"error": _back_channel_error(response)}
 
 
 @core_toolset.tool
