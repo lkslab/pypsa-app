@@ -16,8 +16,9 @@ import { MonitorChip } from "@/features/assistant"
 export function RunChip({ runId, name }: { runId: string; name: string }) {
   const { status, projectId, startedAt, completedAt, exitCode } = useResolvedRun(runId)
   const terminal = status !== undefined && isTerminalRun(status)
-  // Ticks a live run's duration. A settled one never needs the wall clock again.
-  useTick(!terminal)
+  // Ticks a live run's duration. A settled one never needs the wall clock again,
+  // and neither does one with no start time yet - there's no duration to render.
+  useTick(startedAt != null && !terminal)
 
   const showExitCode = (status === "FAILED" || status === "CRASHED") && exitCode != null
   const label = status ? RUN_STATUS_LABEL[status] + (showExitCode ? ` · exit ${exitCode}` : "") : ""
