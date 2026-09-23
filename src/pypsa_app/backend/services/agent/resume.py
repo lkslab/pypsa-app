@@ -74,6 +74,19 @@ def _task_ref_failed(outcome: dict[str, Any]) -> bool:
     return isinstance(result, dict) and result.get("status") == "error"
 
 
+def _task_ref_error(outcome: dict[str, Any]) -> Any:
+    """The task-kind outcome's error, mirroring ``_task_outcome_text``: the
+    top-level ``error`` on the FAILURE path, ``result.error`` on the
+    result-status path (a Prefect task that caught its own exception into a
+    ``TaskResultResponse`` while the flow run itself completed)."""
+    if outcome.get("state") == "FAILURE":
+        return outcome.get("error")
+    result = outcome.get("result")
+    if isinstance(result, dict) and result.get("status") == "error":
+        return result.get("error")
+    return None
+
+
 def _subagent_ref_failed(outcome: dict[str, Any]) -> bool:
     """Whether a fired subagent-kind outcome counts as failed."""
     envelope = outcome.get("envelope") or {}
@@ -111,7 +124,7 @@ def _ref_part(monitor: AgentMonitor) -> dict[str, Any]:
             "task_id": str(monitor.subject_id),
             "name": monitor.name,
             "status": status,
-            "error": outcome.get("error"),
+            "error": _task_ref_error(outcome),
             "started_at": started_at,
             "finished_at": finished_at,
         }

@@ -1246,6 +1246,7 @@ def test_ref_part_fired_task_result_error_status_also_yields_failed() -> None:
     part = resume_module._ref_part(monitor)
 
     assert part["status"] == "failed"
+    assert part["error"] == "nope"
 
 
 def test_ref_part_expired_task_yields_timed_out_status_and_finished_at() -> None:
