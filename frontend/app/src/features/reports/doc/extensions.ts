@@ -101,6 +101,7 @@ function renderSuggestion<T>(Component: ComponentType<SuggestionMenuProps<T>>) {
     let unmount: (() => void) | null = null
     let selectedIndex = 0
     let currentItems: T[] = []
+    let isLoading = false
     let select: (item: T) => void = () => {}
 
     const highlight = (index: number) => {
@@ -129,6 +130,7 @@ function renderSuggestion<T>(Component: ComponentType<SuggestionMenuProps<T>>) {
     return {
       onStart: (props: SuggestionProps<T, T>) => {
         currentItems = props.items
+        isLoading = props.loading
         selectedIndex = 0
         select = (item) => props.command(item)
         component = new ReactRenderer(Component, {
@@ -142,8 +144,15 @@ function renderSuggestion<T>(Component: ComponentType<SuggestionMenuProps<T>>) {
         unmount = props.mount(component.element)
       },
       onUpdate: (props: SuggestionProps<T, T>) => {
-        currentItems = props.items
-        clampSelection()
+        isLoading = props.loading
+        // The `@` picker's async `items()` reports a transitional
+        // `{loading: true, items: []}` before each fetch settles; keep the last resolved
+        // list on screen instead of flashing the popup empty. The slash menu's `items()`
+        // is synchronous, so `loading` never turns true there and this is a no-op for it.
+        if (!props.loading) {
+          currentItems = props.items
+          clampSelection()
+        }
         select = (item) => props.command(item)
         component?.updateProps({ items: currentItems, selectedIndex, onHighlight: highlight, onSelect: select })
       },
@@ -153,18 +162,23 @@ function renderSuggestion<T>(Component: ComponentType<SuggestionMenuProps<T>>) {
         // returns, reaching `onExit` (= `teardown`) through the normal started/stopped
         // transition, so a second teardown here would be redundant.
         if (event.key === "ArrowDown") {
+          if (isLoading) return true
           highlight(selectedIndex + 1)
           return true
         }
         if (event.key === "ArrowUp") {
+          if (isLoading) return true
           highlight(selectedIndex - 1)
           return true
         }
         if (event.key === "Enter") {
+          // A fetch is in flight: `currentItems` is the previous (possibly stale) list, so
+          // neither commit it nor fall through to a paragraph break - swallow the keystroke
+          // until the refetch settles.
+          if (isLoading) return true
           const item = currentItems[selectedIndex]
-          // Nothing to select (the momentarily empty intermediate list, or a
-          // query matching zero items) - let Enter through rather than
-          // swallowing a keystroke that does nothing here.
+          // Nothing to select (a query matching zero items) - let Enter through rather
+          // than swallowing a keystroke that does nothing here.
           if (!item) return false
           select(item)
           return true
@@ -222,7 +236,10 @@ const AtMention = Extension.create<{ projectId: string }>({
         editor: this.editor,
         char: "@",
         allowSpaces: false,
-        items: ({ query }) => fetchAtItems(this.options.projectId, query),
+        // Three list requests per keystroke otherwise; this waits for a pause in typing
+        // and its own `signal` aborts a still-in-flight request once a later one supersedes it.
+        debounce: 150,
+        items: ({ query, signal }) => fetchAtItems(this.options.projectId, query, signal),
         command: ({ editor, range, props }) => {
           editor
             .chain()

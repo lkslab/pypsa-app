@@ -6,13 +6,7 @@ import { KINDS, type RefKind } from "@/components/references/kinds"
 import { RunStatusDot } from "@/components/run-status"
 import { cn } from "@/lib/utils"
 import type { AtItem } from "./at-items"
-
-export interface AtMenuProps {
-  items: AtItem[]
-  selectedIndex: number
-  onHighlight: (index: number) => void
-  onSelect: (item: AtItem) => void
-}
+import type { SuggestionMenuProps } from "./doc/extensions"
 
 const GROUPS: { kind: RefKind; heading: string }[] = [
   { kind: "run", heading: "Runs" },
@@ -26,7 +20,7 @@ function itemIcon(item: AtItem) {
   return KINDS[item.kind].Icon(undefined)
 }
 
-export function AtMenu({ items, selectedIndex, onHighlight, onSelect }: AtMenuProps) {
+export function AtMenu({ items, selectedIndex, onHighlight, onSelect }: SuggestionMenuProps<AtItem>) {
   if (items.length === 0) return null
 
   let index = -1

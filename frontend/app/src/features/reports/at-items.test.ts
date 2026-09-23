@@ -3,9 +3,9 @@
  * requests run in parallel, grouped run/network/report, and one failed
  * request drops just that kind.
  */
-import { beforeEach, describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import { stubFetch, type FetchStub } from "@/test/query-harness"
-import type { NetworkResponse, ReportListItem, RunResponse } from "@/lib/api/client"
+import { api, type NetworkResponse, type ReportListItem, type RunResponse } from "@/lib/api/client"
 import { AT_PAGE, fetchAtItems } from "./at-items"
 
 let http: FetchStub
@@ -153,5 +153,31 @@ describe("fetchAtItems", () => {
 
     const items = await fetchAtItems("p1", "")
     expect(items.map((i) => i.kind)).toEqual(["run", "report"])
+  })
+
+  it("warns naming the kind on a genuine failure", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    http.route("/api/v1/networks/", { detail: "boom" }, 500)
+
+    await fetchAtItems("p1", "")
+
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("network"), expect.anything())
+    warn.mockRestore()
+  })
+
+  it("drops a kind silently, without warning, when its request is aborted", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    vi.spyOn(api, "GET").mockImplementationOnce(() =>
+      Promise.reject(new DOMException("The operation was aborted.", "AbortError")),
+    )
+
+    const items = await fetchAtItems("p1", "", new AbortController().signal)
+
+    // The mocked rejection lands on the first `api.GET` call `fetchAtItems` makes (runs).
+    expect(items.map((i) => i.kind)).toEqual(["network", "report"])
+    expect(warn).not.toHaveBeenCalled()
+    warn.mockRestore()
+    vi.restoreAllMocks()
   })
 })

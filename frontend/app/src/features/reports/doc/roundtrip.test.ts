@@ -188,6 +188,18 @@ describe("entity references", () => {
     expect(entityRefNodes(md)).toHaveLength(0)
   })
 
+  it("leaves an unquoted id attribute as literal text", () => {
+    const md = `:run{id=${RUN_ID}}`
+    expect(roundtrip(md)).toBe(md)
+    expect(entityRefNodes(md)).toHaveLength(0)
+  })
+
+  it("leaves a reference carrying an extra attribute as literal text", () => {
+    const md = `:run{label="x" id="${RUN_ID}"}`
+    expect(roundtrip(md)).toBe(md)
+    expect(entityRefNodes(md)).toHaveLength(0)
+  })
+
   it("leaves a reference inside a code span literal", () => {
     const md = '`:run{id="x"}`'
     expect(roundtrip(md)).toBe(md)

@@ -2,22 +2,28 @@
  * The `@`-triggered reference picker, exercised on a real mounted editor via
  * real `keydown` events on the ProseMirror DOM node, since
  * `@tiptap/suggestion`'s `handleKeyDown` is a view prop unreachable through
- * the editor's command API. The Backspace case deletes the atom's span
- * directly instead, since jsdom doesn't implement contentEditable text
- * mutation.
+ * the editor's command API. `fetchAtItems` is wrapped in a `vi.fn` around the
+ * real implementation so one test can hold a refetch pending to exercise the
+ * loading-state transition; every other test runs it unmocked, straight
+ * through the stubbed HTTP endpoints.
  */
 import { render, screen, waitFor, fireEvent } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import type { Editor } from "@tiptap/core"
 import { EditorContent } from "@tiptap/react"
 import { useEffect, useState } from "react"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { stubFetch, testQueryClient, wrapper, type FetchStub, type RecordedRequest } from "@/test/query-harness"
 import { useTabStore } from "@/stores/tabs"
 import type { NetworkResponse, ReportListItem, RunResponse } from "@/lib/api/client"
-import { AT_PAGE } from "./at-items"
+import { AT_PAGE, fetchAtItems, type AtItem } from "./at-items"
 import { editorMarkdown, newReportEditor } from "./doc/editor"
 import { ENTITY_REF_NAME } from "./doc/entity-ref-node"
+
+vi.mock("./at-items", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./at-items")>()
+  return { ...actual, fetchAtItems: vi.fn(actual.fetchAtItems) }
+})
 
 Range.prototype.getClientRects = () =>
   ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] }) as never
@@ -208,6 +214,40 @@ describe("AtMenu", () => {
     expect(editorMarkdown(editor)).toBe(`Capacities from :run{id="${RUN_OTHER.id}"} Continuing.`)
   })
 
+  it("keeps showing the previous items and ignores Enter/Arrow while a refetch is pending, then swaps in the resolved list", async () => {
+    setup()
+    editor.commands.insertContent("Capacities from ")
+    await openMenu()
+    const initialOptions = await screen.findAllByRole("option")
+    expect(initialOptions.length).toBeGreaterThan(0)
+
+    let resolvePending: (items: AtItem[]) => void = () => {}
+    const pending = new Promise<AtItem[]>((resolve) => {
+      resolvePending = resolve
+    })
+    vi.mocked(fetchAtItems).mockReturnValueOnce(pending)
+
+    editor.commands.insertContent("co2")
+
+    // @tiptap/suggestion reports the in-flight refetch as {loading: true, items: []} before
+    // it settles; the popup must keep showing the last resolved list instead of the momentarily
+    // empty one, and stay that way since the mocked fetch above never resolves on its own.
+    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(initialOptions.length))
+
+    fireEvent.keyDown(pmDom(), { key: "ArrowDown" })
+    fireEvent.keyDown(pmDom(), { key: "Enter" })
+    // Neither key is applied to the stale list while the refetch is still pending: the menu
+    // stays open with the same items, and Enter never falls through to a paragraph break.
+    expect(screen.getByRole("listbox")).toBeTruthy()
+    expect(screen.getAllByRole("option")).toHaveLength(initialOptions.length)
+    expect(editor.getText()).not.toContain("\n")
+
+    resolvePending([{ kind: "run", id: RUN_OTHER.id, label: "config/baseline.yaml", meta: "Completed", status: "COMPLETED" }])
+
+    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(1))
+    expect(screen.getByRole("option", { name: /baseline\.yaml/ })).toBeTruthy()
+  })
+
   it("Escape closes the menu and leaves the typed @ text", async () => {
     setup()
     await openMenu()
@@ -218,14 +258,17 @@ describe("AtMenu", () => {
     expect(editor.getText()).toBe("@")
   })
 
-  it("one Backspace after the inserted node removes the whole reference", async () => {
+  it("one real Backspace right after the chip (before the trailing space) removes the whole reference", async () => {
     setup()
     editor.commands.insertContent("Capacities from ")
     await openMenu()
     await pickFirstOption()
 
-    const { from, to } = entityRefSpan(editor)
-    editor.commands.deleteRange({ from, to })
+    // The plan's insert leaves the cursor after the trailing space it adds past the chip;
+    // move it back to right after the node itself before backspacing once.
+    const { to } = entityRefSpan(editor)
+    editor.commands.setTextSelection(to)
+    fireEvent.keyDown(pmDom(), { key: "Backspace" })
 
     const out = editorMarkdown(editor)
     expect(out).not.toContain(":run")

@@ -2,15 +2,22 @@
  * `entityRef`'s React node view, mounted through a real Tiptap editor the
  * same way `FigureNodeView.test.tsx` does. Resolution itself is
  * `ReferenceChip`'s own contract, covered by `ReferenceChip.test.tsx`. This
- * file only checks the node view wires an `entityRef` node to it and that
- * deleting the atom leaves the surrounding text intact.
+ * file only checks the node view wires an `entityRef` node to it and that a
+ * real Backspace keypress right after the atom deletes it as one unit,
+ * leaving the surrounding text intact.
  */
-import { render, screen } from "@testing-library/react"
+import { render, screen, fireEvent } from "@testing-library/react"
 import { EditorContent } from "@tiptap/react"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import { useTabStore } from "@/stores/tabs"
 import { editorMarkdown, newReportEditor } from "./doc/editor"
+
+function pmDom(): HTMLElement {
+  const el = document.querySelector(".ProseMirror")
+  if (!el) throw new Error("editor not mounted")
+  return el as HTMLElement
+}
 
 let http: FetchStub
 
@@ -66,7 +73,7 @@ describe("EntityRefNodeView", () => {
     expect(screen.queryByRole("link")).toBeNull()
   })
 
-  it("deletes as one unit and leaves the surrounding text intact", async () => {
+  it("a real Backspace right after the node deletes it as one unit and leaves the surrounding text intact", async () => {
     http.route(`/api/v1/runs/${RUN_ID}`, {
       id: RUN_ID,
       status: "COMPLETED",
@@ -90,7 +97,7 @@ describe("EntityRefNodeView", () => {
     // node itself counts as one position, and doc text starts at position 1.
     const afterNode = 1 + "Capacities from ".length + 1
     editor.commands.setTextSelection(afterNode)
-    editor.commands.deleteRange({ from: afterNode - 1, to: afterNode })
+    fireEvent.keyDown(pmDom(), { key: "Backspace" })
 
     const out = editorMarkdown(editor)
     expect(out).not.toContain(":run")
