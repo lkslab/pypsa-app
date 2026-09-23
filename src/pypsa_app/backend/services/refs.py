@@ -44,7 +44,7 @@ def unresolved_entity_refs(
 
     An id that fails `UUID(id)` is unresolved without a query. Otherwise one
     `select(Model.id).where(Model.id.in_(ids), Model.project_id ==
-    project_id)` per kind; anything the query doesn't return is unresolved.
+    project_id)` per kind. Anything the query doesn't return is unresolved.
     """
     by_kind: dict[str, set[str]] = defaultdict(set)
     for kind, entity_id in refs:

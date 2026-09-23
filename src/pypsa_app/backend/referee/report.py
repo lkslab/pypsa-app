@@ -77,11 +77,11 @@ JARGON_MARKS = (*REGISTRY_MARKS, "registry")
 _REFS_TABLES = TABLE_FILES
 _SOURCE_LINK_RE = re.compile(r"\]\(https?://")
 
-# Inline entity references, e.g. `:run{id="..."}` -- distinct from the
-# refs comment above, which cites a policy-registry row, not an app entity.
+# Inline entity references, e.g. `:run{id="..."}`. Distinct from the refs
+# comment above, which cites a policy-registry row, not an app entity.
 ENTITY_REF_KINDS: frozenset[str] = frozenset({"run", "network", "report"})
 EntityRef = tuple[str, str]  # (kind, id) as written
-# Returns the UNRESOLVED subset of the refs it is handed; the referee stays
+# Returns the UNRESOLVED subset of the refs it is handed. The referee stays
 # import-free of services, so a caller with a db injects this itself.
 EntityResolver = Callable[[list[EntityRef]], set[EntityRef]]
 _ENTITY_REF_RE = re.compile(
@@ -797,8 +797,9 @@ def _check_entity_refs(
 ) -> None:
     """Every inline entity reference must resolve in the project.
 
-    No refs at all: nothing recorded, not even a skip. Refs present but no
-    resolver was injected: one skip, since there is nothing to check against.
+    No refs at all means nothing recorded, not even a skip. Refs present but
+    no injected resolver means one skip, since there is nothing to check
+    against.
     """
     refs = parse_entity_refs(text)
     if not refs:
@@ -861,8 +862,8 @@ def check_report(
 
     knowledge_root=None turns the refs-unresolvable check into a SKIP,
     entity_resolver=None turns entity-ref-unresolvable into a SKIP the same
-    way. An empty string is checked like any other text -- there is no
-    "report missing" case, the report row always has a body, even if it is "".
+    way. An empty string is checked like any other text, there is no
+    report-missing case, the report row always has a body, even if it is "".
     """
     verdict = Verdict(checker="report")
     lines = text.split("\n")

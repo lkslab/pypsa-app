@@ -1,5 +1,5 @@
 /**
- * Data layer for the report editor's `@` reference picker: project-scoped
+ * Data layer for the report editor's `@` reference picker. Project-scoped
  * run, network and report candidates from their existing list endpoints, in
  * one `Promise.all`. A failed request drops that kind rather than the whole
  * picker, so a flaky list endpoint still leaves the other two usable.
@@ -87,7 +87,7 @@ async function fetchReportItems(projectId: string, query: string): Promise<AtIte
 /**
  * Grouped run, network, report candidates for the `@` picker, scoped to
  * `projectId` and filtered by `query`. Runs and networks filter server-side
- * on their text fields; reports have none, so the whole project's reports are
+ * on their text fields. Reports have none, so the whole project's reports are
  * fetched once and filtered by name here.
  */
 export async function fetchAtItems(projectId: string, query: string): Promise<AtItem[]> {

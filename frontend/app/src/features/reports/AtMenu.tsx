@@ -1,9 +1,6 @@
 /**
- * The `@`-triggered reference picker's popup, grouped by kind (Runs, then
- * Networks, then Reports) in the same order `fetchAtItems` returns them.
- * Same shell and keyboard contract as `SlashMenu`, but wider and with
- * per-kind headings and a keyboard-hint footer. The plugin wiring that
- * drives this lives in `doc/extensions.ts`.
+ * The `@`-triggered reference picker's popup, grouped by kind in the same
+ * order `fetchAtItems` returns them. Plugin wiring lives in `doc/extensions.ts`.
  */
 import { KINDS, type RefKind } from "@/components/references/kinds"
 import { RunStatusDot } from "@/components/run-status"
@@ -23,7 +20,7 @@ const GROUPS: { kind: RefKind; heading: string }[] = [
   { kind: "report", heading: "Reports" },
 ]
 
-/** `status` is always set on a "run" item, `fetchRunItems` is the only producer of that kind. */
+/** `status` is always set on a `run` item, `fetchRunItems` is the only producer of that kind. */
 function itemIcon(item: AtItem) {
   if (item.kind === "run") return <RunStatusDot status={item.status!} className="size-3.5" />
   return KINDS[item.kind].Icon(undefined)

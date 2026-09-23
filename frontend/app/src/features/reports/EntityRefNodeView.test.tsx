@@ -1,10 +1,9 @@
 /**
- * `entityRef`'s React node view, mounted through a real Tiptap editor
- * (`EditorContent`) the same way `FigureNodeView.test.tsx` does. Resolution
- * itself (link vs. not-found vs. pending) is `ReferenceChip`'s own contract,
- * covered by `ReferenceChip.test.tsx`; this file only checks the node view
- * wires a document's `entityRef` node to it and that deleting the atom node
- * leaves the surrounding text intact.
+ * `entityRef`'s React node view, mounted through a real Tiptap editor the
+ * same way `FigureNodeView.test.tsx` does. Resolution itself is
+ * `ReferenceChip`'s own contract, covered by `ReferenceChip.test.tsx`. This
+ * file only checks the node view wires an `entityRef` node to it and that
+ * deleting the atom leaves the surrounding text intact.
  */
 import { render, screen } from "@testing-library/react"
 import { EditorContent } from "@tiptap/react"
@@ -87,8 +86,8 @@ describe("EntityRefNodeView", () => {
     const { editor } = mount(md)
     await screen.findByRole("link")
 
-    // Position right after the entityRef atom node: "Capacities from " is 17 chars, the
-    // node itself counts as one position, doc text starts at position 1.
+    // Position right after the entityRef atom node. "Capacities from " is 17 chars, the
+    // node itself counts as one position, and doc text starts at position 1.
     const afterNode = 1 + "Capacities from ".length + 1
     editor.commands.setTextSelection(afterNode)
     editor.commands.deleteRange({ from: afterNode - 1, to: afterNode })

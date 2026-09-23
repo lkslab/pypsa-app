@@ -1,16 +1,12 @@
 /**
- * `:run{id="…"}` / `:network{…}` / `:report{…}` - a single-colon inline atom
+ * `:run{id="…"}` / `:network{…}` / `:report{…}`, a single-colon inline atom
  * referencing another entity in the project, the inline sibling of the
- * `::name{...}` leaf directive grammar in `unknown-directive.ts`. Unlike that
- * grammar's block-level tokenizer, this one runs at marked's inline level, so
- * it only ever matches within already-tokenized inline text (never inside a
- * code span, which marked's own tokenizer claims first) and never intercepts
- * a `::plot{...}` line, that's a block token before inline tokenizing ever
- * starts. A reference naming no non-empty `id`, or a kind this app doesn't
- * know, is left for marked's default inline text handling, so `:run{}` and
- * `:task{id="x"}` stay literal instead of becoming a node with an empty id.
- * The React view it renders through (`EntityRefNodeView.tsx`) lives one level
- * up, since it needs JSX.
+ * `::name{...}` leaf directive grammar in `unknown-directive.ts`. Runs at
+ * marked's inline level, so it never matches inside a code span or a
+ * `::plot{...}` block line, both claimed first. A reference with no `id` or
+ * an unknown kind is left for marked's default text handling, so `:run{}`
+ * and `:task{id="x"}` stay literal. The React view (`EntityRefNodeView.tsx`)
+ * lives one level up, since it needs JSX.
  */
 import { Node } from "@tiptap/core"
 import type { MarkdownToken, MarkdownTokenizer } from "@tiptap/core"

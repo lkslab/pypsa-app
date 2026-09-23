@@ -2,7 +2,7 @@
  * The report schema, StarterKit prose, tables, images, and the six directive nodes, all
  * round-tripped through `@tiptap/markdown` via each node's `markdownTokenName` /
  * `parseMarkdown` / `renderMarkdown` / `markdownTokenizer`. `entityRef` is the odd one out,
- * an inline atom (`:run{id="…"}`) rather than a block leaf/container directive; see
+ * an inline atom (`:run{id="…"}`) rather than a block leaf/container directive, see
  * `entity-ref-node.ts` for why it needs its own inline-level tokenizer. Heading levels are widened to
  * the full 1-6 even though only H2/H3 ever get inserted, because the markdown parser keeps
  * a heading's real level regardless of `levels`, and `renderHTML` draws any level missing
@@ -23,7 +23,7 @@
  * `newReportEditor({editable: false})` also serves. Their popups (`SlashMenu.tsx`,
  * `AtMenu.tsx`) are `.tsx` components, but the `@tiptap/suggestion` wiring that mounts them
  * through `ReactRenderer` is a plain constructor call, not JSX, so it lives here in this
- * `.ts` module instead - `renderSuggestion` is the one lifecycle factory both share, closed
+ * `.ts` module instead. `renderSuggestion` is the one lifecycle factory both share, closed
  * over whichever popup component the caller passes it.
  */
 import type { ComponentType } from "react"
@@ -176,9 +176,9 @@ function renderSuggestion<T>(Component: ComponentType<SuggestionMenuProps<T>>) {
   }
 }
 
-// Both suggestion plugins default to the same internal key ("suggestion$") unless told
+// Both suggestion plugins default to the same internal key (`suggestion$`) unless told
 // otherwise, which ProseMirror rejects once slashMenu and atPicker are both active on one
-// editor ("Adding different instances of a keyed plugin"), so each gets its own.
+// editor (`Adding different instances of a keyed plugin`), so each gets its own.
 const SLASH_SUGGESTION_KEY = new PluginKey("slashCommand")
 const AT_SUGGESTION_KEY = new PluginKey("atMention")
 
@@ -206,7 +206,7 @@ const SlashCommand = Extension.create({
 
 /** The `@` reference picker, gated behind the `atPicker` option (see `reportExtensions`).
  *  Unlike the slash menu's empty-block gate, this uses `Suggestion`'s own default
- *  `shouldShow`: any text position, with `@` at the start of the block or after
+ *  `shouldShow`, any text position, with `@` at the start of the block or after
  *  whitespace. */
 const AtMention = Extension.create<{ projectId: string }>({
   name: "atMention",

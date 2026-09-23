@@ -1,11 +1,9 @@
 /**
- * The React view `entityRef` renders through (attached in
- * `doc/entity-ref-node.ts` via `ReactNodeViewRenderer`), a thin Tiptap
- * wrapper over `ReferenceChip`, the same chip the assistant's own chat
- * messages use for an inline reference. A node whose `kind`/`id` didn't
- * survive tokenizing into something `ReferenceChip` can resolve (defensive
- * only, the tokenizer in `entity-ref-node.ts` never produces one) falls back
- * to the literal directive text instead of crashing the editor.
+ * The React view `entityRef` renders through, attached in
+ * `doc/entity-ref-node.ts`, a thin wrapper over `ReferenceChip`, the same
+ * chip the assistant's chat messages use for an inline reference. The
+ * fallback to literal directive text is defensive only, the tokenizer in
+ * `entity-ref-node.ts` never produces a node `ReferenceChip` can't resolve.
  */
 import { NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react"
 import { isRefKind } from "@/components/references/kinds"

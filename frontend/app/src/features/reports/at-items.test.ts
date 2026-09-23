@@ -1,7 +1,7 @@
 /**
- * fetchAtItems: the @ picker's data layer. Three project-scoped list
- * requests in parallel, grouped run/network/report, one failed request
- * dropping just that kind.
+ * fetchAtItems is the @ picker's data layer. Three project-scoped list
+ * requests run in parallel, grouped run/network/report, and one failed
+ * request drops just that kind.
  */
 import { beforeEach, describe, expect, it } from "vitest"
 import { stubFetch, type FetchStub } from "@/test/query-harness"

@@ -1,16 +1,10 @@
 /**
- * The `@`-triggered reference picker, exercised on a real (mounted) editor the
- * same way `SlashMenu.test.tsx` drives the block menu: typing `@` opens it
- * because `insertContent` runs a genuine transaction the suggestion plugin's
- * own state watches. ArrowDown/Enter/Escape go through real `keydown` events
- * dispatched on the ProseMirror DOM node instead, since `@tiptap/suggestion`'s
- * `handleKeyDown` is a view prop, not something reachable through the editor's
- * command API - `deleteSelection`/`selectNodeBackward` and the like resolve
- * entirely at the ProseMirror-model level, so they work fine under jsdom, but
- * a literal single-character Backspace relies on native contentEditable text
- * mutation, which jsdom does not implement; the Backspace test below instead
- * deletes the atom's own span directly, the same seam
- * `EntityRefNodeView.test.tsx`'s "deletes as one unit" case uses.
+ * The `@`-triggered reference picker, exercised on a real mounted editor via
+ * real `keydown` events on the ProseMirror DOM node, since
+ * `@tiptap/suggestion`'s `handleKeyDown` is a view prop unreachable through
+ * the editor's command API. The Backspace case deletes the atom's span
+ * directly instead, since jsdom doesn't implement contentEditable text
+ * mutation.
  */
 import { render, screen, waitFor, fireEvent } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
@@ -67,7 +61,7 @@ function entityRefSpan(target: Editor): { from: number; to: number } {
 }
 
 /** Pulls the `filter_q`'s `text` node value, the way `fetchRunItems`/`fetchNetworkItems`
- *  encode the picker's query - undefined for a bare `@` with no query typed yet. */
+ *  encode the picker's query, undefined for a bare `@` with no query typed yet. */
 function textQuery(url: string): string | undefined {
   const raw = new URL(url).searchParams.get("filter_q")
   if (!raw) return undefined
@@ -119,9 +113,8 @@ const REPORT: ReportListItem = {
 }
 
 /** Routes the three list endpoints `fetchAtItems` calls. `runs`/`networks` emulate the
- *  server's own text filtering (against `configfile`/`name`) since the picker relies on
- *  that server-side narrowing; reports filter client-side in `at-items.ts` itself, so that
- *  route is a plain standing list. */
+ *  server's own text filtering (against `configfile`/`name`) since the picker relies on it.
+ *  Reports filter client-side in `at-items.ts`, so that route is a plain standing list. */
 function routeAtItems(http: FetchStub, runs: RunResponse[], networks: NetworkResponse[], reports: ReportListItem[]) {
   http.route("/api/v1/runs/", (request: RecordedRequest) => {
     const query = textQuery(request.url)?.toLowerCase()
@@ -135,8 +128,8 @@ function routeAtItems(http: FetchStub, runs: RunResponse[], networks: NetworkRes
   })
   http.route("/api/v1/reports/", reports)
   // The entityRef node view a picked run mounts resolves through these, once inserted.
-  // `id` is a plain `string` field (not a literal), so the path here can't be matched
-  // against the schema at the type level - an explicit status opts out, same as an error body.
+  // `id` is a plain `string` field, not a literal, so the path can't be matched against
+  // the schema at the type level, an explicit status opts out, same as an error body.
   http.route(`/api/v1/runs/${RUN_CO2.id}`, RUN_CO2, 200)
   http.route(`/api/v1/runs/${RUN_OTHER.id}`, RUN_OTHER, 200)
 }
@@ -163,7 +156,7 @@ describe("AtMenu", () => {
     expect(screen.getByText("Reports")).toBeTruthy()
     const options = screen.getAllByRole("option")
     expect(options).toHaveLength(4)
-    // "Running" also labels the RunStatusDot's own <svg><title>, so scope to the meta span.
+    // `Running` also labels the RunStatusDot's own <svg><title>, so scope to the meta span.
     expect(screen.getByText("Running", { selector: "span" })).toBeTruthy()
     expect(screen.getByText("from run")).toBeTruthy()
     expect(screen.getByText(/^updated /)).toBeTruthy()
@@ -232,8 +225,6 @@ describe("AtMenu", () => {
     await pickFirstOption()
 
     const { from, to } = entityRefSpan(editor)
-    // One atomic delete removes the whole reference in a single step, unlike deleting
-    // ordinary text which takes one Backspace per character.
     editor.commands.deleteRange({ from, to })
 
     const out = editorMarkdown(editor)
