@@ -219,25 +219,19 @@ const SlashCommand = Extension.create({
   },
 })
 
-// `@tiptap/suggestion` doesn't export floating-ui's `Middleware` type (only a dependency of
-// its own dependency, `@floating-ui/dom`, so importing it directly would add an undeclared
-// dependency), but its own `floatingUi` option is typed against it - pull the element type
-// back out of that instead of reaching into `@floating-ui/dom` ourselves.
+// floating-ui's `Middleware` type, read off the suggestion option so `@floating-ui/dom`
+// (only a transitive dependency) is never imported directly.
 type FloatingUiMiddleware = NonNullable<SuggestionFloatingUiOptions["middleware"]>[number]
 
-/** The clamp math, factored out of `clampToViewport`'s `fn` so it's testable without
- *  constructing a fake floating-ui `MiddlewareState`. */
+/** Clamps a popup's left edge so it stays 8px inside the viewport. */
 export function clampX(x: number, floatingWidth: number, viewportWidth: number): number {
   const min = 8
   const max = Math.max(min, viewportWidth - floatingWidth - 8)
   return Math.min(Math.max(x, min), max)
 }
 
-/** `flip` (on by default) only changes which side of the cursor the popup opens on, it
- *  doesn't stop a bottom-start popup from running past the right edge when `@` is typed
- *  mid-line on a narrow viewport. Clamp `x` back into the viewport as a final pass after
- *  `flip` has already run (this middleware is appended last, see
- *  `createSuggestionFloatingUiConfig` in `@tiptap/suggestion`). */
+/** Keeps the `@` popup on screen when `@` is typed mid-line on a narrow viewport: `flip`
+ *  only picks the vertical side, and this runs after it. */
 export const clampToViewport: FloatingUiMiddleware = {
   name: "clampToViewport",
   fn: ({ x, rects }) => ({ x: clampX(x, rects.floating.width, document.documentElement.clientWidth) }),
