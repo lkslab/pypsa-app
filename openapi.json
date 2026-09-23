@@ -3152,10 +3152,11 @@
      },
      "step": {
       "enum": [
-       "snapshot",
-       "h",
+       "all",
+       "M",
+       "W",
        "D",
-       "W"
+       "snapshot"
       ],
       "title": "Step",
       "type": "string"
@@ -3398,6 +3399,39 @@
      "branches"
     ],
     "title": "MapMetricsResponse",
+    "type": "object"
+   },
+   "MapSnapshotsResponse": {
+    "description": "The whole snapshot axis, raw values ascending, plus its horizon.\n\nSee `services.statistics.time.network_map_snapshots`.",
+    "properties": {
+     "datetime": {
+      "title": "Datetime",
+      "type": "boolean"
+     },
+     "horizon": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/MapHorizon"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "snapshots": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Snapshots",
+      "type": "array"
+     }
+    },
+    "required": [
+     "datetime",
+     "horizon",
+     "snapshots"
+    ],
+    "title": "MapSnapshotsResponse",
     "type": "object"
    },
    "MapSourcesResponse": {
@@ -6428,10 +6462,11 @@
      },
      "step": {
       "enum": [
-       "snapshot",
-       "h",
+       "all",
+       "M",
+       "W",
        "D",
-       "W"
+       "snapshot"
       ],
       "title": "Step",
       "type": "string"
@@ -11590,10 +11625,11 @@
        "anyOf": [
         {
          "enum": [
-          "snapshot",
-          "h",
+          "all",
+          "M",
+          "W",
           "D",
-          "W"
+          "snapshot"
          ],
          "type": "string"
         },
@@ -11729,6 +11765,52 @@
     ]
    }
   },
+  "/api/v1/networks/{network_id}/map/snapshots": {
+   "get": {
+    "description": "The whole snapshot axis, raw values ascending, plus its horizon.\n\nRead straight from the record, no network built and nothing cached\nserver-side.",
+    "operationId": "get_network_map_snapshots_api_v1_networks__network_id__map_snapshots_get",
+    "parameters": [
+     {
+      "description": "Network UUID",
+      "in": "path",
+      "name": "network_id",
+      "required": true,
+      "schema": {
+       "description": "Network UUID",
+       "format": "uuid",
+       "title": "Network Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MapSnapshotsResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Network Map Snapshots",
+    "tags": [
+     "networks"
+    ]
+   }
+  },
   "/api/v1/networks/{network_id}/map/sources": {
    "get": {
     "description": "The map source catalog, read straight from the record.\n\nNo network is built for this either, and nothing here is cached server-side.",
@@ -11818,10 +11900,11 @@
        "anyOf": [
         {
          "enum": [
-          "snapshot",
-          "h",
+          "all",
+          "M",
+          "W",
           "D",
-          "W"
+          "snapshot"
          ],
          "type": "string"
         },

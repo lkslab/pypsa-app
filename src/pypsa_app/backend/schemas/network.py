@@ -219,13 +219,24 @@ class MapFramesResponse(BaseModel):
     carrier: str | None
     has_results: bool
     datetime: bool
-    step: Literal["snapshot", "h", "D", "W"]
+    step: Literal["all", "M", "W", "D", "snapshot"]
     units: dict[str, str]
     horizon: MapHorizon | None
     transmission_carriers: list[str]
     steps: MapFrameSteps
     buses: MapFrameBuses
     branches: MapFrameBranches
+
+
+class MapSnapshotsResponse(BaseModel):
+    """The whole snapshot axis, raw values ascending, plus its horizon.
+
+    See `services.statistics.time.network_map_snapshots`.
+    """
+
+    datetime: bool
+    horizon: MapHorizon | None
+    snapshots: list[str]
 
 
 class SourceEntry(BaseModel):
@@ -269,7 +280,7 @@ class SourceValuesResponse(BaseModel):
     time_varying: bool
     aggregation: Literal["sum", "mean"] | None
     datetime: bool
-    step: Literal["snapshot", "h", "D", "W"]
+    step: Literal["all", "M", "W", "D", "snapshot"]
     horizon: MapHorizon | None
     steps: MapFrameSteps | None
     name: list[str]
