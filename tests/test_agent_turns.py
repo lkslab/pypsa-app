@@ -1611,6 +1611,60 @@ async def test_run_turn_titles_the_session_after_a_completed_first_reply(
         assert saved_session.name == "Peak load analysis"
 
 
+async def test_run_turn_emits_done_before_a_slow_title_call_finishes(
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
+) -> None:
+    """`done` must reach subscribers even while titling is still in flight: the
+    SSE client acts on `done` to finalize the message, and titling must never
+    hold that signal open for a model round-trip."""
+    test_user, session, msg = seed_first_exchange_session(db)
+    proceed = asyncio.Event()
+
+    async def fake_stream(payload):
+        yield TurnEvent("text-delta", {"delta": "It is 80 GW."})
+        yield TurnEvent("done", {})
+
+    async def fake_request_title(payload):
+        await proceed.wait()
+        return "Peak load analysis"
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+    monkeypatch.setattr(turns, "request_title", fake_request_title)
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+
+    registry.start(
+        session_id=session.id,
+        message_id=msg.id,
+        user_id=test_user.id,
+        history=[],
+        prompt="hi",
+        project_id=session.project_id,
+        workdir=Path("/data/x"),
+    )
+    task = registry._tasks[msg.id]
+    buffer = registry.get_buffer(msg.id)
+
+    async def _drain_until_done() -> list[TurnEvent]:
+        collected: list[TurnEvent] = []
+        async for event in buffer.subscribe():
+            collected.append(event)
+            if event.event == "done":
+                return collected
+        return collected
+
+    events = await asyncio.wait_for(_drain_until_done(), 5)
+
+    # done arrived while the title call is still blocked, proving titling
+    # cannot hold the turn's completion signal open.
+    assert [e.event for e in events] == ["text-delta", "done"]
+    assert not task.done()
+
+    proceed.set()
+    await asyncio.wait_for(task, 5)
+
+
 async def test_run_turn_skips_titling_a_session_past_its_first_exchange(
     db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
 ) -> None:

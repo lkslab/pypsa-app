@@ -450,14 +450,18 @@ async def _run_turn(  # noqa: PLR0913 keyword-only turn context threaded to the 
                     "Failed to persist agent turn",
                     extra={"message_id": str(message_id)},
                 )
+            await buffer.append(TurnEvent("done", {}))
+            await buffer.close()
+            # Titling runs after done/close, never before: it must not hold the
+            # turn's completion signal open for a model round-trip. Safe here
+            # since _title_session swallows every exception and never touches
+            # the buffer.
             if (
                 payload is not None
                 and acc.status == "complete"
                 and any(p["type"] == "text" and p["text"] for p in acc.parts)
             ):
                 await _title_session(session_id, payload["model"])
-            await buffer.append(TurnEvent("done", {}))
-            await buffer.close()
         finally:
             registry._buffers.pop(message_id, None)  # noqa: SLF001 same-module registry internals
     if cancelled:
