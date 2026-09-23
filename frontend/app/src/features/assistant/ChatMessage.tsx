@@ -8,6 +8,7 @@ import { Shimmer } from "@/components/ai-elements/shimmer"
 import { ToolsUsed, type ToolCallView, type ToolState } from "@/components/ai-elements/tool"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { hideTrailingRef } from "@/components/references/remark-entity-refs"
 import { IconButton } from "@/components/icon-button"
 import type { AgentUsage } from "@/lib/api/agent-stream"
 import type { FigurePart, MessagePart } from "@/lib/api/client"
@@ -64,6 +65,7 @@ export function ChatMessage({
   }
 
   const tools = toolCalls(view, activeProjectId, openSubagent)
+  const lastTextIndex = view.parts.reduce((last, p, i) => (p.type === "text" ? i : last), -1)
 
   return (
     <Message from="assistant">
@@ -87,7 +89,14 @@ export function ChatMessage({
             return (
               <Reasoning key={i} content={part.content} streaming={view.status === "streaming"} />
             )
-          return <PartView key={i} part={part} sessionId={view.sessionId} />
+          return (
+            <PartView
+              key={i}
+              part={part}
+              sessionId={view.sessionId}
+              hideTrailing={view.status === "streaming" && i === lastTextIndex}
+            />
+          )
         })}
         {view.status === "streaming" && view.parts.length === 0 && <Shimmer>Thinking…</Shimmer>}
         {view.status === "cancelled" && (
@@ -257,13 +266,17 @@ function TurnActions({ view, isLast }: { view: TurnView; isLast?: boolean }) {
 function PartView({
   part,
   sessionId,
+  hideTrailing,
 }: {
   part: Exclude<MessagePart, { type: "tool-call" }>
   sessionId: string
+  /** While the turn is still streaming, hides a trailing fragment of the last text part
+   * that could still turn into a reference chip once more tokens arrive. */
+  hideTrailing?: boolean
 }) {
   switch (part.type) {
     case "text":
-      return <Response>{part.text}</Response>
+      return <Response>{hideTrailing ? hideTrailingRef(part.text) : part.text}</Response>
     case "change-card":
       return <ChangeCard part={part} />
     case "figure":
