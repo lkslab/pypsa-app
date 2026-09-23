@@ -5,6 +5,7 @@ from pathlib import Path
 from pypsa_app.backend.referee.report import (
     SECTIONS,
     _figure_todo,
+    parse_entity_refs,
     report_scaffold,
 )
 from pypsa_app.backend.referee.report import check_report as check_report_text
@@ -464,3 +465,59 @@ def test_scaffold_still_has_zero_fails_with_knowledge_root(tmp_path: Path) -> No
     verdict = check_report(tmp_path, "scoping", knowledge_root=FIXTURE_ROOT)
 
     assert verdict.failed is False
+
+
+# --- entity refs ---------------------------------------------------------------
+
+
+def test_parse_entity_refs_returns_all_three_kinds_in_order_and_ignores_the_rest() -> (
+    None
+):
+    text = (
+        ':run{id="a"} then :network{id="b"} and :task{id="x"} '
+        'and :run{} and finally :report{id="c"}'
+    )
+
+    refs = parse_entity_refs(text)
+
+    assert refs == [("run", "a"), ("network", "b"), ("report", "c")]
+
+
+def test_unresolved_ref_fails_entity_ref_unresolvable_with_the_directive() -> None:
+    text = 'body\n:run{id="a"}\n'
+
+    verdict = check_report_text(
+        text, "scoping", entity_resolver=lambda refs: {("run", "a")}
+    )
+
+    fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
+    assert "entity-ref-unresolvable" in fail_codes
+    finding = next(f for f in verdict.findings if f.code == "entity-ref-unresolvable")
+    assert ':run{id="a"}' in finding.msg
+
+
+def test_resolved_ref_records_no_entity_ref_finding() -> None:
+    text = 'body\n:run{id="a"}\n'
+
+    verdict = check_report_text(text, "scoping", entity_resolver=lambda refs: set())
+
+    codes = [f.code for f in verdict.findings if f.code.startswith("entity-ref-")]
+    assert codes == []
+
+
+def test_refs_present_without_a_resolver_yields_entity_ref_skip() -> None:
+    text = 'body\n:run{id="a"}\n'
+
+    verdict = check_report_text(text, "scoping")
+
+    skip_codes = [f.code for f in verdict.findings if f.level == "skip"]
+    assert "entity-ref-skip" in skip_codes
+
+
+def test_no_refs_and_no_resolver_records_no_entity_ref_finding() -> None:
+    text = "body with no refs at all\n"
+
+    verdict = check_report_text(text, "scoping")
+
+    codes = [f.code for f in verdict.findings if f.code.startswith("entity-ref-")]
+    assert codes == []

@@ -17,6 +17,7 @@ report_scaffold()'s output to disk).
 
 import re
 import textwrap
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -60,6 +61,17 @@ REGISTRY_MARKS = (
 JARGON_MARKS = (*REGISTRY_MARKS, "registry")
 _REFS_TABLES = TABLE_FILES
 _SOURCE_LINK_RE = re.compile(r"\]\(https?://")
+
+# Inline entity references, e.g. `:run{id="..."}`. Distinct from the refs
+# comment above, which cites a policy-registry row, not an app entity.
+ENTITY_REF_KINDS: frozenset[str] = frozenset({"run", "network", "report"})
+EntityRef = tuple[str, str]  # (kind, id) as written
+# Returns the UNRESOLVED subset of the refs it is handed. The referee stays
+# import-free of services, so a caller with a db injects this itself.
+EntityResolver = Callable[[list[EntityRef]], set[EntityRef]]
+_ENTITY_REF_RE = re.compile(
+    r":(" + "|".join(sorted(ENTITY_REF_KINDS)) + r')\{id="([^"\n]*)"\}'
+)
 
 
 # ── contract spec ────────────────────────────────────────────────────────────
@@ -836,6 +848,38 @@ def _check_registry_citations(
         )
 
 
+def parse_entity_refs(text: str) -> list[EntityRef]:
+    """[(kind, id)] from every `:run{id="..."}`/`:network{...}`/`:report{...}`
+    directive in text, in order, duplicates kept. Same shape as `parse_refs`
+    in citations.py. `:task{id="x"}` (an unknown kind) and `:run{}` (no id
+    attribute) never match, they stay literal text."""
+    return [(kind, entity_id) for kind, entity_id in _ENTITY_REF_RE.findall(text)]
+
+
+def _check_entity_refs(
+    text: str, entity_resolver: EntityResolver | None, verdict: Verdict
+) -> None:
+    """Every inline entity reference must resolve in the project.
+
+    No refs at all means nothing recorded, not even a skip. Refs present but
+    no injected resolver means one skip, since there is nothing to check
+    against.
+    """
+    refs = parse_entity_refs(text)
+    if not refs:
+        return
+    if entity_resolver is None:
+        verdict.skip(
+            "entity-ref-skip", "entity references were not checked against the project"
+        )
+        return
+    for kind, entity_id in sorted(entity_resolver(refs)):
+        verdict.fail(
+            "entity-ref-unresolvable",
+            f':{kind}{{id="{entity_id}"}} does not resolve to a {kind} in this project',
+        )
+
+
 def _check_refs(text: str, knowledge_root: Path | None, verdict: Verdict) -> None:
     """Every refs comment's row id must resolve against the policy registry."""
     good: list[tuple[str, str]] = []
@@ -878,13 +922,15 @@ def check_report(
     knowledge_root: Path | None = None,
     *,
     session_dir: Path | None = None,
+    entity_resolver: EntityResolver | None = None,
 ) -> Verdict:
     """Validate a report's markdown text against SECTIONS for the given stage.
 
-    knowledge_root=None turns the refs-unresolvable check into a SKIP.
-    `session_dir` is where a figure embed (`figures/<figure_id>`) resolves;
-    without it no embed satisfies a required figure. An empty string is
-    checked like any other text -- the report row always has a body.
+    knowledge_root=None turns the refs-unresolvable check into a SKIP,
+    entity_resolver=None turns entity-ref-unresolvable into a SKIP the same
+    way. `session_dir` is where a figure embed (`figures/<figure_id>`)
+    resolves; without it no embed satisfies a required figure. An empty
+    string is checked like any other text -- the report row always has a body.
     """
     verdict = Verdict(checker="report")
     sdir = session_dir
@@ -905,6 +951,7 @@ def check_report(
     _check_stage_requirements(lines, text, survey, stage, anchor_idx, verdict)
     _check_registry_citations(lines, text, survey, stage, verdict)
     _check_refs(text, knowledge_root, verdict)
+    _check_entity_refs(text, entity_resolver, verdict)
 
     return verdict
 

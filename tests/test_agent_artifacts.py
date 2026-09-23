@@ -349,6 +349,71 @@ def test_put_report_with_bad_ref_carries_refs_unresolvable(
     assert "refs-unresolvable" in codes
 
 
+def test_put_report_naming_a_run_in_this_project_has_no_entity_ref_fail(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    token, _session = mint_turn(db, user, project)
+    run = Run(
+        id=uuid.uuid4(),
+        project_id=project.id,
+        workflow="x",
+        status=RunStatus.COMPLETED,
+    )
+    db.add(run)
+    db.commit()
+    content = f':run{{id="{run.id}"}}\n'
+
+    r = _put(agent_client, token, "report.md", content)
+
+    assert r.status_code == 200, r.text
+    codes = {f["code"] for f in r.json()["verdict"]["findings"]}
+    assert "entity-ref-unresolvable" not in codes
+
+
+def test_put_report_naming_a_run_in_another_project_fails_entity_ref_unresolvable(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    other_project = _add_project(db, user)
+    materialize(project)
+    token, _session = mint_turn(db, user, project)
+    foreign_run = Run(
+        id=uuid.uuid4(),
+        project_id=other_project.id,
+        workflow="x",
+        status=RunStatus.COMPLETED,
+    )
+    db.add(foreign_run)
+    db.commit()
+    content = f':run{{id="{foreign_run.id}"}}\n'
+
+    r = _put(agent_client, token, "report.md", content)
+
+    assert r.status_code == 200, r.text
+    codes = {f["code"] for f in r.json()["verdict"]["findings"]}
+    assert "entity-ref-unresolvable" in codes
+
+
+def test_put_report_naming_a_random_uuid_fails_entity_ref_unresolvable(
+    agent_client: TestClient, db: Session
+) -> None:
+    user = add_user(db)
+    project = _add_project(db, user)
+    materialize(project)
+    token, _session = mint_turn(db, user, project)
+    content = f':run{{id="{uuid.uuid4()}"}}\n'
+
+    r = _put(agent_client, token, "report.md", content)
+
+    assert r.status_code == 200, r.text
+    codes = {f["code"] for f in r.json()["verdict"]["findings"]}
+    assert "entity-ref-unresolvable" in codes
+
+
 def _check(agent_client: TestClient, token: str, stage: str | None = None):
     params = {"stage": stage} if stage is not None else {}
     return agent_client.get(
