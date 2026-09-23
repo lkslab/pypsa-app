@@ -2742,7 +2742,7 @@ export interface components {
          */
         AgentMessageParts: {
             /** Parts */
-            parts?: (components["schemas"]["TextPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["FigurePart"] | components["schemas"]["PlotPart"] | components["schemas"]["CustomFigurePart"] | components["schemas"]["SubagentInputPart"] | components["schemas"]["SubagentOutputPart"] | components["schemas"]["SubagentRefPart"])[];
+            parts?: (components["schemas"]["TextPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["TaskRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["FigurePart"] | components["schemas"]["PlotPart"] | components["schemas"]["CustomFigurePart"] | components["schemas"]["SubagentInputPart"] | components["schemas"]["SubagentOutputPart"] | components["schemas"]["SubagentRefPart"])[];
             /**
              * Version
              * @default 1
@@ -5049,19 +5049,33 @@ export interface components {
          * SubagentRefPart
          * @description A dispatched subagent call as the parent session sees it, a link to
          *     the child session plus the envelope it resumed with.
+         *
+         *     ``session_id`` and ``envelope`` are null when the settled outcome carries
+         *     neither (an expired watch never learned the child session's outcome).
          */
         SubagentRefPart: {
             /** Envelope */
             envelope: {
                 [key: string]: unknown;
-            };
+            } | null;
+            /** Error */
+            error: string | null;
+            /** Finished At */
+            finished_at: string | null;
             /** Name */
             name: string;
+            /** Session Id */
+            session_id: string | null;
             /**
-             * Session Id
-             * Format: uuid
+             * Started At
+             * Format: date-time
              */
-            session_id: string;
+            started_at: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "finished" | "failed" | "timed_out" | "cancelled";
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -5115,6 +5129,39 @@ export interface components {
             status_url: string;
             /** Task Id */
             task_id: string;
+        };
+        /**
+         * TaskRefPart
+         * @description A watched background task's settled outcome, as the parent session
+         *     sees it, replayed as a chip instead of the model's own text.
+         */
+        TaskRefPart: {
+            /** Error */
+            error: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "finished" | "failed" | "timed_out" | "cancelled";
+            /**
+             * Task Id
+             * Format: uuid
+             */
+            task_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "task-ref";
         };
         /**
          * TaskStatusResponse

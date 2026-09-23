@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.engine import CursorResult
 
+    from pypsa_app.backend.schemas.agent import MonitorOutcomeStatus
     from pypsa_app.backend.services.agent.monitors import Delivery
     from pypsa_app.backend.services.agent.turns import TurnRegistry
 
@@ -68,6 +69,76 @@ def heal_orphaned_streaming() -> int:
         return cast("CursorResult[Any]", result).rowcount
 
 
+def _task_failure(outcome: dict[str, Any]) -> tuple[bool, str | None]:
+    """Whether a fired task-kind outcome counts as failed, and its error, the
+    same rule ``_task_outcome_text`` applies: the top-level ``error`` on the
+    FAILURE path, ``result.error`` on the result-status path (a Prefect task
+    that caught its own exception into a ``TaskResultResponse`` while the
+    flow run itself completed)."""
+    if outcome.get("state") == "FAILURE":
+        return True, outcome.get("error")
+    result = outcome.get("result")
+    if isinstance(result, dict) and result.get("status") == "error":
+        return True, result.get("error")
+    return False, None
+
+
+def _subagent_ref_failed(outcome: dict[str, Any]) -> bool:
+    """Whether a fired subagent-kind outcome counts as failed."""
+    envelope = outcome.get("envelope") or {}
+    return isinstance(envelope.get("error"), str)
+
+
+def _ref_status(monitor: AgentMonitor, *, failed: bool) -> MonitorOutcomeStatus:
+    if monitor.state == MonitorState.EXPIRED:
+        return "timed_out"
+    if monitor.state == MonitorState.CLEARED:
+        return "cancelled"
+    return "failed" if failed else "finished"
+
+
+def _ref_part(monitor: AgentMonitor) -> dict[str, Any]:
+    """One ref part for a settled monitor, dispatched on its kind.
+
+    A run monitor keeps its unchanged ``run-ref`` shape since the client
+    resolves the run itself. A task or subagent monitor carries its outcome
+    so a chip can render in every settled state.
+    """
+    if monitor.kind == MonitorKind.RUN:
+        return {
+            "type": "run-ref",
+            "run_id": str(monitor.subject_id),
+            "name": monitor.name,
+        }
+    outcome = cast("dict[str, Any]", monitor.outcome or {})
+    started_at = monitor.created_at.isoformat()
+    finished_at = monitor.settled_at.isoformat() if monitor.settled_at else None
+    if monitor.kind == MonitorKind.TASK:
+        failed, error = _task_failure(outcome)
+        status = _ref_status(monitor, failed=failed)
+        return {
+            "type": "task-ref",
+            "task_id": str(monitor.subject_id),
+            "name": monitor.name,
+            "status": status,
+            "error": error,
+            "started_at": started_at,
+            "finished_at": finished_at,
+        }
+    status = _ref_status(monitor, failed=_subagent_ref_failed(outcome))
+    envelope = outcome.get("envelope")
+    return {
+        "type": "subagent-ref",
+        "session_id": outcome.get("child_session_id"),
+        "name": monitor.name,
+        "status": status,
+        "error": (envelope or {}).get("error"),
+        "envelope": envelope,
+        "started_at": started_at,
+        "finished_at": finished_at,
+    }
+
+
 class _Prepared(NamedTuple):
     """A successfully built delivery: the kwargs for ``TurnRegistry.start``
     plus the event message's own id (not one of ``kwargs``, which is spread
@@ -109,32 +180,7 @@ def _prepare_delivery(delivery: Delivery) -> _Prepared | None:
 
         text = "\n\n".join(outcome_text(db, monitor) for monitor in ordered)
         parts: list[dict[str, Any]] = [{"type": "text", "text": text}]
-        parts += [
-            {"type": "run-ref", "run_id": str(monitor.subject_id), "name": monitor.name}
-            for monitor in ordered
-            if monitor.kind == MonitorKind.RUN
-        ]
-        # Only a FIRED subagent outcome carries child_session_id/envelope
-        # (EXPIRED's is just {"expired": True, ...}), so a cleared or
-        # expired monitor gets no ref chip, just its text paragraph above.
-        # Both keys are required on a FIRED outcome, indexed rather than
-        # `.get()`-defaulted so a malformed outcome raises here, before
-        # anything commits, for `start_resume_turn`'s own catch to un-claim
-        # cleanly, instead of reaching SubagentRefPart's required fields as
-        # a bad None.
-        parts += [
-            {
-                "type": "subagent-ref",
-                "session_id": cast("dict[str, Any]", monitor.outcome)[
-                    "child_session_id"
-                ],
-                "name": monitor.name,
-                "envelope": cast("dict[str, Any]", monitor.outcome)["envelope"],
-            }
-            for monitor in ordered
-            if monitor.kind == MonitorKind.SUBAGENT
-            and monitor.state == MonitorState.FIRED
-        ]
+        parts += [_ref_part(monitor) for monitor in ordered]
 
         # An "event" turn, a system-styled chat row the model still reads as user.
         user_message = AgentMessage(
