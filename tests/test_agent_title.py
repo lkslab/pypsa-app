@@ -1,9 +1,13 @@
-"""clean_title's normalization rules and generate_title's truncation seam."""
+"""clean_title's normalization rules, generate_title's truncation seam, and
+the POST /titles route."""
 
+import pytest
+from fastapi.testclient import TestClient
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
 
+import agent.main as agent_main
 from agent.schemas import ModelConfig
 from agent.title import (
     TITLE_INPUT_BUDGET,
@@ -72,3 +76,35 @@ async def test_long_inputs_are_truncated_before_reaching_the_model() -> None:
     assert "u" * (TITLE_INPUT_BUDGET + 1) not in prompt
     assert "a" * TITLE_INPUT_BUDGET in prompt
     assert "a" * (TITLE_INPUT_BUDGET + 1) not in prompt
+
+
+def _title_body() -> dict[str, object]:
+    return {
+        "model": _model_config().model_dump(),
+        "user_text": "How much storage do we need?",
+        "assistant_text": "It depends on the resolution.",
+    }
+
+
+def test_post_titles_returns_the_cleaned_title(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("AGENT_EXEC_RUNTIME", "disabled")
+    model = TestModel(custom_output_text='"Grid Expansion Costs."')
+    with title_agent.override(model=model), TestClient(agent_main.app) as client:
+        response = client.post("/titles", json=_title_body())
+
+    assert response.status_code == 200
+    assert response.json() == {"title": "Grid Expansion Costs"}
+
+
+def test_post_titles_missing_assistant_text_is_422(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("AGENT_EXEC_RUNTIME", "disabled")
+    body = _title_body()
+    del body["assistant_text"]
+    with TestClient(agent_main.app) as client:
+        response = client.post("/titles", json=body)
+
+    assert response.status_code == 422
