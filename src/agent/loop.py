@@ -56,21 +56,13 @@ from agent.tools import TOOL_CALL_BUDGET, agent
 logger = logging.getLogger(__name__)
 
 # Tool name -> (SSE event name, the result-dict key that must be present to
-# fire it, an optional gate key that must also be truthy). The whole tool
-# result dict rides as the event's data either way, so the model still sees
-# every field regardless of whether the gate suppresses the chip.
-_REF_EVENTS: dict[str, tuple[str, str, str | None]] = {
-    "save_report": ("report-created", "report_id", None),
-    "snakemake": ("run-created", "run_id", None),
-    "run_config": ("run-created", "run_id", None),
-    # A reused baseline still returns run_id, but only a freshly dispatched
-    # one should surface a new run chip.
-    "ensure_baseline": ("run-created", "run_id", "created"),
-    "attach_figure": ("figure", "figure_id", None),
-    "submit_bundle": ("run-created", "run_id", None),
-    "render_plot": ("plot", "kind", None),
-    "create_figure": ("custom-figure", "figure_id", None),
-    "regenerate_figure": ("custom-figure", "figure_id", None),
+# fire it). The whole tool result dict rides as the event's data either way,
+# so the model still sees every field regardless of whether the chip fires.
+_REF_EVENTS: dict[str, tuple[str, str]] = {
+    "attach_figure": ("figure", "figure_id"),
+    "render_plot": ("plot", "kind"),
+    "create_figure": ("custom-figure", "figure_id"),
+    "regenerate_figure": ("custom-figure", "figure_id"),
 }
 
 
@@ -197,7 +189,6 @@ async def _stream_nodes(run: AgentRun[Any, Any]) -> AsyncIterator[TurnEvent]:
                             ref is not None
                             and isinstance(result.content, dict)
                             and ref[1] in result.content
-                            and (ref[2] is None or result.content.get(ref[2]))
                         ):
                             yield (ref[0], result.content)
 

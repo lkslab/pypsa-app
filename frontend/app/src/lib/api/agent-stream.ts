@@ -4,16 +4,7 @@
  * state resets on open. That makes native EventSource reconnects safe.
  */
 import { useEffect, useRef, useState } from "react"
-import type {
-  ChangeCardPart,
-  CustomFigurePart,
-  FigurePart,
-  MessagePart,
-  PlotPart,
-  ReportRefPart,
-  RunRefPart,
-  ToolCallPart,
-} from "./client"
+import type { ChangeCardPart, CustomFigurePart, FigurePart, MessagePart, PlotPart, ToolCallPart } from "./client"
 import { keys } from "./queries/keys"
 import { queryClient } from "./query-client"
 
@@ -121,32 +112,17 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
       dirty = true
     })
     source.addEventListener("tool-result", (e) => {
-      const data = parse<{ id: string; summary: string }>(e, "tool-result")
+      const data = parse<{ id: string; name?: string; summary: string }>(e, "tool-result")
       if (!data) return
       partsRef.current = partsRef.current.map((part) =>
         part.type === "tool-call" && part.id === data.id ? { ...part, summary: data.summary } : part,
       )
-      dirty = true
-    })
-    source.addEventListener("report-created", (e) => {
-      const data = parse<Omit<ReportRefPart, "type">>(e, "report-created")
-      if (!data) return
-      partsRef.current = [
-        ...partsRef.current,
-        { type: "report-ref", report_id: data.report_id, name: data.name },
-      ]
-      // The assistant's `save_report` just landed. Refetch the open editor's
-      // report query (if any tab has it mounted) so it picks up the write.
-      void queryClient.invalidateQueries({ queryKey: keys.report(data.report_id) })
-      dirty = true
-    })
-    source.addEventListener("run-created", (e) => {
-      const data = parse<Omit<RunRefPart, "type">>(e, "run-created")
-      if (!data) return
-      partsRef.current = [
-        ...partsRef.current,
-        { type: "run-ref", run_id: data.run_id, name: data.name },
-      ]
+      // save_report just wrote the session's report (markdown, maybe its name):
+      // refetch any open editor and the report chip, whose useReport has a 60s
+      // staleTime. No id rides the summary, so the whole report prefix invalidates.
+      if (data.name === "save_report") {
+        void queryClient.invalidateQueries({ queryKey: keys.reportRoot() })
+      }
       dirty = true
     })
     source.addEventListener("change-card", (e) => {

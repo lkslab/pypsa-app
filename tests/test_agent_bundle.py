@@ -614,6 +614,7 @@ def test_route_submits_and_returns_manifest_path(
     assert body["variant"] == "config.yaml"
     assert body["manifest_path"] == "runs/1/manifest.json"
     assert RENDERED_TARGET in body["targets"]
+    assert body["ref"] == f':run{{id="{body["run_id"]}"}}'
     monitor_id = uuid.UUID(body["monitor_id"])
     with new_session() as fresh:
         monitor = fresh.get(AgentMonitor, monitor_id)

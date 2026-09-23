@@ -158,6 +158,7 @@ def test_backchannel_creates_report(agent_client: TestClient, db: Session) -> No
     assert report is not None
     assert report.project_id == personal.id
     assert read_report_file(personal, report.id) == "## Findings\nWind dominates."
+    assert body["ref"] == f':report{{id="{report.id}"}}'
 
 
 def test_backchannel_report_joins_the_sessions_project(
@@ -1654,6 +1655,7 @@ def test_agent_run_happy_path(
     assert body["status"] == "QUEUED"
     assert body["name"] == "config/test.yaml"
     run_id = uuid.UUID(body["run_id"])
+    assert body["ref"] == f':run{{id="{run_id}"}}'
 
     run = None
     for _ in range(100):
@@ -1961,6 +1963,7 @@ def test_agent_run_status_reads_the_row(agent_client: TestClient, db: Session) -
         "status_reason": None,
         "error": None,
         "failed_job": None,
+        "ref": f':run{{id="{run.id}"}}',
     }
 
 
@@ -2079,6 +2082,7 @@ def test_agent_promote_creates_network_with_provenance(
     assert network is not None
     assert network.project_id == project.id
     assert network.source_run_id == run.id
+    assert body["ref"] == f':network{{id="{network.id}"}}'
 
 
 # --- owner-facing artifact routes -------------------------------------------

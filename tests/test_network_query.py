@@ -377,3 +377,4 @@ def test_list_networks_carries_record_path_and_omits_missing(
     assert names == {"present"}
     (item,) = [i for i in items if i["name"] == "present"]
     assert item["record_path"] == str(present.record_path)
+    assert item["ref"] == f':network{{id="{present.id}"}}'

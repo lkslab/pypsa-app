@@ -62,7 +62,7 @@ afterEach(() => {
 })
 
 describe("useAgentTurn", () => {
-  it("folds deltas, tool calls and reports into ordered parts", () => {
+  it("folds deltas and tool calls into ordered parts", () => {
     vi.useFakeTimers()
     const { result } = renderHook(() => useAgentTurn("s1", "m1"))
     const source = MockEventSource.last()
@@ -73,7 +73,6 @@ describe("useAgentTurn", () => {
       source.emit("text-delta", { delta: "lo" })
       source.emit("tool-call", { id: "t1", name: "list_networks", args: { limit: 5 } })
       source.emit("tool-result", { id: "t1", name: "list_networks", summary: "2 networks" })
-      source.emit("report-created", { report_id: "r1", name: "Dispatch summary" })
       source.emit("text-delta", { delta: "Done." })
       vi.advanceTimersByTime(200)
     })
@@ -81,43 +80,9 @@ describe("useAgentTurn", () => {
     expect(result.current.parts).toEqual([
       { type: "text", text: "Hello" },
       { type: "tool-call", id: "t1", name: "list_networks", args: { limit: 5 }, summary: "2 networks" },
-      { type: "report-ref", report_id: "r1", name: "Dispatch summary" },
       { type: "text", text: "Done." },
     ])
     expect(result.current.status).toBe("streaming")
-  })
-
-  it("invalidates the saved report's query when a report-created event lands", () => {
-    vi.useFakeTimers()
-    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
-    const source = MockEventSource.last()
-
-    act(() => {
-      source.emitOpen()
-      source.emit("report-created", { report_id: "r1", name: "Dispatch summary" })
-      vi.advanceTimersByTime(200)
-    })
-
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: keys.report("r1") })
-    expect(result.current.parts).toEqual([
-      { type: "report-ref", report_id: "r1", name: "Dispatch summary" },
-    ])
-    invalidateSpy.mockRestore()
-  })
-
-  it("folds a run-created event into a run-ref part", () => {
-    vi.useFakeTimers()
-    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
-    const source = MockEventSource.last()
-
-    act(() => {
-      source.emitOpen()
-      source.emit("run-created", { run_id: "run-1", name: "cfg.yaml" })
-      vi.advanceTimersByTime(200)
-    })
-
-    expect(result.current.parts).toEqual([{ type: "run-ref", run_id: "run-1", name: "cfg.yaml" }])
   })
 
   it("folds a change-card event into a change-card part", () => {
@@ -274,6 +239,49 @@ describe("useAgentTurn", () => {
       { type: "custom-figure", figure_id: "fig1", project_id: "p1", title: "Final", directive: "::figure{id=fig1 project=p1}" },
     ])
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: keys.projectFigure("p1", "fig1") })
+    invalidateSpy.mockRestore()
+  })
+
+  it("invalidates the report cache when a save_report tool call settles", () => {
+    vi.useFakeTimers()
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+    const { result } = renderHook(() => useAgentTurn("s1", "m1"))
+    const source = MockEventSource.last()
+
+    act(() => {
+      source.emitOpen()
+      source.emit("tool-call", { id: "t1", name: "save_report", args: { name: "Renamed", markdown: "# Hi" } })
+      source.emit("tool-result", { id: "t1", name: "save_report", summary: '{"report_id": "r1", "name": "Renamed"}' })
+      vi.advanceTimersByTime(200)
+    })
+
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: keys.reportRoot() })
+    expect(result.current.parts).toEqual([
+      {
+        type: "tool-call",
+        id: "t1",
+        name: "save_report",
+        args: { name: "Renamed", markdown: "# Hi" },
+        summary: '{"report_id": "r1", "name": "Renamed"}',
+      },
+    ])
+    invalidateSpy.mockRestore()
+  })
+
+  it("does not invalidate the report cache for an unrelated tool call", () => {
+    vi.useFakeTimers()
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+    renderHook(() => useAgentTurn("s1", "m1"))
+    const source = MockEventSource.last()
+
+    act(() => {
+      source.emitOpen()
+      source.emit("tool-call", { id: "t1", name: "list_networks", args: {} })
+      source.emit("tool-result", { id: "t1", name: "list_networks", summary: "2 networks" })
+      vi.advanceTimersByTime(200)
+    })
+
+    expect(invalidateSpy).not.toHaveBeenCalledWith({ queryKey: keys.reportRoot() })
     invalidateSpy.mockRestore()
   })
 

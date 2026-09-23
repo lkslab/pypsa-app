@@ -1,7 +1,10 @@
 import { code } from "@streamdown/code"
-import { useEffect, useRef } from "react"
-import { Streamdown } from "streamdown"
+import { useEffect, useRef, type ReactNode } from "react"
+import { defaultRemarkPlugins, Streamdown, type ExtraProps } from "streamdown"
 import { cn } from "@/lib/utils"
+import { ReferenceChip } from "@/components/references/ReferenceChip"
+import { isRefKind } from "@/components/references/kinds"
+import { remarkEntityRefs } from "@/components/references/remark-entity-refs"
 
 // Shiki lives behind streamdown's code plugin since v2. Its default pair is
 // [github-light, github-dark] and every token carries both colors, so the
@@ -14,6 +17,27 @@ const controls = {
   code: { download: false },
   table: { copy: false, download: false, fullscreen: false },
 }
+
+// Replaces, not merges, streamdown's own remark pipeline (gfm + its code-meta
+// plugin) so `remarkEntityRefs` still turns `:run{…}` / `:network{…}` /
+// `:report{…}` directives into `entityRef` nodes on top of it.
+const remarkPlugins = [...Object.values(defaultRemarkPlugins), remarkEntityRefs]
+
+// `allowedTags` only takes effect while `rehypePlugins` stays the streamdown
+// default. Passing that prop here would silently drop entity-ref sanitization.
+const allowedTags = { "entity-ref": ["kind", "refid"] }
+
+/** The `entity-ref` custom element `remarkEntityRefs` produces, once sanitized back into
+ * JSX. Renders the chip for the three known kinds, falling back to its (normally absent)
+ * children otherwise, since the plugin only ever emits a known kind. */
+function EntityRefElement({ kind, refid, children }: Record<string, unknown> & ExtraProps) {
+  if (typeof kind === "string" && typeof refid === "string" && isRefKind(kind)) {
+    return <ReferenceChip kind={kind} id={refid} />
+  }
+  return <>{children as ReactNode}</>
+}
+
+const components = { "entity-ref": EntityRefElement }
 
 interface ResponseProps {
   children: string
@@ -59,6 +83,9 @@ function Response({ children, className }: ResponseProps) {
         lineNumbers={false}
         plugins={plugins}
         controls={controls}
+        remarkPlugins={remarkPlugins}
+        allowedTags={allowedTags}
+        components={components}
       >
         {children}
       </Streamdown>
