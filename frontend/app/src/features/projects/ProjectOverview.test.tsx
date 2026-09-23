@@ -328,29 +328,29 @@ describe("ProjectOverview", () => {
     expect(screen.queryByRole("heading", { name: "Alpha" })).not.toBeInTheDocument()
   })
 
-  it("shows New report for an editor", async () => {
+  it("shows Create report for an editor", async () => {
     fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
     renderOverview()
 
-    expect(await screen.findByRole("button", { name: "New report" })).toBeInTheDocument()
+    expect(await screen.findByRole("button", { name: "Create report" })).toBeInTheDocument()
   })
 
-  it("hides New report for a viewer", async () => {
+  it("hides Create report for a viewer", async () => {
     fetchStub.route(`/api/v1/projects/${ALPHA}`, project({ effective_role: "viewer" }))
     renderOverview()
 
     await screen.findByRole("heading", { name: "Alpha" })
-    expect(screen.queryByRole("button", { name: "New report" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Create report" })).not.toBeInTheDocument()
   })
 
-  it("shows New report for an editor even with an empty reports list", async () => {
+  it("shows Create report for an editor even with an empty reports list", async () => {
     fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
     fetchStub.route(`/api/v1/projects/${ALPHA}/contents`, EMPTY_CONTENTS)
     renderOverview()
 
     await screen.findByRole("heading", { name: "Alpha" })
     expect(screen.getByText("No reports yet")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "New report" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Create report" })).toBeInTheDocument()
   })
 
   // createProjectReport invalidates through the app's own singleton query
@@ -410,7 +410,7 @@ describe("ProjectOverview", () => {
       </MemoryRouter>,
     )
 
-    await userEvent.click(await screen.findByRole("button", { name: "New report" }))
+    await userEvent.click(await screen.findByRole("button", { name: "Create report" }))
 
     await waitFor(() => {
       const req = fetchStub.requests.find((r) => r.method === "POST" && r.path === "/api/v1/reports/")

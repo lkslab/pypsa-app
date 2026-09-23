@@ -329,7 +329,7 @@ export default function ProjectOverview({ projectId }: { projectId: string }) {
                 }}
               >
                 <Plus />
-                New report
+                Create report
               </Button>
             )
           }
