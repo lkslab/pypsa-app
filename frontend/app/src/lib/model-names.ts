@@ -4,6 +4,7 @@
  * groups rows off `splitModelId`, and the chat picker disambiguates its
  * options off `shortNames`.
  */
+import type { DeploymentMode } from "@/stores/auth"
 
 /** Everything before the last "/", "" when the id carries no provider prefix. */
 export function splitModelId(id: string): { prefix: string; name: string } {
@@ -37,4 +38,9 @@ export function shortNames(ids: readonly string[]): Record<string, string> {
     result[id] = suffix(segs, k)
   }
   return result
+}
+
+/** Where "Manage models…" sends an admin: the local Settings page has no Admin section. */
+export function modelsPath(deploymentMode: DeploymentMode): string {
+  return deploymentMode === "local" ? "/settings" : "/admin/models"
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { shortNames, splitModelId } from "./model-names"
+import { modelsPath, shortNames, splitModelId } from "./model-names"
 
 describe("splitModelId", () => {
   it("splits on the last slash", () => {
@@ -46,5 +46,15 @@ describe("shortNames", () => {
 
   it("returns the last segment for a set of one", () => {
     expect(shortNames(["openai/gpt-4o"])).toEqual({ "openai/gpt-4o": "gpt-4o" })
+  })
+})
+
+describe("modelsPath", () => {
+  it("sends a local-mode admin to Settings, which has no Admin section", () => {
+    expect(modelsPath("local")).toBe("/settings")
+  })
+
+  it("sends a server admin to the Admin > Models tab", () => {
+    expect(modelsPath("server")).toBe("/admin/models")
   })
 })
