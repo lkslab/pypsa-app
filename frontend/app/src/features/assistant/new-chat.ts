@@ -1,7 +1,7 @@
 /**
  * Cross-panel intent to start a new chat, for a trigger outside the assistant
  * panel (ProjectOverview's own Start chat action). Setting it and opening the
- * chat panel happen together, since a "New chat" request with the chat hidden
+ * chat panel happen together, since a New chat request with the chat hidden
  * would be lost.
  */
 import { create } from "zustand"

@@ -140,7 +140,7 @@ describe("relativeDateGroup", () => {
 describe("dayGroupLabel", () => {
   it("labels today and yesterday", () => {
     vi.useFakeTimers()
-    // Midday anchor so "yesterday" and "today" stay on their own calendar days.
+    // Midday anchor so yesterday and today stay on their own calendar days.
     vi.setSystemTime(new Date("2026-01-10T12:00:00Z"))
     expect(dayGroupLabel("2026-01-10T08:00:00Z")).toBe("Today")
     expect(dayGroupLabel("2026-01-09T08:00:00Z")).toBe("Yesterday")

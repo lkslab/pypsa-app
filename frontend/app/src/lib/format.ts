@@ -72,7 +72,7 @@ export function relativeDateGroup(iso: string): DateGroup {
   return "Older"
 }
 
-/** Calendar-day label for a grouped list: "Today", "Yesterday", else the day
+/** Calendar-day label for a grouped list, "Today", "Yesterday", or the day
  * as "MMM d", with the year appended ("MMM d, yyyy") outside the current
  * year. A future timestamp counts as today, as relativeDateGroup does. */
 export function dayGroupLabel(iso: string): string {

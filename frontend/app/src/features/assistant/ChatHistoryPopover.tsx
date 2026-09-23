@@ -51,7 +51,6 @@ export function ChatHistoryPopover({
     return q ? sessions.filter((s) => s.name.toLowerCase().includes(q)) : sessions
   }, [sessions, query])
 
-  // Highlight resets to the active row whenever the list opens or the filter changes.
   useEffect(() => {
     if (!open) return
     const index = filtered.findIndex((s) => s.id === activeId)
@@ -172,8 +171,8 @@ function HistoryRow({
 
   // The Actions menu stays mounted across the rename toggle (only its trigger
   // hides), since closing it in the same commit that mounts RenameInput races
-  // Base UI's own focus-restore against RenameInput's autoFocus and steals
-  // focus back, firing a spurious blur that cancels the rename immediately.
+  // Base UI's focus-restore against autoFocus and cancels the rename via a
+  // spurious blur.
   return (
     <li
       id={optionId(session.id)}
