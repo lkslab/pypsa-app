@@ -15,14 +15,15 @@ const CHIP_CLASS =
 export function SubagentChip({ part }: { part: SubagentRefPart }) {
   const activeProjectId = useTabStore((s) => s.activeProjectId)
   const openSubagent = useWorkspaceLayout((s) => s.openSubagent)
-  const envelope = parseEnvelope(part.envelope)
+  const envelope = parseEnvelope(part.envelope ?? {})
+  const sessionId = part.session_id
 
   return (
     <button
       type="button"
-      disabled={!activeProjectId}
+      disabled={!activeProjectId || !sessionId}
       onClick={() => {
-        if (activeProjectId) openSubagent(activeProjectId, part.session_id)
+        if (activeProjectId && sessionId) openSubagent(activeProjectId, sessionId)
       }}
       className={CHIP_CLASS}
     >

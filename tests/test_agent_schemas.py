@@ -256,6 +256,8 @@ def test_subagent_ref_part_roundtrip() -> None:
                 "type": "subagent-ref",
                 "session_id": "8a3a2e6e-0000-0000-0000-000000000000",
                 "name": "researcher",
+                "status": "finished",
+                "error": None,
                 "envelope": {
                     "output": "done",
                     "error": None,
@@ -263,6 +265,8 @@ def test_subagent_ref_part_roundtrip() -> None:
                     "input_tokens": 3,
                     "output_tokens": 4,
                 },
+                "started_at": "2026-01-01T00:00:00",
+                "finished_at": "2026-01-01T00:05:00",
             }
         ],
     }
@@ -271,6 +275,58 @@ def test_subagent_ref_part_roundtrip() -> None:
     assert part.type == "subagent-ref"
     assert part.name == "researcher"
     assert str(part.session_id) == "8a3a2e6e-0000-0000-0000-000000000000"
+    assert part.status == "finished"
+
+
+def test_subagent_ref_part_allows_null_session_id_and_envelope() -> None:
+    """An expired watch never learns the child session's outcome, so its
+    ref part carries no session id or envelope, just the collapsed status."""
+    raw = {
+        "version": 1,
+        "parts": [
+            {
+                "type": "subagent-ref",
+                "session_id": None,
+                "name": "researcher",
+                "status": "timed_out",
+                "error": None,
+                "envelope": None,
+                "started_at": "2026-01-01T00:00:00",
+                "finished_at": "2026-01-01T00:05:00",
+            }
+        ],
+    }
+    parsed = AgentMessageParts.model_validate(raw)
+    part = parsed.parts[0]
+    assert part.type == "subagent-ref"
+    assert part.session_id is None
+    assert part.envelope is None
+    assert part.status == "timed_out"
+
+
+def test_task_ref_part_roundtrip() -> None:
+    raw = {
+        "version": 1,
+        "parts": [
+            {
+                "type": "task-ref",
+                "task_id": "8a3a2e6e-0000-0000-0000-000000000000",
+                "name": "workspace clone",
+                "status": "failed",
+                "error": "boom",
+                "started_at": "2026-01-01T00:00:00",
+                "finished_at": "2026-01-01T00:05:00",
+            }
+        ],
+    }
+    parsed = AgentMessageParts.model_validate(raw)
+    part = parsed.parts[0]
+    assert part.type == "task-ref"
+    assert str(part.task_id) == "8a3a2e6e-0000-0000-0000-000000000000"
+    assert part.name == "workspace clone"
+    assert part.status == "failed"
+    assert part.error == "boom"
+    assert part.finished_at is not None
 
 
 def test_subagent_dispatch_request_requires_name_and_bounds_call_id() -> None:

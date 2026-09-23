@@ -10,7 +10,7 @@ faked so no real turn runs.
 from __future__ import annotations
 
 import uuid
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -1169,6 +1169,173 @@ def test_clear_subject_monitors_no_armed_rows_returns_zero(
     assert count == 0
 
 
+# --- _ref_part ---------------------------------------------------------
+
+
+def _monitor(
+    *,
+    kind: MonitorKind,
+    state: MonitorState,
+    outcome: dict[str, Any] | None,
+    name: str = "widget",
+    created_at: datetime | None = None,
+    settled_at: datetime | None = None,
+) -> AgentMonitor:
+    return AgentMonitor(
+        id=uuid.uuid4(),
+        session_id=uuid.uuid4(),
+        subject_id=uuid.uuid4(),
+        kind=kind,
+        name=name,
+        message="watching",
+        state=state,
+        outcome=outcome,
+        created_at=created_at or datetime(2026, 1, 1, tzinfo=UTC),
+        settled_at=settled_at,
+    )
+
+
+def test_ref_part_fired_task_success_yields_finished_status() -> None:
+    created = datetime(2026, 1, 1, tzinfo=UTC)
+    settled = datetime(2026, 1, 1, 0, 5, tzinfo=UTC)
+    monitor = _monitor(
+        kind=MonitorKind.TASK,
+        state=MonitorState.FIRED,
+        outcome={"state": "SUCCESS", "result": {"data": "ok"}},
+        created_at=created,
+        settled_at=settled,
+    )
+
+    part = resume_module._ref_part(monitor)
+
+    assert part == {
+        "type": "task-ref",
+        "task_id": str(monitor.subject_id),
+        "name": "widget",
+        "status": "finished",
+        "error": None,
+        "started_at": created.isoformat(),
+        "finished_at": settled.isoformat(),
+    }
+
+
+def test_ref_part_fired_task_failure_yields_failed_status_and_error() -> None:
+    monitor = _monitor(
+        kind=MonitorKind.TASK,
+        state=MonitorState.FIRED,
+        outcome={"state": "FAILURE", "error": "boom"},
+        settled_at=datetime(2026, 1, 1, tzinfo=UTC),
+    )
+
+    part = resume_module._ref_part(monitor)
+
+    assert part["status"] == "failed"
+    assert part["error"] == "boom"
+
+
+def test_ref_part_fired_task_result_error_status_also_yields_failed() -> None:
+    """A task can also fail through its result payload's own status field,
+    the same rule ``_task_outcome_text`` applies."""
+    monitor = _monitor(
+        kind=MonitorKind.TASK,
+        state=MonitorState.FIRED,
+        outcome={"state": "SUCCESS", "result": {"status": "error", "error": "nope"}},
+        settled_at=datetime(2026, 1, 1, tzinfo=UTC),
+    )
+
+    part = resume_module._ref_part(monitor)
+
+    assert part["status"] == "failed"
+
+
+def test_ref_part_expired_task_yields_timed_out_status_and_finished_at() -> None:
+    settled = datetime(2026, 1, 1, tzinfo=UTC)
+    monitor = _monitor(
+        kind=MonitorKind.TASK,
+        state=MonitorState.EXPIRED,
+        outcome={"expired": True, "state": "RUNNING"},
+        settled_at=settled,
+    )
+
+    part = resume_module._ref_part(monitor)
+
+    assert part["status"] == "timed_out"
+    assert part["error"] is None
+    assert part["finished_at"] == settled.isoformat()
+
+
+def test_ref_part_cleared_subagent_yields_cancelled_status_with_session_id() -> None:
+    child_id = uuid.uuid4()
+    monitor = _monitor(
+        kind=MonitorKind.SUBAGENT,
+        state=MonitorState.CLEARED,
+        outcome={"status": "cancelled", "child_session_id": str(child_id)},
+        settled_at=datetime(2026, 1, 1, tzinfo=UTC),
+    )
+
+    part = resume_module._ref_part(monitor)
+
+    assert part["type"] == "subagent-ref"
+    assert part["status"] == "cancelled"
+    assert part["session_id"] == str(child_id)
+    assert part["envelope"] is None
+
+
+def test_ref_part_expired_subagent_yields_timed_out_with_no_session_id() -> None:
+    monitor = _monitor(
+        kind=MonitorKind.SUBAGENT,
+        state=MonitorState.EXPIRED,
+        outcome={"expired": True, "status": "streaming"},
+        settled_at=datetime(2026, 1, 1, tzinfo=UTC),
+    )
+
+    part = resume_module._ref_part(monitor)
+
+    assert part["status"] == "timed_out"
+    assert part["session_id"] is None
+    assert part["envelope"] is None
+
+
+def test_ref_part_fired_subagent_envelope_error_yields_failed_status() -> None:
+    child_id = uuid.uuid4()
+    monitor = _monitor(
+        kind=MonitorKind.SUBAGENT,
+        state=MonitorState.FIRED,
+        outcome={
+            "status": "complete",
+            "child_session_id": str(child_id),
+            "envelope": {"error": "went wrong", "output": None},
+        },
+        settled_at=datetime(2026, 1, 1, tzinfo=UTC),
+    )
+
+    part = resume_module._ref_part(monitor)
+
+    assert part["status"] == "failed"
+    assert part["error"] == "went wrong"
+    assert part["session_id"] == str(child_id)
+
+
+def test_ref_part_run_monitor_yields_unchanged_run_ref_shape_in_every_state() -> None:
+    cases = [
+        (MonitorState.FIRED, {"status": "COMPLETED", "exit_code": 0}),
+        (MonitorState.EXPIRED, {"expired": True, "status": "RUNNING"}),
+        (MonitorState.CLEARED, {"status": "CANCELLED"}),
+    ]
+    for state, outcome in cases:
+        monitor = _monitor(
+            kind=MonitorKind.RUN, state=state, outcome=outcome, name="a.yaml"
+        )
+
+        part = resume_module._ref_part(monitor)
+
+        assert part == {
+            "type": "run-ref",
+            "run_id": str(monitor.subject_id),
+            "name": "a.yaml",
+        }
+
+
 # --- start_resume_turn ----------------------------------------------------
 
 
@@ -1444,6 +1611,7 @@ async def test_start_resume_turn_subagent_fired_inserts_ref_and_starts_turn(
     )
 
     await monitors_module.evaluate_monitors()
+    db.refresh(monitor)
     deliveries = monitors_module.claim_deliveries()
     assert len(deliveries) == 1
     delivery = deliveries[0]
@@ -1464,7 +1632,11 @@ async def test_start_resume_turn_subagent_fired_inserts_ref_and_starts_turn(
             "type": "subagent-ref",
             "session_id": str(child.id),
             "name": "researcher",
+            "status": "finished",
+            "error": None,
             "envelope": envelope,
+            "started_at": monitor.created_at.isoformat(),
+            "finished_at": monitor.settled_at.isoformat(),
         }
     ]
     assert len(calls) == 1

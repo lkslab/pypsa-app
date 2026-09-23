@@ -361,7 +361,11 @@ describe("subagent-ref chip", () => {
       type: "subagent-ref",
       session_id: sessionId,
       name: "Explore workflow",
+      status: error ? "failed" : "finished",
+      error,
       envelope: { output: null, error, requests: 1, input_tokens: 10, output_tokens: 5 },
+      started_at: "2026-01-01T00:00:00",
+      finished_at: "2026-01-01T00:05:00",
     }) as MessagePart
 
   it("shows the mark, name and Finished for a clean envelope", () => {
@@ -399,7 +403,11 @@ describe("event text suppression for subagent parts", () => {
           type: "subagent-ref",
           session_id: "child-2",
           name: "Task",
+          status: "finished",
+          error: null,
           envelope: { output: null, error: null, requests: 0, input_tokens: 0, output_tokens: 0 },
+          started_at: "2026-01-01T00:00:00",
+          finished_at: "2026-01-01T00:05:00",
         } as MessagePart,
       ]),
     )
@@ -419,7 +427,11 @@ describe("event text suppression for subagent parts", () => {
           type: "subagent-ref",
           session_id: "child-3",
           name: "Task",
+          status: "finished",
+          error: null,
           envelope: { output: null, error: null, requests: 0, input_tokens: 0, output_tokens: 0 },
+          started_at: "2026-01-01T00:00:00",
+          finished_at: "2026-01-01T00:05:00",
         } as MessagePart,
       ]),
     )

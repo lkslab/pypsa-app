@@ -506,6 +506,7 @@
          "run-ref": "#/components/schemas/RunRefPart",
          "subagent-input": "#/components/schemas/SubagentInputPart",
          "subagent-ref": "#/components/schemas/SubagentRefPart",
+         "task-ref": "#/components/schemas/TaskRefPart",
          "text": "#/components/schemas/TextPart",
          "tool-call": "#/components/schemas/ToolCallPart"
         },
@@ -523,6 +524,9 @@
         },
         {
          "$ref": "#/components/schemas/RunRefPart"
+        },
+        {
+         "$ref": "#/components/schemas/TaskRefPart"
         },
         {
          "$ref": "#/components/schemas/ChangeCardPart"
@@ -6514,20 +6518,72 @@
     "type": "object"
    },
    "SubagentRefPart": {
-    "description": "A dispatched subagent call as the parent session sees it, a link to\nthe child session plus the envelope it resumed with.",
+    "description": "A dispatched subagent call as the parent session sees it, a link to\nthe child session plus the envelope it resumed with.\n\n``session_id`` and ``envelope`` are null when the settled outcome carries\nneither (an expired watch never learned the child session's outcome).",
     "properties": {
      "envelope": {
-      "additionalProperties": true,
-      "title": "Envelope",
-      "type": "object"
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Envelope"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     },
+     "finished_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Finished At"
      },
      "name": {
       "title": "Name",
       "type": "string"
      },
      "session_id": {
-      "format": "uuid",
-      "title": "Session Id",
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Session Id"
+     },
+     "started_at": {
+      "format": "date-time",
+      "title": "Started At",
+      "type": "string"
+     },
+     "status": {
+      "enum": [
+       "finished",
+       "failed",
+       "timed_out",
+       "cancelled"
+      ],
+      "title": "Status",
       "type": "string"
      },
      "type": {
@@ -6540,7 +6596,11 @@
      "type",
      "session_id",
      "name",
-     "envelope"
+     "status",
+     "error",
+     "envelope",
+     "started_at",
+     "finished_at"
     ],
     "title": "SubagentRefPart",
     "type": "object"
@@ -6641,6 +6701,74 @@
      "status_url"
     ],
     "title": "TaskQueuedResponse",
+    "type": "object"
+   },
+   "TaskRefPart": {
+    "description": "A watched background task's settled outcome, as the parent session\nsees it, replayed as a chip instead of the model's own text.",
+    "properties": {
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     },
+     "finished_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Finished At"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "started_at": {
+      "format": "date-time",
+      "title": "Started At",
+      "type": "string"
+     },
+     "status": {
+      "enum": [
+       "finished",
+       "failed",
+       "timed_out",
+       "cancelled"
+      ],
+      "title": "Status",
+      "type": "string"
+     },
+     "task_id": {
+      "format": "uuid",
+      "title": "Task Id",
+      "type": "string"
+     },
+     "type": {
+      "const": "task-ref",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "type",
+     "task_id",
+     "name",
+     "status",
+     "error",
+     "started_at",
+     "finished_at"
+    ],
+    "title": "TaskRefPart",
     "type": "object"
    },
    "TaskStatusResponse": {
