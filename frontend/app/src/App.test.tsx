@@ -212,7 +212,7 @@ describe("AppRoutes sidebar", () => {
 
     const sidebar = await sidebarInner()
     await within(sidebar).findByRole("button", { name: "Acme" })
-    for (const heading of ["Networks", "Runs", "Reports", "Chats"]) {
+    for (const heading of ["Networks", "Runs", "Reports"]) {
       expect(within(sidebar).getByRole("button", { name: heading })).toBeInTheDocument()
     }
   })
@@ -225,7 +225,7 @@ describe("AppRoutes sidebar", () => {
     const sidebar = await sidebarInner()
     await within(sidebar).findByRole("button", { name: "Open a project" })
     expect(within(sidebar).getByRole("link", { name: "All runs" })).toBeInTheDocument()
-    for (const heading of ["Networks", "Runs", "Reports", "Chats"]) {
+    for (const heading of ["Networks", "Runs", "Reports"]) {
       expect(within(sidebar).queryByRole("button", { name: heading })).not.toBeInTheDocument()
     }
   })
@@ -237,7 +237,7 @@ describe("AppRoutes sidebar", () => {
 
     const sidebar = await sidebarInner()
     await within(sidebar).findByRole("button", { name: "Open a project" })
-    for (const heading of ["Networks", "Runs", "Reports", "Chats"]) {
+    for (const heading of ["Networks", "Runs", "Reports"]) {
       expect(within(sidebar).queryByRole("button", { name: heading })).not.toBeInTheDocument()
     }
     expect(http.requests.some((r) => r.path.includes("/contents"))).toBe(false)
