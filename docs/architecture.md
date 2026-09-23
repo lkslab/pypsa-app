@@ -45,7 +45,7 @@ PyPSA App
 - `projects.py`: Project routes. A project owns its contents, so deleting one takes them with it.
 - `reports.py`: Report CRUD.
 - `runs.py`: Workflow run routes.
-- `settings.py`: Agent LLM settings routes, scoped to the current user.
+- `settings.py`: The instance-wide assistant connection and its curated model catalogue.
 - `tasks.py`: Status and listing endpoints for background tasks
 - `version.py`: Version information endpoints
 - `workflows.py`: The curated workflow catalog, for the frontend's model dropdown
@@ -153,7 +153,7 @@ Pydantic schemas for API request/response models.
 - `project.py`: Project request and response schemas
 - `report.py`: Report schemas: metadata in the row, the markdown body in a workdir file.
 - `run.py`: Run response schemas
-- `settings.py`: Runtime settings request/response schemas.
+- `settings.py`: Instance-wide assistant connection and curated-model schemas.
 - `task.py`: Task response schemas
 - `version.py`: Version response schemas
 
@@ -164,9 +164,9 @@ Pydantic schemas for API request/response models.
 - `figure_bundles.py`: Custom figure bundles: `.pypsa-app/figures/<id>/` dirs holding `figure.json`, `generate.py` and `meta.json`, written and validated only by the api.
 - `figure_spec.py`: Validates a figure.json chart artifact: an ECharts option plus its datasets.
 - `record.py`: The app's only door to `datarecord`.
-- `refs.py`: Builders for inline reference directives like `:run{id="..."}`, distinct from the block `::plot{...}` directives in `services/plots/service.py`.
+- `refs.py`: Builders for inline reference directives like `:run{id="..."}`, distinct from the block `::plot{...}` directives in `services/plots/service.py`, plus `unresolved_entity_refs`, the db-backed resolver report.py's referee check injects to tell a written reference from a dangling one.
 - `report.py`: Reports: owns the row+file invariant, plus response assembly.
-- `runtime_settings.py`: Generic runtime settings store and agent LLM config resolution.
+- `runtime_settings.py`: Generic global key-value settings store.
 - `users.py`: Users service: admin list/stats/create/role/approve/reset/disable/enable/delete.
 
 ### src/pypsa_app/backend/services/agent
@@ -181,6 +181,7 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `errors.py`: Agent-session errors shared across modules that would otherwise cycle.
 - `figures.py`: Figures a turn drops into chat.
 - `history.py`: Turn a session's message log into the agent service's history entries.
+- `llm.py`: The instance-wide assistant connection and its curated model catalogue.
 - `monitors.py`: The monitor state machine (arm, evaluate, expire, claim).
 - `resume.py`: Deliver a settled monitor's outcome into its session as a fresh turn.
 - `session.py`: Agent session lifecycle outside the routes, so the project cascade can reuse it.
@@ -371,6 +372,6 @@ Transport implementations, process execution exposed eagerly, SSH and microVM wi
 - `projects`: The projects domain's public surface is the routed list page, the workdir tree, and the project data hooks. The project dialogs and the shell's project confirm stay off this barrel, reached only through the shell's own dynamic import() (AppDialogs.tsx), so that lazy chunk keeps splitting.
 - `reports`: The reports domain's public surface is the tab. The shell's report confirms stay off this barrel, reached only through AppDialogs.tsx's own dynamic import(), so that lazy chunk keeps splitting.
 - `runs`: The runs domain's public surface is the runs list page, the chip other domains embed, run-completion notices, and the dockable runs pane plus its auto-open hook. RunPage is reached only through EditorArea's own dynamic import, and the shell's run confirms stay off this barrel too, reached only through the shell's own dynamic import() (AppDialogs.tsx), so those lazy chunks keep splitting.
-- `settings`: The settings domain's public surface is the one routed page.
+- `settings`: The settings domain's public surface, the one routed page plus the assistant model panel it mounts in local mode (also mounted directly by Admin's Models tab).
 - `tables`: The tables domain's public surface is the lens the network lens toggle lazily mounts.
 - `workspace`: The workspace domain's public surface is the content page a workspace tab renders and the frame the app shell wraps around it. The routed shell stays off this barrel, reached only through App.tsx's own dynamic import(), so that lazy chunk keeps splitting.

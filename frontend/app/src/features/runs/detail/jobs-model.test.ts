@@ -63,7 +63,7 @@ describe("buildJobsView", () => {
           finished_at: null,
         },
       ],
-      rules: [{ rule: "solve", jobs: 1, completed: 0, failed: 0 }],
+      rules: [{ rule: "solve", jobs: 1, completed: 0, failed: 0, cached: 0 }],
       rulegraph: null,
     }
     const view = buildJobsView(data, NOW)
@@ -74,7 +74,7 @@ describe("buildJobsView", () => {
   it("yields a null-geometry view when no job has started", () => {
     const data: RunJobsResponse = {
       jobs: [{ snakemake_job_id: 1, rule: "solve", status: "QUEUED" }],
-      rules: [{ rule: "solve", jobs: 1, completed: 0, failed: 0 }],
+      rules: [{ rule: "solve", jobs: 1, completed: 0, failed: 0, cached: 0 }],
       rulegraph: null,
     }
     const view = buildJobsView(data, NOW)
@@ -94,7 +94,7 @@ describe("buildJobsView", () => {
           finished_at: "2026-01-01T00:00:00Z",
         },
       ],
-      rules: [{ rule: "solve", jobs: 1, completed: 1, failed: 0 }],
+      rules: [{ rule: "solve", jobs: 1, completed: 1, failed: 0, cached: 0 }],
       rulegraph: null,
     }
     const view = buildJobsView(data, NOW)
@@ -256,7 +256,7 @@ describe("peakMemory", () => {
   })
 
   it("is null with no benchmarks", () => {
-    expect(peakMemory([{ rule: "solve", jobs: 1, completed: 1, failed: 0 }])).toBeNull()
+    expect(peakMemory([{ rule: "solve", jobs: 1, completed: 1, failed: 0, cached: 0 }])).toBeNull()
   })
 })
 
@@ -266,7 +266,7 @@ describe("totalCpuSeconds", () => {
   })
 
   it("is null with none", () => {
-    expect(totalCpuSeconds([{ rule: "solve", jobs: 1, completed: 1, failed: 0 }])).toBeNull()
+    expect(totalCpuSeconds([{ rule: "solve", jobs: 1, completed: 1, failed: 0, cached: 0 }])).toBeNull()
   })
 })
 

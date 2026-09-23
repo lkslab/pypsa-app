@@ -17,6 +17,7 @@ from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
     DEFAULT_SESSION_NAME,
     AgentMessage,
+    AgentModel,
     AgentSession,
     Network,
     Project,
@@ -28,12 +29,14 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.schemas.agent import AgentSessionResponse
 from pypsa_app.backend.services import runtime_settings
+from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent.client import AgentServiceError, TurnEvent
 from pypsa_app.backend.services.agent.turns import TurnBuffer, TurnRegistry
 from pypsa_app.backend.services.projects.workdir import project_dir
 from pypsa_app.backend.services.projects.workspace import default_workflow_url
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.utils.agent_token import verify_turn_token
+from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 
@@ -49,11 +52,38 @@ def registry() -> TurnRegistry:
     return TurnRegistry()
 
 
+@pytest.fixture(autouse=True)
+def _isolate_discovery():
+    """Empty the discovery cache each side of a test. Deliberately no default
+    stub, since some tests below need the assistant unconfigured on purpose,
+    so readiness is opt-in per test through `_ready_model`."""
+    llm._discovery_cache.clear()
+    yield
+    llm._discovery_cache.clear()
+
+
+def _ready_model(db: Session, monkeypatch: pytest.MonkeyPatch, *ids: str) -> None:
+    """Resolve a connection and curate `ids` (one placeholder model by
+    default) as the fetched, enabled allowlist `_model_block` reads, the
+    precondition every payload-building test below needs before the model
+    block resolves instead of raising the 503 "no assistant model" error.
+    A no-op past the first call on a given db/test, so a test that runs
+    several turns through the same session can call it once per turn
+    without re-seeding the same rows.
+    """
+    resolved = ids or ("default-model",)
+    runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
+    stub_models_fetch(monkeypatch, {"data": [{"id": i} for i in resolved]})
+    if db.query(AgentModel).first() is None:
+        seed_agent_models(db, *resolved)
+
+
 async def test_two_registries_do_not_share_turns(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The reason for the move: no module-global dict to leak between instances."""
     test_user, session, msg = seed_streaming_message(db)
+    _ready_model(db, monkeypatch)
 
     async def fake_stream(payload):
         yield TurnEvent("text-delta", {"delta": "hi"})
@@ -154,22 +184,24 @@ def seed_first_exchange_session(
 
 
 def test_build_payload_app_base_url_falls_back_to_base_url(
-    monkeypatch: pytest.MonkeyPatch,
+    db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     monkeypatch.setattr(turns.settings, "agent_app_url", None)
     monkeypatch.setattr(turns.settings, "base_url", "http://localhost:5173")
-    payload = turns._build_payload(*_build_payload_args())
+    _ready_model(db, monkeypatch)
+    payload = turns._build_payload(*_build_payload_args(), db=db)
     assert payload["app"]["base_url"] == "http://localhost:5173"
 
 
 def test_build_payload_app_base_url_prefers_agent_app_url(
-    monkeypatch: pytest.MonkeyPatch,
+    db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     monkeypatch.setattr(turns.settings, "agent_app_url", "http://172.17.0.1:8000")
     monkeypatch.setattr(turns.settings, "base_url", "http://localhost:5173")
-    payload = turns._build_payload(*_build_payload_args())
+    _ready_model(db, monkeypatch)
+    payload = turns._build_payload(*_build_payload_args(), db=db)
     assert payload["app"]["base_url"] == "http://172.17.0.1:8000"
 
 
@@ -183,8 +215,7 @@ async def test_local_turn_payload_carries_the_request_url(
         (agent_router, AGENT_PREFIX), agent_service_secret="test-secret"
     )
     with new_session() as db:
-        runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
-        runtime_settings.set_value(db, runtime_settings.KEY_MODELS, "m1")
+        _ready_model(db, monkeypatch, "m1")
 
     captured: dict = {}
 
@@ -221,6 +252,7 @@ async def test_resume_turn_reuses_the_last_interactive_app_url(
     monkeypatch.setattr(turns.settings, "mode", "local")
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     test_user, session, msg = seed_streaming_message(db)
+    _ready_model(db, monkeypatch)
     resume_msg = AgentMessage(
         session_id=session.id, role="assistant", parts={}, status="streaming"
     )
@@ -266,17 +298,18 @@ def _build_payload_args() -> tuple:
 
 
 def test_build_payload_exec_absent_when_disabled(
-    monkeypatch: pytest.MonkeyPatch,
+    db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Server mode leaves exec off unless explicitly enabled.
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     monkeypatch.setattr(turns.settings, "mode", "server")
-    payload = turns._build_payload(*_build_payload_args())
+    _ready_model(db, monkeypatch)
+    payload = turns._build_payload(*_build_payload_args(), db=db)
     assert payload["exec"] is None
 
 
 def test_build_payload_exec_present_when_enabled(
-    monkeypatch: pytest.MonkeyPatch,
+    db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
     # Local mode defaults exec on.
@@ -290,7 +323,8 @@ def test_build_payload_exec_present_when_enabled(
         "default_workflow",
         "https://github.com/PyPSA/pypsa-eur",
     )
-    payload = turns._build_payload(*_build_payload_args())
+    _ready_model(db, monkeypatch)
+    payload = turns._build_payload(*_build_payload_args(), db=db)
     assert payload["exec"] == {
         "python": "/usr/bin/python3",
         "timeout": 120,
@@ -301,26 +335,33 @@ def test_build_payload_exec_present_when_enabled(
     assert payload["exec"]["default_repo_url"] == "https://github.com/PyPSA/pypsa-eur"
 
 
-def test_build_payload_carries_the_user_id(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_build_payload_carries_the_user_id(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    _ready_model(db, monkeypatch)
     _, _, user_id, history, project_id, workdir = _build_payload_args()
     payload = turns._build_payload(
-        uuid.uuid4(), uuid.uuid4(), user_id, history, project_id, workdir
+        uuid.uuid4(), uuid.uuid4(), user_id, history, project_id, workdir, db=db
     )
     assert payload["user_id"] == str(user_id)
 
 
 def test_build_payload_project_always_present(
-    monkeypatch: pytest.MonkeyPatch,
+    db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Every session lives in a project, so the block is never absent."""
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
-    payload = turns._build_payload(*_build_payload_args())
+    _ready_model(db, monkeypatch)
+    payload = turns._build_payload(*_build_payload_args(), db=db)
     assert payload["project"] is not None
 
 
-def test_build_payload_project_maps_fields(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_build_payload_project_maps_fields(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    _ready_model(db, monkeypatch)
     project_id = uuid.uuid4()
     payload = turns._build_payload(
         uuid.uuid4(),
@@ -330,6 +371,7 @@ def test_build_payload_project_maps_fields(monkeypatch: pytest.MonkeyPatch) -> N
         project_id,
         Path("/data/projects/x"),
         workflow_url="https://github.com/PyPSA/pypsa-eur",
+        db=db,
     )
     assert payload["project"] == {
         "project_id": str(project_id),
@@ -362,6 +404,7 @@ def test_build_payload_networks_lists_present_records_and_skips_missing(
     )
     db.add_all([present, missing])
     db.commit()
+    _ready_model(db, monkeypatch)
 
     payload = turns._build_payload(
         uuid.uuid4(),
@@ -378,105 +421,160 @@ def test_build_payload_networks_lists_present_records_and_skips_missing(
     ]
 
 
-def test_build_payload_model_resolution(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_build_payload_model_resolution(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
-    monkeypatch.setattr(turns.settings, "agent_llm_models", "default-model,other-model")
+    _ready_model(db, monkeypatch, "default-model", "other-model")
     args = _build_payload_args()
-    assert turns._build_payload(*args, model=None)["model"]["model"] == "default-model"
     assert (
-        turns._build_payload(*args, model="other-model")["model"]["model"]
+        turns._build_payload(*args, model=None, db=db)["model"]["model"]
+        == "default-model"
+    )
+    assert (
+        turns._build_payload(*args, model="other-model", db=db)["model"]["model"]
         == "other-model"
     )
     # A model removed from the allowlist degrades to the default.
-    stale = turns._build_payload(*args, model="retired-model")
+    stale = turns._build_payload(*args, model="retired-model", db=db)
     assert stale["model"]["model"] == "default-model"
 
 
+def test_build_payload_model_falls_back_for_an_enabled_but_vanished_model(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A session model with a curated, enabled row the last fetch stopped
+    returning degrades to the default too, the same as a model with no
+    row at all, since `allowed_models` filters both the same way."""
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
+    seed_agent_models(db, "default-model", "other-model")
+    # The endpoint no longer offers "other-model", though its row survives.
+    stub_models_fetch(monkeypatch, {"data": [{"id": "default-model"}]})
+    args = _build_payload_args()
+
+    payload = turns._build_payload(*args, model="other-model", db=db)
+
+    assert payload["model"]["model"] == "default-model"
+
+
+def test_build_payload_model_resolves_a_curated_model_when_the_fetch_fails(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failed `/models` fetch must not empty the allowlist a turn already
+    trusts, the session's curated, non-default model still resolves."""
+    monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-test")
+    seed_agent_models(db, "default-model", "other-model")
+    stub_models_fetch(monkeypatch)  # no payload -> every fetch fails
+    args = _build_payload_args()
+
+    payload = turns._build_payload(*args, model="other-model", db=db)
+
+    assert payload["model"]["model"] == "other-model"
+
+
 def test_build_payload_instructions_none_by_default(
-    monkeypatch: pytest.MonkeyPatch,
+    db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
-    payload = turns._build_payload(*_build_payload_args())
+    _ready_model(db, monkeypatch)
+    payload = turns._build_payload(*_build_payload_args(), db=db)
     assert payload["instructions"] is None
 
 
 def test_build_payload_instructions_forwarded(
-    monkeypatch: pytest.MonkeyPatch,
+    db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    _ready_model(db, monkeypatch)
     payload = turns._build_payload(
-        *_build_payload_args(), instructions="Answer in French."
+        *_build_payload_args(), instructions="Answer in French.", db=db
     )
     assert payload["instructions"] == "Answer in French."
 
 
 def test_build_payload_active_skill_none_by_default(
-    monkeypatch: pytest.MonkeyPatch,
+    db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
-    payload = turns._build_payload(*_build_payload_args())
+    _ready_model(db, monkeypatch)
+    payload = turns._build_payload(*_build_payload_args(), db=db)
     assert payload["active_skill"] is None
 
 
 def test_build_payload_active_skill_forwarded(
-    monkeypatch: pytest.MonkeyPatch,
+    db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
-    payload = turns._build_payload(*_build_payload_args(), active_skill="study")
+    _ready_model(db, monkeypatch)
+    payload = turns._build_payload(*_build_payload_args(), active_skill="study", db=db)
     assert payload["active_skill"] == "study"
 
 
-def test_build_payload_knowledge_root(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_build_payload_knowledge_root(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
-    payload = turns._build_payload(*_build_payload_args())
+    _ready_model(db, monkeypatch)
+    payload = turns._build_payload(*_build_payload_args(), db=db)
     assert payload["knowledge"] == {"root": str(turns.settings.knowledge_path)}
 
 
 def test_build_payload_monitors_none_by_default(
-    monkeypatch: pytest.MonkeyPatch,
+    db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
-    payload = turns._build_payload(*_build_payload_args())
+    _ready_model(db, monkeypatch)
+    payload = turns._build_payload(*_build_payload_args(), db=db)
     assert payload["monitors"] is None
 
 
-def test_build_payload_monitors_forwarded(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_build_payload_monitors_forwarded(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    _ready_model(db, monkeypatch)
     monitors = {"armed": [{"id": "m1"}], "notes": ["a note"]}
-    payload = turns._build_payload(*_build_payload_args(), monitors=monitors)
+    payload = turns._build_payload(*_build_payload_args(), monitors=monitors, db=db)
     assert payload["monitors"] == monitors
 
 
 def test_build_payload_no_subagent_key_by_default(
-    monkeypatch: pytest.MonkeyPatch,
+    db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Consultant payloads stay byte-identical, no `subagent` key, string prompt."""
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
-    payload = turns._build_payload(*_build_payload_args(), prompt="hi")
+    _ready_model(db, monkeypatch)
+    payload = turns._build_payload(*_build_payload_args(), prompt="hi", db=db)
     assert "subagent" not in payload
     assert payload["prompt"] == "hi"
 
 
 def test_build_payload_subagent_sets_block_and_prompt_none(
-    monkeypatch: pytest.MonkeyPatch,
+    db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    _ready_model(db, monkeypatch)
     subagent = {
         "name": "fixture_scout",
         "input": {"question": "q"},
         "call_id": "call-1",
         "depth": 1,
     }
-    payload = turns._build_payload(*_build_payload_args(), prompt="", subagent=subagent)
+    payload = turns._build_payload(
+        *_build_payload_args(), prompt="", subagent=subagent, db=db
+    )
     assert payload["subagent"] == subagent
     assert payload["prompt"] is None
 
 
 def test_build_payload_subagent_prompt_forwarded_when_present(
-    monkeypatch: pytest.MonkeyPatch,
+    db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A resumed child turn carries both a subagent block and a new prompt."""
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    _ready_model(db, monkeypatch)
     subagent = {
         "name": "fixture_scout",
         "input": {"question": "q"},
@@ -484,17 +582,20 @@ def test_build_payload_subagent_prompt_forwarded_when_present(
         "depth": 1,
     }
     payload = turns._build_payload(
-        *_build_payload_args(), prompt="continue", subagent=subagent
+        *_build_payload_args(), prompt="continue", subagent=subagent, db=db
     )
     assert payload["prompt"] == "continue"
 
 
-def test_build_payload_carries_message_id(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_build_payload_carries_message_id(
+    db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(turns.settings, "agent_service_secret", "test-secret")
+    _ready_model(db, monkeypatch)
     message_id = uuid.uuid4()
     _, _, user_id, history, project_id, workdir = _build_payload_args()
     payload = turns._build_payload(
-        uuid.uuid4(), message_id, user_id, history, project_id, workdir
+        uuid.uuid4(), message_id, user_id, history, project_id, workdir, db=db
     )
     assert payload["message_id"] == str(message_id)
 
@@ -681,6 +782,7 @@ async def test_start_turn_passes_session_project_into_payload(
     db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
 ) -> None:
     test_user, session, msg = seed_streaming_message(db)
+    _ready_model(db, monkeypatch)
     project = Project(
         name="p",
         workflow_url="https://github.com/PyPSA/pypsa-eur",
@@ -727,6 +829,7 @@ async def test_start_turn_passes_session_instructions_into_payload(
     db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
 ) -> None:
     test_user, session, msg = seed_streaming_message(db)
+    _ready_model(db, monkeypatch)
     session.instructions = "Answer in French."
     db.commit()
     db.refresh(session)
@@ -761,6 +864,7 @@ async def test_start_turn_passes_session_active_skill_into_payload(
     db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
 ) -> None:
     test_user, session, msg = seed_streaming_message(db)
+    _ready_model(db, monkeypatch)
     session.active_skill = "study"
     db.commit()
     db.refresh(session)
@@ -795,6 +899,7 @@ async def test_start_turn_passes_monitors_into_payload(
     db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
 ) -> None:
     test_user, session, msg = seed_streaming_message(db)
+    _ready_model(db, monkeypatch)
 
     captured: dict = {}
 
@@ -830,6 +935,7 @@ async def test_start_turn_with_subagent_sends_block_and_child_token(
     token minted for the child's own message id (the unchanged `mint_turn_token`
     call needs no new code to identify a child turn)."""
     test_user, session, msg = seed_streaming_message(db)
+    _ready_model(db, monkeypatch)
 
     captured: dict = {}
 
@@ -895,6 +1001,7 @@ async def test_run_turn_persists_message(
     )
     db.add(msg)
     db.commit()
+    _ready_model(db, monkeypatch)
 
     async def fake_stream(payload):
         yield TurnEvent("text-delta", {"delta": "Hel"})  # codespell:ignore hel
@@ -938,6 +1045,7 @@ async def test_run_turn_persists_figure_part(
     db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
 ) -> None:
     test_user, session, msg = seed_streaming_message(db)
+    _ready_model(db, monkeypatch)
 
     async def fake_stream(payload):
         yield TurnEvent(
@@ -985,6 +1093,7 @@ async def test_run_turn_persists_model_messages_and_cache_counts(
     db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
 ) -> None:
     test_user, session, msg = seed_streaming_message(db)
+    _ready_model(db, monkeypatch)
     recorded = [{"kind": "request", "parts": []}]
 
     async def fake_stream(payload):
@@ -1028,6 +1137,7 @@ async def test_subscriber_never_sees_the_history_event(
     db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
 ) -> None:
     test_user, session, msg = seed_streaming_message(db)
+    _ready_model(db, monkeypatch)
 
     async def fake_stream(payload):
         yield TurnEvent("text-delta", {"delta": "hi"})
@@ -1062,6 +1172,7 @@ async def test_upstream_done_not_duplicated(
 ) -> None:
     """An upstream `done` must reach subscribers exactly once, not twice."""
     test_user, session, msg = seed_streaming_message(db)
+    _ready_model(db, monkeypatch)
 
     async def fake_stream(payload):
         yield TurnEvent("text-delta", {"delta": "hi"})
@@ -1097,6 +1208,7 @@ async def test_done_is_emitted_only_after_the_row_is_persisted(
     complete by then: the upstream done is dropped, the runner persists, and
     only then appends its own terminal done."""
     test_user, session, msg = seed_streaming_message(db)
+    _ready_model(db, monkeypatch)
 
     async def fake_stream(payload):
         yield TurnEvent("text-delta", {"delta": "hi"})
@@ -1134,6 +1246,7 @@ async def test_persist_failure_still_cleans_up_registries(
 ) -> None:
     """A crash in persistence must not leak the task/buffer registries."""
     test_user, session, msg = seed_streaming_message(db)
+    _ready_model(db, monkeypatch)
 
     async def fake_stream(payload):
         yield TurnEvent("text-delta", {"delta": "hi"})
@@ -1218,7 +1331,8 @@ async def test_empty_model_list_ends_turn_with_service_error(
     """No configured model must refuse the turn instead of crashing on allowed[0]."""
     test_user, session, msg = seed_streaming_message(db)
 
-    monkeypatch.setattr(turns.settings, "agent_llm_models", "")
+    # No connection resolves (no api key, no saved/env base url) and nothing
+    # is curated, so `allowed_models` is empty with no fetch attempted.
     monkeypatch.setattr(
         "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
     )
@@ -1293,6 +1407,7 @@ async def test_generic_failure_message_is_truncated_and_typed(
 ) -> None:
     """A generic exception's message is capped at 500 chars and typed by class name."""
     test_user, session, msg = seed_streaming_message(db)
+    _ready_model(db, monkeypatch)
 
     async def fake_stream(payload):
         yield TurnEvent("text-delta", {"delta": "hi"})
@@ -1326,6 +1441,7 @@ async def test_generic_failure_message_is_truncated_and_typed(
 
 
 async def _run_stream(
+    db: Session,
     monkeypatch: pytest.MonkeyPatch,
     registry: TurnRegistry,
     session: AgentSession,
@@ -1334,6 +1450,7 @@ async def _run_stream(
     fake_stream,
 ) -> list[TurnEvent]:
     """Start a turn, drain its buffer, and return the replayed events."""
+    _ready_model(db, monkeypatch)
     monkeypatch.setattr(turns, "stream_turn", fake_stream)
     monkeypatch.setattr(
         "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
@@ -1375,7 +1492,9 @@ async def test_editing_turn_snapshots_tree_and_emits_change_card(
         yield TurnEvent("text-delta", {"delta": "edited"})
         yield TurnEvent("done", {})
 
-    events = await _run_stream(monkeypatch, registry, session, msg, user, fake_stream)
+    events = await _run_stream(
+        db, monkeypatch, registry, session, msg, user, fake_stream
+    )
 
     assert any(e.event == "change-card" for e in events)
 
@@ -1409,7 +1528,9 @@ async def test_no_change_turn_stores_tree_but_no_card(
         yield TurnEvent("text-delta", {"delta": "no edits"})
         yield TurnEvent("done", {})
 
-    events = await _run_stream(monkeypatch, registry, session, msg, user, fake_stream)
+    events = await _run_stream(
+        db, monkeypatch, registry, session, msg, user, fake_stream
+    )
 
     assert not any(e.event == "change-card" for e in events)
     db.expire_all()
@@ -1442,7 +1563,7 @@ async def test_consecutive_edits_chain_from_previous_tree(
         snakefile.write_text("rule all:\n    input: [1]\n")
         yield TurnEvent("done", {})
 
-    await _run_stream(monkeypatch, registry, session, msg1, user, stream1)
+    await _run_stream(db, monkeypatch, registry, session, msg1, user, stream1)
     db.expire_all()
     tree1 = db.get(AgentMessage, msg1.id).tree_sha
 
@@ -1452,7 +1573,7 @@ async def test_consecutive_edits_chain_from_previous_tree(
         snakefile.write_text("rule all:\n    input: [1, 2]\n")
         yield TurnEvent("done", {})
 
-    await _run_stream(monkeypatch, registry, session, msg2, user, stream2)
+    await _run_stream(db, monkeypatch, registry, session, msg2, user, stream2)
     db.expire_all()
     saved2 = db.get(AgentMessage, msg2.id)
     cards = [p for p in saved2.parts["parts"] if p["type"] == "change-card"]
@@ -1473,7 +1594,7 @@ async def test_session_without_a_clone_skips_snapshot(
         yield TurnEvent("done", {})
 
     events = await _run_stream(
-        monkeypatch, registry, session, msg, test_user, fake_stream
+        db, monkeypatch, registry, session, msg, test_user, fake_stream
     )
 
     assert not any(e.event == "change-card" for e in events)
@@ -1509,7 +1630,9 @@ async def test_snapshot_failure_never_fails_the_turn(
         yield TurnEvent("text-delta", {"delta": "hi"})
         yield TurnEvent("done", {})
 
-    events = await _run_stream(monkeypatch, registry, session, msg, user, fake_stream)
+    events = await _run_stream(
+        db, monkeypatch, registry, session, msg, user, fake_stream
+    )
 
     assert not any(e.event == "change-card" for e in events)
     db.expire_all()
@@ -1525,6 +1648,7 @@ async def test_double_cancel_does_not_abort_cleanup(
 ) -> None:
     """A second cancel() during cleanup must no-op instead of re-cancelling."""
     test_user, session, msg = seed_streaming_message(db)
+    _ready_model(db, monkeypatch)
 
     async def fake_stream(payload):
         yield TurnEvent("text-delta", {"delta": "Hel"})  # codespell:ignore hel
@@ -1575,6 +1699,7 @@ async def test_run_turn_titles_the_session_after_a_completed_first_reply(
     db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
 ) -> None:
     test_user, session, msg = seed_first_exchange_session(db)
+    _ready_model(db, monkeypatch)
 
     async def fake_stream(payload):
         yield TurnEvent("text-delta", {"delta": "It is 80 GW."})
@@ -1612,6 +1737,7 @@ async def test_run_turn_emits_done_before_a_slow_title_call_finishes(
     SSE client acts on `done` to finalize the message, and titling must never
     hold that signal open for a model round-trip."""
     test_user, session, msg = seed_first_exchange_session(db)
+    _ready_model(db, monkeypatch)
     proceed = asyncio.Event()
 
     async def fake_stream(payload):
@@ -1665,6 +1791,7 @@ async def test_run_turn_skips_titling_a_session_past_its_first_exchange(
     """A second turn's session already has 4 messages after this one lands,
     so `first_exchange` no longer matches and the client is never called."""
     test_user, session, first_msg = seed_first_exchange_session(db)
+    _ready_model(db, monkeypatch)
     first_msg.status = "complete"
     first_msg.parts = {
         "version": 1,
@@ -1722,6 +1849,7 @@ async def test_run_turn_skips_titling_a_subagent_child_session(
     """A subagent's own child session (`parent_message_id` set) is never
     auto-titled, `first_exchange` refuses it outright."""
     test_user, parent_session, parent_msg = seed_first_exchange_session(db)
+    _ready_model(db, monkeypatch)
     child = AgentSession(
         user_id=test_user.id,
         name=DEFAULT_SESSION_NAME,
@@ -1785,6 +1913,7 @@ async def test_run_turn_survives_a_failing_title_call(
     """A failing model call leaves the derived title untouched, logs a
     WARNING carrying the session id, and still lets `done` reach the buffer."""
     test_user, session, msg = seed_first_exchange_session(db)
+    _ready_model(db, monkeypatch)
 
     async def fake_stream(payload):
         yield TurnEvent("text-delta", {"delta": "It is 80 GW."})
@@ -1834,6 +1963,7 @@ async def test_run_turn_keeps_a_rename_committed_while_titling_is_in_flight(
     committed while the model call is still in flight wins over the generated
     title."""
     test_user, session, msg = seed_first_exchange_session(db)
+    _ready_model(db, monkeypatch)
     renamed = asyncio.Event()
 
     async def fake_stream(payload):
@@ -1881,6 +2011,7 @@ async def test_run_turn_skips_titling_after_an_errored_stream(
     db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
 ) -> None:
     test_user, session, msg = seed_first_exchange_session(db)
+    _ready_model(db, monkeypatch)
 
     async def fake_stream(payload):
         yield TurnEvent("error", {"kind": "internal", "message": "boom"})

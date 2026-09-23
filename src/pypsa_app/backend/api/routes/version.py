@@ -7,8 +7,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.__version__ import __version__
-from pypsa_app.backend.api.deps import get_current_user_optional, get_db
-from pypsa_app.backend.models import User
+from pypsa_app.backend.api.deps import get_db
 from pypsa_app.backend.schemas.version import (
     AuthCapabilities,
     SharingCapabilities,
@@ -64,10 +63,9 @@ def _sharing_capabilities() -> SharingCapabilities:
 @router.get("/")
 def get_version(
     db: Annotated[Session, Depends(get_db)],
-    user: Annotated[User | None, Depends(get_current_user_optional)],
 ) -> VersionResponse:
     """The single bootstrap payload the frontend branches on."""
-    agent = agent_capability(db, user.id if user is not None else None)
+    agent = agent_capability(db)
     return VersionResponse(
         version=__version__,
         pypsa_version=pypsa.__version__,

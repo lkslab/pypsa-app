@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0017
+Revision ID: 0020
 Revises:
-Create Date: 2026-09-22 02:43:09.166408
+Create Date: 2026-09-23 19:36:29.603193
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0017"
+revision: str = "0020"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -21,6 +21,22 @@ depends_on: str | Sequence[str] | None = None
 
 def upgrade() -> None:
     """Upgrade schema."""
+    op.create_table(
+        "agent_models",
+        sa.Column("id", sa.String(length=512), nullable=False),
+        sa.Column(
+            "is_default", sa.Boolean(), server_default=sa.false(), nullable=False
+        ),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(
+        "uq_agent_models_default",
+        "agent_models",
+        ["is_default"],
+        unique=True,
+        sqlite_where=sa.text("is_default = 1"),
+        postgresql_where=sa.text("is_default"),
+    )
     op.create_table(
         "projects",
         sa.Column("id", sa.Uuid(), nullable=False),
@@ -214,20 +230,6 @@ def upgrade() -> None:
     )
     op.create_index(
         op.f("ix_task_owners_user_id"), "task_owners", ["user_id"], unique=False
-    )
-    op.create_table(
-        "user_settings",
-        sa.Column("user_id", sa.Uuid(), nullable=False),
-        sa.Column("key", sa.String(length=128), nullable=False),
-        sa.Column("value", sa.Text(), nullable=False),
-        sa.Column(
-            "updated_at",
-            sa.TIMESTAMP(),
-            server_default=sa.text("(CURRENT_TIMESTAMP)"),
-            nullable=False,
-        ),
-        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
-        sa.PrimaryKeyConstraint("user_id", "key"),
     )
     op.create_table(
         "agent_sessions",
@@ -472,6 +474,10 @@ def upgrade() -> None:
         sa.Column("cpu_seconds", sa.Float(), nullable=True),
         sa.Column("io_in_mb", sa.Float(), nullable=True),
         sa.Column("io_out_mb", sa.Float(), nullable=True),
+        sa.Column(
+            "cache", sa.Enum("HIT", "STORED", name="run_job_cache"), nullable=True
+        ),
+        sa.Column("reason", sa.Text(), nullable=True),
         sa.ForeignKeyConstraint(["run_id"], ["runs.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint(

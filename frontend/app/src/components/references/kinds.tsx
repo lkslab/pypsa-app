@@ -12,7 +12,10 @@ import { NetworkCard, ReportCard, RunCard } from "./cards"
 
 export type RefKind = "run" | "network" | "report"
 
-const REF_KINDS: readonly RefKind[] = ["run", "network", "report"]
+/** The three entity kinds an inline `:kind{id="…"}` reference can name, shared with the
+ *  report editor's tokenizer (`entity-ref-node.ts`) and the assistant chat's
+ *  (`remark-entity-refs.ts`) so the kind grammar lives in one place. */
+export const REF_KINDS: readonly RefKind[] = ["run", "network", "report"]
 
 export function isRefKind(s: string): s is RefKind {
   return (REF_KINDS as readonly string[]).includes(s)

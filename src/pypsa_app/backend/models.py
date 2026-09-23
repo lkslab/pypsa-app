@@ -15,6 +15,7 @@ from sqlalchemy import (
     Enum,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Table,
@@ -28,7 +29,7 @@ from sqlalchemy.orm import (
     mapped_column,
     relationship,
 )
-from sqlalchemy.sql import false, func
+from sqlalchemy.sql import false, func, text
 
 from pypsa_app.backend.database import Base
 
@@ -565,6 +566,13 @@ class RunJobStatus(enum.StrEnum):
     FAILED = "FAILED"
 
 
+class RunJobCache(enum.StrEnum):
+    """Whether a completed job reused or populated Snakemake's job cache."""
+
+    HIT = "HIT"
+    STORED = "STORED"
+
+
 class RunJob(Base):
     """One Snakemake job within a run, projected from the launcher's event stream.
 
@@ -608,6 +616,10 @@ class RunJob(Base):
     cpu_seconds: Mapped[float | None] = mapped_column(Float)
     io_in_mb: Mapped[float | None] = mapped_column(Float)
     io_out_mb: Mapped[float | None] = mapped_column(Float)
+    cache: Mapped[RunJobCache | None] = mapped_column(
+        str_enum(RunJobCache, "run_job_cache"), nullable=True
+    )
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class Run(Base):
@@ -759,26 +771,30 @@ class RuntimeSetting(Base):
     )
 
 
-class UserSetting(Base):
-    """Per-user key-value settings, layered over the global RuntimeSetting store.
+class AgentModel(Base):
+    """One curated, enabled assistant model, id is the provider's own model id.
 
-    Lets each user set their own agent LLM config in server mode, where the
-    global store stays env-only. Resolution is per-user, then global, then env.
+    A disabled model has no row at all. Exactly one row is the default
+    whenever the table is non-empty, enforced by the partial unique index
+    below rather than in application code alone.
     """
 
-    __tablename__ = "user_settings"
-
-    user_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    __tablename__ = "agent_models"
+    __table_args__ = (
+        # SQLite has no bare-boolean predicate and needs `is_default = 1`, while
+        # Postgres accepts the bare column, hence two dialect-specific where clauses.
+        Index(
+            "uq_agent_models_default",
+            "is_default",
+            unique=True,
+            sqlite_where=text("is_default = 1"),
+            postgresql_where=text("is_default"),
+        ),
     )
-    key: Mapped[str] = mapped_column(String(128), primary_key=True)
-    value: Mapped[str] = mapped_column(Text, nullable=False)
-    updated_at: Mapped[datetime] = mapped_column(
-        TIMESTAMP,
-        default=utcnow,
-        onupdate=utcnow,
-        server_default=func.now(),
-        nullable=False,
+
+    id: Mapped[str] = mapped_column(String(512), primary_key=True)
+    is_default: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false(), nullable=False
     )
 
 
