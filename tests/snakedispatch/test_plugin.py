@@ -12,6 +12,7 @@ import pytest
 from snakemake_interface_logger_plugins import common
 from snakemake_interface_logger_plugins.registry.plugin import Plugin
 
+import snakedispatch.caching
 from snakedispatch.plugin import DEPLOYED_PLUGIN_PATH, plugin_source
 from snakedispatch.plugin.snakemake_logger_plugin_pypsa_app import (
     EVENT_NAMES,
@@ -23,6 +24,15 @@ from snakedispatch.wrapper import PLUGIN_MODULE
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+
+def test_output_cache_env_matches_snakedispatch_caching() -> None:
+    """The plugin can't import `snakedispatch` (see its module docstring), so it
+    duplicates `OUTPUT_CACHE_ENV` as a literal instead. Pin the two spellings
+    together so a rename on one side fails here instead of silently
+    classifying every job as `null` in KVM/integration runs only.
+    """
+    assert OUTPUT_CACHE_ENV == snakedispatch.caching.OUTPUT_CACHE_ENV
 
 
 def _record(event: str | None, **extra: object) -> logging.LogRecord:

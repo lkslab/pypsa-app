@@ -209,8 +209,12 @@ describe("JobsTab", () => {
 
     await screen.findByText("per_sample")
     // `1 cached` renders twice, in the header badge and the per_sample lane's
-    // cell, so the assertion below scopes into that lane's own <td>.
+    // cell, so the assertions below pin both: one outside any table cell
+    // (the header badge), one scoped into that lane's own <td>.
     expect(screen.getAllByText("1 cached")).toHaveLength(2)
+    expect(
+      screen.getAllByText("1 cached").find((el) => !el.closest("td")),
+    ).toBeDefined()
     expect(screen.getByRole("switch", { name: "Dim cached" })).toBeInTheDocument()
     expect(screen.getByText("2/2").closest("td")).toHaveTextContent("1 cached")
     expect(screen.getByText("Cached")).toBeInTheDocument()
