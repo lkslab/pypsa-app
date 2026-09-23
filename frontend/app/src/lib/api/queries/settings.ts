@@ -1,9 +1,10 @@
 /**
- * The assistant's LLM configuration.
+ * The assistant's LLM configuration: the instance-wide connection and its
+ * curated model catalogue.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { api, unwrap, type AgentLLMSettingsUpdate } from "../client"
+import { api, unwrap, type AgentLLMSettingsUpdate, type AgentModelUpdate } from "../client"
 import { keys } from "./keys"
 import { showApiError } from "./shared"
 
@@ -30,6 +31,48 @@ export function useUpdateAgentLLMSettings() {
       toast.success("Assistant settings saved")
       // The settings form itself reflects the saved values once it refetches.
       qc.invalidateQueries({ queryKey: keys.agentLLMSettings() })
+      // A base URL change drops every curated model, so the table must reload too.
+      qc.invalidateQueries({ queryKey: keys.agentModels() })
+      qc.invalidateQueries({ queryKey: keys.version() })
+    },
+    onError: showApiError,
+  })
+}
+
+/** The endpoint's model catalogue merged with the curated rows. */
+export function useAgentModels(refresh = false) {
+  return useQuery({
+    queryKey: keys.agentModels(),
+    queryFn: async () =>
+      unwrap(await api.GET("/api/v1/settings/agent-models", { params: { query: { refresh } } })),
+    staleTime: 60_000,
+  })
+}
+
+/**
+ * A one-off forced re-fetch of the endpoint's catalogue (bypassing the
+ * discovery cache), written straight into the `agentModels` cache entry so
+ * the table reflects it without a second round trip through `useAgentModels`.
+ */
+export function useRefreshAgentModels() {
+  const qc = useQueryClient()
+  return async () => {
+    const data = unwrap(
+      await api.GET("/api/v1/settings/agent-models", { params: { query: { refresh: true } } }),
+    )
+    qc.setQueryData(keys.agentModels(), data)
+  }
+}
+
+/** Enable, disable or star one model. */
+export function useUpdateAgentModel() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (body: AgentModelUpdate) =>
+      unwrap(await api.PATCH("/api/v1/settings/agent-models", { body })),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: keys.agentLLMSettings() })
+      qc.invalidateQueries({ queryKey: keys.agentModels() })
       qc.invalidateQueries({ queryKey: keys.version() })
     },
     onError: showApiError,

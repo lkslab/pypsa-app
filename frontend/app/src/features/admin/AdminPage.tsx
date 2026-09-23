@@ -11,8 +11,9 @@ import { NetworksTab } from "./tabs/NetworksTab"
 import { RunsTab } from "./tabs/RunsTab"
 import { BackendsTab } from "./tabs/BackendsTab"
 import { SessionsTab } from "./tabs/SessionsTab"
+import { ModelsTab } from "./tabs/ModelsTab"
 
-const RESOURCES = ["users", "projects", "networks", "runs", "backends", "sessions"] as const
+const RESOURCES = ["users", "projects", "networks", "runs", "backends", "sessions", "models"] as const
 type Resource = (typeof RESOURCES)[number]
 
 /** The same label capitalized in text rather than in CSS, for the tab title. */
@@ -48,7 +49,7 @@ export default function AdminPage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Administration</h1>
           <p className="text-sm text-muted-foreground">
-            Every account, project, network, run, backend and assistant session on this server.
+            Every account, project, network, run, backend, assistant session and model on this server.
           </p>
         </div>
 
@@ -92,6 +93,7 @@ export default function AdminPage() {
               <SessionsTab />
             </div>
           )}
+          {active === "models" && <ModelsTab />}
         </div>
       </div>
     </div>

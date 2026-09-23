@@ -372,7 +372,7 @@ Transport implementations, process execution exposed eagerly, SSH and microVM wi
 - `projects`: The projects domain's public surface is the routed list page, the workdir tree, and the project data hooks. The project dialogs and the shell's project confirm stay off this barrel, reached only through the shell's own dynamic import() (AppDialogs.tsx), so that lazy chunk keeps splitting.
 - `reports`: The reports domain's public surface is the tab. The shell's report confirms stay off this barrel, reached only through AppDialogs.tsx's own dynamic import(), so that lazy chunk keeps splitting.
 - `runs`: The runs domain's public surface is the runs list page, the chip other domains embed, and run-completion notices. The run tab is reached only through the workspace's own dynamic import (components/shell/editor-content.ts), and the shell's run confirms stay off this barrel too, reached only through the shell's own dynamic import() (AppDialogs.tsx), so those lazy chunks keep splitting.
-- `settings`: The settings domain's public surface is the one routed page.
+- `settings`: The settings domain's public surface: the one routed page, plus the assistant model panel it mounts in local mode (also mounted directly by Admin's Models tab).
 - `tables`: The tables domain's public surface is the lens the network lens toggle lazily mounts.
 - `tasks`: The tasks domain's public surface is the background-tasks tool the shell's popover opens.
 - `workspace`: The workspace domain's public surface is the content page a workspace tab renders and the frame the app shell wraps around it. The routed shell stays off this barrel, reached only through App.tsx's own dynamic import(), so that lazy chunk keeps splitting.
