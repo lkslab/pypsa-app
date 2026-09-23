@@ -6,6 +6,7 @@
  * the route's query string instead of tab state, and RunPage takes its
  * project and run ids as props rather than reading them off a tab.
  */
+import { useState } from "react"
 import { act, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter, useLocation } from "react-router"
 import { QueryClientProvider } from "@tanstack/react-query"
@@ -26,6 +27,7 @@ import {
 import { useRunConfig, useRunConfigDeviations } from "@/lib/api/queries"
 import { ApiError } from "@/lib/api/client"
 import type { ConfigDeviationsResponse } from "@/lib/api/client"
+import { DeleteRunConfirm } from "./confirms"
 import RunPage from "./RunPage"
 
 vi.mock("sonner", () => ({
@@ -388,6 +390,42 @@ describe("RunPage", () => {
 
     await userEvent.click(screen.getByRole("button", { name: /back to project/i }))
     await waitFor(() => expect(pathname()).toBe(`/projects/${PROJECT_ID}`))
+  })
+
+  it("lands on the gone state after deleting the run being viewed", async () => {
+    const { default: userEvent } = await import("@testing-library/user-event")
+    const client = setup({ runOverrides: { status: "COMPLETED" } })
+    await screen.findByText("pypsa-eur")
+
+    // The confirm dialog shares the page's own query client, the same as the
+    // real app does through its one QueryClientProvider. It closes itself on
+    // success (mirroring AppDialogs), which is what un-inerts the rest of the
+    // page for the "Back to project" assertion below.
+    function ConfirmHarness() {
+      const [open, setOpen] = useState(true)
+      if (!open) return null
+      return (
+        <DeleteRunConfirm
+          request={{ kind: "deleteRun", id: RUN_ID, label: "pypsa-eur" }}
+          onOpenChange={setOpen}
+        />
+      )
+    }
+    render(
+      <QueryClientProvider client={client}>
+        <ConfirmHarness />
+      </QueryClientProvider>,
+    )
+
+    http.reply({ message: "deleted" }, 200) // consumed by the DELETE call
+    // Consumed by the refetch the delete's cache reset triggers: the run is truly gone now.
+    http.route(`/api/v1/runs/${RUN_ID}`, { detail: "Run not found" }, 404)
+
+    await userEvent.click(screen.getByRole("button", { name: "Delete run" }))
+
+    expect(await screen.findByText(/could not load/i)).toBeInTheDocument()
+    expect(screen.getByText(/run not found/i)).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /back to project/i })).toBeInTheDocument()
   })
 
   it("renders no Output files card on the overview and never asks for an outputs list", async () => {
