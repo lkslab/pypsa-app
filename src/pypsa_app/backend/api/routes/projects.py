@@ -164,8 +164,12 @@ def get_project_contents(
     auth: Annotated[Authorized[Project], Depends(require_project())],
     db: Annotated[Session, Depends(get_db)],
 ) -> ProjectContentsResponse:
-    """Everything the project holds, as the delete dialog and outline need it."""
-    contents = project_contents(db, auth.model)
+    """Everything the project holds, as the delete dialog and outline need it.
+
+    Subagent child sessions are hidden here: they aren't a chat a user picks
+    from, only the cascade (``include_subagents`` default) needs to see them.
+    """
+    contents = project_contents(db, auth.model, include_subagents=False)
     return ProjectContentsResponse.model_validate(contents, from_attributes=True)
 
 
