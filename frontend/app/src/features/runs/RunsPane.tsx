@@ -44,12 +44,36 @@ type TabRun = Pick<
 /**
  * One tab. `run` comes from the polled project list when available; an id the
  * list no longer carries (opened a while ago, since scrolled off the page)
- * resolves itself with its own fetch instead of showing blank.
+ * resolves itself with its own fetch instead of showing blank. An id that no
+ * longer resolves at all (the run was deleted) renders as a closable "Unknown
+ * run" rather than a permanent, nameless, uncloseable tab.
  */
 function PaneTab({ id, run, onClose }: { id: string; run: TabRun | undefined; onClose: () => void }) {
   const fallback = useRun(run ? undefined : id)
   const r = run ?? fallback.data
-  if (!r) return <TabsTrigger value={id} disabled />
+  if (!r) {
+    if (fallback.isError) {
+      return (
+        <div className="relative flex items-center">
+          <TabsTrigger value={id} title="Unknown run" className="pr-6">
+            <span className="max-w-32 truncate text-muted-foreground">Unknown run</span>
+          </TabsTrigger>
+          <IconButton
+            label="Close unknown run"
+            size="icon-sm"
+            className="absolute right-0.5 size-5"
+            onClick={(e) => {
+              e.stopPropagation()
+              onClose()
+            }}
+          >
+            <X className="size-3" />
+          </IconButton>
+        </div>
+      )
+    }
+    return <TabsTrigger value={id} disabled aria-label="Loading run" />
+  }
 
   const terminal = isTerminalRun(r.status)
   const label = runLabel(r.configfile, r.workflow)
@@ -146,6 +170,7 @@ export function RunsPane({
   const activeFromList = activeId ? byId.get(activeId) : undefined
   const fallbackActive = useRun(activeId && !activeFromList ? activeId : undefined)
   const active = activeFromList ?? fallbackActive.data
+  const activeUnresolvable = !!activeId && !activeFromList && fallbackActive.isError
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-editor">
@@ -183,6 +208,10 @@ export function RunsPane({
         </div>
         {tabs.length === 0 ? (
           <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">No runs yet</div>
+        ) : activeUnresolvable ? (
+          <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
+            This run could not be loaded
+          </div>
         ) : (
           active && <PaneBody run={active} />
         )}

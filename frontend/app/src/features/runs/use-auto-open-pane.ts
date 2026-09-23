@@ -11,11 +11,15 @@ import { isTerminalRun, useProjectRuns } from "@/lib/api/queries"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 
 export function useAutoOpenRunsPane(projectId: string): void {
-  const { data } = useProjectRuns(projectId)
+  const { data, isPlaceholderData } = useProjectRuns(projectId)
   const seenRef = useRef<{ projectId: string; ids: Set<string> } | null>(null)
 
   useEffect(() => {
-    if (!data) return
+    // useRuns keeps the previous query's data as a placeholder while a new
+    // project's list is in flight. Seeding or detecting off that placeholder
+    // would use the wrong project's ids as this project's baseline, so wait
+    // for the project's own response before touching seenRef at all.
+    if (!data || isPlaceholderData) return
     if (!seenRef.current || seenRef.current.projectId !== projectId) {
       seenRef.current = { projectId, ids: new Set(data.data.map((r) => r.id)) }
       return
@@ -32,5 +36,5 @@ export function useAutoOpenRunsPane(projectId: string): void {
         openRunInPane(projectId, run.id)
       }
     }
-  }, [data, projectId])
+  }, [data, isPlaceholderData, projectId])
 }

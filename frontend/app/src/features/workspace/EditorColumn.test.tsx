@@ -135,6 +135,48 @@ describe("EditorColumn", () => {
     expect(screen.getAllByTestId("runs-pane").at(-1)).toHaveAttribute("data-maximized", "false")
   })
 
+  it("keeps a height dragged mid-session through maximize/restore, since EditorColumn itself never remounts", async () => {
+    const { default: userEvent } = await import("@testing-library/user-event")
+    useWorkspaceLayout.setState({ runs: true, sizes: {} })
+    render(<EditorColumn projectId={PROJECT_ID} />)
+
+    // The user drags the handle after mount; onLayoutChanged persists it.
+    const dragged = { sizes: [70, 30] }
+    act(() => {
+      useWorkspaceLayout.getState().setSizes("runs-pane", dragged)
+    })
+
+    await userEvent.click(screen.getByRole("button", { name: "Maximize" }))
+    await userEvent.click(screen.getByRole("button", { name: "Restore" }))
+
+    expect(screen.getByTestId("panel-group")).toHaveAttribute(
+      "data-default-layout",
+      JSON.stringify(dragged),
+    )
+  })
+
+  it("keeps a height dragged mid-session through Close pane/mod+J", async () => {
+    useWorkspaceLayout.setState({ runs: true, sizes: {} })
+    render(<EditorColumn projectId={PROJECT_ID} />)
+
+    const dragged = { sizes: [45, 55] }
+    act(() => {
+      useWorkspaceLayout.getState().setSizes("runs-pane", dragged)
+    })
+
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "j", ctrlKey: true, metaKey: true }))
+    })
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "j", ctrlKey: true, metaKey: true }))
+    })
+
+    expect(screen.getByTestId("panel-group")).toHaveAttribute(
+      "data-default-layout",
+      JSON.stringify(dragged),
+    )
+  })
+
   it("mod+J shows a closed pane and hides it again", () => {
     render(<EditorColumn projectId={PROJECT_ID} />)
     expect(screen.queryByTestId("runs-pane")).not.toBeInTheDocument()

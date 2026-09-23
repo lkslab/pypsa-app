@@ -23,9 +23,13 @@ export function EditorColumn({ projectId }: { projectId: string }) {
   const runsOpen = useWorkspaceLayout((s) => s.runs)
   const chatFill = useChatFill()
   const [maximized, setMaximized] = useState(false)
-  // Read at mount, mirroring WorkspaceSplit: a remount snaps to the latest
-  // dragged height instead of a stale closure.
-  const [layout] = useState(() => useWorkspaceLayout.getState().sizes[SURFACE] as Layout | undefined)
+  // Read fresh on every render, unlike WorkspaceSplit's mount-time useState:
+  // WorkspaceSplit itself remounts on its own state changes, but EditorColumn
+  // does not - only the ResizablePanelGroup below does (Close pane, mod+J,
+  // Maximize/Restore), and it only consults defaultLayout at its own mount.
+  // A stale mount-time value here would snap every reopen back to whatever
+  // was persisted when EditorColumn first mounted, dropping any later drag.
+  const layout = useWorkspaceLayout.getState().sizes[SURFACE] as Layout | undefined
 
   // mod+J toggles the pane, mirroring WorkspaceFrame's own mod+alt+B for chat.
   useEffect(() => {

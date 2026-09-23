@@ -258,4 +258,39 @@ describe("RunsPane", () => {
     expect(within(status).getByText("Completed")).toBeInTheDocument()
     expect(screen.getByRole("tab", { name: /ghost\.yaml/i })).toBeInTheDocument()
   })
+
+  it("gives the loading trigger of a not-yet-resolved tab an accessible name", () => {
+    const GONE_ID = "44444444-4444-4444-4444-444444444444"
+    useWorkspaceLayout.setState({
+      paneRuns: { [PROJECT_ID]: { active: GONE_ID, opened: [GONE_ID], dismissed: [] } },
+    })
+    http.route("/api/v1/runs/", { data: [], meta: LIST_META })
+    http.route(`/api/v1/runs/${GONE_ID}`, { detail: "Run not found" }, 404)
+    renderPane()
+
+    // Before the fetch settles, the tab is a real tab with a name, not a blank one.
+    expect(screen.getByRole("tab")).toHaveAccessibleName()
+  })
+
+  it("shows a closable Unknown run tab, and an explanatory body, for an opened run that no longer resolves", async () => {
+    const { default: userEvent } = await import("@testing-library/user-event")
+    const GONE_ID = "44444444-4444-4444-4444-444444444444"
+    useWorkspaceLayout.setState({
+      paneRuns: { [PROJECT_ID]: { active: GONE_ID, opened: [GONE_ID], dismissed: [] } },
+    })
+    http.route("/api/v1/runs/", { data: [], meta: LIST_META })
+    http.route(`/api/v1/runs/${GONE_ID}`, { detail: "Run not found" }, 404)
+    renderPane()
+
+    const tab = await screen.findByRole("tab", { name: /unknown run/i })
+    expect(tab).toBeInTheDocument()
+    // The body says so instead of rendering blank.
+    expect(await screen.findByText(/could not be loaded/i)).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole("button", { name: /close unknown run/i }))
+
+    await waitFor(() => expect(screen.queryByRole("tab")).not.toBeInTheDocument())
+    expect(screen.getByText("No runs yet")).toBeInTheDocument()
+    expect(useWorkspaceLayout.getState().paneRuns[PROJECT_ID]?.dismissed).toContain(GONE_ID)
+  })
 })
