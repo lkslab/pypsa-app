@@ -15,6 +15,7 @@ import pypsa_app.backend.services.agent.turns as turns
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
+    DEFAULT_SESSION_NAME,
     AgentMessage,
     AgentSession,
     Network,
@@ -27,7 +28,7 @@ from pypsa_app.backend.models import (
 )
 from pypsa_app.backend.schemas.agent import AgentSessionResponse
 from pypsa_app.backend.services import runtime_settings
-from pypsa_app.backend.services.agent.client import TurnEvent
+from pypsa_app.backend.services.agent.client import AgentServiceError, TurnEvent
 from pypsa_app.backend.services.agent.turns import TurnBuffer, TurnRegistry
 from pypsa_app.backend.services.projects.workdir import project_dir
 from pypsa_app.backend.services.projects.workspace import default_workflow_url
@@ -113,6 +114,37 @@ def seed_streaming_message(db: Session) -> tuple[User, AgentSession, AgentMessag
     session = AgentSession(user_id=test_user.id, name="x", project_id=project.id)
     db.add(session)
     db.flush()
+    msg = AgentMessage(
+        session_id=session.id, role="assistant", parts={}, status="streaming"
+    )
+    db.add(msg)
+    db.commit()
+    return test_user, session, msg
+
+
+def seed_first_exchange_session(
+    db: Session, user_text: str = "What is the peak load?"
+) -> tuple[User, AgentSession, AgentMessage]:
+    """A session shaped exactly like a fresh first exchange: one user message,
+    then a streaming assistant message, the session still under its app-set
+    default name."""
+    test_user = add_user(db)
+    project = Project(name="p")
+    project.members.append(ProjectMember(user_id=test_user.id, role=ProjectRole.OWNER))
+    db.add(project)
+    db.flush()
+    session = AgentSession(
+        user_id=test_user.id, name=DEFAULT_SESSION_NAME, project_id=project.id
+    )
+    db.add(session)
+    db.flush()
+    db.add(
+        AgentMessage(
+            session_id=session.id,
+            role="user",
+            parts={"version": 1, "parts": [{"type": "text", "text": user_text}]},
+        )
+    )
     msg = AgentMessage(
         session_id=session.id, role="assistant", parts={}, status="streaming"
     )
@@ -1543,3 +1575,294 @@ async def test_double_cancel_does_not_abort_cleanup(
     db.expire_all()
     saved = db.get(AgentMessage, msg.id)
     assert saved.status == "cancelled"
+
+
+async def test_run_turn_titles_the_session_after_a_completed_first_reply(
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
+) -> None:
+    test_user, session, msg = seed_first_exchange_session(db)
+
+    async def fake_stream(payload):
+        yield TurnEvent("text-delta", {"delta": "It is 80 GW."})
+        yield TurnEvent("done", {})
+
+    async def fake_request_title(payload):
+        return "Peak load analysis"
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+    monkeypatch.setattr(turns, "request_title", fake_request_title)
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+
+    registry.start(
+        session_id=session.id,
+        message_id=msg.id,
+        user_id=test_user.id,
+        history=[],
+        prompt="hi",
+        project_id=session.project_id,
+        workdir=Path("/data/x"),
+    )
+    await asyncio.wait_for(registry._tasks[msg.id], 5)
+
+    with new_session() as fresh:
+        saved_session = fresh.get(AgentSession, session.id)
+        assert saved_session.name == "Peak load analysis"
+
+
+async def test_run_turn_skips_titling_a_session_past_its_first_exchange(
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
+) -> None:
+    """A second turn's session already has 4 messages after this one lands,
+    so `first_exchange` no longer matches and the client is never called."""
+    test_user, session, first_msg = seed_first_exchange_session(db)
+    first_msg.status = "complete"
+    first_msg.parts = {
+        "version": 1,
+        "parts": [{"type": "text", "text": "It is 80 GW."}],
+    }
+    db.add(
+        AgentMessage(
+            session_id=session.id,
+            role="user",
+            parts={"version": 1, "parts": [{"type": "text", "text": "and now?"}]},
+        )
+    )
+    second_msg = AgentMessage(
+        session_id=session.id, role="assistant", parts={}, status="streaming"
+    )
+    db.add(second_msg)
+    db.commit()
+
+    async def fake_stream(payload):
+        yield TurnEvent("text-delta", {"delta": "Anything else?"})
+        yield TurnEvent("done", {})
+
+    calls: list[dict] = []
+
+    async def fake_request_title(payload):
+        calls.append(payload)
+        return "Should never be used"
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+    monkeypatch.setattr(turns, "request_title", fake_request_title)
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+
+    registry.start(
+        session_id=session.id,
+        message_id=second_msg.id,
+        user_id=test_user.id,
+        history=[],
+        prompt="anything else?",
+        project_id=session.project_id,
+        workdir=Path("/data/x"),
+    )
+    await asyncio.wait_for(registry._tasks[second_msg.id], 5)
+
+    assert calls == []
+    with new_session() as fresh:
+        saved_session = fresh.get(AgentSession, session.id)
+        assert saved_session.name == DEFAULT_SESSION_NAME
+
+
+async def test_run_turn_skips_titling_a_subagent_child_session(
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
+) -> None:
+    """A subagent's own child session (`parent_message_id` set) is never
+    auto-titled: `first_exchange` refuses it outright."""
+    test_user, parent_session, parent_msg = seed_first_exchange_session(db)
+    child = AgentSession(
+        user_id=test_user.id,
+        name=DEFAULT_SESSION_NAME,
+        project_id=parent_session.project_id,
+        parent_message_id=parent_msg.id,
+    )
+    db.add(child)
+    db.flush()
+    db.add(
+        AgentMessage(
+            session_id=child.id,
+            role="user",
+            parts={"version": 1, "parts": [{"type": "text", "text": "spawned"}]},
+        )
+    )
+    child_msg = AgentMessage(
+        session_id=child.id, role="assistant", parts={}, status="streaming"
+    )
+    db.add(child_msg)
+    db.commit()
+
+    async def fake_stream(payload):
+        yield TurnEvent("text-delta", {"delta": "child reply"})
+        yield TurnEvent("done", {})
+
+    calls: list[dict] = []
+
+    async def fake_request_title(payload):
+        calls.append(payload)
+        return "Should never be used"
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+    monkeypatch.setattr(turns, "request_title", fake_request_title)
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+
+    registry.start(
+        session_id=child.id,
+        message_id=child_msg.id,
+        user_id=test_user.id,
+        history=[],
+        prompt="spawned",
+        project_id=child.project_id,
+        workdir=Path("/data/x"),
+    )
+    await asyncio.wait_for(registry._tasks[child_msg.id], 5)
+
+    assert calls == []
+    with new_session() as fresh:
+        saved_child = fresh.get(AgentSession, child.id)
+        assert saved_child.name == DEFAULT_SESSION_NAME
+
+
+async def test_run_turn_survives_a_failing_title_call(
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    registry: TurnRegistry,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A failing model call leaves the derived title untouched, logs a
+    WARNING carrying the session id, and still lets `done` reach the buffer."""
+    test_user, session, msg = seed_first_exchange_session(db)
+
+    async def fake_stream(payload):
+        yield TurnEvent("text-delta", {"delta": "It is 80 GW."})
+        yield TurnEvent("done", {})
+
+    async def fake_request_title(payload):
+        raise AgentServiceError(503, "Agent service is unreachable")
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+    monkeypatch.setattr(turns, "request_title", fake_request_title)
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+
+    registry.start(
+        session_id=session.id,
+        message_id=msg.id,
+        user_id=test_user.id,
+        history=[],
+        prompt="hi",
+        project_id=session.project_id,
+        workdir=Path("/data/x"),
+    )
+    task = registry._tasks[msg.id]
+    buffer = registry.get_buffer(msg.id)
+    with caplog.at_level("WARNING"):
+        events = [event async for event in buffer.subscribe()]
+        await asyncio.wait_for(task, 5)
+
+    assert [e.event for e in events] == ["text-delta", "done"]
+    assert any(
+        r.levelname == "WARNING"
+        and r.getMessage() == "Session title failed"
+        and r.session_id == str(session.id)
+        for r in caplog.records
+    )
+
+    with new_session() as fresh:
+        saved_session = fresh.get(AgentSession, session.id)
+        assert saved_session.name == DEFAULT_SESSION_NAME
+
+
+async def test_run_turn_keeps_a_rename_committed_while_titling_is_in_flight(
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
+) -> None:
+    """`apply_generated_title` re-reads the session at write time, so a rename
+    committed while the model call is still in flight wins over the generated
+    title."""
+    test_user, session, msg = seed_first_exchange_session(db)
+    renamed = asyncio.Event()
+
+    async def fake_stream(payload):
+        yield TurnEvent("text-delta", {"delta": "It is 80 GW."})
+        yield TurnEvent("done", {})
+
+    async def fake_request_title(payload):
+        await renamed.wait()
+        return "Peak load analysis"
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+    monkeypatch.setattr(turns, "request_title", fake_request_title)
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+
+    registry.start(
+        session_id=session.id,
+        message_id=msg.id,
+        user_id=test_user.id,
+        history=[],
+        prompt="hi",
+        project_id=session.project_id,
+        workdir=Path("/data/x"),
+    )
+    task = registry._tasks[msg.id]
+
+    # Let the task actually reach the blocking await inside fake_request_title
+    # before renaming, so the rename genuinely lands while the model call is
+    # still in flight rather than merely before the task ever started.
+    await asyncio.sleep(0.01)
+    with new_session() as renaming:
+        renamed_session = renaming.get(AgentSession, session.id)
+        renamed_session.name = "My study"
+        renaming.commit()
+    renamed.set()
+
+    await asyncio.wait_for(task, 5)
+
+    with new_session() as fresh:
+        saved_session = fresh.get(AgentSession, session.id)
+        assert saved_session.name == "My study"
+
+
+async def test_run_turn_skips_titling_after_an_errored_stream(
+    db: Session, monkeypatch: pytest.MonkeyPatch, registry: TurnRegistry
+) -> None:
+    test_user, session, msg = seed_first_exchange_session(db)
+
+    async def fake_stream(payload):
+        yield TurnEvent("error", {"kind": "internal", "message": "boom"})
+        yield TurnEvent("done", {})
+
+    calls: list[dict] = []
+
+    async def fake_request_title(payload):
+        calls.append(payload)
+        return "Should never be used"
+
+    monkeypatch.setattr(turns, "stream_turn", fake_stream)
+    monkeypatch.setattr(turns, "request_title", fake_request_title)
+    monkeypatch.setattr(
+        "pypsa_app.backend.settings.settings.agent_service_secret", "test-secret"
+    )
+
+    registry.start(
+        session_id=session.id,
+        message_id=msg.id,
+        user_id=test_user.id,
+        history=[],
+        prompt="hi",
+        project_id=session.project_id,
+        workdir=Path("/data/x"),
+    )
+    await asyncio.wait_for(registry._tasks[msg.id], 5)
+
+    assert calls == []
+    with new_session() as fresh:
+        saved_session = fresh.get(AgentSession, session.id)
+        assert saved_session.name == DEFAULT_SESSION_NAME

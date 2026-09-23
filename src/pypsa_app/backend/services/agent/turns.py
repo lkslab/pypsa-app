@@ -14,15 +14,19 @@ import logging
 import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy.orm import Session
+
+if TYPE_CHECKING:
+    from pypsa_app.backend.services.agent.session import FirstExchange
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import AgentMessage, AgentSession, Network, utcnow
 from pypsa_app.backend.services.agent.client import (
     AgentServiceError,
     TurnEvent,
+    request_title,
     stream_turn,
 )
 from pypsa_app.backend.services.projects.git import (
@@ -38,6 +42,8 @@ from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 
 logger = logging.getLogger(__name__)
+
+TITLE_TIMEOUT: float = 15.0
 
 
 class TurnBuffer:
@@ -364,6 +370,7 @@ async def _run_turn(  # noqa: PLR0913 keyword-only turn context threaded to the 
 ) -> None:
     acc = _PartsAccumulator()
     cancelled = False
+    payload: dict[str, Any] | None = None
     try:
         # A short-lived session just to resolve the LLM config in local mode.
         # Off the event loop, since resolution may fetch the provider's models.
@@ -443,6 +450,12 @@ async def _run_turn(  # noqa: PLR0913 keyword-only turn context threaded to the 
                     "Failed to persist agent turn",
                     extra={"message_id": str(message_id)},
                 )
+            if (
+                payload is not None
+                and acc.status == "complete"
+                and any(p["type"] == "text" and p["text"] for p in acc.parts)
+            ):
+                await _title_session(session_id, payload["model"])
             await buffer.append(TurnEvent("done", {}))
             await buffer.close()
         finally:
@@ -527,6 +540,57 @@ def snapshot_turn(
         "from_tree": from_tree,
         "to_tree": to_tree,
     }
+
+
+def _first_exchange_in_session(session_id: uuid.UUID) -> "FirstExchange | None":
+    """Open its own session since it runs in a worker thread, mirroring
+    `snapshot_turn`.
+
+    Imports `session.py` lazily: that module's own import chain (through
+    `monitors` -> `bundle` -> `runs.dispatch` -> `tasks`) reaches back into
+    this module at module load time, so a module-level import here would
+    cycle.
+    """
+    from pypsa_app.backend.services.agent.session import first_exchange  # noqa: PLC0415
+
+    with new_session() as db:
+        return first_exchange(db, session_id)
+
+
+async def _title_session(session_id: uuid.UUID, model_block: dict[str, Any]) -> None:
+    """Generate and apply a session title, never delaying or failing the turn.
+
+    Best-effort: any exception, including a timeout or a request failure, is
+    swallowed with a WARNING carrying the session id.
+    """
+    try:
+        exchange = await asyncio.to_thread(_first_exchange_in_session, session_id)
+        if exchange is None:
+            return
+        async with asyncio.timeout(TITLE_TIMEOUT):
+            title = await request_title(
+                {
+                    "model": model_block,
+                    "user_text": exchange.user_text,
+                    "assistant_text": exchange.assistant_text,
+                }
+            )
+
+        def _apply() -> bool:
+            from pypsa_app.backend.services.agent.session import (  # noqa: PLC0415
+                apply_generated_title,
+            )
+
+            with new_session() as db:
+                return apply_generated_title(db, session_id, title)
+
+        await asyncio.to_thread(_apply)
+    except Exception:
+        logger.warning(
+            "Session title failed",
+            extra={"session_id": str(session_id)},
+            exc_info=True,
+        )
 
 
 def _persist(message_id: uuid.UUID, acc: _PartsAccumulator) -> None:
