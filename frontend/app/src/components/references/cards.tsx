@@ -21,8 +21,8 @@ function KvRow({ label, children }: { label: string; children: ReactNode }) {
 
 function CardTitle({ icon, label }: { icon: ReactNode; label: string }) {
   return (
-    <div className="flex items-center gap-1.5 truncate font-medium">
-      {icon}
+    <div className="flex items-center gap-1.5 font-medium">
+      <span className="shrink-0">{icon}</span>
       <span className="truncate">{label}</span>
     </div>
   )
@@ -82,9 +82,11 @@ export function NetworkCard({ entity: network }: { entity: NetworkResponse }) {
         {totalComponents != null && <KvRow label="Components">{totalComponents}</KvRow>}
         {network.source_run_id && (
           <KvRow label="From run">
-            {sourceRun.data
-              ? (sourceRun.data.configfile ?? runLabel(undefined, sourceRun.data.workflow))
-              : "…"}
+            {sourceRun.isPending
+              ? "…"
+              : sourceRun.data
+                ? (sourceRun.data.configfile ?? runLabel(undefined, sourceRun.data.workflow))
+                : "not found"}
           </KvRow>
         )}
       </div>
@@ -93,18 +95,15 @@ export function NetworkCard({ entity: network }: { entity: NetworkResponse }) {
 }
 
 /** A qualifying markdown line is non-empty and not a heading or a directive. */
-function excerptLine(markdown: string): string | undefined {
-  return markdown
-    .split("\n")
-    .map((line) => line.trim())
-    .find((line) => line.length > 0 && !line.startsWith("#") && !line.startsWith("::"))
+function excerptLine(lines: string[]): string | undefined {
+  return lines.find((line) => line.length > 0 && !line.startsWith("#") && !line.startsWith("::"))
 }
 
 export function ReportCard({ entity: report }: { entity: ReportResponse }) {
   const lines = report.markdown.split("\n").map((line) => line.trim())
   const sections = lines.filter((line) => line.startsWith("## ")).length
   const figures = lines.filter((line) => line.startsWith("::plot") || line.startsWith("::figure")).length
-  const excerpt = excerptLine(report.markdown)
+  const excerpt = excerptLine(lines)
 
   return (
     <>
