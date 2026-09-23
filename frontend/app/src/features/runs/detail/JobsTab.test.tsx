@@ -202,4 +202,53 @@ describe("JobsTab", () => {
       screen.getByText(/Snakemake 8 or a run that never started/),
     ).toBeInTheDocument()
   })
+
+  it("shows a cached badge and the Dim cached switch, and the per_sample lane's cached count", async () => {
+    http.route(`/api/v1/runs/${RUN_ID}/jobs`, RUN_JOBS)
+    renderTab()
+
+    await screen.findByText("per_sample")
+    // `1 cached` renders twice, in the header badge and the per_sample lane's
+    // cell, so the assertions below pin both: one outside any table cell
+    // (the header badge), one scoped into that lane's own <td>.
+    expect(screen.getAllByText("1 cached")).toHaveLength(2)
+    expect(
+      screen.getAllByText("1 cached").find((el) => !el.closest("td")),
+    ).toBeDefined()
+    expect(screen.getByRole("switch", { name: "Dim cached" })).toBeInTheDocument()
+    expect(screen.getByText("2/2").closest("td")).toHaveTextContent("1 cached")
+    expect(screen.getByText("Cached")).toBeInTheDocument()
+  })
+
+  it("hides the cached badge and switch when no rule has any cached job", async () => {
+    const jobs = {
+      ...RUN_JOBS,
+      jobs: RUN_JOBS.jobs.map((job) => ({ ...job, cache: null, reason: null })),
+      rules: RUN_JOBS.rules.map((rule) => ({ ...rule, cached: 0 })),
+    }
+    http.route(`/api/v1/runs/${RUN_ID}/jobs`, jobs)
+    renderTab()
+
+    await screen.findByText("per_sample")
+    expect(screen.queryByText(/cached$/)).not.toBeInTheDocument()
+    expect(screen.queryByRole("switch", { name: "Dim cached" })).not.toBeInTheDocument()
+  })
+
+  it("draws the cache-hit job's bar hollow, marks its label, and dims it only once toggled", async () => {
+    http.route(`/api/v1/runs/${RUN_ID}/jobs`, RUN_JOBS)
+    const { default: userEvent } = await import("@testing-library/user-event")
+    renderTab()
+    await screen.findByText("per_sample")
+
+    const hitBar = screen.getByRole("button", { name: /sample=a.*cached$/ })
+    const storedBar = screen.getByRole("button", { name: /sample=b/ })
+    expect(hitBar.className).toContain("border-primary")
+    expect(hitBar.className).not.toContain("opacity-30")
+    expect(storedBar.className).not.toContain("opacity-30")
+
+    await userEvent.click(screen.getByRole("switch", { name: "Dim cached" }))
+
+    expect(hitBar.className).toContain("opacity-30")
+    expect(storedBar.className).not.toContain("opacity-30")
+  })
 })

@@ -89,19 +89,36 @@ function TimeAxis({
   )
 }
 
-function JobBar({ job, view, now, onSelectJob }: { job: RunJob; view: JobsView; now: number; onSelectJob: (id: number) => void }) {
+function JobBar({
+  job,
+  view,
+  now,
+  dimCached,
+  onSelectJob,
+}: {
+  job: RunJob
+  view: JobsView
+  now: number
+  dimCached: boolean
+  onSelectJob: (id: number) => void
+}) {
   const geometry = barGeometry(job, view.domain, now)
   if (!geometry) return null
 
+  const isHit = job.cache === "HIT"
   const wildcards = formatWildcards(job.wildcards) ?? "no wildcards"
   const duration = formatSeconds(jobDuration(job, now))
   const memory = formatMb(requestedMb(job))
-  const label = `${job.rule} · ${wildcards} · ${duration} · ${memory}`
+  const label = `${job.rule} · ${wildcards} · ${duration} · ${memory}${isHit ? " · cached" : ""}`
 
   return (
     <button
       type="button"
-      className={cn("absolute inset-y-1 min-w-1.5 rounded-xs", STATUS_BAR[job.status])}
+      className={cn(
+        "absolute inset-y-1 min-w-1.5 rounded-xs",
+        isHit ? "border border-primary bg-transparent" : STATUS_BAR[job.status],
+        isHit && dimCached && "opacity-30",
+      )}
       style={{ left: `${geometry.left}%`, width: `${geometry.width}%` }}
       title={label}
       aria-label={label}
@@ -119,11 +136,13 @@ export function JobTimeline({
   view,
   lanes,
   now,
+  dimCached,
   onSelectJob,
 }: {
   view: JobsView
   lanes: Lane[]
   now: number
+  dimCached: boolean
   onSelectJob: (id: number) => void
 }) {
   const ticks = axisTicks(view.domain)
@@ -159,6 +178,9 @@ export function JobTimeline({
             </TableCell>
             <TableCell>
               {lane.aggregate.completed}/{lane.aggregate.jobs}
+              {lane.aggregate.cached > 0 && (
+                <span className="ml-1.5 text-muted-foreground">{lane.aggregate.cached} cached</span>
+              )}
             </TableCell>
             <TableCell>{formatSeconds(lane.aggregate.wall_max_seconds)}</TableCell>
             <TableCell>{formatMb(lane.aggregate.peak_rss_mb)}</TableCell>
@@ -167,7 +189,14 @@ export function JobTimeline({
                 <TickLines ticks={ticks} />
                 {failedPercent !== null && <FailureMarker percent={failedPercent} />}
                 {lane.jobs.map((job) => (
-                  <JobBar key={job.snakemake_job_id} job={job} view={view} now={now} onSelectJob={onSelectJob} />
+                  <JobBar
+                    key={job.snakemake_job_id}
+                    job={job}
+                    view={view}
+                    now={now}
+                    dimCached={dimCached}
+                    onSelectJob={onSelectJob}
+                  />
                 ))}
               </div>
             </TableCell>

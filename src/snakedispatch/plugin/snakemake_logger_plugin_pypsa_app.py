@@ -16,6 +16,8 @@ pypsa-app --logger-pypsa-app-events <path>`.
 from __future__ import annotations
 
 import json
+import os
+import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -27,6 +29,11 @@ from snakemake_interface_logger_plugins.settings import LogHandlerSettingsBase
 if TYPE_CHECKING:
     from collections.abc import Callable
     from logging import LogRecord
+
+# Duplicated from `snakedispatch.caching`, since this module cannot import
+# `snakedispatch`, the env var name for the output-cache directory is spelled
+# out here too.
+OUTPUT_CACHE_ENV = "SNAKEMAKE_OUTPUT_CACHE"
 
 
 def _to_jsonsafe(value: object) -> object:
@@ -157,6 +164,37 @@ def _parse_benchmark_row(path: Path) -> dict[str, float | None] | None:
     return {name: _num(name) for name in _BENCHMARK_FIELDS}
 
 
+# Snakemake's `_IOFile.touch()` drops this file into a recreated `directory()`
+# output after a cache fetch. `_cache_ctime` skips it when picking the first
+# sorted entry, since `.` sorts before every real entry.
+_SNAKEMAKE_TIMESTAMP = ".snakemake_timestamp"
+
+
+def _cache_ctime(output: str, cache_root: Path) -> float | None:
+    """The ctime of `output`'s cache file, or None when it isn't cached.
+
+    A `directory()` output resolves to its first sorted entry, since a hit
+    recreates the directory with per-entry symlinks.
+    """
+    try:
+        path = Path(output)
+        if path.is_dir() and not path.is_symlink():
+            entries = sorted(
+                entry for entry in path.iterdir() if entry.name != _SNAKEMAKE_TIMESTAMP
+            )
+            if not entries:
+                return None
+            path = entries[0]
+        if not path.is_symlink():
+            return None
+        real = Path(os.path.realpath(path))
+        if not real.is_relative_to(cache_root):
+            return None
+        return path.stat().st_ctime
+    except OSError:
+        return None
+
+
 _EVENT_BUILDERS: dict[str, Callable[[LogRecord], dict[str, Any]]] = {
     "workflow_started": _workflow_started,
     "rulegraph": _rulegraph,
@@ -202,19 +240,33 @@ class LogHandler(LogHandlerBase):
     """Appends one JSON line per recognised event to `settings.events`."""
 
     _file: TextIO
+    _events_path: Path
     # Snakemake job id -> its benchmark file path, remembered from `job_info`
     # so `job_finished` can look the path up and read it once the job is done.
     _benchmarks: dict[int, str]
+    # Snakemake job id -> its `output` paths, remembered from `job_info` so
+    # `job_finished` can classify the cache outcome from the first one.
+    _outputs: dict[int, list[str]]
+    # Snakemake job id -> the events-file mtime at `job_started`, the
+    # reference `_classify` compares a cache file's ctime against.
+    _started: dict[int, float]
+    # The output-cache directory a hit or store must land under, or None
+    # when the run has no cache configured.
+    _cache_root: Path | None
 
     def __post_init__(self) -> None:
         settings = self.settings
         if not isinstance(settings, LogHandlerSettings) or settings.events is None:
             msg = "logger-pypsa-app requires --logger-pypsa-app-events"
             raise ValueError(msg)
-        events_path = Path(settings.events)
-        events_path.parent.mkdir(parents=True, exist_ok=True)
-        self._file = events_path.open("a", encoding="utf-8")
+        self._events_path = Path(settings.events)
+        self._events_path.parent.mkdir(parents=True, exist_ok=True)
+        self._file = self._events_path.open("a", encoding="utf-8")
         self._benchmarks = {}
+        self._outputs = {}
+        self._started = {}
+        cache_root = os.environ.get(OUTPUT_CACHE_ENV)
+        self._cache_root = Path(cache_root).resolve() if cache_root else None
 
     def emit(self, record: LogRecord) -> None:
         event = getattr(record, "event", None)
@@ -223,19 +275,60 @@ class LogHandler(LogHandlerBase):
             return
         if event_name == "job_info":
             self._remember_benchmark(record)
+            self._remember_output(record)
         builder = _EVENT_BUILDERS.get(event_name)
         if builder is None:
             return
         payload = builder(record)
-        self._write(record, event_name, payload)
         if event_name == "job_finished":
-            self._emit_benchmark(record, payload.get("jobid"))
+            payload["cache"] = self._classify(payload.get("jobid"))
+        self._write(record, event_name, payload)
+        if event_name == "job_started":
+            self._remember_started(record)
+        if event_name == "job_finished":
+            jobid = payload.get("jobid")
+            if jobid is not None:
+                self._outputs.pop(jobid, None)
+                self._started.pop(jobid, None)
+            self._emit_benchmark(record, jobid)
 
     def _remember_benchmark(self, record: LogRecord) -> None:
         jobid = _attr(record, "jobid")
         benchmark = _attr(record, "benchmark")
         if jobid is not None and benchmark:
             self._benchmarks[jobid] = str(benchmark)
+
+    def _remember_output(self, record: LogRecord) -> None:
+        jobid = _attr(record, "jobid")
+        output = _attr(record, "output")
+        if jobid is not None and output:
+            self._outputs[jobid] = [str(item) for item in output]
+
+    def _remember_started(self, record: LogRecord) -> None:
+        try:
+            reference = self._events_path.stat().st_mtime
+        except OSError:
+            reference = time.time()
+        for jobid in _attr(record, "jobs") or []:
+            self._started[jobid] = reference
+
+    def _classify(self, jobid: Any) -> str | None:
+        """Classify one job's cache outcome from its first output path.
+
+        A hit's cache file predates `_started[jobid]` (fetched by symlink,
+        never touched). A store's postdates it (moved into the cache and
+        chmod'd during the job).
+        """
+        if self._cache_root is None:
+            return None
+        outputs = self._outputs.get(jobid)
+        reference = self._started.get(jobid)
+        if not outputs or reference is None:
+            return None
+        ctime = _cache_ctime(outputs[0], self._cache_root)
+        if ctime is None:
+            return None
+        return "hit" if ctime < reference else "stored"
 
     def _emit_benchmark(self, record: LogRecord, jobid: Any) -> None:
         if jobid is None:
