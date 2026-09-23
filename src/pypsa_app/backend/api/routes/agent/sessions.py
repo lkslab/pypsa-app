@@ -94,8 +94,8 @@ def _own_session(db: Session, user: User, session_id: uuid.UUID) -> AgentSession
     return session
 
 
-def _validated_model(db: Session, model: str | None, user_id: uuid.UUID) -> str | None:
-    if model is not None and model not in agent_capability(db, user_id).models:
+def _validated_model(db: Session, model: str | None) -> str | None:
+    if model is not None and model not in agent_capability(db).models:
         raise HTTPException(422, "Model is not in the allowed list")
     return model
 
@@ -170,7 +170,7 @@ def create_session(
     session = AgentSession(
         user_id=user.id,
         name=body.name,
-        model=_validated_model(db, body.model, user.id),
+        model=_validated_model(db, body.model),
         project_id=project.id,
         instructions=body.instructions or None,
         report_id=report_id,
@@ -197,7 +197,7 @@ def update_session(
     # Presence, not the value. A null model resets to the default, but an
     # omitted one must survive a patch that only renames or edits instructions.
     if "model" in body.model_fields_set:
-        session.model = _validated_model(db, body.model, user.id)
+        session.model = _validated_model(db, body.model)
     # Presence, not the value, mirroring model. Omitted leaves it alone, null
     # or blank clears it.
     if "instructions" in body.model_fields_set:
@@ -426,7 +426,7 @@ async def post_message(
     # open_turn resolves the assistant's capability, which may fetch the
     # provider's model list; run_in_threadpool keeps that blocking call off the
     # event loop this async route runs on.
-    opened = await run_in_threadpool(open_turn, db, session, user, body.content)
+    opened = await run_in_threadpool(open_turn, db, session, body.content)
     turns.start(
         session_id=session.id,
         message_id=opened.message_id,

@@ -90,9 +90,8 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `AGENT_SERVICE_URL` | URL of the agent service (e.g. http://agent:8000). Unset disables the assistant. | - | server |
 | `AGENT_SERVICE_SECRET` | Shared secret signing turn tokens for the agent back-channel. | - | server |
 | `AGENT_APP_URL` | URL the agent service uses to reach the app API. Falls back to base_url. | - | server |
-| `AGENT_LLM_MODELS` | Comma-separated model names users may pick for the assistant. The first entry is the default. Left unset (or blank) with a non-default AGENT_LLM_BASE_URL, the list is discovered from the provider's /models endpoint instead. Planned to become an admin setting. | `z-ai/glm-5.3-flash` | server |
 | `AGENT_LLM_API_KEY` | API key for the LLM provider. Optional for local endpoints. | - | server |
-| `AGENT_LLM_BASE_URL` | OpenAI-compatible API base URL. OpenRouter by default, which reaches every provider through one key. OpenAI: https://api.openai.com/v1/. Ollama: http://localhost:11434/v1. A non-default value with no configured model list makes the assistant discover its models from this endpoint's /models. | `https://openrouter.ai/api/v1` | server |
+| `AGENT_LLM_BASE_URL` | OpenAI-compatible API base URL. OpenRouter by default, which reaches every provider through one key. OpenAI: https://api.openai.com/v1/. Ollama: http://localhost:11434/v1. | `https://openrouter.ai/api/v1` | server |
 | `AGENT_TURN_TIMEOUT` | Wall clock limit in seconds for one agent turn. | `600` | server |
 | `AGENT_EXEC_RUNTIME` | Runtime the assistant's tool calls execute under. Must equal the agent service's own AGENT_EXEC_RUNTIME setting. unsafe-process runs model code unsandboxed on the host, keep off shared or public deployments; disabled refuses every tool call. | `disabled` | server |
 | `AGENT_EXEC_TIMEOUT` | Wall clock limit in seconds for one execution tool call. | `120` | server |

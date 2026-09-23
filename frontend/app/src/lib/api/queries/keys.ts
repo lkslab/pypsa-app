@@ -172,6 +172,7 @@ export const keys = {
   ],
 
   agentLLMSettings: () => ["settings", "agent-llm"],
+  agentModels: () => ["settings", "agent-models"],
 
   workflowCatalog: () => ["workflow-catalog"],
 }

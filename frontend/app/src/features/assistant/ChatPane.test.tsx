@@ -88,6 +88,7 @@ interface SetupOptions {
   projectId?: string
   initialMessage?: string
   onInitialSent?: () => void
+  permissions?: string[]
 }
 
 const session = (over: Partial<AgentSession> = {}): AgentSession => ({
@@ -109,9 +110,10 @@ const setup = ({
   projectId = "p1",
   initialMessage,
   onInitialSent,
+  permissions,
 }: SetupOptions = {}) => {
   http.route("/api/v1/version/", { ...VERSION, agent: "ready" as const, agent_models: agentModels })
-  http.route("/api/v1/auth/me", ME)
+  http.route("/api/v1/auth/me", permissions ? { ...ME, permissions } : ME)
   http.route("/api/v1/agent/sessions/", sessions ?? [session()])
   http.route("/api/v1/runs/", { data: runs ?? [], meta: LIST_META })
   http.route(MESSAGES_PATH, messages, 200)
@@ -946,7 +948,7 @@ describe("ChatPane model selector", () => {
 
     const label = await screen.findByText("claude-sonnet-4-5")
     expect(composer()?.contains(label)).toBe(true)
-    expect(screen.queryByRole("combobox")).toBeNull()
+    expect(screen.queryByRole("button", { name: "claude-sonnet-4-5" })).toBeNull()
 
     await userEvent.click(label)
     expect(screen.queryAllByRole("option")).toHaveLength(0)
@@ -955,11 +957,11 @@ describe("ChatPane model selector", () => {
   it("patches the session's model when one of several is picked", async () => {
     setup({ agentModels: ["model-a", "model-b"] })
 
-    const trigger = await screen.findByRole("combobox")
+    const trigger = await screen.findByRole("button", { name: "model-a" })
     expect(composer()?.contains(trigger)).toBe(true)
 
     await userEvent.click(trigger)
-    await userEvent.click(await screen.findByRole("option", { name: "model-b" }))
+    await userEvent.click(await screen.findByRole("option", { name: /model-b/ }))
 
     await waitFor(() => {
       const patch = http.requests.find(
@@ -972,10 +974,28 @@ describe("ChatPane model selector", () => {
   it("renders no model bar above the conversation", async () => {
     setup({ agentModels: ["model-a", "model-b"] })
 
-    const trigger = await screen.findByRole("combobox")
+    const trigger = await screen.findByRole("button", { name: "model-a" })
     const log = screen.getByRole("log")
     // The conversation comes first, the selector sits below it with the composer.
     expect(log.compareDocumentPosition(trigger) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it("shows the Manage models… footer for an admin", async () => {
+    setup({ agentModels: ["model-a", "model-b"], permissions: ["users:manage"] })
+
+    await userEvent.click(await screen.findByRole("button", { name: "model-a" }))
+    expect(await screen.findByRole("link", { name: "Manage models…" })).toHaveAttribute(
+      "href",
+      "/admin/models",
+    )
+  })
+
+  it("hides the Manage models… footer for a member", async () => {
+    setup({ agentModels: ["model-a", "model-b"] })
+
+    await userEvent.click(await screen.findByRole("button", { name: "model-a" }))
+    await screen.findByRole("option", { name: /model-b/ })
+    expect(screen.queryByRole("link", { name: "Manage models…" })).not.toBeInTheDocument()
   })
 })
 

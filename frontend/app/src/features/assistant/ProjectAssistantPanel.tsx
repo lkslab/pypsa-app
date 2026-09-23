@@ -43,6 +43,7 @@ import { useNewChatIntent } from "./new-chat"
 import { useOpenInProject } from "@/lib/open"
 import { RunStatusDot } from "@/components/run-status"
 import { projectFilterQ, useAgentSessions, useProject, useUpdateAgentSession } from "@/lib/api/queries"
+import { modelsPath } from "@/lib/model-names"
 import { canEdit } from "@/lib/roles"
 import { showDialog } from "@/stores/dialogs"
 import { useAuth } from "@/stores/auth"
@@ -55,7 +56,7 @@ export default function ProjectAssistantPanel({
   projectId: string
   fill?: boolean
 }) {
-  const { agent, mode, deploymentMode } = useAuth()
+  const { agent, mode, deploymentMode, canAdminister } = useAuth()
   const navigate = useNavigate()
   const openedId = useWorkspaceLayout((s) => s.activeSessions[projectId])
   const setActiveSession = useWorkspaceLayout((s) => s.setActiveSession)
@@ -126,6 +127,9 @@ export default function ProjectAssistantPanel({
 
   if (mode === "loading") return null
 
+  // Mirrors the model picker footer's own admin check, keep the two in sync.
+  const canConfigureModels = canAdminister || deploymentMode === "local"
+
   // Say what is missing in the panel's slot, so the surface exists before any key does.
   if (agent !== "ready") {
     return (
@@ -136,14 +140,17 @@ export default function ProjectAssistantPanel({
               <Settings />
             </EmptyMedia>
             {agent === "unconfigured" ? (
-              <>
-                <EmptyTitle>The assistant needs a model and API key</EmptyTitle>
-                <EmptyDescription>
-                  Add one in settings to start chatting.
-                  {deploymentMode === "server" &&
-                    " Or ask your admin to configure it for the instance."}
-                </EmptyDescription>
-              </>
+              canConfigureModels ? (
+                <>
+                  <EmptyTitle>Configure a model</EmptyTitle>
+                  <EmptyDescription>Enable a model to start chatting.</EmptyDescription>
+                </>
+              ) : (
+                <>
+                  <EmptyTitle>Assistant not configured</EmptyTitle>
+                  <EmptyDescription>Ask your admin to enable a model.</EmptyDescription>
+                </>
+              )
             ) : (
               <>
                 <EmptyTitle>Assistant unavailable</EmptyTitle>
@@ -153,10 +160,10 @@ export default function ProjectAssistantPanel({
               </>
             )}
           </EmptyHeader>
-          {agent === "unconfigured" && (
+          {agent === "unconfigured" && canConfigureModels && (
             <EmptyContent>
-              <Button size="sm" onClick={() => navigate("/settings")}>
-                Open settings
+              <Button size="sm" onClick={() => navigate(modelsPath(deploymentMode))}>
+                Manage models
               </Button>
             </EmptyContent>
           )}

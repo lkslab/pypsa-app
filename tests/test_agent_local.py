@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.services import runtime_settings
+from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent.capability import agent_capability
 from pypsa_app.backend.services.agent.client import stream_turn
 from pypsa_app.backend.settings import API_V1_PREFIX
@@ -20,6 +21,7 @@ from pypsa_app.backend.utils.agent_token import (
     mint_turn_token,
     verify_turn_token,
 )
+from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 
@@ -35,16 +37,27 @@ def client(app: FastAPI) -> TestClient:
     return TestClient(app)
 
 
+@pytest.fixture(autouse=True)
+def _isolate_discovery(monkeypatch: pytest.MonkeyPatch):
+    """Empty the discovery cache each side of a test and default the fetch to
+    fail, so a seeded row counts as available and no test reaches a real
+    provider or leaks cache state across api keys."""
+    llm._discovery_cache.clear()
+    stub_models_fetch(monkeypatch)
+    yield
+    llm._discovery_cache.clear()
+
+
 def _configure(
-    db: Session, *, api_key: str = "sk-test", models: str | None = None
+    db: Session, *, api_key: str = "sk-test", models: tuple[str, ...] = ()
 ) -> None:
     runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, api_key)
-    if models is not None:
-        runtime_settings.set_value(db, runtime_settings.KEY_MODELS, models)
+    if models:
+        seed_agent_models(db, *models)
 
 
 def test_local_configured_capability_is_ready_with_store_models(db: Session) -> None:
-    _configure(db, models="m1,m2")
+    _configure(db, models=("m1", "m2"))
     cap = agent_capability(db)
     assert cap.state == "ready"
     assert cap.models == ["m1", "m2"]
@@ -56,10 +69,10 @@ def test_local_unconfigured_capability_is_unconfigured(db: Session) -> None:
     assert cap.models == []
 
 
-def test_local_configured_but_empty_models_is_unconfigured(db: Session) -> None:
-    """An api_key with a models value that parses to empty must not enable chat,
-    or a turn would hit an empty allowlist and hang the stream."""
-    _configure(db, models=", ,")
+def test_local_configured_but_no_curated_models_is_unconfigured(db: Session) -> None:
+    """An api_key with no curated model must not enable chat, or a turn would
+    hit an empty allowlist and hang the stream."""
+    _configure(db)
     cap = agent_capability(db)
     assert cap.state == "unconfigured"
     assert cap.models == []
@@ -68,7 +81,7 @@ def test_local_configured_but_empty_models_is_unconfigured(db: Session) -> None:
 def test_local_empty_models_turn_start_returns_409(
     client: TestClient, db: Session
 ) -> None:
-    _configure(db, models=", ,")
+    _configure(db)
     created = client.post(f"{AGENT_PREFIX}/sessions/", json={"name": "c"})
     session_id = created.json()["id"]
     r = client.post(
@@ -85,22 +98,26 @@ def test_local_unconfigured_turn_start_returns_409(client: TestClient) -> None:
         f"{AGENT_PREFIX}/sessions/{session_id}/messages", json={"content": "hi"}
     )
     assert r.status_code == 409
-    assert "Settings" in r.json()["detail"]
+    assert "Admin > Models" in r.json()["detail"]
 
 
 def test_server_capability_matches_env(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Url + secret is still a precondition, and an env api key still enables."""
+    """Url + secret is still a precondition, and an env api key still enables.
+
+    `unavailable` never fetches or reports models, curated or not, since the
+    service being off is the whole story.
+    """
     monkeypatch.setattr(settings_module.settings, "mode", "server")
-    monkeypatch.setattr(settings_module.settings, "agent_llm_models", "env-a,env-b")
     monkeypatch.setattr(settings_module.settings, "agent_llm_api_key", "sk-env")
+    seed_agent_models(db, "env-a", "env-b")
 
     monkeypatch.setattr(settings_module.settings, "agent_service_url", None)
     monkeypatch.setattr(settings_module.settings, "agent_service_secret", None)
     off = agent_capability(db)
     assert off.state == "unavailable"
-    assert off.models == ["env-a", "env-b"]
+    assert off.models == []
 
     monkeypatch.setattr(settings_module.settings, "agent_service_url", "http://agent")
     off_missing_secret = agent_capability(db)
@@ -118,14 +135,13 @@ def test_server_capability_matches_env(
     assert on.models == ["env-a", "env-b"]
 
 
-def test_server_capability_unconfigured_with_empty_env_models(
+def test_server_capability_unconfigured_with_no_curated_models(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An api key with no usable model must not read as ready."""
+    """An api key with no curated model must not read as ready."""
     monkeypatch.setattr(settings_module.settings, "mode", "server")
     monkeypatch.setattr(settings_module.settings, "agent_service_url", "http://agent")
     monkeypatch.setattr(settings_module.settings, "agent_service_secret", "s")
-    monkeypatch.setattr(settings_module.settings, "agent_llm_models", "")
     monkeypatch.setattr(settings_module.settings, "agent_llm_api_key", "sk-env")
 
     cap = agent_capability(db)
@@ -136,35 +152,17 @@ def test_server_capability_unconfigured_with_empty_env_models(
 def test_server_capability_unconfigured_without_any_provider(
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """No env key and no stored override reads unconfigured, but models still
-    reports the env list."""
+    """No env key and no stored override reads unconfigured, and reports no
+    models since no connection resolves to trust the curated rows against."""
     monkeypatch.setattr(settings_module.settings, "mode", "server")
     monkeypatch.setattr(settings_module.settings, "agent_service_url", "http://agent")
     monkeypatch.setattr(settings_module.settings, "agent_service_secret", "s")
-    monkeypatch.setattr(settings_module.settings, "agent_llm_models", "env-a,env-b")
     monkeypatch.setattr(settings_module.settings, "agent_llm_api_key", None)
+    seed_agent_models(db, "env-a", "env-b")
 
     cap = agent_capability(db)
     assert cap.state == "unconfigured"
-    assert cap.models == ["env-a", "env-b"]
-
-
-def test_server_capability_ready_with_per_user_api_key(
-    db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A per-user stored api key readies the assistant with the env models."""
-    monkeypatch.setattr(settings_module.settings, "mode", "server")
-    monkeypatch.setattr(settings_module.settings, "agent_service_url", "http://agent")
-    monkeypatch.setattr(settings_module.settings, "agent_service_secret", "s")
-    monkeypatch.setattr(settings_module.settings, "agent_llm_models", "env-a,env-b")
-    monkeypatch.setattr(settings_module.settings, "agent_llm_api_key", None)
-
-    user_id = uuid.uuid4()
-    runtime_settings.set_value(db, runtime_settings.KEY_API_KEY, "sk-user", user_id)
-
-    cap = agent_capability(db, user_id)
-    assert cap.state == "ready"
-    assert cap.models == ["env-a", "env-b"]
+    assert cap.models == []
 
 
 def test_turn_token_round_trips_with_generated_secret(

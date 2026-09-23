@@ -2664,12 +2664,15 @@ export interface paths {
         };
         /**
          * Get Agent Llm Settings
-         * @description The resolved agent LLM settings for this user, with plaintext key for the UI.
+         * @description The resolved connection. Never returns the key, only whether one is set.
          */
         get: operations["get_agent_llm_settings_api_v1_settings_agent_llm_get"];
         /**
          * Update Agent Llm Settings
-         * @description Set or clear each override. A null field clears it back to the default.
+         * @description Set or clear each override. A null field clears it back to env.
+         *
+         *     A base URL change drops every curated model, since the enabled set only
+         *     ever describes one provider.
          */
         put: operations["update_agent_llm_settings_api_v1_settings_agent_llm_put"];
         post?: never;
@@ -2677,6 +2680,30 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/agent-models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Agent Models
+         * @description The endpoint's catalogue merged with the curated rows.
+         */
+        get: operations["get_agent_models_api_v1_settings_agent_models_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Patch Agent Model
+         * @description Enable, disable or star one model.
+         */
+        patch: operations["patch_agent_model_api_v1_settings_agent_models_patch"];
         trace?: never;
     };
     "/api/v1/tasks/": {
@@ -3177,14 +3204,12 @@ export interface components {
         };
         /** AgentLLMSettingsResponse */
         AgentLLMSettingsResponse: {
-            /** Api Key */
-            api_key: string | null;
             /** Base Url */
             base_url: string;
             /** Configured */
             configured: boolean;
-            /** Models */
-            models: string[];
+            /** Has Api Key */
+            has_api_key: boolean;
         };
         /** AgentLLMSettingsUpdate */
         AgentLLMSettingsUpdate: {
@@ -3192,8 +3217,6 @@ export interface components {
             api_key?: string | null;
             /** Base Url */
             base_url?: string | null;
-            /** Models */
-            models?: string[] | null;
         };
         /** AgentMessageCreate */
         AgentMessageCreate: {
@@ -3247,6 +3270,35 @@ export interface components {
              * @enum {string}
              */
             status: "complete" | "streaming" | "error" | "cancelled" | "interrupted";
+        };
+        /** AgentModelEntry */
+        AgentModelEntry: {
+            /** Available */
+            available: boolean;
+            /** Context Length */
+            context_length: number | null;
+            /** Default */
+            default: boolean;
+            /** Enabled */
+            enabled: boolean;
+            /** Id */
+            id: string;
+        };
+        /** AgentModelUpdate */
+        AgentModelUpdate: {
+            /** Default */
+            default?: boolean | null;
+            /** Enabled */
+            enabled?: boolean | null;
+            /** Id */
+            id: string;
+        };
+        /** AgentModelsResponse */
+        AgentModelsResponse: {
+            /** Error */
+            error: string | null;
+            /** Models */
+            models: components["schemas"]["AgentModelEntry"][];
         };
         /**
          * AgentMonitorArm
@@ -10978,6 +11030,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentLLMSettingsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_agent_models_api_v1_settings_agent_models_get: {
+        parameters: {
+            query?: {
+                refresh?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentModelsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_agent_model_api_v1_settings_agent_models_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentModelUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentModelsResponse"];
                 };
             };
             /** @description Validation Error */
