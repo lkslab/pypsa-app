@@ -1105,6 +1105,7 @@ def test_route_submits_and_returns_the_one_run(
     assert RENDERED_TARGET in body["targets"]
     assert body["shared_resources"]["policy"] == "base"
     assert uuid.UUID(body["run_id"])
+    assert body["ref"] == f':run{{id="{body["run_id"]}"}}'
 
 
 def test_preview_route_reports_the_gate_and_the_fold(

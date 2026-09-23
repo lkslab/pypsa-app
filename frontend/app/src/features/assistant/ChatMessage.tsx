@@ -1,7 +1,6 @@
 import { format } from "date-fns"
 import { Bot, Check, CircleStop, Copy, Info, RotateCw, TriangleAlert, Unplug, Workflow } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
-import { Link } from "react-router"
 import { Message, MessageContent } from "./ai-elements/message"
 import { Reasoning } from "./ai-elements/reasoning"
 import { Response } from "./ai-elements/response"
@@ -10,12 +9,12 @@ import { ToolsUsed, type ToolCallView, type ToolState } from "./ai-elements/tool
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { hideTrailingRef } from "@/components/references/remark-entity-refs"
 import { IconButton } from "@/components/icon-button"
 import type { AgentUsage } from "@/lib/api/agent-stream"
 import type { FigurePart, MessagePart } from "@/lib/api/client"
 import { copyToClipboard } from "@/lib/clipboard"
 import { compactTokens } from "@/lib/format"
-import { projectPath } from "@/lib/open"
 import { ChangeCard } from "@/features/changes"
 import { RunChip } from "@/features/runs"
 import { useTabStore } from "@/stores/tabs"
@@ -87,6 +86,7 @@ function AssistantMessage({
   const openSubagent = useWorkspaceLayout((s) => s.openSubagent)
   const [toolsOpen, setToolsOpen] = useState(false)
   const tools = toolCalls(view, activeProjectId, openSubagent)
+  const lastTextIndex = view.parts.reduce((last, p, i) => (p.type === "text" ? i : last), -1)
 
   return (
     <Message from="assistant">
@@ -113,7 +113,14 @@ function AssistantMessage({
             return (
               <Reasoning key={i} content={part.content} streaming={view.status === "streaming"} />
             )
-          return <PartView key={i} part={part} sessionId={view.sessionId} />
+          return (
+            <PartView
+              key={i}
+              part={part}
+              sessionId={view.sessionId}
+              hideTrailing={view.status === "streaming" && i === lastTextIndex}
+            />
+          )
         })}
         {view.status === "streaming" && view.parts.length === 0 && <Shimmer>Thinking…</Shimmer>}
         {view.status === "cancelled" && (
@@ -330,23 +337,21 @@ function TurnActions({ view, isLast }: { view: TurnView; isLast?: boolean }) {
   )
 }
 
-/** Text, report links, run chips and figures. Tool calls are grouped a level up. */
+/** Text, change cards and figures. Tool calls are grouped a level up. */
 function PartView({
   part,
   sessionId,
+  hideTrailing,
 }: {
   part: Exclude<MessagePart, { type: "tool-call" }>
   sessionId: string
+  /** While the turn is still streaming, hides a trailing fragment of the last text part
+   * that could still turn into a reference chip once more tokens arrive. */
+  hideTrailing?: boolean
 }) {
-  // Chat only renders inside a workspace, which is also the only place a report
-  // opens. Without a project there is nowhere to send the reader, so the name
-  // stands on its own rather than as a link that goes nowhere.
-  const projectId = useTabStore((s) => s.activeProjectId)
   switch (part.type) {
     case "text":
-      return <Response>{part.text}</Response>
-    case "run-ref":
-      return <RunChip runId={part.run_id} name={part.name} />
+      return <Response>{hideTrailing ? hideTrailingRef(part.text) : part.text}</Response>
     case "change-card":
       return <ChangeCard part={part} />
     case "figure":
@@ -356,16 +361,6 @@ function PartView({
       return <ChartPartCard part={part} />
     case "output":
       return <OutputCard envelope={parseEnvelope(part.envelope)} />
-    case "report-ref":
-      if (!projectId) return <span className="w-fit text-sm">{part.name}</span>
-      return (
-        <Link
-          to={projectPath(projectId, { kind: "report", reportId: part.report_id })}
-          className="w-fit text-sm hover:underline"
-        >
-          {part.name}
-        </Link>
-      )
     default:
       return null
   }

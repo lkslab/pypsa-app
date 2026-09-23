@@ -88,7 +88,6 @@ export type WorkflowCatalogResponse = Schemas["WorkflowCatalogResponse"]
 export type WorkflowCatalogEntryResponse = Schemas["WorkflowCatalogEntryResponse"]
 export type MessagePart = NonNullable<AgentMessageParts["parts"]>[number]
 export type ToolCallPart = Extract<MessagePart, { type: "tool-call" }>
-export type ReportRefPart = Extract<MessagePart, { type: "report-ref" }>
 export type RunRefPart = Extract<MessagePart, { type: "run-ref" }>
 export type TaskRefPart = Extract<MessagePart, { type: "task-ref" }>
 export type ChangeCardPart = Extract<MessagePart, { type: "change-card" }>

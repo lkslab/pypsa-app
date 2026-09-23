@@ -193,3 +193,9 @@ def test_chat_carries_the_report_token_rule() -> None:
     normalized = " ".join(CHAT.split())
     assert "read_report" in normalized
     assert "updated_at" in normalized
+
+
+def test_consultant_names_the_reference_directives() -> None:
+    assert ':run{id="' in CONSULTANT
+    assert ':network{id="' in CONSULTANT
+    assert ':report{id="' in CONSULTANT

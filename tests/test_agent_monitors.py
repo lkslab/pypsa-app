@@ -2041,7 +2041,7 @@ def test_run_outcome_text_includes_networks_bundle_and_log_tail(
     text = monitors_module.outcome_text(db, monitor)
 
     assert net.name in text
-    assert str(net.id) in text
+    assert f':network{{id="{net.id}"}}' in text
     assert "Bundle verdict: pass" in text
     assert "Study complete: the network base is now in the project." in text
     assert handover_calls == [run.id]
@@ -2102,6 +2102,26 @@ def test_run_outcome_text_log_tail_degrades_without_a_log_file(
     text = monitors_module.outcome_text(db, monitor)
 
     assert "logs unavailable" in text
+
+
+# --- task success text ----------------------------------------------------
+
+
+def test_task_success_text_string_result_names_the_commit() -> None:
+    monitor = _monitor(
+        kind=MonitorKind.TASK,
+        state=MonitorState.FIRED,
+        outcome=None,
+        name="workspace clone",
+    )
+
+    text = monitors_module._task_success_text(monitor, {"data": "abc1234"})
+
+    assert (
+        text
+        == f"Task workspace clone ({monitor.subject_id}) finished at commit abc1234."
+    )
+    assert "finished. at" not in text
 
 
 # --- heal_orphaned_streaming -----------------------------------------------

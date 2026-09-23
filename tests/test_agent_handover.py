@@ -32,6 +32,7 @@ from pypsa_app.backend.services.agent.handover import (
 from pypsa_app.backend.services.agent.monitors import Delivery, arm_monitor
 from pypsa_app.backend.services.agent.resume import start_resume_turn
 from pypsa_app.backend.services.projects.workdir import create_session_dir, project_dir
+from pypsa_app.backend.services.refs import network_ref
 from tests.test_agent_bundle import (
     AGENT_PREFIX,
     KNOWLEDGE_ROOT,
@@ -169,7 +170,9 @@ def test_the_resume_turn_after_a_handover_runs_without_the_study_skill(
         HANDOVER_LINE.format(names=f"study: {network.name} ({network.id})")
         in prompt_text
     )
-    assert f"Imported networks: {network.name} ({network.id})" in prompt_text
+    assert f"Imported networks: {network_ref(network.id)} ({network.name})" in (
+        prompt_text
+    )
 
 
 @pytest.mark.usefixtures("app", "clean_asserts")

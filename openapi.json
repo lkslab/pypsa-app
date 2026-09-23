@@ -574,6 +574,11 @@
       "title": "Overlay Files",
       "type": "array"
      },
+     "ref": {
+      "readOnly": true,
+      "title": "Ref",
+      "type": "string"
+     },
      "run_id": {
       "format": "uuid",
       "title": "Run Id",
@@ -620,7 +625,8 @@
      "targets",
      "shared_resources",
      "manifest_path",
-     "monitor_id"
+     "monitor_id",
+     "ref"
     ],
     "title": "AgentBundleSubmitResponse",
     "type": "object"
@@ -969,7 +975,6 @@
          "figure": "#/components/schemas/FigurePart",
          "output": "#/components/schemas/SubagentOutputPart",
          "plot": "#/components/schemas/PlotPart",
-         "report-ref": "#/components/schemas/ReportRefPart",
          "run-ref": "#/components/schemas/RunRefPart",
          "subagent-input": "#/components/schemas/SubagentInputPart",
          "subagent-ref": "#/components/schemas/SubagentRefPart",
@@ -985,9 +990,6 @@
         },
         {
          "$ref": "#/components/schemas/ToolCallPart"
-        },
-        {
-         "$ref": "#/components/schemas/ReportRefPart"
         },
         {
          "$ref": "#/components/schemas/RunRefPart"
@@ -1348,6 +1350,11 @@
       ],
       "title": "Record Path"
      },
+     "ref": {
+      "readOnly": true,
+      "title": "Ref",
+      "type": "string"
+     },
      "snapshots": {
       "anyOf": [
        {
@@ -1378,7 +1385,8 @@
     "required": [
      "id",
      "name",
-     "solved"
+     "solved",
+     "ref"
     ],
     "title": "AgentNetworkListed",
     "type": "object"
@@ -1393,11 +1401,17 @@
       "format": "uuid",
       "title": "Network Id",
       "type": "string"
+     },
+     "ref": {
+      "readOnly": true,
+      "title": "Ref",
+      "type": "string"
      }
     },
     "required": [
      "network_id",
-     "name"
+     "name",
+     "ref"
     ],
     "title": "AgentNetworkPromotedResponse",
     "type": "object"
@@ -1681,6 +1695,11 @@
       "title": "Name",
       "type": "string"
      },
+     "ref": {
+      "readOnly": true,
+      "title": "Ref",
+      "type": "string"
+     },
      "report_id": {
       "format": "uuid",
       "title": "Report Id",
@@ -1689,7 +1708,8 @@
     },
     "required": [
      "report_id",
-     "name"
+     "name",
+     "ref"
     ],
     "title": "AgentReportCreatedResponse",
     "type": "object"
@@ -1703,6 +1723,11 @@
      },
      "name": {
       "title": "Name",
+      "type": "string"
+     },
+     "ref": {
+      "readOnly": true,
+      "title": "Ref",
       "type": "string"
      },
      "report_id": {
@@ -1720,7 +1745,8 @@
      "report_id",
      "name",
      "markdown",
-     "updated_at"
+     "updated_at",
+     "ref"
     ],
     "title": "AgentReportResponse",
     "type": "object"
@@ -1791,6 +1817,11 @@
       "title": "Name",
       "type": "string"
      },
+     "ref": {
+      "readOnly": true,
+      "title": "Ref",
+      "type": "string"
+     },
      "run_id": {
       "format": "uuid",
       "title": "Run Id",
@@ -1805,7 +1836,8 @@
      "run_id",
      "status",
      "name",
-     "monitor_id"
+     "monitor_id",
+     "ref"
     ],
     "title": "AgentRunCreatedResponse",
     "type": "object"
@@ -1954,6 +1986,11 @@
       "title": "Overlay Files",
       "type": "array"
      },
+     "ref": {
+      "readOnly": true,
+      "title": "Ref",
+      "type": "string"
+     },
      "run_id": {
       "format": "uuid",
       "title": "Run Id",
@@ -2039,7 +2076,8 @@
     "required": [
      "run_id",
      "status",
-     "kind"
+     "kind",
+     "ref"
     ],
     "title": "AgentRunStatusResponse",
     "type": "object"
@@ -6198,31 +6236,6 @@
      "updated_at"
     ],
     "title": "ReportListItem",
-    "type": "object"
-   },
-   "ReportRefPart": {
-    "properties": {
-     "name": {
-      "title": "Name",
-      "type": "string"
-     },
-     "report_id": {
-      "format": "uuid",
-      "title": "Report Id",
-      "type": "string"
-     },
-     "type": {
-      "const": "report-ref",
-      "title": "Type",
-      "type": "string"
-     }
-    },
-    "required": [
-     "type",
-     "report_id",
-     "name"
-    ],
-    "title": "ReportRefPart",
     "type": "object"
    },
    "ReportResponse": {

@@ -315,8 +315,6 @@ def _stage(db: Session | None, project_id: uuid.UUID, session_id: uuid.UUID) -> 
 # Event name -> (part type, fields copied from the event data). These events
 # all just wrap a tool's back-channel reference into a display part.
 _REF_PARTS: dict[str, tuple[str, tuple[str, ...]]] = {
-    "report-created": ("report-ref", ("report_id", "name")),
-    "run-created": ("run-ref", ("run_id", "name")),
     "figure": ("figure", ("figure_id", "name", "caption", "media_type")),
     "plot": ("plot", ("kind", "network_id", "params", "directive")),
     "custom-figure": (

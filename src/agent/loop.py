@@ -59,19 +59,14 @@ from agent.tools import TOOL_CALL_BUDGET
 logger = logging.getLogger(__name__)
 
 # Tool name -> (SSE event name, the result-dict key that must be present to
-# fire it, an optional gate key that must also be truthy). A list-valued key
-# fans out, one event per item with that item as the event's data (a bundle
-# submission's runs, one chip per scenario); otherwise the whole tool result
-# dict rides as the event's data, so the model still sees every field
-# regardless of whether the gate suppresses the chip.
-_REF_EVENTS: dict[str, tuple[str, str, str | None]] = {
-    "save_report": ("report-created", "report_id", None),
-    "attach_figure": ("figure", "figure_id", None),
-    "show_assumptions": ("figure", "figure_id", None),
-    "submit_bundle": ("run-created", "runs", None),
-    "render_plot": ("plot", "kind", None),
-    "create_figure": ("custom-figure", "figure_id", None),
-    "regenerate_figure": ("custom-figure", "figure_id", None),
+# fire it). The whole tool result dict rides as the event's data either way,
+# so the model still sees every field regardless of whether the chip fires.
+_REF_EVENTS: dict[str, tuple[str, str]] = {
+    "attach_figure": ("figure", "figure_id"),
+    "show_assumptions": ("figure", "figure_id"),
+    "render_plot": ("plot", "kind"),
+    "create_figure": ("custom-figure", "figure_id"),
+    "regenerate_figure": ("custom-figure", "figure_id"),
 }
 
 
@@ -82,11 +77,6 @@ def _ref_events(
     ref = _REF_EVENTS.get(tool_name) if tool_name is not None else None
     if ref is None or not isinstance(content, dict) or ref[1] not in content:
         return []
-    if ref[2] is not None and not content.get(ref[2]):
-        return []
-    payload = content[ref[1]]
-    if isinstance(payload, list):
-        return [(ref[0], item) for item in payload if isinstance(item, dict)]
     return [(ref[0], content)]
 
 

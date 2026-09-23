@@ -170,6 +170,7 @@ Pydantic schemas for API request/response models.
 - `figure_bundles.py`: Custom figure bundles: `.pypsa-app/figures/<id>/` dirs holding `figure.json`, `generate.py` and `meta.json`, written and validated only by the api.
 - `figure_spec.py`: Validates a figure.json chart artifact: an ECharts option plus its datasets.
 - `record.py`: The app's only door to `datarecord`.
+- `refs.py`: Builders for inline reference directives like `:run{id="..."}`, distinct from the block `::plot{...}` directives in `services/plots/service.py`.
 - `report.py`: Reports: owns the row+file invariant, plus response assembly.
 - `runtime_settings.py`: Generic runtime settings store and agent LLM config resolution.
 - `users.py`: Users service: admin list/stats/create/role/approve/reset/disable/enable/delete.

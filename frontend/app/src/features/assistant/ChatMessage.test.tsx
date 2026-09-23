@@ -5,7 +5,7 @@
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { MessagePart } from "@/lib/api/client"
+import type { MessagePart, NetworkResponse, ReportResponse } from "@/lib/api/client"
 import { useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { LIST_META, RUN, stubClipboard, stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
@@ -54,23 +54,6 @@ afterEach(() => {
 })
 
 describe("ChatMessage parts", () => {
-  it("renders a run-ref part as a chip linking to the run", async () => {
-    const fetch = stubFetch()
-    fetch.route("/api/v1/runs/", { data: [], meta: LIST_META })
-    fetch.route(`/api/v1/runs/${RUN_ID}`, { ...RUN, id: RUN_ID, status: "COMPLETED" })
-    renderTurn(assistantTurn([{ type: "run-ref", run_id: RUN_ID, name: "cfg.yaml" }]))
-
-    const link = await screen.findByRole("link", { name: /cfg\.yaml/ })
-    expect(link).toHaveAttribute("href", `/projects/p1/runs/${RUN_ID}`)
-  })
-
-  it("renders a report-ref part as a report link", () => {
-    stubFetch()
-    renderTurn(assistantTurn([{ type: "report-ref", report_id: "r1", name: "Dispatch summary" }]))
-
-    expect(screen.getByText("Dispatch summary")).toBeInTheDocument()
-  })
-
   it("renders nothing for an unknown part type", () => {
     stubFetch()
     renderTurn(assistantTurn([{ type: "mystery" } as unknown as MessagePart]))
@@ -709,5 +692,117 @@ describe("dispatch tool entry", () => {
 
     expect(screen.getByText(/"demo"/)).toBeInTheDocument()
     expect(screen.getByText(/3 networks found/)).toBeInTheDocument()
+  })
+})
+
+describe("inline reference chips in text", () => {
+  const NETWORK_ID = "55555555-5555-5555-5555-555555555555"
+  const REPORT_ID = "66666666-6666-6666-6666-666666666666"
+
+  const NETWORK: NetworkResponse = {
+    id: NETWORK_ID,
+    filename: "base.nc",
+    name: "Base network",
+    project_id: "p1",
+    effective_role: "editor",
+    created_at: "2026-01-01T00:00:00Z",
+    record_missing: false,
+    record_size: 2_400_000,
+  }
+
+  const REPORT: ReportResponse = {
+    id: REPORT_ID,
+    name: "Overview",
+    project_id: "p1",
+    effective_role: "editor",
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+    markdown: "# Title",
+  }
+
+  it("renders a :run directive inline as a link named by its configfile", async () => {
+    const fetch = stubFetch()
+    fetch.route(`/api/v1/runs/${RUN_ID}`, {
+      ...RUN,
+      id: RUN_ID,
+      project_id: "p1",
+      status: "COMPLETED",
+      configfile: "config/test/config.validator.yaml",
+    })
+    renderTurn(assistantTurn([{ type: "text", text: `Starting :run{id="${RUN_ID}"} now.` }]))
+
+    expect(screen.getByText(/Starting/)).toBeInTheDocument()
+    const link = await screen.findByRole("link", { name: /config\/test\/config\.validator\.yaml/ })
+    expect(link).toHaveAttribute("href", `/projects/p1/runs/${RUN_ID}`)
+    expect(screen.getByText(/now\./)).toBeInTheDocument()
+  })
+
+  it("renders :network and :report directives inline with their names", async () => {
+    const fetch = stubFetch()
+    fetch.route(`/api/v1/networks/${NETWORK_ID}`, NETWORK)
+    fetch.route(`/api/v1/reports/${REPORT_ID}`, REPORT)
+    renderTurn(
+      assistantTurn([
+        { type: "text", text: `See :network{id="${NETWORK_ID}"} and :report{id="${REPORT_ID}"}.` },
+      ]),
+    )
+
+    expect(await screen.findByText("Base network")).toBeInTheDocument()
+    expect(await screen.findByText("Overview")).toBeInTheDocument()
+  })
+
+  it("leaves an unknown-kind directive and an id-less run directive as literal text", () => {
+    stubFetch()
+    renderTurn(assistantTurn([{ type: "text", text: 'Task :task{id="x"} and empty :run{} stay literal.' }]))
+
+    expect(screen.getByText(/:task\{id="x"\}/)).toBeInTheDocument()
+    expect(screen.getByText(/:run\{\}/)).toBeInTheDocument()
+    expect(screen.queryByRole("link")).not.toBeInTheDocument()
+  })
+
+  it("renders an unresolved run id as not-found text inline", async () => {
+    const badId = "deadbeef-0000-0000-0000-000000000000"
+    const fetch = stubFetch()
+    fetch.route(`/api/v1/runs/${badId}`, { detail: "not found" }, 404)
+    renderTurn(assistantTurn([{ type: "text", text: `See :run{id="${badId}"} for details.` }]))
+
+    expect(await screen.findByText("Run deadbeef not found")).toBeInTheDocument()
+  })
+
+  it("hides a trailing half-written :run directive while streaming", () => {
+    stubFetch()
+    renderTurn({
+      id: "m1",
+      sessionId: "s1",
+      role: "assistant",
+      status: "streaming",
+      parts: [{ type: "text", text: 'Starting the run :run{id="ab' } as MessagePart],
+    })
+
+    expect(screen.getByText(/Starting the run/)).toBeInTheDocument()
+    expect(screen.queryByText(/:run/)).not.toBeInTheDocument()
+  })
+
+  it("shows the same trailing fragment literally once the turn is complete", () => {
+    stubFetch()
+    renderTurn({
+      id: "m1",
+      sessionId: "s1",
+      role: "assistant",
+      status: "complete",
+      parts: [{ type: "text", text: 'Starting the run :run{id="ab' } as MessagePart],
+    })
+
+    expect(screen.getByText(/:run\{id="ab/)).toBeInTheDocument()
+  })
+
+  it("leaves a directive inside inline code literal", () => {
+    stubFetch()
+    renderTurn(
+      assistantTurn([{ type: "text", text: `Use \`:run{id="${RUN_ID}"}\` in code.` }]),
+    )
+
+    expect(screen.getByText(`:run{id="${RUN_ID}"}`, { selector: "code" })).toBeInTheDocument()
+    expect(screen.queryByRole("link")).not.toBeInTheDocument()
   })
 })

@@ -381,3 +381,4 @@ def test_list_networks_carries_record_path_and_flags_missing(
     # no path a script could try to mount.
     assert by_name["missing"]["record_missing"] is True
     assert by_name["missing"]["record_path"] is None
+    assert by_name["present"]["ref"] == f':network{{id="{present.id}"}}'

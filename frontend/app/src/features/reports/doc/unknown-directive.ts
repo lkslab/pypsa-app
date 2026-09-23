@@ -10,7 +10,7 @@
  */
 import { Node, PasteRule } from "@tiptap/core"
 import type { MarkdownToken, MarkdownTokenizer } from "@tiptap/core"
-import { parseAttrs } from "./directive-attrs"
+import { parseAttrs } from "@/lib/directive-attrs"
 import { FIGURE_NAME } from "./figure-node"
 import { PLOT_NAME } from "./plot-node"
 

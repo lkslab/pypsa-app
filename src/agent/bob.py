@@ -27,7 +27,7 @@ from pydantic_ai.tools import ToolDefinition
 
 from agent.artifact_tools import SPECS_HEADING, render_specs
 from agent.deps import TurnDeps
-from agent.interview import KNOWLEDGE_RULES
+from agent.interview import CITE_REFS, KNOWLEDGE_RULES
 from agent.network_tools import network_toolset
 from agent.plot_tools import plot_toolset
 from agent.project_tools import project_toolset
@@ -91,7 +91,7 @@ in a sentence, and call `activate_skill` only once they confirm.
 """
 
 INSTRUCTIONS = (
-    f"{BOB}\n{KNOWLEDGE_RULES}\n{BOB_METHOD}"
+    f"{BOB}\n{CITE_REFS}\n{KNOWLEDGE_RULES}\n{BOB_METHOD}"
     "\nSkills the user can activate:\n" + skill_descriptions()
 )
 

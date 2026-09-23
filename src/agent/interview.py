@@ -46,6 +46,14 @@ at the question they have, in plain language, and do not mention this
 method or its tools unless they ask. Keep chat answers concise.
 """
 
+# How both agents cite an entity inline: the consultant (`CONSULTANT`) and Bob
+# (`agent.bob`) compose it into their own text.
+CITE_REFS = """\
+Cite a run, network or report with the ref string a tool result returned:
+`:run{id="..."}`, `:network{id="..."}`, `:report{id="..."}`, inside the
+sentence, never a hand-typed id or a bare name.
+"""
+
 # The retrieval discipline both agents share: the consultant (`CONSULTANT`)
 # and Bob (`agent.bob`) compose it into their own text. Agent-neutral wording.
 KNOWLEDGE_RULES = """\
@@ -87,7 +95,7 @@ beyond the brief. Data quality comes up when the brief flags a gap, or when
 the user asks, answered from the brief's family grades.
 """
 
-CONSULTANT = f"{CONSULTANT_IDENTITY}\n{KNOWLEDGE_RULES}\n{STUDY_MANNER}"
+CONSULTANT = f"{CONSULTANT_IDENTITY}\n{CITE_REFS}\n{KNOWLEDGE_RULES}\n{STUDY_MANNER}"
 
 CHAT = """\
 This session has no project, so nothing runs: you answer from the brief and

@@ -117,6 +117,9 @@ export const keys = {
   reports: () => ["reports"],
   allReports: (filterQ: string | undefined) => ["reports", "all", filterQ ?? null],
   report: (reportId: string | undefined) => ["report", reportId],
+  /** Every open report's own query, across every id — a save_report tool call
+   * can rename whichever report the session owns without saying which. */
+  reportRoot: () => ["report"],
 
   /** One rendered chart, for `usePlotRender`'s cache. A kind, a network and
    * its params fully determine a plot's option, so this is the whole key. */

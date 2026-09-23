@@ -3054,6 +3054,8 @@ export interface components {
             name: string;
             /** Overlay Files */
             overlay_files?: components["schemas"]["AgentOverlayFile"][];
+            /** Ref */
+            readonly ref: string;
             /**
              * Run Id
              * Format: uuid
@@ -3204,7 +3206,7 @@ export interface components {
          */
         AgentMessageParts: {
             /** Parts */
-            parts?: (components["schemas"]["TextPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["TaskRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["FigurePart"] | components["schemas"]["PlotPart"] | components["schemas"]["CustomFigurePart"] | components["schemas"]["SubagentInputPart"] | components["schemas"]["SubagentOutputPart"] | components["schemas"]["SubagentRefPart"])[];
+            parts?: (components["schemas"]["TextPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["TaskRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["FigurePart"] | components["schemas"]["PlotPart"] | components["schemas"]["CustomFigurePart"] | components["schemas"]["SubagentInputPart"] | components["schemas"]["SubagentOutputPart"] | components["schemas"]["SubagentRefPart"])[];
             /**
              * Version
              * @default 1
@@ -3339,6 +3341,8 @@ export interface components {
             record_missing: boolean;
             /** Record Path */
             record_path?: string | null;
+            /** Ref */
+            readonly ref: string;
             snapshots?: components["schemas"]["AgentNetworkSnapshots"] | null;
             /** Solved */
             solved: boolean;
@@ -3354,6 +3358,8 @@ export interface components {
              * Format: uuid
              */
             network_id: string;
+            /** Ref */
+            readonly ref: string;
         };
         /** AgentNetworkQuery */
         AgentNetworkQuery: {
@@ -3466,6 +3472,8 @@ export interface components {
         AgentReportCreatedResponse: {
             /** Name */
             name: string;
+            /** Ref */
+            readonly ref: string;
             /**
              * Report Id
              * Format: uuid
@@ -3483,6 +3491,8 @@ export interface components {
             markdown: string;
             /** Name */
             name: string;
+            /** Ref */
+            readonly ref: string;
             /**
              * Report Id
              * Format: uuid
@@ -3514,6 +3524,8 @@ export interface components {
             monitor_id: string;
             /** Name */
             name: string;
+            /** Ref */
+            readonly ref: string;
             /**
              * Run Id
              * Format: uuid
@@ -3557,6 +3569,8 @@ export interface components {
             model?: string | null;
             /** Overlay Files */
             overlay_files?: components["schemas"]["AgentOverlayFile"][];
+            /** Ref */
+            readonly ref: string;
             /**
              * Run Id
              * Format: uuid
@@ -5173,21 +5187,6 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
-        };
-        /** ReportRefPart */
-        ReportRefPart: {
-            /** Name */
-            name: string;
-            /**
-             * Report Id
-             * Format: uuid
-             */
-            report_id: string;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            type: "report-ref";
         };
         /** ReportResponse */
         ReportResponse: {

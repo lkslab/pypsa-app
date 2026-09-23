@@ -1,0 +1,184 @@
+/**
+ * The inline chip an entity reference directive renders as, a link with a
+ * hover card once the id resolves against the active project, or a plain
+ * span once it clearly does not.
+ */
+import { act, render, screen, waitFor } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { NetworkResponse, ReportResponse } from "@/lib/api/client"
+import { EMPTY_CONTENTS, RUN, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { useTabStore } from "@/stores/tabs"
+import { ReferenceChip } from "./ReferenceChip"
+
+let http: FetchStub
+
+beforeEach(() => {
+  http = stubFetch()
+  useTabStore.setState({ projects: {}, activeProjectId: "p1" })
+})
+
+afterEach(() => {
+  useTabStore.setState({ projects: {}, activeProjectId: null })
+  vi.useRealTimers()
+})
+
+const setup = (kind: "run" | "network" | "report", id: string) =>
+  render(<ReferenceChip kind={kind} id={id} />, { wrapper: wrapper(testQueryClient()) })
+
+const NETWORK: NetworkResponse = {
+  id: "n1",
+  filename: "base.nc",
+  name: "Base network",
+  project_id: "p1",
+  effective_role: "editor",
+  created_at: "2026-01-01T00:00:00Z",
+  record_missing: false,
+  record_size: 2_400_000,
+}
+
+const REPORT: ReportResponse = {
+  id: "rep1",
+  name: "Overview",
+  project_id: "p1",
+  effective_role: "editor",
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+  markdown: [
+    "# Title",
+    "",
+    "Some excerpt text.",
+    "",
+    "## Section one",
+    "",
+    '::plot{id="x"}',
+    "",
+    "## Section two",
+    "",
+  ].join("\n"),
+}
+
+describe("ReferenceChip", () => {
+  it("renders a resolved run as a link with its configfile label and a status dot", async () => {
+    http.route("/api/v1/runs/r1", {
+      ...RUN,
+      id: "r1",
+      project_id: "p1",
+      status: "COMPLETED",
+      configfile: "config/test/config.validator.yaml",
+    })
+    setup("run", "r1")
+
+    const link = await screen.findByRole("link")
+    expect(link).toHaveAttribute("href", "/projects/p1/runs/r1")
+    expect(link).toHaveTextContent("config/test/config.validator.yaml")
+    expect(screen.getByRole("img", { name: "Completed" })).toBeInTheDocument()
+  })
+
+  it("renders a resolved network with its name and the PyPSA icon", async () => {
+    http.route("/api/v1/networks/n1", NETWORK)
+    const { container } = setup("network", "n1")
+
+    expect(await screen.findByText("Base network")).toBeInTheDocument()
+    // The PyPSA mark is drawn by hand as a triangle with a node at each corner.
+    // The three <circle> nodes are unique to it among the icons a chip can show.
+    expect(container.querySelectorAll("svg circle")).toHaveLength(3)
+  })
+
+  it("renders a resolved report with its name", async () => {
+    http.route("/api/v1/reports/rep1", REPORT)
+    setup("report", "rep1")
+
+    expect(await screen.findByText("Overview")).toBeInTheDocument()
+  })
+
+  it("renders a 404 as a not-found span with no link", async () => {
+    http.route("/api/v1/runs/deadbeef-0000-0000-0000-000000000000", { detail: "not found" }, 404)
+    setup("run", "deadbeef-0000-0000-0000-000000000000")
+
+    expect(await screen.findByText("Run deadbeef not found")).toBeInTheDocument()
+    expect(screen.queryByRole("link")).toBeNull()
+  })
+
+  it("treats an entity from another project as not found and never shows its name", async () => {
+    http.route("/api/v1/runs/r1", {
+      ...RUN,
+      id: "r1",
+      project_id: "p2",
+      configfile: "other-project-config.yaml",
+    })
+    setup("run", "r1")
+
+    expect(await screen.findByText("Run r1 not found")).toBeInTheDocument()
+    expect(screen.queryByText("other-project-config.yaml")).toBeNull()
+  })
+
+  it("shows the hover card only after the trigger delay, and Esc closes it", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    http.route("/api/v1/runs/r1", {
+      ...RUN,
+      id: "r1",
+      project_id: "p1",
+      status: "COMPLETED",
+      configfile: "config/test/config.validator.yaml",
+    })
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    setup("run", "r1")
+
+    const link = await screen.findByRole("link")
+    await user.hover(link)
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500)
+    })
+    expect(screen.queryByText("Run · Completed")).toBeNull()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100)
+    })
+    expect(await screen.findByText("Run · Completed")).toBeInTheDocument()
+
+    vi.useRealTimers()
+    await userEvent.keyboard("{Escape}")
+    await waitFor(() => expect(screen.queryByText("Run · Completed")).toBeNull())
+  })
+
+  it("shows the report card's excerpt and section/figure counts", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    http.route("/api/v1/reports/rep1", REPORT)
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    setup("report", "rep1")
+
+    const link = await screen.findByRole("link")
+    await user.hover(link)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(600)
+    })
+
+    expect(await screen.findByText("Some excerpt text.")).toBeInTheDocument()
+    expect(screen.getByText("2 sections · 1 figures")).toBeInTheDocument()
+    vi.useRealTimers()
+  })
+
+  it("opens the run tab on click instead of navigating", async () => {
+    http.route("/api/v1/runs/r1", {
+      ...RUN,
+      id: "r1",
+      project_id: "p1",
+      configfile: "config/test/config.validator.yaml",
+    })
+    http.route("/api/v1/projects/p1/contents", {
+      ...EMPTY_CONTENTS,
+      runs: [{ id: "r1", configfile: "config/test/config.validator.yaml", status: "QUEUED", workflow: RUN.workflow }],
+    })
+    const openSpy = vi.spyOn(useTabStore.getState(), "open")
+    setup("run", "r1")
+
+    const link = await screen.findByRole("link")
+    await userEvent.click(link)
+
+    await waitFor(() =>
+      expect(openSpy).toHaveBeenCalledWith({ kind: "run", runId: "r1" }, undefined),
+    )
+  })
+})

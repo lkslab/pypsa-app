@@ -34,11 +34,6 @@ def test_parts_roundtrip() -> None:
                 "args": {},
                 "summary": "2 networks",
             },
-            {
-                "type": "report-ref",
-                "report_id": "8a3a2e6e-0000-0000-0000-000000000000",
-                "name": "My report",
-            },
         ],
     }
     parsed = AgentMessageParts.model_validate(raw)

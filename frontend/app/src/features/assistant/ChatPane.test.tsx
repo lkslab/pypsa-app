@@ -367,25 +367,6 @@ describe("ChatPane tool calls", () => {
     expect(screen.queryByText(/"limit": 5/)).toBeNull()
   })
 
-  it("links a report part by name without dressing it up", async () => {
-    // A report opens only inside a workspace, so the link addresses the project's.
-    useTabStore.getState().setActiveProject("p1")
-    setup({
-      messages: [
-        assistantMessage({
-          parts: {
-            version: 1,
-            parts: [{ type: "report-ref", report_id: "r7", name: "Capacity report" }],
-          },
-        }),
-      ],
-    })
-
-    const link = await screen.findByRole("link", { name: "Capacity report" })
-    expect(link.getAttribute("href")).toBe("/projects/p1/reports/r7")
-    expect(link.querySelector("svg")).toBeNull()
-    expect(screen.queryByRole("button", { name: "Copy" })).toBeNull()
-  })
 })
 
 /** A message left mid-stream is resumed on mount, which is the cheapest way to
@@ -444,6 +425,21 @@ describe("ChatPane live turn", () => {
     await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).toBeNull())
     expect(await screen.findByRole("button", { name: "Send" })).toBeTruthy()
     expect(await screen.findByText(/interrupted by a server restart/i)).toBeTruthy()
+  })
+
+  it("invalidates sessions once a dispatch tool call gains a summary", async () => {
+    ScriptedEventSource.script = [["tool-call", { id: "t1", name: "snakemake", args: {} }]]
+    const { client } = setup({ messages: [streamingMessage] })
+
+    const invalidated = recordInvalidations(client)
+    await screen.findByText("Tools used (1)")
+    act(() =>
+      ScriptedEventSource.instances[0].emit("tool-result", { id: "t1", summary: "queued run-1" }),
+    )
+
+    await waitFor(() => {
+      expect(invalidated.filter((k) => k[0] === "agent-sessions")).toHaveLength(1)
+    })
   })
 })
 

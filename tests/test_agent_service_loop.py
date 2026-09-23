@@ -574,7 +574,7 @@ async def test_usage_carries_cache_token_counts() -> None:
 
 
 @respx.mock
-async def test_save_report_emits_report_created() -> None:
+async def test_save_report_emits_no_report_created() -> None:
     respx.post("http://app:8000/api/v1/agent/reports").mock(
         return_value=httpx.Response(
             201,
@@ -592,8 +592,9 @@ async def test_save_report_emits_report_created() -> None:
     with agent.override(model=FunctionModel(stream_function=stream_model)):
         events = [e async for e in turn_events(_request())]
 
-    created = next(d for n, d in events if n == "report-created")
-    assert created["name"] == "R"
+    names = [n for n, _ in events]
+    assert "tool-result" in names
+    assert "report-created" not in names
 
 
 @respx.mock
@@ -631,32 +632,19 @@ async def test_save_report_409_surfaces_current_and_emits_no_report_created() ->
     assert "server copy" in result["summary"]
 
 
-def _submitted(run_id: str, scenario: str) -> dict:
-    return {
-        "run_id": run_id,
-        "name": f"bundle-s1-{scenario}",
-        "status": "queued",
-        "scenario": scenario,
-        "configfile": f".pypsa-app/sessions/s1/runs/1/{scenario}/config.yaml",
-        "targets": [f"results/{scenario}/networks/solved_2040.nc"],
-        "manifest_path": f"runs/1/{scenario}/manifest.json",
-    }
-
-
 @respx.mock
-async def test_submit_bundle_emits_one_run_created_per_scenario() -> None:
-    ref_id = "8a3a2e6e-0000-0000-0000-000000000000"
-    tight_id = "8a3a2e6e-0000-0000-0000-000000000001"
+async def test_submit_bundle_emits_no_run_created() -> None:
+    run_id = "8a3a2e6e-0000-0000-0000-000000000000"
     respx.post("http://app:8000/api/v1/agent/bundle/submit").mock(
         return_value=httpx.Response(
             201,
             json={
                 "submission": 1,
                 "model": "pypsa-eur",
-                "runs": [
-                    _submitted(ref_id, "reference"),
-                    _submitted(tight_id, "tight"),
-                ],
+                "run_id": run_id,
+                "name": "bundle-s1",
+                "status": "queued",
+                "monitor_id": "mon-1",
             },
         )
     )
@@ -670,35 +658,10 @@ async def test_submit_bundle_emits_one_run_created_per_scenario() -> None:
     with agent.override(model=FunctionModel(stream_function=stream_model)):
         events = [e async for e in turn_events(_exec_request(active_skill="study"))]
 
-    created = [d for n, d in events if n == "run-created"]
-    assert [(d["run_id"], d["name"]) for d in created] == [
-        (ref_id, "bundle-s1-reference"),
-        (tight_id, "bundle-s1-tight"),
-    ]
-    assert created[0]["scenario"] == "reference"
-
-
-@respx.mock
-async def test_submit_bundle_with_no_runs_emits_no_chip() -> None:
-    respx.post("http://app:8000/api/v1/agent/bundle/submit").mock(
-        return_value=httpx.Response(
-            201, json={"submission": 1, "model": "pypsa-eur", "runs": []}
-        )
-    )
-    respx.get("http://app:8000/api/v1/agent/workspace").mock(
-        return_value=httpx.Response(200, json={"status": "absent"})
-    )
-
-    async def stream_model(messages, info: AgentInfo):
-        if len(messages) == 1:
-            yield {0: DeltaToolCall(name="submit_bundle", json_args="{}")}
-        else:
-            yield "Nothing dispatched."
-
-    with agent.override(model=FunctionModel(stream_function=stream_model)):
-        events = [e async for e in turn_events(_exec_request())]
-
-    assert "run-created" not in [n for n, _ in events]
+    result = next(d for n, d in events if n == "tool-result")
+    assert run_id in result["summary"]
+    names = [n for n, _ in events]
+    assert "run-created" not in names
 
 
 def _diagnose_project(tmp_path: Path) -> ProjectDirInfo:

@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 from pypsa_app.backend.models import DEFAULT_SESSION_NAME, RunStatus
 from pypsa_app.backend.referee.bundle import ModelName
@@ -16,6 +16,7 @@ from pypsa_app.backend.schemas.statistics import (
     MAX_BATCH_SPECS,
 )
 from pypsa_app.backend.services.networks.sql import QUERY_SQL_MAX_CHARS
+from pypsa_app.backend.services.refs import network_ref, report_ref, run_ref
 from pypsa_app.backend.utils.allowlists import StatisticName
 
 
@@ -53,12 +54,6 @@ class ToolCallDetail(BaseModel):
     agent: str | None = None
     parent_id: str | None = None
     result: Any | None = None
-
-
-class ReportRefPart(BaseModel):
-    type: Literal["report-ref"]
-    report_id: UUID
-    name: str
 
 
 class RunRefPart(BaseModel):
@@ -171,7 +166,6 @@ class SubagentRefPart(BaseModel):
 MessagePart = Annotated[
     TextPart
     | ToolCallPart
-    | ReportRefPart
     | RunRefPart
     | TaskRefPart
     | ChangeCardPart
@@ -357,6 +351,11 @@ class AgentReportResponse(BaseModel):
     markdown: str
     updated_at: datetime
 
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def ref(self) -> str:
+        return report_ref(self.report_id)
+
 
 class AgentReportCreate(BaseModel):
     """``name`` omitted keeps the report's current name (or, on the first
@@ -373,6 +372,11 @@ class AgentReportCreatedResponse(BaseModel):
     report_id: UUID
     name: str
 
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def ref(self) -> str:
+        return report_ref(self.report_id)
+
 
 class AgentRunCreate(BaseModel):
     configfile: str = Field(min_length=1, max_length=512)
@@ -387,6 +391,11 @@ class AgentRunCreatedResponse(BaseModel):
     status: str
     name: str
     monitor_id: UUID
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def ref(self) -> str:
+        return run_ref(self.run_id)
 
 
 class AgentSharedResources(BaseModel):
@@ -459,10 +468,20 @@ class AgentRunStatusResponse(BaseModel):
     # The run's earliest failed job, null for a run with no FAILED job row.
     failed_job: RunJobFailure | None = None
 
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def ref(self) -> str:
+        return run_ref(self.run_id)
+
 
 class AgentNetworkPromotedResponse(BaseModel):
     network_id: UUID
     name: str
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def ref(self) -> str:
+        return network_ref(self.network_id)
 
 
 class AgentNetworkSnapshots(BaseModel):
@@ -489,6 +508,11 @@ class AgentNetworkListed(BaseModel):
     # agent-facing surface: a sandboxed figure script needs it. None once the
     # record has gone from disk.
     record_path: str | None = None
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def ref(self) -> str:
+        return network_ref(self.id)
 
 
 class AgentStatisticSpec(BaseModel):
@@ -755,6 +779,11 @@ class AgentBundleSubmitResponse(BaseModel):
     overlay_files: list[AgentOverlayFile] = Field(default_factory=list)
     # The run monitor armed on the dispatched run, which wakes the session.
     monitor_id: UUID
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def ref(self) -> str:
+        return run_ref(self.run_id)
 
 
 class AgentVerifyPath(BaseModel):

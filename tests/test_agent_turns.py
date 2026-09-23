@@ -602,12 +602,6 @@ def test_streamed_drops_a_tool_results_whole_return() -> None:
     assert turns._streamed(text) is text
 
 
-def test_accumulator_folds_run_created_into_run_ref() -> None:
-    acc = turns._PartsAccumulator()
-    acc.take(TurnEvent("run-created", {"run_id": "r1", "name": "run-x"}))
-    assert acc.parts == [{"type": "run-ref", "run_id": "r1", "name": "run-x"}]
-
-
 def test_accumulator_folds_figure_event_into_figure_part() -> None:
     acc = turns._PartsAccumulator()
     acc.take(

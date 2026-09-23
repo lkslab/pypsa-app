@@ -33,6 +33,10 @@ import { openTab } from "@/stores/tabs"
 const RESUME_POLL_INTERVAL_MS = 1500
 const RESUME_POLL_ATTEMPTS = 12
 
+// Tool calls that dispatch a run, so a settled call of one of these is what a
+// pending session springs from.
+const RUN_DISPATCH_TOOLS = new Set(["snakemake", "run_config", "ensure_baseline", "submit_bundle"])
+
 /**
  * One conversation. The turns so far, the turn in flight, and the composer.
  * A project id only says which session list this pane reads from, so the
@@ -77,7 +81,7 @@ export function ChatPane({
   // live so its later absence reads as "finished" rather than "not yet listed".
   const handledRunRef = useRef<Set<string>>(new Set())
   const seenActiveRef = useRef<Set<string>>(new Set())
-  const runRefCountRef = useRef(0)
+  const runDispatchCountRef = useRef(0)
   const changeCardCountRef = useRef(0)
   const [awaitingResume, setAwaitingResume] = useState(false)
   const [input, setInput] = useState("")
@@ -183,13 +187,15 @@ export function ChatPane({
   // A run dispatched mid-turn should surface as a pending session at once, so the
   // monitor card appears without waiting on the sessions poll.
   useEffect(() => {
-    runRefCountRef.current = 0
+    runDispatchCountRef.current = 0
     changeCardCountRef.current = 0
   }, [liveMessageId])
   useEffect(() => {
-    const count = turn.parts.filter((p) => p.type === "run-ref").length
-    if (count > runRefCountRef.current) {
-      runRefCountRef.current = count
+    const count = turn.parts.filter(
+      (p) => p.type === "tool-call" && RUN_DISPATCH_TOOLS.has(p.name) && p.summary !== "",
+    ).length
+    if (count > runDispatchCountRef.current) {
+      runDispatchCountRef.current = count
       qc.invalidateQueries({ queryKey: keys.agentSessions() })
     }
   }, [turn.parts, qc])
