@@ -420,6 +420,20 @@ describe("ProjectOverview", () => {
     expect(await screen.findByRole("heading", { name: "Alpha" })).toBeInTheDocument()
   })
 
+  it("shows the run's relative creation time as a subtitle", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.setSystemTime(new Date("2026-01-01T00:03:00Z"))
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
+    fetchStub.route(`/api/v1/projects/${ALPHA}/contents`, {
+      ...EMPTY_CONTENTS,
+      runs: [runSummary({ created_at: "2026-01-01T00:00:00Z" })],
+    })
+    renderOverview()
+
+    expect(await screen.findByText("3 minutes ago")).toBeInTheDocument()
+    vi.useRealTimers()
+  })
+
   it("marks the run row active once its pane tab is the one showing", async () => {
     fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
     fetchStub.route(`/api/v1/projects/${ALPHA}/contents`, {

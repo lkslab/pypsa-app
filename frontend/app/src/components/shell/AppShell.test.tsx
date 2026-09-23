@@ -85,8 +85,13 @@ describe("ShellBreadcrumbs", () => {
     })
     renderCrumbs("/projects/p1")
 
+    // Shrink-only, not flex-1: growing too would pull the trailing crumbs
+    // apart from it once there is slack, instead of staying contiguous. No
+    // grow/shrink utility at all keeps the item's default flex (grow 0,
+    // shrink 1, basis auto), so min-w-0 alone is what lets it shrink.
     const projectItem = screen.getByRole("link", { name: /very long project name/i }).closest("li")
-    expect(projectItem?.className).toContain("flex-1")
+    expect(projectItem?.className).not.toContain("flex-1")
+    expect(projectItem?.className).not.toContain("grow")
     expect(projectItem?.className).toContain("min-w-0")
 
     const runsItem = screen.getByRole("link", { name: "Runs" }).closest("li")

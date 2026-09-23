@@ -98,12 +98,15 @@ export function ShellBreadcrumbs() {
         {trailing.map((segment, i) => {
           // The first trailing crumb (the project name on a run route) is the
           // one that gives way first: it alone shrinks, everything else keeps
-          // its natural width.
+          // its natural width. Plain min-w-0 keeps the item's default flex
+          // (grow 0, shrink 1, basis auto) so it shrinks but never grows, or
+          // crumbs would split apart with a gap once there is slack instead
+          // of sitting contiguous.
           const shrinks = i === 0
           return (
             <Fragment key={`${segment.label}-${i}`}>
               <BreadcrumbSeparator className="shrink-0" />
-              <BreadcrumbItem className={shrinks ? "min-w-0 flex-1" : "min-w-0 shrink-0"}>
+              <BreadcrumbItem className={shrinks ? "min-w-0" : "min-w-0 shrink-0"}>
                 {segment.href ? (
                   <BreadcrumbLink
                     className="block min-w-0 truncate"

@@ -32,6 +32,7 @@ import {
   useUpdateProject,
   useWorkflowCatalog,
 } from "@/lib/api/queries"
+import { formatRelative } from "@/lib/format"
 import { useOpenInProject } from "@/lib/open"
 import { runLabel } from "@/lib/run-label"
 import { canEdit, canOwn, ROLE_LABEL } from "@/lib/roles"
@@ -391,6 +392,7 @@ export default function ProjectOverview({
                   onClick={() => openRunInPane(projectId, run.id)}
                   icon={<RunStatusDot status={run.status} />}
                   label={label}
+                  subtitle={formatRelative(run.created_at)}
                   title={label}
                 />
               )
