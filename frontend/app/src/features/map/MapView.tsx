@@ -11,12 +11,12 @@ import { Map as MaplibreMap } from "maplibre-gl"
 import { MapboxOverlay, type MapboxOverlayProps } from "@deck.gl/mapbox"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Spinner } from "@/components/ui/spinner"
-import { errorMessage, type MapHorizon } from "@/lib/api/client"
+import { errorMessage, type MapFrameSteps } from "@/lib/api/client"
 import {
-  type FramesWindow,
   useMapFrames,
   useMapGeo,
   useMapMetrics,
+  useMapSnapshots,
   useMapSources,
   useMapValues,
   useVersion,
@@ -59,16 +59,17 @@ import { MapPalette, type Basemap } from "./palette"
 import { branchKeyOf, clear, click, lasso, parseBranch, type MapMode, type Selection } from "./selection"
 import { TimeStrip } from "./time-strip"
 import {
-  aggregateFrames,
-  aggregateValues,
-  formatRange,
-  horizonSpan,
-  parseRange,
-  pickStep,
-  stepIndices,
-  windowFor,
-  type Range,
-  type Step,
+  ALL,
+  axisOf,
+  bucketStarts,
+  formatSelection,
+  frameIndex,
+  frameTables,
+  frameValues,
+  parseSelection,
+  requestFor,
+  type Axis,
+  type TimeSelection,
 } from "./time"
 import { MapToolbar } from "./toolbar"
 import { basemapStyle } from "./use-basemap"
@@ -113,46 +114,43 @@ function columnRefOf(res: ChannelResolution): { component: string; name: string 
   return { component: res.ref.component, name: res.ref.name }
 }
 
-interface TimeQuery {
-  step: Step | undefined
-  window: FramesWindow | null
-  range: Range
+/**
+ * The frame index to read from a frames/values payload for the shared
+ * `current` bucket start. Always row 0 for a static (non-time-varying)
+ * values payload, since `frameValues` ignores the index there too. Null
+ * when there's no bucket selected yet or the fetched block doesn't cover
+ * `current`, telling the caller to keep drawing its last table instead of
+ * blanking.
+ */
+function payloadFrameKey(steps: MapFrameSteps | null, current: number | undefined, axis: Axis | null): number | null {
+  if (steps === null) return 0
+  if (current === undefined || !axis) return null
+  return frameIndex(steps, current, axis.datetime)
 }
 
-/** The horizon axis the time strip and every time-varying query key off, plus
- * the step it was last fetched at (for the strip's initial display before a
- * user pick lands in `t`). */
-interface HorizonSource {
-  horizon: MapHorizon
-  datetime: boolean
-  step: Step
+/** A channel's binding identity - `off`/`locked`/`unknown` for a non-active
+ * resolution, else the source it resolves to. Two resolutions compare equal
+ * under this exactly when `useLastDefined` below should keep bridging a
+ * fetch gap between them. Anything else (the channel turned off, or got
+ * rebound to a different statistic or column) is a fresh binding, not a gap. */
+function bindingKeyOf(res: ChannelResolution): string {
+  return res.state === "active" ? formatSourceRef(res.ref) : res.state
 }
 
 /**
- * The next request's step and window, and the range currently in view - all
- * derived purely from `t` and the horizon. The width that drives `pickStep`
- * is taken from a first parse at the finest possible step ("h" for a
- * datetime axis, "snapshot" otherwise), never from a range already widened
- * by a previously chosen step, so a deep link's step is picked once instead
- * of cascading through intermediate widenings across renders. A whole-horizon
- * range collapses to step undefined / window null, the same key as the very
- * first request, so it never refetches. A step matching the server's
- * whole-horizon default, with no window narrowing, also stays on that entry
- * - comparing against the currently displayed payload's own step instead
- * would flip-flop between two cache keys forever on a range whose step sits
- * strictly between the two.
+ * The last non-undefined value seen for a given `key`, for the five
+ * `*Table` memos below - keeps the map's last frame drawn while the block
+ * containing a newly scrubbed-to bucket is still in flight, instead of
+ * blanking mid-scrub. Scoped to `key` (a channel's `bindingKeyOf`), so a
+ * channel turned off or rebound to a different source resets to its own
+ * fresh (possibly undefined) value immediately, rather than keeping the
+ * previous binding's table on screen.
  */
-function deriveTimeQuery(t: string, horizon: MapHorizon, datetime: boolean): TimeQuery {
-  const finest: Step = datetime ? "h" : "snapshot"
-  const raw = parseRange(t, horizon, datetime, finest)
-  if (formatRange(raw, horizon, datetime) === "") return { step: undefined, window: null, range: raw }
-
-  const step = pickStep(raw.end - raw.start, datetime)
-  const range = parseRange(t, horizon, datetime, step)
-  const window = windowFor(range, step, horizon)
-  const defaultStep = pickStep(horizonSpan(horizon, datetime), datetime)
-  const staysOnCache = step === defaultStep && window === null
-  return { step: staysOnCache ? undefined : step, window, range }
+function useLastDefined<T>(value: T | undefined, key: string): T | undefined {
+  const ref = useRef<{ key: string; value: T | undefined }>({ key, value })
+  if (ref.current.key !== key) ref.current = { key, value }
+  else if (value !== undefined) ref.current.value = value
+  return ref.current.value
 }
 
 export default function MapView({ networkId }: { networkId: string }) {
@@ -248,19 +246,48 @@ export default function MapView({ networkId }: { networkId: string }) {
   const columnTimeVarying = (res: ChannelResolution): boolean =>
     res.state === "active" && res.ref.kind === "column" && res.entry.time_varying
 
+  // Time strip mounts whenever any channel's resolution is time-varying
+  // (chosen-not-resolved still counts, docking the strip locked). It locks
+  // specifically when the driving choice needs a solve it doesn't have yet.
+  const allResolutions = [resolutions.size, resolutions.buscolor, resolutions.width, resolutions.branchcolor, resolutions.flow]
+  const timeVarying = anyTimeVarying(allResolutions)
+  const locked = allResolutions.some((res) => res.state === "locked" && res.entry.time_varying)
+
+  // The snapshot axis every time-varying query keys off. Fetched once and
+  // cached forever, like useMapGeo - the axis itself never changes shape
+  // mid-session.
+  const snapshots = useMapSnapshots(networkId, timeVarying)
+  const axis = useMemo(() => (snapshots.data ? axisOf(snapshots.data) : null), [snapshots.data])
+
   const [t, setT] = useTabField("t", "")
-  // The first request for a driving query always asks for the whole horizon
-  // (no step, no window) since the horizon itself is unknown until a payload
-  // arrives. Once one does, the effect below syncs in the step and window
-  // that `deriveTimeQuery` computes from `t` and the now-known horizon - fed
-  // to the frames query and every time-varying values query alike.
-  const [timeStep, setTimeStep] = useState<Step | undefined>(undefined)
-  const [timeWindow, setTimeWindow] = useState<FramesWindow | null>(null)
-  const {
-    data: frames,
-    error: framesError,
-    isFetching: framesFetching,
-  } = useMapFrames(networkId, carrier, timeStep, timeWindow, framesEnabled)
+  // `committed` is the selection `t` encodes - ALL for an empty, unparsable
+  // or (before the axis loads) unresolvable field. `live` tracks it while
+  // scrubbing, following it whenever it changes (a fresh `t`, a new axis)
+  // rather than only on mount.
+  const committed = useMemo(() => (axis ? parseSelection(t, axis) : ALL), [t, axis])
+  const [live, setLive] = useState<TimeSelection>(committed)
+  useEffect(() => {
+    setLive(committed)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [committed.step, committed.index])
+
+  // A `networkId` change after mount clears `t` and resets `live` directly -
+  // when `t` was already "" on both networks, `committed` stays ALL on both
+  // and the effect above never fires, so a stale `live` (mid-scrub or
+  // mid-play) would otherwise survive the switch. TimeStrip is keyed on
+  // `networkId` below for the same reason: its own `playing` state must not
+  // keep ticking onto the new axis.
+  const prevNetworkId = useRef(networkId)
+  useEffect(() => {
+    if (prevNetworkId.current === networkId) return
+    prevNetworkId.current = networkId
+    setT("")
+    setLive(ALL)
+  }, [networkId, setT])
+
+  const request = axis ? requestFor(live, axis) : { step: "all" as const, window: null }
+
+  const { data: frames, error: framesError } = useMapFrames(networkId, carrier, request.step, request.window, framesEnabled)
 
   // Three fixed hooks - size, width, flow - each enabled only when its
   // channel resolves to an active column. Hooks stay unconditional, gating
@@ -268,20 +295,19 @@ export default function MapView({ networkId }: { networkId: string }) {
   // time-varying) always gets undefined/null in place of the shared
   // step/window, so its cache key stays put across every time-window shift
   // instead of refetching the same single row on every scroll/playback tick.
-  const sizeValuesStep = columnTimeVarying(resolutions.size) ? timeStep : undefined
-  const sizeValuesWindow = columnTimeVarying(resolutions.size) ? timeWindow : null
-  const {
-    data: sizeValuesData,
-    error: sizeValuesError,
-    isFetching: sizeValuesFetching,
-  } = useMapValues(networkId, sizeColumn?.component, sizeColumn?.name, sizeValuesStep, sizeValuesWindow, !!sizeColumn)
-  const buscolorValuesStep = columnTimeVarying(resolutions.buscolor) ? timeStep : undefined
-  const buscolorValuesWindow = columnTimeVarying(resolutions.buscolor) ? timeWindow : null
-  const {
-    data: buscolorValuesData,
-    error: buscolorValuesError,
-    isFetching: buscolorValuesFetching,
-  } = useMapValues(
+  const sizeValuesStep = columnTimeVarying(resolutions.size) ? request.step : undefined
+  const sizeValuesWindow = columnTimeVarying(resolutions.size) ? request.window : null
+  const { data: sizeValuesData, error: sizeValuesError } = useMapValues(
+    networkId,
+    sizeColumn?.component,
+    sizeColumn?.name,
+    sizeValuesStep,
+    sizeValuesWindow,
+    !!sizeColumn,
+  )
+  const buscolorValuesStep = columnTimeVarying(resolutions.buscolor) ? request.step : undefined
+  const buscolorValuesWindow = columnTimeVarying(resolutions.buscolor) ? request.window : null
+  const { data: buscolorValuesData, error: buscolorValuesError } = useMapValues(
     networkId,
     buscolorColumn?.component,
     buscolorColumn?.name,
@@ -289,20 +315,19 @@ export default function MapView({ networkId }: { networkId: string }) {
     buscolorValuesWindow,
     !!buscolorColumn,
   )
-  const widthValuesStep = columnTimeVarying(resolutions.width) ? timeStep : undefined
-  const widthValuesWindow = columnTimeVarying(resolutions.width) ? timeWindow : null
-  const {
-    data: widthValuesData,
-    error: widthValuesError,
-    isFetching: widthValuesFetching,
-  } = useMapValues(networkId, widthColumn?.component, widthColumn?.name, widthValuesStep, widthValuesWindow, !!widthColumn)
-  const branchcolorValuesStep = columnTimeVarying(resolutions.branchcolor) ? timeStep : undefined
-  const branchcolorValuesWindow = columnTimeVarying(resolutions.branchcolor) ? timeWindow : null
-  const {
-    data: branchcolorValuesData,
-    error: branchcolorValuesError,
-    isFetching: branchcolorValuesFetching,
-  } = useMapValues(
+  const widthValuesStep = columnTimeVarying(resolutions.width) ? request.step : undefined
+  const widthValuesWindow = columnTimeVarying(resolutions.width) ? request.window : null
+  const { data: widthValuesData, error: widthValuesError } = useMapValues(
+    networkId,
+    widthColumn?.component,
+    widthColumn?.name,
+    widthValuesStep,
+    widthValuesWindow,
+    !!widthColumn,
+  )
+  const branchcolorValuesStep = columnTimeVarying(resolutions.branchcolor) ? request.step : undefined
+  const branchcolorValuesWindow = columnTimeVarying(resolutions.branchcolor) ? request.window : null
+  const { data: branchcolorValuesData, error: branchcolorValuesError } = useMapValues(
     networkId,
     branchcolorColumn?.component,
     branchcolorColumn?.name,
@@ -310,96 +335,22 @@ export default function MapView({ networkId }: { networkId: string }) {
     branchcolorValuesWindow,
     !!branchcolorColumn,
   )
-  const flowValuesStep = columnTimeVarying(resolutions.flow) ? timeStep : undefined
-  const flowValuesWindow = columnTimeVarying(resolutions.flow) ? timeWindow : null
-  const {
-    data: flowValuesData,
-    error: flowValuesError,
-    isFetching: flowValuesFetching,
-  } = useMapValues(networkId, flowColumn?.component, flowColumn?.name, flowValuesStep, flowValuesWindow, !!flowColumn)
-
-  // The horizon driving the time strip and every step-index computation is
-  // the frames payload when that query is enabled and loaded, else the
-  // first loaded time-varying values payload (fixed size/width/flow order).
-  // `horizon`/`datetime`/`steps` are the same record axis in all of them.
-  const horizonSource: HorizonSource | null = useMemo(() => {
-    if (framesEnabled && frames?.horizon) return { horizon: frames.horizon, datetime: frames.datetime, step: frames.step }
-    if (sizeValuesData?.horizon) return { horizon: sizeValuesData.horizon, datetime: sizeValuesData.datetime, step: sizeValuesData.step }
-    if (buscolorValuesData?.horizon)
-      return { horizon: buscolorValuesData.horizon, datetime: buscolorValuesData.datetime, step: buscolorValuesData.step }
-    if (widthValuesData?.horizon)
-      return { horizon: widthValuesData.horizon, datetime: widthValuesData.datetime, step: widthValuesData.step }
-    if (branchcolorValuesData?.horizon)
-      return { horizon: branchcolorValuesData.horizon, datetime: branchcolorValuesData.datetime, step: branchcolorValuesData.step }
-    if (flowValuesData?.horizon) return { horizon: flowValuesData.horizon, datetime: flowValuesData.datetime, step: flowValuesData.step }
-    return null
-  }, [framesEnabled, frames, sizeValuesData, buscolorValuesData, widthValuesData, branchcolorValuesData, flowValuesData])
-
-  const timeQuery = useMemo(
-    () => (horizonSource ? deriveTimeQuery(t, horizonSource.horizon, horizonSource.datetime) : null),
-    [horizonSource, t],
-  )
-  const range = timeQuery?.range ?? null
-
-  // Syncs the derived step and window into the request state so the next
-  // render's fetch picks them up - keepPreviousData keeps the current data
-  // drawn meanwhile, so this never blanks the map.
-  useEffect(() => {
-    setTimeStep(timeQuery?.step)
-    setTimeWindow(timeQuery?.window ?? null)
-  }, [timeQuery])
-
-  const onTimeRange = useCallback(
-    (r: Range) => {
-      if (!horizonSource) return
-      setT(formatRange(r, horizonSource.horizon, horizonSource.datetime))
-    },
-    [horizonSource, setT],
+  const flowValuesStep = columnTimeVarying(resolutions.flow) ? request.step : undefined
+  const flowValuesWindow = columnTimeVarying(resolutions.flow) ? request.window : null
+  const { data: flowValuesData, error: flowValuesError } = useMapValues(
+    networkId,
+    flowColumn?.component,
+    flowColumn?.name,
+    flowValuesStep,
+    flowValuesWindow,
+    !!flowColumn,
   )
 
-  // Step-index selection runs per payload against its own steps, even though
-  // every payload shares the same `range` in view.
-  const frameIndices = useMemo(
-    () => (frames?.horizon && range ? stepIndices(frames.steps, range, frames.horizon, frames.datetime) : []),
-    [frames, range],
-  )
-  const sizeValueIndices = useMemo(
-    () =>
-      sizeValuesData?.horizon && sizeValuesData.steps && range
-        ? stepIndices(sizeValuesData.steps, range, sizeValuesData.horizon, sizeValuesData.datetime)
-        : [],
-    [sizeValuesData, range],
-  )
-  const buscolorValueIndices = useMemo(
-    () =>
-      buscolorValuesData?.horizon && buscolorValuesData.steps && range
-        ? stepIndices(buscolorValuesData.steps, range, buscolorValuesData.horizon, buscolorValuesData.datetime)
-        : [],
-    [buscolorValuesData, range],
-  )
-  const widthValueIndices = useMemo(
-    () =>
-      widthValuesData?.horizon && widthValuesData.steps && range
-        ? stepIndices(widthValuesData.steps, range, widthValuesData.horizon, widthValuesData.datetime)
-        : [],
-    [widthValuesData, range],
-  )
-  const branchcolorValueIndices = useMemo(
-    () =>
-      branchcolorValuesData?.horizon && branchcolorValuesData.steps && range
-        ? stepIndices(branchcolorValuesData.steps, range, branchcolorValuesData.horizon, branchcolorValuesData.datetime)
-        : [],
-    [branchcolorValuesData, range],
-  )
-  const flowValueIndices = useMemo(
-    () =>
-      flowValuesData?.horizon && flowValuesData.steps && range
-        ? stepIndices(flowValuesData.steps, range, flowValuesData.horizon, flowValuesData.datetime)
-        : [],
-    [flowValuesData, range],
-  )
-
-  const aggregated = useMemo(() => (frames ? aggregateFrames(frames, frameIndices) : undefined), [frames, frameIndices])
+  // The bucket currently scrubbed to, in axis units - shared across every
+  // payload's own `frameIndex` lookup below, since they all fetch at the
+  // same step/window and therefore share one grid of bucket starts.
+  const starts = useMemo(() => (axis ? bucketStarts(axis, live.step) : []), [axis, live.step])
+  const current = starts[live.index]
 
   const selection: Selection = useMemo(() => new Set(mapState.selection), [mapState.selection])
   const hidden = useMemo(() => new Set(mapState.hidden), [mapState.hidden])
@@ -414,74 +365,109 @@ export default function MapView({ networkId }: { networkId: string }) {
 
   // Locked, unknown and off channels produce undefined tables (plain
   // topology). An active statistic draws from the metrics payload when
-  // static, the aggregated frames payload when time-varying - but the
+  // static, one frame of the frames payload when time-varying - but the
   // frames payload only ever carries energy_balance/flow (see the comment
   // above), so a time-varying statistic under any other name resolves to no
   // table rather than silently drawing the wrong data. An active column
-  // draws from its own values payload, aggregated the same way.
-  const busTable = useMemo(() => {
+  // draws from its own values payload, one frame the same way. Each memo's
+  // raw result runs through `useLastDefined` so a bucket the fetch for its
+  // window hasn't landed yet keeps drawing the last table instead of
+  // blanking the map mid-scrub.
+  const busTableRaw = useMemo(() => {
     const res = resolutions.size
     if (res.state !== "active") return undefined
     if (res.ref.kind === "statistic") {
-      if (res.entry.time_varying) return res.ref.name === "energy_balance" ? aggregated?.buses : undefined
+      if (res.entry.time_varying) {
+        if (res.ref.name !== "energy_balance" || !frames) return undefined
+        const k = payloadFrameKey(frames.steps, current, axis)
+        return k === null ? undefined : frameTables(frames, k).buses
+      }
       if (!metrics) return undefined
       return metricsBusTable(metrics, res.ref.name)
     }
     if (!sizeValuesData || !geo) return undefined
-    return valuesBusTable(sizeValuesData.name, aggregateValues(sizeValuesData, sizeValueIndices), geo.carrier ?? "")
-  }, [resolutions.size, metrics, aggregated, sizeValuesData, sizeValueIndices, geo])
+    const k = payloadFrameKey(sizeValuesData.steps, current, axis)
+    return k === null ? undefined : valuesBusTable(sizeValuesData.name, frameValues(sizeValuesData, k), geo.carrier ?? "")
+  }, [resolutions.size, metrics, frames, current, axis, sizeValuesData, geo])
+  const busTable = useLastDefined(busTableRaw, bindingKeyOf(resolutions.size))
 
-  const busColorTable = useMemo(() => {
+  const busColorTableRaw = useMemo(() => {
     const res = resolutions.buscolor
     if (res.state !== "active") return undefined
     if (res.ref.kind === "statistic") {
-      if (res.entry.time_varying) return res.ref.name === "energy_balance" ? aggregated?.buses : undefined
+      if (res.entry.time_varying) {
+        if (res.ref.name !== "energy_balance" || !frames) return undefined
+        const k = payloadFrameKey(frames.steps, current, axis)
+        return k === null ? undefined : frameTables(frames, k).buses
+      }
       if (!metrics) return undefined
       return metricsBusTable(metrics, res.ref.name)
     }
     if (!buscolorValuesData || !geo) return undefined
-    return valuesBusTable(buscolorValuesData.name, aggregateValues(buscolorValuesData, buscolorValueIndices), geo.carrier ?? "")
-  }, [resolutions.buscolor, metrics, aggregated, buscolorValuesData, buscolorValueIndices, geo])
+    const k = payloadFrameKey(buscolorValuesData.steps, current, axis)
+    return k === null ? undefined : valuesBusTable(buscolorValuesData.name, frameValues(buscolorValuesData, k), geo.carrier ?? "")
+  }, [resolutions.buscolor, metrics, frames, current, axis, buscolorValuesData, geo])
+  const busColorTable = useLastDefined(busColorTableRaw, bindingKeyOf(resolutions.buscolor))
 
-  const branchTable = useMemo(() => {
+  const branchTableRaw = useMemo(() => {
     const res = resolutions.width
     if (res.state !== "active") return undefined
     if (res.ref.kind === "statistic") {
-      if (res.entry.time_varying) return res.ref.name === "flow" ? aggregated?.branches : undefined
+      if (res.entry.time_varying) {
+        if (res.ref.name !== "flow" || !frames) return undefined
+        const k = payloadFrameKey(frames.steps, current, axis)
+        return k === null ? undefined : frameTables(frames, k).branches
+      }
       if (!metrics) return undefined
       return metricsBranchTable(metrics, res.ref.name)
     }
     if (!widthValuesData) return undefined
-    return valuesBranchTable(widthValuesData.component, widthValuesData.name, aggregateValues(widthValuesData, widthValueIndices))
-  }, [resolutions.width, metrics, aggregated, widthValuesData, widthValueIndices])
+    const k = payloadFrameKey(widthValuesData.steps, current, axis)
+    return k === null
+      ? undefined
+      : valuesBranchTable(widthValuesData.component, widthValuesData.name, frameValues(widthValuesData, k))
+  }, [resolutions.width, metrics, frames, current, axis, widthValuesData])
+  const branchTable = useLastDefined(branchTableRaw, bindingKeyOf(resolutions.width))
 
-  const branchColorTable = useMemo(() => {
+  const branchColorTableRaw = useMemo(() => {
     const res = resolutions.branchcolor
     if (res.state !== "active") return undefined
     if (res.ref.kind === "statistic") {
-      if (res.entry.time_varying) return res.ref.name === "flow" ? aggregated?.branches : undefined
+      if (res.entry.time_varying) {
+        if (res.ref.name !== "flow" || !frames) return undefined
+        const k = payloadFrameKey(frames.steps, current, axis)
+        return k === null ? undefined : frameTables(frames, k).branches
+      }
       if (!metrics) return undefined
       return metricsBranchTable(metrics, res.ref.name)
     }
     if (!branchcolorValuesData) return undefined
-    return valuesBranchTable(
-      branchcolorValuesData.component,
-      branchcolorValuesData.name,
-      aggregateValues(branchcolorValuesData, branchcolorValueIndices),
-    )
-  }, [resolutions.branchcolor, metrics, aggregated, branchcolorValuesData, branchcolorValueIndices])
+    const k = payloadFrameKey(branchcolorValuesData.steps, current, axis)
+    return k === null
+      ? undefined
+      : valuesBranchTable(branchcolorValuesData.component, branchcolorValuesData.name, frameValues(branchcolorValuesData, k))
+  }, [resolutions.branchcolor, metrics, frames, current, axis, branchcolorValuesData])
+  const branchColorTable = useLastDefined(branchColorTableRaw, bindingKeyOf(resolutions.branchcolor))
 
-  const flowTable = useMemo(() => {
+  const flowTableRaw = useMemo(() => {
     const res = resolutions.flow
     if (res.state !== "active") return undefined
     if (res.ref.kind === "statistic") {
-      if (res.entry.time_varying) return res.ref.name === "flow" ? aggregated?.branches : undefined
+      if (res.entry.time_varying) {
+        if (res.ref.name !== "flow" || !frames) return undefined
+        const k = payloadFrameKey(frames.steps, current, axis)
+        return k === null ? undefined : frameTables(frames, k).branches
+      }
       if (!metrics) return undefined
       return metricsBranchTable(metrics, res.ref.name)
     }
     if (!flowValuesData) return undefined
-    return valuesBranchTable(flowValuesData.component, flowValuesData.name, aggregateValues(flowValuesData, flowValueIndices))
-  }, [resolutions.flow, metrics, aggregated, flowValuesData, flowValueIndices])
+    const k = payloadFrameKey(flowValuesData.steps, current, axis)
+    return k === null
+      ? undefined
+      : valuesBranchTable(flowValuesData.component, flowValuesData.name, frameValues(flowValuesData, k))
+  }, [resolutions.flow, metrics, frames, current, axis, flowValuesData])
+  const flowTable = useLastDefined(flowTableRaw, bindingKeyOf(resolutions.flow))
 
   const glyphs = useMemo(
     () => (geo ? busGlyphs(geo, busTable, hiddenCarriers, { split: splitActive, grouped }) : []),
@@ -962,17 +948,11 @@ export default function MapView({ networkId }: { networkId: string }) {
     [setTabState],
   )
 
-  // Time strip mounts whenever any channel's resolution is time-varying
-  // (chosen-not-resolved still counts, docking the strip locked). It locks
-  // specifically when the driving choice needs a solve it doesn't have yet.
-  const allResolutions = [resolutions.size, resolutions.buscolor, resolutions.width, resolutions.branchcolor, resolutions.flow]
-  const timeVarying = anyTimeVarying(allResolutions)
-  const locked = allResolutions.some((res) => res.state === "locked" && res.entry.time_varying)
-
   const firstError =
     error ??
     metricsError ??
     sourcesError ??
+    snapshots.error ??
     framesError ??
     sizeValuesError ??
     buscolorValuesError ??
@@ -1140,20 +1120,16 @@ export default function MapView({ networkId }: { networkId: string }) {
 
       {timeVarying && (
         <TimeStrip
-          horizon={horizonSource?.horizon ?? null}
-          datetime={horizonSource?.datetime ?? true}
-          step={timeStep ?? horizonSource?.step ?? "snapshot"}
-          range={range}
-          onRange={onTimeRange}
+          key={networkId}
+          axis={axis}
+          value={live}
+          onChange={setLive}
+          onCommit={(s) => {
+            if (!axis) return
+            setLive(s)
+            setT(formatSelection(s, axis))
+          }}
           locked={locked}
-          loading={
-            framesFetching ||
-            sizeValuesFetching ||
-            buscolorValuesFetching ||
-            widthValuesFetching ||
-            branchcolorValuesFetching ||
-            flowValuesFetching
-          }
         />
       )}
     </div>

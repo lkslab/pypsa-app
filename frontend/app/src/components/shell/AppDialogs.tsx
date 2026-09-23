@@ -37,6 +37,9 @@ const SwapNetworkDialog = lazy(() =>
 const DiscardEditsConfirm = lazy(() =>
   import("@/features/reports/confirms").then((m) => ({ default: m.DiscardEditsConfirm })),
 )
+const InsertFigureDialog = lazy(() =>
+  import("@/features/reports/InsertFigureDialog").then((m) => ({ default: m.InsertFigureDialog })),
+)
 const OpenLocalDialog = lazy(() =>
   import("@/features/projects/dialogs").then((m) => ({ default: m.OpenLocalDialog })),
 )
@@ -95,6 +98,14 @@ export function AppDialogs() {
           projectId={open.projectId}
           plotNetworks={open.plotNetworks}
           swap={open.swap}
+          open
+          onOpenChange={onOpenChange}
+        />
+      )}
+      {open?.kind === "insertFigure" && (
+        <InsertFigureDialog
+          projectId={open.projectId}
+          insert={open.insert}
           open
           onOpenChange={onOpenChange}
         />

@@ -39,6 +39,7 @@ from pypsa_app.backend.pagination import FilteredListParams
 from pypsa_app.backend.policy import Access
 from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.schemas.common import MessageResponse
+from pypsa_app.backend.schemas.figures import FigureListItemResponse
 from pypsa_app.backend.schemas.network import NetworkResponse
 from pypsa_app.backend.schemas.project import (
     DiffFileEntry,
@@ -58,7 +59,11 @@ from pypsa_app.backend.schemas.project import (
 )
 from pypsa_app.backend.schemas.run import ConfigDeviationsResponse
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
-from pypsa_app.backend.services.figure_bundles import FigureBundleError, read_bundle
+from pypsa_app.backend.services.figure_bundles import (
+    FigureBundleError,
+    list_bundles,
+    read_bundle,
+)
 from pypsa_app.backend.services.networks.importer import commit_imported_network
 from pypsa_app.backend.services.networks.queries import network_response
 from pypsa_app.backend.services.projects.config_deviations import compute_deviations
@@ -456,6 +461,17 @@ def upload_project_workdir_file(
     return WorkdirEntryResponse(
         name=entry.name, path=entry.path, kind=entry.kind, size=entry.size
     )
+
+
+@router.get("/{project_id}/figures")
+def list_project_figures(
+    auth: Annotated[Authorized[Project], Depends(require_project())],
+) -> list[FigureListItemResponse]:
+    """List a project's figure bundles, newest-updated first."""
+    return [
+        FigureListItemResponse(figure_id=item.figure_id, **item.meta.model_dump())
+        for item in list_bundles(auth.model)
+    ]
 
 
 @router.get("/{project_id}/figures/{figure_id}/figure.json")

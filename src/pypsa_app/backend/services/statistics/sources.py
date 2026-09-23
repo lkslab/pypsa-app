@@ -394,9 +394,7 @@ def time_varying_values(
         sql.output(source) if resolved.location == "output" else sql.attribute(source)
     )
     bucketed = bucketed_axis(sql, window)
-    steps_meta, step_start_to_label = steps_metadata(
-        bucketed, is_datetime=window.is_datetime
-    )
+    steps_meta, step_start_to_label = steps_metadata(bucketed, window)
     steps = steps_meta["start"]
     if not steps:
         return steps_meta, []

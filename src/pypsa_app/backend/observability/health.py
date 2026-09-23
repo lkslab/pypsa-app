@@ -26,7 +26,8 @@ from pypsa_app.backend.services.runs.spawners import (
     probe_launcher,
 )
 from pypsa_app.backend.settings import Settings
-from pypsa_app.backend.tasks.serving import RUN_DEPLOYMENT_NAME, LocalPrefect
+from pypsa_app.backend.tasks.dispatch import RUN_DEPLOYMENT_NAME
+from pypsa_app.backend.tasks.serving import LocalPrefect
 
 logger = logging.getLogger(__name__)
 

@@ -23,8 +23,8 @@ from pypsa_app.backend.services.agent.baseline import (
     baseline_state,
     ensure_baseline,
     find_baseline,
+    list_variants,
 )
-from pypsa_app.backend.services.agent.baseline_profile import list_variants
 from pypsa_app.backend.services.agent.monitors import arm_monitor
 from pypsa_app.backend.services.runs.dispatch import get_user_backends
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES

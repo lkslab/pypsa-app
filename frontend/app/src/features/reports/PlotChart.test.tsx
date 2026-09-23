@@ -121,4 +121,12 @@ describe("PlotChart", () => {
       expect(call?.[2]).toMatchObject({ kind: "capacity" })
     })
   })
+
+  it("shows a Choose a network placeholder and issues no render request when networkId is empty", async () => {
+    mount({ networkId: "" })
+
+    expect(await screen.findByText("Choose a network")).toBeInTheDocument()
+    expect(init).not.toHaveBeenCalled()
+    await waitFor(() => expect(http.requests.some((r) => r.path === "/api/v1/plots/batch")).toBe(false))
+  })
 })

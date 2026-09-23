@@ -23,25 +23,28 @@ describe("keys", () => {
     expect(keys.mapGeo("n1", undefined)).toEqual(["map-geo", "n1", ""])
     expect(keys.mapMetrics("n1", "AC")).toEqual(["map-metrics", "n1", "AC"])
     expect(keys.mapMetrics("n1", undefined)).toEqual(["map-metrics", "n1", ""])
-    expect(keys.mapFrames("n1", "AC", "h", { start: "a", end: "b" })).toEqual([
+    expect(keys.mapFrames("n1", "AC", "D", { start: "a", end: "b" })).toEqual([
       "map-frames",
       "n1",
       "AC",
-      "h",
+      "D",
       "a",
       "b",
     ])
     expect(keys.mapFrames("n1", undefined, undefined, null)).toEqual(["map-frames", "n1", "", "", "", ""])
 
+    expect(keys.mapSnapshots("n1")).toEqual(["map-snapshots", "n1"])
+    expect(keys.mapSnapshots(undefined)).toEqual(["map-snapshots", undefined])
+
     expect(keys.mapSources("n1")).toEqual(["map-sources", "n1"])
     expect(keys.mapSources(undefined)).toEqual(["map-sources", undefined])
 
-    expect(keys.mapValues("n1", "Generator", "p_nom", "h", { start: "a", end: "b" })).toEqual([
+    expect(keys.mapValues("n1", "Generator", "p_nom", "D", { start: "a", end: "b" })).toEqual([
       "map-values",
       "n1",
       "Generator",
       "p_nom",
-      "h",
+      "D",
       "a",
       "b",
     ])
@@ -55,10 +58,10 @@ describe("keys", () => {
       "",
     ])
     expect(keys.mapValues("n1", "Generator", "p_nom", "D", { start: "a", end: "b" })).not.toEqual(
-      keys.mapValues("n1", "Generator", "p_nom", "h", { start: "a", end: "b" }),
+      keys.mapValues("n1", "Generator", "p_nom", "snapshot", { start: "a", end: "b" }),
     )
-    expect(keys.mapValues("n1", "Generator", "p_nom", "h", { start: "a", end: "b" })).not.toEqual(
-      keys.mapValues("n1", "Generator", "p_nom", "h", { start: "c", end: "d" }),
+    expect(keys.mapValues("n1", "Generator", "p_nom", "snapshot", { start: "a", end: "b" })).not.toEqual(
+      keys.mapValues("n1", "Generator", "p_nom", "snapshot", { start: "c", end: "d" }),
     )
 
     expect(keys.projects()).toEqual(["projects"])

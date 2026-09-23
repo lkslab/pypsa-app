@@ -1506,6 +1506,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/networks/{network_id}/map/snapshots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Network Map Snapshots
+         * @description The whole snapshot axis, raw values ascending, plus its horizon.
+         *
+         *     Read straight from the record, no network built and nothing cached
+         *     server-side.
+         */
+        get: operations["get_network_map_snapshots_api_v1_networks__network_id__map_snapshots_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/networks/{network_id}/map/sources": {
         parameters: {
             query?: never;
@@ -1804,6 +1827,26 @@ export interface paths {
          *     A path unchanged between the two trees is a 404.
          */
         get: operations["get_project_diff_file_api_v1_projects__project_id__diff_file_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/figures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Project Figures
+         * @description List a project's figure bundles, newest-updated first.
+         */
+        get: operations["list_project_figures_api_v1_projects__project_id__figures_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2699,7 +2742,7 @@ export interface components {
          */
         AgentMessageParts: {
             /** Parts */
-            parts?: (components["schemas"]["TextPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["FigurePart"] | components["schemas"]["PlotPart"] | components["schemas"]["CustomFigurePart"] | components["schemas"]["SubagentInputPart"] | components["schemas"]["SubagentOutputPart"] | components["schemas"]["SubagentRefPart"])[];
+            parts?: (components["schemas"]["TextPart"] | components["schemas"]["ToolCallPart"] | components["schemas"]["ReportRefPart"] | components["schemas"]["RunRefPart"] | components["schemas"]["TaskRefPart"] | components["schemas"]["ChangeCardPart"] | components["schemas"]["FigurePart"] | components["schemas"]["PlotPart"] | components["schemas"]["CustomFigurePart"] | components["schemas"]["SubagentInputPart"] | components["schemas"]["SubagentOutputPart"] | components["schemas"]["SubagentRefPart"])[];
             /**
              * Version
              * @default 1
@@ -3391,6 +3434,37 @@ export interface components {
             path: string;
         };
         /**
+         * FigureListItemResponse
+         * @description One bundle in a project's figure list: its meta plus the id it's
+         *     addressed by.
+         */
+        FigureListItemResponse: {
+            /** Caption */
+            caption?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Figure Id */
+            figure_id: string;
+            /** Networks */
+            networks: string[] | "custom";
+            /** Session Id */
+            session_id?: string | null;
+            /** Source */
+            source?: string | null;
+            /** Subtitle */
+            subtitle?: string | null;
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
          * FigureMetaResponse
          * @description A bundle's `meta.json`, as served back to a client.
          */
@@ -3610,7 +3684,7 @@ export interface components {
              * Step
              * @enum {string}
              */
-            step: "snapshot" | "h" | "D" | "W";
+            step: "all" | "M" | "W" | "D" | "snapshot";
             steps: components["schemas"]["MapFrameSteps"];
             /** Transmission Carriers */
             transmission_carriers: string[];
@@ -3686,6 +3760,19 @@ export interface components {
             units: {
                 [key: string]: string;
             };
+        };
+        /**
+         * MapSnapshotsResponse
+         * @description The whole snapshot axis, raw values ascending, plus its horizon.
+         *
+         *     See `services.statistics.time.network_map_snapshots`.
+         */
+        MapSnapshotsResponse: {
+            /** Datetime */
+            datetime: boolean;
+            horizon: components["schemas"]["MapHorizon"] | null;
+            /** Snapshots */
+            snapshots: string[];
         };
         /**
          * MapSourcesResponse
@@ -4883,7 +4970,7 @@ export interface components {
              * Step
              * @enum {string}
              */
-            step: "snapshot" | "h" | "D" | "W";
+            step: "all" | "M" | "W" | "D" | "snapshot";
             steps: components["schemas"]["MapFrameSteps"] | null;
             /** Time Varying */
             time_varying: boolean;
@@ -4962,19 +5049,33 @@ export interface components {
          * SubagentRefPart
          * @description A dispatched subagent call as the parent session sees it, a link to
          *     the child session plus the envelope it resumed with.
+         *
+         *     ``session_id`` and ``envelope`` are null when the settled outcome carries
+         *     neither (an expired watch never learned the child session's outcome).
          */
         SubagentRefPart: {
             /** Envelope */
             envelope: {
                 [key: string]: unknown;
-            };
+            } | null;
+            /** Error */
+            error: string | null;
+            /** Finished At */
+            finished_at: string | null;
             /** Name */
             name: string;
+            /** Session Id */
+            session_id: string | null;
             /**
-             * Session Id
-             * Format: uuid
+             * Started At
+             * Format: date-time
              */
-            session_id: string;
+            started_at: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "finished" | "failed" | "timed_out" | "cancelled";
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -5028,6 +5129,39 @@ export interface components {
             status_url: string;
             /** Task Id */
             task_id: string;
+        };
+        /**
+         * TaskRefPart
+         * @description A watched background task's settled outcome, as the parent session
+         *     sees it, replayed as a chip instead of the model's own text.
+         */
+        TaskRefPart: {
+            /** Error */
+            error: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "finished" | "failed" | "timed_out" | "cancelled";
+            /**
+             * Task Id
+             * Format: uuid
+             */
+            task_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "task-ref";
         };
         /**
          * TaskStatusResponse
@@ -7851,7 +7985,7 @@ export interface operations {
         parameters: {
             query?: {
                 carrier?: string | null;
-                step?: ("snapshot" | "h" | "D" | "W") | null;
+                step?: ("all" | "M" | "W" | "D" | "snapshot") | null;
                 start?: string | null;
                 end?: string | null;
             };
@@ -7918,6 +8052,38 @@ export interface operations {
             };
         };
     };
+    get_network_map_snapshots_api_v1_networks__network_id__map_snapshots_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Network UUID */
+                network_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MapSnapshotsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_network_map_sources_api_v1_networks__network_id__map_sources_get: {
         parameters: {
             query?: never;
@@ -7955,7 +8121,7 @@ export interface operations {
             query: {
                 component: string;
                 source: string;
-                step?: ("snapshot" | "h" | "D" | "W") | null;
+                step?: ("all" | "M" | "W" | "D" | "snapshot") | null;
                 start?: string | null;
                 end?: string | null;
             };
@@ -8443,6 +8609,38 @@ export interface operations {
                 };
                 content: {
                     "text/plain": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_project_figures_api_v1_projects__project_id__figures_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project UUID */
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FigureListItemResponse"][];
                 };
             };
             /** @description Validation Error */

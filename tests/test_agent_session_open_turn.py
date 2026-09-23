@@ -15,10 +15,12 @@ from pypsa_app.backend.models import (
     User,
 )
 from pypsa_app.backend.services.agent.session import (
-    AssistantUnavailableError,
-    TurnInProgressError,
     apply_generated_title,
     first_exchange,
+)
+from pypsa_app.backend.services.agent.turns import (
+    AssistantUnavailableError,
+    TurnInProgressError,
     open_turn,
 )
 from pypsa_app.backend.settings import settings

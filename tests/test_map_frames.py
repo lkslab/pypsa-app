@@ -13,7 +13,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import duckdb
 import pandas as pd
 import pypsa
 import pytest
@@ -27,8 +26,12 @@ from pypsa_app.backend.api.routes.networks import router as networks_router
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import Network
 from pypsa_app.backend.services import record as record_module
-from pypsa_app.backend.services.statistics.time import STEP_HOURS, pick_step
-from tests.helpers.networks import dispatch_network, solved, write_record_network
+from tests.helpers.networks import (
+    dispatch_network,
+    rewrite_snapshot_axis_as_positions,
+    solved,
+    write_record_network,
+)
 
 if TYPE_CHECKING:
     import uuid
@@ -191,7 +194,7 @@ def test_an_unsolved_record_reports_no_results_with_a_filled_horizon(
     assert body["branches"] == {"name": [], "component": [], "carrier": [], "flow": []}
     assert body["horizon"] is not None
     assert body["horizon"]["count"] == 6
-    assert body["step"] in ("snapshot", "h", "D", "W")
+    assert body["step"] == "all"
     assert body["datetime"] is True
 
 
@@ -274,15 +277,80 @@ def test_the_branch_set_equals_get_transmission_branches(
 # --- steps and weights -----------------------------------------------------
 
 
-def test_hourly_step_on_hourly_snapshots_equals_snapshot_step(
+def test_no_step_param_reads_as_all(dispatched: Dispatched) -> None:
+    body = dispatched.solved.fetch(carrier="AC")
+    assert body["step"] == "all"
+
+
+def test_step_h_is_a_422(dispatched: Dispatched) -> None:
+    res = dispatched.solved.get(carrier="AC", step="h")
+    assert res.status_code == 422, res.text
+
+
+def test_all_step_sums_energy_and_averages_flow_over_the_whole_horizon(
     dispatched: Dispatched,
 ) -> None:
-    snap = dispatched.solved.fetch(carrier="AC", step="snapshot")
-    hourly = dispatched.solved.fetch(carrier="AC", step="h")
+    body = dispatched.solved.fetch(carrier="AC", step="all")
+    snapshot_body = dispatched.solved.fetch(carrier="AC", step="snapshot")
 
-    assert snap["steps"] == hourly["steps"]
-    assert snap["buses"] == hourly["buses"]
-    assert snap["branches"] == hourly["branches"]
+    assert body["steps"]["start"] == [dispatched.network.snapshots[0].isoformat()]
+    assert body["steps"]["weight"] == [6.0]
+
+    all_col = body["steps"]["start"][0]
+    energy_all = _energy_matrix(body)
+    energy_snap = _energy_matrix(snapshot_body)
+    for key in energy_all.index:
+        assert energy_all.loc[key, all_col] == pytest.approx(
+            energy_snap.loc[key].sum(), abs=1e-6
+        )
+
+    flow_all = _flow_matrix(body)
+    flow_snap = _flow_matrix(snapshot_body)
+    for key in flow_all.index:
+        assert flow_all.loc[key, all_col] == pytest.approx(
+            flow_snap.loc[key].mean(), abs=1e-6
+        )
+
+
+def test_a_monthly_step_sums_energy_and_averages_flow(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    """Shift the fixture to start at 2024-01-31 22:00 so 6 hourly snapshots
+    span two months (22:00-23:00 of Jan 31, then 00:00-03:00 of Feb 1),
+    giving weights 2 and 4.
+    """
+    shifted = dispatch_network(
+        snapshots=pd.date_range("2024-01-31 22:00", periods=6, freq="h")
+    )
+    solved_network = solved(shifted)
+    network_id = write_record_network(solved_network, tmp_path)
+    client = FramesClient(TestClient(app), network_id)
+
+    body = client.fetch(carrier="AC", step="M")
+    assert body["steps"]["start"] == ["2024-01-01T00:00:00", "2024-02-01T00:00:00"]
+    assert body["steps"]["weight"] == [2.0, 4.0]
+
+    snapshot_body = client.fetch(carrier="AC", step="snapshot")
+    energy_snap = _energy_matrix(snapshot_body)
+    energy_month = _energy_matrix(body)
+    month_cols = body["steps"]["start"]
+    for key in energy_month.index:
+        first_two = energy_snap.loc[key].iloc[:2].sum()
+        last_four = energy_snap.loc[key].iloc[2:].sum()
+        assert energy_month.loc[key, month_cols[0]] == pytest.approx(
+            first_two, abs=1e-6
+        )
+        assert energy_month.loc[key, month_cols[1]] == pytest.approx(
+            last_four, abs=1e-6
+        )
+
+    flow_snap = _flow_matrix(snapshot_body)
+    flow_month = _flow_matrix(body)
+    for key in flow_month.index:
+        first_two = flow_snap.loc[key].iloc[:2].mean()
+        last_four = flow_snap.loc[key].iloc[2:].mean()
+        assert flow_month.loc[key, month_cols[0]] == pytest.approx(first_two, abs=1e-6)
+        assert flow_month.loc[key, month_cols[1]] == pytest.approx(last_four, abs=1e-6)
 
 
 def test_a_daily_step_sums_energy_and_averages_flow(
@@ -353,21 +421,6 @@ def test_windowing_returns_only_windowed_steps(dispatched: Dispatched) -> None:
     assert _energy_matrix(aware_windowed).equals(_energy_matrix(windowed))
 
 
-# --- pick_step ---------------------------------------------------------
-
-
-def test_pick_step_thresholds() -> None:
-    assert pick_step(72.0, is_datetime=True) == "h"
-    assert pick_step(72.0001, is_datetime=True) == "D"
-    assert pick_step(24 * 90.0, is_datetime=True) == "D"
-    assert pick_step(24 * 90.0 + 0.001, is_datetime=True) == "W"
-    assert pick_step(1000.0, is_datetime=False) == "snapshot"
-
-
-def test_step_hours_covers_every_step() -> None:
-    assert STEP_HOURS == {"snapshot": 1.0, "h": 1.0, "D": 24.0, "W": 168.0}
-
-
 # --- unit fallback -----------------------------------------------------
 
 
@@ -395,41 +448,6 @@ def test_the_unit_is_taken_when_the_buses_share_one(
 # --- a non-timestamp snapshot axis --------------------------------------
 
 
-def _rewrite_snapshot_axis_as_positions(record_path: Path) -> None:
-    """Replace a record's timestamp snapshot axis with its 0-based positions.
-
-    Rewrites every parquet file under `record_path` carrying a `snapshot`
-    column (the dim axis, `inputs/`, `outputs/`) consistently, so the record
-    reads as though solved against an integer snapshot axis. A test-only
-    rewrite: production code never mutates a record after writing.
-    """
-    con = duckdb.connect()
-    dim_file = record_path / "dims" / "snapshots.parquet"
-    mapping = con.execute(
-        "SELECT snapshot, row_number() OVER (ORDER BY snapshot) - 1 AS pos "
-        f"FROM read_parquet('{dim_file}')"
-    ).fetchdf()
-    position_of = dict(zip(mapping["snapshot"], mapping["pos"], strict=True))
-
-    def _rewrite(path: Path, *, as_int: bool) -> None:
-        frame = con.execute(f"SELECT * FROM read_parquet('{path}')").fetchdf()
-        if "snapshot" not in frame.columns:
-            return
-        frame["snapshot"] = frame["snapshot"].map(position_of)
-        if as_int:
-            frame["snapshot"] = frame["snapshot"].astype("int64")
-        con.register("_tmp", frame)
-        con.execute(f"COPY _tmp TO '{path}' (FORMAT PARQUET)")
-        con.unregister("_tmp")
-
-    _rewrite(dim_file, as_int=True)
-    for sub in ("inputs", "outputs"):
-        subdir = record_path / sub
-        if subdir.exists():
-            for file in subdir.glob("*.parquet"):
-                _rewrite(file, as_int=False)
-
-
 def test_an_integer_snapshot_axis_is_not_datetime_and_positions_as_ranks(
     app: FastAPI, tmp_path: Path
 ) -> None:
@@ -438,7 +456,7 @@ def test_an_integer_snapshot_axis_is_not_datetime_and_positions_as_ranks(
     with new_session() as db:
         row = db.get(Network, network_id)
         record_path = Path(row.record_path)
-    _rewrite_snapshot_axis_as_positions(record_path)
+    rewrite_snapshot_axis_as_positions(record_path)
 
     client = FramesClient(TestClient(app), network_id)
     body = client.fetch(carrier="AC", step="D")
@@ -447,6 +465,25 @@ def test_an_integer_snapshot_axis_is_not_datetime_and_positions_as_ranks(
     assert body["step"] == "snapshot"
     assert body["horizon"] == {"start": "0", "end": "6", "count": 6}
     assert body["steps"]["start"] == [str(i) for i in range(6)]
+
+
+def test_an_integer_snapshot_axis_with_step_all_stays_all(
+    app: FastAPI, tmp_path: Path
+) -> None:
+    solved_network = solved(dispatch_network())
+    network_id = write_record_network(solved_network, tmp_path)
+    with new_session() as db:
+        row = db.get(Network, network_id)
+        record_path = Path(row.record_path)
+    rewrite_snapshot_axis_as_positions(record_path)
+
+    client = FramesClient(TestClient(app), network_id)
+    body = client.fetch(carrier="AC", step="all")
+
+    assert body["datetime"] is False
+    assert body["step"] == "all"
+    assert body["steps"]["start"] == ["0"]
+    assert body["steps"]["weight"] == [6.0]
 
 
 # --- a record with no buses -------------------------------------------

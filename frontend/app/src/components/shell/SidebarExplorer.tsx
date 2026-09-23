@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/context-menu"
 import { RenameInput, requestNewChat } from "@/features/assistant"
 import {
+  createProjectReport,
   useDeleteAgentSession,
   useProject,
   useProjectContents,
@@ -77,6 +78,24 @@ function NewChatButton({ projectId }: { projectId: string }) {
       type="button"
       aria-label="New chat"
       onClick={() => requestNewChat(projectId)}
+      className="flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground opacity-0 hover:bg-list-item-hover hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
+    >
+      <Plus className="size-3.5" />
+    </button>
+  )
+}
+
+/** The Reports heading's new-report control, hidden for a viewer via its caller. */
+function NewReportButton({ projectId, open }: { projectId: string; open: (desc: TabDescriptor) => void }) {
+  return (
+    <button
+      type="button"
+      aria-label="New report"
+      onClick={() => {
+        void createProjectReport(projectId).then((report) => {
+          if (report) open({ kind: "report", reportId: report.id })
+        })
+      }}
       className="flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground opacity-0 hover:bg-list-item-hover hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
     >
       <Plus className="size-3.5" />
@@ -197,7 +216,11 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
           )
         })}
       </Category>
-      <Category title="Reports" count={reports.length}>
+      <Category
+        title="Reports"
+        count={reports.length}
+        action={!!project && canEdit(project.effective_role) && <NewReportButton projectId={projectId} open={open} />}
+      >
         {reports.map((row) => {
           const key = tabKey(row.desc)
           return (

@@ -506,6 +506,7 @@
          "run-ref": "#/components/schemas/RunRefPart",
          "subagent-input": "#/components/schemas/SubagentInputPart",
          "subagent-ref": "#/components/schemas/SubagentRefPart",
+         "task-ref": "#/components/schemas/TaskRefPart",
          "text": "#/components/schemas/TextPart",
          "tool-call": "#/components/schemas/ToolCallPart"
         },
@@ -523,6 +524,9 @@
         },
         {
          "$ref": "#/components/schemas/RunRefPart"
+        },
+        {
+         "$ref": "#/components/schemas/TaskRefPart"
         },
         {
          "$ref": "#/components/schemas/ChangeCardPart"
@@ -2267,6 +2271,99 @@
     "title": "DirectoryListingResponse",
     "type": "object"
    },
+   "FigureListItemResponse": {
+    "description": "One bundle in a project's figure list: its meta plus the id it's\naddressed by.",
+    "properties": {
+     "caption": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Caption"
+     },
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
+     "figure_id": {
+      "title": "Figure Id",
+      "type": "string"
+     },
+     "networks": {
+      "anyOf": [
+       {
+        "items": {
+         "format": "uuid",
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "const": "custom",
+        "type": "string"
+       }
+      ],
+      "title": "Networks"
+     },
+     "session_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Session Id"
+     },
+     "source": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source"
+     },
+     "subtitle": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Subtitle"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "updated_at": {
+      "format": "date-time",
+      "title": "Updated At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "title",
+     "networks",
+     "created_at",
+     "updated_at",
+     "figure_id"
+    ],
+    "title": "FigureListItemResponse",
+    "type": "object"
+   },
    "FigureMetaResponse": {
     "description": "A bundle's `meta.json`, as served back to a client.",
     "properties": {
@@ -3059,10 +3156,11 @@
      },
      "step": {
       "enum": [
-       "snapshot",
-       "h",
+       "all",
+       "M",
+       "W",
        "D",
-       "W"
+       "snapshot"
       ],
       "title": "Step",
       "type": "string"
@@ -3305,6 +3403,39 @@
      "branches"
     ],
     "title": "MapMetricsResponse",
+    "type": "object"
+   },
+   "MapSnapshotsResponse": {
+    "description": "The whole snapshot axis, raw values ascending, plus its horizon.\n\nSee `services.statistics.time.network_map_snapshots`.",
+    "properties": {
+     "datetime": {
+      "title": "Datetime",
+      "type": "boolean"
+     },
+     "horizon": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/MapHorizon"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "snapshots": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Snapshots",
+      "type": "array"
+     }
+    },
+    "required": [
+     "datetime",
+     "horizon",
+     "snapshots"
+    ],
+    "title": "MapSnapshotsResponse",
     "type": "object"
    },
    "MapSourcesResponse": {
@@ -6335,10 +6466,11 @@
      },
      "step": {
       "enum": [
-       "snapshot",
-       "h",
+       "all",
+       "M",
+       "W",
        "D",
-       "W"
+       "snapshot"
       ],
       "title": "Step",
       "type": "string"
@@ -6514,20 +6646,72 @@
     "type": "object"
    },
    "SubagentRefPart": {
-    "description": "A dispatched subagent call as the parent session sees it, a link to\nthe child session plus the envelope it resumed with.",
+    "description": "A dispatched subagent call as the parent session sees it, a link to\nthe child session plus the envelope it resumed with.\n\n``session_id`` and ``envelope`` are null when the settled outcome carries\nneither (an expired watch never learned the child session's outcome).",
     "properties": {
      "envelope": {
-      "additionalProperties": true,
-      "title": "Envelope",
-      "type": "object"
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Envelope"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     },
+     "finished_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Finished At"
      },
      "name": {
       "title": "Name",
       "type": "string"
      },
      "session_id": {
-      "format": "uuid",
-      "title": "Session Id",
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Session Id"
+     },
+     "started_at": {
+      "format": "date-time",
+      "title": "Started At",
+      "type": "string"
+     },
+     "status": {
+      "enum": [
+       "finished",
+       "failed",
+       "timed_out",
+       "cancelled"
+      ],
+      "title": "Status",
       "type": "string"
      },
      "type": {
@@ -6540,7 +6724,11 @@
      "type",
      "session_id",
      "name",
-     "envelope"
+     "status",
+     "error",
+     "envelope",
+     "started_at",
+     "finished_at"
     ],
     "title": "SubagentRefPart",
     "type": "object"
@@ -6641,6 +6829,74 @@
      "status_url"
     ],
     "title": "TaskQueuedResponse",
+    "type": "object"
+   },
+   "TaskRefPart": {
+    "description": "A watched background task's settled outcome, as the parent session\nsees it, replayed as a chip instead of the model's own text.",
+    "properties": {
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     },
+     "finished_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Finished At"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "started_at": {
+      "format": "date-time",
+      "title": "Started At",
+      "type": "string"
+     },
+     "status": {
+      "enum": [
+       "finished",
+       "failed",
+       "timed_out",
+       "cancelled"
+      ],
+      "title": "Status",
+      "type": "string"
+     },
+     "task_id": {
+      "format": "uuid",
+      "title": "Task Id",
+      "type": "string"
+     },
+     "type": {
+      "const": "task-ref",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "type",
+     "task_id",
+     "name",
+     "status",
+     "error",
+     "started_at",
+     "finished_at"
+    ],
+    "title": "TaskRefPart",
     "type": "object"
    },
    "TaskStatusResponse": {
@@ -11497,10 +11753,11 @@
        "anyOf": [
         {
          "enum": [
-          "snapshot",
-          "h",
+          "all",
+          "M",
+          "W",
           "D",
-          "W"
+          "snapshot"
          ],
          "type": "string"
         },
@@ -11636,6 +11893,52 @@
     ]
    }
   },
+  "/api/v1/networks/{network_id}/map/snapshots": {
+   "get": {
+    "description": "The whole snapshot axis, raw values ascending, plus its horizon.\n\nRead straight from the record, no network built and nothing cached\nserver-side.",
+    "operationId": "get_network_map_snapshots_api_v1_networks__network_id__map_snapshots_get",
+    "parameters": [
+     {
+      "description": "Network UUID",
+      "in": "path",
+      "name": "network_id",
+      "required": true,
+      "schema": {
+       "description": "Network UUID",
+       "format": "uuid",
+       "title": "Network Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MapSnapshotsResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Network Map Snapshots",
+    "tags": [
+     "networks"
+    ]
+   }
+  },
   "/api/v1/networks/{network_id}/map/sources": {
    "get": {
     "description": "The map source catalog, read straight from the record.\n\nNo network is built for this either, and nothing here is cached server-side.",
@@ -11725,10 +12028,11 @@
        "anyOf": [
         {
          "enum": [
-          "snapshot",
-          "h",
+          "all",
+          "M",
+          "W",
           "D",
-          "W"
+          "snapshot"
          ],
          "type": "string"
         },
@@ -12558,6 +12862,56 @@
      }
     },
     "summary": "Get Project Diff File",
+    "tags": [
+     "projects"
+    ]
+   }
+  },
+  "/api/v1/projects/{project_id}/figures": {
+   "get": {
+    "description": "List a project's figure bundles, newest-updated first.",
+    "operationId": "list_project_figures_api_v1_projects__project_id__figures_get",
+    "parameters": [
+     {
+      "description": "Project UUID",
+      "in": "path",
+      "name": "project_id",
+      "required": true,
+      "schema": {
+       "description": "Project UUID",
+       "format": "uuid",
+       "title": "Project Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/FigureListItemResponse"
+         },
+         "title": "Response List Project Figures Api V1 Projects  Project Id  Figures Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Project Figures",
     "tags": [
      "projects"
     ]

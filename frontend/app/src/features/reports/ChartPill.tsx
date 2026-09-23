@@ -27,6 +27,10 @@ export interface ChartPillActions {
   /** Undefined while `/plots/kinds` hasn't resolved yet, or the node's `kind`
    * doesn't match a registered one, Parameters renders disabled. */
   kind: PlotKindInfo | undefined
+  /** The full plot registry, for the popover's Kind select. Only read when
+   * `kind` is set, so `FigureNodeView` (always `kind: undefined`) never
+   * needs to supply it. */
+  kinds?: PlotKindInfo[]
   paramValues: Record<string, string>
   onParamChange: (name: string, value: string) => void
   /** The chart type the current render actually drew, from the last
@@ -34,6 +38,14 @@ export interface ChartPillActions {
    * carries no `chart` override, so it can disagree with the field's own
    * static discovery default. Null while nothing has rendered yet. */
   effectiveChart: string | null
+  /** The directive's own network id and the project's network list, for the
+   * popover's Network select. Same undefined-for-figures carve-out as `kinds`. */
+  network?: string | null
+  networks?: { id: string; name?: string | null }[]
+  onKindChange?: (name: string) => void
+  onNetworkChange?: (id: string) => void
+  /** Seeds the popover open on mount, for a freshly-inserted chart. */
+  defaultOpen?: boolean
   /** The live instance backing the on-page render, null before it mounts or
    * while the frame shows a loading/error slot instead of a chart. */
   chart: ECharts | null
@@ -97,9 +109,15 @@ export function ChartPill({
       {actions.kind ? (
         <ParamsPopover
           kind={actions.kind}
+          kinds={actions.kinds ?? []}
+          network={actions.network ?? null}
+          networks={actions.networks ?? []}
           values={actions.paramValues}
           onChange={actions.onParamChange}
+          onKindChange={actions.onKindChange ?? (() => {})}
+          onNetworkChange={actions.onNetworkChange ?? (() => {})}
           effectiveChart={actions.effectiveChart}
+          defaultOpen={actions.defaultOpen}
         />
       ) : actions.regenerate ? (
         <IconButton
