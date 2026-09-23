@@ -8,12 +8,22 @@
  * `frame_defaults` backs whatever an override leaves blank, both folded
  * inside `PlotChart` itself. Theme flips ride `EChart`'s own re-init,
  * nothing here reacts to the theme itself.
+ *
+ * The pill's popover also owns Kind and Network, so `onKindChange`/
+ * `onNetworkChange` write straight to node attrs the same way `onParamChange`
+ * does; picking a kind resets `params` to `{}` in the same `updateAttributes`
+ * call, since a param name means something kind-specific (or nothing) to
+ * another kind. The project's own network list comes from
+ * `useProjectContents(activeProjectId)`, read once per render rather than
+ * reactively, the same non-reactive read `useTabStore.getState()` gives any
+ * one-off lookup.
  */
-import { useCallback, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react"
 import type { ECharts, EChartsOption } from "@/components/chart"
 import type { PlotRenderResponse } from "@/lib/api/client"
-import { usePlotKinds } from "@/lib/api/queries"
+import { usePlotKinds, useProjectContents } from "@/lib/api/queries"
+import { useTabStore } from "@/stores/tabs"
 import { PlotChart } from "./PlotChart"
 import { ChartPill } from "./ChartPill"
 import { WIDTH_CLASSES, type WidthClass } from "./chart-heights"
@@ -30,6 +40,7 @@ interface PlotAttrs {
   caption: string | null
   source: string | null
   params: Record<string, string>
+  fresh: boolean
 }
 
 export function PlotNodeView({
@@ -44,6 +55,8 @@ export function PlotNodeView({
   const networkId = attrs.network ?? ""
 
   const { data: kindsData } = usePlotKinds()
+  const projectId = useTabStore.getState().activeProjectId
+  const { data: contents } = useProjectContents(projectId ?? undefined)
   const stacked = useStacked()
   const [chart, setChart] = useState<ECharts | null>(null)
   const [option, setOption] = useState<EChartsOption | null>(null)
@@ -96,6 +109,46 @@ export function PlotNodeView({
     updateAttributes({ params: next })
   }
 
+  // Params are kind-specific, a param name one kind uses can mean something
+  // else (or nothing) to another, so switching kind always starts the new
+  // kind's params blank rather than carrying the old kind's values over.
+  // Both attrs land in the same `updateAttributes` call, one transaction.
+  const onKindChange = (kindName: string) => {
+    updateAttributes({ kind: kindName, params: {} })
+  }
+  const onNetworkChange = (id: string) => {
+    updateAttributes({ network: id })
+  }
+
+  // `fresh` seeds the pill's params popover open the instant the Chart slash item's node
+  // lands selected. `ParamsPopover` only mounts (and only then latches its own open state,
+  // see its `defaultOpen` comment) once `kindInfo` resolves, which can lag a beat behind
+  // selection when the plot registry's discovery fetch is still in flight — the exact case a
+  // freshly inserted chart in a session with a cold cache hits. Gating on `kindInfo` too
+  // (not just `selected`) means this only clears `fresh` once the popover has actually had a
+  // render to consume it, never before. Guarded on `attrs.fresh` itself rather than a ref: the
+  // write only ever fires the one time the attr is actually true, and flipping it to `false`
+  // here removes the only condition that could re-trigger it, so this can't loop.
+  useEffect(() => {
+    if (selected && kindInfo && attrs.fresh) {
+      // Bypasses `updateAttributes`, which offers no way to mark the transaction
+      // non-undoable or update-suppressing: going through it would let Ctrl+Z
+      // revert just this flip instead of removing the node (`addToHistory: false`
+      // keeps it out of prosemirror-history), and would re-fire `use-report-doc.ts`'s
+      // `onUpdate` for a save with nothing new to persist (`preventUpdate: true` is
+      // the meta Tiptap's own dispatch handler checks before emitting `update`).
+      const clearPos = getPos()
+      if (!editor.isDestroyed && clearPos !== undefined) {
+        editor.view.dispatch(
+          editor.state.tr
+            .setNodeMarkup(clearPos, undefined, { ...node.attrs, fresh: false })
+            .setMeta("addToHistory", false)
+            .setMeta("preventUpdate", true),
+        )
+      }
+    }
+  }, [selected, kindInfo, attrs.fresh, editor, getPos, node])
+
   return (
     <NodeViewWrapper data-type="plotDirective" data-width={inRow ? width : undefined}>
       <div className="relative">
@@ -106,9 +159,15 @@ export function PlotNodeView({
             onWidth={(w) => updateAttributes({ width: w })}
             actions={{
               kind: kindInfo,
+              kinds: kindsData?.kinds ?? [],
               paramValues: attrs.params ?? {},
               onParamChange,
               effectiveChart: lastChartRef.current,
+              network: attrs.network,
+              networks: contents?.networks ?? [],
+              onKindChange,
+              onNetworkChange,
+              defaultOpen: attrs.fresh,
               chart,
               option,
               title: pillTitle,

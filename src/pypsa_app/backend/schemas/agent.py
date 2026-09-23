@@ -39,6 +39,24 @@ class RunRefPart(BaseModel):
     name: str
 
 
+# A settled monitor's outcome, collapsed onto one status a chip renders
+# without reading the model-facing outcome text.
+MonitorOutcomeStatus = Literal["finished", "failed", "timed_out", "cancelled"]
+
+
+class TaskRefPart(BaseModel):
+    """A watched background task's settled outcome, as the parent session
+    sees it, replayed as a chip instead of the model's own text."""
+
+    type: Literal["task-ref"]
+    task_id: UUID
+    name: str
+    status: MonitorOutcomeStatus
+    error: str | None
+    started_at: datetime
+    finished_at: datetime | None
+
+
 class ChangedFileEntry(BaseModel):
     """One touched file in a change card. Counts are null for binary files."""
 
@@ -106,12 +124,20 @@ class SubagentOutputPart(BaseModel):
 
 class SubagentRefPart(BaseModel):
     """A dispatched subagent call as the parent session sees it, a link to
-    the child session plus the envelope it resumed with."""
+    the child session plus the envelope it resumed with.
+
+    ``session_id`` and ``envelope`` are null when the settled outcome carries
+    neither (an expired watch never learned the child session's outcome).
+    """
 
     type: Literal["subagent-ref"]
-    session_id: UUID
+    session_id: UUID | None
     name: str
-    envelope: dict[str, Any]
+    status: MonitorOutcomeStatus
+    error: str | None
+    envelope: dict[str, Any] | None
+    started_at: datetime
+    finished_at: datetime | None
 
 
 MessagePart = Annotated[
@@ -119,6 +145,7 @@ MessagePart = Annotated[
     | ToolCallPart
     | ReportRefPart
     | RunRefPart
+    | TaskRefPart
     | ChangeCardPart
     | FigurePart
     | PlotPart

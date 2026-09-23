@@ -1,12 +1,13 @@
-"""baseline_profile: pure port of zygon's workspace.py profile/render helpers."""
+"""baseline: pure port of zygon's workspace.py profile/render helpers."""
 
+import sys
 from pathlib import Path
 
 import pytest
 import yaml
 
 from pypsa_app.backend.referee.bundle import Invocation, VerifyNetwork
-from pypsa_app.backend.services.agent.baseline_profile import (
+from pypsa_app.backend.services.agent.baseline import (
     DEFAULT_VARIANT,
     BaselineProfile,
     ProfileError,
@@ -24,6 +25,41 @@ from pypsa_app.backend.services.agent.baseline_profile import (
 
 KNOWLEDGE_ROOT = Path(__file__).parent / "fixtures" / "knowledge"
 MODEL = "pypsa-eur"
+
+
+def test_baseline_module_imports_without_the_runs_dispatch_cycle(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A cold import of baseline.py must not need services.runs.dispatch.
+
+    dispatch reaches back to baseline through tasks -> tasks.flows ->
+    services.agent.turns -> services.agent.monitors -> services.agent.bundle,
+    which imports these profile helpers. An eager top-level import of dispatch
+    here would close that cycle and break an import of baseline.py that
+    happens before something else has already warmed the chain, which is why
+    a regression here would pass every other test and only bite a fresh
+    interpreter.
+    """
+    cycle_modules = [
+        "pypsa_app.backend.services.agent.baseline",
+        "pypsa_app.backend.services.agent.bundle",
+        "pypsa_app.backend.services.agent.monitors",
+        "pypsa_app.backend.services.agent.turns",
+        "pypsa_app.backend.tasks",
+        "pypsa_app.backend.tasks.flows",
+        "pypsa_app.backend.tasks.dispatch",
+        "pypsa_app.backend.tasks.run_flow",
+        "pypsa_app.backend.services.runs.dispatch",
+    ]
+    for name in cycle_modules:
+        monkeypatch.delitem(sys.modules, name, raising=False)
+
+    import importlib
+
+    fresh = importlib.import_module("pypsa_app.backend.services.agent.baseline")
+
+    assert fresh.DEFAULT_VARIANT == "config.yaml"
+    assert fresh.BaselineProfile is not None
 
 
 def test_load_profile_reads_manifest() -> None:

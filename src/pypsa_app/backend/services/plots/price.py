@@ -23,12 +23,17 @@ from typing import TYPE_CHECKING, Any, Literal
 import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field
 
-from pypsa_app.backend.services.plots.base import ChartType, FrameDefaults, PlotKind
+from pypsa_app.backend.services.plots.base import (
+    ChartType,
+    FrameDefaults,
+    PlotKind,
+    PlotStep,
+    resolve_step,
+)
 from pypsa_app.backend.services.plots.options import time_series
 from pypsa_app.backend.services.statistics import time
 from pypsa_app.backend.services.statistics.geo import resolve_bus_carrier
 from pypsa_app.backend.services.statistics.time import (
-    Step,
     Window,
     bucketed_axis,
     steps_metadata,
@@ -49,7 +54,7 @@ class MarginalPriceParams(BaseModel):
     bus_carrier: str | None = Field(
         default=None, json_schema_extra={"role": "bus_carrier"}
     )
-    step: Step | None = Field(default=None, json_schema_extra={"role": "step"})
+    step: PlotStep | None = Field(default=None, json_schema_extra={"role": "step"})
     chart: Literal["line"] = Field(default="line", json_schema_extra={"role": "chart"})
 
 
@@ -72,14 +77,10 @@ def _marginal_price_frame(sql: RecordSQL, params: MarginalPriceParams) -> pd.Dat
         return _empty_frame(resolved)
 
     is_datetime = sql.snapshot_is_timestamp
-    axis = time.axis(sql)
-    _horizon, span_hours = time.horizon(axis, is_datetime=is_datetime)
-    effective_step = time.effective_step(
-        params.step, is_datetime=is_datetime, span_hours=span_hours
-    )
+    effective_step = resolve_step(sql, params.step, is_datetime=is_datetime)
     window = Window(is_datetime=is_datetime, step=effective_step, start=None, end=None)
     bucketed = bucketed_axis(sql, window)
-    steps_meta, step_start_to_label = steps_metadata(bucketed, is_datetime=is_datetime)
+    steps_meta, step_start_to_label = steps_metadata(bucketed, window)
     steps = steps_meta["start"]
     if not steps:
         frame = _empty_frame(resolved)

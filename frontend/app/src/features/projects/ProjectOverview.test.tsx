@@ -6,10 +6,12 @@
  */
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { MemoryRouter } from "react-router"
+import { MemoryRouter, Route, Routes } from "react-router"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { useNewChatIntent } from "@/features/assistant/new-chat"
+import { ProjectUrlSync } from "@/features/workspace/WorkspaceShell"
+import { queryClient } from "@/lib/api/query-client"
 import { AuthContext, type AuthState } from "@/stores/auth"
 import { useDialogStore } from "@/stores/dialogs"
 import { groupsOf, useTabStore } from "@/stores/tabs"
@@ -18,9 +20,15 @@ import { EMPTY_CONTENTS, stubFetch, testQueryClient, type FetchStub } from "@/te
 import ProjectOverview from "./ProjectOverview"
 
 const toastMock = vi.fn()
-vi.mock("sonner", () => ({
-  toast: (...args: unknown[]) => toastMock(...args),
-}))
+vi.mock("sonner", () => {
+  const toast = Object.assign((...args: unknown[]) => toastMock(...args), {
+    success: vi.fn(),
+    error: vi.fn(),
+    warning: vi.fn(),
+    info: vi.fn(),
+  })
+  return { toast }
+})
 
 const ALPHA = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 
@@ -318,5 +326,99 @@ describe("ProjectOverview", () => {
     expect(await screen.findByText(/could not load/i)).toBeInTheDocument()
     expect(screen.getByRole("button", { name: /try again/i })).toBeInTheDocument()
     expect(screen.queryByRole("heading", { name: "Alpha" })).not.toBeInTheDocument()
+  })
+
+  it("shows Create report for an editor", async () => {
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
+    renderOverview()
+
+    expect(await screen.findByRole("button", { name: "Create report" })).toBeInTheDocument()
+  })
+
+  it("hides Create report for a viewer", async () => {
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project({ effective_role: "viewer" }))
+    renderOverview()
+
+    await screen.findByRole("heading", { name: "Alpha" })
+    expect(screen.queryByRole("button", { name: "Create report" })).not.toBeInTheDocument()
+  })
+
+  it("shows Create report for an editor even with an empty reports list", async () => {
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
+    fetchStub.route(`/api/v1/projects/${ALPHA}/contents`, EMPTY_CONTENTS)
+    renderOverview()
+
+    await screen.findByRole("heading", { name: "Alpha" })
+    expect(screen.getByText("No reports yet")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Create report" })).toBeInTheDocument()
+  })
+
+  // createProjectReport invalidates through the app's own singleton query
+  // client (lib/api/query-client.ts), not a hook-scoped one, so only this test
+  // mounts against that same client rather than the isolated testQueryClient()
+  // renderOverview otherwise uses. `open(desc)`'s membership check reads
+  // whatever contents the click's own render closed over, so a brand-new
+  // report is a "stranger" at click time and `open` navigates to its URL
+  // instead of opening a tab directly; ProjectUrlSync (mounted the same way
+  // WorkspaceShell mounts it in the real app) is what settles that URL into a
+  // tab once the invalidated contents refetch confirms membership, so it has
+  // to be mounted here too for the click to end in a tab.
+  it("creates a report on click and opens it as a tab", async () => {
+    queryClient.clear()
+    // The file's own beforeEach never sets an active project, but reset
+    // explicitly so this test does not depend on suite order: ProjectUrlSync's
+    // mount effect must run its setActiveProject reducer fresh to seed the
+    // tab slice, the way landing on a project does in the real app.
+    useTabStore.setState({ projects: {}, activeProjectId: null })
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
+    fetchStub.route(
+      `/api/v1/reports/`,
+      {
+        id: "r1",
+        name: "New report",
+        markdown: "",
+        project_id: ALPHA,
+        effective_role: "owner",
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+      },
+      200,
+    )
+    fetchStub.route(`/api/v1/projects/${ALPHA}/contents`, () =>
+      fetchStub.requests.some((r) => r.method === "POST" && r.path === "/api/v1/reports/")
+        ? { ...EMPTY_CONTENTS, reports: [{ id: "r1", name: "New report" }] }
+        : EMPTY_CONTENTS,
+    )
+
+    render(
+      <MemoryRouter initialEntries={[`/projects/${ALPHA}`]}>
+        <QueryClientProvider client={queryClient}>
+          <AuthContext.Provider value={AUTH}>
+            <Routes>
+              <Route
+                path="/projects/:projectId/*"
+                element={
+                  <>
+                    <ProjectOverview projectId={ALPHA} />
+                    <ProjectUrlSync />
+                  </>
+                }
+              />
+            </Routes>
+          </AuthContext.Provider>
+        </QueryClientProvider>
+      </MemoryRouter>,
+    )
+
+    await userEvent.click(await screen.findByRole("button", { name: "Create report" }))
+
+    await waitFor(() => {
+      const req = fetchStub.requests.find((r) => r.method === "POST" && r.path === "/api/v1/reports/")
+      expect(req?.body).toEqual({ name: "New report", project_id: ALPHA, markdown: "" })
+    })
+    await waitFor(() =>
+      expect(groupsOf(useTabStore.getState())[0].entries.map((e) => e.key)).toEqual(["report:r1"]),
+    )
+    queryClient.clear()
   })
 })

@@ -8,7 +8,7 @@
  * container form (`:::name ... :::`) has its own dispatcher in `row-node.ts`,
  * for the same reason.
  */
-import { Node } from "@tiptap/core"
+import { Node, PasteRule } from "@tiptap/core"
 import type { MarkdownToken, MarkdownTokenizer } from "@tiptap/core"
 import { parseAttrs } from "./directive-attrs"
 import { FIGURE_NAME } from "./figure-node"
@@ -17,6 +17,12 @@ import { PLOT_NAME } from "./plot-node"
 export const UNKNOWN_NAME = "unknownDirective"
 
 const LEAF_DIRECTIVE = /^::([A-Za-z][\w-]*)(?:\{([^\n]*)\})?[ \t]*(?:\n|$)/
+
+// A whole pasted line, exactly `::plot{...}` or `::figure{...}` with nothing else in the
+// paragraph, e.g. what a browser puts on the clipboard when a directive line is copied as
+// plain text. Anything else (a raw `::widget{...}` fallback, a directive alongside other
+// text) is left to the default paste path instead of being force-parsed here.
+const PASTE_DIRECTIVE = /^::(plot|figure)\{[^}]*\}$/
 
 function leafTypeFor(name: string): string {
   if (name === "plot") return PLOT_NAME
@@ -68,6 +74,38 @@ export const UnknownDirective = Node.create({
 
   renderHTML() {
     return ["div", { "data-type": UNKNOWN_NAME }]
+  },
+
+  // Pasting a copied directive line as plain text skips the markdown content-type path
+  // entirely (ProseMirror's default clipboard-text handling just drops it into a
+  // paragraph), so this is the one paste-time seam for the whole `::name{...}` grammar,
+  // living here for the same reason the tokenizer does. Reparsing the matched text through
+  // the editor's own markdown manager reuses the real tokenizer and each node's
+  // `parseMarkdown`, rather than re-deriving the plot/figure attribute split here.
+  addPasteRules() {
+    return [
+      new PasteRule({
+        find: (text: string) => {
+          const match = PASTE_DIRECTIVE.exec(text)
+          return match ? [{ index: match.index, text: match[0] }] : null
+        },
+        handler: ({ state, chain, range, match }) => {
+          // `find` only sees the diff-bounded inserted substring, not the whole paragraph,
+          // so a directive pasted mid-sentence would otherwise match too and split the
+          // surrounding prose around a new block node. Only convert when the match spans
+          // the entire containing text block (an empty paragraph, or one whose full text
+          // was replaced by the paste) - anything else falls back to plain text.
+          const $from = state.doc.resolve(range.from)
+          if (range.from !== $from.start() || range.to !== $from.end()) return null
+
+          const parsed = this.editor.markdown?.parse(match[0])
+          const node = parsed?.content?.[0]
+          if (!node) return null
+          chain().deleteRange(range).insertContentAt(range.from, node)
+          return undefined
+        },
+      }),
+    ]
   },
 
   markdownTokenName: UNKNOWN_NAME,

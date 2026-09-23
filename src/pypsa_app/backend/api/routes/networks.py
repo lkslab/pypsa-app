@@ -37,6 +37,7 @@ from pypsa_app.backend.schemas.network import (
     MapFramesResponse,
     MapGeoResponse,
     MapMetricsResponse,
+    MapSnapshotsResponse,
     MapSourcesResponse,
     NetworkListResponse,
     NetworkRegisterRequest,
@@ -59,7 +60,7 @@ from pypsa_app.backend.services.record import component_page
 from pypsa_app.backend.services.statistics.frames import network_map_frames
 from pypsa_app.backend.services.statistics.geo import network_map
 from pypsa_app.backend.services.statistics.metrics import network_map_metrics
-from pypsa_app.backend.services.statistics.time import Step
+from pypsa_app.backend.services.statistics.time import Step, network_map_snapshots
 from pypsa_app.backend.settings import settings
 
 # Anything outside printable ASCII (so headers, which starlette encodes as
@@ -222,6 +223,21 @@ def get_network_map_frames(
         Path(auth.model.record_path), carrier, step=step, start=start, end=end
     )
     return MapFramesResponse(**payload)
+
+
+@router.get("/{network_id}/map/snapshots")
+def get_network_map_snapshots(
+    auth: Annotated[Authorized[Network], Depends(require_network())],
+) -> MapSnapshotsResponse:
+    """The whole snapshot axis, raw values ascending, plus its horizon.
+
+    Read straight from the record, no network built and nothing cached
+    server-side.
+    """
+    if auth.model.record_missing:
+        raise HTTPException(404, "Network record not found")
+    payload = network_map_snapshots(Path(auth.model.record_path))
+    return MapSnapshotsResponse(**payload)
 
 
 @router.get("/{network_id}/map/sources")

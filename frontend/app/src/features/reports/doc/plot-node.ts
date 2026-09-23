@@ -6,6 +6,12 @@
  * `figureDirective` and the `unknownDirective` fallback) lives in
  * `unknown-directive.ts`. The React view it renders through
  * (`PlotNodeView.tsx`) lives one level up, since it needs JSX.
+ *
+ * `fresh` is editor-only state, not a directive attr: the slash menu's Chart
+ * item sets it to open the pill's params popover the instant the node lands.
+ * It's absent from `NAMED_ATTRS`, so `renderMarkdown` never writes it and
+ * `parseMarkdown` never reads it back, a saved-and-reloaded report always
+ * gets the schema default (`false`) instead of reopening the popover.
  */
 import { Node } from "@tiptap/core"
 import { ReactNodeViewRenderer } from "@tiptap/react"
@@ -33,6 +39,7 @@ export const PlotDirective = Node.create({
       caption: { default: null },
       source: { default: null },
       params: { default: {} },
+      fresh: { default: false },
     }
   },
 

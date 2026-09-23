@@ -3,36 +3,23 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
 from agent.contract import is_known_skill
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.filters import FieldMap, apply_filter_to_query
-from pypsa_app.backend.models import (
-    DEFAULT_SESSION_NAME,
-    AgentMessage,
-    AgentSession,
-    utcnow,
-)
+from pypsa_app.backend.models import AgentSession
 from pypsa_app.backend.pagination import apply_pagination, list_meta
 from pypsa_app.backend.schemas.agent import (
     AgentSessionAdminResponse,
     AgentSessionListResponse,
 )
-from pypsa_app.backend.services.agent.capability import agent_capability
-from pypsa_app.backend.services.agent.errors import SubagentSessionError
-from pypsa_app.backend.services.agent.history import build_history
-from pypsa_app.backend.services.agent.monitors import monitor_context
 
 if TYPE_CHECKING:
-    import uuid
-
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.models import User
     from pypsa_app.backend.pagination import FilteredListParams
     from pypsa_app.backend.services.agent.turns import TurnRegistry
 
@@ -40,95 +27,16 @@ logger = logging.getLogger(__name__)
 
 _SESSION_FIELD_MAP: FieldMap = {}
 
-TITLE_MAX_LENGTH = 80
-
 # Guards the tree walk against a stray cycle in the data, well past any
 # real subagent nesting (a separate, model-facing cap lives on the dispatch
 # side).
 _MAX_DESCENDANT_DEPTH = 20
 
 
-class TurnInProgressError(DomainError):
-    """Refused: another message in this session is still streaming."""
-
-    status_code = 409
-
-
-class AssistantUnavailableError(DomainError):
-    """Refused: no LLM provider is configured for the caller."""
-
-    status_code = 409
-
-
 class UnknownSkillError(DomainError):
     """Refused: activation named a skill the app does not know."""
 
     status_code = 422
-
-
-@dataclass(frozen=True)
-class OpenedTurn:
-    """The new assistant message id and the history payload for `TurnRegistry.start`."""
-
-    message_id: uuid.UUID
-    history: list[dict[str, Any]]
-    monitors: dict[str, Any]
-
-
-def derive_title(content: str) -> str:
-    """A one-line session title from the first message."""
-    title = " ".join(content.split())
-    if len(title) > TITLE_MAX_LENGTH:
-        title = title[: TITLE_MAX_LENGTH - 1] + "…"
-    return title
-
-
-def open_turn(
-    db: Session, session: AgentSession, user: User, content: str
-) -> OpenedTurn:
-    """The sync block of posting a message: validate, persist, and hand back
-    what `TurnRegistry.start` needs.
-
-    Refuses a disabled assistant or a session already mid-turn. Titles a
-    still-default-named session from its first message, adds the user and
-    streaming assistant messages, commits, and returns the assistant message
-    id with the history `TurnRegistry.start` sends onward.
-
-    Refuses a subagent's own child session outright: the resume path that
-    carries its monitor's outcome to the parent never goes through here, so a
-    posted user message on one is never legitimate.
-    """
-    if session.subagent_name is not None:
-        msg = "This session belongs to a subagent and is read-only."
-        raise SubagentSessionError(msg)
-    if agent_capability(db, user.id).state != "ready":
-        msg = "The assistant is not configured. Set an LLM provider in Settings."
-        raise AssistantUnavailableError(msg)
-    if any(m.status == "streaming" for m in session.messages):
-        msg = "A turn is already running in this session"
-        raise TurnInProgressError(msg)
-
-    if not session.messages and session.name == DEFAULT_SESSION_NAME:
-        session.name = derive_title(content) or DEFAULT_SESSION_NAME
-
-    user_message = AgentMessage(
-        session_id=session.id,
-        role="user",
-        parts={"version": 1, "parts": [{"type": "text", "text": content}]},
-    )
-    assistant_message = AgentMessage(
-        session_id=session.id, role="assistant", parts={}, status="streaming"
-    )
-    db.add_all([user_message, assistant_message])
-    session.updated_at = utcnow()
-    db.commit()
-    db.refresh(session)
-
-    return OpenedTurn(
-        message_id=assistant_message.id,
-        history=build_history(session),
-        monitors=monitor_context(db, session),
-    )
 
 
 def activate_skill(db: Session, session: AgentSession, skill: str) -> None:

@@ -41,9 +41,9 @@ from pypsa_app.backend.services.agent.baseline import (
     baseline_state,
     ensure_baseline,
     find_baseline,
+    read_variant,
     ready_baseline,
 )
-from pypsa_app.backend.services.agent.baseline_profile import read_variant
 from pypsa_app.backend.services.projects.workdir import (
     baseline_config_relpath,
     project_dir,

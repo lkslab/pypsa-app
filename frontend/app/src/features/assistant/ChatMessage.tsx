@@ -23,6 +23,7 @@ import { ChartPartCard } from "./ChartPartCard"
 import { FieldLines, OutputCard } from "./OutputCard"
 import { SubagentChip } from "./SubagentChip"
 import { dispatchTarget, parseEnvelope } from "./subagent"
+import { TaskChip } from "./TaskChip"
 import { partsText, type ExtendedPart, type TurnView } from "./turn"
 
 /** The token tooltip's text. Cached tokens only show once any were reused. */
@@ -130,23 +131,28 @@ export function ChatMessage({
   )
 }
 
-/** A system event, e.g. a finished run resuming the chat. Only the first line
- * renders here, full logs live on the run page. The text line drops when the
- * event is subagent-only since the dispatch chip already covers it, but
- * stays when a run ref is present too. */
+/** A system event, e.g. a settled run, task or subagent resuming the chat.
+ * Only the first line renders here, full logs live on the run page. The text
+ * line drops whenever any ref part is present, since its chip already covers
+ * it. */
 function EventMessage({ view }: { view: TurnView }) {
   const textPart = view.parts.find((p) => p.type === "text")
   const firstLine = textPart?.text.split("\n")[0] ?? ""
   const runRefs = view.parts.filter((p) => p.type === "run-ref")
+  const taskRefs = view.parts.filter((p) => p.type === "task-ref")
   const subagentRefs = view.parts.filter((p) => p.type === "subagent-ref")
   const subagentInputs = view.parts.filter((p) => p.type === "subagent-input")
-  const showText = firstLine && !(subagentRefs.length > 0 && runRefs.length === 0)
+  const showText =
+    firstLine && runRefs.length === 0 && taskRefs.length === 0 && subagentRefs.length === 0
 
   return (
     <div className="mx-auto flex w-fit max-w-80p flex-col items-center gap-1.5 py-1 text-xs text-muted-foreground">
       {showText && <span>{firstLine}</span>}
       {runRefs.map((p, i) => (
         <RunChip key={`${p.run_id}-${i}`} runId={p.run_id} name={p.name} />
+      ))}
+      {taskRefs.map((p, i) => (
+        <TaskChip key={`${p.task_id}-${i}`} part={p} />
       ))}
       {subagentRefs.map((p, i) => (
         <SubagentChip key={`${p.session_id}-${i}`} part={p} />

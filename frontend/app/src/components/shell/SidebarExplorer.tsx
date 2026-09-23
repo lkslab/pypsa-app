@@ -4,13 +4,14 @@
  * project tree body - Files and the workdir tree are gone. Renders nothing
  * off a project route or while the sidebar is collapsed.
  */
-import { ChevronDown, ChevronRight, FileText } from "lucide-react"
+import { ChevronDown, ChevronRight, FileText, Plus } from "lucide-react"
 import { matchPath, useLocation } from "react-router"
 import { Row } from "@/components/list-rows"
 import { PypsaIcon } from "@/components/PypsaIcon"
 import { RunStatusDot } from "@/components/run-status"
-import { useProjectContents } from "@/lib/api/queries"
+import { createProjectReport, useProject, useProjectContents } from "@/lib/api/queries"
 import { useOpenInProject } from "@/lib/open"
+import { canEdit } from "@/lib/roles"
 import { runLabel } from "@/lib/run-label"
 import { tabKey, useVisibleTabKeys, type TabDescriptor } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
@@ -18,15 +19,19 @@ import { useWorkspaceLayout } from "@/stores/workspace-layout"
 /**
  * A foldable explorer category. The heading toggles the fold, shared across
  * projects via the layout store, and shows its item count only while folded so
- * a shut category never hides that it holds something.
+ * a shut category never hides that it holds something. `action` is an optional
+ * control next to the heading (the Reports category's new-report plus) that
+ * never toggles the fold.
  */
 function Category({
   title,
   count,
+  action,
   children,
 }: {
   title: string
   count: number
+  action?: React.ReactNode
   children: React.ReactNode
 }) {
   const folded = useWorkspaceLayout((s) => s.foldedCategories.includes(title))
@@ -44,9 +49,28 @@ function Category({
           <span>{title}</span>
           {folded && <span className="ml-1 font-normal tabular-nums opacity-70">{count}</span>}
         </button>
+        {action}
       </div>
       {!folded && children}
     </div>
+  )
+}
+
+/** The Reports heading's new-report control, hidden for a viewer via its caller. */
+function NewReportButton({ projectId, open }: { projectId: string; open: (desc: TabDescriptor) => void }) {
+  return (
+    <button
+      type="button"
+      aria-label="New report"
+      onClick={() => {
+        void createProjectReport(projectId).then((report) => {
+          if (report) open({ kind: "report", reportId: report.id })
+        })
+      }}
+      className="flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground opacity-0 hover:bg-list-item-hover hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
+    >
+      <Plus className="size-3.5" />
+    </button>
   )
 }
 
@@ -54,6 +78,7 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
   const { pathname } = useLocation()
   const projectId = matchPath("/projects/:projectId/*", pathname)?.params.projectId
   const { data } = useProjectContents(projectId)
+  const { data: project } = useProject(projectId)
   const open = useOpenInProject(projectId)
   const visible = useVisibleTabKeys()
 
@@ -103,7 +128,11 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
           )
         })}
       </Category>
-      <Category title="Reports" count={reports.length}>
+      <Category
+        title="Reports"
+        count={reports.length}
+        action={!!project && canEdit(project.effective_role) && <NewReportButton projectId={projectId} open={open} />}
+      >
         {reports.map((row) => {
           const key = tabKey(row.desc)
           return (

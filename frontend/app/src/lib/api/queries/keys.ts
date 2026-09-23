@@ -40,15 +40,16 @@ export const keys = {
   mapFrames: (
     networkId: string | undefined,
     carrier: string | undefined,
-    step: "snapshot" | "h" | "D" | "W" | undefined,
+    step: "all" | "M" | "W" | "D" | "snapshot" | undefined,
     window: FramesWindow | null,
   ) => ["map-frames", networkId, carrier ?? "", step ?? "", window?.start ?? "", window?.end ?? ""],
+  mapSnapshots: (networkId: string | undefined) => ["map-snapshots", networkId],
   mapSources: (networkId: string | undefined) => ["map-sources", networkId],
   mapValues: (
     networkId: string | undefined,
     component: string | undefined,
     source: string | undefined,
-    step: "snapshot" | "h" | "D" | "W" | undefined,
+    step: "all" | "M" | "W" | "D" | "snapshot" | undefined,
     window: FramesWindow | null,
   ) => [
     "map-values",
@@ -90,6 +91,10 @@ export const keys = {
     configfile,
   ],
   projectMembers: (id: string | undefined) => ["project", id, "members"],
+  /** A project's whole figure list, the Figure slash item's picker. Distinct from
+   *  `projectFigure`'s per-bundle key below, so listing and reading one bundle
+   *  invalidate independently. */
+  projectFigures: (projectId: string | undefined) => ["project", projectId, "figures"],
   projectFigure: (projectId: string | undefined, figureId: string | undefined) => [
     "project",
     projectId,

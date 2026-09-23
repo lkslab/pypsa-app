@@ -224,7 +224,7 @@ def next_bundle_run_index(project: Project, session_id: uuid.UUID) -> int:
 
 BASELINES_DIR = "baselines"
 
-# Shaped like baseline_profile.VARIANT_RE, kept as its own copy rather than an
+# Shaped like baseline.VARIANT_RE, kept as its own copy rather than an
 # import: this module owns workdir path safety on its own terms, not on
 # whatever a caller upstream already checked.
 _BASELINE_VARIANT_RE = re.compile(r"^config(\.[a-z0-9]+)?\.yaml$")
@@ -330,6 +330,12 @@ PROJECT_FIGURES_DIR = "figures"
 # grammar in `services/agent/figures.py`, which carries a media-type suffix.
 # Anchors are redundant under fullmatch below, so the pattern skips them.
 PROJECT_FIGURE_ID_RE = re.compile(r"[0-9a-f]{32}")
+
+
+def project_figures_root(project: Project) -> Path:
+    """The `.pypsa-app/figures` dir holding every bundle. Pure path math, not
+    checked for existence."""
+    return app_dir(project) / PROJECT_FIGURES_DIR
 
 
 def project_figure_dir(project: Project, figure_id: str) -> Path:

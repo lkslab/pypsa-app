@@ -55,9 +55,8 @@ from pypsa_app.backend.services.agent.session import (
 from pypsa_app.backend.services.agent.session import (
     cancel_session_turns,
     delete_agent_session,
-    open_turn,
 )
-from pypsa_app.backend.services.agent.turns import TurnRegistry
+from pypsa_app.backend.services.agent.turns import TurnRegistry, open_turn
 from pypsa_app.backend.services.projects.workdir import create_session_dir, project_dir
 
 router = APIRouter()
