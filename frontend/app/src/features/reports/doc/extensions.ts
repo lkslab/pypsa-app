@@ -37,7 +37,7 @@ import { Image } from "@tiptap/extension-image"
 import { TableKit } from "@tiptap/extension-table"
 import { StarterKit } from "@tiptap/starter-kit"
 import { ReactRenderer } from "@tiptap/react"
-import Suggestion, { type SuggestionProps } from "@tiptap/suggestion"
+import Suggestion, { type SuggestionFloatingUiOptions, type SuggestionProps } from "@tiptap/suggestion"
 import { AtMenu } from "../AtMenu"
 import type { AtItem } from "../at-items"
 import { fetchAtItems } from "../at-items"
@@ -219,6 +219,30 @@ const SlashCommand = Extension.create({
   },
 })
 
+// `@tiptap/suggestion` doesn't export floating-ui's `Middleware` type (only a dependency of
+// its own dependency, `@floating-ui/dom`, so importing it directly would add an undeclared
+// dependency), but its own `floatingUi` option is typed against it - pull the element type
+// back out of that instead of reaching into `@floating-ui/dom` ourselves.
+type FloatingUiMiddleware = NonNullable<SuggestionFloatingUiOptions["middleware"]>[number]
+
+/** The clamp math, factored out of `clampToViewport`'s `fn` so it's testable without
+ *  constructing a fake floating-ui `MiddlewareState`. */
+export function clampX(x: number, floatingWidth: number, viewportWidth: number): number {
+  const min = 8
+  const max = Math.max(min, viewportWidth - floatingWidth - 8)
+  return Math.min(Math.max(x, min), max)
+}
+
+/** `flip` (on by default) only changes which side of the cursor the popup opens on, it
+ *  doesn't stop a bottom-start popup from running past the right edge when `@` is typed
+ *  mid-line on a narrow viewport. Clamp `x` back into the viewport as a final pass after
+ *  `flip` has already run (this middleware is appended last, see
+ *  `createSuggestionFloatingUiConfig` in `@tiptap/suggestion`). */
+export const clampToViewport: FloatingUiMiddleware = {
+  name: "clampToViewport",
+  fn: ({ x, rects }) => ({ x: clampX(x, rects.floating.width, document.documentElement.clientWidth) }),
+}
+
 /** The `@` reference picker, gated behind the `atPicker` option (see `reportExtensions`).
  *  Unlike the slash menu's empty-block gate, this uses `Suggestion`'s own default
  *  `shouldShow`, any text position, with `@` at the start of the block or after
@@ -241,6 +265,7 @@ const AtMention = Extension.create<{ projectId: string }>({
         // and its own `signal` aborts a still-in-flight request once a later one supersedes it.
         debounce: 150,
         items: ({ query, signal }) => fetchAtItems(this.options.projectId, query, signal),
+        floatingUi: { middleware: [clampToViewport] },
         command: ({ editor, range, props }) => {
           editor
             .chain()
