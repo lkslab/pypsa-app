@@ -114,7 +114,7 @@
       "files": [
         "src/components/ui/**",
         "src/components/niko-table/**",
-        "src/components/ai-elements/**"
+        "src/features/assistant/ai-elements/**"
       ],
       "rules": {
         "shadcn/no-raw-colors": "off",

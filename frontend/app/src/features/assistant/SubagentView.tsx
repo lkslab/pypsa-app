@@ -1,6 +1,6 @@
 import { ArrowLeft, CircleStop, Workflow } from "lucide-react"
 import { useEffect } from "react"
-import { Conversation, ConversationContent } from "@/components/ai-elements/conversation"
+import { Conversation, ConversationContent } from "./ai-elements/conversation"
 import { IconButton } from "@/components/icon-button"
 import { useAgentSession, useCancelAgentSession } from "@/lib/api/queries"
 import { compactTokens, formatClock, formatDuration } from "@/lib/format"

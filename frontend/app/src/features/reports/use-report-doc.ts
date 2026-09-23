@@ -254,6 +254,11 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
   // lives in the next effect instead, which depends on nothing and so only
   // ever runs once, on the real unmount.
   const seeded = useRef<string | null>(null)
+  // The exact `fetched` reference the seed effect (or a prior idle adoption)
+  // has already consumed, so the idle-adoption effect below only ever acts
+  // on a genuine *later* refetch, never on the object the seed pass itself
+  // just handled.
+  const handledFetch = useRef<ReportResponse | null>(null)
   useEffect(() => {
     if (!fetched || seeded.current === fetched.id) return
     seeded.current = fetched.id
@@ -263,6 +268,7 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
     const stashed = peekStash(fetched.id)
     const source = stashed?.report ?? fetched
     apply(source)
+    handledFetch.current = fetched
     if (stashed) setSaveError(stashed.error)
 
     const created = newReportEditor({
@@ -283,6 +289,55 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
     // Runs once per report arrival (guarded by `seeded` above), not per render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fetched])
+
+  // Adopt a newer server copy that arrives idle — an assistant save invalidates
+  // this report's query and the refetch lands here. Quieter than the conflict
+  // path in `send`: no toast, no stash, no `conflictGen` bump, since nothing of
+  // the user's was at risk. `emitUpdate: false` means `setContent` fires no
+  // `onUpdate`, so this arms no save, exactly the "adoption arms no save"
+  // requirement.
+  //
+  // Compared by "newer than", not merely "different from": `send`'s conflict
+  // branch adopts the server's copy straight into `current.current` without
+  // touching the `useReport` query cache, so right after a conflict `fetched`
+  // (the cache, still holding what was on screen before the conflict) is
+  // *older* than `current.current`, not equal to it. A plain inequality check
+  // would read that as a fresher copy and clobber the just-adopted content
+  // with what the conflict already superseded, the moment `save.isPending`
+  // flips (it, not `fetched`, is what changed on this hook's own commit).
+  // `updated_at` is an ISO-8601 timestamp, so lexicographic order is
+  // chronological order.
+  //
+  // Any save in progress or standing in error takes priority: the fetch is
+  // simply ignored and the next save goes through the existing 409 path in
+  // `send`, which stashes the user's edit and adopts the server copy with a
+  // toast. The guard also makes this effect loop-safe: `apply(fetched)` sets
+  // `current.current.updated_at` to the token just adopted, so the identical
+  // condition is false on the re-run this effect's own `apply` triggers.
+  //
+  // `handledFetch` (not a stash check) is what skips the seed pass: a mount
+  // that restores a stash runs this effect in the same flush as the seed
+  // effect, before `setSaveError` has taken effect, so `saveError` here would
+  // still read the stale, pre-restore `null` and this effect would clobber
+  // the just-restored content. `handledFetch` catches that case directly —
+  // the seed effect already set it to this exact `fetched` reference — without
+  // also catching the case a stash merely *survives* a resolved conflict
+  // (`send`'s 409 branch clears `saveError` but leaves the stash in place
+  // until a later successful save, an explicit discard, or deletion): a
+  // *later* refetch is a new `fetched` object, so it is not `handledFetch`,
+  // and `saveError` being null correctly lets it through.
+  useEffect(() => {
+    if (!fetched || seeded.current !== fetched.id) return
+    if (fetched === handledFetch.current) return
+    if (!(fetched.updated_at > (current.current?.updated_at ?? ""))) return
+    if (pending.current || save.isPending || saveError) return
+    apply(fetched)
+    handledFetch.current = fetched
+    const liveEditor = editorRef.current
+    if (liveEditor && !liveEditor.isDestroyed) {
+      liveEditor.commands.setContent(fetched.markdown, { contentType: "markdown", emitUpdate: false })
+    }
+  }, [fetched, save.isPending, saveError, apply])
 
   // The role can only be read once the report has loaded, keep the live
   // editor in step if a stale role were ever replaced by a fresher fetch.

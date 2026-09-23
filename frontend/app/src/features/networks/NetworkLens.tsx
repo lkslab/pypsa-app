@@ -5,7 +5,7 @@
  * in the identity bar's actions, the body filling the rest).
  */
 import { lazy, Suspense } from "react"
-import { LensToggle } from "@/components/shell/LensToggle"
+import { LensToggle } from "@/features/changes"
 import { Spinner } from "@/components/ui/spinner"
 import { useTabField } from "@/stores/tab-context"
 import { asView, NETWORK_LENSES } from "./network-lens"

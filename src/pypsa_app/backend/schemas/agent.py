@@ -212,6 +212,9 @@ class AgentSessionResponse(BaseModel):
     project_id: UUID
     instructions: str | None = None
     active_skill: str | None = None
+    # The report this session's saves land in: bound at creation, or set
+    # lazily on the session's first write. Null until either happens.
+    report_id: UUID | None = None
     # Set only on a subagent's own child session.
     subagent_name: str | None = None
     parent_message_id: UUID | None = None
@@ -227,12 +230,17 @@ class AgentSessionResponse(BaseModel):
 
 
 class AgentSessionCreate(BaseModel):
-    """A null ``project_id`` lands the session in the caller's personal project."""
+    """A null ``project_id`` lands the session in the caller's personal project.
+
+    A set ``report_id`` must name a report already in that project; it binds
+    the new session to it so the assistant's saves land there.
+    """
 
     name: str = Field(default=DEFAULT_SESSION_NAME, min_length=1, max_length=255)
     model: str | None = Field(default=None, max_length=255)
     project_id: UUID | None = None
     instructions: str | None = Field(default=None, max_length=64_000)
+    report_id: UUID | None = None
 
 
 class AgentSessionUpdate(BaseModel):
@@ -305,9 +313,31 @@ class TurnStartedResponse(BaseModel):
     message_id: UUID
 
 
+class AgentReportResponse(BaseModel):
+    """The session's bound report as the back channel hands it to the model,
+    ``updated_at`` doubling as the optimistic-concurrency token a later
+    ``save_report`` call must echo back."""
+
+    report_id: UUID
+    name: str
+    markdown: str
+    updated_at: datetime
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def ref(self) -> str:
+        return report_ref(self.report_id)
+
+
 class AgentReportCreate(BaseModel):
-    name: str = Field(min_length=1, max_length=255)
+    """``name`` omitted keeps the report's current name (or, on the first
+    save, names it after the session). ``updated_at`` is the concurrency
+    token a later save must echo, required once the session already has a
+    report and ignored for the first save that creates one."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=255)
     markdown: str = Field(max_length=200_000)
+    updated_at: datetime | None = None
 
 
 class AgentReportCreatedResponse(BaseModel):

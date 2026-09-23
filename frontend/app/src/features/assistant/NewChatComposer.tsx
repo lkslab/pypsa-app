@@ -1,8 +1,11 @@
 import { useState } from "react"
-import { PromptInput } from "@/components/ai-elements/prompt-input"
-import { createAgentSession, showApiError } from "@/lib/api/queries"
+import { X } from "lucide-react"
+import { PromptInput } from "./ai-elements/prompt-input"
+import { Badge } from "@/components/ui/badge"
+import { createAgentSession, showApiError, useReport } from "@/lib/api/queries"
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/stores/auth"
+import { useFocusedReportId } from "@/stores/tabs"
 import { ModelPicker } from "./ModelPicker"
 import { SUGGESTIONS } from "./suggestions"
 
@@ -24,11 +27,22 @@ export function NewChatComposer({
   const [pendingModel, setPendingModel] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
 
+  // The id most recently dismissed by this composer instance. Comparing it
+  // against the currently focused report (rather than clearing it on an
+  // effect) re-arms the chip for free the moment a different report tab is
+  // focused, since a fresh id can never equal a stale dismissal.
+  const focusedReportId = useFocusedReportId()
+  const [dismissedReportId, setDismissedReportId] = useState<string | undefined>(undefined)
+  const boundReportId = focusedReportId && focusedReportId !== dismissedReportId ? focusedReportId : undefined
+  const { data: boundReport } = useReport(boundReportId)
+
   const submit = async (text: string) => {
     setSending(true)
     try {
       const model = pendingModel && pendingModel !== agentModels[0] ? pendingModel : null
-      const session = await createAgentSession(projectId, model)
+      const session = boundReportId
+        ? await createAgentSession(projectId, model, boundReportId)
+        : await createAgentSession(projectId, model)
       setInput("")
       onStarted(session.id, text)
     } catch (error) {
@@ -42,6 +56,21 @@ export function NewChatComposer({
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-stretch justify-center gap-6 px-6">
         <h2 className="text-center text-2xl font-semibold">Where would you like to start?</h2>
+        {boundReportId && (
+          <div className="flex justify-center">
+            <Badge variant="secondary" className="h-7 gap-1.5 rounded-full px-2.5 text-xs">
+              {boundReport?.name ?? "Report"}
+              <button
+                type="button"
+                aria-label="Unbind report"
+                onClick={() => setDismissedReportId(boundReportId)}
+                className="rounded-full p-0.5 hover:bg-foreground/10"
+              >
+                <X className="size-3" />
+              </button>
+            </Badge>
+          </div>
+        )}
         <PromptInput
           className="mx-auto w-full max-w-3xl"
           value={input}

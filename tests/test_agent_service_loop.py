@@ -553,6 +553,41 @@ async def test_save_report_emits_no_report_created() -> None:
 
 
 @respx.mock
+async def test_save_report_409_surfaces_current_and_emits_no_report_created() -> None:
+    respx.post("http://app:8000/api/v1/agent/reports").mock(
+        return_value=httpx.Response(
+            409,
+            json={
+                "detail": {
+                    "message": "The report changed since you read it.",
+                    "report": {
+                        "report_id": "8a3a2e6e-0000-0000-0000-000000000000",
+                        "name": "R",
+                        "markdown": "server copy",
+                        "updated_at": "2024-01-01T00:00:00",
+                    },
+                }
+            },
+        )
+    )
+
+    async def stream_model(messages, info: AgentInfo):
+        if len(messages) == 1:
+            args = json.dumps({"markdown": "mine", "updated_at": "stale"})
+            yield {0: DeltaToolCall(name="save_report", json_args=args)}
+        else:
+            yield "Saved."
+
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        events = [e async for e in turn_events(_request())]
+
+    assert not [d for n, d in events if n == "report-created"]
+    result = next(d for n, d in events if n == "tool-result")
+    assert "current" in result["summary"]
+    assert "server copy" in result["summary"]
+
+
+@respx.mock
 async def test_snakemake_execute_emits_no_run_created() -> None:
     run_id = "8a3a2e6e-0000-0000-0000-000000000000"
     respx.post("http://app:8000/api/v1/agent/runs").mock(

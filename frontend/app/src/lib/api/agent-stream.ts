@@ -117,10 +117,9 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
       partsRef.current = partsRef.current.map((part) =>
         part.type === "tool-call" && part.id === data.id ? { ...part, summary: data.summary } : part,
       )
-      // save_report renames the session's report on every call, and the report
-      // chip's useReport has a 60s staleTime: without this, a chat chip for the
-      // report keeps showing the pre-rename name until that staleTime lapses.
-      // No id rides the summary, so the whole report-query prefix invalidates.
+      // save_report just wrote the session's report (markdown, maybe its name):
+      // refetch any open editor and the report chip, whose useReport has a 60s
+      // staleTime. No id rides the summary, so the whole report prefix invalidates.
       if (data.name === "save_report") {
         void queryClient.invalidateQueries({ queryKey: keys.reportRoot() })
       }

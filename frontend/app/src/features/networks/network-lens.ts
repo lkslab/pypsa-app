@@ -1,5 +1,5 @@
 import { Map, Table } from "lucide-react"
-import type { LensOption } from "@/components/shell/LensToggle"
+import type { LensOption } from "@/features/changes"
 
 export type NetworkView = "map" | "tables"
 

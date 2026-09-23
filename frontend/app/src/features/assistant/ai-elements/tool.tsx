@@ -11,7 +11,7 @@ import {
   Zap,
 } from "lucide-react"
 import type { ReactNode } from "react"
-import { Task, TaskItem } from "@/components/ai-elements/task"
+import { Task, TaskItem } from "./task"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Spinner } from "@/components/ui/spinner"
 import { cn } from "@/lib/utils"
