@@ -74,6 +74,7 @@ from pypsa_app.backend.services.agent.session import (
     delete_agent_session,
     find_tool_call,
 )
+from pypsa_app.backend.services.agent.session_report import bound_report_id
 from pypsa_app.backend.services.agent.stage import session_stage
 from pypsa_app.backend.services.agent.turns import TurnRegistry, open_turn
 from pypsa_app.backend.services.projects.workdir import create_session_dir, project_dir
@@ -150,9 +151,21 @@ def create_session(
 ) -> AgentSession:
     """Create a session in ``body.project_id``, the caller's personal project
     when omitted. Either way requires EDITOR there, a viewer of an explicit
-    project gets 403, a stranger's project id gets 404."""
+    project gets 403, a stranger's project id gets 404 -- both before
+    ``body.report_id`` is looked at, so a viewer never learns whether a
+    report id is valid.
+
+    A set ``report_id`` is validated against the resolved project and bound
+    to the new session; a report from another project or an unknown id both
+    get the same 404.
+    """
     project = resolve_owner_project(
         db, user, body.project_id, ProjectRole.EDITOR, request=request
+    )
+    report_id = (
+        bound_report_id(db, project, body.report_id)
+        if body.report_id is not None
+        else None
     )
     session = AgentSession(
         user_id=user.id,
@@ -160,6 +173,7 @@ def create_session(
         model=_validated_model(db, body.model, user.id),
         project_id=project.id,
         instructions=body.instructions or None,
+        report_id=report_id,
     )
     db.add(session)
     db.commit()

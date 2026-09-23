@@ -24,7 +24,8 @@ STUDY_TOOLS = {
     "submit_bundle",
 }
 
-# save_report is the chat session's report writer and hides once a project is set.
+# read_report and save_report are the chat session's report tools, hidden once
+# a project is set.
 ALWAYS_ON_TOOLS = {"list_networks", "create_workspace", "list_workflow_configs"}
 
 

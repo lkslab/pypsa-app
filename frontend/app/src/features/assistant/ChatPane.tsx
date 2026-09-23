@@ -1,8 +1,8 @@
 import { useQueryClient } from "@tanstack/react-query"
 import type { KeyboardEvent } from "react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { Conversation, ConversationContent } from "@/components/ai-elements/conversation"
-import { PromptInput } from "@/components/ai-elements/prompt-input"
+import { Conversation, ConversationContent } from "./ai-elements/conversation"
+import { PromptInput } from "./ai-elements/prompt-input"
 import { ChatMessage } from "./ChatMessage"
 import { ModelPicker } from "./ModelPicker"
 import { MonitorCard } from "./MonitorCard"
@@ -111,7 +111,11 @@ export function ChatPane({
   // on clear stop a second refetch and keep a send that lands mid-refetch armed.
   // Also invalidates sessions, since the model's activate-skill tool may
   // have flipped active_skill mid-turn and the slash control reads it off
-  // this same list.
+  // this same list. And, when this session is bound to a report, invalidates
+  // that report's own query too — this is what catches a study artifact write
+  // (write_artifact/edit_artifact on report.md), which emits no report-created
+  // event of its own to invalidate through agent-stream.
+  const boundReportId = sessions?.find((s) => s.id === sessionId)?.report_id
   useEffect(() => {
     if (!liveMessageId) return
     if (turn.status !== "done" && turn.status !== "error" && turn.status !== "cancelled") return
@@ -119,8 +123,9 @@ export function ChatPane({
     if (turn.error) liveErrorsRef.current.set(liveMessageId, turn.error)
     qc.invalidateQueries({ queryKey: keys.agentSessions() })
     if (projectId) qc.invalidateQueries({ queryKey: keys.projectContents(projectId) })
+    if (boundReportId) qc.invalidateQueries({ queryKey: keys.report(boundReportId) })
     refetch().then(() => setLiveMessageId((cur) => (cur === liveMessageId ? null : cur)))
-  }, [turn.status, turn.error, refetch, liveMessageId, qc, projectId])
+  }, [turn.status, turn.error, refetch, liveMessageId, qc, projectId, boundReportId])
 
   // Live pickup: once a monitored run settles (terminal in the active list, or
   // gone after being seen there), refresh messages so the resume effect above

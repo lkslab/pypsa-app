@@ -6,7 +6,7 @@
 import { act, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { Confirmation } from "@/components/ai-elements/confirmation"
+import { Confirmation } from "./ai-elements/confirmation"
 import { AuthProvider } from "@/stores/auth-provider"
 import { useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
@@ -1155,6 +1155,34 @@ describe("ChatPane waiting on monitors", () => {
       expect(invalidated.filter((k) => k[0] === "agent-messages" && k[1] === "s1")).toHaveLength(1)
       expect(invalidated.filter((k) => k[0] === "agent-sessions")).toHaveLength(1)
     })
+  })
+})
+
+describe("ChatPane report binding", () => {
+  it("invalidates the bound report's query when a turn on a bound session settles", async () => {
+    const { client } = setup({
+      messages: [streamingMessage],
+      sessions: [session({ report_id: "r7" })],
+    })
+    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
+
+    const invalidated = recordInvalidations(client)
+    act(() => ScriptedEventSource.instances[0].emit("done"))
+
+    await waitFor(() => {
+      expect(invalidated.some((k) => k[0] === "report" && k[1] === "r7")).toBe(true)
+    })
+  })
+
+  it("invalidates no report query when the session carries no bound report", async () => {
+    const { client } = setup({ messages: [streamingMessage], sessions: [session()] })
+    await waitFor(() => expect(ScriptedEventSource.instances.length).toBe(1))
+
+    const invalidated = recordInvalidations(client)
+    act(() => ScriptedEventSource.instances[0].emit("done"))
+
+    await waitFor(() => expect(invalidated.some((k) => k[0] === "agent-sessions")).toBe(true))
+    expect(invalidated.some((k) => k[0] === "report")).toBe(false)
   })
 })
 

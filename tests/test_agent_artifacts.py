@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.agent import router as agent_router
@@ -14,6 +15,7 @@ from pypsa_app.backend.models import (
     Project,
     ProjectMember,
     ProjectRole,
+    Report,
     Run,
     RunStatus,
     User,
@@ -21,6 +23,7 @@ from pypsa_app.backend.models import (
     UserStatus,
 )
 from pypsa_app.backend.referee.report import report_scaffold
+from pypsa_app.backend.services.agent.artifacts import write_artifact
 from pypsa_app.backend.services.projects.workdir import (
     create_session_dir,
     project_dir,
@@ -28,6 +31,7 @@ from pypsa_app.backend.services.projects.workdir import (
     session_dir,
     submission_file_relpath,
 )
+from pypsa_app.backend.services.report import create_report
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 from tests.helpers.agent import mint_turn
@@ -306,6 +310,27 @@ def test_report_is_readable_and_writable_on_an_unmaterialized_provisioned_projec
 
     assert r.status_code == 200, r.text
     assert _report_text(db, project, session) == "hello\n"
+
+
+def test_write_artifact_on_a_bound_session_writes_the_bound_report(
+    db: Session,
+) -> None:
+    """report.md on a session bound to an existing report (Task 1) writes
+    that report in place instead of creating a second one."""
+    user = add_user(db)
+    project = _add_project(db, user)
+    report = create_report(db, project, "Overview", "## Original\n")
+    session = AgentSession(user_id=user.id, project_id=project.id, report_id=report.id)
+    db.add(session)
+    db.commit()
+    before = len(db.scalars(select(Report)).all())
+
+    write_artifact(db, session, "report.md", "## A\nbody")
+
+    assert read_report_file(project, report.id) == "## A\nbody"
+    assert len(db.scalars(select(Report)).all()) == before
+    db.refresh(session)
+    assert session.report_id == report.id
 
 
 def test_put_report_with_bad_ref_carries_refs_unresolvable(

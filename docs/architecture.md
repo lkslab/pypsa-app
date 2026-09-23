@@ -85,7 +85,7 @@ Endpoints the agent service calls with a turn token.
 - `network_analysis.py`: Agent statistics and figures over the project's networks.
 - `networks.py`: Agent network listing, ad hoc SQL query, and promotion.
 - `plots.py`: Agent plot discovery and render, over the same registry the public route uses (`api/routes/plots.py`).
-- `reports.py`: Agent report creation.
+- `reports.py`: Agent report read and save, the assistant's own side of the report a project editor may also have open.
 - `runs.py`: Agent run creation and status.
 - `skills.py`: Model-proposed skill activation, only after the user confirms in chat.
 - `subagents.py`: A parent turn's dispatch call, relayed to spawn a child session and turn.

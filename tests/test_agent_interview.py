@@ -185,3 +185,11 @@ async def test_each_stage_block_mentions_only_tools_visible_at_that_stage(
     )
     visible = await _registered_tool_names(stage)
     assert mentioned <= visible, mentioned - visible
+
+
+def test_chat_carries_the_report_token_rule() -> None:
+    """read_report before changing it, save the whole document with the
+    token it returned, merge and retry on a conflict, name only to rename."""
+    normalized = " ".join(CHAT.split())
+    assert "read_report" in normalized
+    assert "updated_at" in normalized

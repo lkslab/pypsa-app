@@ -2,3 +2,4 @@
 export { default as ChangesTab } from "./ChangesTab"
 export { ChangeCard } from "./ChangeCard"
 export { ConfigDeviations } from "./ConfigDeviations"
+export { LensToggle, type LensOption } from "./LensToggle"

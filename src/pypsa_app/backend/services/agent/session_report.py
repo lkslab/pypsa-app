@@ -12,13 +12,30 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from pypsa_app.backend.models import Report
-from pypsa_app.backend.services.agent.errors import SubagentSessionError
+from pypsa_app.backend.services.agent.errors import (
+    ReportNotInProjectError,
+    SubagentSessionError,
+)
 from pypsa_app.backend.services.report import create_report
 
 if TYPE_CHECKING:
+    from uuid import UUID
+
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.models import AgentSession
+    from pypsa_app.backend.models import AgentSession, Project
+
+
+def bound_report_id(db: Session, project: Project, report_id: UUID) -> UUID:
+    """Validate a session-creation ``report_id`` belongs to ``project``.
+
+    An unknown id and one from another project both raise
+    ``ReportNotInProjectError``, so a report id never leaks across projects.
+    """
+    report = db.get(Report, report_id)
+    if report is None or report.project_id != project.id:
+        raise ReportNotInProjectError
+    return report.id
 
 
 def session_report(db: Session, session: AgentSession) -> Report | None:

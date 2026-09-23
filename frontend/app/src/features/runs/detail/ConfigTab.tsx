@@ -13,7 +13,6 @@ import {
 import { ErrorState } from "@/components/list-rows"
 import { Spinner } from "@/components/ui/spinner"
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox"
-import { LensToggle, type LensOption } from "@/components/shell/LensToggle"
 import { diffOptions } from "@/lib/diff-theme"
 import { useAuth } from "@/stores/auth"
 import { useIsDark } from "@/stores/theme"
@@ -25,7 +24,7 @@ import {
   useRuns,
   type RunListParams,
 } from "@/lib/api/queries"
-import { ConfigDeviations } from "@/features/changes"
+import { ConfigDeviations, LensToggle, type LensOption } from "@/features/changes"
 
 // Enough recent runs to find the owner's other snapshots to compare against.
 const CONFIG_COMPARE_PARAMS: RunListParams = { limit: 100, sort_by: "created_at", sort_dir: "desc" }

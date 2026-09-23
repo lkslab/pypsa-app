@@ -79,7 +79,7 @@ export function Row({
   )
 }
 
-export function Empty({ children }: { children: React.ReactNode }) {
+export function EmptyList({ children }: { children: React.ReactNode }) {
   return <div className="px-5 py-2 text-panel text-muted-foreground">{children}</div>
 }
 

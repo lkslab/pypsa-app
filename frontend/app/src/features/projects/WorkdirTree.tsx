@@ -27,7 +27,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { IconButton } from "@/components/icon-button"
 import { Spinner } from "@/components/ui/spinner"
-import { Empty as PanelEmpty, ErrorState, Row } from "@/components/list-rows"
+import { EmptyList, ErrorState, Row } from "@/components/list-rows"
 import { formatBytes } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { encodeUrlPath } from "@/lib/url-path"
@@ -177,7 +177,7 @@ function DirNode({
     return path === "" ? (
       <WorkspaceEmpty projectId={projectId} onReady={() => void refetch()} />
     ) : (
-      <PanelEmpty>Empty</PanelEmpty>
+      <EmptyList>Empty</EmptyList>
     )
 
   return (
@@ -215,12 +215,12 @@ function WorkspaceEmpty({ projectId, onReady }: { projectId: string; onReady: ()
 
   if (status === "pending")
     return (
-      <PanelEmpty>
+      <EmptyList>
         <span className="inline-flex items-center gap-2">
           <Spinner className="size-3" />
           Cloning the workflow…
         </span>
-      </PanelEmpty>
+      </EmptyList>
     )
   if (status === "failed")
     return (
@@ -228,7 +228,7 @@ function WorkspaceEmpty({ projectId, onReady }: { projectId: string; onReady: ()
         Workflow clone failed{data?.error ? `: ${data.error}` : "."}
       </div>
     )
-  return <PanelEmpty>No files yet.</PanelEmpty>
+  return <EmptyList>No files yet.</EmptyList>
 }
 
 export function WorkdirTree({
@@ -264,7 +264,7 @@ export function WorkdirTree({
     [openPaths],
   )
 
-  if (!projectId) return <PanelEmpty>No files yet.</PanelEmpty>
+  if (!projectId) return <EmptyList>No files yet.</EmptyList>
 
   return (
     <div className="flex flex-col">

@@ -31,7 +31,7 @@ import {
   Wrench,
 } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
-import { Empty as PanelEmpty, ErrorState, Row } from "@/components/list-rows"
+import { EmptyList, ErrorState, Row } from "@/components/list-rows"
 import { Spinner } from "@/components/ui/spinner"
 import { errorMessage } from "@/lib/api/client"
 import { useAgentCall, useAgentMessages, useAgentSubagents, useAgentTools } from "@/lib/api/queries"
@@ -337,10 +337,10 @@ export function ContextPanel({ sessionId, projectId }: { sessionId: string; proj
               />
             </div>
             {context.calls.length === 0 ? (
-              <PanelEmpty>
+              <EmptyList>
                 <FileCode2 className="mb-2 size-5" />
                 No tool calls yet.
-              </PanelEmpty>
+              </EmptyList>
             ) : (
               <>
                 <div className="flex flex-col">

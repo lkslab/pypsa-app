@@ -3,16 +3,18 @@
 Most tools call the pypsa-app API or dispatch a nested agent. The project
 floor (networks, the workflow clone, `read_file`, `activate_skill`) lives in
 `agent.project_tools`, a toolset shared with Bob (`agent.bob`); what stays
-here is study-flavoured: `save_report` shows only without a project (a
-project's report is report.md), `show_assumptions` charts the workflow's
-cost config and needs an exec config and a project, and the two tools that
-hand a run's outputs to the app, `promote_network` and `attach_figure`,
+here is study-flavoured: `read_report` and `save_report` show only without
+a project (a project's report is report.md), `show_assumptions` charts the
+workflow's cost config and needs an exec config and a project, and the two
+tools that hand a run's outputs to the app, `promote_network` and `attach_figure`,
 wait for post-oracle on top of that.
 """
 
 import logging
+from http import HTTPStatus
 from typing import Any
 
+import httpx
 from pydantic_ai import Agent, RunContext
 from pydantic_ai.tools import ToolDefinition
 
@@ -20,7 +22,7 @@ from agent.artifact_tools import artifact_toolset
 from agent.assumptions_planner import show_assumptions_planned
 from agent.bundle_tools import bundle_toolset
 from agent.check_tools import check_toolset
-from agent.deps import TurnDeps, json_dict
+from agent.deps import TurnDeps, back_channel_error, json_dict
 from agent.deps import headers as _headers
 from agent.interview import (
     CONSULTANT,
@@ -89,8 +91,8 @@ agent: Agent[TurnDeps, str] = Agent(
 async def _chat_only(
     ctx: RunContext[TurnDeps], tool_def: ToolDefinition
 ) -> ToolDefinition | None:
-    """Hide `save_report` in a project session, where report.md is the report,
-    and once a halt fired."""
+    """Hide `read_report` and `save_report` in a project session, where
+    report.md is the report, and once a halt fired."""
     deps = ctx.deps
     return tool_def if deps.project is None and deps.halt is None else None
 
@@ -183,17 +185,54 @@ def monitor_instructions(ctx: RunContext[TurnDeps]) -> str:
 
 
 @agent.tool(prepare=_chat_only)
+async def read_report(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
+    """Read the session's bound report, its markdown and the `updated_at`
+    token save_report needs to save over it, or {"error": "No report yet"}
+    before the session's first save.
+    """
+    try:
+        response = await ctx.deps.http.get(
+            f"{ctx.deps.app_base_url}/api/v1/agent/reports",
+            headers=_headers(ctx.deps),
+        )
+    except httpx.HTTPError as e:
+        return {"error": f"Could not read the report: {e}"}
+    if response.status_code == HTTPStatus.NOT_FOUND:
+        return {"error": "No report yet"}
+    if response.is_success:
+        return json_dict(response)
+    return {"error": back_channel_error(response)}
+
+
+@agent.tool(prepare=_chat_only)
 async def save_report(
-    ctx: RunContext[TurnDeps], name: str, markdown: str
+    ctx: RunContext[TurnDeps],
+    markdown: str,
+    updated_at: str | None = None,
+    name: str | None = None,
 ) -> dict[str, Any]:
-    """Save a markdown report into the app. Returns the created report reference."""
-    response = await ctx.deps.http.post(
-        f"{ctx.deps.app_base_url}/api/v1/agent/reports",
-        headers=_headers(ctx.deps),
-        json={"name": name, "markdown": markdown},
-    )
-    response.raise_for_status()
-    return json_dict(response)
+    """Save the session's whole report, replacing its markdown.
+
+    Pass the `updated_at` token `read_report` or the previous save returned.
+    A stale or missing token, once the report already exists, returns
+    {"error": ..., "current": {...}} instead of overwriting it -- merge your
+    change into `current["markdown"]` and retry with `current["updated_at"]`.
+    `name` only renames, omit it to keep the report's current name.
+    """
+    try:
+        response = await ctx.deps.http.post(
+            f"{ctx.deps.app_base_url}/api/v1/agent/reports",
+            headers=_headers(ctx.deps),
+            json={"markdown": markdown, "updated_at": updated_at, "name": name},
+        )
+    except httpx.HTTPError as e:
+        return {"error": f"Could not save the report: {e}"}
+    if response.status_code == HTTPStatus.CONFLICT:
+        detail = response.json()["detail"]
+        return {"error": detail["message"], "current": detail["report"]}
+    if response.is_success:
+        return json_dict(response)
+    return {"error": back_channel_error(response)}
 
 
 @agent.tool(prepare=_exec_enabled)

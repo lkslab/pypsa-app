@@ -10,6 +10,7 @@ dependency/response wiring.
 from __future__ import annotations
 
 import logging
+from datetime import UTC
 from typing import TYPE_CHECKING
 
 from pypsa_app.backend.models import Report, utcnow
@@ -21,6 +22,8 @@ from pypsa_app.backend.services.projects.workdir import (
 )
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
     from sqlalchemy.orm import Session
 
     from pypsa_app.backend.models import Project, ProjectRole
@@ -66,6 +69,18 @@ def report_response(report: Report, access: Access) -> ReportResponse:
         created_at=report.created_at,
         updated_at=report.updated_at,
     )
+
+
+def is_current(report: Report, token: datetime) -> bool:
+    """Whether a client-echoed ``updated_at`` still matches the report's
+    stored value.
+
+    Stored naive-UTC, so a client that echoed the timestamp back with a zone
+    would otherwise never match and every save would 409.
+    """
+    if token.tzinfo is not None:
+        token = token.astimezone(UTC).replace(tzinfo=None)
+    return token == report.updated_at
 
 
 def create_report(db: Session, project: Project, name: str, markdown: str) -> Report:

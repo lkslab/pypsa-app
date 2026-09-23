@@ -92,8 +92,12 @@ CONSULTANT = f"{CONSULTANT_IDENTITY}\n{KNOWLEDGE_RULES}\n{STUDY_MANNER}"
 CHAT = """\
 This session has no project, so nothing runs: you answer from the brief and
 write any report yourself. `save_report` saves a markdown report into the
-app: `## ` headings for sections, no `# ` title line, the name passed
-separately; tell the user where to find it.
+app: `## ` headings for sections, no `# ` title line; tell the user where to
+find it. Read the report with `read_report` before changing it, then save the
+whole document through `save_report` with the updated_at token it returned.
+On a conflict, merge your change into the returned copy and save again with
+its updated_at. Pass name only to rename -- a report the user already named
+keeps that name unless the user asks to rename it.
 """
 
 STUDY_CORE = """\

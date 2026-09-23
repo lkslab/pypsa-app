@@ -144,6 +144,9 @@ export function useAgentTurn(sessionId: string | null, messageId: string | null)
         ...partsRef.current,
         { type: "report-ref", report_id: data.report_id, name: data.name },
       ]
+      // The assistant's `save_report` just landed. Refetch the open editor's
+      // report query (if any tab has it mounted) so it picks up the write.
+      void queryClient.invalidateQueries({ queryKey: keys.report(data.report_id) })
       dirty = true
     })
     source.addEventListener("run-created", (e) => {
