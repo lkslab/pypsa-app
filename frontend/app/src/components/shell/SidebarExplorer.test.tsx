@@ -8,7 +8,7 @@ import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter, Route, Routes, useLocation } from "react-router"
 import { QueryClientProvider } from "@tanstack/react-query"
-import { beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ProjectUrlSync } from "@/features/workspace/WorkspaceShell"
 import { queryClient } from "@/lib/api/query-client"
 import { NETWORK_IMPORT_KEY } from "@/lib/api/queries/networks"
@@ -36,11 +36,12 @@ const projectList = (id: string, name: string, effective_role: "owner" | "editor
   meta: { ...LIST_META, total: 1, count: 1 },
 })
 
-const run = (id: string, configfile: string) => ({
+const run = (id: string, configfile: string, createdAt = "2026-01-01T00:00:00Z") => ({
   id,
   workflow: "https://github.com/PyPSA/pypsa-eur",
   configfile,
   status: "RUNNING" as const,
+  created_at: createdAt,
 })
 
 let fetchStub: FetchStub
@@ -51,6 +52,10 @@ beforeEach(() => {
   useWorkspaceLayout.setState({ foldedCategories: [], activeSessions: {}, runs: false, paneRuns: {} })
   fetchStub.route(PROJECTS, projectList("A", "Alpha"))
   fetchStub.route("/api/v1/projects/A/contents", EMPTY_CONTENTS)
+})
+
+afterEach(() => {
+  vi.useRealTimers()
 })
 
 function Probe() {
@@ -191,11 +196,50 @@ describe("SidebarExplorer rows", () => {
   it("falls back to the repo name when a run has no config file", async () => {
     fetchStub.route("/api/v1/projects/A/contents", {
       ...EMPTY_CONTENTS,
-      runs: [{ id: "j1", workflow: "https://github.com/PyPSA/pypsa-eur", configfile: null, status: "COMPLETED" }],
+      runs: [
+        {
+          id: "j1",
+          workflow: "https://github.com/PyPSA/pypsa-eur",
+          configfile: null,
+          status: "COMPLETED",
+          created_at: "2026-01-01T00:00:00Z",
+        },
+      ],
     })
     renderExplorer()
 
     expect(await screen.findByText("pypsa-eur")).toBeInTheDocument()
+  })
+
+  it("shows the run's relative creation time as a subtitle", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.setSystemTime(new Date("2026-01-01T00:03:00Z"))
+    fetchStub.route("/api/v1/projects/A/contents", {
+      ...EMPTY_CONTENTS,
+      runs: [run("j1", "config/test/config.validator.yaml", "2026-01-01T00:00:00Z")],
+    })
+    renderExplorer()
+
+    expect(await screen.findByText("3 minutes ago")).toBeInTheDocument()
+  })
+
+  it("distinguishes two same-label runs by their subtitle", async () => {
+    fetchStub.route("/api/v1/projects/A/contents", {
+      ...EMPTY_CONTENTS,
+      runs: [
+        run("j1", "config/test/config.validator.yaml", "2020-01-01T00:00:00Z"),
+        run("j2", "config/test/config.validator.yaml", "2021-01-01T00:00:00Z"),
+      ],
+    })
+    renderExplorer()
+
+    const labels = await screen.findAllByText("config.validator.yaml")
+    expect(labels).toHaveLength(2)
+    const [firstSubtitle, secondSubtitle] = labels.map(
+      (label) => label.closest('[role="button"]')?.querySelector(".text-2xs")?.textContent,
+    )
+    expect(firstSubtitle).toBeTruthy()
+    expect(firstSubtitle).not.toBe(secondSubtitle)
   })
 
   it("opens a run's pane on click and marks it active while the pane shows it", async () => {

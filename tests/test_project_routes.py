@@ -456,9 +456,15 @@ def test_contents_lists_all_four_kinds(app: FastAPI, db: Session) -> None:
     assert res.status_code == 200
     body = res.json()
     assert body["networks"] == [{"id": str(network.id), "name": "in-net"}]
-    assert body["runs"] == [
-        {"id": str(run.id), "workflow": "in-wf", "configfile": None, "status": "QUEUED"}
-    ]
+    assert len(body["runs"]) == 1
+    run_body = body["runs"][0]
+    assert run_body["created_at"]
+    assert {k: v for k, v in run_body.items() if k != "created_at"} == {
+        "id": str(run.id),
+        "workflow": "in-wf",
+        "configfile": None,
+        "status": "QUEUED",
+    }
     assert body["reports"] == [{"id": str(report.id), "name": "in-rep"}]
     assert body["sessions"] == [{"id": str(session.id), "name": "in-sess"}]
 

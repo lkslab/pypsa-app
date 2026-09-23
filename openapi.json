@@ -4903,6 +4903,11 @@
       ],
       "title": "Configfile"
      },
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
      "id": {
       "format": "uuid",
       "title": "Id",
@@ -4919,7 +4924,8 @@
     "required": [
      "id",
      "workflow",
-     "status"
+     "status",
+     "created_at"
     ],
     "title": "ProjectRunRef",
     "type": "object"

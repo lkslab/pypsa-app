@@ -17,6 +17,7 @@ import { Kbd } from "@/components/ui/kbd"
 import { Spinner } from "@/components/ui/spinner"
 import { openRunInPane } from "@/features/runs"
 import { createProjectReport, usePendingImports, useProject, useProjectContents } from "@/lib/api/queries"
+import { formatRelative } from "@/lib/format"
 import { isTypingTarget } from "@/lib/keys"
 import { overviewPath, useOpenInProject } from "@/lib/open"
 import { canEdit } from "@/lib/roles"
@@ -249,6 +250,7 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
               onClick={() => openRunInPane(projectId, run.id)}
               icon={<RunStatusDot status={run.status} />}
               label={<Highlight text={label} query={trimmedQuery} />}
+              subtitle={formatRelative(run.created_at)}
               title={label}
             />
           )

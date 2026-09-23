@@ -4408,6 +4408,11 @@ export interface components {
             /** Configfile */
             configfile?: string | null;
             /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
              * Id
              * Format: uuid
              */

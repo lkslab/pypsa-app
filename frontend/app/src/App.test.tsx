@@ -262,7 +262,15 @@ const OVERVIEW_PROJECT = {
 
 const OVERVIEW_CONTENTS = {
   networks: [{ id: "n1", name: "Base network" }],
-  runs: [{ id: "j1", workflow: "https://github.com/PyPSA/pypsa-eur", status: "QUEUED" as const, configfile: null }],
+  runs: [
+    {
+      id: "j1",
+      workflow: "https://github.com/PyPSA/pypsa-eur",
+      status: "QUEUED" as const,
+      configfile: null,
+      created_at: "2026-01-01T00:00:00Z",
+    },
+  ],
   reports: [{ id: "r1", name: "Findings" }],
   sessions: [],
 }
@@ -489,6 +497,7 @@ const runRef = (over: Partial<{ status: typeof RUN.status; configfile: string | 
   workflow: RUN.workflow,
   status: RUN.status,
   configfile: null,
+  created_at: RUN.created_at,
   ...over,
 })
 

@@ -65,4 +65,34 @@ describe("ShellBreadcrumbs", () => {
     expect(screen.getByRole("link", { name: "grid.nc" })).toHaveAttribute("href", "/projects/p1/networks/n1")
     expect(screen.getByText("Statistics")).toHaveAttribute("aria-current", "page")
   })
+
+  it("lets the nav and list shrink below their content width", () => {
+    renderCrumbs("/projects/p1")
+    const nav = screen.getByRole("navigation", { name: "breadcrumb" })
+    expect(nav.className).toContain("min-w-0")
+    expect(nav.className).toContain("flex-1")
+    const list = nav.querySelector("ol")
+    expect(list?.className).toContain("min-w-0")
+  })
+
+  it("gives only the first trailing crumb room to shrink and truncate, a run's long chain included", () => {
+    useBreadcrumbStore.setState({
+      segments: [
+        { label: "A very long project name that would overflow a narrow viewport", href: "/projects/p1" },
+        { label: "Runs", href: "/projects/p1/overview?section=runs" },
+        { label: "config.validator.yaml" },
+      ],
+    })
+    renderCrumbs("/projects/p1")
+
+    const projectItem = screen.getByRole("link", { name: /very long project name/i }).closest("li")
+    expect(projectItem?.className).toContain("flex-1")
+    expect(projectItem?.className).toContain("min-w-0")
+
+    const runsItem = screen.getByRole("link", { name: "Runs" }).closest("li")
+    expect(runsItem?.className).toContain("shrink-0")
+
+    const currentItem = screen.getByText("config.validator.yaml").closest("li")
+    expect(currentItem?.className).toContain("shrink-0")
+  })
 })
