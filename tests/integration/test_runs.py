@@ -177,36 +177,59 @@ def test_second_workspace_creation_is_a_conflict(
     assert conflicting.json()["detail"] == "project already has a workspace"
 
 
+def _cache_outcome(jobs_body: dict[str, Any], rule: str) -> str | None:
+    matching = [j for j in jobs_body["jobs"] if j["rule"] == rule]
+    assert matching, jobs_body
+    outcomes = {job["cache"] for job in matching}
+    assert len(outcomes) == 1, jobs_body
+    return next(iter(outcomes))
+
+
+def _rule_cached_count(jobs_body: dict[str, Any], rule: str) -> int:
+    matching = [r for r in jobs_body["rules"] if r["rule"] == rule]
+    assert matching, jobs_body
+    return matching[0]["cached"]
+
+
 def test_second_project_run_obtains_the_shared_step_from_the_cache(
     api: httpx.Client, project: dict[str, Any], local_backend_id: str
 ) -> None:
     """A second, unrelated project's `build_shared` job is a between-workflow cache hit.
 
     `build_shared` has no inputs and no params, so its provenance hash is the
-    same for every project that clones this workflow. The first run (on the
-    fixture `project`) populates the shared cache. The second project's run of
-    the same rule then only needs to symlink the cached file back, proving the
-    launcher's `cache_dir` is shared across projects rather than per-project.
-
-    Snakemake 9.26.1 only prints something cache-related to a real (non-dry)
-    run's log from `OutputFileCache` itself, at INFO level, from `symlink()`.
-    That line reads "Symlinking output file <path> from cache." A store (a
-    miss) logs "Moving output file <path> to cache." first, then the same
-    symlink line, because storing also restores the output via a symlink. A
-    hit skips straight to the symlink line. So the store line's absence is
-    what turns the symlink line into proof of a hit rather than a store. (The
-    literal "obtained from global between-workflow cache" wording exists in
-    this version, but only in the dry-run reporter, never in a real run's
-    log.)
-
-    Only the second run's own log is asserted. On a warm stack the first run
-    may already be a hit itself, so its log says nothing about which project
-    populated the cache.
+    same for every project that clones this workflow, and the launcher's
+    `cache_dir` is a host-persisted, never-reset directory shared by every
+    project and every test in this suite. So the first run below only proves
+    that `build_shared` is cache-classified at all (`cache` is `"STORED"` the
+    very first time anything ever populates the shared cache, `"HIT"`
+    thereafter, including here whenever an earlier test in this file already
+    warmed it). The second project's run is the one with a guaranteed
+    outcome: by the time it starts, the first run above has already left
+    `build_shared` cached one way or another, so it always symlinks the file
+    back rather than rebuilding it, reporting `cache == "HIT"`, which proves
+    the launcher's `cache_dir` is shared across projects rather than
+    per-project. `per_sample` is not a cached rule, so its rows carry `cache
+    is None` in both runs, and every job row carries the logger plugin's own
+    `reason` text.
     """
     ensure_workspace(api, project)
     first_run = submit_run(api, project, local_backend_id, "config/config.yaml")
     first_status = poll_run(api, first_run["id"], until=TERMINAL, timeout=RUN_TIMEOUT)
     assert first_status == "COMPLETED"
+
+    first_jobs = api.get(f"/api/v1/runs/{first_run['id']}/jobs")
+    assert first_jobs.status_code == 200, first_jobs.text
+    first_jobs_body = first_jobs.json()
+    first_outcome = _cache_outcome(first_jobs_body, "build_shared")
+    assert first_outcome in {"STORED", "HIT"}, first_jobs_body
+    for job in first_jobs_body["jobs"]:
+        assert job["reason"], job
+        if job["rule"] == "per_sample":
+            assert job["cache"] is None, job
+    expected_first_cached = 1 if first_outcome == "HIT" else 0
+    assert (
+        _rule_cached_count(first_jobs_body, "build_shared") == expected_first_cached
+    ), first_jobs_body
 
     response = api.post("/api/v1/projects/", json={"name": f"it-{uuid4().hex[:8]}"})
     assert response.status_code == 201, response.text
@@ -219,15 +242,18 @@ def test_second_project_run_obtains_the_shared_step_from_the_cache(
         status = poll_run(api, second_run["id"], until=TERMINAL, timeout=RUN_TIMEOUT)
         assert status == "COMPLETED"
 
-        logs = api.get(
-            f"/api/v1/runs/{second_run['id']}/logs", params={"format": "text"}
+        second_jobs = api.get(f"/api/v1/runs/{second_run['id']}/jobs")
+        assert second_jobs.status_code == 200, second_jobs.text
+        second_jobs_body = second_jobs.json()
+        assert _cache_outcome(second_jobs_body, "build_shared") == "HIT", (
+            second_jobs_body
         )
-        assert logs.status_code == 200, logs.text
-        assert "Symlinking output file results/shared.txt from cache." in logs.text, (
-            logs.text[-2000:]
-        )
-        assert "Moving output file results/shared.txt to cache." not in logs.text, (
-            logs.text[-2000:]
+        for job in second_jobs_body["jobs"]:
+            assert job["reason"], job
+            if job["rule"] == "per_sample":
+                assert job["cache"] is None, job
+        assert _rule_cached_count(second_jobs_body, "build_shared") == 1, (
+            second_jobs_body
         )
 
         listing = api.get(
