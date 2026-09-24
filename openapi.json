@@ -1550,25 +1550,8 @@
     "title": "AgentSkillActivatedResponse",
     "type": "object"
    },
-   "AgentWorkflowConfigsResponse": {
-    "description": "The workflow clone's own config files, workdir-relative POSIX paths.",
-    "properties": {
-     "configs": {
-      "items": {
-       "type": "string"
-      },
-      "title": "Configs",
-      "type": "array"
-     }
-    },
-    "required": [
-     "configs"
-    ],
-    "title": "AgentWorkflowConfigsResponse",
-    "type": "object"
-   },
-   "AgentWorkspaceCreate": {
-    "description": "Create the session project's workspace, cloning ``workflow`` at ``ref``.\n\n``workflow`` accepts a catalog model id or an http(s) git URL (unambiguous\nsince a URL has a scheme). A null value falls back to the project's pinned\nworkflow, or the app's default workflow when the project has no pin yet.",
+   "AgentWorkflowClone": {
+    "description": "Clone ``workflow`` at ``ref`` into the session project's workdir.\n\n``workflow`` accepts a catalog model id or an http(s) git URL (unambiguous\nsince a URL has a scheme). A null value falls back to the app's default\nworkflow.",
     "properties": {
      "ref": {
       "anyOf": [
@@ -1593,10 +1576,10 @@
       "title": "Workflow"
      }
     },
-    "title": "AgentWorkspaceCreate",
+    "title": "AgentWorkflowClone",
     "type": "object"
    },
-   "AgentWorkspaceCreatedResponse": {
+   "AgentWorkflowClonedResponse": {
     "properties": {
      "monitor_id": {
       "format": "uuid",
@@ -1618,7 +1601,24 @@
      "task_id",
      "monitor_id"
     ],
-    "title": "AgentWorkspaceCreatedResponse",
+    "title": "AgentWorkflowClonedResponse",
+    "type": "object"
+   },
+   "AgentWorkflowConfigsResponse": {
+    "description": "The workflow clone's own config files, workdir-relative POSIX paths.",
+    "properties": {
+     "configs": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Configs",
+      "type": "array"
+     }
+    },
+    "required": [
+     "configs"
+    ],
+    "title": "AgentWorkflowConfigsResponse",
     "type": "object"
    },
    "ArtifactContent": {
@@ -2170,7 +2170,7 @@
     "type": "object"
    },
    "ConfigDeviationsResponse": {
-    "description": "Semantic config diff. Knobs the run or workspace changes vs stock defaults.",
+    "description": "Semantic config diff. Knobs the run or the live checkout changes vs defaults.",
     "properties": {
      "base_sha": {
       "title": "Base Sha",
@@ -4668,34 +4668,12 @@
     "type": "object"
    },
    "ProjectRegisterRequest": {
-    "description": "Register the checkout at ``path``, cloning ``workflow`` into it first.\n\nWithout ``workflow`` the directory must already be a checkout and is adopted\nsynchronously. With one, ``path`` must be empty or absent and the clone runs\nas a background task.",
+    "description": "Adopt the checkout at ``path`` as a project. Synchronous, the\ndirectory must already be a git checkout.",
     "properties": {
      "path": {
       "minLength": 1,
       "title": "Path",
       "type": "string"
-     },
-     "ref": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Ref"
-     },
-     "workflow": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Workflow"
      }
     },
     "required": [
@@ -4789,17 +4767,6 @@
       "default": false,
       "title": "Via Admin",
       "type": "boolean"
-     },
-     "workflow_ref": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Workflow Ref"
      },
      "workflow_sha": {
       "anyOf": [
@@ -5730,20 +5697,6 @@
       "title": "Count",
       "type": "integer"
      },
-     "git_refs": {
-      "anyOf": [
-       {
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Git Refs"
-     },
      "limit": {
       "title": "Limit",
       "type": "integer"
@@ -5998,17 +5951,6 @@
       ],
       "title": "Git Dirty"
      },
-     "git_ref": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Git Ref"
-     },
      "git_sha": {
       "anyOf": [
        {
@@ -6220,17 +6162,6 @@
        }
       ],
       "title": "Git Dirty"
-     },
-     "git_ref": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Git Ref"
      },
      "git_sha": {
       "anyOf": [
@@ -7526,64 +7457,8 @@
     "title": "WorkdirListingResponse",
     "type": "object"
    },
-   "WorkflowCatalogEntryResponse": {
-    "description": "One curated workflow, as the model dropdown shows it.\n\nNever carries a token value, only the ``private`` flag.",
-    "properties": {
-     "display_name": {
-      "title": "Display Name",
-      "type": "string"
-     },
-     "model": {
-      "title": "Model",
-      "type": "string"
-     },
-     "pinned_ref": {
-      "title": "Pinned Ref",
-      "type": "string"
-     },
-     "private": {
-      "title": "Private",
-      "type": "boolean"
-     },
-     "repo_url": {
-      "title": "Repo Url",
-      "type": "string"
-     }
-    },
-    "required": [
-     "model",
-     "display_name",
-     "repo_url",
-     "pinned_ref",
-     "private"
-    ],
-    "title": "WorkflowCatalogEntryResponse",
-    "type": "object"
-   },
-   "WorkflowCatalogResponse": {
-    "description": "The curated catalog plus the instance's default workflow.",
-    "properties": {
-     "default": {
-      "title": "Default",
-      "type": "string"
-     },
-     "entries": {
-      "items": {
-       "$ref": "#/components/schemas/WorkflowCatalogEntryResponse"
-      },
-      "title": "Entries",
-      "type": "array"
-     }
-    },
-    "required": [
-     "entries",
-     "default"
-    ],
-    "title": "WorkflowCatalogResponse",
-    "type": "object"
-   },
-   "WorkspaceCreateRequest": {
-    "description": "Create a project workspace by cloning ``workflow`` at ``ref``.\n\n``workflow`` accepts a catalog model id or an http(s) git URL (unambiguous\nsince a URL has a scheme). A falsy value (absent or empty) falls back to\nthe app's default workflow on an unpinned project.",
+   "WorkflowCloneRequest": {
+    "description": "Clone ``workflow`` at ``ref`` into a project's workdir.\n\n``workflow`` accepts a catalog model id or an http(s) git URL (unambiguous\nsince a URL has a scheme). A falsy value (absent or empty) falls back to\nthe app's default workflow.",
     "properties": {
      "ref": {
       "anyOf": [
@@ -7608,12 +7483,23 @@
       "title": "Workflow"
      }
     },
-    "title": "WorkspaceCreateRequest",
+    "title": "WorkflowCloneRequest",
     "type": "object"
    },
-   "WorkspaceStatusResponse": {
-    "description": "Whether a project's workflow clone exists, and its pinned workflow.\n\n`failed` reports the last clone attempt's error text, and a retry (same\nurl, or none) clears it back to `absent` until the clone lands.",
+   "WorkflowStatusResponse": {
+    "description": "A project's workflow clone status, derived from disk and Prefect.\n\n`failed` reports the last clone attempt's error text, a retry clears it\nback to `absent` until the clone lands. `branch` is null once the\ncheckout is detached, and always null before `ready`.",
     "properties": {
+     "branch": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Branch"
+     },
      "error": {
       "anyOf": [
        {
@@ -7628,22 +7514,12 @@
      "status": {
       "enum": [
        "absent",
+       "cloning",
        "ready",
        "failed"
       ],
       "title": "Status",
       "type": "string"
-     },
-     "workflow_ref": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Workflow Ref"
      },
      "workflow_sha": {
       "anyOf": [
@@ -7671,7 +7547,7 @@
     "required": [
      "status"
     ],
-    "title": "WorkspaceStatusResponse",
+    "title": "WorkflowStatusResponse",
     "type": "object"
    }
   }
@@ -10054,7 +9930,7 @@
   },
   "/api/v1/agent/runs": {
    "post": {
-    "description": "Dispatch a run in the session's project workdir.\n\nA provisioned project runs its pinned workflow's workspace clone in\nplace. A registered project runs the user's checkout in place, like the\nruns route. One creation path for every backend: ``dispatch_run`` picks\nthe flow that executes it.",
+    "description": "Dispatch a run in the session's project workdir.\n\nA provisioned project runs its workflow checkout in place. A registered\nproject runs the user's checkout in place, like the runs route. One\ncreation path for every backend, ``dispatch_run`` picks the flow that\nexecutes it.",
     "operationId": "create_agent_run_api_v1_agent_runs_post",
     "parameters": [
      {
@@ -10870,6 +10746,100 @@
     ]
    }
   },
+  "/api/v1/agent/workflow": {
+   "get": {
+    "description": "Report the session project's workflow status.",
+    "operationId": "get_agent_workflow_api_v1_agent_workflow_get",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/WorkflowStatusResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Agent Workflow",
+    "tags": [
+     "agent"
+    ]
+   },
+   "post": {
+    "description": "Clone the session project's workflow into its workdir in the background.",
+    "operationId": "create_agent_workflow_clone_api_v1_agent_workflow_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AgentWorkflowClone"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentWorkflowClonedResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Create Agent Workflow Clone",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
   "/api/v1/agent/workflow-configs": {
    "get": {
     "description": "The session project's own config files, to pick one to run.\n\nReads the clone itself, never the knowledge base's shipped baseline\nfixtures, so a real project's configs (e.g.\n`config/test/config.validator.yaml`) show up here.",
@@ -10908,100 +10878,6 @@
      }
     },
     "summary": "Get Agent Workflow Configs",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
-  "/api/v1/agent/workspace": {
-   "get": {
-    "description": "Report the session project's workspace status, repairing the pin lazily.",
-    "operationId": "get_agent_workspace_api_v1_agent_workspace_get",
-    "parameters": [
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/WorkspaceStatusResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Get Agent Workspace",
-    "tags": [
-     "agent"
-    ]
-   },
-   "post": {
-    "description": "Clone and pin the session project's workflow in the background. Once only.",
-    "operationId": "create_agent_workspace_api_v1_agent_workspace_post",
-    "parameters": [
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
-       "type": "string"
-      }
-     }
-    ],
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/AgentWorkspaceCreate"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/AgentWorkspaceCreatedResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Create Agent Workspace",
     "tags": [
      "agent"
     ]
@@ -12541,7 +12417,7 @@
   },
   "/api/v1/projects/register": {
    "post": {
-    "description": "Adopt a local directory as a project, cloning a workflow into it first.\n\nWithout a workflow this is synchronous, the directory is already a\ncheckout. With one, the clone runs as a background task and the response\nis the usual queued envelope. Either way the caller ends up an owner, so\nthe response's access can be a plain OWNER role.",
+    "description": "Adopt a local directory as a project. Synchronous, the directory must\nalready be a checkout. The caller ends up an owner, so the response's\naccess can be a plain OWNER role.",
     "operationId": "register_project_api_v1_projects_register_post",
     "requestBody": {
      "content": {
@@ -12563,16 +12439,6 @@
        }
       },
       "description": "Successful Response"
-     },
-     "202": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/TaskQueuedResponse"
-        }
-       }
-      },
-      "description": "Clone queued"
      },
      "422": {
       "content": {
@@ -13377,7 +13243,7 @@
   },
   "/api/v1/projects/{project_id}/workdir/files": {
    "post": {
-    "description": "Upload a file to a workdir-relative path. Needs a materialized workspace.",
+    "description": "Upload a file to a workdir-relative path. Needs a workflow checkout.",
     "operationId": "upload_project_workdir_file_api_v1_projects__project_id__workdir_files_post",
     "parameters": [
      {
@@ -13505,10 +13371,10 @@
     ]
    }
   },
-  "/api/v1/projects/{project_id}/workspace": {
+  "/api/v1/projects/{project_id}/workflow": {
    "get": {
-    "description": "Report the workspace status, repairing a missing pin off the clone first.",
-    "operationId": "get_project_workspace_api_v1_projects__project_id__workspace_get",
+    "description": "Report the project's workflow status.",
+    "operationId": "get_project_workflow_api_v1_projects__project_id__workflow_get",
     "parameters": [
      {
       "description": "Project UUID",
@@ -13528,7 +13394,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/WorkspaceStatusResponse"
+         "$ref": "#/components/schemas/WorkflowStatusResponse"
         }
        }
       },
@@ -13545,14 +13411,14 @@
       "description": "Validation Error"
      }
     },
-    "summary": "Get Project Workspace",
+    "summary": "Get Project Workflow",
     "tags": [
      "projects"
     ]
    },
    "post": {
-    "description": "Clone and pin the project's workflow in the background. Once per project.",
-    "operationId": "create_project_workspace_api_v1_projects__project_id__workspace_post",
+    "description": "Clone the project's workflow into its workdir in the background.",
+    "operationId": "clone_project_workflow_api_v1_projects__project_id__workflow_post",
     "parameters": [
      {
       "description": "Project UUID",
@@ -13571,7 +13437,7 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/WorkspaceCreateRequest"
+        "$ref": "#/components/schemas/WorkflowCloneRequest"
        }
       }
      },
@@ -13599,7 +13465,7 @@
       "description": "Validation Error"
      }
     },
-    "summary": "Create Project Workspace",
+    "summary": "Clone Project Workflow",
     "tags": [
      "projects"
     ]
@@ -14706,28 +14572,6 @@
     "summary": "Get Version",
     "tags": [
      "version"
-    ]
-   }
-  },
-  "/api/v1/workflows/": {
-   "get": {
-    "description": "The curated catalog plus the instance's default workflow.",
-    "operationId": "list_workflows_api_v1_workflows__get",
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/WorkflowCatalogResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     }
-    },
-    "summary": "List Workflows",
-    "tags": [
-     "workflows"
     ]
    }
   },

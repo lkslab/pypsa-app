@@ -39,7 +39,7 @@ def add_backend(db: Session, name: str = "local") -> SnakedispatchBackend:
 def add_pinned_project(db: Session, workflow_url: str) -> Project:
     """A provisioned project pinned to ``workflow_url``, with a marker clone on disk.
 
-    Only ``has_workflow_clone``'s presence check needs satisfying here, not a
+    Only ``has_workflow``'s presence check needs satisfying here, not a
     real git repository: the mocked client never touches the local tree.
     """
     project = Project(name="p", workflow_url=workflow_url)

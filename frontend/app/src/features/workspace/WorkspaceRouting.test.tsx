@@ -51,7 +51,13 @@ beforeEach(() => {
     ...EMPTY_CONTENTS,
     networks: [{ id: "n1", name: "Base case" }],
   })
-  fetchStub.route("/api/v1/workflows/", { entries: [], default: "" })
+  fetchStub.route("/api/v1/projects/A/workflow", {
+    status: "ready",
+    error: null,
+    workflow_url: "https://github.com/PyPSA/pypsa-eur",
+    workflow_sha: null,
+    branch: null,
+  })
   useTabStore.setState({ projects: {}, activeProjectId: null })
 })
 

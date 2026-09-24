@@ -135,7 +135,7 @@ export const keys = {
   agentLLMSettings: () => ["settings", "agent-llm"],
   agentModels: () => ["settings", "agent-models"],
 
-  workflowCatalog: () => ["workflow-catalog"],
+  workflowStatus: (projectId: string) => ["projects", projectId, "workflow"],
 }
 
 export const invalidateNetworkLists = (qc: QueryClient) => {

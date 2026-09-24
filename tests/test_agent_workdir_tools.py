@@ -18,7 +18,7 @@ from tests.helpers.agent import run_context, tool_names
 
 PROMOTE_BACKCHANNEL = "http://app:8000/api/v1/agent/networks/promote"
 RUNS_BACKCHANNEL = "http://app:8000/api/v1/agent/runs"
-WORKSPACE_BACKCHANNEL = "http://app:8000/api/v1/agent/workspace"
+WORKFLOW_BACKCHANNEL = "http://app:8000/api/v1/agent/workflow"
 WORKFLOW_CONFIGS_BACKCHANNEL = "http://app:8000/api/v1/agent/workflow-configs"
 MONITORS_BACKCHANNEL = "http://app:8000/api/v1/agent/monitors"
 
@@ -80,20 +80,20 @@ def _missing_project_deps(exec_config: ExecConfig, tmp_path: Path) -> TurnDeps:
 
 
 @respx.mock
-async def test_exec_tools_refuse_before_the_workspace_exists(
+async def test_exec_tools_refuse_before_the_workflow_exists(
     exec_config: ExecConfig, tmp_path: Path
 ) -> None:
     """A launcher-fresh project has no workdir on disk yet, and the exec
     tools must say so instead of leaking the subprocess errno. `absent` with
     no armed clone monitor is the ordinary case, nothing has ever tried to
-    clone it, so this just points at create_workspace."""
-    respx.get(WORKSPACE_BACKCHANNEL).mock(
+    clone it, so this just points at clone_workflow."""
+    respx.get(WORKFLOW_BACKCHANNEL).mock(
         return_value=httpx.Response(200, json={"status": "absent"})
     )
     deps = _missing_project_deps(exec_config, tmp_path)
     async with deps.http:
         with pytest.raises(
-            ModelRetry, match="workspace not ready, call create_workspace first"
+            ModelRetry, match="workflow not ready, call clone_workflow first"
         ):
             await tools.run_shell_impl(deps, "ls")
     assert deps.halt is None
@@ -103,7 +103,7 @@ async def test_exec_tools_refuse_before_the_workspace_exists(
 async def test_exec_tools_refuse_when_the_clone_failed(
     exec_config: ExecConfig, tmp_path: Path
 ) -> None:
-    respx.get(WORKSPACE_BACKCHANNEL).mock(
+    respx.get(WORKFLOW_BACKCHANNEL).mock(
         return_value=httpx.Response(
             200, json={"status": "failed", "error": "git clone timed out"}
         )
@@ -113,8 +113,8 @@ async def test_exec_tools_refuse_when_the_clone_failed(
         with pytest.raises(
             ModelRetry,
             match=re.escape(
-                "workspace clone failed: git clone timed out. "
-                "Call create_workspace to retry."
+                "workflow clone failed: git clone timed out. "
+                "Call clone_workflow to retry."
             ),
         ):
             await tools.run_shell_impl(deps, "ls")
@@ -125,11 +125,11 @@ async def test_exec_tools_refuse_when_the_clone_failed(
 async def test_exec_tools_refuse_and_halt_when_the_clone_is_armed(
     exec_config: ExecConfig, tmp_path: Path
 ) -> None:
-    """`absent` with an armed clone-task monitor names it and halts, the
+    """`cloning` with an armed clone-task monitor names it and halts, the
     session resumes on its own once the clone lands, so the exec tool must
     not offer the model anything else to try this turn."""
-    respx.get(WORKSPACE_BACKCHANNEL).mock(
-        return_value=httpx.Response(200, json={"status": "absent"})
+    respx.get(WORKFLOW_BACKCHANNEL).mock(
+        return_value=httpx.Response(200, json={"status": "cloning"})
     )
     deps = _missing_project_deps(exec_config, tmp_path)
     deps.monitors = MonitorContext(
@@ -138,7 +138,7 @@ async def test_exec_tools_refuse_and_halt_when_the_clone_is_armed(
                 id="mon-1",
                 kind="task",
                 subject_id="task-1",
-                name="workspace clone",
+                name="workflow clone",
                 started_at="2026-01-01T00:00:00",
             )
         ]
@@ -147,12 +147,12 @@ async def test_exec_tools_refuse_and_halt_when_the_clone_is_armed(
         with pytest.raises(
             ModelRetry,
             match=(
-                "workspace not ready: monitor mon-1 on the clone task is armed, "
+                "workflow not ready: monitor mon-1 on the clone task is armed, "
                 "the session resumes when it lands"
             ),
         ):
             await tools.run_shell_impl(deps, "ls")
-    assert deps.halt == "monitor mon-1 armed on task workspace clone"
+    assert deps.halt == "monitor mon-1 armed on task workflow clone"
 
 
 @respx.mock
@@ -161,9 +161,9 @@ async def test_exec_tools_refuse_without_halting_on_an_unrelated_task_monitor(
 ) -> None:
     """An armed task monitor that is not the clone (e.g. a bundle-run task
     the model itself armed) must not be mistaken for the clone monitor, the
-    workspace is still just absent and unwatched from this tool's view."""
-    respx.get(WORKSPACE_BACKCHANNEL).mock(
-        return_value=httpx.Response(200, json={"status": "absent"})
+    workflow is still just cloning and unwatched from this tool's view."""
+    respx.get(WORKFLOW_BACKCHANNEL).mock(
+        return_value=httpx.Response(200, json={"status": "cloning"})
     )
     deps = _missing_project_deps(exec_config, tmp_path)
     deps.monitors = MonitorContext(
@@ -178,28 +178,26 @@ async def test_exec_tools_refuse_without_halting_on_an_unrelated_task_monitor(
         ]
     )
     async with deps.http:
-        with pytest.raises(
-            ModelRetry, match="workspace not ready, call create_workspace first"
-        ):
+        with pytest.raises(ModelRetry, match="workflow clone in progress, wait for it"):
             await tools.run_shell_impl(deps, "ls")
     assert deps.halt is None
 
 
 @respx.mock
-async def test_workspace_not_ready_surfaces_non_2xx_as_error_dict(
+async def test_workflow_not_ready_surfaces_non_2xx_as_error_dict(
     exec_config: ExecConfig, tmp_path: Path
 ) -> None:
-    """A GET /agent/workspace failure must come back refusal-shaped, not
+    """A GET /agent/workflow failure must come back refusal-shaped, not
     raise, since callers (including _require_project_dir) treat this as a
     regular tool result."""
-    respx.get(WORKSPACE_BACKCHANNEL).mock(
+    respx.get(WORKFLOW_BACKCHANNEL).mock(
         return_value=httpx.Response(500, json={"detail": "internal error"})
     )
     deps = _missing_project_deps(exec_config, tmp_path)
     async with deps.http:
-        result = await tools.workspace_not_ready(deps)
+        result = await tools.workflow_not_ready(deps)
 
-    assert result == {"error": "Could not read the workspace status: internal error"}
+    assert result == {"error": "Could not read the workflow status: internal error"}
     assert deps.halt is None
 
 
@@ -711,26 +709,26 @@ async def test_monitor_surfaces_error(deps: TurnDeps) -> None:
 
 
 @respx.mock
-async def test_create_workspace_dispatches_and_returns_pending(deps: TurnDeps) -> None:
-    route = respx.post(WORKSPACE_BACKCHANNEL).mock(
+async def test_clone_workflow_dispatches_and_returns_pending(deps: TurnDeps) -> None:
+    route = respx.post(WORKFLOW_BACKCHANNEL).mock(
         return_value=httpx.Response(
             200, json={"status": "pending", "task_id": "t1", "monitor_id": "mon-1"}
         )
     )
 
-    result = await tools.create_workspace_impl(deps, workflow="http://repo", ref="main")
+    result = await tools.clone_workflow_impl(deps, url="http://repo", ref="main")
 
     assert route.called
     body = json.loads(route.calls[0].request.content)
     assert body == {"workflow": "http://repo", "ref": "main"}
     assert result == {"status": "pending", "task_id": "t1", "monitor_id": "mon-1"}
-    assert deps.halt == "monitor mon-1 armed on task workspace clone"
+    assert deps.halt == "monitor mon-1 armed on task workflow clone"
 
 
-async def test_create_workspace_pending_hides_every_tool(deps: TurnDeps) -> None:
+async def test_clone_workflow_pending_hides_every_tool(deps: TurnDeps) -> None:
     """A pending clone halts the turn, so the next model request carries no
-    tools at all, not just create_workspace itself."""
-    deps.halt = "monitor mon-1 armed on task workspace clone"
+    tools at all, not just clone_workflow itself."""
+    deps.halt = "monitor mon-1 armed on task workflow clone"
 
     names = await tool_names(deps)
 
@@ -738,59 +736,100 @@ async def test_create_workspace_pending_hides_every_tool(deps: TurnDeps) -> None
 
 
 @respx.mock
-async def test_create_workspace_repeat_reports_ready(deps: TurnDeps) -> None:
-    respx.post(WORKSPACE_BACKCHANNEL).mock(
+async def test_clone_workflow_repeat_reports_ready(deps: TurnDeps) -> None:
+    respx.post(WORKFLOW_BACKCHANNEL).mock(
         return_value=httpx.Response(
-            409, json={"detail": "project already has a workspace"}
+            409, json={"detail": "project already has a workflow"}
         )
     )
 
-    result = await tools.create_workspace_impl(deps)
+    result = await tools.clone_workflow_impl(deps)
 
     assert result["status"] == "ready"
     assert "error" not in result
     assert deps.halt is None
-    assert "create_workspace" in await tool_names(deps)
+    assert "clone_workflow" in await tool_names(deps)
 
 
 @respx.mock
-async def test_create_workspace_pin_conflict_surfaces_error(deps: TurnDeps) -> None:
-    respx.post(WORKSPACE_BACKCHANNEL).mock(
+async def test_clone_workflow_already_in_progress_halts_on_the_armed_monitor(
+    deps: TurnDeps,
+) -> None:
+    """A 409 saying a clone is already running defers to workflow_not_ready,
+    which halts on the armed clone monitor rather than surfacing a bare
+    error the model might retry against."""
+    deps.monitors = MonitorContext(
+        armed=[
+            ArmedMonitor(
+                id="mon-1",
+                kind="task",
+                subject_id="task-1",
+                name="workflow clone",
+                started_at="2026-01-01T00:00:00",
+            )
+        ]
+    )
+    respx.post(WORKFLOW_BACKCHANNEL).mock(
         return_value=httpx.Response(
-            409, json={"detail": "project is already pinned to a different workflow"}
+            409, json={"detail": "workflow clone already in progress"}
         )
     )
+    respx.get(WORKFLOW_BACKCHANNEL).mock(
+        return_value=httpx.Response(200, json={"status": "cloning"})
+    )
 
-    result = await tools.create_workspace_impl(deps, workflow="http://other")
+    result = await tools.clone_workflow_impl(deps, url="http://other")
 
     assert "error" in result
-    assert "already pinned" in result["error"]
     assert result.get("status") != "ready"
+    assert deps.halt == "monitor mon-1 armed on task workflow clone"
 
 
 @respx.mock
-async def test_create_workspace_surfaces_error(deps: TurnDeps) -> None:
-    respx.post(WORKSPACE_BACKCHANNEL).mock(
+async def test_clone_workflow_already_in_progress_then_landed_says_retry(
+    deps: TurnDeps,
+) -> None:
+    """The clone can land between the app's 409 and this follow-up read: the
+    model should be told to retry its call, not that nothing is ready and
+    not left waiting on a monitor that will never fire again."""
+    respx.post(WORKFLOW_BACKCHANNEL).mock(
+        return_value=httpx.Response(
+            409, json={"detail": "workflow clone already in progress"}
+        )
+    )
+    respx.get(WORKFLOW_BACKCHANNEL).mock(
+        return_value=httpx.Response(200, json={"status": "ready"})
+    )
+
+    result = await tools.clone_workflow_impl(deps, url="http://other")
+
+    assert result == {"error": "workflow clone just landed, retry the call"}
+    assert deps.halt is None
+
+
+@respx.mock
+async def test_clone_workflow_surfaces_error(deps: TurnDeps) -> None:
+    respx.post(WORKFLOW_BACKCHANNEL).mock(
         return_value=httpx.Response(
             422, json={"detail": "workflow must be an http(s) git URL"}
         )
     )
 
-    result = await tools.create_workspace_impl(deps, workflow="bad")
+    result = await tools.clone_workflow_impl(deps, url="bad")
 
     assert "error" in result
     assert "status" not in result
 
 
 @respx.mock
-async def test_create_workspace_model_posts_it_as_workflow(deps: TurnDeps) -> None:
-    route = respx.post(WORKSPACE_BACKCHANNEL).mock(
+async def test_clone_workflow_model_posts_it_as_workflow(deps: TurnDeps) -> None:
+    route = respx.post(WORKFLOW_BACKCHANNEL).mock(
         return_value=httpx.Response(
             200, json={"status": "pending", "task_id": "t1", "monitor_id": "mon-1"}
         )
     )
 
-    result = await tools.create_workspace_impl(deps, model="pypsa-eur")
+    result = await tools.clone_workflow_impl(deps, model="pypsa-eur")
 
     assert route.called
     body = json.loads(route.calls[0].request.content)
@@ -799,14 +838,14 @@ async def test_create_workspace_model_posts_it_as_workflow(deps: TurnDeps) -> No
 
 
 @respx.mock
-async def test_create_workspace_workflow_posts_the_url(deps: TurnDeps) -> None:
-    route = respx.post(WORKSPACE_BACKCHANNEL).mock(
+async def test_clone_workflow_url_posts_the_url(deps: TurnDeps) -> None:
+    route = respx.post(WORKFLOW_BACKCHANNEL).mock(
         return_value=httpx.Response(
             200, json={"status": "pending", "task_id": "t1", "monitor_id": "mon-1"}
         )
     )
 
-    result = await tools.create_workspace_impl(deps, workflow="http://repo", ref="main")
+    result = await tools.clone_workflow_impl(deps, url="http://repo", ref="main")
 
     assert route.called
     body = json.loads(route.calls[0].request.content)
@@ -815,28 +854,26 @@ async def test_create_workspace_workflow_posts_the_url(deps: TurnDeps) -> None:
 
 
 @respx.mock
-async def test_create_workspace_model_and_workflow_both_set_errors_without_a_call(
+async def test_clone_workflow_model_and_url_both_set_errors_without_a_call(
     deps: TurnDeps,
 ) -> None:
-    route = respx.post(WORKSPACE_BACKCHANNEL)
+    route = respx.post(WORKFLOW_BACKCHANNEL)
 
-    result = await tools.create_workspace_impl(
-        deps, model="pypsa-eur", workflow="http://repo"
-    )
+    result = await tools.clone_workflow_impl(deps, model="pypsa-eur", url="http://repo")
 
-    assert result == {"error": "pass model or workflow, not both"}
+    assert result == {"error": "pass model or url, not both"}
     assert not route.called
 
 
 @respx.mock
-async def test_create_workspace_neither_set_posts_null_workflow(deps: TurnDeps) -> None:
-    route = respx.post(WORKSPACE_BACKCHANNEL).mock(
+async def test_clone_workflow_neither_set_posts_null_workflow(deps: TurnDeps) -> None:
+    route = respx.post(WORKFLOW_BACKCHANNEL).mock(
         return_value=httpx.Response(
             200, json={"status": "pending", "task_id": "t1", "monitor_id": "mon-1"}
         )
     )
 
-    result = await tools.create_workspace_impl(deps)
+    result = await tools.clone_workflow_impl(deps)
 
     assert route.called
     body = json.loads(route.calls[0].request.content)
@@ -869,28 +906,28 @@ async def test_list_workflow_configs_409_names_the_armed_clone_monitor(
                 id="mon-1",
                 kind="task",
                 subject_id="task-1",
-                name="workspace clone",
+                name="workflow clone",
                 started_at="2026-01-01T00:00:00",
             )
         ]
     )
     respx.get(WORKFLOW_CONFIGS_BACKCHANNEL).mock(
-        return_value=httpx.Response(409, json={"detail": "workspace not ready"})
+        return_value=httpx.Response(409, json={"detail": "workflow not ready"})
     )
-    respx.get(WORKSPACE_BACKCHANNEL).mock(
-        return_value=httpx.Response(200, json={"status": "absent"})
+    respx.get(WORKFLOW_BACKCHANNEL).mock(
+        return_value=httpx.Response(200, json={"status": "cloning"})
     )
 
     result = await tools.list_workflow_configs_impl(deps)
 
     assert result == {
         "error": (
-            "workspace not ready: monitor mon-1 on the clone task is armed, "
+            "workflow not ready: monitor mon-1 on the clone task is armed, "
             "the session resumes when it lands"
         )
     }
     assert str(_project_path(deps)) not in result["error"]
-    assert deps.halt == "monitor mon-1 armed on task workspace clone"
+    assert deps.halt == "monitor mon-1 armed on task workflow clone"
 
 
 @respx.mock
@@ -898,9 +935,9 @@ async def test_list_workflow_configs_reports_the_failed_clones_error(
     deps: TurnDeps,
 ) -> None:
     respx.get(WORKFLOW_CONFIGS_BACKCHANNEL).mock(
-        return_value=httpx.Response(409, json={"detail": "workspace not ready"})
+        return_value=httpx.Response(409, json={"detail": "workflow not ready"})
     )
-    respx.get(WORKSPACE_BACKCHANNEL).mock(
+    respx.get(WORKFLOW_BACKCHANNEL).mock(
         return_value=httpx.Response(
             200, json={"status": "failed", "error": "git clone timed out"}
         )
@@ -910,35 +947,34 @@ async def test_list_workflow_configs_reports_the_failed_clones_error(
 
     assert result == {
         "error": (
-            "workspace clone failed: git clone timed out. "
-            "Call create_workspace to retry."
+            "workflow clone failed: git clone timed out. Call clone_workflow to retry."
         )
     }
     assert deps.halt is None
 
 
 @respx.mock
-async def test_list_workflow_configs_suggests_create_workspace_when_absent(
+async def test_list_workflow_configs_suggests_clone_workflow_when_absent(
     deps: TurnDeps,
 ) -> None:
     """`absent` with no monitor armed has nothing to wait on yet."""
     respx.get(WORKFLOW_CONFIGS_BACKCHANNEL).mock(
-        return_value=httpx.Response(409, json={"detail": "workspace not ready"})
+        return_value=httpx.Response(409, json={"detail": "workflow not ready"})
     )
-    respx.get(WORKSPACE_BACKCHANNEL).mock(
+    respx.get(WORKFLOW_BACKCHANNEL).mock(
         return_value=httpx.Response(200, json={"status": "absent"})
     )
 
     result = await tools.list_workflow_configs_impl(deps)
 
-    assert result == {"error": "workspace not ready, call create_workspace first"}
+    assert result == {"error": "workflow not ready, call clone_workflow first"}
     assert deps.halt is None
 
 
 async def test_list_workflow_configs_visible_without_exec_config(
     deps: TurnDeps,
 ) -> None:
-    """Like create_workspace, this only calls the app's back channel, so it
+    """Like clone_workflow, this only calls the app's back channel, so it
     stays available with a project even when exec is off."""
     deps.exec_config = None
 
@@ -1260,14 +1296,14 @@ EXEC_TOOLS = {
 }
 
 
-async def test_create_workspace_visible_without_exec_config(deps: TurnDeps) -> None:
-    """create_workspace only queues an app-owned clone, so it stays available
+async def test_clone_workflow_visible_without_exec_config(deps: TurnDeps) -> None:
+    """clone_workflow only queues an app-owned clone, so it stays available
     with a project even when exec is off. The exec-only tools stay hidden."""
     deps.exec_config = None
 
     names = await tool_names(deps)
 
-    assert "create_workspace" in names
+    assert "clone_workflow" in names
     assert names & EXEC_TOOLS == set()
     assert {"list_networks", "save_report"} <= names
 
@@ -1287,7 +1323,7 @@ async def test_exec_tools_hidden_without_project(deps: TurnDeps) -> None:
     names = await tool_names(deps)
 
     assert names & EXEC_TOOLS == set()
-    assert "create_workspace" not in names
+    assert "clone_workflow" not in names
     assert {"list_networks", "save_report"} <= names
 
 
@@ -1295,7 +1331,7 @@ async def test_exec_tools_exposed_with_exec_config_and_project(deps: TurnDeps) -
     names = await tool_names(deps)
 
     assert EXEC_TOOLS <= names
-    assert "create_workspace" in names
+    assert "clone_workflow" in names
 
 
 async def test_instructions_mention_the_project(deps: TurnDeps) -> None:
@@ -1305,6 +1341,9 @@ async def test_instructions_mention_the_project(deps: TurnDeps) -> None:
     instructions = result.all_messages()[0].instructions or ""
     assert str(_project_path(deps)) in instructions
     assert "git status" in instructions
+    # create_workspace was replaced by clone_workflow; the wording must
+    # never regress to naming the tool that no longer exists.
+    assert "create_workspace" not in instructions
 
 
 async def test_project_instructions_without_exec_config(deps: TurnDeps) -> None:
@@ -1315,7 +1354,7 @@ async def test_project_instructions_without_exec_config(deps: TurnDeps) -> None:
     instructions = tools.project_instructions(run_context(deps))
 
     assert str(_project_path(deps)) in instructions
-    assert "create_workspace" in instructions
+    assert "clone_workflow" in instructions
     assert "git diff" not in instructions
 
 

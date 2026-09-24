@@ -5,9 +5,9 @@ machine, adopting a directory as a project and browsing the filesystem to find
 one. Server mode never mounts it.
 """
 
-import contextlib
 import logging
 import posixpath
+from dataclasses import asdict
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -15,7 +15,6 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Query, UploadFile
 from fastapi import Path as PathParam
 from fastapi.responses import (
     FileResponse,
-    JSONResponse,
     StreamingResponse,
 )
 from sqlalchemy.orm import Session
@@ -36,7 +35,6 @@ from pypsa_app.backend.api.utils.streaming import (
 from pypsa_app.backend.models import Project, ProjectRole, User
 from pypsa_app.backend.pagination import FilteredListParams
 from pypsa_app.backend.policy import Access
-from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.figures import FigureListItemResponse
 from pypsa_app.backend.schemas.network import NetworkResponse
@@ -51,8 +49,8 @@ from pypsa_app.backend.schemas.project import (
     PromoteRequest,
     WorkdirEntryResponse,
     WorkdirListingResponse,
-    WorkspaceCreateRequest,
-    WorkspaceStatusResponse,
+    WorkflowCloneRequest,
+    WorkflowStatusResponse,
 )
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services.figure_bundles import (
@@ -83,22 +81,19 @@ from pypsa_app.backend.services.projects.workdir import (
     resolve_workdir_file,
     write_workdir_file,
 )
-from pypsa_app.backend.services.projects.workspace import (
-    begin_workspace_attempt,
-    ensure_ground_truth,
-    pin_workspace_workflow,
-    record_workspace_failure,
-    workspace_status,
+from pypsa_app.backend.services.projects.workflow import (
+    WORKFLOW_CLONE_TAG,
+    prepare_workflow_clone,
+    project_tag,
+    workflow_status,
 )
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks import (
-    create_workspace_flow,
+    clone_workflow_flow,
     queue_task,
     regenerate_figure_flow,
-    register_cloned_workflow_flow,
 )
-from pypsa_app.backend.utils.errors import sanitize_task_error
 
 router = APIRouter()
 local_router = APIRouter()
@@ -213,36 +208,16 @@ def delete_project(
     )
 
 
-@local_router.post(
-    "/register",
-    response_model=ProjectResponse,
-    status_code=201,
-    responses={202: {"model": TaskQueuedResponse, "description": "Clone queued"}},
-)
+@local_router.post("/register", status_code=201)
 async def register_project(
     body: ProjectRegisterRequest,
     db: Annotated[Session, Depends(get_db)],
     user: Annotated[User, Depends(get_active_user)],
-) -> ProjectResponse | JSONResponse:
-    """Adopt a local directory as a project, cloning a workflow into it first.
-
-    Without a workflow this is synchronous, the directory is already a
-    checkout. With one, the clone runs as a background task and the response
-    is the usual queued envelope. Either way the caller ends up an owner, so
-    the response's access can be a plain OWNER role.
+) -> ProjectResponse:
+    """Adopt a local directory as a project. Synchronous, the directory must
+    already be a checkout. The caller ends up an owner, so the response's
+    access can be a plain OWNER role.
     """
-    if body.workflow is not None:
-        queued = await queue_task(
-            register_cloned_workflow_flow,
-            owner=user,
-            db=db,
-            label=f"Clone into {body.path}",
-            path=body.path,
-            workflow_url=body.workflow,
-            ref=body.ref,
-            user_id=str(user.id),
-        )
-        return JSONResponse(status_code=202, content=queued.model_dump())
     project = await run_in_threadpool(register_project_dir, db, Path(body.path), user)
     return project_response(
         project,
@@ -265,53 +240,34 @@ def browse_directories(
     return browse_directory(path)
 
 
-@router.post("/{project_id}/workspace", status_code=202)
-async def create_project_workspace(
-    body: WorkspaceCreateRequest,
+@router.post("/{project_id}/workflow", status_code=202)
+async def clone_project_workflow(
+    body: WorkflowCloneRequest,
     auth: Annotated[Authorized[Project], Depends(require_project(ProjectRole.EDITOR))],
     db: Annotated[Session, Depends(get_db)],
 ) -> TaskQueuedResponse:
-    """Clone and pin the project's workflow in the background. Once per project."""
+    """Clone the project's workflow into its workdir in the background."""
     project = auth.model
-    if workspace_status(project) == "ready" or project.workflow_sha is not None:
-        raise HTTPException(409, "project already has a workspace")
-    workflow_url, ref = pin_workspace_workflow(db, project, body.workflow, body.ref)
-    begin_workspace_attempt(db, project)
-    try:
-        return await queue_task(
-            create_workspace_flow,
-            owner=auth.user,
-            db=db,
-            label="Workspace clone",
-            project_id=str(project.id),
-            workflow_url=workflow_url,
-            ref=ref,
-        )
-    except Exception as exc:
-        # The pin already committed above, so if it never even made it onto a
-        # queue, nothing else will ever run the flow's own failure path.
-        record_workspace_failure(project.id, sanitize_task_error(exc))
-        raise
-
-
-@router.get("/{project_id}/workspace")
-def get_project_workspace(
-    auth: Annotated[Authorized[Project], Depends(require_project())],
-    db: Annotated[Session, Depends(get_db)],
-) -> WorkspaceStatusResponse:
-    """Report the workspace status, repairing a missing pin off the clone first."""
-    project = auth.model
-    # A clone still materializing has no resolvable HEAD yet. The pin fills
-    # in once it lands. Report the status we can rather than 500 a poll.
-    with contextlib.suppress(GitError):
-        ensure_ground_truth(db, project)
-    return WorkspaceStatusResponse(
-        status=workspace_status(project),
-        error=project.workspace_error,
-        workflow_url=project.workflow_url,
-        workflow_ref=project.workflow_ref,
-        workflow_sha=project.workflow_sha,
+    url, ref = await prepare_workflow_clone(project, body.workflow, body.ref)
+    return await queue_task(
+        clone_workflow_flow,
+        owner=auth.user,
+        db=db,
+        label="Workflow clone",
+        tags=[WORKFLOW_CLONE_TAG, project_tag(project.id)],
+        project_id=str(project.id),
+        url=url,
+        ref=ref,
     )
+
+
+@router.get("/{project_id}/workflow")
+async def get_project_workflow(
+    auth: Annotated[Authorized[Project], Depends(require_project())],
+) -> WorkflowStatusResponse:
+    """Report the project's workflow status."""
+    info = await workflow_status(auth.model)
+    return WorkflowStatusResponse(**asdict(info))
 
 
 @router.get("/{project_id}/workdir")
@@ -354,7 +310,7 @@ def upload_project_workdir_file(
     file: UploadFile,
     path: Annotated[str, Form(description="Workdir-relative destination")],
 ) -> WorkdirEntryResponse:
-    """Upload a file to a workdir-relative path. Needs a materialized workspace."""
+    """Upload a file to a workdir-relative path. Needs a workflow checkout."""
     max_bytes = settings.max_upload_size_mb * 1024 * 1024
     entry = write_workdir_file(auth.model, path, iter_upload_file(file), max_bytes)
     return WorkdirEntryResponse(

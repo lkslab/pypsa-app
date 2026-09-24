@@ -58,7 +58,7 @@ class WorkdirEntry(NamedTuple):
     size: int | None
 
 
-class WorkspaceNotReadyError(DomainError):
+class WorkflowNotReadyError(DomainError):
     """A write needs the workflow checkout, which is not materialized yet."""
 
     status_code = 409
@@ -92,7 +92,7 @@ def snakemake_cache_dir() -> Path:
     return settings.projects_path / SNAKEMAKE_CACHE_DIR
 
 
-def has_workflow_clone(project: Project) -> bool:
+def has_workflow(project: Project) -> bool:
     """True when the workdir has been materialized as a workflow checkout."""
     return (project_dir(project) / ".git").exists()
 
@@ -121,7 +121,7 @@ def exclude_app_dir(path: Path, *, best_effort: bool = False) -> None:
 
     `.git/info/exclude` rather than `.gitignore`, because the ignore file is the
     checkout's own tracked content and this is the app's business alone. The one
-    shared write path for a fresh clone (`workspace.clone_workspace`), a
+    shared write path for a fresh clone (`workflow.clone_workflow`), a
     registered directory (`project_registry.register_project_dir`), and a run's
     prepared workdir (`tasks/run_flow.py`'s `prepare` task).
 
@@ -200,9 +200,9 @@ def bundle_run_dir(project: Project, session_id: uuid.UUID, index: int) -> Path:
     Gated on the checkout, unlike `create_session_dir`, since a bundle run
     folds config into the workflow and genuinely needs it.
     """
-    if project.path is None and not has_workflow_clone(project):
-        msg = "workspace not ready"
-        raise WorkspaceNotReadyError(msg)
+    if project.path is None and not has_workflow(project):
+        msg = "workflow not ready"
+        raise WorkflowNotReadyError(msg)
     sdir = create_session_dir(project, session_id)
     path = sdir / SESSION_RUNS_DIR / str(index)
     path.mkdir(parents=True, exist_ok=True)
@@ -252,9 +252,9 @@ def write_baseline_config(project: Project, variant: str, text: str) -> str:
     project needs its clone first, a registered directory never does.
     """
     _validate_variant_name(variant)
-    if project.path is None and not has_workflow_clone(project):
-        msg = "workspace not ready"
-        raise WorkspaceNotReadyError(msg)
+    if project.path is None and not has_workflow(project):
+        msg = "workflow not ready"
+        raise WorkflowNotReadyError(msg)
     path = ensure_app_dir(project) / BASELINES_DIR / variant
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
@@ -597,7 +597,7 @@ def write_workdir_file(
     """Stream chunks to a key inside the workdir, creating parent dirs.
 
     Needs the checkout to exist, since a write into an empty project dir would
-    leave `workspace.clone_workspace` with a non-empty target it refuses to
+    leave `workflow.clone_workflow` with a non-empty target it refuses to
     clone into. A key that already exists as a real or pseudo symlink is
     unlinked first, so the upload lands in a fresh file instead of writing
     through the link into the shared cache.
@@ -605,9 +605,9 @@ def write_workdir_file(
     root = project_dir(project)
     # Key first, so an escape is refused as one whether or not a clone exists.
     _resolve_visible(root, rel_path, must_exist=False)
-    if not has_workflow_clone(project):
-        msg = "workspace not ready"
-        raise WorkspaceNotReadyError(msg)
+    if not has_workflow(project):
+        msg = "workflow not ready"
+        raise WorkflowNotReadyError(msg)
     rel = Path(rel_path)
     path = root.resolve() / rel
     path.parent.mkdir(parents=True, exist_ok=True)

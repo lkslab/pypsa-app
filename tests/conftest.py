@@ -445,10 +445,12 @@ def _eager_flow_runs(request: pytest.FixtureRequest, fresh_engine, monkeypatch):
     }
     pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="test-flow")
 
-    async def _submit_in_thread(name, parameters=None, **_):
+    async def _submit_in_thread(name, parameters=None, tags=None, **_):
         flow = flows_by_path[str(name)]
         async with get_client() as client:
-            flow_run = await client.create_flow_run(flow, parameters=parameters)
+            flow_run = await client.create_flow_run(
+                flow, parameters=parameters, tags=tags
+            )
         # The flow engine must see the harness's settings context, which
         # plain threads do not inherit.
         ctx = contextvars.copy_context()

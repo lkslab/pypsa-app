@@ -299,8 +299,8 @@ from a project-owned bundle. For a provisioned project the `.pypsa-app/` contain
 eagerly at project creation (and the session dir at session creation), so the assistant's artifacts
 (the `report.md` artifact, which is the session's report row rather than a bare session-dir file;
 tracker.yaml) work before any workflow clone; the workflow checkout is cloned lazily
-(`create_workspace`, an init+fetch into the pre-existing container) and only runs and config writes
-gate on it via `has_workflow_clone`, never artifact or figure ops. Listings and file resolution hide
+(`clone_workflow`, an init+fetch into the pre-existing container) and only runs and config writes
+gate on it via `has_workflow`, never artifact or figure ops. Listings and file resolution hide
 every dot-prefixed segment, so `.pypsa-app/`, `.git/` and `.snakemake/` never surface through the API.
 `backend/services/projects/workdir.py` is the only module allowed to touch workdir paths. The app
 hands snakedispatch and the agent the resolved absolute path (`workdir_path`, `ProjectDirInfo.workdir`);
@@ -329,7 +329,7 @@ and `RUN_MAX_DURATION`, writing `status_reason` on the forced terminal it produc
 
 ### Creating runs via API
 
-Runs are created via `POST /api/v1/runs/` with a JSON body. The `Accept: application/json` header is required (otherwise the SPA catch-all serves HTML). Every run belongs to a project and executes in that project's workdir. A project needs a workspace before its first run: `POST /api/v1/projects/{id}/workspace` with `{"workflow": ...}` pins and materializes it, then poll `GET /api/v1/projects/{id}/workspace` until its status is `ready`. Key fields:
+Runs are created via `POST /api/v1/runs/` with a JSON body. The `Accept: application/json` header is required (otherwise the SPA catch-all serves HTML). Every run belongs to a project and executes in that project's workdir. A project needs a workflow before its first run: `POST /api/v1/projects/{id}/workflow` with `{"workflow": ...}` clones it in the background, then poll `GET /api/v1/projects/{id}/workflow` until its status is `ready`. Key fields:
 
 - `project_id` (required): UUID of the project the run belongs to
 - `configfile`: Path to config file in the workflow repo
@@ -340,13 +340,13 @@ Runs are created via `POST /api/v1/runs/` with a JSON body. The `Accept: applica
 In local mode auth is off and no auth header is needed; in server mode log in through `POST /api/v1/auth/login` and send the session cookie.
 
 ```bash
-# Example: validation run on the local backend, after creating the project's workspace
-curl -X POST http://localhost:8000/api/v1/projects/<project-uuid>/workspace \
+# Example: validation run on the local backend, after cloning the project's workflow
+curl -X POST http://localhost:8000/api/v1/projects/<project-uuid>/workflow \
   -H "Accept: application/json" \
   -H "Authorization: Bearer <your API key>" \
   -H "Content-Type: application/json" \
   -d '{"workflow": "https://github.com/PyPSA/pypsa-eur"}'
-# poll GET /api/v1/projects/<project-uuid>/workspace until status is "ready"
+# poll GET /api/v1/projects/<project-uuid>/workflow until status is "ready"
 curl -X POST http://localhost:8000/api/v1/runs/ \
   -H "Accept: application/json" \
   -H "Content-Type: application/json" \

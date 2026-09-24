@@ -856,10 +856,10 @@ export interface paths {
          * Create Agent Run
          * @description Dispatch a run in the session's project workdir.
          *
-         *     A provisioned project runs its pinned workflow's workspace clone in
-         *     place. A registered project runs the user's checkout in place, like the
-         *     runs route. One creation path for every backend: ``dispatch_run`` picks
-         *     the flow that executes it.
+         *     A provisioned project runs its workflow checkout in place. A registered
+         *     project runs the user's checkout in place, like the runs route. One
+         *     creation path for every backend, ``dispatch_run`` picks the flow that
+         *     executes it.
          */
         post: operations["create_agent_run_api_v1_agent_runs_post"];
         delete?: never;
@@ -1135,6 +1135,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent/workflow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Agent Workflow
+         * @description Report the session project's workflow status.
+         */
+        get: operations["get_agent_workflow_api_v1_agent_workflow_get"];
+        put?: never;
+        /**
+         * Create Agent Workflow Clone
+         * @description Clone the session project's workflow into its workdir in the background.
+         */
+        post: operations["create_agent_workflow_clone_api_v1_agent_workflow_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/workflow-configs": {
         parameters: {
             query?: never;
@@ -1153,30 +1177,6 @@ export interface paths {
         get: operations["get_agent_workflow_configs_api_v1_agent_workflow_configs_get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/workspace": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Agent Workspace
-         * @description Report the session project's workspace status, repairing the pin lazily.
-         */
-        get: operations["get_agent_workspace_api_v1_agent_workspace_get"];
-        put?: never;
-        /**
-         * Create Agent Workspace
-         * @description Clone and pin the session project's workflow in the background. Once only.
-         */
-        post: operations["create_agent_workspace_api_v1_agent_workspace_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1712,12 +1712,9 @@ export interface paths {
         put?: never;
         /**
          * Register Project
-         * @description Adopt a local directory as a project, cloning a workflow into it first.
-         *
-         *     Without a workflow this is synchronous, the directory is already a
-         *     checkout. With one, the clone runs as a background task and the response
-         *     is the usual queued envelope. Either way the caller ends up an owner, so
-         *     the response's access can be a plain OWNER role.
+         * @description Adopt a local directory as a project. Synchronous, the directory must
+         *     already be a checkout. The caller ends up an owner, so the response's
+         *     access can be a plain OWNER role.
          */
         post: operations["register_project_api_v1_projects_register_post"];
         delete?: never;
@@ -1999,7 +1996,7 @@ export interface paths {
         put?: never;
         /**
          * Upload Project Workdir File
-         * @description Upload a file to a workdir-relative path. Needs a materialized workspace.
+         * @description Upload a file to a workdir-relative path. Needs a workflow checkout.
          */
         post: operations["upload_project_workdir_file_api_v1_projects__project_id__workdir_files_post"];
         delete?: never;
@@ -2028,7 +2025,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/projects/{project_id}/workspace": {
+    "/api/v1/projects/{project_id}/workflow": {
         parameters: {
             query?: never;
             header?: never;
@@ -2036,16 +2033,16 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Get Project Workspace
-         * @description Report the workspace status, repairing a missing pin off the clone first.
+         * Get Project Workflow
+         * @description Report the project's workflow status.
          */
-        get: operations["get_project_workspace_api_v1_projects__project_id__workspace_get"];
+        get: operations["get_project_workflow_api_v1_projects__project_id__workflow_get"];
         put?: never;
         /**
-         * Create Project Workspace
-         * @description Clone and pin the project's workflow in the background. Once per project.
+         * Clone Project Workflow
+         * @description Clone the project's workflow into its workdir in the background.
          */
-        post: operations["create_project_workspace_api_v1_projects__project_id__workspace_post"];
+        post: operations["clone_project_workflow_api_v1_projects__project_id__workflow_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2456,26 +2453,6 @@ export interface paths {
          * @description The single bootstrap payload the frontend branches on.
          */
         get: operations["get_version_api_v1_version__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/workflows/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Workflows
-         * @description The curated catalog plus the instance's default workflow.
-         */
-        get: operations["list_workflows_api_v1_workflows__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3114,29 +3091,21 @@ export interface components {
             active_skill: string;
         };
         /**
-         * AgentWorkflowConfigsResponse
-         * @description The workflow clone's own config files, workdir-relative POSIX paths.
-         */
-        AgentWorkflowConfigsResponse: {
-            /** Configs */
-            configs: string[];
-        };
-        /**
-         * AgentWorkspaceCreate
-         * @description Create the session project's workspace, cloning ``workflow`` at ``ref``.
+         * AgentWorkflowClone
+         * @description Clone ``workflow`` at ``ref`` into the session project's workdir.
          *
          *     ``workflow`` accepts a catalog model id or an http(s) git URL (unambiguous
-         *     since a URL has a scheme). A null value falls back to the project's pinned
-         *     workflow, or the app's default workflow when the project has no pin yet.
+         *     since a URL has a scheme). A null value falls back to the app's default
+         *     workflow.
          */
-        AgentWorkspaceCreate: {
+        AgentWorkflowClone: {
             /** Ref */
             ref?: string | null;
             /** Workflow */
             workflow?: string | null;
         };
-        /** AgentWorkspaceCreatedResponse */
-        AgentWorkspaceCreatedResponse: {
+        /** AgentWorkflowClonedResponse */
+        AgentWorkflowClonedResponse: {
             /**
              * Monitor Id
              * Format: uuid
@@ -3150,6 +3119,14 @@ export interface components {
             status: "pending";
             /** Task Id */
             task_id: string;
+        };
+        /**
+         * AgentWorkflowConfigsResponse
+         * @description The workflow clone's own config files, workdir-relative POSIX paths.
+         */
+        AgentWorkflowConfigsResponse: {
+            /** Configs */
+            configs: string[];
         };
         /** ArtifactContent */
         ArtifactContent: {
@@ -3371,7 +3348,7 @@ export interface components {
         };
         /**
          * ConfigDeviationsResponse
-         * @description Semantic config diff. Knobs the run or workspace changes vs stock defaults.
+         * @description Semantic config diff. Knobs the run or the live checkout changes vs defaults.
          */
         ConfigDeviationsResponse: {
             /** Base Sha */
@@ -4250,19 +4227,12 @@ export interface components {
         };
         /**
          * ProjectRegisterRequest
-         * @description Register the checkout at ``path``, cloning ``workflow`` into it first.
-         *
-         *     Without ``workflow`` the directory must already be a checkout and is adopted
-         *     synchronously. With one, ``path`` must be empty or absent and the clone runs
-         *     as a background task.
+         * @description Adopt the checkout at ``path`` as a project. Synchronous, the
+         *     directory must already be a git checkout.
          */
         ProjectRegisterRequest: {
             /** Path */
             path: string;
-            /** Ref */
-            ref?: string | null;
-            /** Workflow */
-            workflow?: string | null;
         };
         /** ProjectReportRef */
         ProjectReportRef: {
@@ -4325,8 +4295,6 @@ export interface components {
              * @default false
              */
             via_admin: boolean;
-            /** Workflow Ref */
-            workflow_ref?: string | null;
             /** Workflow Sha */
             workflow_sha?: string | null;
             /** Workflow Url */
@@ -4681,8 +4649,6 @@ export interface components {
             configfiles?: string[] | null;
             /** Count */
             count: number;
-            /** Git Refs */
-            git_refs?: string[] | null;
             /** Limit */
             limit: number;
             /** Offset */
@@ -4763,8 +4729,6 @@ export interface components {
             failed_job?: components["schemas"]["RunJobFailure"] | null;
             /** Git Dirty */
             git_dirty?: boolean | null;
-            /** Git Ref */
-            git_ref?: string | null;
             /** Git Sha */
             git_sha?: string | null;
             /**
@@ -4844,8 +4808,6 @@ export interface components {
             exit_code?: number | null;
             /** Git Dirty */
             git_dirty?: boolean | null;
-            /** Git Ref */
-            git_ref?: string | null;
             /** Git Sha */
             git_sha?: string | null;
             /**
@@ -5406,64 +5368,37 @@ export interface components {
             path: string;
         };
         /**
-         * WorkflowCatalogEntryResponse
-         * @description One curated workflow, as the model dropdown shows it.
-         *
-         *     Never carries a token value, only the ``private`` flag.
-         */
-        WorkflowCatalogEntryResponse: {
-            /** Display Name */
-            display_name: string;
-            /** Model */
-            model: string;
-            /** Pinned Ref */
-            pinned_ref: string;
-            /** Private */
-            private: boolean;
-            /** Repo Url */
-            repo_url: string;
-        };
-        /**
-         * WorkflowCatalogResponse
-         * @description The curated catalog plus the instance's default workflow.
-         */
-        WorkflowCatalogResponse: {
-            /** Default */
-            default: string;
-            /** Entries */
-            entries: components["schemas"]["WorkflowCatalogEntryResponse"][];
-        };
-        /**
-         * WorkspaceCreateRequest
-         * @description Create a project workspace by cloning ``workflow`` at ``ref``.
+         * WorkflowCloneRequest
+         * @description Clone ``workflow`` at ``ref`` into a project's workdir.
          *
          *     ``workflow`` accepts a catalog model id or an http(s) git URL (unambiguous
          *     since a URL has a scheme). A falsy value (absent or empty) falls back to
-         *     the app's default workflow on an unpinned project.
+         *     the app's default workflow.
          */
-        WorkspaceCreateRequest: {
+        WorkflowCloneRequest: {
             /** Ref */
             ref?: string | null;
             /** Workflow */
             workflow?: string | null;
         };
         /**
-         * WorkspaceStatusResponse
-         * @description Whether a project's workflow clone exists, and its pinned workflow.
+         * WorkflowStatusResponse
+         * @description A project's workflow clone status, derived from disk and Prefect.
          *
-         *     `failed` reports the last clone attempt's error text, and a retry (same
-         *     url, or none) clears it back to `absent` until the clone lands.
+         *     `failed` reports the last clone attempt's error text, a retry clears it
+         *     back to `absent` until the clone lands. `branch` is null once the
+         *     checkout is detached, and always null before `ready`.
          */
-        WorkspaceStatusResponse: {
+        WorkflowStatusResponse: {
+            /** Branch */
+            branch?: string | null;
             /** Error */
             error?: string | null;
             /**
              * Status
              * @enum {string}
              */
-            status: "absent" | "ready" | "failed";
-            /** Workflow Ref */
-            workflow_ref?: string | null;
+            status: "absent" | "cloning" | "ready" | "failed";
             /** Workflow Sha */
             workflow_sha?: string | null;
             /** Workflow Url */
@@ -7416,6 +7351,72 @@ export interface operations {
             };
         };
     };
+    get_agent_workflow_api_v1_agent_workflow_get: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowStatusResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_agent_workflow_clone_api_v1_agent_workflow_post: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentWorkflowClone"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentWorkflowClonedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_agent_workflow_configs_api_v1_agent_workflow_configs_get: {
         parameters: {
             query?: never;
@@ -7434,72 +7435,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentWorkflowConfigsResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_agent_workspace_api_v1_agent_workspace_get: {
-        parameters: {
-            query?: never;
-            header: {
-                authorization: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WorkspaceStatusResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_agent_workspace_api_v1_agent_workspace_post: {
-        parameters: {
-            query?: never;
-            header: {
-                authorization: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AgentWorkspaceCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentWorkspaceCreatedResponse"];
                 };
             };
             /** @description Validation Error */
@@ -8404,15 +8339,6 @@ export interface operations {
                     "application/json": components["schemas"]["ProjectResponse"];
                 };
             };
-            /** @description Clone queued */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TaskQueuedResponse"];
-                };
-            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -9001,7 +8927,7 @@ export interface operations {
             };
         };
     };
-    get_project_workspace_api_v1_projects__project_id__workspace_get: {
+    get_project_workflow_api_v1_projects__project_id__workflow_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -9019,7 +8945,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WorkspaceStatusResponse"];
+                    "application/json": components["schemas"]["WorkflowStatusResponse"];
                 };
             };
             /** @description Validation Error */
@@ -9033,7 +8959,7 @@ export interface operations {
             };
         };
     };
-    create_project_workspace_api_v1_projects__project_id__workspace_post: {
+    clone_project_workflow_api_v1_projects__project_id__workflow_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -9045,7 +8971,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["WorkspaceCreateRequest"];
+                "application/json": components["schemas"]["WorkflowCloneRequest"];
             };
         };
         responses: {
@@ -9802,26 +9728,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VersionResponse"];
-                };
-            };
-        };
-    };
-    list_workflows_api_v1_workflows__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WorkflowCatalogResponse"];
                 };
             };
         };

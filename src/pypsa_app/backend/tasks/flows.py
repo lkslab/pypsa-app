@@ -35,11 +35,7 @@ from pypsa_app.backend.services.networks.uploads import (
     make_temp_path,
     stream_to_file_with_limit,
 )
-from pypsa_app.backend.services.projects.registry import clone_and_register
-from pypsa_app.backend.services.projects.workspace import (
-    clone_workspace,
-    record_workspace_failure,
-)
+from pypsa_app.backend.services.projects.workflow import clone_workflow
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.errors import sanitize_task_error
 from pypsa_app.backend.utils.validation import validate_external_url
@@ -160,52 +156,15 @@ def _import_from_url(*, url: str, user_id: str, project_id: str) -> dict[str, An
     )
 
 
-def _clone_workspace_recording_failure(
-    *, project_id: _uuid.UUID, workflow_url: str, ref: str | None
-) -> str:
-    """Clone the workflow, recording the error on the project if it fails.
-
-    The pin (`pin_workspace_workflow`, committed before this flow is even
-    queued) stays put either way, a retry must pass the same url or none.
-    Cleanup-then-reraise, the caller (`_execute`) formats the error response,
-    this only records the failure text first, sanitized the same way (git's
-    own stderr for a `GitError`, generic for an OS or DB error).
-    """
-    try:
-        return clone_workspace(
-            project_id=project_id, workflow_url=workflow_url, ref=ref
-        )
-    except Exception as exc:
-        record_workspace_failure(project_id, sanitize_task_error(exc))
-        raise
-
-
 @flow(persist_result=True)
-def create_workspace_flow(
-    *, project_id: str, workflow_url: str, ref: str | None
-) -> TaskResult:
-    """Clone and pin a project's workflow in the background."""
+def clone_workflow_flow(*, project_id: str, url: str, ref: str | None) -> TaskResult:
+    """Clone a project's workflow into its workdir in the background."""
     return _execute(
-        "Workspace creation",
-        _clone_workspace_recording_failure,
+        "Workflow clone",
+        clone_workflow,
         project_id=_uuid.UUID(project_id),
-        workflow_url=workflow_url,
+        url=url,
         ref=ref,
-    )
-
-
-@flow(persist_result=True)
-def register_cloned_workflow_flow(
-    *, path: str, workflow_url: str, ref: str | None, user_id: str
-) -> TaskResult:
-    """Clone a workflow into a local directory and register it as a project."""
-    return _execute(
-        "Project registration",
-        clone_and_register,
-        path=path,
-        workflow_url=workflow_url,
-        ref=ref,
-        user_id=user_id,
     )
 
 

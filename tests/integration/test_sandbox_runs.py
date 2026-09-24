@@ -22,7 +22,7 @@ import httpx
 from tests.integration.conftest import (
     RUN_TIMEOUT,
     TERMINAL,
-    ensure_workspace,
+    ensure_workflow,
     poll_run,
     submit_run,
 )
@@ -68,7 +68,7 @@ def test_network_probe_reaches_only_the_public_control(
     labelled URL, each writing exactly one `<label> reachable`/`<label>
     refused` line.
     """
-    ensure_workspace(api, project)
+    ensure_workflow(api, project)
     run = submit_run(api, project, local_backend_id, "config/network-probe.yaml")
 
     status = poll_run(api, run["id"], until=TERMINAL, timeout=RUN_TIMEOUT)
@@ -108,7 +108,7 @@ def test_cancel_right_after_launch_does_not_leak_a_run_vm(
     second run tries to launch, which would turn up here as that run failing
     to reach `COMPLETED`, not as an assertion on the launcher's internals.
     """
-    ensure_workspace(api, project)
+    ensure_workflow(api, project)
     run = submit_run(api, project, local_backend_id, "config/config.yaml")
 
     cancelled = api.post(f"/api/v1/runs/{run['id']}/cancel")
@@ -159,7 +159,7 @@ def test_two_concurrent_runs_share_the_pixi_and_snakemake_locks(
 
         runs = []
         for proj in projects:
-            ensure_workspace(api, proj)
+            ensure_workflow(api, proj)
             runs.append(submit_run(api, proj, local_backend_id, "config/config.yaml"))
 
         for proj, run in zip(projects, runs, strict=True):

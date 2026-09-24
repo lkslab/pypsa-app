@@ -14,7 +14,7 @@ from tests.integration.conftest import (
     POLL_INTERVAL,
     TOOL_TIMEOUT,
     create_session,
-    ensure_workspace,
+    ensure_workflow,
     run_turn,
     tool_result,
 )
@@ -24,7 +24,7 @@ def test_artifact_routes_over_a_project_session(
     api: httpx.Client, project: dict[str, Any]
 ) -> None:
     """A fresh session's report.md is unwritten, and the check runs anyway."""
-    ensure_workspace(api, project)
+    ensure_workflow(api, project)
     session = create_session(api, project["id"])
     session_id = session["id"]
 
@@ -103,12 +103,12 @@ def test_a_failed_clone_wakes_the_session_with_the_git_error(
     turn = run_turn(
         api,
         session_id,
-        "!workspace http://gitserver/missing.git",
+        "!workflow http://gitserver/missing.git",
         timeout=TOOL_TIMEOUT,
     )
     assert turn.status == "complete", turn
     assert len(turn.tool_calls) == 1, turn.tool_calls
-    assert turn.tool_calls[0]["name"] == "create_workspace", turn.tool_calls
+    assert turn.tool_calls[0]["name"] == "clone_workflow", turn.tool_calls
 
     result = tool_result(turn)
     assert result["status"] == "pending", result
@@ -152,11 +152,11 @@ def test_a_failed_clone_wakes_the_session_with_the_git_error(
     )
     assert resumed_message["status"] != "streaming", resumed_message
 
-    workspace = api.get(f"/api/v1/projects/{project['id']}/workspace")
-    assert workspace.status_code == 200, workspace.text
-    workspace_body = workspace.json()
-    assert workspace_body["status"] == "failed", workspace_body
-    assert "not found" in workspace_body["error"], workspace_body
-    assert workspace_body["error"] in _message_text(event_message)
+    workflow = api.get(f"/api/v1/projects/{project['id']}/workflow")
+    assert workflow.status_code == 200, workflow.text
+    workflow_body = workflow.json()
+    assert workflow_body["status"] == "failed", workflow_body
+    assert "not found" in workflow_body["error"], workflow_body
+    assert workflow_body["error"] in _message_text(event_message)
 
     assert _session_monitors(api, session_id) == []

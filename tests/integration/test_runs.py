@@ -15,7 +15,7 @@ from tests.integration.conftest import (
     FIXTURE_WORKFLOW_URL,
     RUN_TIMEOUT,
     TERMINAL,
-    ensure_workspace,
+    ensure_workflow,
     poll_run,
     submit_run,
 )
@@ -25,7 +25,7 @@ def test_successful_run_produces_logs_and_outputs(
     api: httpx.Client, project: dict[str, Any], local_backend_id: str
 ) -> None:
     """The happy path: the fixture workflow completes and leaves its output behind."""
-    ensure_workspace(api, project)
+    ensure_workflow(api, project)
     run = submit_run(api, project, local_backend_id, "config/config.yaml")
     # Creation returns as soon as the run flow is submitted and its row
     # inserted, before the worker has picked it up: always QUEUED, never a
@@ -101,7 +101,7 @@ def test_failing_run_reaches_a_failed_status(
     CRASHED) is reserved for a job it could not run at all; any non-zero exit
     code maps to FAILED instead.
     """
-    ensure_workspace(api, project)
+    ensure_workflow(api, project)
     run = submit_run(api, project, local_backend_id, "config/fail.yaml")
 
     status = poll_run(api, run["id"], until=TERMINAL, timeout=RUN_TIMEOUT)
@@ -140,10 +140,10 @@ def test_failing_run_reaches_a_failed_status(
         assert job["status"] == "COMPLETED", job
 
 
-def test_run_without_a_workspace_is_rejected(
+def test_run_without_a_workflow_is_rejected(
     api: httpx.Client, project: dict[str, Any], local_backend_id: str
 ) -> None:
-    """A fresh project has no workspace yet, so `POST /runs/` refuses the run."""
+    """A fresh project has no workflow yet, so `POST /runs/` refuses the run."""
     response = api.post(
         "/api/v1/runs/",
         json={
@@ -153,28 +153,26 @@ def test_run_without_a_workspace_is_rejected(
         },
     )
     assert response.status_code == 409, response.text
-    assert response.json()["detail"] == (
-        "project has no workflow; create a workspace first"
-    )
+    assert response.json()["detail"] == ("project has no workflow; clone one first")
 
 
-def test_second_workspace_creation_is_a_conflict(
+def test_second_workflow_clone_is_a_conflict(
     api: httpx.Client, project: dict[str, Any]
 ) -> None:
-    """A project's workspace, once created, cannot be replaced by a second POST.
+    """A project's workflow, once cloned, cannot be replaced by a second POST.
 
     The endpoint's readiness check fires before it would compare the new
-    workflow URL against the pinned one, so even an unrelated workflow gets
-    the same "already has a workspace" detail rather than a pin-conflict one.
+    workflow URL against the cloned one, so even an unrelated workflow gets
+    the same "already has a workflow" detail rather than a pin-conflict one.
     """
-    ensure_workspace(api, project)
+    ensure_workflow(api, project)
 
     conflicting = api.post(
-        f"/api/v1/projects/{project['id']}/workspace",
+        f"/api/v1/projects/{project['id']}/workflow",
         json={"workflow": "https://example.invalid/other-workflow.git"},
     )
     assert conflicting.status_code == 409, conflicting.text
-    assert conflicting.json()["detail"] == "project already has a workspace"
+    assert conflicting.json()["detail"] == "project already has a workflow"
 
 
 def _cache_outcome(jobs_body: dict[str, Any], rule: str) -> str | None:
@@ -212,7 +210,7 @@ def test_second_project_run_obtains_the_shared_step_from_the_cache(
     is None` in both runs, and every job row carries the logger plugin's own
     `reason` text.
     """
-    ensure_workspace(api, project)
+    ensure_workflow(api, project)
     first_run = submit_run(api, project, local_backend_id, "config/config.yaml")
     first_status = poll_run(api, first_run["id"], until=TERMINAL, timeout=RUN_TIMEOUT)
     assert first_status == "COMPLETED"
@@ -235,7 +233,7 @@ def test_second_project_run_obtains_the_shared_step_from_the_cache(
     assert response.status_code == 201, response.text
     second_project = response.json()
     try:
-        ensure_workspace(api, second_project)
+        ensure_workflow(api, second_project)
         second_run = submit_run(
             api, second_project, local_backend_id, "config/config.yaml"
         )

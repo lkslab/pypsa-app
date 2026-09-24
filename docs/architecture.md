@@ -48,7 +48,6 @@ PyPSA App
 - `settings.py`: The instance-wide assistant connection and its curated model catalogue.
 - `tasks.py`: Status and listing endpoints for background tasks
 - `version.py`: Version information endpoints
-- `workflows.py`: The curated workflow catalog, for the frontend's model dropdown
 
 ### src/pypsa_app/backend/api/routes/admin
 
@@ -87,7 +86,7 @@ Endpoints the agent service calls with a turn token.
 - `runs.py`: Agent run creation and status.
 - `skills.py`: Model-proposed skill activation, only after the user confirms in chat.
 - `subagents.py`: A parent turn's dispatch call, relayed to spawn a child session and turn.
-- `workspace.py`: Agent workspace creation and status.
+- `workflow.py`: Agent workflow clone and status.
 
 ### src/pypsa_app/backend/api/utils
 
@@ -225,7 +224,7 @@ The plot kind registry: `get_kind`/`all_kinds`, registered by module import.
 
 ### src/pypsa_app/backend/services/projects
 
-Project lifecycle: creation, membership, registry, workdir and workspace.
+Project lifecycle: creation, membership, registry, workdir and workflow.
 
 - `config_deviations.py`: Semantic config diff. Which knobs a config changes vs the workflow default.
 - `config_snapshot.py`: Capture the config file a run launched with, as a text snapshot.
@@ -234,7 +233,7 @@ Project lifecycle: creation, membership, registry, workdir and workspace.
 - `project.py`: Project listing, creation and the cascade that empties one on delete.
 - `registry.py`: Adopting a directory on this machine as a project.
 - `workdir.py`: Project workdir store, the one module that owns workdir paths.
-- `workspace.py`: Ground-truth pin for a project's workflow clone.
+- `workflow.py`: The workflow clone, the ground truth a project's runs execute from.
 
 ### src/pypsa_app/backend/services/runs
 
@@ -313,7 +312,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `main.py`: Agent service FastAPI app.
 - `plot_tools.py`: Plot registry tools: discovery and deterministic render, over the same registry the report page's own plot component draws from. Both only reach the app's back channel, so they need a project but no exec config.
 - `policy_tools.py`: Policy registry tools over `agent.registry`, ported from zygon's registry.py.
-- `project_dir.py`: Project-directory readiness: the exec/project prepare-gates and the "workspace not ready" refusal every project-scoped tool shares.
+- `project_dir.py`: Project-directory readiness: the exec/project prepare-gates and the "workflow not ready" refusal every project-scoped tool shares.
 - `registry.py`: Query the assistant's policy registry, ported from zygon's registry.py.
 - `runtime.py`: The tool-call execution runtime seam.
 - `sandbox.py`: The microVM runtime: `ExecRuntime` and `Executor` over the microsandbox SDK.

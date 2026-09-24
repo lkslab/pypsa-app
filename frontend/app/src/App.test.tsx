@@ -102,6 +102,13 @@ const setup = (path: string, extra?: (http: FetchStub) => void) => {
   http.route("/api/v1/networks/n1/map", EMPTY_MAP_GEO)
   http.route("/api/v1/projects/", { data: [], meta: LIST_META })
   http.route("/api/v1/projects/p1/contents", EMPTY_CONTENTS)
+  http.route("/api/v1/projects/p1/workflow", {
+    status: "ready",
+    error: null,
+    workflow_url: "https://github.com/PyPSA/pypsa-eur",
+    workflow_sha: "0123456789abcdef",
+    branch: "main",
+  })
   extra?.(http)
 
   const client = testQueryClient()
@@ -254,7 +261,6 @@ const OVERVIEW_PROJECT = {
   via_admin: false,
   path_missing: false,
   workflow_url: "https://github.com/PyPSA/pypsa-eur",
-  workflow_ref: "v2026.1.0",
   workflow_sha: "0123456789abcdef",
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",

@@ -79,7 +79,6 @@ const runRow = (patch: Partial<typeof RUN> = {}) => ({
   project_id: "p1",
   workflow: "https://github.com/org/wf.git",
   git_sha: "abcdef1234",
-  git_ref: null,
   git_dirty: false,
   ...patch,
 })

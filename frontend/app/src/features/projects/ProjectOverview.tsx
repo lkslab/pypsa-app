@@ -16,20 +16,19 @@ import { PypsaIcon } from "@/components/PypsaIcon"
 import { RenameInput } from "@/components/rename-input"
 import { RunStatusDot } from "@/components/run-status"
 import { DetailSkeleton } from "@/components/skeletons"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Spinner } from "@/components/ui/spinner"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { requestNewChat } from "@/features/assistant"
-import type { ProjectResponse, WorkflowCatalogEntryResponse } from "@/lib/api/client"
+import type { ProjectResponse, WorkflowStatusResponse } from "@/lib/api/client"
 import {
   createProjectReport,
-  useCreateWorkspace,
+  useCloneWorkflow,
   useProject,
   useProjectContents,
   useUpdateProject,
-  useWorkflowCatalog,
+  useWorkflowStatus,
 } from "@/lib/api/queries"
 import { formatRelative } from "@/lib/format"
 import { runPath, useOpenInProject } from "@/lib/open"
@@ -63,84 +62,49 @@ function Section({
   )
 }
 
-/** A trailing `.git` is cosmetic, two URLs differing only by it are the same repo. */
-const stripDotGit = (url: string) => url.replace(/\.git$/, "")
-
-function matchCatalogEntry(
-  entries: WorkflowCatalogEntryResponse[],
-  workflowUrl: string,
-): WorkflowCatalogEntryResponse | undefined {
-  const target = stripDotGit(workflowUrl)
-  return entries.find((e) => stripDotGit(e.repo_url) === target)
-}
-
-const CUSTOM_URL = "__custom__"
-
-/** The pin control for an unpinned, editable project's Workflow row. */
-function WorkflowPinControl({
-  projectId,
-  entries,
-  defaultWorkflow,
+/**
+ * The Workflow row's absent/failed state. A viewer just reads "No workflow
+ * yet.", an editor gets the manual clone form (a failed attempt shows its
+ * error above the form and relabels the button Retry). The assistant's
+ * `clone_workflow` tool is the other entry point, so the form never offers
+ * the app's default workflow, only an explicit URL.
+ *
+ * `cloneWorkflow` is created by the parent and passed in rather than owned
+ * here: a `cloning` status renders a different branch of the Workflow row
+ * entirely (see below), so this component unmounts and remounts when a
+ * clone lands on `failed`. Owning the mutation locally would lose its
+ * `variables` on that remount, blanking the URL field and leaving Retry
+ * disabled; a parent that survives the remount keeps them.
+ */
+function WorkflowEmptyState({
+  status,
+  canEdit,
+  cloneWorkflow,
 }: {
-  projectId: string
-  entries: WorkflowCatalogEntryResponse[]
-  defaultWorkflow: string | undefined
+  status: WorkflowStatusResponse
+  canEdit: boolean
+  cloneWorkflow: ReturnType<typeof useCloneWorkflow>
 }) {
-  const createWorkspace = useCreateWorkspace(projectId)
+  const [url, setUrl] = useState(
+    () => cloneWorkflow.variables?.workflow || status.workflow_url || "",
+  )
+  const [ref, setRef] = useState(() => cloneWorkflow.variables?.ref ?? "")
 
-  const [selected, setSelected] = useState<string>(CUSTOM_URL)
-  const [url, setUrl] = useState("")
-  // Guards the preselect effect so a later catalog refetch never overrides a
-  // choice the user has already made.
-  const preselected = useRef(false)
+  if (!canEdit) {
+    return <span className="text-muted-foreground">No workflow yet.</span>
+  }
 
-  // Preselect once the default arrives, the default model if it names a
-  // catalog entry, otherwise Custom URL prefilled with it.
-  useEffect(() => {
-    if (preselected.current || defaultWorkflow === undefined) return
-    preselected.current = true
-    if (entries.some((e) => e.model === defaultWorkflow)) {
-      setSelected(defaultWorkflow)
-      return
-    }
-    // The default may itself be a raw URL that happens to name a catalog
-    // entry (e.g. an instance default pointing at its repo_url); prefer the
-    // catalog entry over a raw Custom URL prefill.
-    const matched = matchCatalogEntry(entries, defaultWorkflow)
-    if (matched) {
-      setSelected(matched.model)
-      return
-    }
-    setSelected(CUSTOM_URL)
-    setUrl(defaultWorkflow)
-  }, [defaultWorkflow, entries])
-
-  const isCustom = selected === CUSTOM_URL
-  const workflow = isCustom ? url.trim() : selected
-  const canPin = !createWorkspace.isPending && !!workflow
+  const trimmedUrl = url.trim()
+  const disabled = !trimmedUrl || cloneWorkflow.isPending
+  const failed = status.status === "failed"
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <Select value={selected} onValueChange={(v) => v && setSelected(v)}>
-        <SelectTrigger aria-label="Workflow to pin" size="sm">
-          <SelectValue>
-            {(value: string) =>
-              value === CUSTOM_URL
-                ? "Custom URL"
-                : (entries.find((e) => e.model === value)?.display_name ?? value)
-            }
-          </SelectValue>
-        </SelectTrigger>
-        <SelectContent>
-          {entries.map((e) => (
-            <SelectItem key={e.model} value={e.model}>
-              {e.display_name}
-            </SelectItem>
-          ))}
-          <SelectItem value={CUSTOM_URL}>Custom URL</SelectItem>
-        </SelectContent>
-      </Select>
-      {isCustom && (
+    <div className="flex flex-col gap-2">
+      {failed && status.error && <p className="text-sm text-destructive">{status.error}</p>}
+      <p className="text-sm text-muted-foreground">
+        No workflow yet. Ask the assistant, or clone a repository.
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
         <Input
           aria-label="Workflow git URL"
           placeholder="https://github.com/org/repo"
@@ -148,14 +112,21 @@ function WorkflowPinControl({
           onChange={(e) => setUrl(e.target.value)}
           className="h-7 w-64 max-w-full"
         />
-      )}
-      <Button
-        size="sm"
-        disabled={!canPin}
-        onClick={() => createWorkspace.mutate({ workflow })}
-      >
-        Pin
-      </Button>
+        <Input
+          aria-label="Workflow ref, optional"
+          placeholder="main"
+          value={ref}
+          onChange={(e) => setRef(e.target.value)}
+          className="h-7 w-48 max-w-full"
+        />
+        <Button
+          size="sm"
+          disabled={disabled}
+          onClick={() => cloneWorkflow.mutate({ workflow: trimmedUrl, ref: ref.trim() || undefined })}
+        >
+          {failed ? "Retry" : "Clone"}
+        </Button>
+      </div>
     </div>
   )
 }
@@ -228,7 +199,12 @@ export default function ProjectOverview({
     error: contentsError,
     refetch: refetchContents,
   } = useProjectContents(projectId)
-  const { data: catalog } = useWorkflowCatalog()
+  const {
+    data: workflowStatus,
+    isLoading: workflowStatusLoading,
+    refetch: refetchWorkflowStatus,
+  } = useWorkflowStatus(projectId)
+  const cloneWorkflow = useCloneWorkflow(projectId)
   const open = useOpenInProject(projectId)
   const visible = useVisibleTabKeys()
   const navigate = useNavigate()
@@ -241,7 +217,7 @@ export default function ProjectOverview({
   useEffect(() => {
     if (!section) return
     sectionEls.current[section]?.scrollIntoView()
-  }, [section, projectLoading, contentsLoading])
+  }, [section, projectLoading, contentsLoading, workflowStatusLoading])
 
   if (projectError || contentsError) {
     return (
@@ -258,15 +234,18 @@ export default function ProjectOverview({
     )
   }
 
-  if (projectLoading || contentsLoading || !project) return <DetailSkeleton />
+  // The workflow status query settling with no data (a failed fetch) is not
+  // an overview-blocking error the way project/contents are. The rest of the
+  // page (networks, runs, reports) still renders, and the Workflow row below
+  // falls back to its own inline retry instead of a full-page ErrorState.
+  if (projectLoading || contentsLoading || workflowStatusLoading || !project) {
+    return <DetailSkeleton />
+  }
 
   const editable = canEdit(project.effective_role)
   const networks = contents?.networks ?? []
   const runs = contents?.runs ?? []
   const reports = contents?.reports ?? []
-  const workflowUrl = project.workflow_url
-  const catalogEntries = catalog?.entries ?? []
-  const catalogEntry = workflowUrl ? matchCatalogEntry(catalogEntries, workflowUrl) : undefined
 
   return (
     <ListShell
@@ -296,40 +275,32 @@ export default function ProjectOverview({
       <dl className="grid grid-cols-fields gap-x-6 gap-y-1.5 text-sm">
         <dt className="text-muted-foreground">Workflow</dt>
         <dd>
-          {workflowUrl ? (
-            !catalog ? (
-              // Catalog still loading: show the bare url rather than guess
-              // "Custom" and have it flip to a display name once it lands.
-              <span>{workflowUrl}</span>
-            ) : catalogEntry ? (
-              <span>{catalogEntry.display_name}</span>
-            ) : (
-              <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <span>{workflowUrl}</span>
-                <Badge variant="secondary">Custom</Badge>
-              </span>
-            )
-          ) : editable ? (
-            <WorkflowPinControl
-              projectId={projectId}
-              entries={catalog?.entries ?? []}
-              defaultWorkflow={catalog?.default}
-            />
+          {!workflowStatus ? (
+            <span className="flex flex-wrap items-center gap-2 text-destructive">
+              <span>Could not load workflow status.</span>
+              <Button variant="ghost" size="sm" onClick={() => void refetchWorkflowStatus()}>
+                Try again
+              </Button>
+            </span>
+          ) : workflowStatus.status === "ready" ? (
+            <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span>{workflowStatus.workflow_url}</span>
+              {workflowStatus.branch && (
+                <span className="text-muted-foreground">{workflowStatus.branch}</span>
+              )}
+              {workflowStatus.workflow_sha && (
+                <span className="text-muted-foreground">{workflowStatus.workflow_sha.slice(0, 8)}</span>
+              )}
+            </span>
+          ) : workflowStatus.status === "cloning" ? (
+            <span className="flex items-center gap-2 text-muted-foreground">
+              <Spinner delay={0} className="h-auto p-0" />
+              Cloning workflow
+            </span>
           ) : (
-            <span className="text-muted-foreground">Not pinned</span>
+            <WorkflowEmptyState status={workflowStatus} canEdit={editable} cloneWorkflow={cloneWorkflow} />
           )}
         </dd>
-        {project.workflow_ref && (
-          <>
-            <dt className="text-muted-foreground">Pinned ref</dt>
-            <dd>
-              {project.workflow_ref}
-              {project.workflow_sha && (
-                <span className="ml-2 text-muted-foreground">{project.workflow_sha.slice(0, 8)}</span>
-              )}
-            </dd>
-          </>
-        )}
         {deploymentMode !== "local" && (
           <>
             <dt className="text-muted-foreground">Role</dt>
