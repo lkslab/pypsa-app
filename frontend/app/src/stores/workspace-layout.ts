@@ -18,6 +18,9 @@ export const EXPLORER_SORT_LABEL: Record<ExplorerSort, string> = {
   modified: "Recently modified",
 }
 
+/** Every explorer sort order, in menu order. Built from EXPLORER_SORT_LABEL so the two never drift. */
+export const EXPLORER_SORTS = Object.keys(EXPLORER_SORT_LABEL) as ExplorerSort[]
+
 /** Recent-project list length. */
 const RECENT_CAP = 5
 
@@ -83,8 +86,6 @@ const DEFAULTS: LayoutData = {
   subagentSessions: {},
   sizes: {},
 }
-
-const EXPLORER_SORTS: ExplorerSort[] = ["name", "newest", "modified"]
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v)
 

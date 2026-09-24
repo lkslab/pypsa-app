@@ -27,11 +27,9 @@ import { useOpenInProject } from "@/lib/open"
 import { canEdit } from "@/lib/roles"
 import { activeEntry, focusedGroup, tabKey, useTabStore, type TabDescriptor } from "@/stores/tabs"
 import { showDialog } from "@/stores/dialogs"
-import { EXPLORER_SORT_LABEL, useWorkspaceLayout, type ExplorerSort } from "@/stores/workspace-layout"
+import { EXPLORER_SORT_LABEL, EXPLORER_SORTS, useWorkspaceLayout, type ExplorerSort } from "@/stores/workspace-layout"
 import { matchRanges, sortItems } from "./explorer-filter"
 import { Highlight } from "./Highlight"
-
-const EXPLORER_SORTS = Object.keys(EXPLORER_SORT_LABEL) as ExplorerSort[]
 
 /**
  * A foldable explorer category. The heading toggles the fold, shared across
