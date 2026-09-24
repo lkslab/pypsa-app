@@ -18,10 +18,10 @@ const CONTENT_LISTS = ["networks", "runs", "reports", "sessions"] as const
 
 export function useChatFill(): boolean {
   const editorEmpty = useTabStore(isEditorEmpty)
-  const { pathname, search } = useLocation()
+  const { pathname } = useLocation()
   const projectId = matchPath("/projects/:projectId/*", pathname)?.params.projectId
   const { data: contents, isLoading } = useProjectContents(projectId)
-  if (resolvePage(pathname, search)?.page.kind === "run") return false
+  if (resolvePage(pathname)?.page.kind === "run") return false
   const untouched = isLoading || !contents || CONTENT_LISTS.every((key) => contents[key].length === 0)
   return editorEmpty && untouched
 }

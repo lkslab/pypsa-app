@@ -21,7 +21,7 @@ export function EditorArea() {
   const focusedGroupId = useTabStore(focusedGroupIdOf)
   const editorEmpty = useTabStore(isEditorEmpty)
   const { pathname, search } = useLocation()
-  const page = resolvePage(pathname, search)
+  const page = resolvePage(pathname)
   // The project root is the empty workspace's own projection, and a resolved
   // page is its own route, neither counts as a bad URL.
   const notFound = !page && !matchPath("/projects/:projectId", pathname) && !resolveTab(pathname, search)

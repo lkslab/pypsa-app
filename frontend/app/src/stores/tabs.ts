@@ -149,7 +149,7 @@ export function tabPath(projectId: string, entry: TabEntry): string {
 export type PageRoute = { kind: "overview" } | { kind: "run"; runId: string }
 
 /** Resolve a location to the workspace page it addresses, or null for a tab route. */
-export function resolvePage(pathname: string, _search = ""): { projectId: string; page: PageRoute } | null {
+export function resolvePage(pathname: string): { projectId: string; page: PageRoute } | null {
   const overview = matchPath("/projects/:projectId/overview", pathname)
   if (overview?.params.projectId) {
     return { projectId: overview.params.projectId, page: { kind: "overview" } }

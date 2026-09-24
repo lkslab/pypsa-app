@@ -82,7 +82,7 @@ export function UrlSync({ member = ALWAYS }: { member?: MemberCheck }) {
       absorbed.current = location
       return
     }
-    if (resolvePage(pathname, search)) {
+    if (resolvePage(pathname)) {
       // A workspace page is never a tab. Deactivate so a stale highlighted tab
       // doesn't sit next to it, and swallow the resulting projection change so
       // the page's own URL stays put instead of falling back to a tab.

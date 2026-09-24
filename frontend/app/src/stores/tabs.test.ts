@@ -253,11 +253,6 @@ describe("resolvePage", () => {
     expect(r).toEqual({ projectId: "p1", page: { kind: "overview" } })
   })
 
-  it("ignores any query string on the overview route", () => {
-    const r = resolvePage("/projects/p1/overview", "?section=runs")
-    expect(r).toEqual({ projectId: "p1", page: { kind: "overview" } })
-  })
-
   it("returns null for tab routes and the bare project root", () => {
     expect(resolvePage("/projects/p1/networks/n1")).toBeNull()
     expect(resolvePage("/projects/p1/reports/r1")).toBeNull()
@@ -268,11 +263,6 @@ describe("resolvePage", () => {
 
   it("recognises a run route", () => {
     const r = resolvePage("/projects/p1/runs/r1")
-    expect(r).toEqual({ projectId: "p1", page: { kind: "run", runId: "r1" } })
-  })
-
-  it("ignores the run route's own query string, which addresses the page's section/job", () => {
-    const r = resolvePage("/projects/p1/runs/r1", "?section=logs")
     expect(r).toEqual({ projectId: "p1", page: { kind: "run", runId: "r1" } })
   })
 })
