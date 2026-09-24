@@ -1,5 +1,5 @@
 // Expect: shadcn/no-restyle
-// The Button contract denies typography overrides; size="xs" carries compact text.
+// The Button contract denies typography overrides.
 import { Button } from "@/components/ui/button"
 
 export function ButtonTypography() {

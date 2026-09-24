@@ -1,5 +1,5 @@
 // Expect: shadcn/no-restyle
-// The Button contract denies shape overrides; shape="pill" carries the round.
+// The Button contract denies shape overrides.
 import { Button } from "@/components/ui/button"
 
 export function ButtonShape() {

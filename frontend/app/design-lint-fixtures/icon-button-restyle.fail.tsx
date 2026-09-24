@@ -1,6 +1,5 @@
 // Expect: shadcn/no-restyle
-// IconButton forwards className to Button, so it inherits Button's contract and
-// a colour override is flagged; variant="muted" carries the quiet tone.
+// IconButton forwards className to Button, so it inherits Button's contract.
 import { IconButton } from "@/components/icon-button"
 import { Copy } from "lucide-react"
 

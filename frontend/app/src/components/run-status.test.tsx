@@ -1,8 +1,4 @@
-/**
- * The status badge takes its tone from a Badge variant, not a className, so the
- * mapping is the thing worth pinning: a finished run reads green, a cancelled
- * one muted rather than red.
- */
+/** Run status picks the Badge tone, so a cancelled run reads muted, not red. */
 import { render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import { RunStatusBadge } from "./run-status"

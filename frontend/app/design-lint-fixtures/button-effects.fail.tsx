@@ -1,5 +1,5 @@
 // Expect: shadcn/no-restyle
-// The Button contract denies effects overrides; reveal opacity belongs on a wrapper.
+// The Button contract denies effects overrides.
 import { Button } from "@/components/ui/button"
 
 export function ButtonEffects() {
