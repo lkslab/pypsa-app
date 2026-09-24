@@ -100,7 +100,7 @@ def _materialize_clone(project: Project, origin: Path) -> None:
     )
 
 
-def add_local_backend(db: Session) -> SnakedispatchBackend:
+def add_local_backend(app: FastAPI, db: Session) -> SnakedispatchBackend:
     existing = db.scalar(
         select(SnakedispatchBackend).where(
             SnakedispatchBackend.type == BackendType.LOCAL
@@ -113,6 +113,7 @@ def add_local_backend(db: Session) -> SnakedispatchBackend:
     )
     db.add(backend)
     db.commit()
+    app.state.backend_registry.register(backend)
     return backend
 
 
@@ -183,7 +184,7 @@ def test_local_run_completes_end_to_end_through_the_api(
     )
     project = _project(db, workflow_url=str(origin_repo))
     _materialize_clone(project, origin_repo)
-    add_local_backend(db)
+    add_local_backend(app, db)
     client = TestClient(app)
 
     res = client.post(f"{API}/", headers=JSON, json={"project_id": str(project.id)})
@@ -223,7 +224,7 @@ def test_local_run_gets_cache_flags_and_env_before_configfile(
     configfile = project_dir(project) / "config" / "test.yaml"
     configfile.parent.mkdir()
     configfile.write_text("x: 1\n")
-    add_local_backend(db)
+    add_local_backend(app, db)
     client = TestClient(app)
 
     res = client.post(
@@ -269,7 +270,7 @@ def test_registered_project_run_shares_the_app_wide_cache(
     argv_log = tmp_path / "argv.log"
     write_fake_pixi(pixi_bin, argv_log=argv_log)
     project = _project(db, path=str(origin_repo))
-    add_local_backend(db)
+    add_local_backend(app, db)
     client = TestClient(app)
 
     res = client.post(f"{API}/", headers=JSON, json={"project_id": str(project.id)})
@@ -332,7 +333,7 @@ def test_cancel_through_the_real_serve_loop_kills_the_process_group(
     write_fake_pixi(pixi_bin, sleep=300)
     project = _project(db, workflow_url=str(origin_repo))
     _materialize_clone(project, origin_repo)
-    add_local_backend(db)
+    add_local_backend(app, db)
 
     LocalPrefect().start()
     _wait_for_deployment(f"{RUN_FLOW_NAME}/{RUN_DEPLOYMENT_NAME}")
@@ -361,7 +362,7 @@ def test_extra_files_are_written_into_the_workdir_by_the_launcher(
     write_fake_pixi(pixi_bin)
     project = _project(db, workflow_url=str(origin_repo))
     _materialize_clone(project, origin_repo)
-    add_local_backend(db)
+    add_local_backend(app, db)
     client = TestClient(app)
 
     res = client.post(
@@ -391,7 +392,7 @@ def test_registered_project_runs_in_place_and_leaves_workflow_sha_untouched(
     (``workflow_sha``) never does."""
     write_fake_pixi(pixi_bin)
     project = _project(db, path=str(origin_repo), workflow_sha="pinned")
-    add_local_backend(db)
+    add_local_backend(app, db)
     client = TestClient(app)
 
     res = client.post(f"{API}/", headers=JSON, json={"project_id": str(project.id)})

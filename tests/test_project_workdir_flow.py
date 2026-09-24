@@ -62,12 +62,13 @@ def app(app_factory) -> FastAPI:
     return app_factory((runs_router, "/runs"), (projects_router, "/projects"))
 
 
-def add_backend(db: Session) -> SnakedispatchBackend:
+def add_backend(app: FastAPI, db: Session) -> SnakedispatchBackend:
     b = SnakedispatchBackend(
         name="local", type=BackendType.LAUNCHER, url="http://local.invalid"
     )
     db.add(b)
     db.commit()
+    app.state.backend_registry.register(b)
     return b
 
 
@@ -102,7 +103,7 @@ def _pin_and_clone(project_id: str, workflow_url: str) -> None:
 
 
 def test_missing_project_id_is_422(app: FastAPI, db: Session) -> None:
-    add_backend(db)
+    add_backend(app, db)
     res = TestClient(app).post("/runs/", json={})
 
     assert res.status_code == 422
@@ -111,7 +112,7 @@ def test_missing_project_id_is_422(app: FastAPI, db: Session) -> None:
 def test_unpinned_project_without_a_workspace_is_409(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    add_backend(db)
+    add_backend(app, db)
     _terminal_backend(monkeypatch)
     client = TestClient(app)
     project_id = create_project(client)
@@ -125,7 +126,7 @@ def test_unpinned_project_without_a_workspace_is_409(
 def test_pinned_project_without_a_clone_on_disk_is_409(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    add_backend(db)
+    add_backend(app, db)
     _terminal_backend(monkeypatch)
     client = TestClient(app)
     project_id = create_project(client)
@@ -143,7 +144,7 @@ def test_pinned_project_without_a_clone_on_disk_is_409(
 def test_pinned_project_with_a_clone_dispatches_the_pinned_workflow(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    add_backend(db)
+    add_backend(app, db)
     fake = _terminal_backend(monkeypatch)
     client = TestClient(app)
     project_id = create_project(client)
@@ -167,7 +168,7 @@ def test_a_body_still_carrying_workflow_or_git_ref_changes_nothing(
     """``workflow`` and ``git_ref`` are gone from ``RunCreate``: an older
     client's body still carrying them is ignored, and a pinned project
     dispatches its own pinned workflow regardless of what the body claims."""
-    add_backend(db)
+    add_backend(app, db)
     fake = _terminal_backend(monkeypatch)
     client = TestClient(app)
     project_id = create_project(client)

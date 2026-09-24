@@ -121,6 +121,7 @@ def test_create_submits_through_the_mocked_client(
     only lands on the row once the flow itself submits, in the background,
     through ``compute_backend_for`` rather than the route."""
     backend = add_backend(db)
+    app.state.backend_registry.register(backend)
     project = add_pinned_project(db, "https://github.com/PyPSA/pypsa-eur")
     client = Mock()
     client.create.return_value = JobStatusResponse(

@@ -196,12 +196,13 @@ def pixi(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
 
 
-def _add_backend(db: Session) -> SnakedispatchBackend:
+def _add_backend(app: FastAPI, db: Session) -> SnakedispatchBackend:
     backend = SnakedispatchBackend(
         name="local", type=BackendType.LOCAL, url=None, is_active=True
     )
     db.add(backend)
     db.commit()
+    app.state.backend_registry.register(backend)
     return backend
 
 
@@ -250,7 +251,7 @@ async def test_interview_loop_walks_policy_to_post_oracle(
     user = db.scalar(select(User).where(User.username == "system"))
     repo = _local_git_repo(tmp_path)
     token, project, session = _mint_turn_with_registered_project(db, user, repo)
-    _add_backend(db)
+    _add_backend(app, db)
     create_session_dir(project, session.id)
 
     transport = ASGITransport(app=app)

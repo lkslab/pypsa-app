@@ -35,7 +35,10 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.permissions import is_admin
 from pypsa_app.backend.services.projects.config_snapshot import run_config_snapshot
 from pypsa_app.backend.services.projects.workdir import has_workflow
-from pypsa_app.backend.services.runs.backend_registry import is_local_backend
+from pypsa_app.backend.services.runs.backend_registry import (
+    BackendRegistry,
+    is_local_backend,
+)
 from pypsa_app.backend.tasks.dispatch import RUN_DEPLOYMENT_NAME
 from pypsa_app.backend.tasks.run_flow import ADOPT_FLOW_NAME, RUN_FLOW_NAME
 
@@ -114,6 +117,7 @@ def resolve_run_target(
     project: Project,
     backend_id: uuid.UUID | None,
     extra_files: dict[str, str] | None,
+    registry: BackendRegistry,
 ) -> tuple[SnakedispatchBackend, str]:
     """Resolve the backend and workflow string a run executes with.
 
@@ -144,6 +148,11 @@ def resolve_run_target(
                 400, "backend_id is required when multiple backends are available"
             )
         backend = local
+
+    # An active row with no registered adapter (e.g. slurm-ssh, #120) still
+    # lists and selects, so this must refuse it before any project check or
+    # row insert, not leave it to fail later inside the flow.
+    registry.require_backend(backend.id)
 
     if project.path is not None:
         if not is_local_backend(backend):
