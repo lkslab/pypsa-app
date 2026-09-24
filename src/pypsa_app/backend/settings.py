@@ -425,6 +425,14 @@ class Settings(BaseSettings):
         ),
         json_schema_extra={"server_only": True, "category": "Runs"},
     )
+    backends_file: str | None = Field(
+        default=None,
+        description=(
+            "Path to a YAML file declaring compute backends. Defaults to "
+            "backends.yaml under data_dir."
+        ),
+        json_schema_extra={"category": "Runs"},
+    )
     workflow_default_config: str = Field(
         default="config/config.default.yaml",
         description=(
@@ -453,6 +461,13 @@ class Settings(BaseSettings):
             name, url = entry.split("=", 1)
             backends.append(BackendConfig(name.strip(), url.strip()))
         return backends
+
+    @property
+    def backends_file_path(self) -> Path:
+        """The explicit backends_file value, or backends.yaml under data_dir."""
+        if self.backends_file:
+            return Path(self.backends_file)
+        return self.data_dir_path / "backends.yaml"
 
     # Agent
     agent_service_url: str | None = Field(
