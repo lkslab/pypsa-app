@@ -99,8 +99,11 @@ async def workflow_not_ready(deps: TurnDeps) -> dict[str, Any]:
         message = (
             f"workflow clone failed: {body['error']}. Call clone_workflow to retry."
         )
-    elif status == "ready":  # pragma: no cover, callers only reach this when not ready
-        message = WORKFLOW_NOT_READY_DETAIL
+    elif status == "ready":
+        # The clone can land between a caller's own 409 (already in
+        # progress) and this follow-up read, so `ready` is reachable here
+        # too: tell the model to retry its call instead of re-cloning.
+        message = "workflow clone just landed, retry the call"
     elif status == "cloning" and task_monitor is not None:
         halt_turn(deps, f"monitor {task_monitor.id} armed on task {task_monitor.name}")
         message = (

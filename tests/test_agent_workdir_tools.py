@@ -786,6 +786,28 @@ async def test_clone_workflow_already_in_progress_halts_on_the_armed_monitor(
 
 
 @respx.mock
+async def test_clone_workflow_already_in_progress_then_landed_says_retry(
+    deps: TurnDeps,
+) -> None:
+    """The clone can land between the app's 409 and this follow-up read: the
+    model should be told to retry its call, not that nothing is ready and
+    not left waiting on a monitor that will never fire again."""
+    respx.post(WORKFLOW_BACKCHANNEL).mock(
+        return_value=httpx.Response(
+            409, json={"detail": "workflow clone already in progress"}
+        )
+    )
+    respx.get(WORKFLOW_BACKCHANNEL).mock(
+        return_value=httpx.Response(200, json={"status": "ready"})
+    )
+
+    result = await tools.clone_workflow_impl(deps, url="http://other")
+
+    assert result == {"error": "workflow clone just landed, retry the call"}
+    assert deps.halt is None
+
+
+@respx.mock
 async def test_clone_workflow_surfaces_error(deps: TurnDeps) -> None:
     respx.post(WORKFLOW_BACKCHANNEL).mock(
         return_value=httpx.Response(
@@ -1319,6 +1341,9 @@ async def test_instructions_mention_the_project(deps: TurnDeps) -> None:
     instructions = result.all_messages()[0].instructions or ""
     assert str(_project_path(deps)) in instructions
     assert "git status" in instructions
+    # create_workspace was replaced by clone_workflow; the wording must
+    # never regress to naming the tool that no longer exists.
+    assert "create_workspace" not in instructions
 
 
 async def test_project_instructions_without_exec_config(deps: TurnDeps) -> None:
