@@ -206,6 +206,30 @@ describe("ProjectOverview", () => {
     expect(screen.queryByRole("button", { name: "Clone" })).not.toBeInTheDocument()
   })
 
+  it("does not hang on the skeleton when the workflow status fetch fails, and offers a retry", async () => {
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
+    fetchStub.route(`/api/v1/projects/${ALPHA}/workflow`, { detail: "boom" }, 500)
+    renderOverview()
+
+    // The rest of the overview (title, empty sections) still renders instead
+    // of being stuck behind the failed auxiliary query.
+    await screen.findByRole("heading", { name: "Alpha" })
+    expect(screen.getByText("No networks yet")).toBeInTheDocument()
+    expect(screen.getByText("Could not load workflow status.")).toBeInTheDocument()
+
+    const before = fetchStub.requests.filter(
+      (r) => r.method === "GET" && r.path === `/api/v1/projects/${ALPHA}/workflow`,
+    ).length
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }))
+
+    await waitFor(() => {
+      const after = fetchStub.requests.filter(
+        (r) => r.method === "GET" && r.path === `/api/v1/projects/${ALPHA}/workflow`,
+      ).length
+      expect(after).toBeGreaterThan(before)
+    })
+  })
+
   it("hides the changes row when the diff 404s", async () => {
     fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
     fetchStub.route(`/api/v1/projects/${ALPHA}/diff`, { body: null }, 404)

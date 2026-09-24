@@ -194,7 +194,11 @@ export default function ProjectOverview({
     refetch: refetchContents,
   } = useProjectContents(projectId)
   const diff = useProjectDiff(projectId)
-  const { data: workflowStatus, isLoading: workflowStatusLoading } = useWorkflowStatus(projectId)
+  const {
+    data: workflowStatus,
+    isLoading: workflowStatusLoading,
+    refetch: refetchWorkflowStatus,
+  } = useWorkflowStatus(projectId)
   const open = useOpenInProject(projectId)
   const visible = useVisibleTabKeys()
   const runsOpen = useWorkspaceLayout((s) => s.runs)
@@ -208,7 +212,7 @@ export default function ProjectOverview({
   useEffect(() => {
     if (!section) return
     sectionEls.current[section]?.scrollIntoView()
-  }, [section, projectLoading, contentsLoading])
+  }, [section, projectLoading, contentsLoading, workflowStatusLoading])
 
   if (projectError || contentsError) {
     return (
@@ -225,7 +229,11 @@ export default function ProjectOverview({
     )
   }
 
-  if (projectLoading || contentsLoading || workflowStatusLoading || !project || !workflowStatus) {
+  // The workflow status query settling with no data (a failed fetch) is not
+  // an overview-blocking error the way project/contents are: the rest of the
+  // page (networks, runs, reports) still renders, and the Workflow row below
+  // falls back to its own inline retry instead of a full-page ErrorState.
+  if (projectLoading || contentsLoading || workflowStatusLoading || !project) {
     return <DetailSkeleton />
   }
 
@@ -263,7 +271,14 @@ export default function ProjectOverview({
       <dl className="grid grid-cols-fields gap-x-6 gap-y-1.5 text-sm">
         <dt className="text-muted-foreground">Workflow</dt>
         <dd>
-          {workflowStatus.status === "ready" ? (
+          {!workflowStatus ? (
+            <span className="flex flex-wrap items-center gap-2 text-destructive">
+              <span>Could not load workflow status.</span>
+              <Button variant="ghost" size="sm" onClick={() => void refetchWorkflowStatus()}>
+                Try again
+              </Button>
+            </span>
+          ) : workflowStatus.status === "ready" ? (
             <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <span>{workflowStatus.workflow_url}</span>
               {workflowStatus.branch && (

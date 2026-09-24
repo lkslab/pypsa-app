@@ -1,6 +1,7 @@
 /**
  * Projects: their metadata, workdir tree, workflow diffs, and membership.
  */
+import { useEffect, useRef } from "react"
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { useNavigate } from "react-router"
@@ -58,10 +59,13 @@ export function useProjects(params: ProjectListParams = PROJECT_NAME_LOOKUP) {
 /**
  * A project's workflow clone status: absent, cloning, ready or failed. Polls
  * every 2s while cloning, off otherwise, so the overview's empty-state form
- * and read-only row track a clone landing without a manual refresh.
+ * and read-only row track a clone landing without a manual refresh. When a
+ * poll observes cloning flip to ready, the project itself is invalidated
+ * too, since that is when its own workflow_url/workflow_sha actually land.
  */
 export function useWorkflowStatus(projectId: string) {
-  return useQuery({
+  const qc = useQueryClient()
+  const query = useQuery({
     queryKey: keys.workflowStatus(projectId),
     queryFn: async () =>
       unwrap(
@@ -71,6 +75,16 @@ export function useWorkflowStatus(projectId: string) {
       ),
     refetchInterval: (query) => (query.state.data?.status === "cloning" ? 2000 : false),
   })
+
+  const prevStatus = useRef(query.data?.status)
+  useEffect(() => {
+    if (prevStatus.current === "cloning" && query.data?.status === "ready") {
+      qc.invalidateQueries({ queryKey: keys.project(projectId) })
+    }
+    prevStatus.current = query.data?.status
+  }, [query.data?.status, projectId, qc])
+
+  return query
 }
 
 export function useProject(id: string | undefined) {
@@ -178,9 +192,11 @@ export function usePromoteNetwork(projectId: string) {
 /**
  * Clone a workflow into a project's empty workdir, the overview empty-state
  * form's action. `workflow` is a git URL, the form never sends the agent's
- * default (`null`). Invalidates both the workflow status and the project
- * itself, since a landed clone also updates the project's own workflow_url
- * and workflow_sha.
+ * default (`null`). Invalidates the workflow status so the queued clone
+ * (`cloning`) shows right away; also invalidates the project, though it is
+ * usually a no-op this early since the clone has not landed yet. The project
+ * row's own workflow_url/workflow_sha only change once it does, which
+ * `useWorkflowStatus`'s own cloning-to-ready transition invalidates again.
  */
 export function useCloneWorkflow(projectId: string) {
   const qc = useQueryClient()
