@@ -77,7 +77,7 @@ export function PlotChart({
         title: frameDefaults.title,
         subtitle: frameDefaults.subtitle,
         unit: frameDefaults.unit,
-        source: frameDefaults.unit ? `${networkName} — ${frameDefaults.unit}` : networkName,
+        source: networkName,
       }
     : {}
 

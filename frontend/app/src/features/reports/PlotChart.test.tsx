@@ -98,6 +98,12 @@ describe("PlotChart", () => {
     expect(await screen.findByText("capacity default title")).toBeInTheDocument()
   })
 
+  it("defaults the source line to the network name, without the unit", async () => {
+    mount()
+
+    expect(await screen.findByText("Source: Base case")).toBeInTheDocument()
+  })
+
   it("shows the loading skeleton before the batch resolves", () => {
     const { container } = mount()
     expect(container.querySelector(".animate-pulse")).toBeInTheDocument()
