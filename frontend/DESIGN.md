@@ -82,8 +82,8 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
   `date-time.tsx`, `ConfirmDialog.tsx`, `shell/IdentityBar.tsx`, `shell/SectionTabs.tsx`,
   `shell/LensToggle.tsx`, `data-table/app-table.tsx`.
 - No new primitives in `ui/`, no hand-written ones. Add via the shadcn registry. Never edit `ui/` files
-  beyond authoring variants (`*-variants.ts` plus the prop pass-through in the component); override structural primitives with `className` or
-  `[data-slot]` rules in `src/index.css` (input-fill block at its end).
+  beyond authoring variants (`*-variants.ts` plus the prop pass-through in the component); override
+  structural primitives with `className` or `[data-slot]` rules in `src/index.css` (input-fill block at its end).
 - Button, IconButton, Badge, Tabs and Toggle take their look from variants only: `no-restyle` denies
   color, typography, shape, effects and motion classes on them, leaving spacing and layout.
 - Button variants beyond shadcn's: `muted` (ghost with muted text), `inverse` (hover for icons on a
