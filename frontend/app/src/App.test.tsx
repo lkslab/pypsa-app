@@ -289,7 +289,7 @@ describe("AppRoutes project overview", () => {
   beforeEach(resetStores)
   afterEach(resetStores)
 
-  /** The bare project route, seeded with a pinned workflow, and one of each content kind. */
+  /** The bare project route, seeded with a pinned workflow and one of each content kind. */
   const setupOverview = (effectiveRole: "owner" | "editor" | "viewer" = "owner") =>
     setup("/projects/p1", (h) => {
       h.route("/api/v1/projects/p1", { ...OVERVIEW_PROJECT, effective_role: effectiveRole })

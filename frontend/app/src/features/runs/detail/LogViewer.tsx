@@ -31,7 +31,7 @@ export function LogViewer({ runId }: { runId: string }) {
   }, [shown, autoscroll])
 
   // Reading back through a live log should not fight the tail. Scrolling away
-  // pauses autoscroll; returning to the bottom re-arms it.
+  // pauses autoscroll, returning to the bottom re-arms it.
   const onScroll = () => {
     const el = scrollRef.current
     if (!el) return
