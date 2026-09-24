@@ -57,8 +57,8 @@ function Category({
   const folded = forceFolded || storeFolded
   const headingId = `explorer-category-${title}`
   return (
-    <div className="group flex flex-col" role="group" aria-labelledby={headingId}>
-      <div className="flex h-6 shrink-0 items-center gap-1 px-2">
+    <div className="flex flex-col" role="group" aria-labelledby={headingId}>
+      <div className="group/category flex h-6 shrink-0 items-center gap-1 px-2">
         <button
           id={headingId}
           type="button"
@@ -75,7 +75,7 @@ function Category({
           {folded ? <ChevronRight className="size-3" /> : <ChevronDown className="size-3" />}
           <span>{title}</span>
         </button>
-        <span className="font-normal tabular-nums text-muted-foreground opacity-70">{count}</span>
+        <span className="text-xs font-normal tabular-nums text-muted-foreground opacity-70">{count}</span>
         {action}
       </div>
       {!folded && children}
@@ -90,7 +90,7 @@ function CategoryAction({ label, onClick }: { label: string; onClick: () => void
       type="button"
       aria-label={label}
       onClick={onClick}
-      className="flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground opacity-0 hover:bg-list-item-hover hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
+      className="flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground opacity-0 hover:bg-list-item-hover hover:text-foreground focus-visible:opacity-100 group-hover/category:opacity-100"
     >
       <Plus className="size-3.5" />
     </button>
@@ -177,7 +177,7 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
           <DropdownMenuTrigger render={<IconButton label="Sort" variant="ghost" size="icon-xs" />}>
             <ArrowUpDown className="size-3.5" />
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
+          <DropdownMenuContent align="end" className="min-w-40">
             <DropdownMenuRadioGroup value={explorerSort} onValueChange={(v) => setExplorerSort(v as ExplorerSort)}>
               <DropdownMenuLabel>Sort by</DropdownMenuLabel>
               {EXPLORER_SORTS.map((sort) => (
