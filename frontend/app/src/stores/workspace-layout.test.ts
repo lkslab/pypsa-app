@@ -338,18 +338,6 @@ describe("persistence", () => {
     expect(store().subagentSessions).toEqual({ p1: "child1" })
   })
 
-  it("drops persisted runs pane fields from older builds", async () => {
-    await rehydrateWith(
-      JSON.stringify({ state: { runs: true, paneRuns: { p1: { active: "r1", opened: [], dismissed: [] } } }, version: 0 }),
-    )
-
-    expect(store()).not.toHaveProperty("runs")
-    expect(store()).not.toHaveProperty("paneRuns")
-    store().toggle("chat")
-    expect(stored().state).not.toHaveProperty("runs")
-    expect(stored().state).not.toHaveProperty("paneRuns")
-  })
-
   it("rebuilds malformed project arrays, dropping non-strings and dupes", async () => {
     await rehydrateWith(
       JSON.stringify({

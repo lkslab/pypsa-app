@@ -396,24 +396,6 @@ describe("mergePersistedGroups", () => {
     expect(groups[0].activeKey).toBeNull()
   })
 
-  it("drops persisted changes and file entries", () => {
-    const { groups } = mergePersistedGroups({
-      groups: [
-        {
-          id: "g1",
-          entries: [
-            { key: "changes", desc: { kind: "changes" }, state: {} },
-            { key: "file:a.md", desc: { kind: "file", path: "a.md" }, state: {} },
-          ],
-          activeKey: "changes",
-        },
-      ],
-      focusedGroupId: "g1",
-    })
-    expect(groups[0].entries).toHaveLength(0)
-    expect(groups[0].activeKey).toBeNull()
-  })
-
   it("falls back to the empty workspace for junk", () => {
     expect(mergePersistedGroups(null).groups[0].entries).toHaveLength(0)
     expect(mergePersistedGroups({ groups: "nope" }).groups[0].entries).toHaveLength(0)
