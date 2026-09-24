@@ -1,5 +1,5 @@
 """Project-directory readiness: the exec/project prepare-gates and the
-"workspace not ready" refusal every project-scoped tool shares.
+"workflow not ready" refusal every project-scoped tool shares.
 
 Split out of `agent.tools` so `agent.plot_tools` and `agent.figure_tools` can
 import these without importing `agent.tools` itself, which would cycle back
@@ -20,12 +20,12 @@ from agent.schemas import ExecConfig, ProjectDirInfo
 
 # The 409 detail the backend raises (projects/workdir.py, workflow_configs.py)
 # when a route needs the workflow checkout and it is not there yet.
-WORKSPACE_NOT_READY_DETAIL = "workspace not ready"
+WORKFLOW_NOT_READY_DETAIL = "workflow not ready"
 
-# The fixed name arm_monitor gives the workspace clone's own task monitor
-# (backchannel/workspace.py), so a not-ready site can pick it out of
+# The fixed name arm_monitor gives the workflow clone's own task monitor
+# (backchannel/workflow.py), so a not-ready site can pick it out of
 # deps.monitors.armed instead of treating any armed task monitor as it.
-WORKSPACE_CLONE_TASK_NAME = "workspace clone"
+WORKFLOW_CLONE_TASK_NAME = "workflow clone"
 
 
 async def exec_enabled(
@@ -40,11 +40,11 @@ async def exec_enabled(
 async def project_present(
     ctx: RunContext[TurnDeps], tool_def: ToolDefinition
 ) -> ToolDefinition | None:
-    """Hide create_workspace, list_workflow_configs, run_config, query_network,
+    """Hide clone_workflow, list_workflow_configs, run_config, query_network,
     list_plots and render_plot unless the turn has a project.
 
     Unlike the other exec tools, none of these needs an exec config to be
-    safe to expose: create_workspace, list_workflow_configs and run_config
+    safe to expose: clone_workflow, list_workflow_configs and run_config
     only reach the app's own back channel (a queued Prefect git clone, a
     config listing, or a run dispatch over it), and query_network/list_plots/
     render_plot only read a network's record through the app's own back
@@ -70,47 +70,48 @@ def safe_path(root: Path, user_path: str) -> Path:
     return resolved
 
 
-async def workspace_not_ready(deps: TurnDeps) -> dict[str, Any]:
-    """The shared not-ready result, read live off GET /agent/workspace.
+async def workflow_not_ready(deps: TurnDeps) -> dict[str, Any]:
+    """The shared not-ready result, read live off GET /agent/workflow.
 
     `failed` names the last clone attempt's error and points back at
-    create_workspace. `absent` with an armed clone-task monitor in
+    clone_workflow. `cloning` with an armed clone-task monitor in
     `deps.monitors` halts the turn, the session resumes once that monitor
-    fires. `absent` with no such monitor just points at create_workspace,
-    nothing to wait on yet.
+    fires; with no such monitor it just says a clone is already running.
+    `absent` just points at clone_workflow, nothing to wait on yet.
     """
     try:
         response = await deps.http.get(
-            f"{deps.app_base_url}/api/v1/agent/workspace", headers=_headers(deps)
+            f"{deps.app_base_url}/api/v1/agent/workflow", headers=_headers(deps)
         )
     except httpx.HTTPError as e:
-        return {"error": f"Could not read the workspace status: {e}"}
+        return {"error": f"Could not read the workflow status: {e}"}
     if not response.is_success:
         detail = back_channel_error(response)
-        return {"error": f"Could not read the workspace status: {detail}"}
+        return {"error": f"Could not read the workflow status: {detail}"}
     body = json_dict(response)
     status = body["status"]
-    if status == "failed":
-        return {
-            "error": f"workspace clone failed: {body['error']}. "
-            "Call create_workspace to retry."
-        }
-    if status == "ready":  # pragma: no cover, callers only reach this when not ready
-        return {"error": WORKSPACE_NOT_READY_DETAIL}
     armed = deps.monitors.armed if deps.monitors is not None else []
     task_monitor = next(
-        (m for m in armed if m.kind == "task" and m.name == WORKSPACE_CLONE_TASK_NAME),
+        (m for m in armed if m.kind == "task" and m.name == WORKFLOW_CLONE_TASK_NAME),
         None,
     )
-    if task_monitor is not None:
+    if status == "failed":
+        message = (
+            f"workflow clone failed: {body['error']}. Call clone_workflow to retry."
+        )
+    elif status == "ready":  # pragma: no cover, callers only reach this when not ready
+        message = WORKFLOW_NOT_READY_DETAIL
+    elif status == "cloning" and task_monitor is not None:
         halt_turn(deps, f"monitor {task_monitor.id} armed on task {task_monitor.name}")
-        return {
-            "error": (
-                f"workspace not ready: monitor {task_monitor.id} on the clone "
-                "task is armed, the session resumes when it lands"
-            )
-        }
-    return {"error": "workspace not ready, call create_workspace first"}
+        message = (
+            f"workflow not ready: monitor {task_monitor.id} on the clone task is "
+            "armed, the session resumes when it lands"
+        )
+    elif status == "cloning":
+        message = "workflow clone in progress, wait for it"
+    else:
+        message = "workflow not ready, call clone_workflow first"
+    return {"error": message}
 
 
 async def require_project_dir(deps: TurnDeps) -> tuple[ExecConfig, Path]:
@@ -123,8 +124,8 @@ async def require_project_dir(deps: TurnDeps) -> tuple[ExecConfig, Path]:
         raise ModelRetry(msg)
     root = project_dir_path(deps.project)
     # Also keeps the write tools from planting a directory tree outside any
-    # git checkout before create_workspace has materialized the workdir.
+    # git checkout before clone_workflow has materialized the workdir.
     if not root.is_dir():
-        result = await workspace_not_ready(deps)
+        result = await workflow_not_ready(deps)
         raise ModelRetry(result["error"])
     return deps.exec_config, root

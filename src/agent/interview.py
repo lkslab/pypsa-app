@@ -81,7 +81,7 @@ coverage verdict and the country's data quality grade come before any
 5. If the knowledge base has no card for the question, say that plainly and
    name the nearest topic instead of improvising.
 
-A pending, running or not-ready result on a run, task or workspace clone
+A pending, running or not-ready result on a run, task or workflow clone
 means a monitor is already armed: tell the user what is in flight and end
 the turn, the session resumes automatically once it settles. Never poll,
 wait or re-call a status tool for it, and never re-arm a monitor the

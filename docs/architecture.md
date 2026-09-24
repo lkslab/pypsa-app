@@ -312,7 +312,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `main.py`: Agent service FastAPI app.
 - `plot_tools.py`: Plot registry tools: discovery and deterministic render, over the same registry the report page's own plot component draws from. Both only reach the app's back channel, so they need a project but no exec config.
 - `policy_tools.py`: Policy registry tools over `agent.registry`, ported from zygon's registry.py.
-- `project_dir.py`: Project-directory readiness: the exec/project prepare-gates and the "workspace not ready" refusal every project-scoped tool shares.
+- `project_dir.py`: Project-directory readiness: the exec/project prepare-gates and the "workflow not ready" refusal every project-scoped tool shares.
 - `registry.py`: Query the assistant's policy registry, ported from zygon's registry.py.
 - `runtime.py`: The tool-call execution runtime seam.
 - `sandbox.py`: The microVM runtime: `ExecRuntime` and `Executor` over the microsandbox SDK.
