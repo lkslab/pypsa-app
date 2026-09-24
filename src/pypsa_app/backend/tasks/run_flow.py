@@ -148,7 +148,6 @@ class RunSpec:
     workdir: Path
     in_place: bool
     workflow_url: str
-    git_ref: str | None
     configfile: str | None
     snakemake_args: list[str] | None
     extra_files: dict[str, str] | None
@@ -178,9 +177,6 @@ def _spec_from(run: Run) -> RunSpec:
         workdir=project_dir(project),
         in_place=in_place,
         workflow_url=run.workflow,
-        # A run executes the checkout as it sits, no ref to record or check
-        # out fresh, the ground-truth model dropped the resolved-ref pin.
-        git_ref=None,
         configfile=run.configfile,
         snakemake_args=run.snakemake_args,
         extra_files=run.extra_files,
@@ -294,7 +290,6 @@ def launch(spec: RunSpec, backend: ComputeBackend) -> JobStatusResponse:
         already_terminal = run.status in TERMINAL_STATUSES
         if not already_terminal:
             fresh_terminal = apply_launcher_status(run, status)
-            run.git_ref = spec.git_ref
             db.commit()
             if fresh_terminal:
                 pending = pending_callback(run)

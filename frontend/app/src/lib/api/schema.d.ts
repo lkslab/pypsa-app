@@ -4763,8 +4763,6 @@ export interface components {
             configfiles?: string[] | null;
             /** Count */
             count: number;
-            /** Git Refs */
-            git_refs?: string[] | null;
             /** Limit */
             limit: number;
             /** Offset */
@@ -4845,8 +4843,6 @@ export interface components {
             failed_job?: components["schemas"]["RunJobFailure"] | null;
             /** Git Dirty */
             git_dirty?: boolean | null;
-            /** Git Ref */
-            git_ref?: string | null;
             /** Git Sha */
             git_sha?: string | null;
             /**
@@ -4926,8 +4922,6 @@ export interface components {
             exit_code?: number | null;
             /** Git Dirty */
             git_dirty?: boolean | null;
-            /** Git Ref */
-            git_ref?: string | null;
             /** Git Sha */
             git_sha?: string | null;
             /**

@@ -5817,20 +5817,6 @@
       "title": "Count",
       "type": "integer"
      },
-     "git_refs": {
-      "anyOf": [
-       {
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Git Refs"
-     },
      "limit": {
       "title": "Limit",
       "type": "integer"
@@ -6085,17 +6071,6 @@
       ],
       "title": "Git Dirty"
      },
-     "git_ref": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Git Ref"
-     },
      "git_sha": {
       "anyOf": [
        {
@@ -6307,17 +6282,6 @@
        }
       ],
       "title": "Git Dirty"
-     },
-     "git_ref": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Git Ref"
      },
      "git_sha": {
       "anyOf": [

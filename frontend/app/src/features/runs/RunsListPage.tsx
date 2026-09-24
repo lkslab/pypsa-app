@@ -187,7 +187,7 @@ export default function RunsListPage() {
                 )}
               </div>
               <div className="truncate text-xs text-muted-foreground">
-                {r.git_sha?.slice(0, 8) ?? r.git_ref ?? "default"}
+                {r.git_sha?.slice(0, 8) ?? "default"}
                 {r.git_dirty && (
                   <>
                     {" · "}

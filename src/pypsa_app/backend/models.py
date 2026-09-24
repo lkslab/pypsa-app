@@ -678,7 +678,6 @@ class Run(Base):
     callback_url: Mapped[str | None] = mapped_column(String(512))
 
     # Job metadata (synced from Snakedispatch)
-    git_ref: Mapped[str | None] = mapped_column(String(255))
     git_sha: Mapped[str | None] = mapped_column(String(40))
     # Whether the checked-out workflow tree had uncommitted changes at run time.
     git_dirty: Mapped[bool | None] = mapped_column(Boolean)

@@ -231,7 +231,7 @@ export default function RunPage({ projectId, runId }: { projectId: string; runId
           <div className="hidden items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground md:flex">
             <span className="flex items-center gap-1">
               <GitBranch className="size-3.5" />
-              {run.git_sha?.slice(0, 8) ?? run.git_ref ?? "default"}
+              {run.git_sha?.slice(0, 8) ?? "default"}
             </span>
             {run.started_at && (
               <>
