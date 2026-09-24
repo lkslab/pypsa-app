@@ -124,8 +124,8 @@ function PaneBody({ run }: { run: TabRun }) {
           {writable && !terminal && (
             <Button
               variant="outline"
-              size="sm"
-              className="ml-auto h-6 text-xs"
+              size="xs"
+              className="ml-auto"
               onClick={() =>
                 showDialog({ kind: "cancelRun", id: run.id, label: runLabel(run.configfile, run.workflow) })
               }

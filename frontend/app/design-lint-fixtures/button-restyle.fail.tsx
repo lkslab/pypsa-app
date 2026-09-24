@@ -1,5 +1,5 @@
 // Expect: shadcn/no-restyle
-// The Button contract denies colour and font-weight overrides.
+// The Button contract denies colour overrides.
 import { Button } from "@/components/ui/button"
 
 export function ButtonRestyle() {

@@ -69,7 +69,7 @@
       {
         "allow": ["*"],
         "contracts": [
-          { "pattern": "^Button$", "deny": ["color", "font-*"] },
+          { "pattern": "^Button$", "deny": ["color", "typography", "shape", "effects", "motion"] },
           { "pattern": "^Badge$", "deny": ["color", "typography", "shape", "effects", "motion"] },
           { "pattern": "^Tabs", "deny": ["color", "font-*"] },
           { "pattern": "^Toggle", "deny": ["color", "font-*"] }
@@ -152,19 +152,6 @@
       ],
       "rules": {
         "shadcn/require-static-classes": "off"
-      }
-    },
-    {
-      // Grandfathered pending #99. Existing colour/font overrides on the four
-      // with no fitting variant yet (an outline badge tinted destructive, a
-      // button opting out of an Alert's red, a muted trigger). no-restyle still
-      // polices these components everywhere else.
-      "files": [
-        "src/features/map/editor.tsx",
-        "src/components/list-rows.tsx"
-      ],
-      "rules": {
-        "shadcn/no-restyle": "off"
       }
     }
   ]
