@@ -4217,6 +4217,8 @@ export interface components {
         };
         /** ProjectNetworkRef */
         ProjectNetworkRef: {
+            /** Created At */
+            created_at?: string | null;
             /**
              * Id
              * Format: uuid
@@ -4237,12 +4239,22 @@ export interface components {
         /** ProjectReportRef */
         ProjectReportRef: {
             /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
              * Id
              * Format: uuid
              */
             id: string;
             /** Name */
             name: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
         };
         /**
          * ProjectResponse

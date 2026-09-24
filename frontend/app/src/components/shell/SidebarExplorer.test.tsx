@@ -286,8 +286,18 @@ describe("SidebarExplorer filter", () => {
       ],
       runs: [run("j1", "config/lv1-validator.yaml"), run("j2", "config/other.yaml")],
       reports: [
-        { id: "r1", name: "LV1 summary" },
-        { id: "r2", name: "Other report" },
+        {
+          id: "r1",
+          name: "LV1 summary",
+          created_at: "2026-01-01T00:00:00Z",
+          updated_at: "2026-01-01T00:00:00Z",
+        },
+        {
+          id: "r2",
+          name: "Other report",
+          created_at: "2026-01-01T00:00:00Z",
+          updated_at: "2026-01-01T00:00:00Z",
+        },
       ],
       sessions: [],
     })
@@ -540,7 +550,17 @@ describe("SidebarExplorer New report button", () => {
     )
     fetchStub.route("/api/v1/projects/A/contents", () =>
       fetchStub.requests.some((r) => r.method === "POST" && r.path === "/api/v1/reports/")
-        ? { ...EMPTY_CONTENTS, reports: [{ id: "r1", name: "New report" }] }
+        ? {
+            ...EMPTY_CONTENTS,
+            reports: [
+              {
+                id: "r1",
+                name: "New report",
+                created_at: "2026-01-01T00:00:00Z",
+                updated_at: "2026-01-01T00:00:00Z",
+              },
+            ],
+          }
         : EMPTY_CONTENTS,
     )
     render(

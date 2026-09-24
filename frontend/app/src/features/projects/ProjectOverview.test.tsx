@@ -561,7 +561,17 @@ describe("ProjectOverview", () => {
     )
     fetchStub.route(`/api/v1/projects/${ALPHA}/contents`, () =>
       fetchStub.requests.some((r) => r.method === "POST" && r.path === "/api/v1/reports/")
-        ? { ...EMPTY_CONTENTS, reports: [{ id: "r1", name: "New report" }] }
+        ? {
+            ...EMPTY_CONTENTS,
+            reports: [
+              {
+                id: "r1",
+                name: "New report",
+                created_at: "2026-01-01T00:00:00Z",
+                updated_at: "2026-01-01T00:00:00Z",
+              },
+            ],
+          }
         : EMPTY_CONTENTS,
     )
 

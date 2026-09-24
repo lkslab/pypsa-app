@@ -277,7 +277,14 @@ const OVERVIEW_CONTENTS = {
       created_at: "2026-01-01T00:00:00Z",
     },
   ],
-  reports: [{ id: "r1", name: "Findings" }],
+  reports: [
+    {
+      id: "r1",
+      name: "Findings",
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    },
+  ],
   sessions: [],
 }
 
