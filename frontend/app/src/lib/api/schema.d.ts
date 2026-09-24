@@ -3710,15 +3710,6 @@ export interface components {
             /** Optimal Capacity */
             optimal_capacity: (number | null)[] | null;
         };
-        /** MapCarrier */
-        MapCarrier: {
-            /** Branches */
-            branches: number;
-            /** Buses */
-            buses: number;
-            /** Name */
-            name: string;
-        };
         /** MapConversion */
         MapConversion: {
             /** Capacity */
@@ -3825,7 +3816,7 @@ export interface components {
             /** Carrier */
             carrier: string | null;
             /** Carriers */
-            carriers: components["schemas"]["MapCarrier"][];
+            carriers: string[];
             /** Conversions */
             conversions: {
                 [key: string]: components["schemas"]["MapConversion"][];

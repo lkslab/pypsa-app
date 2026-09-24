@@ -94,12 +94,6 @@ class ComponentDataResponse(BaseModel):
     limit: int
 
 
-class MapCarrier(BaseModel):
-    name: str
-    buses: int
-    branches: int
-
-
 class MapLocations(BaseModel):
     name: list[str]
     bus: list[str]
@@ -146,7 +140,7 @@ class MapGeoResponse(BaseModel):
     """
 
     carrier: str | None
-    carriers: list[MapCarrier]
+    carriers: list[str]
     dropped: int
     locations: MapLocations
     edges: MapEdges

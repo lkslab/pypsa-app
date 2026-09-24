@@ -98,11 +98,7 @@ def test_the_default_carrier_is_ac_with_both_carriers_listed(sited: MapClient) -
     body = sited.fetch()
 
     assert body["carrier"] == "AC"
-    by_name = {c["name"]: c for c in body["carriers"]}
-    assert by_name["AC"]["buses"] == 4
-    assert by_name["AC"]["branches"] == 3
-    assert by_name["H2"]["buses"] == 4
-    assert by_name["H2"]["branches"] == 1
+    assert body["carriers"] == ["AC", "H2"]
 
 
 def test_the_ac_view_drops_the_uncoordinated_bus(sited: MapClient) -> None:

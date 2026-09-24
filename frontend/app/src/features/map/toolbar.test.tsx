@@ -14,10 +14,7 @@ import { MapToolbar } from "./toolbar"
 
 const GEO: MapGeoResponse = {
   ...EMPTY_MAP_GEO,
-  carriers: [
-    { name: "AC", buses: 2, branches: 1 },
-    { name: "gas", buses: 1, branches: 0 },
-  ],
+  carriers: ["AC", "gas"],
 }
 
 const OFF: Record<Channel, ChannelResolution> = {
@@ -65,11 +62,23 @@ function renderToolbar(overrides: Partial<React.ComponentProps<typeof MapToolbar
 }
 
 describe("MapToolbar", () => {
-  it("renders carrier options from the geo fixture", async () => {
+  it("renders carrier options by name only", async () => {
     renderToolbar()
     await userEvent.click(screen.getByRole("combobox"))
-    expect(await screen.findByRole("option", { name: /AC \(2 buses, 1 branches\)/ })).toBeInTheDocument()
-    expect(screen.getByRole("option", { name: /gas \(1 buses, 0 branches\)/ })).toBeInTheDocument()
+    expect(await screen.findByRole("option", { name: "AC" })).toBeInTheDocument()
+    expect(screen.getByRole("option", { name: "gas" })).toBeInTheDocument()
+  })
+
+  it("shows a single carrier as text, not a select", () => {
+    renderToolbar({ carriers: ["AC"], carrier: "AC" })
+    expect(screen.getByText("AC")).toBeInTheDocument()
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument()
+  })
+
+  it("shows the resolved carrier on the trigger", () => {
+    renderToolbar({ carrier: "AC" })
+    expect(screen.getByRole("combobox")).toHaveTextContent("AC")
+    expect(screen.queryByText("Select carrier")).not.toBeInTheDocument()
   })
 
   it("picking a carrier calls onCarrier", async () => {

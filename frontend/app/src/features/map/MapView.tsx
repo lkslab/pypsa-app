@@ -135,7 +135,7 @@ export default function MapView({ networkId }: { networkId: string }) {
     <div className="flex h-full w-full flex-col overflow-hidden">
       <MapToolbar
         carriers={geo?.carriers ?? []}
-        carrier={carrier}
+        carrier={carrier || geo?.carrier || ""}
         onCarrier={setCarrier}
         sources={sources}
         resolutions={resolutions}

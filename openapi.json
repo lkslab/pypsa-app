@@ -2977,29 +2977,6 @@
     "title": "MapBusMetrics",
     "type": "object"
    },
-   "MapCarrier": {
-    "properties": {
-     "branches": {
-      "title": "Branches",
-      "type": "integer"
-     },
-     "buses": {
-      "title": "Buses",
-      "type": "integer"
-     },
-     "name": {
-      "title": "Name",
-      "type": "string"
-     }
-    },
-    "required": [
-     "name",
-     "buses",
-     "branches"
-    ],
-    "title": "MapCarrier",
-    "type": "object"
-   },
    "MapConversion": {
     "properties": {
      "capacity": {
@@ -3406,7 +3383,7 @@
      },
      "carriers": {
       "items": {
-       "$ref": "#/components/schemas/MapCarrier"
+       "type": "string"
       },
       "title": "Carriers",
       "type": "array"
