@@ -25,8 +25,8 @@ from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.schemas.project import DirectoryEntry, DirectoryListingResponse
 from pypsa_app.backend.services.projects import git as workdir_git
 from pypsa_app.backend.services.projects.workdir import ensure_app_dir, exclude_app_dir
-from pypsa_app.backend.services.projects.workspace import (
-    WorkspaceRequestError,
+from pypsa_app.backend.services.projects.workflow import (
+    WorkflowRequestError,
     resolve_workflow_selection,
 )
 from pypsa_app.backend.services.record import SUPPORTED_SOURCE_SUFFIXES
@@ -89,7 +89,7 @@ def clone_and_register(
     _validate_clone_target(target)
     try:
         resolved_url, resolved_ref = resolve_workflow_selection(workflow_url, ref)
-    except WorkspaceRequestError as exc:
+    except WorkflowRequestError as exc:
         raise RegistrationError(exc.status_code, exc.detail) from exc
 
     try:

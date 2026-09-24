@@ -178,9 +178,9 @@ def _spec_from(run: Run) -> RunSpec:
         workdir=project_dir(project),
         in_place=in_place,
         workflow_url=run.workflow,
-        # A run executes the tree as the project pinned it. A registered
-        # directory runs as-is, so its registration ref is never checked out.
-        git_ref=None if in_place else project.workflow_ref,
+        # A run executes the checkout as it sits, no ref to record or check
+        # out fresh: the ground-truth model dropped the resolved-ref pin.
+        git_ref=None,
         configfile=run.configfile,
         snakemake_args=run.snakemake_args,
         extra_files=run.extra_files,

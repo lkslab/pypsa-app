@@ -87,7 +87,7 @@ Endpoints the agent service calls with a turn token.
 - `runs.py`: Agent run creation and status.
 - `skills.py`: Model-proposed skill activation, only after the user confirms in chat.
 - `subagents.py`: A parent turn's dispatch call, relayed to spawn a child session and turn.
-- `workspace.py`: Agent workspace creation and status.
+- `workspace.py`: Agent workflow clone and status.
 
 ### src/pypsa_app/backend/api/utils
 
@@ -234,7 +234,7 @@ Project lifecycle: creation, membership, registry, workdir and workspace.
 - `project.py`: Project listing, creation and the cascade that empties one on delete.
 - `registry.py`: Adopting a directory on this machine as a project.
 - `workdir.py`: Project workdir store, the one module that owns workdir paths.
-- `workspace.py`: Ground-truth pin for a project's workflow clone.
+- `workflow.py`: The workflow clone: the ground truth a project's runs execute from.
 
 ### src/pypsa_app/backend/services/runs
 

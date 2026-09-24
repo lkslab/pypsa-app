@@ -52,7 +52,7 @@ from pypsa_app.backend.services.projects.workdir import (
     SESSION_RUNS_DIR,
     bundle_run_dir,
     bundle_run_reldir,
-    has_workflow_clone,
+    has_workflow,
     next_bundle_run_index,
     project_dir,
     session_dir,
@@ -232,14 +232,14 @@ async def submit_bundle(
     configfile = f"{bundle_run_reldir(session.id, index)}/config.yaml"
 
     if project.path is not None:
-        if not has_workflow_clone(project):
+        if not has_workflow(project):
             msg = "registered project directory is unavailable"
             raise BundleError(msg)
         workflow = project.path
     elif project.workflow_url:
         workflow = project.workflow_url
     else:
-        msg = "Project has no workflow pinned; call create_workspace first"
+        msg = "Project has no workflow; call clone_workflow first"
         raise BundleError(msg)
 
     params = RunCreateParams(

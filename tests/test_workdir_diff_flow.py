@@ -1,10 +1,11 @@
-"""Ground-truth pinning and lazy repair, end to end.
+"""Ground-truth pinning, end to end.
 
-The pin fills from the first run's git_sha and never moves, a run always
-executes whatever the project is pinned to (per-run ref switching was
-removed along with ``git_ref`` on ``RunCreate``), and ensure_ground_truth
-repairs a missing pin off the clone HEAD. The full lifecycle runs through the
-real run flow with the ComputeBackend faked so no real snakemake executes.
+The pin (``workflow_sha``) fills from ``clone_workflow`` when the checkout
+lands, or from the first run's git_sha for a checkout that appeared some
+other way. A run always executes whatever the project's checkout sits at
+(per-run ref switching was removed along with ``git_ref`` on ``RunCreate``).
+The full lifecycle runs through the real run flow with the ComputeBackend
+faked so no real snakemake executes.
 """
 
 from __future__ import annotations
@@ -31,10 +32,9 @@ from pypsa_app.backend.models import Project, SnakedispatchBackend
 from pypsa_app.backend.services.projects import git as workdir_git
 from pypsa_app.backend.services.projects import workdir as project_workdir
 from pypsa_app.backend.services.projects.workdir import project_dir
-from pypsa_app.backend.services.projects.workspace import (
-    WorkspaceRequestError,
-    clone_workspace,
-    ensure_ground_truth,
+from pypsa_app.backend.services.projects.workflow import (
+    WorkflowRequestError,
+    clone_workflow,
 )
 from snakedispatch.models import JobStatusResponse
 from tests.helpers.compute import (
@@ -93,32 +93,31 @@ def _terminal_backend(monkeypatch: pytest.MonkeyPatch) -> FakeComputeBackend:
     )
 
 
-def _pin_project(project_id: str, sha: str, ref: str | None = None) -> None:
+def _pin_project(project_id: str, sha: str) -> None:
     with new_session() as db:
         project = db.get(Project, uuid.UUID(project_id))
         project.workflow_sha = sha
-        project.workflow_ref = ref
         db.commit()
 
 
-def test_a_ground_truth_pin_without_a_workflow_url_still_needs_a_workspace(
+def test_a_ground_truth_pin_without_a_workflow_url_still_needs_a_workflow(
     app: FastAPI, db, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Per-run ref switching was removed along with ``git_ref`` on
-    ``RunCreate``: a run always executes whatever the project is pinned to.
-    A ``workflow_sha``/``workflow_ref`` pin alone (no ``workflow_url``, the
-    shape a repaired-but-never-cloned project can be in) still fails the
-    resolver's workspace check, same as an entirely unpinned project."""
+    ``RunCreate``: a run always executes whatever the project's checkout
+    sits at. A ``workflow_sha`` pin alone (no ``workflow_url``, the shape a
+    run-pinned-but-never-cloned project can be in) still fails the
+    resolver's workflow check, same as an entirely unpinned project."""
     add_backend(db)
     _terminal_backend(monkeypatch)
     client = TestClient(app)
     project_id = create_project(client)
-    _pin_project(project_id, "abc123", ref="main")
+    _pin_project(project_id, "abc123")
 
     res = client.post("/runs/", json={"project_id": project_id})
 
     assert res.status_code == 409, res.text
-    assert res.json()["detail"] == "project has no workflow; create a workspace first"
+    assert res.json()["detail"] == "project has no workflow; clone one first"
 
 
 def test_run_ignores_a_git_ref_in_the_body_and_dispatches_the_pin(
@@ -131,7 +130,7 @@ def test_run_ignores_a_git_ref_in_the_body_and_dispatches_the_pin(
     fake = _terminal_backend(monkeypatch)
     client = TestClient(app)
     project_id = create_project(client)
-    _pin_project(project_id, "abc123", ref="main")
+    _pin_project(project_id, "abc123")
     with new_session() as db_session:
         project = db_session.get(Project, uuid.UUID(project_id))
         project.workflow_url = WORKFLOW
@@ -148,66 +147,7 @@ def test_run_ignores_a_git_ref_in_the_body_and_dispatches_the_pin(
     assert fake.created[0][1].workdir_path == str(provisioned_dir(project_id))
 
 
-# --- ensure_ground_truth, against a stubbed clone ------------------------
-
-
-def test_ensure_ground_truth_returns_existing_pin(app: FastAPI, db) -> None:
-    project = Project(name="p", workflow_sha="pinned")
-    db.add(project)
-    db.commit()
-
-    assert ensure_ground_truth(db, project) == "pinned"
-
-
-def test_ensure_ground_truth_repairs_from_clone_head(
-    app: FastAPI, db, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # A clone always implies a pinned URL, so the retroactive repair sets sha only.
-    project = Project(name="p", workflow_url=WORKFLOW)
-    db.add(project)
-    db.commit()
-
-    monkeypatch.setattr(project_workdir, "has_workflow_clone", lambda _p: True)
-    monkeypatch.setattr(workdir_git, "head_sha", lambda _p: "headsha")
-
-    assert ensure_ground_truth(db, project) == "headsha"
-    with new_session() as fresh:
-        assert fresh.get(Project, project.id).workflow_sha == "headsha"
-
-
-def test_ensure_ground_truth_none_when_url_unset_mid_clone(
-    app: FastAPI, db, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # A fresh workspace mid-creation. The clone dir exists but the atomic
-    # url+ref+sha pin has not committed yet. Repairing sha alone here would
-    # publish a sha with a None url, so it must write nothing and return None.
-    project = Project(name="p")
-    db.add(project)
-    db.commit()
-
-    monkeypatch.setattr(project_workdir, "has_workflow_clone", lambda _p: True)
-    monkeypatch.setattr(workdir_git, "head_sha", lambda _p: "headsha")
-
-    assert ensure_ground_truth(db, project) is None
-    with new_session() as fresh:
-        assert fresh.get(Project, project.id).workflow_sha is None
-
-
-def test_ensure_ground_truth_none_without_clone(
-    app: FastAPI, db, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    project = Project(name="p")
-    db.add(project)
-    db.commit()
-
-    monkeypatch.setattr(project_workdir, "has_workflow_clone", lambda _p: False)
-
-    assert ensure_ground_truth(db, project) is None
-    with new_session() as fresh:
-        assert fresh.get(Project, project.id).workflow_sha is None
-
-
-# --- clone_workspace, against a real local git repo ----------------------
+# --- clone_workflow, against a real local git repo -----------------------
 
 
 def _make_local_repo(tmp_path, *, branch: str = "master") -> str:
@@ -231,14 +171,14 @@ def _make_local_repo(tmp_path, *, branch: str = "master") -> str:
     return str(repo)
 
 
-def test_clone_workspace_pins_url_ref_and_sha(app: FastAPI, db, tmp_path) -> None:
+def test_clone_workflow_sets_url_and_sha(app: FastAPI, db, tmp_path) -> None:
     repo = _make_local_repo(tmp_path)
     project = Project(name="p")
     db.add(project)
     db.commit()
     project_id = project.id
 
-    sha = clone_workspace(project_id, repo, "master")
+    sha = clone_workflow(project_id, repo, "master")
 
     assert re.fullmatch(r"[0-9a-f]{40}", sha)
     assert sha != "master"
@@ -246,20 +186,19 @@ def test_clone_workspace_pins_url_ref_and_sha(app: FastAPI, db, tmp_path) -> Non
     with new_session() as fresh:
         pinned = fresh.get(Project, project_id)
         assert pinned.workflow_url == repo
-        assert pinned.workflow_ref == "master"
         assert pinned.workflow_sha == sha
 
 
-def test_clone_workspace_is_idempotent_once(app: FastAPI, db, tmp_path) -> None:
+def test_clone_workflow_is_idempotent_once(app: FastAPI, db, tmp_path) -> None:
     repo = _make_local_repo(tmp_path)
     project = Project(name="p")
     db.add(project)
     db.commit()
     project_id = project.id
 
-    first = clone_workspace(project_id, repo, "master")
-    # A second attempt, even with a divergent url, never moves the first pin.
-    again = clone_workspace(project_id, "https://example.com/other", None)
+    first = clone_workflow(project_id, repo, "master")
+    # A second attempt, even with a divergent url, reads the existing clone.
+    again = clone_workflow(project_id, "https://example.com/other", None)
 
     assert again == first
     with new_session() as fresh:
@@ -268,17 +207,18 @@ def test_clone_workspace_is_idempotent_once(app: FastAPI, db, tmp_path) -> None:
         assert pinned.workflow_sha == first
 
 
-def test_clone_workspace_treats_an_existing_clone_as_already_in_progress(
+def test_clone_workflow_treats_an_existing_clone_as_already_in_progress(
     app: FastAPI, db, tmp_path
 ) -> None:
     """A concurrent writer's `.git` dir must never be reclone'd into.
 
-    Simulates the race the review flagged: another clone_workspace call already
-    cloned into the workdir (complete, in this test) before this one runs. A
-    second `git clone` into that non-empty directory would fail with git's own
-    stderr naming the absolute destination path, breaching the
-    detail-never-a-path rule. Reading the existing clone's state instead avoids
-    that entirely.
+    Simulates a checkout that appeared some other way than `clone_workflow`
+    (a plain `git clone`, outside the app's own lock) before this call runs.
+    A second `git clone` into that non-empty directory would fail with git's
+    own stderr naming the absolute destination path, breaching the
+    detail-never-a-path rule. Reading the existing clone's state instead
+    avoids that entirely; the row itself is left untouched, since nothing
+    but an actual clone or registration writes to it.
     """
     repo = _make_local_repo(tmp_path)
     project = Project(name="p")
@@ -297,15 +237,15 @@ def test_clone_workspace_treats_an_existing_clone_as_already_in_progress(
         text=True,
     ).stdout.strip()
 
-    sha = clone_workspace(project_id, repo, "master")
+    sha = clone_workflow(project_id, repo, "master")
 
     assert sha == head_sha
     with new_session() as fresh:
         pinned = fresh.get(Project, project_id)
-        assert pinned.workflow_sha == sha
+        assert pinned.workflow_sha is None
 
 
-def test_clone_workspace_non_git_non_empty_target_error_has_no_path(
+def test_clone_workflow_non_git_non_empty_target_error_has_no_path(
     app: FastAPI, db, tmp_path
 ) -> None:
     """The refusal names the rule, never the server's internal workdir path."""
@@ -319,8 +259,8 @@ def test_clone_workspace_non_git_non_empty_target_error_has_no_path(
     dest.mkdir(parents=True)
     (dest / "leftover.txt").write_text("not a clone")
 
-    with pytest.raises(WorkspaceRequestError) as exc_info:
-        clone_workspace(project_id, repo, "master")
+    with pytest.raises(WorkflowRequestError) as exc_info:
+        clone_workflow(project_id, repo, "master")
 
     assert str(dest) not in str(exc_info.value)
     assert str(dest.parent) not in str(exc_info.value)
@@ -395,7 +335,6 @@ def test_create_workspace_clones_pins_and_reports_ready(
 
     status = _wait_ready(client, project_id)
     assert status["workflow_url"] == WORKFLOW
-    assert status["workflow_ref"] == "main"
     assert re.fullmatch(r"[0-9a-f]{40}", status["workflow_sha"])
 
 
@@ -448,25 +387,6 @@ def test_second_create_workspace_is_409(app: FastAPI, clone_stub: None) -> None:
     _wait_ready(client, project_id)
 
     res = client.post(f"/projects/{project_id}/workspace", json={"workflow": WORKFLOW})
-    assert res.status_code == 409, res.text
-
-
-def test_create_workspace_conflicting_url_is_409(app: FastAPI, db) -> None:
-    client = TestClient(app)
-    project_id = create_project(client)
-    _pin_project(project_id, "abc123")
-    with new_session() as fresh:
-        fresh.get(Project, uuid.UUID(project_id)).workflow_url = WORKFLOW
-        fresh.commit()
-    # workflow_sha is set by _pin_project, so clear it to isolate the url conflict.
-    with new_session() as fresh:
-        fresh.get(Project, uuid.UUID(project_id)).workflow_sha = None
-        fresh.commit()
-
-    res = client.post(
-        f"/projects/{project_id}/workspace",
-        json={"workflow": "https://github.com/other/repo"},
-    )
     assert res.status_code == 409, res.text
 
 
@@ -539,7 +459,7 @@ def _cloned_project(db, tmp_path, *, instance_visible: bool = False) -> uuid.UUI
     db.commit()
     project_id = project.id
     repo = _make_local_repo(tmp_path)
-    clone_workspace(project_id, repo, "master")
+    clone_workflow(project_id, repo, "master")
     return project_id
 
 
@@ -765,7 +685,7 @@ def _cloned_config_project(db, tmp_path, *, with_default: bool = True) -> uuid.U
     db.commit()
     project_id = project.id
     repo = _make_config_repo(tmp_path, with_default=with_default)
-    clone_workspace(project_id, repo, "master")
+    clone_workflow(project_id, repo, "master")
     return project_id
 
 

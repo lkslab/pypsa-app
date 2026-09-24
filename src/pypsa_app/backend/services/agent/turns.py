@@ -47,8 +47,8 @@ from pypsa_app.backend.services.projects.git import (
     diff_summary,
     snapshot_tree,
 )
-from pypsa_app.backend.services.projects.workdir import has_workflow_clone
-from pypsa_app.backend.services.projects.workspace import default_workflow_url
+from pypsa_app.backend.services.projects.workdir import has_workflow
+from pypsa_app.backend.services.projects.workflow import default_workflow_url
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 
@@ -506,7 +506,7 @@ def snapshot_turn(
     with new_session() as db:
         session = db.get(AgentSession, session_id)
         project = session.project if session is not None else None
-        if project is None or not has_workflow_clone(project):
+        if project is None or not has_workflow(project):
             return None
 
         to_tree = snapshot_tree(project)

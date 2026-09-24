@@ -60,7 +60,7 @@ class _FakeSession:
         self.closed = True
 
 
-def test_the_workspace_flow_hands_the_service_a_uuid(
+def test_the_workflow_clone_flow_hands_the_service_a_uuid(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     seen: dict[str, Any] = {}
@@ -69,72 +69,58 @@ def test_the_workspace_flow_hands_the_service_a_uuid(
         seen.update(kwargs)
         return "abc1234"
 
-    monkeypatch.setattr(flows, "clone_workspace", fake_clone)
+    monkeypatch.setattr(flows, "clone_workflow", fake_clone)
     project_id = uuid.uuid4()
 
-    result = flows.create_workspace_flow(
-        project_id=str(project_id), workflow_url="https://example.com/wf.git", ref=None
+    result = flows.clone_workflow_flow(
+        project_id=str(project_id), url="https://example.com/wf.git", ref=None
     )
 
     assert seen == {
         "project_id": project_id,
-        "workflow_url": "https://example.com/wf.git",
+        "url": "https://example.com/wf.git",
         "ref": None,
     }
     assert result["status"] == "success"
     assert result["data"] == "abc1234"
 
 
-def test_the_workspace_flow_records_the_failure_and_still_returns_an_error_result(
+def test_the_workflow_clone_flow_returns_an_error_result_on_a_git_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def boom(**_kwargs: Any) -> str:
         msg = "repository not found"
         raise GitError(msg)
 
-    recorded: list[tuple[uuid.UUID, str]] = []
-
-    def fake_record_failure(project_id: uuid.UUID, error: str) -> None:
-        recorded.append((project_id, error))
-
-    monkeypatch.setattr(flows, "clone_workspace", boom)
-    monkeypatch.setattr(flows, "record_workspace_failure", fake_record_failure)
+    monkeypatch.setattr(flows, "clone_workflow", boom)
     project_id = uuid.uuid4()
 
-    result = flows.create_workspace_flow(
-        project_id=str(project_id), workflow_url="https://example.com/wf.git", ref=None
+    result = flows.clone_workflow_flow(
+        project_id=str(project_id), url="https://example.com/wf.git", ref=None
     )
 
     assert result["status"] == "error"
     assert result["error"] == "repository not found"
-    assert recorded == [(project_id, "repository not found")]
 
 
-def test_the_workspace_flow_sanitizes_an_os_error_before_recording(
+def test_the_workflow_clone_flow_sanitizes_an_os_error_before_returning(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Unlike a `GitError`, an `OSError`'s path-bearing text never reaches
-    the recorded, client-facing failure."""
+    the client-facing error."""
 
     def boom(**_kwargs: Any) -> str:
         raise OSError("/etc/shadow")
 
-    recorded: list[tuple[uuid.UUID, str]] = []
-
-    def fake_record_failure(project_id: uuid.UUID, error: str) -> None:
-        recorded.append((project_id, error))
-
-    monkeypatch.setattr(flows, "clone_workspace", boom)
-    monkeypatch.setattr(flows, "record_workspace_failure", fake_record_failure)
+    monkeypatch.setattr(flows, "clone_workflow", boom)
     project_id = uuid.uuid4()
 
-    result = flows.create_workspace_flow(
-        project_id=str(project_id), workflow_url="https://example.com/wf.git", ref=None
+    result = flows.clone_workflow_flow(
+        project_id=str(project_id), url="https://example.com/wf.git", ref=None
     )
 
     assert result["status"] == "error"
     assert result["error"] == "A file system error occurred"
-    assert recorded == [(project_id, "A file system error occurred")]
 
 
 def test_the_file_import_flow_commits_and_removes_the_temp_file(
@@ -264,7 +250,7 @@ def test_a_remote_file_over_the_size_cap_is_refused(
 def test_every_flow_is_a_prefect_flow_that_persists_its_result() -> None:
     """Status polls read the persisted result, so no flow may opt out."""
     all_flows = [
-        flows.create_workspace_flow,
+        flows.clone_workflow_flow,
         flows.import_network_from_file_flow,
         flows.import_network_from_url_flow,
     ]

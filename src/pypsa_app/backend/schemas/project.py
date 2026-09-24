@@ -150,7 +150,7 @@ class WorkspaceStatusResponse(BaseModel):
     url, or none) clears it back to `absent` until the clone lands.
     """
 
-    status: Literal["absent", "ready", "failed"]
+    status: Literal["absent", "cloning", "ready", "failed"]
     error: str | None = None
     workflow_url: str | None = None
     workflow_ref: str | None = None

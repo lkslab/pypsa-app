@@ -7753,6 +7753,7 @@
      "status": {
       "enum": [
        "absent",
+       "cloning",
        "ready",
        "failed"
       ],
@@ -11040,7 +11041,7 @@
   },
   "/api/v1/agent/workspace": {
    "get": {
-    "description": "Report the session project's workspace status, repairing the pin lazily.",
+    "description": "Report the session project's workflow status.",
     "operationId": "get_agent_workspace_api_v1_agent_workspace_get",
     "parameters": [
      {
@@ -11081,7 +11082,7 @@
     ]
    },
    "post": {
-    "description": "Clone and pin the session project's workflow in the background. Once only.",
+    "description": "Clone the session project's workflow into its workdir in the background.",
     "operationId": "create_agent_workspace_api_v1_agent_workspace_post",
     "parameters": [
      {
@@ -12666,7 +12667,7 @@
   },
   "/api/v1/projects/register": {
    "post": {
-    "description": "Adopt a local directory as a project, cloning a workflow into it first.\n\nWithout a workflow this is synchronous, the directory is already a\ncheckout. With one, the clone runs as a background task and the response\nis the usual queued envelope. Either way the caller ends up an owner, so\nthe response's access can be a plain OWNER role.",
+    "description": "Adopt a local directory as a project. Synchronous, the directory must\nalready be a checkout. Either way the caller ends up an owner, so the\nresponse's access can be a plain OWNER role.",
     "operationId": "register_project_api_v1_projects_register_post",
     "requestBody": {
      "content": {
@@ -12688,16 +12689,6 @@
        }
       },
       "description": "Successful Response"
-     },
-     "202": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/TaskQueuedResponse"
-        }
-       }
-      },
-      "description": "Clone queued"
      },
      "422": {
       "content": {
@@ -13842,7 +13833,7 @@
   },
   "/api/v1/projects/{project_id}/workspace": {
    "get": {
-    "description": "Report the workspace status, repairing a missing pin off the clone first.",
+    "description": "Report the project's workflow status.",
     "operationId": "get_project_workspace_api_v1_projects__project_id__workspace_get",
     "parameters": [
      {
@@ -13886,7 +13877,7 @@
     ]
    },
    "post": {
-    "description": "Clone and pin the project's workflow in the background. Once per project.",
+    "description": "Clone the project's workflow into its workdir in the background.",
     "operationId": "create_project_workspace_api_v1_projects__project_id__workspace_post",
     "parameters": [
      {

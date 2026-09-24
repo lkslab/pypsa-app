@@ -11,8 +11,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from pypsa_app.backend.services.projects.workdir import (
-    WorkspaceNotReadyError,
-    has_workflow_clone,
+    WorkflowNotReadyError,
+    has_workflow,
     project_dir,
 )
 
@@ -62,11 +62,11 @@ def project_workflow_configs(project: Project) -> list[str]:
     """The project's own workflow clone's config files, refusing when there
     is none yet.
 
-    Refuses with `WorkspaceNotReadyError`, the same identity every other
+    Refuses with `WorkflowNotReadyError`, the same identity every other
     workdir write refuses with before the checkout exists, rather than a
     second error for the same condition.
     """
-    if not has_workflow_clone(project):
-        msg = "workspace not ready"
-        raise WorkspaceNotReadyError(msg)
+    if not has_workflow(project):
+        msg = "workflow not ready"
+        raise WorkflowNotReadyError(msg)
     return list_workflow_configs(project_dir(project))

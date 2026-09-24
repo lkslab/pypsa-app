@@ -33,7 +33,7 @@ from pypsa_app.backend.services.agent import llm
 from pypsa_app.backend.services.agent.client import AgentServiceError, TurnEvent
 from pypsa_app.backend.services.agent.turns import TurnBuffer, TurnRegistry
 from pypsa_app.backend.services.projects.workdir import project_dir
-from pypsa_app.backend.services.projects.workspace import default_workflow_url
+from pypsa_app.backend.services.projects.workflow import default_workflow_url
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.utils.agent_token import verify_turn_token
 from tests.helpers.agent_llm import seed_agent_models, stub_models_fetch
@@ -1308,7 +1308,7 @@ def _cloned_project(db: Session, user: User, tmp_path: Path) -> Project:
     wd = project_dir(project)
     wd.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(["git", "clone", origin, str(wd)], check=True, capture_output=True)
-    # What clone_workspace leaves behind, so the app dir never dirties the tree.
+    # What clone_workflow leaves behind, so the app dir never dirties the tree.
     (wd / ".git" / "info" / "exclude").write_text(".pypsa-app/\n")
     head = subprocess.run(
         ["git", "rev-parse", "HEAD"],
@@ -1318,7 +1318,6 @@ def _cloned_project(db: Session, user: User, tmp_path: Path) -> Project:
         text=True,
     ).stdout.strip()
     project.workflow_url = origin
-    project.workflow_ref = "master"
     project.workflow_sha = head
     db.commit()
     db.refresh(project)
@@ -1619,7 +1618,7 @@ async def test_snapshot_failure_never_fails_the_turn(
     db.commit()
 
     # Corrupt the clone so snapshot_tree blows up while a .git still exists
-    # (so has_workflow_clone stays True and we exercise the swallow path).
+    # (so has_workflow stays True and we exercise the swallow path).
     import shutil
 
     git_dir = project_dir(project) / ".git"

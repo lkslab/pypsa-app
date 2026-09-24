@@ -18,7 +18,6 @@ from sqlalchemy import select
 
 from pypsa_app.backend.api.routes.projects import local_router
 from pypsa_app.backend.api.routes.projects import router as projects_router
-from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import RegistrationError
 from pypsa_app.backend.models import Project, User
 from pypsa_app.backend.services.projects import git as workdir_git
@@ -27,7 +26,6 @@ from pypsa_app.backend.services.projects.registry import (
     register_project_dir,
 )
 from tests.helpers.git import git
-from tests.helpers.waiting import wait_for
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -373,15 +371,14 @@ def test_clone_and_register_registers_the_fresh_clone(
     assert identity_of(target) == {"project_id": project_id}
 
 
-def test_register_with_a_workflow_queues_the_clone(
-    app: FastAPI, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_register_with_a_stray_workflow_key_still_adopts_synchronously(
+    app: FastAPI, tmp_path: Path
 ) -> None:
-    target = tmp_path / "cloned"
-    monkeypatch.setattr(
-        workdir_git,
-        "clone_repo",
-        lambda url, dest, ref=None: make_repo(dest, origin=url),
-    )
+    """Registration is synchronous only: a `workflow` key in the body is a
+    leftover from an older client and is simply ignored, never queuing a
+    clone (there is nothing to clone, the directory must already be a
+    checkout)."""
+    target = make_repo(tmp_path / "already-a-checkout")
     client = TestClient(app)
 
     res = client.post(
@@ -393,32 +390,9 @@ def test_register_with_a_workflow_queues_the_clone(
         },
     )
 
-    assert res.status_code == 202, res.text
-    assert res.json()["task_id"]
-    project = _wait_for_project(str(target))
-    assert project["workflow_url"] == "https://example.invalid/study.git"
-
-
-def _wait_for_project(path: str, timeout: float = 20.0) -> dict:
-    """Poll for the row the background clone flow registers."""
-
-    def _check() -> dict | None:
-        with new_session() as db:
-            project = db.scalar(select(Project).where(Project.path == path))
-            if project is not None:
-                return {
-                    "id": str(project.id),
-                    "workflow_url": project.workflow_url,
-                    "workflow_sha": project.workflow_sha,
-                }
-        return None
-
-    return wait_for(
-        _check,
-        timeout=timeout,
-        interval=0.05,
-        message=f"no project was registered at {path}",
-    )
+    assert res.status_code == 201, res.text
+    assert res.json()["path"] == str(target)
+    assert res.json()["workflow_url"] is None
 
 
 # --- the service, directly ------------------------------------------------

@@ -88,7 +88,7 @@ def _terminal_backend(monkeypatch: pytest.MonkeyPatch) -> FakeComputeBackend:
 def _pin_and_clone(project_id: str, workflow_url: str) -> None:
     """Pin the project directly and drop a marker clone on disk.
 
-    Only ``has_workflow_clone``'s presence check needs satisfying here: these
+    Only ``has_workflow``'s presence check needs satisfying here: these
     tests dispatch through a fake compute backend, which never touches
     the local tree.
     """
@@ -117,7 +117,7 @@ def test_unpinned_project_without_a_workspace_is_409(
     res = client.post("/runs/", json={"project_id": project_id})
 
     assert res.status_code == 409
-    assert res.json()["detail"] == "project has no workflow; create a workspace first"
+    assert res.json()["detail"] == "project has no workflow; clone one first"
 
 
 def test_pinned_project_without_a_clone_on_disk_is_409(
@@ -135,7 +135,7 @@ def test_pinned_project_without_a_clone_on_disk_is_409(
     res = client.post("/runs/", json={"project_id": project_id})
 
     assert res.status_code == 409
-    assert res.json()["detail"] == "project workspace is missing on disk"
+    assert res.json()["detail"] == "project has no workflow; clone one first"
 
 
 def test_pinned_project_with_a_clone_dispatches_the_pinned_workflow(

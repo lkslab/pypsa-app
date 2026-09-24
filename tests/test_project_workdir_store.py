@@ -29,7 +29,7 @@ from pypsa_app.backend.services.projects.workdir import (
     SESSION_RUNS_DIR,
     SNAKEMAKE_CACHE_DIR,
     WorkdirEntry,
-    WorkspaceNotReadyError,
+    WorkflowNotReadyError,
     app_dir,
     baseline_config_relpath,
     bundle_run_dir,
@@ -735,7 +735,7 @@ def test_bundle_run_dir_refuses_a_checkout_less_provisioned_project(
         db.commit()
         db.refresh(project)
 
-        with pytest.raises(WorkspaceNotReadyError):
+        with pytest.raises(WorkflowNotReadyError):
             bundle_run_dir(project, uuid.uuid4(), 1)
 
 
@@ -794,7 +794,7 @@ def test_write_baseline_config_refuses_a_checkout_less_provisioned_project(
         db.commit()
         db.refresh(project)
 
-        with pytest.raises(WorkspaceNotReadyError):
+        with pytest.raises(WorkflowNotReadyError):
             write_baseline_config(project, "config.yaml", "run: {}\n")
 
         assert not project_dir(project).exists()
@@ -950,7 +950,7 @@ def test_write_before_the_clone_refuses(app_factory) -> None:
         db.commit()
         db.refresh(project)
 
-        with pytest.raises(WorkspaceNotReadyError):
+        with pytest.raises(WorkflowNotReadyError):
             write_workdir_file(project, "config.yaml", [b"x"], max_bytes=100)
 
         # Nothing was created, so a later clone still finds an empty target.

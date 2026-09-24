@@ -1,5 +1,6 @@
 """Agent route authorization and back-channel behavior."""
 
+import threading
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -60,11 +61,16 @@ from pypsa_app.backend.services.projects.workdir import (
     read_report_file,
     session_dir,
 )
-from pypsa_app.backend.services.projects.workspace import default_workflow_url
+from pypsa_app.backend.services.projects.workflow import (
+    WORKFLOW_CLONE_TAG,
+    default_workflow_url,
+    project_tag,
+)
 from pypsa_app.backend.services.record import write_network_record
 from pypsa_app.backend.services.report import create_report
 from pypsa_app.backend.services.runs import backend_registry as registry_module
 from pypsa_app.backend.settings import API_V1_PREFIX
+from pypsa_app.backend.tasks import flows as flows_module
 from pypsa_app.backend.tasks import run_flow
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 from pypsa_app.backend.workflow_catalog import CATALOG
@@ -1797,7 +1803,7 @@ def test_agent_run_without_pinned_workflow_is_409(
     r = _submit_run(agent_client, token, configfile="config/test.yaml")
 
     assert r.status_code == 409
-    assert r.json()["detail"] == "project has no workflow; create a workspace first"
+    assert r.json()["detail"] == "project has no workflow; clone one first"
 
 
 def test_agent_run_pinned_without_a_clone_is_409(
@@ -1811,7 +1817,7 @@ def test_agent_run_pinned_without_a_clone_is_409(
     r = _submit_run(agent_client, token, configfile="config/test.yaml")
 
     assert r.status_code == 409
-    assert r.json()["detail"] == "project workspace is missing on disk"
+    assert r.json()["detail"] == "project has no workflow; clone one first"
 
 
 def test_agent_run_on_a_registered_project_runs_the_directory_in_place(
@@ -2256,13 +2262,13 @@ def local_agent_client(
     """A local-mode agent app so queue_task runs the clone eagerly in-process.
 
     Patches ``workdir_git.clone_repo`` to materialize a real, throwaway git repo
-    in place: a real network clone is out of scope here, and the pinned
-    ``workflow_url`` on the row is whatever the caller passed regardless of what
-    actually lands on disk.
+    in place: a real network clone is out of scope here, and the ``workflow``
+    on the request is whatever the caller passed regardless of what actually
+    lands on disk.
     """
     import subprocess
 
-    from pypsa_app.backend.services.projects import workspace as workspace_module
+    from pypsa_app.backend.services.projects import workflow as workflow_module
 
     def _fake_clone(_url: str, dest: Path, _ref: str | None = None) -> None:
         dest.mkdir(parents=True, exist_ok=True)
@@ -2289,7 +2295,7 @@ def local_agent_client(
         )
         (dest / ".git" / "info" / "exclude").write_text(".pypsa-app/\n")
 
-    monkeypatch.setattr(workspace_module.workdir_git, "clone_repo", _fake_clone)
+    monkeypatch.setattr(workflow_module.workdir_git, "clone_repo", _fake_clone)
     app = app_factory(
         (agent_router, AGENT_PREFIX),
         mode="local",
@@ -2319,7 +2325,9 @@ def test_agent_workspace_creates_then_reports_ready(
 ) -> None:
     with new_session() as db:
         user = add_user(db, UserRole.ADMIN)
-        token, _, _ = _mint_turn_with_project(db, user)
+        # Unpinned: nothing routes the clone to project.workflow_url anymore,
+        # a None body resolves the app's own default instead.
+        token, _, _ = _mint_turn_with_project(db, user, workflow_url=None)
 
     r = local_agent_client.post(
         f"{AGENT_PREFIX}/workspace",
@@ -2331,7 +2339,7 @@ def test_agent_workspace_creates_then_reports_ready(
     assert r.json()["task_id"]
 
     status = _wait_workspace_ready(local_agent_client, token)
-    assert status["workflow_url"] == _WORKFLOW
+    assert status["workflow_url"] == default_workflow_url()
     assert status["status"] == "ready"
 
 
@@ -2355,6 +2363,7 @@ def test_agent_workspace_second_create_is_409(
         headers={"Authorization": f"Bearer {token}"},
     )
     assert r.status_code == 409, r.text
+    assert "already has a workflow" in r.json()["detail"]
 
 
 def test_agent_workspace_without_workflow_falls_back_to_the_default_workflow(
@@ -2381,99 +2390,58 @@ def test_agent_workspace_without_workflow_falls_back_to_the_default_workflow(
     assert r.json()["status"] == "pending"
     assert calls == [
         {
-            "label": "Workspace clone",
+            "label": "Workflow clone",
+            "tags": [WORKFLOW_CLONE_TAG, project_tag(project.id)],
             "project_id": str(project.id),
-            "workflow_url": default_workflow_url(),
+            "url": default_workflow_url(),
             "ref": CATALOG["pypsa-eur"].pinned_ref,
         }
     ]
-    # Recorded at request time, not once the (never-run, here) clone
-    # finishes: the agent's own narration keys on this field for the whole
-    # materializing window.
+    # Nothing lands on the row until an actual clone completes (the stub
+    # above never runs the flow), so the project stays unpinned meanwhile.
     db.refresh(project)
-    assert project.workflow_url == default_workflow_url()
-    assert project.workflow_ref == CATALOG["pypsa-eur"].pinned_ref
+    assert project.workflow_url is None
 
 
-def test_agent_workspace_second_post_with_a_different_url_is_a_pin_conflict(
+@pytest.mark.prefect
+def test_agent_workspace_post_while_cloning_is_a_conflict(
     agent_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
     token, _, _ = _mint_turn_with_project(db, user, workflow_url=None)
 
-    async def fake_queue_task(flow, *, owner, db, **kwargs):
-        return TaskQueuedResponse(task_id=str(uuid.uuid4()), status_url="/fake")
+    started = threading.Event()
+    release = threading.Event()
 
-    monkeypatch.setattr(agent_workspace_module, "queue_task", fake_queue_task)
+    def slow_clone(**_kwargs: object) -> str:
+        started.set()
+        release.wait(timeout=10)
+        return "deadbeef"
 
-    first = agent_client.post(
-        f"{AGENT_PREFIX}/workspace",
-        json={},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-    assert first.status_code == 200, first.text
+    monkeypatch.setattr(flows_module, "clone_workflow", slow_clone)
 
-    # The clone is still pending (the stub above never runs it), so the
-    # workspace isn't "ready" yet, but the first POST already pinned a url;
-    # a second POST for a different one must not silently re-queue it.
-    second = agent_client.post(
-        f"{AGENT_PREFIX}/workspace",
-        json={"workflow": "https://github.com/other/repo"},
-        headers={"Authorization": f"Bearer {token}"},
-    )
+    try:
+        first = agent_client.post(
+            f"{AGENT_PREFIX}/workspace",
+            json={"workflow": "https://example.com/study.git"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert first.status_code == 200, first.text
+        assert started.wait(timeout=10)
+
+        second = agent_client.post(
+            f"{AGENT_PREFIX}/workspace",
+            json={"workflow": "https://example.com/study.git"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+    finally:
+        release.set()
 
     assert second.status_code == 409, second.text
-    assert "already pinned to a different workflow" in second.json()["detail"]
+    assert "already in progress" in second.json()["detail"]
 
 
-def test_agent_workspace_requeue_uses_the_pinned_ref_not_the_request_ref(
-    agent_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    user = add_user(db, UserRole.ADMIN)
-    token, _, project = _mint_turn_with_project(db, user, workflow_url=None)
-
-    calls: list[dict] = []
-
-    async def fake_queue_task(flow, *, owner, db, **kwargs):
-        calls.append(kwargs)
-        return TaskQueuedResponse(task_id=str(uuid.uuid4()), status_url="/fake")
-
-    monkeypatch.setattr(agent_workspace_module, "queue_task", fake_queue_task)
-
-    first = agent_client.post(
-        f"{AGENT_PREFIX}/workspace",
-        json={"workflow": "https://example.com/study.git", "ref": "release-v1"},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-    assert first.status_code == 200, first.text
-
-    # The clone never actually ran (queue_task is stubbed), so the row is
-    # still pinned but not ready. A retry with an empty body must queue the
-    # ref recorded on the pin, not the (missing) ref from this request.
-    second = agent_client.post(
-        f"{AGENT_PREFIX}/workspace",
-        json={},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    assert second.status_code == 200, second.text
-    assert calls == [
-        {
-            "label": "Workspace clone",
-            "project_id": str(project.id),
-            "workflow_url": "https://example.com/study.git",
-            "ref": "release-v1",
-        },
-        {
-            "label": "Workspace clone",
-            "project_id": str(project.id),
-            "workflow_url": "https://example.com/study.git",
-            "ref": "release-v1",
-        },
-    ]
-
-
-def test_agent_workspace_queue_task_failure_records_the_error_and_reports_failed(
+def test_agent_workspace_queue_task_failure_is_a_500_with_nothing_persisted(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
@@ -2494,28 +2462,48 @@ def test_agent_workspace_queue_task_failure_records_the_error_and_reports_failed
     assert res.status_code == 500, res.text
 
     db.refresh(project)
-    assert project.workflow_url == "https://example.invalid/study.git"
-    # sanitize_task_error: a bare RuntimeError carries no client-facing text.
-    assert project.workspace_error == "An unexpected error occurred"
+    assert project.workflow_url is None
 
     status = client.get(
         f"{AGENT_PREFIX}/workspace", headers={"Authorization": f"Bearer {token}"}
     )
-    assert status.json()["status"] == "failed"
-    assert status.json()["error"] == "An unexpected error occurred"
+    assert status.json()["status"] == "absent"
 
 
-def test_agent_workspace_get_matches_the_project_route(
-    app: FastAPI, db: Session
+@pytest.mark.prefect
+async def test_agent_workspace_get_matches_the_project_route(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The back channel and the project route read the same service, so a
-    failed workspace reports identically through both."""
+    failed workflow reports identically through both."""
+    from prefect import flow
+    from prefect.client.orchestration import get_client
+
+    from pypsa_app.backend.schemas.task import TaskStatusResponse
+    from pypsa_app.backend.tasks import dispatch as dispatch_module
+
     app.include_router(projects_router, prefix="/projects")
     client = TestClient(app)
     user = add_user(db, UserRole.ADMIN)
-    token, _, project = _mint_turn_with_project(db, user)
-    project.workspace_error = "repository not found"
-    db.commit()
+    token, _, project = _mint_turn_with_project(db, user, workflow_url=None)
+
+    @flow
+    def _noop_clone() -> None:  # pragma: no cover, never actually run
+        pass
+
+    async with get_client() as prefect_client:
+        await prefect_client.create_flow_run(
+            _noop_clone, tags=[WORKFLOW_CLONE_TAG, project_tag(project.id)]
+        )
+
+    async def _fake_status(task_id: str, _flow_run: object) -> TaskStatusResponse:
+        return TaskStatusResponse(
+            task_id=task_id,
+            state="SUCCESS",
+            result={"status": "error", "error": "repository not found"},
+        )
+
+    monkeypatch.setattr(dispatch_module, "status_from_flow_run", _fake_status)
 
     agent_res = client.get(
         f"{AGENT_PREFIX}/workspace", headers={"Authorization": f"Bearer {token}"}

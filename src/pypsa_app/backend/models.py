@@ -255,18 +255,13 @@ class Project(Base):
     # Unique, so a directory can't be registered twice.
     path: Mapped[str | None] = mapped_column(Text, unique=True)
 
-    # Git URL the project's runs execute from, pinned on the first run.
+    # Git URL the project's runs execute from, read from origin/HEAD when the
+    # checkout lands or at registration.
     workflow_url: Mapped[str | None] = mapped_column(Text)
 
-    # The last failed workspace clone's error, client-facing. Cleared to None
-    # once the workspace is ready or a retry is kicked off.
-    workspace_error: Mapped[str | None] = mapped_column(Text)
-
-    # Immutable ground-truth commit the diff story measures against. Pinned once,
-    # from the first run's git_sha or a lazy repair off the clone HEAD, never moved.
+    # Immutable ground-truth commit the diff story measures against, read
+    # from origin/HEAD when the checkout lands or at registration.
     workflow_sha: Mapped[str | None] = mapped_column(String(40))
-    # Ref the pin was resolved from, kept for display only.
-    workflow_ref: Mapped[str | None] = mapped_column(String(255))
 
     # When true, every active user without a membership row gets implicit
     # VIEWER access.
