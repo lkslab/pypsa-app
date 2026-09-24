@@ -35,10 +35,11 @@ const ROW_WIDTHS: readonly WidthClass[] = ["1/3", "1/2", "2/3"]
 export const CHART_PILL_ROOT_CLASSES =
   "absolute -top-9 right-0 z-10 flex items-center gap-0.5 rounded-full border border-border bg-popover p-1 text-popover-foreground shadow-sm ring-1 ring-foreground/10"
 
-/** Hides a view-only pill until hover, focus or a coarse pointer reveals it.
- *  Shared by `ChatChart` and `ChatMessage`'s session-figure pill. */
+/** Hides a view-only pill until hover, focus or a coarse pointer reveals it, and pins it to
+ *  its own frame's title row (`top-0`, overriding the report pill's `-top-9`) since chat has
+ *  no chart above to float over. Shared by `ChatChart` and `ChatMessage`'s session-figure pill. */
 export const CHART_PILL_HOVER_REVEAL_CLASSES =
-  "opacity-0 pointer-events-none group-hover/chart:opacity-100 group-hover/chart:pointer-events-auto group-focus-within/chart:opacity-100 group-focus-within/chart:pointer-events-auto pointer-coarse:opacity-100 pointer-coarse:pointer-events-auto"
+  "top-0 opacity-0 pointer-events-none group-hover/chart:opacity-100 group-hover/chart:pointer-events-auto group-focus-within/chart:opacity-100 group-focus-within/chart:pointer-events-auto pointer-coarse:opacity-100 pointer-coarse:pointer-events-auto"
 
 export interface ChartPillActions {
   /** The live instance backing the on-page render, null before it mounts or

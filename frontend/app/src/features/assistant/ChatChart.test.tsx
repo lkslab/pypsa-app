@@ -137,6 +137,18 @@ describe("ChatChart", () => {
     expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument()
   })
 
+  it("pins the pill to its own title row instead of floating above it", async () => {
+    const http = stubFetch()
+    http.route("/api/v1/plots/batch", { results: { "0": { ok: RENDER } } })
+
+    mount(PLOT_PART, http)
+    await screen.findByText("capacity default title")
+
+    const pill = screen.getByRole("button", { name: "Download PNG" }).closest(".absolute")
+    expect(pill).toHaveClass("top-0")
+    expect(pill).not.toHaveClass("-top-9")
+  })
+
   it("shows no Add to report button when no report tab is focused", async () => {
     const http = stubFetch()
     http.route("/api/v1/plots/batch", { results: { "0": { ok: RENDER } } })
