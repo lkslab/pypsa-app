@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Seed a freshly deployed preview: one "seed" project with a workflow cloned from
+# Seed a freshly deployed preview, one "seed" project with a workflow cloned from
 # the deployment's default workflow (real pypsa-eur on dev/previews) and two
 # bundled example networks (eur-validation-run, scigrid-de) for reviewers to
 # browse. Runless by design: it never submits a solve, so a reseed is fast and
@@ -57,8 +57,8 @@ pid=$(api POST /projects/ -H 'Content-Type: application/json' -d '{"name":"seed"
 # Clone a workflow so the seed project is ready to run interactively. Omit the
 # workflow so the deployment default applies (real pypsa-eur on dev/previews,
 # the fixture on a bare test stack) rather than hardcoding a URL here. Cloning
-# queues a background flow; a real pypsa-eur clone is the one slow step, so the
-# poll window is generous. No run is submitted.
+# queues a background flow, and a real pypsa-eur clone is the one slow step,
+# so the poll window is generous. No run is submitted.
 api POST "/projects/$pid/workflow" -H 'Content-Type: application/json' -d '{}' -o /dev/null
 status=""
 for _ in $(seq 1 90); do

@@ -1,9 +1,9 @@
-"""The workflow clone: the ground truth a project's runs execute from.
+"""The workflow clone, the ground truth a project's runs execute from.
 
-The git checkout inside the project workdir is the source of truth; the
+The git checkout inside the project workdir is the source of truth. The
 project row only caches what was observed from it (`workflow_url` from
 `origin`, `workflow_sha` from `HEAD`), written once the clone lands or at
-local registration. No pin, no request-time state: a second clone attempt on
+local registration. No pin, no request-time state, a second clone attempt on
 a populated dir is a no-op, and status is derived from disk plus the latest
 tagged Prefect flow run.
 """
@@ -64,7 +64,7 @@ def clone_workflow(project_id: uuid.UUID, url: str, ref: str | None) -> str:
 
     Runs in a worker with its own DB sessions. Holds the project's run slot
     for the length of the clone, so a run and a clone never touch the workdir
-    at once. Idempotent: an existing `.git` dir is read, never recloned into,
+    at once. Idempotent, an existing `.git` dir is read, never recloned into,
     so a second call (a retry, or a race that lost) is a no-op returning the
     checkout already there. Raises GitError on a clone failure, propagated
     to the caller (the flow's own `_execute` records it in the task result).
@@ -125,8 +125,8 @@ async def workflow_status(project: Project) -> WorkflowStatusInfo:
     tagged flow run.
 
     `ready` once the checkout exists on disk. Otherwise the newest flow run
-    tagged both `workflow-clone` and this project's own tag decides:
-    scheduled or running maps to `cloning`, a failed or revoked run to
+    tagged both `workflow-clone` and this project's own tag decides it.
+    Scheduled or running maps to `cloning`, a failed or revoked run to
     `failed` with its error, a completed run whose own result reports an
     error to `failed` with that message, a completed run reporting success
     to `absent` (disk disagrees, so a later clone will re-populate), and no
@@ -149,7 +149,7 @@ async def workflow_status(project: Project) -> WorkflowStatusInfo:
             branch=branch,
         )
 
-    # Imported lazily: tasks/__init__.py pulls in tasks.flows, which pulls in
+    # Imported lazily, tasks/__init__.py pulls in tasks.flows, which pulls in
     # services.agent.turns for default_workflow_url, which would otherwise
     # cycle straight back here at module-import time.
     from pypsa_app.backend.tasks.dispatch import status_from_flow_run  # noqa: PLC0415

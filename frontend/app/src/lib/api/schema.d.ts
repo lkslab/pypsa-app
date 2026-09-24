@@ -857,9 +857,9 @@ export interface paths {
          * @description Dispatch a run in the session's project workdir.
          *
          *     A provisioned project runs its workflow checkout in place. A registered
-         *     project runs the user's checkout in place, like the
-         *     runs route. One creation path for every backend: ``dispatch_run`` picks
-         *     the flow that executes it.
+         *     project runs the user's checkout in place, like the runs route. One
+         *     creation path for every backend, ``dispatch_run`` picks the flow that
+         *     executes it.
          */
         post: operations["create_agent_run_api_v1_agent_runs_post"];
         delete?: never;
@@ -1713,8 +1713,8 @@ export interface paths {
         /**
          * Register Project
          * @description Adopt a local directory as a project. Synchronous, the directory must
-         *     already be a checkout. Either way the caller ends up an owner, so the
-         *     response's access can be a plain OWNER role.
+         *     already be a checkout. The caller ends up an owner, so the response's
+         *     access can be a plain OWNER role.
          */
         post: operations["register_project_api_v1_projects_register_post"];
         delete?: never;
@@ -4341,7 +4341,7 @@ export interface components {
         };
         /**
          * ProjectRegisterRequest
-         * @description Adopt the checkout at ``path`` as a project. Synchronous: the
+         * @description Adopt the checkout at ``path`` as a project. Synchronous, the
          *     directory must already be a git checkout.
          */
         ProjectRegisterRequest: {
@@ -5507,7 +5507,7 @@ export interface components {
          * WorkflowStatusResponse
          * @description A project's workflow clone status, derived from disk and Prefect.
          *
-         *     `failed` reports the last clone attempt's error text; a retry clears it
+         *     `failed` reports the last clone attempt's error text, a retry clears it
          *     back to `absent` until the clone lands. `branch` is null once the
          *     checkout is detached, and always null before `ready`.
          */

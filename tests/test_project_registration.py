@@ -310,10 +310,9 @@ def test_browse_of_a_missing_path_is_a_404(app: FastAPI, tmp_path: Path) -> None
 def test_register_with_a_stray_workflow_key_still_adopts_synchronously(
     app: FastAPI, tmp_path: Path
 ) -> None:
-    """Registration is synchronous only: a `workflow` key in the body is a
-    leftover from an older client and is simply ignored, never queuing a
-    clone (there is nothing to clone, the directory must already be a
-    checkout)."""
+    """Registration is synchronous only. A `workflow` key in the body is a
+    leftover from an older client and is ignored, never queuing a clone
+    (there is nothing to clone, the directory must already be a checkout)."""
     target = make_repo(tmp_path / "already-a-checkout")
     client = TestClient(app)
 

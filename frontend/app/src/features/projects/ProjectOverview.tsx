@@ -65,7 +65,7 @@ function Section({
 }
 
 /**
- * The Workflow row's absent/failed state: a viewer just reads "No workflow
+ * The Workflow row's absent/failed state. A viewer just reads "No workflow
  * yet.", an editor gets the manual clone form (a failed attempt shows its
  * error above the form and relabels the button Retry). The assistant's
  * `clone_workflow` tool is the other entry point, so the form never offers
@@ -230,7 +230,7 @@ export default function ProjectOverview({
   }
 
   // The workflow status query settling with no data (a failed fetch) is not
-  // an overview-blocking error the way project/contents are: the rest of the
+  // an overview-blocking error the way project/contents are. The rest of the
   // page (networks, runs, reports) still renders, and the Workflow row below
   // falls back to its own inline retry instead of a full-page ErrorState.
   if (projectLoading || contentsLoading || workflowStatusLoading || !project) {

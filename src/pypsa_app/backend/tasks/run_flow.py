@@ -179,7 +179,7 @@ def _spec_from(run: Run) -> RunSpec:
         in_place=in_place,
         workflow_url=run.workflow,
         # A run executes the checkout as it sits, no ref to record or check
-        # out fresh: the ground-truth model dropped the resolved-ref pin.
+        # out fresh, the ground-truth model dropped the resolved-ref pin.
         git_ref=None,
         configfile=run.configfile,
         snakemake_args=run.snakemake_args,
@@ -244,7 +244,7 @@ def _retryable_launch_error(
 def prepare(spec: RunSpec) -> None:
     """Validate the workflow clone is there, and leave it ready to execute.
 
-    The workflow clone task is the only clone-maker: a run flow that finds no
+    The workflow clone task is the only clone-maker, a run flow that finds no
     clone fails preparation rather than cloning one itself. A registered
     project's directory runs as-is: no clone, no checkout, nothing in the
     tree touched beyond the git-exclude line every checkout gets.

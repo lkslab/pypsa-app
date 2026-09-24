@@ -230,8 +230,8 @@ async def register_project(
     user: Annotated[User, Depends(get_active_user)],
 ) -> ProjectResponse:
     """Adopt a local directory as a project. Synchronous, the directory must
-    already be a checkout. Either way the caller ends up an owner, so the
-    response's access can be a plain OWNER role.
+    already be a checkout. The caller ends up an owner, so the response's
+    access can be a plain OWNER role.
     """
     project = await run_in_threadpool(register_project_dir, db, Path(body.path), user)
     return project_response(

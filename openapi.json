@@ -4788,7 +4788,7 @@
     "type": "object"
    },
    "ProjectRegisterRequest": {
-    "description": "Adopt the checkout at ``path`` as a project. Synchronous: the\ndirectory must already be a git checkout.",
+    "description": "Adopt the checkout at ``path`` as a project. Synchronous, the\ndirectory must already be a git checkout.",
     "properties": {
      "path": {
       "minLength": 1,
@@ -7648,7 +7648,7 @@
     "type": "object"
    },
    "WorkflowStatusResponse": {
-    "description": "A project's workflow clone status, derived from disk and Prefect.\n\n`failed` reports the last clone attempt's error text; a retry clears it\nback to `absent` until the clone lands. `branch` is null once the\ncheckout is detached, and always null before `ready`.",
+    "description": "A project's workflow clone status, derived from disk and Prefect.\n\n`failed` reports the last clone attempt's error text, a retry clears it\nback to `absent` until the clone lands. `branch` is null once the\ncheckout is detached, and always null before `ready`.",
     "properties": {
      "branch": {
       "anyOf": [
@@ -10091,7 +10091,7 @@
   },
   "/api/v1/agent/runs": {
    "post": {
-    "description": "Dispatch a run in the session's project workdir.\n\nA provisioned project runs its workflow checkout in place. A registered\nproject runs the user's checkout in place, like the\nruns route. One creation path for every backend: ``dispatch_run`` picks\nthe flow that executes it.",
+    "description": "Dispatch a run in the session's project workdir.\n\nA provisioned project runs its workflow checkout in place. A registered\nproject runs the user's checkout in place, like the runs route. One\ncreation path for every backend, ``dispatch_run`` picks the flow that\nexecutes it.",
     "operationId": "create_agent_run_api_v1_agent_runs_post",
     "parameters": [
      {
@@ -12578,7 +12578,7 @@
   },
   "/api/v1/projects/register": {
    "post": {
-    "description": "Adopt a local directory as a project. Synchronous, the directory must\nalready be a checkout. Either way the caller ends up an owner, so the\nresponse's access can be a plain OWNER role.",
+    "description": "Adopt a local directory as a project. Synchronous, the directory must\nalready be a checkout. The caller ends up an owner, so the response's\naccess can be a plain OWNER role.",
     "operationId": "register_project_api_v1_projects_register_post",
     "requestBody": {
      "content": {

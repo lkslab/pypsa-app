@@ -261,7 +261,7 @@ async def test_workflow_status_is_failed_for_a_completed_run_whose_result_errors
     db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The mapping from a completed run's own error-shaped result, isolated
-    from actually running and persisting a flow: the tagged lookup is real,
+    from actually running and persisting a flow. The tagged lookup is real,
     only the terminal task-status read is stubbed."""
     from pypsa_app.backend.schemas.task import TaskStatusResponse
     from pypsa_app.backend.tasks import dispatch as dispatch_module

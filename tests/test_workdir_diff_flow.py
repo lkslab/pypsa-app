@@ -104,7 +104,7 @@ def test_a_ground_truth_pin_without_a_workflow_url_still_needs_a_workflow(
     app: FastAPI, db, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Per-run ref switching was removed along with ``git_ref`` on
-    ``RunCreate``: a run always executes whatever the project's checkout
+    ``RunCreate``. A run always executes whatever the project's checkout
     sits at. A ``workflow_sha`` pin alone (no ``workflow_url``, the shape a
     run-pinned-but-never-cloned project can be in) still fails the
     resolver's workflow check, same as an entirely unpinned project."""
@@ -217,8 +217,8 @@ def test_clone_workflow_treats_an_existing_clone_as_already_in_progress(
     A second `git clone` into that non-empty directory would fail with git's
     own stderr naming the absolute destination path, breaching the
     detail-never-a-path rule. Reading the existing clone's state instead
-    avoids that entirely; the row itself is left untouched, since nothing
-    but an actual clone or registration writes to it.
+    avoids that entirely, and the row itself is left untouched, since
+    nothing but an actual clone or registration writes to it.
     """
     repo = _make_local_repo(tmp_path)
     project = Project(name="p")

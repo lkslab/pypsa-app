@@ -145,7 +145,7 @@ class WorkflowCloneRequest(BaseModel):
 class WorkflowStatusResponse(BaseModel):
     """A project's workflow clone status, derived from disk and Prefect.
 
-    `failed` reports the last clone attempt's error text; a retry clears it
+    `failed` reports the last clone attempt's error text, a retry clears it
     back to `absent` until the clone lands. `branch` is null once the
     checkout is detached, and always null before `ready`.
     """
@@ -177,7 +177,7 @@ class DiffSummaryResponse(BaseModel):
 
 
 class ProjectRegisterRequest(BaseModel):
-    """Adopt the checkout at ``path`` as a project. Synchronous: the
+    """Adopt the checkout at ``path`` as a project. Synchronous, the
     directory must already be a git checkout."""
 
     path: str = Field(min_length=1)

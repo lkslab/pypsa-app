@@ -132,7 +132,7 @@ def test_workflow_default_is_the_fixture(
 def test_workflow_get_reports_absent_then_ready(
     api: httpx.Client, project: dict[str, Any]
 ) -> None:
-    """A fresh project reports `absent`; once cloned it reports `ready` with its url."""
+    """A fresh project reports `absent`, once cloned it reports `ready` with its url."""
     status = api.get(f"/api/v1/projects/{project['id']}/workflow")
     assert status.status_code == 200, status.text
     assert status.json()["status"] == "absent"

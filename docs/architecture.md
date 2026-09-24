@@ -233,7 +233,7 @@ Project lifecycle: creation, membership, registry, workdir and workflow.
 - `project.py`: Project listing, creation and the cascade that empties one on delete.
 - `registry.py`: Adopting a directory on this machine as a project.
 - `workdir.py`: Project workdir store, the one module that owns workdir paths.
-- `workflow.py`: The workflow clone: the ground truth a project's runs execute from.
+- `workflow.py`: The workflow clone, the ground truth a project's runs execute from.
 
 ### src/pypsa_app/backend/services/runs
 

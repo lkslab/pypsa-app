@@ -44,7 +44,7 @@ async def project_present(
     list_plots and render_plot unless the turn has a project.
 
     Unlike the other exec tools, none of these needs an exec config to be
-    safe to expose: clone_workflow, list_workflow_configs and run_config
+    safe to expose. clone_workflow, list_workflow_configs and run_config
     only reach the app's own back channel (a queued Prefect git clone, a
     config listing, or a run dispatch over it), and query_network/list_plots/
     render_plot only read a network's record through the app's own back
@@ -76,7 +76,7 @@ async def workflow_not_ready(deps: TurnDeps) -> dict[str, Any]:
     `failed` names the last clone attempt's error and points back at
     clone_workflow. `cloning` with an armed clone-task monitor in
     `deps.monitors` halts the turn, the session resumes once that monitor
-    fires; with no such monitor it just says a clone is already running.
+    fires. With no such monitor it just says a clone is already running.
     `absent` just points at clone_workflow, nothing to wait on yet.
     """
     try:
