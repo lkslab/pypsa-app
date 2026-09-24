@@ -219,7 +219,7 @@ class ConfigDeviation(BaseModel):
 
 
 class ConfigDeviationsResponse(BaseModel):
-    """Semantic config diff. Knobs the run or workspace changes vs stock defaults."""
+    """Semantic config diff. Knobs the run or the live checkout changes vs defaults."""
 
     base_sha: str
     configfile: str

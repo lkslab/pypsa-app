@@ -60,7 +60,7 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | Variable | Description | Default | Mode |
 |----------|-------------|---------|------|
 | `PREFECT_API_URL` | Prefect API URL the app submits background flows to (e.g. http://prefect-server:4200/api). Server mode only: local mode runs an ephemeral Prefect under data_dir and requires this unset. | - | server |
-| `WORKER_CONCURRENCY` | How many background task flows (imports, workspace setup) one serve loop executes at once. Plots are served synchronously, not queued as flows. | `2` | both |
+| `WORKER_CONCURRENCY` | How many background task flows (imports, workflow clones) one serve loop executes at once. Plots are served synchronously, not queued as flows. | `2` | both |
 
 ## Runs
 

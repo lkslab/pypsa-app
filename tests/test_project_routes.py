@@ -149,7 +149,7 @@ def test_create_leaves_an_app_dir_with_no_workflow_clone(
 ) -> None:
     """A provisioned project's `.pypsa-app/` container exists the moment the row
     does, with no clone needed, so the assistant's artifacts work before any
-    workspace is materialized.
+    workflow is cloned.
     """
     client = TestClient(app)
 
@@ -729,7 +729,7 @@ def test_promote_route_appends_the_path_to_an_unsupported_suffix(
     assert "got: results/notes.txt" in res.json()["detail"]
 
 
-def test_create_workspace_with_empty_body_falls_back_to_the_default_workflow(
+def test_clone_workflow_with_empty_body_falls_back_to_the_default_workflow(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     owner = add_user(db)
@@ -762,7 +762,7 @@ def test_create_workspace_with_empty_body_falls_back_to_the_default_workflow(
     assert project.workflow_url is None
 
 
-def test_create_workspace_with_explicit_workflow_and_no_ref_queues_ref_none(
+def test_clone_workflow_with_explicit_workflow_and_no_ref_queues_ref_none(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """default_workflow_ref only fills in for the fallback-to-default-repo case."""
@@ -796,7 +796,7 @@ def test_create_workspace_with_explicit_workflow_and_no_ref_queues_ref_none(
 
 
 @pytest.mark.prefect
-def test_create_workspace_second_post_once_ready_is_409(
+def test_clone_workflow_second_post_once_ready_is_409(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     owner = add_user(db)
@@ -822,7 +822,7 @@ def test_create_workspace_second_post_once_ready_is_409(
 
 
 @pytest.mark.prefect
-def test_create_workspace_post_while_cloning_is_a_conflict(
+def test_clone_workflow_post_while_cloning_is_a_conflict(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     owner = add_user(db)
@@ -868,7 +868,7 @@ def _init_git_repo(dest: Path) -> None:
 
 
 @pytest.mark.prefect
-def test_create_workspace_clone_failure_reports_failed_with_nothing_persisted(
+def test_clone_workflow_failure_reports_failed_with_nothing_persisted(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     owner = add_user(db)
@@ -906,7 +906,7 @@ def test_create_workspace_clone_failure_reports_failed_with_nothing_persisted(
 
 
 @pytest.mark.prefect
-def test_create_workspace_retry_after_a_failure_lands_ready(
+def test_clone_workflow_retry_after_a_failure_lands_ready(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     owner = add_user(db)
@@ -956,7 +956,7 @@ def test_create_workspace_retry_after_a_failure_lands_ready(
     assert final.json()["error"] is None
 
 
-def test_create_workspace_queue_task_failure_is_a_500_with_nothing_persisted(
+def test_clone_workflow_queue_task_failure_is_a_500_with_nothing_persisted(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     owner = add_user(db)

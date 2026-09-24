@@ -192,7 +192,7 @@ def get_run_config_deviations(
         raise HTTPException(404, "No config snapshot for this run")
     pin = run.project.workflow_sha
     if pin is None or not has_workflow(run.project):
-        raise HTTPException(404, "Project has no pinned workspace")
+        raise HTTPException(404, "Project has no workflow")
     default_yaml = show_file(run.project, pin, settings.workflow_default_config)
     if default_yaml is None:
         raise HTTPException(404, "Default config is absent at the pinned commit")

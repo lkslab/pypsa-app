@@ -519,7 +519,7 @@ class AgentMonitor(Base):
     # The flow-run id being watched.
     subject_id: Mapped[uuid.UUID] = mapped_column(index=True)
     kind: Mapped[MonitorKind] = mapped_column(String(8))
-    # Display name, e.g. a run's configfile or `workspace clone`.
+    # Display name, e.g. a run's configfile or `workflow clone`.
     name: Mapped[str] = mapped_column(String(255))
     # What armed it, model-facing.
     message: Mapped[str] = mapped_column(Text)

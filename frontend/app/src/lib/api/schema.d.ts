@@ -856,8 +856,8 @@ export interface paths {
          * Create Agent Run
          * @description Dispatch a run in the session's project workdir.
          *
-         *     A provisioned project runs its pinned workflow's workspace clone in
-         *     place. A registered project runs the user's checkout in place, like the
+         *     A provisioned project runs its workflow checkout in place. A registered
+         *     project runs the user's checkout in place, like the
          *     runs route. One creation path for every backend: ``dispatch_run`` picks
          *     the flow that executes it.
          */
@@ -2066,7 +2066,7 @@ export interface paths {
         put?: never;
         /**
          * Upload Project Workdir File
-         * @description Upload a file to a workdir-relative path. Needs a materialized workspace.
+         * @description Upload a file to a workdir-relative path. Needs a workflow checkout.
          */
         post: operations["upload_project_workdir_file_api_v1_projects__project_id__workdir_files_post"];
         delete?: never;
@@ -3418,7 +3418,7 @@ export interface components {
         };
         /**
          * ConfigDeviationsResponse
-         * @description Semantic config diff. Knobs the run or workspace changes vs stock defaults.
+         * @description Semantic config diff. Knobs the run or the live checkout changes vs defaults.
          */
         ConfigDeviationsResponse: {
             /** Base Sha */

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Seed a freshly deployed preview: one "seed" project with a workspace pinned to
+# Seed a freshly deployed preview: one "seed" project with a workflow cloned from
 # the deployment's default workflow (real pypsa-eur on dev/previews) and two
 # bundled example networks (eur-validation-run, scigrid-de) for reviewers to
 # browse. Runless by design: it never submits a solve, so a reseed is fast and
@@ -54,19 +54,19 @@ fi
 
 pid=$(api POST /projects/ -H 'Content-Type: application/json' -d '{"name":"seed"}' | field id)
 
-# Pin a workspace so the seed project is ready to run interactively. Omit the
+# Clone a workflow so the seed project is ready to run interactively. Omit the
 # workflow so the deployment default applies (real pypsa-eur on dev/previews,
-# the fixture on a bare test stack) rather than hardcoding a URL here. Creation
-# queues a background clone; a real pypsa-eur clone is the one slow step, so the
+# the fixture on a bare test stack) rather than hardcoding a URL here. Cloning
+# queues a background flow; a real pypsa-eur clone is the one slow step, so the
 # poll window is generous. No run is submitted.
-api POST "/projects/$pid/workspace" -H 'Content-Type: application/json' -d '{}' -o /dev/null
-wsstatus=""
+api POST "/projects/$pid/workflow" -H 'Content-Type: application/json' -d '{}' -o /dev/null
+status=""
 for _ in $(seq 1 90); do
-  wsstatus=$(api GET "/projects/$pid/workspace" | field status)
-  [[ "$wsstatus" == ready ]] && break
+  status=$(api GET "/projects/$pid/workflow" | field status)
+  [[ "$status" == ready ]] && break
   sleep 2
 done
-[[ "$wsstatus" == ready ]] || { echo "seed workspace stuck in $wsstatus" >&2; exit 1; }
+[[ "$status" == ready ]] || { echo "seed workflow stuck in $status" >&2; exit 1; }
 
 # Two realistic example networks for reviewers to browse: a pypsa-eur validation
 # run and a solved SciGRID model of the German grid. Both ship in the checkout,
@@ -76,7 +76,7 @@ api POST /networks/ -F "file=@$SEED_NETWORKS/scigrid-de.nc;filename=scigrid-de.n
 
 # The imports are queued tasks. Confirm both landed before calling it good.
 for _ in $(seq 1 24); do
-  [[ $(api GET "/networks/?project_id=$pid" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["data"]))') -ge 2 ]] && { echo "seeded project, workspace, and two example networks"; exit 0; }
+  [[ $(api GET "/networks/?project_id=$pid" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["data"]))') -ge 2 ]] && { echo "seeded project, workflow, and two example networks"; exit 0; }
   sleep 5
 done
 echo "network imports did not all land" >&2

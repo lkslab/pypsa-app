@@ -224,7 +224,7 @@ The plot kind registry: `get_kind`/`all_kinds`, registered by module import.
 
 ### src/pypsa_app/backend/services/projects
 
-Project lifecycle: creation, membership, registry, workdir and workspace.
+Project lifecycle: creation, membership, registry, workdir and workflow.
 
 - `config_deviations.py`: Semantic config diff. Which knobs a config changes vs the workflow default.
 - `config_snapshot.py`: Capture the config file a run launched with, as a text snapshot.

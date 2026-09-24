@@ -5,6 +5,8 @@ from uuid import uuid4
 
 import httpx
 
+from tests.integration.conftest import FIXTURE_WORKFLOW_URL, ensure_workflow
+
 
 def test_new_user_has_a_personal_project(member: httpx.Client) -> None:
     """Every user gets a project named `Personal`, owned outright, on first contact.
@@ -38,7 +40,7 @@ def test_project_lifecycle(api: httpx.Client, project: dict[str, Any]) -> None:
     fetched = api.get(f"/api/v1/projects/{project_id}")
     assert fetched.status_code == 200, fetched.text
     assert fetched.json()["name"] == project["name"]
-    # No run has pinned a workflow onto this project yet.
+    # No workflow has been cloned into this project yet.
     assert fetched.json()["workflow_url"] is None
 
     deleted = api.delete(f"/api/v1/projects/{project_id}")
@@ -85,9 +87,9 @@ def test_a_non_member_is_refused_until_the_project_turns_instance_visible(
     assert visible_listing.status_code == 200, visible_listing.text
     assert project_id in [p["id"] for p in visible_listing.json()["data"]]
 
-    # Creating a workspace needs EDITOR, a viewer role does not qualify.
+    # Cloning a workflow needs EDITOR, a viewer role does not qualify.
     refused = member.post(
-        f"/api/v1/projects/{project_id}/workspace",
+        f"/api/v1/projects/{project_id}/workflow",
         json={"workflow": "https://example.invalid/other-workflow.git"},
     )
     assert refused.status_code == 403, refused.text
@@ -97,3 +99,54 @@ def test_a_non_member_is_refused_until_the_project_turns_instance_visible(
         f"/api/v1/projects/{project_id}", json={"instance_visible": False}
     )
     assert refused_update.status_code == 403, refused_update.text
+
+
+def test_workflow_rejects_unknown_model(
+    api: httpx.Client, project: dict[str, Any]
+) -> None:
+    """A workflow that names neither a catalog id nor a git URL is a 422."""
+    rejected = api.post(
+        f"/api/v1/projects/{project['id']}/workflow",
+        json={"workflow": "not-a-model"},
+    )
+    assert rejected.status_code == 422, rejected.text
+    assert "pypsa-eur" in rejected.json()["detail"]
+
+
+def test_workflow_default_is_the_fixture(
+    api: httpx.Client, project: dict[str, Any]
+) -> None:
+    """An omitted `workflow` clones the stack's own default, the fixture url.
+
+    `compose/compose.test.yaml` points `DEFAULT_WORKFLOW` at the fixture git
+    server precisely so this, and every run suite that relies on the same
+    default, never reaches GitHub.
+    """
+    created = api.post(f"/api/v1/projects/{project['id']}/workflow", json={})
+    assert created.status_code == 202, created.text
+
+    status = api.get(f"/api/v1/projects/{project['id']}/workflow")
+    assert status.status_code == 200, status.text
+
+
+def test_workflow_get_reports_absent_then_ready(
+    api: httpx.Client, project: dict[str, Any]
+) -> None:
+    """A fresh project reports `absent`; once cloned it reports `ready` with its url."""
+    status = api.get(f"/api/v1/projects/{project['id']}/workflow")
+    assert status.status_code == 200, status.text
+    assert status.json()["status"] == "absent"
+
+    ensure_workflow(api, project)
+
+    status = api.get(f"/api/v1/projects/{project['id']}/workflow")
+    assert status.status_code == 200, status.text
+    body = status.json()
+    assert body["status"] == "ready"
+    assert body["workflow_url"] == FIXTURE_WORKFLOW_URL
+
+
+def test_workflows_catalog_route_is_gone(api: httpx.Client) -> None:
+    """The curated-catalog listing route was removed with the pin."""
+    response = api.get("/api/v1/workflows/")
+    assert response.status_code == 404, response.text

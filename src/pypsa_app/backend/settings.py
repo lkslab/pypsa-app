@@ -335,7 +335,7 @@ class Settings(BaseSettings):
         default=2,
         ge=1,
         description=(
-            "How many background task flows (imports, workspace setup) one "
+            "How many background task flows (imports, workflow clones) one "
             "serve loop executes at once. Plots are served synchronously, "
             "not queued as flows."
         ),

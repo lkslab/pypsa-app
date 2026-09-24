@@ -308,7 +308,7 @@ def get_project_diff(
     pin = project.workflow_sha
     base_sha = pin if pin is not None else head_sha(project)
     if base_sha is None:
-        raise HTTPException(404, "project workspace has no commits")
+        raise HTTPException(404, "project workflow has no commits")
     from_tree = commit_tree_of(project, from_ if from_ is not None else base_sha)
     to_tree = commit_tree_of(project, to) if to is not None else snapshot_tree(project)
     files = [
@@ -367,7 +367,9 @@ def get_project_config_deviations(
     if default_yaml is None:
         raise HTTPException(404, "default config is absent at the pinned commit")
     user_yaml = read_workdir_text(
-        project, configfile, missing_detail="configfile not found in the workspace"
+        project,
+        configfile,
+        missing_detail="configfile not found in the workflow checkout",
     )
     deviations = compute_deviations(default_yaml, user_yaml)
     return ConfigDeviationsResponse(
@@ -418,7 +420,7 @@ def upload_project_workdir_file(
     file: UploadFile,
     path: Annotated[str, Form(description="Workdir-relative destination")],
 ) -> WorkdirEntryResponse:
-    """Upload a file to a workdir-relative path. Needs a materialized workspace."""
+    """Upload a file to a workdir-relative path. Needs a workflow checkout."""
     max_bytes = settings.max_upload_size_mb * 1024 * 1024
     entry = write_workdir_file(auth.model, path, iter_upload_file(file), max_bytes)
     return WorkdirEntryResponse(

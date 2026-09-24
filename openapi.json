@@ -2170,7 +2170,7 @@
     "type": "object"
    },
    "ConfigDeviationsResponse": {
-    "description": "Semantic config diff. Knobs the run or workspace changes vs stock defaults.",
+    "description": "Semantic config diff. Knobs the run or the live checkout changes vs defaults.",
     "properties": {
      "base_sha": {
       "title": "Base Sha",
@@ -10091,7 +10091,7 @@
   },
   "/api/v1/agent/runs": {
    "post": {
-    "description": "Dispatch a run in the session's project workdir.\n\nA provisioned project runs its pinned workflow's workspace clone in\nplace. A registered project runs the user's checkout in place, like the\nruns route. One creation path for every backend: ``dispatch_run`` picks\nthe flow that executes it.",
+    "description": "Dispatch a run in the session's project workdir.\n\nA provisioned project runs its workflow checkout in place. A registered\nproject runs the user's checkout in place, like the\nruns route. One creation path for every backend: ``dispatch_run`` picks\nthe flow that executes it.",
     "operationId": "create_agent_run_api_v1_agent_runs_post",
     "parameters": [
      {
@@ -13614,7 +13614,7 @@
   },
   "/api/v1/projects/{project_id}/workdir/files": {
    "post": {
-    "description": "Upload a file to a workdir-relative path. Needs a materialized workspace.",
+    "description": "Upload a file to a workdir-relative path. Needs a workflow checkout.",
     "operationId": "upload_project_workdir_file_api_v1_projects__project_id__workdir_files_post",
     "parameters": [
      {
