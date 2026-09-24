@@ -177,7 +177,7 @@ export function SidebarExplorer({ expanded }: { expanded: boolean }) {
           <DropdownMenuTrigger render={<IconButton label="Sort" variant="ghost" size="icon-xs" />}>
             <ArrowUpDown className="size-3.5" />
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="min-w-40">
+          <DropdownMenuContent align="end" className="min-w-48">
             <DropdownMenuRadioGroup value={explorerSort} onValueChange={(v) => setExplorerSort(v as ExplorerSort)}>
               <DropdownMenuLabel>Sort by</DropdownMenuLabel>
               {EXPLORER_SORTS.map((sort) => (
