@@ -29,6 +29,12 @@ import type { WidthClass } from "./chart-heights"
 
 const ROW_WIDTHS: readonly WidthClass[] = ["1/3", "1/2", "2/3"]
 
+/** The pill's root classes, shared with view-only mounts outside a report
+ * (e.g. the chat's session-figure pill) that hold their own buttons instead
+ * of this component. */
+export const CHART_PILL_ROOT_CLASSES =
+  "absolute -top-9 right-0 z-10 flex items-center gap-0.5 rounded-full border border-border bg-popover p-1 text-popover-foreground shadow-sm ring-1 ring-foreground/10"
+
 export interface ChartPillActions {
   /** The live instance backing the on-page render, null before it mounts or
    * while the frame shows a loading/error slot instead of a chart. */
@@ -113,12 +119,7 @@ export function ChartPill({
   const { edit } = actions
 
   return (
-    <div
-      className={cn(
-        "absolute -top-9 right-0 z-10 flex items-center gap-0.5 rounded-full border border-border bg-popover p-1 text-popover-foreground shadow-sm ring-1 ring-foreground/10",
-        className,
-      )}
-    >
+    <div className={cn(CHART_PILL_ROOT_CLASSES, className)}>
       {inRow && (
         <>
           <WidthControl value={widthValue} onChange={onWidth} />

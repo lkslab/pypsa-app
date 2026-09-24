@@ -84,7 +84,7 @@ describe("ChatMessage parts", () => {
 
   const FIGURE_SRC = "/api/v1/agent/sessions/s1/figures/abc123.png"
 
-  it("renders an image figure part with a session-scoped src and its name as alt text", () => {
+  it("renders an image figure part with its name as the frame title and its caption below the image", () => {
     stubFetch()
     renderTurn(
       assistantTurn([
@@ -100,10 +100,11 @@ describe("ChatMessage parts", () => {
 
     const img = screen.getByRole("img", { name: "Capacity chart" })
     expect(img).toHaveAttribute("src", FIGURE_SRC)
+    expect(screen.getByText("Capacity chart")).toBeInTheDocument()
     expect(screen.getByText("Installed capacity by carrier")).toBeInTheDocument()
   })
 
-  it("wraps the image in a link to the full-size figure that opens in a new tab", () => {
+  it("renders the image with no border class", () => {
     stubFetch()
     renderTurn(
       assistantTurn([
@@ -111,21 +112,18 @@ describe("ChatMessage parts", () => {
           type: "figure",
           figure_id: "abc123.png",
           name: "Capacity chart",
-          caption: "Installed capacity by carrier",
+          caption: "",
           media_type: "image/png",
         },
       ]),
     )
 
     const img = screen.getByRole("img", { name: "Capacity chart" })
-    const anchor = img.closest("a")
-    expect(anchor).not.toBeNull()
-    expect(anchor).toHaveAttribute("href", FIGURE_SRC)
-    expect(anchor).toHaveAttribute("target", "_blank")
-    expect(anchor).toHaveAttribute("rel", "noreferrer")
+    expect(img.className).not.toMatch(/\bborder\b/)
+    expect(img).toHaveClass("max-w-full")
   })
 
-  it("offers an Open link for an image figure even without a caption", () => {
+  it("offers an Open link to the full-size figure that opens in a new tab", () => {
     stubFetch()
     renderTurn(
       assistantTurn([
@@ -142,7 +140,10 @@ describe("ChatMessage parts", () => {
     const open = screen.getByRole("link", { name: "Open" })
     expect(open).toHaveAttribute("href", FIGURE_SRC)
     expect(open).toHaveAttribute("target", "_blank")
-    expect(open).toHaveAttribute("rel", "noreferrer")
+
+    const download = screen.getByRole("link", { name: "Download" })
+    expect(download).toHaveAttribute("href", FIGURE_SRC)
+    expect(download).toHaveAttribute("download")
   })
 
   it("renders nothing for a non-image figure part", () => {
