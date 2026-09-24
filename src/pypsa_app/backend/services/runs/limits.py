@@ -1,19 +1,21 @@
-"""The two Prefect global concurrency limits that meter run VMs.
+"""The Prefect global concurrency limits that queue runs.
 
-Every `microvm` run holds one slot from each of two named limits for the
-whole launch+monitor window (`tasks/run_flow.py`). `RUN_VM_SLOTS_LIMIT`
-caps how many run VMs exist on the launcher's host at once, and
-`run_vm_project_limit` caps one project's own share of that host. Both are
-upserted (never appended to) so a settings change takes effect on the next
-boot or run without hand-editing Prefect's own state, and both are held
-`strict=True` so a limit that Prefect has no record of blocks the run
-rather than letting it through uncounted.
+Every run holds its project's `project_run_limit` (size 1) for the whole
+launch+monitor window (`tasks/run_flow.py`), since a project's workdir is one
+git checkout and the launcher refuses a second live run in it. A same-project
+run therefore waits QUEUED on the limit instead of failing the launcher's busy
+check. A `microvm` run also holds one slot of `RUN_VM_SLOTS_LIMIT`, capping
+how many run VMs exist on the launcher's host at once. Limits are upserted
+(never appended to) so a settings change takes effect on the next boot or run
+without hand-editing Prefect's own state, and held `strict=True` so a limit
+Prefect has no record of blocks the run rather than letting it through
+uncounted.
 """
 
 from __future__ import annotations
 
 import asyncio
-import uuid  # noqa: TC003 used at runtime by ensure_run_vm_limits_sync's signature
+import uuid  # noqa: TC003 used at runtime by ensure_run_limits_sync's signature
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
@@ -33,19 +35,22 @@ if TYPE_CHECKING:
 
 __all__ = [
     "RUN_VM_SLOTS_LIMIT",
-    "ensure_run_vm_limits",
-    "ensure_run_vm_limits_sync",
-    "hold_run_vm_slot",
-    "run_vm_project_limit",
+    "ensure_run_limits",
+    "ensure_run_limits_sync",
+    "hold_run_slots",
+    "project_run_limit",
 ]
 
 # The host-wide cap on concurrent run VMs, sized by `Settings.run_vm_slots`.
 RUN_VM_SLOTS_LIMIT = "run-vm-slots"
 
+# How long a killed flow's slots stay taken before Prefect reclaims them.
+_LEASE_SECONDS = 60
 
-def run_vm_project_limit(project_id: uuid.UUID) -> str:
-    """The per-project cap's name, sized by `Settings.run_vm_per_project`."""
-    return f"run-vm-project-{project_id}"
+
+def project_run_limit(project_id: uuid.UUID) -> str:
+    """The per-project run lock's name, always sized 1."""
+    return f"project-run-{project_id}"
 
 
 async def _upsert_limit(client: PrefectClient, name: str, limit: int) -> None:
@@ -64,42 +69,36 @@ async def _upsert_limit(client: PrefectClient, name: str, limit: int) -> None:
         )
 
 
-async def ensure_run_vm_limits(
+async def ensure_run_limits(
     *,
-    slots: int,
-    per_project: int | None = None,
+    slots: int | None = None,
     project_id: uuid.UUID | None = None,
 ) -> None:
-    """Upsert the host-wide limit, and the caller's per-project limit when given.
+    """Upsert the host-wide VM limit and/or one project's run lock.
 
-    The lifespan calls this with `per_project`/`project_id` unset. Only the
-    host-wide limit needs to exist before the app serves. A run flow calls
-    it (through the sync wrapper below) with both, ahead of a specific
-    project's own hold, since a per-project limit only ever needs to exist
-    once that project is about to launch a run VM.
+    The lifespan passes only `slots`. A run flow passes its `project_id`,
+    plus `slots` when it is about to hold a run VM.
     """
     async with get_client() as client:
-        await _upsert_limit(client, RUN_VM_SLOTS_LIMIT, slots)
-        if per_project is not None and project_id is not None:
-            await _upsert_limit(client, run_vm_project_limit(project_id), per_project)
+        if slots is not None:
+            await _upsert_limit(client, RUN_VM_SLOTS_LIMIT, slots)
+        if project_id is not None:
+            await _upsert_limit(client, project_run_limit(project_id), 1)
 
 
-def ensure_run_vm_limits_sync(
+def ensure_run_limits_sync(
     *,
-    slots: int,
-    per_project: int | None = None,
+    slots: int | None = None,
     project_id: uuid.UUID | None = None,
 ) -> None:
-    """Bridge into `ensure_run_vm_limits` from the run flow's sync tasks.
+    """Bridge into `ensure_run_limits` from the run flow's sync tasks.
 
     The flow engine runs `prepare`/`launch`/`monitor` on a plain worker
     thread with no event loop of its own, so `asyncio.run` is the common
     path. The thread fallback covers a caller that somehow already has one
     running, mirroring `control._cancel_prefect_run_blocking`.
     """
-    coro = ensure_run_vm_limits(
-        slots=slots, per_project=per_project, project_id=project_id
-    )
+    coro = ensure_run_limits(slots=slots, project_id=project_id)
     try:
         asyncio.get_running_loop()
     except RuntimeError:
@@ -110,14 +109,24 @@ def ensure_run_vm_limits_sync(
 
 
 @contextmanager
-def hold_run_vm_slot(project_id: uuid.UUID) -> Iterator[None]:
-    """Hold one slot on both limits for the run this wraps.
+def hold_run_slots(project_id: uuid.UUID, *, vm: bool) -> Iterator[None]:
+    """Hold the project's run lock, plus a run VM slot when `vm`.
 
-    `strict=True` is what keeps a limit Prefect has no record of (never
-    upserted, or deleted out from under a running deployment) from silently
-    letting every run through uncounted instead of raising.
+    Both are acquired in one all-or-nothing call, so a run waiting on its
+    project never sits on a host VM slot. The lease is renewed in the
+    background, so its duration only bounds how long a killed flow's slots
+    stay taken. A renewal failure is logged, not raised, so a Prefect API blip
+    never kills a long run. The launcher's busy check still guards the workdir
+    if the lease lapses.
     """
+    names = [project_run_limit(project_id)]
+    if vm:
+        names.append(RUN_VM_SLOTS_LIMIT)
     with concurrency(
-        [RUN_VM_SLOTS_LIMIT, run_vm_project_limit(project_id)], occupy=1, strict=True
+        names,
+        occupy=1,
+        strict=True,
+        lease_duration=_LEASE_SECONDS,
+        raise_on_lease_renewal_failure=False,
     ):
         yield

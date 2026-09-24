@@ -244,7 +244,7 @@ Run lifecycle: dispatch, control, reconciliation, storage, compute backends.
 - `callback.py`: Notifying an external system that a run changed status.
 - `control.py`: Cancel and delete for a run: the Prefect side and the compute-backend side.
 - `dispatch.py`: Dispatching a new run onto the one run flow, local or HPC alike.
-- `limits.py`: The two Prefect global concurrency limits that meter run VMs.
+- `limits.py`: The Prefect global concurrency limits that queue runs.
 - `logs.py`: Console-tail generators over a run's app-side log (``services/runs/storage.py``).
 - `queries.py`: Run listing/filtering, shared by the resource and admin routes.
 - `reconcile.py`: Prefect-state reconciliation: the crash net for non-terminal runs.

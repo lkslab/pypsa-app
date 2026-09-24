@@ -129,9 +129,11 @@ workflow's conda env than a warm one in the spike this replaced. Warm it once wi
 running a workflow once under `local_runtime: unsafe-process` first. microsandbox itself keeps no
 state outside the spawner container (`/home/appuser/.microsandbox`), so restarting `agent` or
 `snakedispatch` silently ends every run VM it held; the tick loop (`run_sync_interval`) is
-what notices and marks those runs crashed. `RUN_VM_SLOTS`/`RUN_VM_PER_PROJECT` (`Settings`, both
-server-only) cap concurrent run VMs host-wide and per project, mirrored into Prefect global
-concurrency limits (`services/runs/limits.py`) the run flow acquires before launching.
+what notices and marks those runs crashed. `RUN_VM_SLOTS` (`Settings`, server-only) caps
+concurrent run VMs host-wide, mirrored into a Prefect global concurrency limit
+(`services/runs/limits.py`) the run flow acquires before launching. Every run, on any runtime,
+also holds its project's size-1 `project-run-<id>` limit, so a second run on the same project
+waits QUEUED instead of hitting the launcher's workdir-busy refusal.
 `RUN_VM_SLOTS` must not exceed a microvm launcher's own `SNAKEDISPATCH_MAX_VMS`: the app refuses
 to boot on that mismatch (`verify_launcher_runtimes`), so raising one without the other is a
 boot failure, not a silent overcommit.

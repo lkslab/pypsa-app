@@ -58,7 +58,7 @@ from pypsa_app.backend.services.runs.backend_registry import (
     sync_backends,
     sync_local_backend,
 )
-from pypsa_app.backend.services.runs.limits import ensure_run_vm_limits
+from pypsa_app.backend.services.runs.limits import ensure_run_limits
 from pypsa_app.backend.services.runs.spawners import (
     verify_agent_runtime,
     verify_launcher_runtimes,
@@ -227,12 +227,12 @@ def _make_lifespan(
 
         await _sync_backend_registry(app, settings)
 
-        # hold_run_vm_slot's strict=True only enforces the limit once it
+        # hold_run_slots' strict=True only enforces the limit once it
         # exists, so an unreachable Prefect API must fail boot here instead of
         # letting every microvm run through uncounted.
         if not settings.is_local and settings.runs_enabled:
             try:
-                await ensure_run_vm_limits(slots=settings.run_vm_slots)
+                await ensure_run_limits(slots=settings.run_vm_slots)
             except Exception as exc:
                 msg = (
                     "Prefect API unreachable, cannot create the run VM "
