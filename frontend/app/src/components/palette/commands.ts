@@ -12,7 +12,6 @@ import {
   Monitor,
   Moon,
   Network,
-  PanelBottom,
   PanelLeft,
   PanelRight,
   Play,
@@ -279,16 +278,6 @@ export const commands: Command[] = [
     enabled: (c) => inWorkspace(c) && !isEditorEmpty(useTabStore.getState()),
     run: () => useWorkspaceLayout.getState().toggle("chat"),
   },
-  {
-    id: "panel.runs",
-    label: "Toggle runs pane",
-    group: "View",
-    icon: PanelBottom,
-    shortcut: KEYS.runs,
-    enabled: (c) => inWorkspace(c) && !!c.runsEnabled,
-    run: () => useWorkspaceLayout.getState().toggle("runs"),
-  },
-
   {
     id: "theme.toggle",
     label: "Toggle dark mode",
