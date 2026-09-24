@@ -212,14 +212,14 @@ const sidebarInner = () =>
   })
 
 describe("AppRoutes sidebar", () => {
-  it("shows the switcher naming the project and the four category headings on a network route", async () => {
+  it("shows the switcher naming the project and the two category headings on a network route", async () => {
     setup("/projects/p1/networks/n1", (h) => {
       h.route("/api/v1/projects/", { data: [projectRow("p1", "Acme")], meta: { ...LIST_META, total: 1, count: 1 } })
     })
 
     const sidebar = await sidebarInner()
     await within(sidebar).findByRole("button", { name: "Acme" })
-    for (const heading of ["Networks", "Runs", "Reports"]) {
+    for (const heading of ["Networks", "Reports"]) {
       expect(within(sidebar).getByRole("button", { name: heading })).toBeInTheDocument()
     }
   })
@@ -232,7 +232,7 @@ describe("AppRoutes sidebar", () => {
     const sidebar = await sidebarInner()
     await within(sidebar).findByRole("button", { name: "Open a project" })
     expect(within(sidebar).getByRole("link", { name: "Runs" })).toBeInTheDocument()
-    for (const heading of ["Networks", "Runs", "Reports"]) {
+    for (const heading of ["Networks", "Reports"]) {
       expect(within(sidebar).queryByRole("button", { name: heading })).not.toBeInTheDocument()
     }
   })
@@ -244,7 +244,7 @@ describe("AppRoutes sidebar", () => {
 
     const sidebar = await sidebarInner()
     await within(sidebar).findByRole("button", { name: "Open a project" })
-    for (const heading of ["Networks", "Runs", "Reports"]) {
+    for (const heading of ["Networks", "Reports"]) {
       expect(within(sidebar).queryByRole("button", { name: heading })).not.toBeInTheDocument()
     }
     expect(http.requests.some((r) => r.path.includes("/contents"))).toBe(false)
