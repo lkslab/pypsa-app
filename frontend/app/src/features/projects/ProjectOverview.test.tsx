@@ -58,25 +58,31 @@ const project = (overrides: Partial<Record<string, unknown>> = {}) => ({
   via_admin: false,
   path_missing: false,
   workflow_url: "https://github.com/PyPSA/pypsa-eur",
-  workflow_ref: "v2026.1.0",
   workflow_sha: "0123456789abcdef",
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
   ...overrides,
 })
 
-const CATALOG = {
-  entries: [
-    {
-      model: "pypsa-eur",
-      display_name: "PyPSA-Eur",
-      repo_url: "https://github.com/lkslab/pypsa-eur",
-      pinned_ref: "82b13507314c2fbc5dd8b6c3a3ea99198ad98488",
-      private: true,
-    },
-  ],
-  default: "pypsa-eur",
-}
+type WorkflowStatus = "absent" | "cloning" | "ready" | "failed"
+
+const workflowStatus = (
+  status: WorkflowStatus,
+  overrides: Partial<Record<string, unknown>> = {},
+) => ({
+  status,
+  error: null,
+  workflow_url: null,
+  workflow_sha: null,
+  branch: null,
+  ...overrides,
+})
+
+const READY_WORKFLOW = workflowStatus("ready", {
+  workflow_url: "https://github.com/PyPSA/pypsa-eur",
+  workflow_sha: "0123456789abcdef",
+  branch: "main",
+})
 
 let fetchStub: FetchStub
 
@@ -89,6 +95,7 @@ beforeEach(() => {
   useWorkspaceLayout.setState({ chat: false, runs: false, paneRuns: {} })
   fetchStub.route(`/api/v1/projects/${ALPHA}/contents`, EMPTY_CONTENTS)
   fetchStub.route(`/api/v1/projects/${ALPHA}/diff`, { body: null }, 404)
+  fetchStub.route(`/api/v1/projects/${ALPHA}/workflow`, READY_WORKFLOW)
 })
 
 const AUTH: AuthState = {
@@ -125,119 +132,78 @@ function renderOverview(
 }
 
 describe("ProjectOverview", () => {
-  it("renders name, description, workflow URL and ref", async () => {
+  it("renders the read-only row for a ready workflow: url, branch and short sha, no form", async () => {
     fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
-    fetchStub.route(`/api/v1/projects/${ALPHA}/diff`, { body: null }, 404)
     renderOverview()
 
     expect(await screen.findByRole("heading", { name: "Alpha" })).toBeInTheDocument()
     expect(screen.getByText("A test project")).toBeInTheDocument()
     expect(screen.getByText("https://github.com/PyPSA/pypsa-eur")).toBeInTheDocument()
-    expect(screen.getByText("v2026.1.0")).toBeInTheDocument()
+    expect(screen.getByText("main")).toBeInTheDocument()
     expect(screen.getByText("01234567")).toBeInTheDocument()
+    expect(screen.queryByRole("textbox", { name: "Workflow git URL" })).not.toBeInTheDocument()
   })
 
-  it("shows Not pinned and no ref row for an unpinned, non-editable project", async () => {
-    fetchStub.route(
-      `/api/v1/projects/${ALPHA}`,
-      project({ workflow_url: null, workflow_ref: null, workflow_sha: null, effective_role: "viewer" }),
-    )
+  it("renders the empty-state form for an absent workflow and posts the clone", async () => {
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
+    fetchStub.route(`/api/v1/projects/${ALPHA}/workflow`, workflowStatus("absent"))
     renderOverview()
 
     await screen.findByRole("heading", { name: "Alpha" })
-    expect(screen.getByText("Not pinned")).toBeInTheDocument()
-    expect(screen.queryByText("Pinned ref")).not.toBeInTheDocument()
-  })
-
-  it("shows a model dropdown to pin an unpinned editable project", async () => {
-    fetchStub.route(
-      `/api/v1/projects/${ALPHA}`,
-      project({ workflow_url: null, workflow_ref: null, workflow_sha: null }),
-    )
-    fetchStub.route("/api/v1/workflows/", CATALOG)
-    renderOverview()
-
-    await screen.findByRole("heading", { name: "Alpha" })
-    await userEvent.click(screen.getByRole("combobox", { name: "Workflow to pin" }))
-    expect(await screen.findByRole("option", { name: "PyPSA-Eur" })).toBeInTheDocument()
-    expect(screen.getByRole("option", { name: "Custom URL" })).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Pin" })).toBeInTheDocument()
-  })
-
-  it("pins the selected catalog model via POST to workspace", async () => {
-    fetchStub.route(
-      `/api/v1/projects/${ALPHA}`,
-      project({ workflow_url: null, workflow_ref: null, workflow_sha: null }),
-    )
-    fetchStub.route("/api/v1/workflows/", CATALOG)
-    fetchStub.route(`/api/v1/projects/${ALPHA}/workspace`, { status: "pending" }, 202)
-    renderOverview()
-
-    await screen.findByRole("heading", { name: "Alpha" })
-    // The catalog's default ("pypsa-eur") preselects once it arrives, enabling Pin.
-    await waitFor(() => expect(screen.getByRole("button", { name: "Pin" })).not.toBeDisabled())
-    await userEvent.click(screen.getByRole("button", { name: "Pin" }))
-
-    await waitFor(() => {
-      const req = fetchStub.requests.find(
-        (r) => r.method === "POST" && r.path === `/api/v1/projects/${ALPHA}/workspace`,
-      )
-      expect(req?.body).toEqual({ workflow: "pypsa-eur" })
-    })
-  })
-
-  it("pins a custom URL via POST to workspace", async () => {
-    fetchStub.route(
-      `/api/v1/projects/${ALPHA}`,
-      project({ workflow_url: null, workflow_ref: null, workflow_sha: null }),
-    )
-    fetchStub.route("/api/v1/workflows/", CATALOG)
-    fetchStub.route(`/api/v1/projects/${ALPHA}/workspace`, { status: "pending" }, 202)
-    renderOverview()
-
-    await screen.findByRole("heading", { name: "Alpha" })
-    await userEvent.click(screen.getByRole("combobox", { name: "Workflow to pin" }))
-    await userEvent.click(await screen.findByRole("option", { name: "Custom URL" }))
-
-    const pinButton = screen.getByRole("button", { name: "Pin" })
-    expect(pinButton).toBeDisabled()
+    expect(screen.getByText("No workflow yet. Ask the assistant, or clone a repository.")).toBeInTheDocument()
+    const cloneButton = screen.getByRole("button", { name: "Clone" })
+    expect(cloneButton).toBeDisabled()
 
     await userEvent.type(
       screen.getByRole("textbox", { name: "Workflow git URL" }),
       "https://github.com/example/other-workflow",
     )
-    expect(pinButton).not.toBeDisabled()
-    await userEvent.click(pinButton)
+    await userEvent.type(screen.getByRole("textbox", { name: "Workflow ref" }), "v1.2.3")
+    expect(cloneButton).not.toBeDisabled()
+    await userEvent.click(cloneButton)
 
     await waitFor(() => {
       const req = fetchStub.requests.find(
-        (r) => r.method === "POST" && r.path === `/api/v1/projects/${ALPHA}/workspace`,
+        (r) => r.method === "POST" && r.path === `/api/v1/projects/${ALPHA}/workflow`,
       )
-      expect(req?.body).toEqual({ workflow: "https://github.com/example/other-workflow" })
+      expect(req?.body).toEqual({ workflow: "https://github.com/example/other-workflow", ref: "v1.2.3" })
     })
   })
 
-  it("shows the catalog display name for a pinned catalog url", async () => {
-    fetchStub.route(
-      `/api/v1/projects/${ALPHA}`,
-      project({ workflow_url: "https://github.com/lkslab/pypsa-eur" }),
-    )
-    fetchStub.route("/api/v1/workflows/", CATALOG)
+  it("shows a spinner and no form while cloning", async () => {
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
+    fetchStub.route(`/api/v1/projects/${ALPHA}/workflow`, workflowStatus("cloning"))
     renderOverview()
 
     await screen.findByRole("heading", { name: "Alpha" })
-    expect(await screen.findByText("PyPSA-Eur")).toBeInTheDocument()
-    expect(screen.queryByText("https://github.com/lkslab/pypsa-eur")).not.toBeInTheDocument()
+    expect(screen.getByText("Cloning workflow")).toBeInTheDocument()
+    expect(screen.queryByRole("textbox", { name: "Workflow git URL" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Clone" })).not.toBeInTheDocument()
   })
 
-  it("labels a pinned foreign url as Custom", async () => {
+  it("shows the error and a Retry button for a failed clone", async () => {
     fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
-    fetchStub.route("/api/v1/workflows/", CATALOG)
+    fetchStub.route(
+      `/api/v1/projects/${ALPHA}/workflow`,
+      workflowStatus("failed", { error: "repository not found" }),
+    )
     renderOverview()
 
     await screen.findByRole("heading", { name: "Alpha" })
-    expect(await screen.findByText("https://github.com/PyPSA/pypsa-eur")).toBeInTheDocument()
-    expect(screen.getByText("Custom")).toBeInTheDocument()
+    expect(screen.getByText("repository not found")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Clone" })).not.toBeInTheDocument()
+  })
+
+  it("shows plain text and no form for a viewer with no workflow", async () => {
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project({ effective_role: "viewer" }))
+    fetchStub.route(`/api/v1/projects/${ALPHA}/workflow`, workflowStatus("absent"))
+    renderOverview()
+
+    await screen.findByRole("heading", { name: "Alpha" })
+    expect(screen.getByText("No workflow yet.")).toBeInTheDocument()
+    expect(screen.queryByRole("textbox", { name: "Workflow git URL" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Clone" })).not.toBeInTheDocument()
   })
 
   it("hides the changes row when the diff 404s", async () => {
