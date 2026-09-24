@@ -34,7 +34,7 @@ export interface EncodingProps {
   sources: MapSourcesResponse | undefined
   resolutions: Record<Channel, ChannelResolution>
   onChannel: (channel: PickerChannel, ref: SourceRef | null) => void
-  /** Whether the network has flows at all; the Flow controls are hidden otherwise. */
+  /** False hides the Flow controls, the network has no flows. */
   flowAvailable: boolean
   flowOn: boolean
   onFlow: (v: boolean) => void

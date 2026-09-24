@@ -15,7 +15,7 @@ export type SourceRef =
 export type BusChannel = "size" | "buscolor"
 export type BranchChannel = "width" | "branchcolor" | "flow"
 export type Channel = BusChannel | BranchChannel
-/** The channels bound through a source picker. Flow is an on/off toggle instead. */
+/** The channels bound through a source picker, flow being a toggle. */
 export type PickerChannel = Exclude<Channel, "flow">
 
 export type ChannelResolution =
@@ -34,7 +34,7 @@ export interface PickerGroup {
   items: PickerItem[]
 }
 
-/** The field value an explicitly emptied channel stores, distinct from an empty field (the default). */
+/** The field an explicitly emptied channel stores, since an empty field means the default. */
 export const NONE = "none"
 
 /** Each channel's default statistics in order of preference, the first the catalog lists wins. */
@@ -95,12 +95,7 @@ function findEntry(sources: MapSourcesResponse, channel: Channel, ref: SourceRef
   return sources.attributes[ref.component]?.find((e) => e.name === ref.name && e.dtype === "numeric")
 }
 
-/**
- * Resolves a channel's raw tab field against the catalog. `NONE` is off, a
- * ref the catalog holds is active, and anything else (empty, malformed, or
- * stale for this network) falls back to the channel's default. Off while
- * the catalog is loading.
- */
+/** Resolves a raw tab field, falling back to the channel's default unless it is `NONE` or a ref the catalog holds. */
 export function resolveChannel(
   sources: MapSourcesResponse | undefined,
   channel: PickerChannel,
@@ -123,7 +118,7 @@ export function flowEntry(sources: MapSourcesResponse | undefined): SourceEntry 
   return sources && findEntry(sources, "flow", FLOW)
 }
 
-/** The flow channel: always the `flow` statistic, active when switched on and listed. */
+/** The flow channel, the `flow` statistic when switched on and listed. */
 export function resolveFlow(sources: MapSourcesResponse | undefined, on: boolean): ChannelResolution {
   const entry = flowEntry(sources)
   return on && entry ? { state: "active", ref: FLOW, entry } : { state: "off" }

@@ -166,7 +166,7 @@ export function ColumnsMenu({
   onChange: (hidden: string[]) => void
   size?: Density
   className?: string
-  /** The trigger text, "Attributes" where the columns are PyPSA attributes. */
+  /** The trigger text, Attributes where the columns are PyPSA attributes. */
   label?: string
   labelClassName?: string
 }) {
