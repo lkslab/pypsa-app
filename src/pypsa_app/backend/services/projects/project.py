@@ -441,7 +441,6 @@ def project_response(
         path=project.path,
         workflow_url=project.workflow_url,
         workflow_sha=project.workflow_sha,
-        workflow_ref=project.workflow_ref,
         instance_visible=instance_visible_enabled and project.instance_visible,
         is_personal=project.is_personal,
         effective_role=role,

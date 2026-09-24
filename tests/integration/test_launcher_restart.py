@@ -22,7 +22,7 @@ from tests.integration.conftest import (
     POLL_INTERVAL,
     RUN_TIMEOUT,
     TERMINAL,
-    ensure_workspace,
+    ensure_workflow,
     poll_run,
     stack_health,
     submit_run,
@@ -100,7 +100,7 @@ def test_launcher_restart_reconciles_the_run_and_recovers(
     cleanly, proving the restart neither wedges the launcher nor leaves
     stale state blocking new work.
     """
-    ensure_workspace(api, project)
+    ensure_workflow(api, project)
     run = submit_run(api, project, local_backend_id, "config/config.yaml")
 
     status = poll_run(api, run["id"], until={"RUNNING", *TERMINAL}, timeout=RUN_TIMEOUT)

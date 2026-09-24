@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from pypsa_app.backend.process.command import CLONE_TIMEOUT, GitError, run_git
 from pypsa_app.backend.services.projects.workdir import (
-    has_workflow_clone,
+    has_workflow,
     project_dir,
 )
 from pypsa_app.backend.settings import settings
@@ -54,9 +54,21 @@ class ChangedFile(NamedTuple):
 
 def head_sha(project: Project) -> str | None:
     """HEAD commit SHA of the clone, or None when there is no clone."""
-    if not has_workflow_clone(project):
+    if not has_workflow(project):
         return None
     return _git(project, "rev-parse", "HEAD").stdout.strip()
+
+
+def current_branch(project: Project) -> str | None:
+    """The clone's current branch name, or None when detached or absent.
+
+    `--abbrev-ref HEAD` reads back the literal `HEAD` on a detached checkout,
+    which is not a branch name, so that value maps to None too.
+    """
+    if not has_workflow(project):
+        return None
+    branch = _git(project, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+    return branch if branch and branch != "HEAD" else None
 
 
 def commit_tree_of(project: Project, committish: str) -> str:

@@ -2,7 +2,7 @@
 
 Most tools call the pypsa-app API. The exec tools additionally run commands
 through the executor seam inside the session's project directory, and are hidden
-unless the turn carries both an exec config and a project. create_workspace and
+unless the turn carries both an exec config and a project. clone_workflow and
 list_workflow_configs are the exceptions, since they only call the app's own
 back channel, not unsandboxed exec, so they are hidden only for lack of a
 project.
@@ -34,14 +34,14 @@ from agent.knowledge import Model
 from agent.knowledge_tools import knowledge_toolset
 from agent.plot_tools import plot_toolset
 from agent.policy_tools import policy_toolset
-from agent.project_dir import WORKSPACE_CLONE_TASK_NAME as _WORKSPACE_CLONE_TASK_NAME
-from agent.project_dir import WORKSPACE_NOT_READY_DETAIL as _WORKSPACE_NOT_READY_DETAIL
+from agent.project_dir import WORKFLOW_CLONE_TASK_NAME as _WORKFLOW_CLONE_TASK_NAME
+from agent.project_dir import WORKFLOW_NOT_READY_DETAIL as _WORKFLOW_NOT_READY_DETAIL
 from agent.project_dir import exec_enabled as _exec_enabled
 from agent.project_dir import project_dir_path as _project_dir_path
 from agent.project_dir import project_present as _project_present
 from agent.project_dir import require_project_dir as _require_project_dir
 from agent.project_dir import safe_path as _safe_path
-from agent.project_dir import workspace_not_ready
+from agent.project_dir import workflow_not_ready
 from agent.schemas import ExecConfig
 from agent.skills import skill_descriptions, study_active
 from agent.subagents import dispatch_toolset
@@ -148,7 +148,7 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
     """Tell the model about the session's project working tree.
 
     The working-directory and clone guidance applies whenever a project
-    exists, exec on or off, since create_workspace only queues an app-owned
+    exists, exec on or off, since clone_workflow only queues an app-owned
     clone. The code-execution workflow lines (dispatch, promote,
     attach_figure, the figure guide) only apply when the turn also carries
     an exec config, light mode or study. The .pypsa-app/ artifact-tools
@@ -160,19 +160,13 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
         return ""
     root = _project_dir_path(deps.project)
     workflow = deps.project.workflow_url
-    if workflow:
-        checkout_clause = f"a checkout of {workflow}"
-        empty_clause = (
-            "If the directory is empty, its clone is still materializing in "
-            "the background: tell the user so and end the turn. Do not call "
-            "create_workspace here, it would only re-queue the same clone."
-        )
-    else:
-        checkout_clause = "an unpinned project directory"
-        empty_clause = (
-            "If the directory is empty, call create_workspace to clone and "
-            "pin a workflow into it."
-        )
+    checkout_clause = (
+        f"a checkout of {workflow}" if workflow else "an empty project directory"
+    )
+    empty_clause = (
+        "If the directory is empty, call clone_workflow. It halts the turn "
+        "until the clone lands, or tells you a clone is already in progress."
+    )
     if study_active(deps):
         pypsa_app_clause = (
             " .pypsa-app/ inside it is app state, not workflow content; "
@@ -300,38 +294,36 @@ async def _run_exec(
 _back_channel_error = back_channel_error
 
 
-async def create_workspace_impl(
+async def clone_workflow_impl(
     deps: TurnDeps,
     model: Model | None = None,
-    workflow: str | None = None,
+    url: str | None = None,
     ref: str | None = None,
 ) -> dict[str, Any]:
-    """Clone and pin the project's workflow through the app, in the background."""
-    if model is not None and workflow is not None:
-        return {"error": "pass model or workflow, not both"}
+    """Clone the project's workflow through the app, in the background."""
+    if model is not None and url is not None:
+        return {"error": "pass model or url, not both"}
     try:
         response = await deps.http.post(
-            f"{deps.app_base_url}/api/v1/agent/workspace",
+            f"{deps.app_base_url}/api/v1/agent/workflow",
             headers=_headers(deps),
-            json={"workflow": model or workflow, "ref": ref},
+            json={"workflow": model or url, "ref": ref},
         )
     except httpx.HTTPError as e:
-        return {"error": f"Could not create the workspace: {e}"}
+        return {"error": f"Could not clone the workflow: {e}"}
     if response.is_success:
         body = json_dict(response)
         halt_turn(
             deps,
-            f"monitor {body['monitor_id']} armed on task {_WORKSPACE_CLONE_TASK_NAME}",
+            f"monitor {body['monitor_id']} armed on task {_WORKFLOW_CLONE_TASK_NAME}",
         )
         return body
-    # Only the workspace-exists 409 means a prior call materialized it. Other 409s
-    # (e.g. a pin conflict) must surface as errors, so match its exact phrase.
     detail = _back_channel_error(response)
-    if (
-        response.status_code == HTTPStatus.CONFLICT
-        and "already has a workspace" in detail
-    ):
-        return {"status": "ready"}
+    if response.status_code == HTTPStatus.CONFLICT:
+        if "already has a workflow" in detail:
+            return {"status": "ready"}
+        if "already in progress" in detail:
+            return await workflow_not_ready(deps)
     return {"error": detail}
 
 
@@ -349,9 +341,9 @@ async def list_workflow_configs_impl(deps: TurnDeps) -> dict[str, Any]:
     detail = _back_channel_error(response)
     if (
         response.status_code == HTTPStatus.CONFLICT
-        and detail == _WORKSPACE_NOT_READY_DETAIL
+        and detail == _WORKFLOW_NOT_READY_DETAIL
     ):
-        return await workspace_not_ready(deps)
+        return await workflow_not_ready(deps)
     return {"error": detail}
 
 
@@ -402,9 +394,9 @@ async def _dispatch_run(
     detail = _back_channel_error(response)
     if (
         response.status_code == HTTPStatus.CONFLICT
-        and detail == _WORKSPACE_NOT_READY_DETAIL
+        and detail == _WORKFLOW_NOT_READY_DETAIL
     ):
-        return await workspace_not_ready(deps)
+        return await workflow_not_ready(deps)
     return {"error": detail}
 
 
@@ -709,24 +701,18 @@ async def activate_skill(ctx: RunContext[TurnDeps], skill: str) -> dict[str, Any
 
 
 @core_toolset.tool(prepare=_project_present)
-async def create_workspace(
+async def clone_workflow(
     ctx: RunContext[TurnDeps],
     model: Model | None = None,
-    workflow: str | None = None,
+    url: str | None = None,
     ref: str | None = None,
 ) -> dict[str, Any]:
-    """Clone the project's workflow into the project directory to work on.
+    """Clone a workflow into the project directory.
 
-    Pass model for a supported model matching the study's KB model (e.g.
-    "pypsa-eur"). Pass workflow only for a custom http(s) git URL. model and
-    workflow are mutually exclusive; passing both returns an error and makes
-    no call. Omit both to use the project's pinned workflow, or the app's
-    default workflow when the project has no pin yet. Returns
-    {"status": "pending"} while the clone runs in the background, or
-    {"status": "ready"} when the workspace already exists. Call this before
-    reading or editing files when the checkout is not there yet.
+    Pass model for a supported model id (e.g. "pypsa-eur"), or url for an
+    http(s) git URL, never both. Omit both for the app's default workflow.
     """
-    return await create_workspace_impl(ctx.deps, model, workflow, ref)
+    return await clone_workflow_impl(ctx.deps, model, url, ref)
 
 
 @core_toolset.tool(prepare=_project_present)

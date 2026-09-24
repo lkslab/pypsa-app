@@ -223,9 +223,9 @@ describe("ProjectsListPage in local mode", () => {
 describe("ProjectsListPage new project launcher", () => {
   const NEW_ID = "44444444-4444-4444-4444-444444444444"
 
-  const workspacePosts = () =>
+  const workflowPosts = () =>
     http.requests.filter(
-      (r) => r.method === "POST" && r.path === `/api/v1/projects/${NEW_ID}/workspace`,
+      (r) => r.method === "POST" && r.path === `/api/v1/projects/${NEW_ID}/workflow`,
     )
 
   it("names the project with the lowest free \"Untitled project N\"", async () => {
@@ -260,7 +260,7 @@ describe("ProjectsListPage new project launcher", () => {
     expect(post?.body).toEqual({ name: "Untitled project 1" })
   })
 
-  it("creates only the project and never clones a workspace", async () => {
+  it("creates only the project and never clones a workflow", async () => {
     setup({ agent: "ready" })
     await screen.findByText("Nordics 2040")
 
@@ -269,8 +269,8 @@ describe("ProjectsListPage new project launcher", () => {
     await userEvent.click(screen.getByRole("button", { name: /^new project$/i }))
 
     await waitFor(() => expect(location()).toBe(`/projects/${NEW_ID}`))
-    // No workflow is cloned at creation, so the workspace endpoint is never hit.
-    expect(workspacePosts()).toHaveLength(0)
+    // No workflow is cloned at creation, so the workflow endpoint is never hit.
+    expect(workflowPosts()).toHaveLength(0)
     expect(
       http.requests.filter((r) => r.method === "POST" && r.path === "/api/v1/projects/"),
     ).toHaveLength(1)

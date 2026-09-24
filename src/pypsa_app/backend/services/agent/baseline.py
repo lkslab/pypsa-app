@@ -38,7 +38,7 @@ from pypsa_app.backend.models import Run, RunStatus
 from pypsa_app.backend.referee.bundle import ModelName  # noqa: TC001
 from pypsa_app.backend.services.projects.workdir import (
     baseline_config_relpath,
-    has_workflow_clone,
+    has_workflow,
     project_dir,
     read_baseline_config,
     resolve_workdir_file,
@@ -425,14 +425,14 @@ async def ensure_baseline(
     targets = render_templates(profile.targets, cfg)
 
     if project.path is not None:
-        if not has_workflow_clone(project):
+        if not has_workflow(project):
             msg = "registered project directory is unavailable"
             raise BaselineError(msg)
         workflow = project.path
     elif project.workflow_url:
         workflow = project.workflow_url
     else:
-        msg = "Project has no workflow pinned; call create_workspace first"
+        msg = "Project has no workflow; call clone_workflow first"
         raise BaselineError(msg)
 
     params = RunCreateParams(

@@ -53,9 +53,9 @@ export function RunCard({ entity: run }: { entity: RunResponse }) {
         )}
         <KvRow label="Jobs">{`${run.jobs_finished ?? 0} / ${run.total_job_count ?? "–"}`}</KvRow>
         {run.started_at && <KvRow label="Started">{formatDate(run.started_at)}</KvRow>}
-        {run.git_ref && run.git_sha && (
+        {run.git_sha && (
           <KvRow label="Commit">
-            {`${run.git_ref} @ ${run.git_sha.slice(0, 7)}${run.git_dirty ? " (dirty)" : ""}`}
+            {`${run.git_sha.slice(0, 7)}${run.git_dirty ? " (dirty)" : ""}`}
           </KvRow>
         )}
         <KvRow label="Networks">{`${run.networks.length} imported`}</KvRow>

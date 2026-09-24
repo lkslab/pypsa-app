@@ -20,7 +20,7 @@ from tests.integration.conftest import (
     TERMINAL,
     TOOL_TIMEOUT,
     create_session,
-    ensure_workspace,
+    ensure_workflow,
     poll_run,
     run_turn,
     submit_run,
@@ -39,7 +39,7 @@ def test_shell_tool_writes_and_reads_back_through_the_workdir(
     api: httpx.Client, project: dict[str, Any]
 ) -> None:
     """`!shell` drives `run_shell`, and its output lands in the real workdir."""
-    ensure_workspace(api, project)
+    ensure_workflow(api, project)
     session = create_session(api, project["id"])
     marker = f"probe-{uuid4().hex[:8]}"
 
@@ -79,7 +79,7 @@ def test_dry_run_reports_the_workflow_dag_confined_to_the_workdir(
     quickly. `DRYRUN_TIMEOUT` is just a generous ceiling for the turn's own
     machinery, not a second pixi solve.
     """
-    ensure_workspace(api, project)
+    ensure_workflow(api, project)
     run = submit_run(api, project, local_backend_id, "config/config.yaml")
     run_status = poll_run(api, run["id"], until=TERMINAL, timeout=RUN_TIMEOUT)
     assert run_status == "COMPLETED", run_status
@@ -111,7 +111,7 @@ def test_sandbox_hides_app_state_and_sibling_projects(
     api: httpx.Client, project: dict[str, Any], sandboxed_stack: None
 ) -> None:
     """A tool-call sandbox sees its own workdir, not `.pypsa-app/` or other projects."""
-    ensure_workspace(api, project)
+    ensure_workflow(api, project)
 
     created = api.post("/api/v1/projects/", json={"name": f"it-{uuid4().hex[:8]}"})
     assert created.status_code == 201, created.text
@@ -142,7 +142,7 @@ def test_sandbox_env_and_network_are_isolated(
     api: httpx.Client, project: dict[str, Any], sandboxed_stack: None
 ) -> None:
     """No app secrets in the guest env, and no route to the public internet."""
-    ensure_workspace(api, project)
+    ensure_workflow(api, project)
     session = create_session(api, project["id"])
 
     turn = run_turn(
@@ -164,7 +164,7 @@ def test_python_tool_writes_land_on_host_with_default_mode(
     api: httpx.Client, project: dict[str, Any], sandboxed_stack: None
 ) -> None:
     """A `!python` write reaches the host workdir with the default file mode."""
-    ensure_workspace(api, project)
+    ensure_workflow(api, project)
     session = create_session(api, project["id"])
     marker = f"from-python-{uuid4().hex[:8]}"
     script = (

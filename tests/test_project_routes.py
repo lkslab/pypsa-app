@@ -7,6 +7,7 @@ asserted through HTTP like the other resources. Anonymous gets 401, pending gets
 
 import json
 import logging
+import threading
 import uuid
 from datetime import timedelta
 from pathlib import Path
@@ -39,12 +40,14 @@ from pypsa_app.backend.services.projects.workdir import (
     report_file_path,
     write_report_file,
 )
-from pypsa_app.backend.services.projects.workspace import (
-    clone_workspace,
+from pypsa_app.backend.services.projects.workflow import (
+    WORKFLOW_CLONE_TAG,
+    clone_workflow,
     default_workflow_url,
-    record_workspace_failure,
+    project_tag,
 )
 from pypsa_app.backend.settings import settings
+from pypsa_app.backend.tasks import flows as flows_module
 from pypsa_app.backend.workflow_catalog import CATALOG
 from tests.helpers.git import git
 from tests.helpers.networks import add_network as _add_network_row
@@ -146,7 +149,7 @@ def test_create_leaves_an_app_dir_with_no_workflow_clone(
 ) -> None:
     """A provisioned project's `.pypsa-app/` container exists the moment the row
     does, with no clone needed, so the assistant's artifacts work before any
-    workspace is materialized.
+    workflow is cloned.
     """
     client = TestClient(app)
 
@@ -162,7 +165,7 @@ def test_create_leaves_an_app_dir_with_no_workflow_clone(
     assert json.loads(identity.read_text())["project_id"] == project_id
 
     assert not (workdir / ".git").exists()
-    status = client.get(f"/projects/{project_id}/workspace")
+    status = client.get(f"/projects/{project_id}/workflow")
     assert status.status_code == 200
     assert status.json()["status"] == "absent"
 
@@ -726,7 +729,7 @@ def test_promote_route_appends_the_path_to_an_unsupported_suffix(
     assert "got: results/notes.txt" in res.json()["detail"]
 
 
-def test_create_workspace_with_empty_body_falls_back_to_the_default_workflow(
+def test_clone_workflow_with_empty_body_falls_back_to_the_default_workflow(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     owner = add_user(db)
@@ -741,26 +744,25 @@ def test_create_workspace_with_empty_body_falls_back_to_the_default_workflow(
 
     monkeypatch.setattr(projects_module, "queue_task", fake_queue_task)
 
-    res = TestClient(app).post(f"/projects/{project.id}/workspace", json={})
+    res = TestClient(app).post(f"/projects/{project.id}/workflow", json={})
 
     assert res.status_code == 202, res.text
     assert calls == [
         {
-            "label": "Workspace clone",
+            "label": "Workflow clone",
+            "tags": [WORKFLOW_CLONE_TAG, project_tag(project.id)],
             "project_id": str(project.id),
-            "workflow_url": default_workflow_url(),
+            "url": default_workflow_url(),
             "ref": CATALOG["pypsa-eur"].pinned_ref,
         }
     ]
-    # The pin lands at request time, not once the (never-run, here) clone
-    # finishes: the agent's narration keys on this field for the whole
-    # materializing window.
+    # Nothing lands on the row until an actual clone completes (the stub
+    # above never runs the flow), so the project stays unpinned meanwhile.
     db.refresh(project)
-    assert project.workflow_url == default_workflow_url()
-    assert project.workflow_ref == CATALOG["pypsa-eur"].pinned_ref
+    assert project.workflow_url is None
 
 
-def test_create_workspace_with_explicit_workflow_and_no_ref_queues_ref_none(
+def test_clone_workflow_with_explicit_workflow_and_no_ref_queues_ref_none(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """default_workflow_ref only fills in for the fallback-to-default-repo case."""
@@ -777,47 +779,104 @@ def test_create_workspace_with_explicit_workflow_and_no_ref_queues_ref_none(
     monkeypatch.setattr(projects_module, "queue_task", fake_queue_task)
 
     res = TestClient(app).post(
-        f"/projects/{project.id}/workspace",
+        f"/projects/{project.id}/workflow",
         json={"workflow": "https://example.com/study.git"},
     )
 
     assert res.status_code == 202, res.text
     assert calls == [
         {
-            "label": "Workspace clone",
+            "label": "Workflow clone",
+            "tags": [WORKFLOW_CLONE_TAG, project_tag(project.id)],
             "project_id": str(project.id),
-            "workflow_url": "https://example.com/study.git",
+            "url": "https://example.com/study.git",
             "ref": None,
         }
     ]
 
 
-def test_create_workspace_second_post_with_a_different_url_is_a_pin_conflict(
+def test_clone_workflow_on_a_registered_project_is_409(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    """A registered project runs its own checkout in place; the app must
+    never clone into a directory that belongs to the user."""
+    owner = add_user(db)
+    project = add_project(db, owner)
+    project.path = str(tmp_path / "checkout")
+    db.commit()
+    authenticate_as(app, owner)
+
+    res = TestClient(app).post(
+        f"/projects/{project.id}/workflow",
+        json={"workflow": "https://example.com/study.git"},
+    )
+
+    assert res.status_code == 409, res.text
+    assert "own checkout" in res.json()["detail"]
+
+
+@pytest.mark.prefect
+def test_clone_workflow_second_post_once_ready_is_409(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     owner = add_user(db)
     project = add_project(db, owner)
     authenticate_as(app, owner)
 
-    async def fake_queue_task(flow, *, owner, db, **kwargs):
-        return TaskQueuedResponse(task_id="fake-task-id", status_url="/fake")
+    def fake_clone_repo(_url: str, dest: Path, _ref: str | None = None) -> None:
+        _init_git_repo(dest)
 
-    monkeypatch.setattr(projects_module, "queue_task", fake_queue_task)
+    monkeypatch.setattr(workdir_git, "clone_repo", fake_clone_repo)
+    project_id = project.id
+
+    clone_workflow(project_id=project_id, url="https://example.com/study.git", ref=None)
     client = TestClient(app)
 
-    first = client.post(f"/projects/{project.id}/workspace", json={})
-    assert first.status_code == 202, first.text
-
-    # The clone is still pending (the stub above never runs it), so the
-    # project isn't "ready" yet, but the first POST already pinned a url;
-    # a second POST for a different one must not silently re-queue it.
-    second = client.post(
-        f"/projects/{project.id}/workspace",
+    res = client.post(
+        f"/projects/{project.id}/workflow",
         json={"workflow": "https://github.com/other/repo"},
     )
 
+    assert res.status_code == 409, res.text
+    assert "already has a workflow" in res.json()["detail"]
+
+
+@pytest.mark.prefect
+def test_clone_workflow_post_while_cloning_is_a_conflict(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = add_user(db)
+    project = add_project(db, owner)
+    authenticate_as(app, owner)
+
+    started = threading.Event()
+    release = threading.Event()
+
+    def slow_clone(**_kwargs: object) -> str:
+        started.set()
+        release.wait(timeout=10)
+        return "deadbeef"
+
+    monkeypatch.setattr(flows_module, "clone_workflow", slow_clone)
+    client = TestClient(app)
+
+    try:
+        first = client.post(
+            f"/projects/{project.id}/workflow",
+            json={"workflow": "https://example.com/study.git"},
+        )
+        assert first.status_code == 202, first.text
+        assert started.wait(timeout=10)
+
+        second = client.post(
+            f"/projects/{project.id}/workflow",
+            json={"workflow": "https://example.com/study.git"},
+        )
+    finally:
+        release.set()
+
     assert second.status_code == 409, second.text
-    assert "already pinned to a different workflow" in second.json()["detail"]
+    assert "already in progress" in second.json()["detail"]
 
 
 def _init_git_repo(dest: Path) -> None:
@@ -828,42 +887,8 @@ def _init_git_repo(dest: Path) -> None:
     (dest / ".git" / "info" / "exclude").write_text(".pypsa-app/\n")
 
 
-def test_a_successful_clone_clears_a_stale_error_and_wins_over_a_late_failure(
-    db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A stale error from a previous attempt must not survive a clone that
-    lands, and a failure recorded after the fact (e.g. a race between the
-    flow's own failure path and a concurrent success) must not stamp an
-    error onto an otherwise-ready workspace."""
-    owner = add_user(db)
-    project = add_project(db, owner)
-    project.workflow_url = "https://example.com/study.git"
-    project.workspace_error = "stale error from a previous attempt"
-    db.commit()
-
-    def fake_clone_repo(_url: str, dest: Path, _ref: str | None = None) -> None:
-        _init_git_repo(dest)
-
-    monkeypatch.setattr(workdir_git, "clone_repo", fake_clone_repo)
-
-    sha = clone_workspace(
-        project_id=project.id, workflow_url=project.workflow_url, ref=None
-    )
-    assert sha
-
-    db.refresh(project)
-    assert project.workflow_sha == sha
-    assert project.workspace_error is None
-
-    # A landed clone always wins, a late failure record racing behind it is
-    # dropped rather than stamping a stale error onto a ready workspace.
-    record_workspace_failure(project.id, "late failure, arrived after the clone")
-    db.refresh(project)
-    assert project.workspace_error is None
-
-
 @pytest.mark.prefect
-def test_create_workspace_clone_failure_leaves_the_pin_and_records_the_error(
+def test_clone_workflow_failure_reports_failed_with_nothing_persisted(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     owner = add_user(db)
@@ -878,62 +903,30 @@ def test_create_workspace_clone_failure_leaves_the_pin_and_records_the_error(
     client = TestClient(app)
 
     res = client.post(
-        f"/projects/{project.id}/workspace",
+        f"/projects/{project.id}/workflow",
         json={"workflow": "https://example.invalid/study.git"},
     )
     assert res.status_code == 202, res.text
 
-    def _failure_recorded() -> bool | None:
-        with new_session() as session:
-            refreshed = session.get(Project, project.id)
-            if refreshed is not None and refreshed.workspace_error is not None:
-                return True
-            return None
+    def _status() -> dict | None:
+        status = client.get(f"/projects/{project.id}/workflow")
+        body = status.json()
+        return body if body["status"] == "failed" else None
 
-    wait_for(
-        _failure_recorded,
-        timeout=20,
-        interval=0.05,
-        message="the failed clone never recorded an error",
+    body = wait_for(
+        _status, timeout=20, interval=0.05, message="the failed clone never reported"
     )
+    assert body["error"] == "repository not found"
 
-    # The pin stays, a retry must pass the same url or none, not a fresh one.
+    # Nothing ever wrote to the row: clone_workflow raises before its own
+    # write step, so a failed attempt leaves the project exactly as it was.
     db.refresh(project)
-    assert project.workflow_url == "https://example.invalid/study.git"
-
-    status = client.get(f"/projects/{project.id}/workspace")
-    assert status.status_code == 200, status.text
-    assert status.json()["status"] == "failed"
-    assert status.json()["error"] == "repository not found"
-
-
-def test_create_workspace_second_post_with_a_different_url_is_a_conflict_while_failed(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    owner = add_user(db)
-    project = add_project(db, owner)
-    project.workflow_url = "https://example.invalid/study.git"
-    project.workspace_error = "repository not found"
-    db.commit()
-    authenticate_as(app, owner)
-
-    async def fake_queue_task(flow, *, owner, db, **kwargs):
-        return TaskQueuedResponse(task_id="fake-task-id", status_url="/fake")
-
-    monkeypatch.setattr(projects_module, "queue_task", fake_queue_task)
-    client = TestClient(app)
-
-    res = client.post(
-        f"/projects/{project.id}/workspace",
-        json={"workflow": "https://example.com/other/repo.git"},
-    )
-
-    assert res.status_code == 409, res.text
-    assert "already pinned to a different workflow" in res.json()["detail"]
+    assert project.workflow_url is None
+    assert project.workflow_sha is None
 
 
 @pytest.mark.prefect
-def test_create_workspace_retry_clears_the_error_then_lands_ready(
+def test_clone_workflow_retry_after_a_failure_lands_ready(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     owner = add_user(db)
@@ -953,47 +946,37 @@ def test_create_workspace_retry_clears_the_error_then_lands_ready(
     client = TestClient(app)
 
     first = client.post(
-        f"/projects/{project.id}/workspace",
+        f"/projects/{project.id}/workflow",
         json={"workflow": "https://example.invalid/study.git"},
     )
     assert first.status_code == 202, first.text
 
     def _failed() -> bool | None:
-        with new_session() as session:
-            refreshed = session.get(Project, project.id)
-            if refreshed is not None and refreshed.workspace_error is not None:
-                return True
-            return None
+        status = client.get(f"/projects/{project.id}/workflow")
+        return True if status.json()["status"] == "failed" else None
 
-    wait_for(
-        _failed, timeout=20, interval=0.05, message="clone never recorded a failure"
+    wait_for(_failed, timeout=20, interval=0.05, message="clone never reported failed")
+
+    retry = client.post(
+        f"/projects/{project.id}/workflow",
+        json={"workflow": "https://example.invalid/study.git"},
     )
-
-    # No url reuses the pin and clears the error.
-    retry = client.post(f"/projects/{project.id}/workspace", json={})
     assert retry.status_code == 202, retry.text
 
-    status = client.get(f"/projects/{project.id}/workspace")
-    assert status.json()["error"] is None
-    assert status.json()["status"] in ("absent", "ready")
-
     def _ready() -> bool | None:
-        with new_session() as session:
-            refreshed = session.get(Project, project.id)
-            if refreshed is not None and refreshed.workflow_sha is not None:
-                return True
-            return None
+        status = client.get(f"/projects/{project.id}/workflow")
+        return True if status.json()["status"] == "ready" else None
 
     wait_for(
         _ready, timeout=20, interval=0.05, message="the retried clone never landed"
     )
 
-    final = client.get(f"/projects/{project.id}/workspace")
+    final = client.get(f"/projects/{project.id}/workflow")
     assert final.json()["status"] == "ready"
     assert final.json()["error"] is None
 
 
-def test_create_workspace_queue_task_failure_records_the_error_and_reports_failed(
+def test_clone_workflow_queue_task_failure_is_a_500_with_nothing_persisted(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     owner = add_user(db)
@@ -1008,63 +991,16 @@ def test_create_workspace_queue_task_failure_records_the_error_and_reports_faile
     client = TestClient(app, raise_server_exceptions=False)
 
     res = client.post(
-        f"/projects/{project.id}/workspace",
+        f"/projects/{project.id}/workflow",
         json={"workflow": "https://example.invalid/study.git"},
     )
     assert res.status_code == 500, res.text
 
     db.refresh(project)
-    assert project.workflow_url == "https://example.invalid/study.git"
-    # sanitize_task_error: a bare RuntimeError carries no client-facing text.
-    assert project.workspace_error == "An unexpected error occurred"
+    assert project.workflow_url is None
 
-    status = client.get(f"/projects/{project.id}/workspace")
-    assert status.json()["status"] == "failed"
-    assert status.json()["error"] == "An unexpected error occurred"
-
-
-def test_create_workspace_requeue_uses_the_pinned_ref_not_the_request_ref(
-    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    owner = add_user(db)
-    project = add_project(db, owner)
-    authenticate_as(app, owner)
-
-    calls: list[dict] = []
-
-    async def fake_queue_task(flow, *, owner, db, **kwargs):
-        calls.append(kwargs)
-        return TaskQueuedResponse(task_id="fake-task-id", status_url="/fake")
-
-    monkeypatch.setattr(projects_module, "queue_task", fake_queue_task)
-    client = TestClient(app)
-
-    first = client.post(
-        f"/projects/{project.id}/workspace",
-        json={"workflow": "https://example.com/study.git", "ref": "release-v1"},
-    )
-    assert first.status_code == 202, first.text
-
-    # The clone never actually ran (queue_task is stubbed), so the row is
-    # still pinned but not ready. A retry with an empty body must queue the
-    # ref recorded on the pin, not the (missing) ref from this request.
-    second = client.post(f"/projects/{project.id}/workspace", json={})
-
-    assert second.status_code == 202, second.text
-    assert calls == [
-        {
-            "label": "Workspace clone",
-            "project_id": str(project.id),
-            "workflow_url": "https://example.com/study.git",
-            "ref": "release-v1",
-        },
-        {
-            "label": "Workspace clone",
-            "project_id": str(project.id),
-            "workflow_url": "https://example.com/study.git",
-            "ref": "release-v1",
-        },
-    ]
+    status = client.get(f"/projects/{project.id}/workflow")
+    assert status.json()["status"] == "absent"
 
 
 def test_browse_of_a_non_absolute_path_is_a_422(app: FastAPI) -> None:

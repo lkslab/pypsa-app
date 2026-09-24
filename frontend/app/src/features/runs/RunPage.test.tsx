@@ -94,7 +94,6 @@ const run = (overrides: Partial<typeof RUN> = {}) => ({
   workflow: "pypsa-eur",
   status: "RUNNING" as const,
   started_at: "2026-01-01T00:00:00Z",
-  git_ref: "main",
   git_sha: "abcdef1234",
   backend: { id: "b1", name: "cluster", is_active: true },
   jobs_finished: 1,

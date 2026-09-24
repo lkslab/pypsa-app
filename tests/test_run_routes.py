@@ -420,7 +420,7 @@ def _add_hpc_backend(db: Session) -> SnakedispatchBackend:
 def add_pinned_project(db: Session, owner: User, workflow_url: str) -> Project:
     """A provisioned project pinned to ``workflow_url``, with a marker clone on disk.
 
-    Only ``has_workflow_clone``'s presence check needs satisfying here, not a
+    Only ``has_workflow``'s presence check needs satisfying here, not a
     real git repository — the flow's own git operations on this empty ``.git``
     are exactly what makes the FAILED-fast tests below fail fast.
     """

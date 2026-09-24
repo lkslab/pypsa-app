@@ -63,16 +63,27 @@ def _record_owner(db: Session, task_id: str, user_id: UUID, label: str) -> None:
 
 
 async def queue_task(
-    flow: Flow[Any, Any], *, owner: User, db: Session, label: str, **kwargs: object
+    flow: Flow[Any, Any],
+    *,
+    owner: User,
+    db: Session,
+    label: str,
+    tags: Sequence[str] = (),
+    **kwargs: object,
 ) -> TaskQueuedResponse:
     """Submit ``flow`` for ``owner`` and return the standard queued response.
 
     ``label`` names the task for the owner (e.g. in a task listing) and is
-    never passed to the flow itself.
+    never passed to the flow itself. ``tags`` ride the flow run itself, so a
+    status poll that has no task id to hand (workflow-clone status) can find
+    the latest matching run instead.
     """
     try:
         flow_run = await arun_deployment(
-            f"{flow.name}/{DEPLOYMENT_NAME}", parameters=dict(kwargs), timeout=0
+            f"{flow.name}/{DEPLOYMENT_NAME}",
+            parameters=dict(kwargs),
+            tags=list(tags),
+            timeout=0,
         )
     except (ObjectNotFound, httpx.ConnectError) as e:
         # Two startup windows, both retryable rather than a 500: the serve loop

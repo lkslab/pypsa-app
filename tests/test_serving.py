@@ -19,8 +19,7 @@ _REAL_LOCAL_PREFECT_START = serving.LocalPrefect.start
 
 # Prefect derives a deployment's flow name from the function name.
 EXPECTED_FLOW_NAMES = {
-    "create-workspace-flow",
-    "register-cloned-workflow-flow",
+    "clone-workflow-flow",
     "import-network-from-file-flow",
     "import-network-from-url-flow",
     "regenerate-figure-flow",

@@ -430,19 +430,19 @@ class AgentNetworkQueryResponse(BaseModel):
     views: list[str]
 
 
-class AgentWorkspaceCreate(BaseModel):
-    """Create the session project's workspace, cloning ``workflow`` at ``ref``.
+class AgentWorkflowClone(BaseModel):
+    """Clone ``workflow`` at ``ref`` into the session project's workdir.
 
     ``workflow`` accepts a catalog model id or an http(s) git URL (unambiguous
-    since a URL has a scheme). A null value falls back to the project's pinned
-    workflow, or the app's default workflow when the project has no pin yet.
+    since a URL has a scheme). A null value falls back to the app's default
+    workflow.
     """
 
     workflow: str | None = None
     ref: str | None = None
 
 
-class AgentWorkspaceCreatedResponse(BaseModel):
+class AgentWorkflowClonedResponse(BaseModel):
     status: Literal["pending"] = "pending"
     task_id: str
     monitor_id: UUID

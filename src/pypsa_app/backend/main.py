@@ -37,7 +37,6 @@ from pypsa_app.backend.api.routes import (
     runs,
     tasks,
     version,
-    workflows,
 )
 from pypsa_app.backend.api.routes import settings as settings_routes
 from pypsa_app.backend.auth import session
@@ -353,9 +352,6 @@ def _include_routers(app: FastAPI, settings: Settings) -> None:
     api.include_router(plots.router, prefix=f"{API_V1_PREFIX}/plots", tags=["plots"])
     api.include_router(
         version.router, prefix=f"{API_V1_PREFIX}/version", tags=["version"]
-    )
-    api.include_router(
-        workflows.router, prefix=f"{API_V1_PREFIX}/workflows", tags=["workflows"]
     )
     api.include_router(tasks.router, prefix=f"{API_V1_PREFIX}/tasks", tags=["tasks"])
     # Instance-wide, admin-gated (SYSTEM_MANAGE). Local mode reaches it through

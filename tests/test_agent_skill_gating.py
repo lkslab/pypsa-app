@@ -26,7 +26,7 @@ STUDY_TOOLS = {
     "get_baseline",
 }
 
-ALWAYS_ON_TOOLS = {"list_networks", "create_workspace", "save_report", "read_report"}
+ALWAYS_ON_TOOLS = {"list_networks", "clone_workflow", "save_report", "read_report"}
 
 
 @pytest.fixture

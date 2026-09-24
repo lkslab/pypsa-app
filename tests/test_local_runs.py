@@ -87,7 +87,7 @@ def _project(db: Session, **kwargs: object) -> Project:
 
 def _materialize_clone(project: Project, origin: Path) -> None:
     """Clone ``origin`` into the project's workdir, standing in for the
-    workspace-creation step a real run now requires before submission."""
+    workflow-clone step a real run now requires before submission."""
     workdir = project_dir(project)
     workdir.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(
