@@ -110,8 +110,6 @@ test("a run launched from a new project reaches completed", async ({ page }) => 
 
   // The Overview's run row opens the same run page a direct link would - drive
   // it through the row once here, since the other test just proves the URL.
-  // The sidebar dropped its own Runs category, so the row lives on the
-  // Overview page now.
   await page.goto(`/projects/${projectId}`)
   await page.getByRole("main").last().getByRole("button", { name: "config.yaml" }).click()
 

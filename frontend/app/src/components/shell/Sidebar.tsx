@@ -231,12 +231,6 @@ export function Sidebar() {
           <SidebarMenuItem>
             <div className="flex items-center gap-1 group-data-[collapsible=icon]:flex-col">
               <LogoLink />
-              <span
-                aria-hidden
-                className="text-muted-foreground group-data-[collapsible=icon]:hidden"
-              >
-                /
-              </span>
               <ProjectSwitcher expanded={expanded} />
             </div>
           </SidebarMenuItem>

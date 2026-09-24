@@ -1,8 +1,8 @@
 /**
  * The bare project route, and the target of the /overview workspace page: the
  * project's title, description, key-value details (Workflow, Role) and the
- * controls to grow it, plus a Recent runs section — the first five of the
- * project's runs, newest first — one screen above the workspace tabs.
+ * controls to grow it, plus a Recent runs section (the first five, newest
+ * first) one screen above the workspace tabs.
  */
 import { type ReactNode, useState } from "react"
 import { MessageSquare, Upload } from "lucide-react"

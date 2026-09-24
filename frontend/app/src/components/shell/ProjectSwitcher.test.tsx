@@ -67,6 +67,16 @@ function renderSwitcher(expanded = true, initialPath = "/projects/A") {
 const path = () => screen.getByTestId("path").textContent
 
 describe("ProjectSwitcher on a project route", () => {
+  it("renders nothing, including no separator, while the project lookup is pending", async () => {
+    useWorkspaceLayout.setState({ currentProjectId: "A", recentProjects: ["B"] })
+    renderSwitcher()
+
+    expect(screen.queryByText("/")).not.toBeInTheDocument()
+
+    expect(await screen.findByRole("button", { name: "Alpha" })).toBeInTheDocument()
+    expect(screen.getByText("/")).toBeInTheDocument()
+  })
+
   it("reads the project's name on the name button", async () => {
     useWorkspaceLayout.setState({ currentProjectId: "A", recentProjects: ["B"] })
     renderSwitcher()

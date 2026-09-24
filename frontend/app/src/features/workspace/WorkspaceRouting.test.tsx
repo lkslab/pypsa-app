@@ -130,7 +130,8 @@ describe("workspace page routing", () => {
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/projects/A/runs/r1"))
     // The run page chunk loads lazily, so the previous overview stays on
-    // screen behind the Suspense boundary until it resolves.
+    // screen behind the Suspense boundary until it resolves. AUTH disables
+    // runs, so the run page settles on this state rather than the run itself.
     expect(await screen.findByText("Runs unavailable")).toBeInTheDocument()
     expect(screen.queryByRole("heading", { name: "Alpha" })).not.toBeInTheDocument()
 
