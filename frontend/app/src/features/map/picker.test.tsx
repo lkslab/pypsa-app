@@ -7,14 +7,14 @@ const GROUPS: PickerGroup[] = [
   {
     label: "Statistics",
     items: [
-      { ref: { kind: "statistic", name: "opt" }, label: "Optimal capacity", unit: "MW", timeVarying: false, locked: false },
-      { ref: { kind: "statistic", name: "flow" }, label: "Flow", unit: null, timeVarying: true, locked: false },
-      { ref: { kind: "statistic", name: "cost" }, label: "Cost", unit: "EUR", timeVarying: false, locked: true },
+      { ref: { kind: "statistic", name: "opt" }, label: "Optimal capacity", unit: "MW", timeVarying: false },
+      { ref: { kind: "statistic", name: "flow" }, label: "Flow", unit: null, timeVarying: true },
+      { ref: { kind: "statistic", name: "cost" }, label: "Cost", unit: "EUR", timeVarying: false },
     ],
   },
   {
     label: "Bus columns",
-    items: [{ ref: { kind: "column", component: "Bus", name: "x" }, label: "X", unit: null, timeVarying: false, locked: false }],
+    items: [{ ref: { kind: "column", component: "Bus", name: "x" }, label: "X", unit: null, timeVarying: false }],
   },
 ]
 
@@ -52,16 +52,13 @@ describe("SourcePicker", () => {
     expect(screen.getByLabelText("time-varying")).toBeInTheDocument()
   })
 
-  it("marks a locked item disabled, showing the lock hint, and clicking it does not fire onChange", () => {
-    const { onChange } = renderPicker()
-    const lockedOption = screen.getByRole("option", { name: /Cost/ })
-    expect(lockedOption).toBeDisabled()
-    expect(screen.getByText("needs a solve")).toBeInTheDocument()
-    lockedOption.click()
-    expect(onChange).not.toHaveBeenCalled()
+  it("renders no disabled rows and no needs-a-solve hint", () => {
+    renderPicker()
+    for (const option of screen.getAllByRole("option")) expect(option).toBeEnabled()
+    expect(screen.queryByText(/needs a solve/)).not.toBeInTheDocument()
   })
 
-  it("fires onChange with the item's ref when a non-locked item is clicked", () => {
+  it("fires onChange with the item's ref when an item is clicked", () => {
     const { onChange } = renderPicker()
     screen.getByRole("option", { name: /Optimal capacity/ }).click()
     expect(onChange).toHaveBeenCalledWith({ kind: "statistic", name: "opt" })
@@ -85,8 +82,4 @@ describe("SourcePicker", () => {
     expect(screen.getByRole("option", { name: /None/ })).toHaveAttribute("aria-selected", "true")
   })
 
-  it("never hides a locked item", () => {
-    renderPicker()
-    expect(screen.getByRole("option", { name: /Cost/ })).toBeInTheDocument()
-  })
 })

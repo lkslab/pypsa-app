@@ -58,8 +58,7 @@ export default function MapView({ networkId }: { networkId: string }) {
   const { colorFor, nameFor } = useCarrierColors(networkId)
   const isDark = useIsDark()
 
-  const hasResults = metrics?.has_results ?? false
-  const encoding = useMapEncoding(sources, hasResults)
+  const encoding = useMapEncoding(sources)
   const {
     resolutions,
     pie,
@@ -69,7 +68,6 @@ export default function MapView({ networkId }: { networkId: string }) {
     busColormap,
     branchColormap,
     timeVarying,
-    locked,
     framesEnabled,
     onChannel,
     onPie,
@@ -290,7 +288,7 @@ export default function MapView({ networkId }: { networkId: string }) {
       </div>
 
       {timeVarying && (
-        <TimeStrip key={networkId} axis={axis} value={live} onChange={setLive} onCommit={onCommit} locked={locked} />
+        <TimeStrip key={networkId} axis={axis} value={live} onChange={setLive} onCommit={onCommit} />
       )}
     </div>
   )

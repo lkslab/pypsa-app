@@ -15,7 +15,6 @@ function entry(overrides: Partial<SourceEntry> & { name: string }): SourceEntry 
     dtype: "numeric",
     signed: false,
     time_varying: false,
-    needs_results: false,
     location: "statistic",
     aggregation: null,
     default: null,
@@ -24,12 +23,11 @@ function entry(overrides: Partial<SourceEntry> & { name: string }): SourceEntry 
 }
 
 const SOURCES: MapSourcesResponse = {
-  has_results: true,
   statistics: {
     bus: [entry({ name: "optimal_capacity" })],
     branch: [entry({ name: "flow", time_varying: true })],
   },
-  columns: {
+  attributes: {
     Bus: [entry({ name: "v_nom" })],
     Line: [entry({ name: "s_nom" })],
   },
@@ -82,17 +80,6 @@ describe("EncodingChips", () => {
     expect(chip).toHaveClass("text-muted-foreground")
   })
 
-  it("shows a lock glyph on a locked chip", () => {
-    const lockedSources: MapSourcesResponse = {
-      ...SOURCES,
-      has_results: false,
-      statistics: { ...SOURCES.statistics, bus: [entry({ name: "optimal_capacity", needs_results: true })] },
-    }
-    const res = resolveChannel(lockedSources, "size", { kind: "statistic", name: "optimal_capacity" })
-    render(<EncodingChips sources={lockedSources} resolutions={{ ...OFF, size: res }} onChannel={vi.fn()} />)
-    expect(screen.getByLabelText("needs a solve")).toBeInTheDocument()
-  })
-
   it("picking a source from a chip's picker calls onChannel with the parsed ref and closes the chip popover", async () => {
     const onChannel = vi.fn()
     render(<EncodingChips sources={SOURCES} resolutions={OFF} onChannel={onChannel} />)
@@ -102,18 +89,6 @@ describe("EncodingChips", () => {
 
     expect(onChannel).toHaveBeenCalledWith("size", { kind: "column", component: "Bus", name: "v_nom" })
     await waitFor(() => expect(screen.queryByRole("listbox")).not.toBeInTheDocument())
-  })
-
-  it("disables a locked entry in the chip's picker", async () => {
-    const lockedSources: MapSourcesResponse = {
-      ...SOURCES,
-      has_results: false,
-      statistics: { ...SOURCES.statistics, bus: [entry({ name: "optimal_capacity", needs_results: true })] },
-    }
-    render(<EncodingChips sources={lockedSources} resolutions={OFF} onChannel={vi.fn()} />)
-
-    await userEvent.click(screen.getByRole("button", { name: "Size" }))
-    expect(await screen.findByRole("option", { name: /Optimal Capacity/ })).toBeDisabled()
   })
 
   it("renders the Size, Width and Flow chips only", () => {
@@ -208,18 +183,6 @@ describe("MoreEditor", () => {
 
   it("shows no colormap select when the bus color channel is off", async () => {
     render(<MoreEditor {...moreProps({ resolutions: OFF })} />)
-    await openMore()
-    expect(screen.queryByRole("combobox", { name: /colormap/i })).not.toBeInTheDocument()
-  })
-
-  it("shows no colormap select when the bus color channel is locked", async () => {
-    const lockedSources: MapSourcesResponse = {
-      ...SOURCES,
-      has_results: false,
-      statistics: { ...SOURCES.statistics, bus: [entry({ name: "optimal_capacity", needs_results: true })] },
-    }
-    const res = resolveChannel(lockedSources, "buscolor", { kind: "statistic", name: "optimal_capacity" })
-    render(<MoreEditor {...moreProps({ sources: lockedSources, resolutions: { ...OFF, buscolor: res } })} />)
     await openMore()
     expect(screen.queryByRole("combobox", { name: /colormap/i })).not.toBeInTheDocument()
   })

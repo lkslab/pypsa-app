@@ -7,7 +7,7 @@
  * user pans, clicks or hovers the map to see live changes.
  */
 import { useEffect, useState } from "react"
-import { Lock, SlidersHorizontal, X } from "lucide-react"
+import { SlidersHorizontal, X } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
@@ -67,8 +67,7 @@ const formatScale = (scale: number) => (scale < 1 ? scale.toFixed(2) : scale.toF
 
 /**
  * A channel's picker trigger: a pill showing the channel name, plus the
- * resolved source's label once one is chosen and a lock glyph when it needs
- * a solve. Its own popover is ordinary - picking a source applies
+ * resolved source's label once one is chosen. Its own popover is ordinary - picking a source applies
  * immediately and closes it.
  */
 function ChannelPickerTrigger({
@@ -80,8 +79,7 @@ function ChannelPickerTrigger({
   const [open, setOpen] = useState(false)
   const res = resolutions[channel]
   const label = channelLabel(res)
-  const locked = res.state === "locked"
-  const value = res.state === "locked" || res.state === "active" ? res.ref : null
+  const value = res.state === "active" ? res.ref : null
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -96,7 +94,6 @@ function ChannelPickerTrigger({
       >
         {CHANNEL_LABEL[channel]}
         {label !== null && <span>{" – "}{label}</span>}
-        {locked && <Lock className="size-3" aria-label="needs a solve" />}
       </PopoverTrigger>
       <PopoverContent align="start" className="w-64 p-1">
         <SourcePicker

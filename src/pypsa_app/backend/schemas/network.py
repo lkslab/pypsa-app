@@ -247,18 +247,16 @@ class SourceEntry(BaseModel):
     signed: bool
     time_varying: bool
     aggregation: Literal["sum", "mean"] | None
-    needs_results: bool
 
 
 class MapSourcesResponse(BaseModel):
-    """The whole map source catalog for one network: statistics plus columns.
+    """The whole map source catalog for one network: statistics plus attributes.
 
     See `services.map.catalog.network_map_sources`.
     """
 
-    has_results: bool
     statistics: dict[str, list[SourceEntry]]
-    columns: dict[str, list[SourceEntry]]
+    attributes: dict[str, list[SourceEntry]]
 
 
 class SourceValuesResponse(BaseModel):

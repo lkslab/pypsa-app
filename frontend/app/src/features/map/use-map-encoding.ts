@@ -44,7 +44,6 @@ export interface MapEncoding {
   busColormap: Colormap
   branchColormap: Colormap
   timeVarying: boolean
-  locked: boolean
   framesEnabled: boolean
   onChannel(channel: Channel, ref: SourceRef | null): void
   onPie(v: boolean): void
@@ -54,7 +53,7 @@ export interface MapEncoding {
   onBranchColormap(c: Colormap): void
 }
 
-export function useMapEncoding(sources: MapSourcesResponse | undefined, hasResults: boolean): MapEncoding {
+export function useMapEncoding(sources: MapSourcesResponse | undefined): MapEncoding {
   const [sizeField] = useTabField("size", "")
   const [buscolorField] = useTabField("buscolor", "")
   const [widthField] = useTabField("width", "")
@@ -108,20 +107,18 @@ export function useMapEncoding(sources: MapSourcesResponse | undefined, hasResul
   // column never drives the frames request.
   const statisticTimeVarying = (res: ChannelResolution): boolean =>
     res.state === "active" && res.ref.kind === "statistic" && res.entry.time_varying
+  // The catalog lists a time-varying statistic only on a solved network, so
+  // an active one implies results.
   const framesEnabled =
-    (statisticTimeVarying(resolutions.size) ||
-      statisticTimeVarying(resolutions.buscolor) ||
-      statisticTimeVarying(resolutions.width) ||
-      statisticTimeVarying(resolutions.branchcolor) ||
-      statisticTimeVarying(resolutions.flow)) &&
-    hasResults
+    statisticTimeVarying(resolutions.size) ||
+    statisticTimeVarying(resolutions.buscolor) ||
+    statisticTimeVarying(resolutions.width) ||
+    statisticTimeVarying(resolutions.branchcolor) ||
+    statisticTimeVarying(resolutions.flow)
 
-  // Time strip mounts whenever any channel's resolution is time-varying
-  // (chosen-not-resolved still counts, docking the strip locked). It locks
-  // specifically when the driving choice needs a solve it doesn't have yet.
+  // The time strip mounts whenever any channel's active resolution is time-varying.
   const allResolutions = [resolutions.size, resolutions.buscolor, resolutions.width, resolutions.branchcolor, resolutions.flow]
   const timeVarying = anyTimeVarying(allResolutions)
-  const locked = allResolutions.some((res) => res.state === "locked" && res.entry.time_varying)
 
   return {
     resolutions,
@@ -134,7 +131,6 @@ export function useMapEncoding(sources: MapSourcesResponse | undefined, hasResul
     busColormap,
     branchColormap,
     timeVarying,
-    locked,
     framesEnabled,
     onChannel,
     onPie,

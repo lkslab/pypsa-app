@@ -18,8 +18,6 @@ export type Channel = BusChannel | BranchChannel
 
 export type ChannelResolution =
   | { state: "off" }
-  | { state: "unknown" }
-  | { state: "locked"; ref: SourceRef; entry: SourceEntry }
   | { state: "active"; ref: SourceRef; entry: SourceEntry }
 
 export interface PickerItem {
@@ -27,7 +25,6 @@ export interface PickerItem {
   label: string
   unit: string | null
   timeVarying: boolean
-  locked: boolean
 }
 
 export interface PickerGroup {
@@ -80,18 +77,12 @@ function findEntry(sources: MapSourcesResponse, channel: Channel, ref: SourceRef
   if (!componentAllowed(channel, ref.component)) return undefined
   // dtype === "numeric" only - the picker never offers a categorical column,
   // so a deep-linked one must not resolve either (there's nothing to draw).
-  return sources.columns[ref.component]?.find((e) => e.name === ref.name && e.dtype === "numeric")
-}
-
-/** Whether an entry needs a solve it doesn't have. Shared by `resolveChannel` and `toPickerItem` so the rule lives in one place. */
-function isLocked(entry: SourceEntry, hasResults: boolean): boolean {
-  return entry.needs_results && !hasResults
+  return sources.attributes[ref.component]?.find((e) => e.name === ref.name && e.dtype === "numeric")
 }
 
 /**
- * Resolves a source ref against the catalog for one channel. `sources`
- * undefined (catalog not loaded yet) resolves any non-null ref to
- * `"unknown"` rather than throwing; a null ref is always `"off"`.
+ * Resolves a source ref against the catalog for one channel. A null ref,
+ * a missing catalog or a ref the catalog doesn't hold resolves `"off"`.
  */
 export function resolveChannel(
   sources: MapSourcesResponse | undefined,
@@ -99,20 +90,18 @@ export function resolveChannel(
   ref: SourceRef | null,
 ): ChannelResolution {
   if (ref === null) return { state: "off" }
-  if (!sources) return { state: "unknown" }
+  if (!sources) return { state: "off" }
   const entry = findEntry(sources, channel, ref)
-  if (!entry) return { state: "unknown" }
-  if (isLocked(entry, sources.has_results)) return { state: "locked", ref, entry }
+  if (!entry) return { state: "off" }
   return { state: "active", ref, entry }
 }
 
-function toPickerItem(entry: SourceEntry, ref: SourceRef, hasResults: boolean): PickerItem {
+function toPickerItem(entry: SourceEntry, ref: SourceRef): PickerItem {
   return {
     ref,
     label: humanize(entry.name),
     unit: entry.unit,
     timeVarying: entry.time_varying,
-    locked: isLocked(entry, hasResults),
   }
 }
 
@@ -131,29 +120,29 @@ export function pickerGroups(sources: MapSourcesResponse | undefined, channel: C
     groups.push({
       label: "Statistics",
       items: statistics.map((entry) =>
-        toPickerItem(entry, { kind: "statistic", name: entry.name }, sources.has_results),
+        toPickerItem(entry, { kind: "statistic", name: entry.name }),
       ),
     })
   }
 
   if (isBusChannel(channel)) {
-    const columns = (sources.columns.Bus ?? []).filter((e) => e.dtype === "numeric")
+    const columns = (sources.attributes.Bus ?? []).filter((e) => e.dtype === "numeric")
     if (columns.length > 0) {
       groups.push({
         label: "Columns",
         items: columns.map((entry) =>
-          toPickerItem(entry, { kind: "column", component: "Bus", name: entry.name }, sources.has_results),
+          toPickerItem(entry, { kind: "column", component: "Bus", name: entry.name }),
         ),
       })
     }
   } else {
     for (const component of BRANCH_COLUMN_COMPONENTS) {
-      const columns = (sources.columns[component] ?? []).filter((e) => e.dtype === "numeric")
+      const columns = (sources.attributes[component] ?? []).filter((e) => e.dtype === "numeric")
       if (columns.length === 0) continue
       groups.push({
         label: `${component} columns`,
         items: columns.map((entry) =>
-          toPickerItem(entry, { kind: "column", component, name: entry.name }, sources.has_results),
+          toPickerItem(entry, { kind: "column", component, name: entry.name }),
         ),
       })
     }
@@ -162,14 +151,14 @@ export function pickerGroups(sources: MapSourcesResponse | undefined, channel: C
   return groups
 }
 
-/** The humanized entry name for a locked or active resolution, null otherwise. */
+/** The humanized entry name for an active resolution, null otherwise. */
 export function channelLabel(res: ChannelResolution): string | null {
-  return res.state === "locked" || res.state === "active" ? humanize(res.entry.name) : null
+  return res.state === "active" ? humanize(res.entry.name) : null
 }
 
-/** The entry's unit for a locked or active resolution, empty otherwise. */
+/** The entry's unit for an active resolution, empty otherwise. */
 export function channelUnit(res: ChannelResolution): string {
-  return res.state === "locked" || res.state === "active" ? (res.entry.unit ?? "") : ""
+  return res.state === "active" ? (res.entry.unit ?? "") : ""
 }
 
 /** True only for an active statistic - a column resolution has no per-carrier rows to draw. */
@@ -182,11 +171,7 @@ export function splitApplicable(res: ChannelResolution): boolean {
   return res.state === "active" && res.entry.signed
 }
 
-/**
- * Whether any resolution is time-varying. A locked (chosen but not yet
- * resolvable) entry still counts, matching the shipped chosen-not-resolved
- * rule for docking the time strip.
- */
+/** Whether any active resolution is time-varying. */
 export function anyTimeVarying(resolutions: ChannelResolution[]): boolean {
-  return resolutions.some((res) => (res.state === "locked" || res.state === "active") && res.entry.time_varying)
+  return resolutions.some((res) => res.state === "active" && res.entry.time_varying)
 }

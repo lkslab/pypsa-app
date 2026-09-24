@@ -29,7 +29,7 @@ function payloadFrameKey(steps: MapFrameSteps | null, current: number | undefine
   return frameIndex(steps, current, axis.datetime)
 }
 
-/** A channel's binding identity - `off`/`locked`/`unknown` for a non-active
+/** A channel's binding identity - `off` for a non-active
  * resolution, else the source it resolves to. Two resolutions compare equal
  * under this exactly when `useLastDefined` below should keep bridging a
  * fetch gap between them. Anything else (the channel turned off, or got

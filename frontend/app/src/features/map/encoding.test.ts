@@ -19,7 +19,6 @@ function entry(overrides: Partial<SourceEntry> & { name: string }): SourceEntry 
     dtype: "numeric",
     signed: false,
     time_varying: false,
-    needs_results: false,
     location: "statistic",
     aggregation: null,
     default: null,
@@ -27,21 +26,18 @@ function entry(overrides: Partial<SourceEntry> & { name: string }): SourceEntry 
   }
 }
 
-/** A catalog with results present, one statistic per group, a Bus column, and Line/Link columns (no Transformer). */
+/** A solved catalog, one statistic per group, a Bus column, and Line/Link columns (no Transformer). */
 const sources: MapSourcesResponse = {
-  has_results: true,
   statistics: {
-    bus: [entry({ name: "energy_balance", needs_results: true, time_varying: true })],
-    branch: [entry({ name: "flow", needs_results: true, time_varying: true })],
+    bus: [entry({ name: "energy_balance", time_varying: true })],
+    branch: [entry({ name: "flow", time_varying: true })],
   },
-  columns: {
+  attributes: {
     Bus: [entry({ name: "v_nom" })],
     Line: [entry({ name: "s_nom" }), entry({ name: "carrier", dtype: "categorical" })],
     Link: [entry({ name: "p_nom" })],
   },
 }
-
-const noResults: MapSourcesResponse = { ...sources, has_results: false }
 
 describe("parseSourceRef / formatSourceRef", () => {
   it("parses a statistic field", () => {
@@ -78,24 +74,24 @@ describe("resolveChannel", () => {
     expect(resolveChannel(sources, "size", null)).toEqual({ state: "off" })
   })
 
-  it("resolves any non-null ref to unknown when the catalog is undefined, never throwing", () => {
+  it("resolves any non-null ref to off when the catalog is undefined, never throwing", () => {
     expect(resolveChannel(undefined, "size", { kind: "statistic", name: "energy_balance" })).toEqual({
-      state: "unknown",
+      state: "off",
     })
     expect(resolveChannel(undefined, "width", { kind: "column", component: "Line", name: "s_nom" })).toEqual({
-      state: "unknown",
+      state: "off",
     })
   })
 
-  it("rejects a Line column for a bus channel as unknown", () => {
+  it("rejects a Line column for a bus channel as off", () => {
     expect(resolveChannel(sources, "size", { kind: "column", component: "Line", name: "s_nom" })).toEqual({
-      state: "unknown",
+      state: "off",
     })
   })
 
-  it("rejects a Bus column for a branch channel as unknown", () => {
+  it("rejects a Bus column for a branch channel as off", () => {
     expect(resolveChannel(sources, "width", { kind: "column", component: "Bus", name: "v_nom" })).toEqual({
-      state: "unknown",
+      state: "off",
     })
   })
 
@@ -106,26 +102,19 @@ describe("resolveChannel", () => {
     if (res.state === "active") expect(res.entry.name).toBe("v_nom")
   })
 
-  it("rejects a categorical column as unknown, since the picker never offers one", () => {
+  it("rejects a categorical column as off, since the picker never offers one", () => {
     expect(resolveChannel(sources, "width", { kind: "column", component: "Line", name: "carrier" })).toEqual({
-      state: "unknown",
+      state: "off",
     })
   })
 
-  it("resolves a statistic missing from the catalog as unknown", () => {
+  it("resolves a statistic missing from the catalog as off", () => {
     expect(resolveChannel(sources, "size", { kind: "statistic", name: "no_such_stat" })).toEqual({
-      state: "unknown",
+      state: "off",
     })
   })
 
-  it("locks a results-needing statistic when the network has no results", () => {
-    const ref: SourceRef = { kind: "statistic", name: "flow" }
-    const res = resolveChannel(noResults, "flow", ref)
-    expect(res.state).toBe("locked")
-    if (res.state === "locked") expect(res.entry.name).toBe("flow")
-  })
-
-  it("activates a results-needing statistic once results exist", () => {
+  it("activates a listed statistic", () => {
     const ref: SourceRef = { kind: "statistic", name: "flow" }
     expect(resolveChannel(sources, "flow", ref).state).toBe("active")
   })
@@ -160,14 +149,13 @@ describe("pickerGroups", () => {
 })
 
 describe("anyTimeVarying", () => {
-  it("is true when a locked resolution is time-varying (a chosen-not-resolved energy_balance still docks the strip)", () => {
-    const res = resolveChannel(noResults, "size", { kind: "statistic", name: "energy_balance" })
-    expect(res.state).toBe("locked")
+  it("is true when an active resolution is time-varying", () => {
+    const res = resolveChannel(sources, "size", { kind: "statistic", name: "energy_balance" })
     expect(anyTimeVarying([res])).toBe(true)
   })
 
-  it("is false when nothing is locked or active", () => {
-    expect(anyTimeVarying([{ state: "off" }, { state: "unknown" }])).toBe(false)
+  it("is false when nothing is active", () => {
+    expect(anyTimeVarying([{ state: "off" }])).toBe(false)
   })
 })
 
@@ -176,18 +164,16 @@ describe("channelLabel / channelUnit", () => {
     const active = resolveChannel(sources, "size", { kind: "column", component: "Bus", name: "v_nom" })
     expect(channelLabel(active)).toBe("V Nom")
     expect(channelLabel({ state: "off" })).toBeNull()
-    expect(channelLabel({ state: "unknown" })).toBeNull()
   })
 
-  it("falls back to an empty string unit off/unknown, and the entry's unit when set", () => {
+  it("falls back to an empty string unit off, and the entry's unit when set", () => {
     const withUnit = resolveChannel(
-      { ...sources, columns: { ...sources.columns, Bus: [entry({ name: "v_nom", unit: "kV" })] } },
+      { ...sources, attributes: { ...sources.attributes, Bus: [entry({ name: "v_nom", unit: "kV" })] } },
       "size",
       { kind: "column", component: "Bus", name: "v_nom" },
     )
     expect(channelUnit(withUnit)).toBe("kV")
     expect(channelUnit({ state: "off" })).toBe("")
-    expect(channelUnit({ state: "unknown" })).toBe("")
   })
 })
 
@@ -202,7 +188,7 @@ describe("pieApplicable / splitApplicable", () => {
   it("is split-applicable only when active and signed", () => {
     const signedSources: MapSourcesResponse = {
       ...sources,
-      columns: { ...sources.columns, Bus: [entry({ name: "p", signed: true })] },
+      attributes: { ...sources.attributes, Bus: [entry({ name: "p", signed: true })] },
     }
     const signedActive = resolveChannel(signedSources, "size", { kind: "column", component: "Bus", name: "p" })
     expect(splitApplicable(signedActive)).toBe(true)
