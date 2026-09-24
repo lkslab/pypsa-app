@@ -3,7 +3,6 @@ import { useNavigate } from "react-router"
 import { useNetwork, useProjectContents, useReport } from "@/lib/api/queries"
 import type { ProjectContentsResponse } from "@/lib/api/client"
 import { openTab, type OverviewSection, type TabDescriptor } from "@/stores/tabs"
-import { encodeUrlPath } from "@/lib/url-path"
 
 /**
  * Artifact navigation and project-membership logic, built on queries, the
@@ -25,12 +24,6 @@ export type Membership = "member" | "stranger" | "unreachable" | "pending"
 export type MemberCheck = (desc: TabDescriptor) => Membership
 
 export function memberOf(contents: ProjectContentsResponse | undefined, desc: TabDescriptor): boolean | undefined {
-  // The changes view is the project's own, not an artifact it may or may not hold.
-  if (desc.kind === "changes") return true
-  // A file tab is scoped by the project id already in its own URL. There is
-  // no separate listing to check it against, so any path is this project's
-  // own territory, reachable by URL only (see FileTab.tsx).
-  if (desc.kind === "file") return true
   if (!contents) return undefined
   if (desc.kind === "network") return contents.networks.some((n) => n.id === desc.networkId)
   return contents.reports.some((r) => r.id === desc.reportId)
@@ -107,9 +100,7 @@ export function useOpenInProject(projectId: string | undefined) {
 export const projectPath = (projectId: string, desc: TabDescriptor): string => {
   const base = `/projects/${projectId}`
   if (desc.kind === "network") return `${base}/networks/${desc.networkId}`
-  if (desc.kind === "report") return `${base}/reports/${desc.reportId}`
-  if (desc.kind === "file") return `${base}/files/${encodeUrlPath(desc.path)}`
-  return `${base}/changes`
+  return `${base}/reports/${desc.reportId}`
 }
 
 /** The address a project's overview page opens at, optionally scrolled to a section. */

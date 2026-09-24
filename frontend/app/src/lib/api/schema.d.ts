@@ -1759,29 +1759,6 @@ export interface paths {
         patch: operations["update_project_endpoint_api_v1_projects__project_id__patch"];
         trace?: never;
     };
-    "/api/v1/projects/{project_id}/config/deviations": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Project Config Deviations
-         * @description How a live working-tree config deviates from the workflow's stock default.
-         *
-         *     The user side is the live file in the checkout, the default side is read from
-         *     the pinned commit, so editing the default in the tree never moves the baseline.
-         */
-        get: operations["get_project_config_deviations_api_v1_projects__project_id__config_deviations_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/projects/{project_id}/contents": {
         parameters: {
             query?: never;
@@ -1797,53 +1774,6 @@ export interface paths {
          *     picks from. Only the cascade (``include_subagents`` default) needs to see them.
          */
         get: operations["get_project_contents_api_v1_projects__project_id__contents_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{project_id}/diff": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Project Diff
-         * @description Summarize the workflow diff against the pin, or an explicit tree pair.
-         *
-         *     Defaults compare the ground-truth pin against a fresh snapshot of the live
-         *     working tree. Explicit from/to (commit or tree SHAs) replay a past delta.
-         *     base_sha always echoes the pin, or the clone HEAD when no pin exists yet.
-         */
-        get: operations["get_project_diff_api_v1_projects__project_id__diff_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/projects/{project_id}/diff/file": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Project Diff File
-         * @description The unified patch for one path between two trees the summary reported.
-         *
-         *     from/to are required so a patch describes the same snapshot as its summary.
-         *     A path unchanged between the two trees is a 404.
-         */
-        get: operations["get_project_diff_file_api_v1_projects__project_id__diff_file_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3452,39 +3382,6 @@ export interface components {
              * @enum {string}
              */
             type: "custom-figure";
-        };
-        /**
-         * DiffFileEntry
-         * @description One changed file in a workflow diff, with its rename origin and counts.
-         */
-        DiffFileEntry: {
-            /** Additions */
-            additions: number | null;
-            /** Deletions */
-            deletions: number | null;
-            /** Old Path */
-            old_path?: string | null;
-            /** Path */
-            path: string;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "added" | "modified" | "deleted" | "renamed";
-        };
-        /**
-         * DiffSummaryResponse
-         * @description The workflow diff between two trees, anchored to the ground-truth pin.
-         */
-        DiffSummaryResponse: {
-            /** Base Sha */
-            base_sha: string;
-            /** Files */
-            files: components["schemas"]["DiffFileEntry"][];
-            /** From Tree */
-            from_tree: string;
-            /** To Tree */
-            to_tree: string;
         };
         /** DimensionInfo */
         DimensionInfo: {
@@ -8553,41 +8450,6 @@ export interface operations {
             };
         };
     };
-    get_project_config_deviations_api_v1_projects__project_id__config_deviations_get: {
-        parameters: {
-            query: {
-                /** @description Workflow-relative config path */
-                configfile: string;
-            };
-            header?: never;
-            path: {
-                /** @description Project UUID */
-                project_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ConfigDeviationsResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     get_project_contents_api_v1_projects__project_id__contents_get: {
         parameters: {
             query?: never;
@@ -8607,78 +8469,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectContentsResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_project_diff_api_v1_projects__project_id__diff_get: {
-        parameters: {
-            query?: {
-                from?: string | null;
-                to?: string | null;
-            };
-            header?: never;
-            path: {
-                /** @description Project UUID */
-                project_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DiffSummaryResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_project_diff_file_api_v1_projects__project_id__diff_file_get: {
-        parameters: {
-            query: {
-                /** @description Workflow-relative file path */
-                path: string;
-                from: string;
-                to: string;
-            };
-            header?: never;
-            path: {
-                /** @description Project UUID */
-                project_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/plain": string;
                 };
             };
             /** @description Validation Error */

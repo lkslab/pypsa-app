@@ -70,26 +70,6 @@ export const keys = {
   projectWorkdir: (projectId: string | undefined, path: string) => ["project", projectId, "workdir", path],
   /** The whole workdir tree of one project, every directory at once. */
   projectWorkdirRoot: (projectId: string) => ["project", projectId, "workdir"],
-  /** One workdir file's own inline content, distinct from a directory listing. */
-  projectWorkdirFile: (projectId: string | undefined, path: string | undefined) => [
-    "project",
-    projectId,
-    "workdir-file",
-    path,
-  ],
-  projectDiff: (projectId: string | undefined) => ["project", projectId, "diff"],
-  projectDiffFile: (
-    projectId: string | undefined,
-    path: string | undefined,
-    from: string | undefined,
-    to: string | undefined,
-  ) => ["project", projectId, "diff-file", path, from, to],
-  projectConfigDeviations: (projectId: string | undefined, configfile: string | undefined) => [
-    "project",
-    projectId,
-    "config-deviations",
-    configfile,
-  ],
   projectMembers: (id: string | undefined) => ["project", id, "members"],
   /** A project's whole figure list, the Figure slash item's picker. Distinct from
    *  `projectFigure`'s per-bundle key below, so listing and reading one bundle

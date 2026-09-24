@@ -8,6 +8,7 @@
  */
 import { type ReactNode, useEffect, useRef, useState } from "react"
 import { FileText, MessageSquare, Play, Plus, Upload } from "lucide-react"
+import { useNavigate } from "react-router"
 import { toast } from "sonner"
 import { EmptyList, ErrorState, Row } from "@/components/list-rows"
 import { ListShell } from "@/components/list-page"
@@ -20,25 +21,22 @@ import { Input } from "@/components/ui/input"
 import { Spinner } from "@/components/ui/spinner"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { requestNewChat } from "@/features/assistant"
-import { openRunInPane } from "@/features/runs"
 import type { ProjectResponse, WorkflowStatusResponse } from "@/lib/api/client"
 import {
   createProjectReport,
   useCloneWorkflow,
   useProject,
   useProjectContents,
-  useProjectDiff,
   useUpdateProject,
   useWorkflowStatus,
 } from "@/lib/api/queries"
 import { formatRelative } from "@/lib/format"
-import { useOpenInProject } from "@/lib/open"
+import { runPath, useOpenInProject } from "@/lib/open"
 import { runLabel } from "@/lib/run-label"
 import { canEdit, canOwn, ROLE_LABEL } from "@/lib/roles"
 import { useAuth } from "@/stores/auth"
 import { showDialog } from "@/stores/dialogs"
-import { openTab, tabKey, useVisibleTabKeys, type OverviewSection, type TabDescriptor } from "@/stores/tabs"
-import { useWorkspaceLayout } from "@/stores/workspace-layout"
+import { tabKey, useVisibleTabKeys, type OverviewSection, type TabDescriptor } from "@/stores/tabs"
 
 function Section({
   id,
@@ -201,7 +199,6 @@ export default function ProjectOverview({
     error: contentsError,
     refetch: refetchContents,
   } = useProjectContents(projectId)
-  const diff = useProjectDiff(projectId)
   const {
     data: workflowStatus,
     isLoading: workflowStatusLoading,
@@ -210,8 +207,7 @@ export default function ProjectOverview({
   const cloneWorkflow = useCloneWorkflow(projectId)
   const open = useOpenInProject(projectId)
   const visible = useVisibleTabKeys()
-  const runsOpen = useWorkspaceLayout((s) => s.runs)
-  const activePaneRun = useWorkspaceLayout((s) => s.paneRuns[projectId]?.active)
+  const navigate = useNavigate()
   const { deploymentMode } = useAuth()
   const sectionEls = useRef<Partial<Record<OverviewSection, HTMLDivElement | null>>>({})
 
@@ -250,7 +246,6 @@ export default function ProjectOverview({
   const networks = contents?.networks ?? []
   const runs = contents?.runs ?? []
   const reports = contents?.reports ?? []
-  const fileCount = diff.data?.files.length ?? 0
 
   return (
     <ListShell
@@ -306,19 +301,6 @@ export default function ProjectOverview({
             <WorkflowEmptyState status={workflowStatus} canEdit={editable} cloneWorkflow={cloneWorkflow} />
           )}
         </dd>
-        {diff.data && (
-          <>
-            <dt className="text-muted-foreground">Changes</dt>
-            <dd className="flex items-center gap-2">
-              <span>
-                {fileCount} file{fileCount === 1 ? "" : "s"} changed
-              </span>
-              <Button variant="ghost" size="sm" onClick={() => openTab({ kind: "changes" })}>
-                Open changes
-              </Button>
-            </dd>
-          </>
-        )}
         {deploymentMode !== "local" && (
           <>
             <dt className="text-muted-foreground">Role</dt>
@@ -359,8 +341,7 @@ export default function ProjectOverview({
               return (
                 <Row
                   key={run.id}
-                  active={runsOpen && activePaneRun === run.id}
-                  onClick={() => openRunInPane(projectId, run.id)}
+                  onClick={() => navigate(runPath(projectId, run.id))}
                   icon={<RunStatusDot status={run.status} />}
                   label={label}
                   subtitle={formatRelative(run.created_at)}

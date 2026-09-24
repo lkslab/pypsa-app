@@ -32,16 +32,11 @@ describe("memberOf", () => {
   it("is undefined without contents", () => {
     expect(memberOf(undefined, { kind: "network", networkId: "n1" })).toBeUndefined()
   })
-
-  it("says true for any file path, with or without contents", () => {
-    expect(memberOf(undefined, { kind: "file", path: "docs/readme.md" })).toBe(true)
-    expect(memberOf(contents(), { kind: "file", path: "docs/readme.md" })).toBe(true)
-  })
 })
 
 describe("projectPath", () => {
-  it("addresses a file inside the project, percent-encoding its segments", () => {
-    expect(projectPath("p1", { kind: "file", path: "docs/read me.md" })).toBe("/projects/p1/files/docs/read%20me.md")
+  it("addresses a report inside the project", () => {
+    expect(projectPath("p1", { kind: "report", reportId: "r1" })).toBe("/projects/p1/reports/r1")
   })
 })
 

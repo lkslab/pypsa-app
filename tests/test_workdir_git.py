@@ -22,7 +22,6 @@ from pypsa_app.backend.services.projects.git import (
     commit_tree_of,
     current_branch,
     diff_summary,
-    file_patch,
     head_sha,
     head_sha_at,
     origin_url,
@@ -110,7 +109,7 @@ def test_snapshot_keeps_tracked_files_that_an_ignore_rule_matches(
     ]
 
 
-def test_modified_file_reports_counts_and_patch(
+def test_modified_file_reports_counts(
     project: tuple[Project, Path],
 ) -> None:
     proj, wd = project
@@ -123,11 +122,6 @@ def test_modified_file_reports_counts_and_patch(
     assert changes == [
         ChangedFile("config.yaml", "modified", additions=2, deletions=1, old_path=None)
     ]
-    patch = file_patch(proj, head_tree, snap, "config.yaml")
-    assert "diff --git" in patch
-    assert "--- a/config.yaml" in patch
-    assert "+++ b/config.yaml" in patch
-    assert "@@" in patch
 
 
 def test_added_untracked_file(project: tuple[Project, Path]) -> None:
@@ -141,9 +135,6 @@ def test_added_untracked_file(project: tuple[Project, Path]) -> None:
     assert changes == [
         ChangedFile("new.txt", "added", additions=2, deletions=0, old_path=None)
     ]
-    patch = file_patch(proj, head_tree, snap, "new.txt")
-    assert "+hello" in patch
-    assert "+world" in patch
 
 
 def test_deleted_file(project: tuple[Project, Path]) -> None:
@@ -204,17 +195,6 @@ def test_app_dir_and_top_level_symlink_stay_out(
 
     assert snap == head_tree
     assert diff_summary(proj, head_tree, snap) == []
-
-
-def test_file_patch_unchanged_returns_empty(
-    project: tuple[Project, Path],
-) -> None:
-    proj, _wd = project
-    head_tree = commit_tree_of(proj, "HEAD")
-
-    snap = snapshot_tree(proj)
-
-    assert file_patch(proj, head_tree, snap, "config.yaml") == ""
 
 
 def test_show_file_at_pinned_sha_and_missing_path(

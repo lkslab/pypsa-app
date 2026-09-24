@@ -21,9 +21,7 @@ export function WorkspaceTitle(): null {
       ? network && (network.name || network.filename)
       : desc?.kind === "report"
         ? report?.name
-        : desc?.kind === "changes"
-          ? "Changes"
-          : undefined
+        : undefined
 
   useDocumentTitle(tabName ? [tabName, project?.name].filter(Boolean).join(" · ") : project?.name)
   return null

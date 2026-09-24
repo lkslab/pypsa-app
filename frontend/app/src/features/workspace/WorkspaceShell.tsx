@@ -5,11 +5,11 @@
  */
 import { lazy } from "react"
 import { useLocation, useParams } from "react-router"
+import { EditorArea } from "@/components/shell/EditorArea"
 import { UrlSync } from "@/components/shell/UrlSync"
 import { overviewPath, useProjectMembership } from "@/lib/open"
 import { runLabel } from "@/lib/run-label"
 import { resolvePage } from "@/stores/tabs"
-import { EditorColumn } from "./EditorColumn"
 import { WorkspaceFrame } from "./WorkspaceFrame"
 import { WorkspaceTitle } from "./WorkspaceTitle"
 import { useAuth } from "@/stores/auth"
@@ -62,7 +62,7 @@ export default function WorkspaceShell() {
         <WorkspaceFrame
           chat={({ fill }) => <ProjectAssistantPanel projectId={projectId} fill={fill} />}
         >
-          <EditorColumn projectId={projectId} />
+          <EditorArea />
         </WorkspaceFrame>
       )}
     </div>

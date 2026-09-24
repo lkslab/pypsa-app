@@ -8,12 +8,8 @@ import { useEventSource } from "@/lib/api/sse"
 import { copyToClipboard } from "@/lib/clipboard"
 import { STREAM_LABEL } from "./log-stream-label"
 
-/**
- * Mounted only while the logs tab (or the runs pane) is showing, so the stream
- * opens with it. `compact` drops the toolbar and always follows the tail,
- * for the runs pane's small body rather than the full Logs section.
- */
-export function LogViewer({ runId, compact = false }: { runId: string; compact?: boolean }) {
+/** Mounted only while the logs tab is showing, so the stream opens with it. */
+export function LogViewer({ runId }: { runId: string }) {
   const { lines, status, dropped, reconnect } = useEventSource(`/api/v1/runs/${runId}/logs`)
   const [autoscroll, setAutoscroll] = useState(true)
   const [wrap, setWrap] = useState(true)
@@ -23,22 +19,20 @@ export function LogViewer({ runId, compact = false }: { runId: string; compact?:
   // Keep the original line numbers so a filtered view still says where a hit is.
   const shown = useMemo(() => {
     const numbered = lines.map((line, i) => [i + 1, line] as const)
-    if (compact || !query.trim()) return numbered
+    if (!query.trim()) return numbered
     const needle = query.toLowerCase()
     return numbered.filter(([, line]) => line.toLowerCase().includes(needle))
-  }, [lines, query, compact])
+  }, [lines, query])
 
   useEffect(() => {
-    if ((compact || autoscroll) && scrollRef.current) {
+    if (autoscroll && scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight
     }
-  }, [shown, autoscroll, compact])
+  }, [shown, autoscroll])
 
   // Reading back through a live log should not fight the tail. Scrolling away
-  // pauses autoscroll; returning to the bottom re-arms it. Compact mode has no
-  // toggle for this, it always follows.
+  // pauses autoscroll, returning to the bottom re-arms it.
   const onScroll = () => {
-    if (compact) return
     const el = scrollRef.current
     if (!el) return
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 24
@@ -49,8 +43,7 @@ export function LogViewer({ runId, compact = false }: { runId: string; compact?:
 
   return (
     <div className="flex h-full flex-col">
-      {!compact && (
-        <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b px-3 py-1.5 text-xs text-muted-foreground">
+      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b px-3 py-1.5 text-xs text-muted-foreground">
           <span>
             {STREAM_LABEL[status]}
             {" · "}
@@ -84,7 +77,6 @@ export function LogViewer({ runId, compact = false }: { runId: string; compact?:
             Download
           </Button>
         </div>
-      )}
 
       {status === "error" && (
         <div className="flex shrink-0 items-center gap-3 border-b border-destructive/40 bg-destructive/10 px-3 py-2 text-xs">
@@ -101,21 +93,14 @@ export function LogViewer({ runId, compact = false }: { runId: string; compact?:
         onScroll={onScroll}
         className="min-h-0 flex-1 overflow-auto bg-surface-low p-3 font-mono text-xs leading-5"
       >
-        {dropped > 0 &&
+        {dropped > 0 && (
           // The head of a Snakemake log is where the failure usually is, so a
-          // silently shortened buffer would be worse than an unread one - even
-          // compact, just terser, since the pane is the surface most likely to
-          // be watched during a long run.
-          (compact ? (
-            <div className="mb-2 border-b pb-1 text-2xs text-muted-foreground">
-              {dropped.toLocaleString()} earlier lines dropped
-            </div>
-          ) : (
-            <div className="mb-2 border-b pb-2 text-muted-foreground">
-              {dropped.toLocaleString()} earlier lines dropped from this view — download the log for
-              the full output.
-            </div>
-          ))}
+          // silently shortened buffer would be worse than an unread one.
+          <div className="mb-2 border-b pb-2 text-muted-foreground">
+            {dropped.toLocaleString()} earlier lines dropped from this view — download the log for the
+            full output.
+          </div>
+        )}
         {lines.length === 0 ? (
           <Empty className="border-0">
             <EmptyHeader>

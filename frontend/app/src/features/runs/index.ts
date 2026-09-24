@@ -1,15 +1,9 @@
 /**
  * The runs domain's public surface is the runs list page, the chip other
- * domains embed, run-completion notices, and the dockable runs pane plus its
- * auto-open hook. RunPage is reached only through EditorArea's own dynamic
- * import, and the shell's run confirms stay off this barrel too, reached
- * only through the shell's own dynamic import() (AppDialogs.tsx), so those
- * lazy chunks keep splitting.
+ * domains embed and run-completion notices. RunPage and the shell's run
+ * confirms stay off this barrel, reached only through their own dynamic
+ * import() so those lazy chunks keep splitting.
  */
 export { default as RunsListPage } from "./RunsListPage"
 export { RunChip } from "./RunChip"
 export { useRunCompletionNotices } from "./use-run-notices"
-export { RunsPane } from "./RunsPane"
-export { useAutoOpenRunsPane } from "./use-auto-open-pane"
-// Re-exported for the sidebar and ProjectOverview, alongside its own store.
-export { openRunInPane } from "@/stores/workspace-layout"

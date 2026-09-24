@@ -134,8 +134,7 @@ describe("FigureNodeView", () => {
     // static text this test means to check.
     mount('Overview.\n\n::figure{id="fig1" title="My custom title"}')
 
-    // The figure query retries a non-404 once, with a second of backoff
-    // first, same rule `useProjectDiff` uses.
+    // The figure query retries a non-404 once, with a second of backoff first.
     expect(await screen.findByText("Could not load this figure.", {}, { timeout: 3000 })).toBeInTheDocument()
     // The frame's own text is directive-attr-only and independent of the
     // fetch, a failed load doesn't take it down too.
