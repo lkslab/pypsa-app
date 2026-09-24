@@ -1061,7 +1061,7 @@ def test_lifespan_server_boot_with_a_backends_file_registers_the_launcher(
     tmp_path: Path,
 ) -> None:
     """A one-entry BACKENDS_FILE syncs into a single launcher row, and the
-    registry create_app's own lifespan builds carries exactly that row."""
+    registry the lifespan builds carries exactly that row."""
     backends_path = tmp_path / "backends.yaml"
     backends_path.write_text(
         "backends:\n  - name: cluster\n    type: launcher\n    url: http://sd.invalid:8000\n"
@@ -1169,4 +1169,27 @@ def test_lifespan_local_boot_with_a_malformed_backends_file_refuses_to_boot(
 
     app = create_app(settings_module.settings)
     with pytest.raises(BackendsFileError, match="backends"), TestClient(app):
+        pass
+
+
+def test_lifespan_server_boot_with_an_explicit_missing_backends_file_refuses_to_boot(
+    app_factory,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_session_store,
+    tmp_path: Path,
+) -> None:
+    """An explicitly configured BACKENDS_FILE that does not exist on disk
+    must fail boot rather than silently run with no backends: unlike the
+    default path (unset setting), a caller who names a path this way
+    almost certainly typoed it or forgot to mount it."""
+    missing_path = tmp_path / "does-not-exist.yaml"
+    app_factory(mode="server", ratelimit_enabled=False, backends_file=str(missing_path))
+    monkeypatch.setattr(
+        main_module,
+        "get_cache_service",
+        lambda: SimpleNamespace(ping=lambda: True),
+    )
+
+    app = create_app(settings_module.settings)
+    with pytest.raises(BackendsFileError, match=str(missing_path)), TestClient(app):
         pass

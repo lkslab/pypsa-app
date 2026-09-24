@@ -57,6 +57,7 @@ from pypsa_app.backend.services.runs.backend_registry import (
     sync_backends,
 )
 from pypsa_app.backend.services.runs.backends_file import (
+    BackendsFileError,
     BackendSpec,
     LocalBackendSpec,
     load_backends_file,
@@ -152,13 +153,16 @@ def _start_auth(settings: Settings) -> None:
 async def _sync_backend_registry(app: FastAPI, settings: Settings) -> None:
     """Sync configured backends into the DB and load the live ones into the registry.
 
-    Local mode's sentinel and server mode's file-configured backends are
-    mutually exclusive, so this is the one branch point between them. A
-    `BackendsFileError` (a malformed backends file) propagates and fails
-    boot, the same treatment a bad setting gets elsewhere. A server
-    deployment with an empty file still syncs, so stale rows deactivate
-    instead of lingering active.
+    Local mode registers its sentinel ahead of the file-configured backends;
+    server mode registers the file's entries alone. A `BackendsFileError` (a
+    malformed backends file, or an explicitly configured one that does not
+    exist) propagates and fails boot, the same treatment a bad setting gets
+    elsewhere. A server deployment with an empty file still syncs, so stale
+    rows deactivate instead of lingering active.
     """
+    if settings.backends_file is not None and not settings.backends_file_path.exists():
+        msg = f"BACKENDS_FILE={settings.backends_file} does not exist"
+        raise BackendsFileError(msg)
     file_specs = load_backends_file(settings.backends_file_path)
 
     specs: Sequence[BackendSpec]

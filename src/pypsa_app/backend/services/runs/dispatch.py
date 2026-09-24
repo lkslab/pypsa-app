@@ -134,9 +134,16 @@ def resolve_run_target(
     elif len(available) == 1:
         backend = available[0]
     else:
-        raise RunRequestError(
-            400, "backend_id is required when multiple backends are available"
-        )
+        # The assistant's run tool never sends a backend_id, so more than one
+        # available backend must not always 400: when the local sentinel is
+        # among them it is the unambiguous default, and only a choice among
+        # multiple non-local backends is genuinely ambiguous.
+        local = next((b for b in available if is_local_backend(b)), None)
+        if local is None:
+            raise RunRequestError(
+                400, "backend_id is required when multiple backends are available"
+            )
+        backend = local
 
     if project.path is not None:
         if not is_local_backend(backend):

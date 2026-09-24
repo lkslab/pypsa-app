@@ -1953,6 +1953,28 @@ def test_agent_run_ambiguous_backend_is_400(
     )
 
 
+def test_agent_run_picks_the_local_backend_when_ambiguous(
+    agent_client: TestClient, db: Session
+) -> None:
+    """The assistant's run tool never sends backend_id, so an ambiguous
+    choice would 400 every local-mode run stuck behind a configured file
+    backend. When the local sentinel is among the available backends it
+    is picked automatically instead of demanding a backend_id."""
+    user = add_user(db, UserRole.ADMIN)
+    origin = local_git_origin()
+    token, _, project = _mint_turn_with_project(db, user, workflow_url=origin)
+    _mark_workflow_cloned(project)
+    db.add(SnakedispatchBackend(name="local", type=BackendType.LOCAL, url=None))
+    db.commit()
+    _add_backend(db, "cluster")
+
+    r = _submit_run(agent_client, token, configfile="config/test.yaml")
+
+    assert r.status_code == 201, r.text
+    run = db.get(Run, uuid.UUID(r.json()["run_id"]))
+    assert run.backend.type == BackendType.LOCAL
+
+
 def test_agent_run_without_backends_is_503(
     agent_client: TestClient, db: Session
 ) -> None:
