@@ -120,7 +120,7 @@ export function EncodingChips(
 ) {
   const { flowAvailable, flowOn, onFlow, ...pickers } = props
   return (
-    <div className="flex items-center gap-1.5">
+    <div className="flex flex-wrap items-center gap-1.5">
       <ChannelPickerTrigger channel="size" {...pickers} />
       <ChannelPickerTrigger channel="width" {...pickers} />
       {flowAvailable && (
