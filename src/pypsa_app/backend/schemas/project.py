@@ -157,25 +157,6 @@ class WorkspaceStatusResponse(BaseModel):
     workflow_sha: str | None = None
 
 
-class DiffFileEntry(BaseModel):
-    """One changed file in a workflow diff, with its rename origin and counts."""
-
-    path: str
-    status: Literal["added", "modified", "deleted", "renamed"]
-    additions: int | None
-    deletions: int | None
-    old_path: str | None = None
-
-
-class DiffSummaryResponse(BaseModel):
-    """The workflow diff between two trees, anchored to the ground-truth pin."""
-
-    base_sha: str
-    from_tree: str
-    to_tree: str
-    files: list[DiffFileEntry]
-
-
 class ProjectRegisterRequest(BaseModel):
     """Register the checkout at ``path``, cloning ``workflow`` into it first.
 

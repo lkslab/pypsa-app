@@ -51,7 +51,6 @@ beforeEach(() => {
     ...EMPTY_CONTENTS,
     networks: [{ id: "n1", name: "Base case" }],
   })
-  fetchStub.route("/api/v1/projects/A/diff", { body: null }, 404)
   fetchStub.route("/api/v1/workflows/", { entries: [], default: "" })
   useTabStore.setState({ projects: {}, activeProjectId: null })
 })

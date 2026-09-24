@@ -116,14 +116,6 @@ def diff_summary(project: Project, from_tree: str, to_tree: str) -> list[Changed
     return sorted(changes, key=lambda change: change.path)
 
 
-def file_patch(project: Project, from_tree: str, to_tree: str, path: str) -> str:
-    """Unified git patch for one path, with diff --git/---/+++ headers.
-
-    Empty string when the path is unchanged between the two trees.
-    """
-    return _git(project, "diff", from_tree, to_tree, "--", path).stdout
-
-
 def show_file(project: Project, committish: str, path: str) -> str | None:
     """File content at a commit or tree, or None when the path is absent."""
     result = _git(project, "show", f"{committish}:{path}", check=False)

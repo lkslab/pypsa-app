@@ -16,7 +16,6 @@ from fastapi import Path as PathParam
 from fastapi.responses import (
     FileResponse,
     JSONResponse,
-    PlainTextResponse,
     StreamingResponse,
 )
 from sqlalchemy.orm import Session
@@ -42,8 +41,6 @@ from pypsa_app.backend.schemas.common import MessageResponse
 from pypsa_app.backend.schemas.figures import FigureListItemResponse
 from pypsa_app.backend.schemas.network import NetworkResponse
 from pypsa_app.backend.schemas.project import (
-    DiffFileEntry,
-    DiffSummaryResponse,
     DirectoryListingResponse,
     ProjectContentsResponse,
     ProjectCreate,
@@ -57,7 +54,6 @@ from pypsa_app.backend.schemas.project import (
     WorkspaceCreateRequest,
     WorkspaceStatusResponse,
 )
-from pypsa_app.backend.schemas.run import ConfigDeviationsResponse
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services.figure_bundles import (
     FigureBundleError,
@@ -66,15 +62,6 @@ from pypsa_app.backend.services.figure_bundles import (
 )
 from pypsa_app.backend.services.networks.importer import commit_imported_network
 from pypsa_app.backend.services.networks.queries import network_response
-from pypsa_app.backend.services.projects.config_deviations import compute_deviations
-from pypsa_app.backend.services.projects.git import (
-    commit_tree_of,
-    diff_summary,
-    file_patch,
-    head_sha,
-    show_file,
-    snapshot_tree,
-)
 from pypsa_app.backend.services.projects.project import (
     PersonalProjectError,
     create_project,
@@ -89,12 +76,10 @@ from pypsa_app.backend.services.projects.registry import (
     register_project_dir,
 )
 from pypsa_app.backend.services.projects.workdir import (
-    has_workflow_clone,
     list_workdir,
     project_figure_file_path,
     project_figure_json_path,
     promote_network,
-    read_workdir_text,
     resolve_workdir_file,
     write_workdir_file,
 )
@@ -326,96 +311,6 @@ def get_project_workspace(
         workflow_url=project.workflow_url,
         workflow_ref=project.workflow_ref,
         workflow_sha=project.workflow_sha,
-    )
-
-
-@router.get("/{project_id}/diff")
-def get_project_diff(
-    auth: Annotated[Authorized[Project], Depends(require_project())],
-    db: Annotated[Session, Depends(get_db)],
-    from_: Annotated[str | None, Query(alias="from")] = None,
-    to: Annotated[str | None, Query()] = None,
-) -> DiffSummaryResponse:
-    """Summarize the workflow diff against the pin, or an explicit tree pair.
-
-    Defaults compare the ground-truth pin against a fresh snapshot of the live
-    working tree. Explicit from/to (commit or tree SHAs) replay a past delta.
-    base_sha always echoes the pin, or the clone HEAD when no pin exists yet.
-    """
-    project = auth.model
-    if not has_workflow_clone(project):
-        raise HTTPException(404, "project has no workspace")
-    pin = ensure_ground_truth(db, project)
-    base_sha = pin if pin is not None else head_sha(project)
-    if base_sha is None:
-        raise HTTPException(404, "project workspace has no commits")
-    from_tree = commit_tree_of(project, from_ if from_ is not None else base_sha)
-    to_tree = commit_tree_of(project, to) if to is not None else snapshot_tree(project)
-    files = [
-        DiffFileEntry(
-            path=change.path,
-            status=change.status,
-            additions=change.additions,
-            deletions=change.deletions,
-            old_path=change.old_path,
-        )
-        for change in diff_summary(project, from_tree, to_tree)
-    ]
-    return DiffSummaryResponse(
-        base_sha=base_sha, from_tree=from_tree, to_tree=to_tree, files=files
-    )
-
-
-@router.get("/{project_id}/diff/file", response_class=PlainTextResponse)
-def get_project_diff_file(
-    auth: Annotated[Authorized[Project], Depends(require_project())],
-    path: Annotated[str, Query(description="Workflow-relative file path")],
-    from_: Annotated[str, Query(alias="from")],
-    to: Annotated[str, Query()],
-) -> PlainTextResponse:
-    """The unified patch for one path between two trees the summary reported.
-
-    from/to are required so a patch describes the same snapshot as its summary.
-    A path unchanged between the two trees is a 404.
-    """
-    project = auth.model
-    if not has_workflow_clone(project):
-        raise HTTPException(404, "project has no workspace")
-    from_tree = commit_tree_of(project, from_)
-    to_tree = commit_tree_of(project, to)
-    patch = file_patch(project, from_tree, to_tree, path)
-    if not patch:
-        raise HTTPException(404, "path not changed in this diff")
-    return PlainTextResponse(patch)
-
-
-@router.get("/{project_id}/config/deviations")
-def get_project_config_deviations(
-    auth: Annotated[Authorized[Project], Depends(require_project())],
-    db: Annotated[Session, Depends(get_db)],
-    configfile: Annotated[str, Query(description="Workflow-relative config path")],
-) -> ConfigDeviationsResponse:
-    """How a live working-tree config deviates from the workflow's stock default.
-
-    The user side is the live file in the checkout, the default side is read from
-    the pinned commit, so editing the default in the tree never moves the baseline.
-    """
-    project = auth.model
-    pin = ensure_ground_truth(db, project)
-    if pin is None or not has_workflow_clone(project):
-        raise HTTPException(404, "project has no workspace")
-    default_yaml = show_file(project, pin, settings.workflow_default_config)
-    if default_yaml is None:
-        raise HTTPException(404, "default config is absent at the pinned commit")
-    user_yaml = read_workdir_text(
-        project, configfile, missing_detail="configfile not found in the workspace"
-    )
-    deviations = compute_deviations(default_yaml, user_yaml)
-    return ConfigDeviationsResponse(
-        base_sha=pin,
-        configfile=configfile,
-        default_config_path=settings.workflow_default_config,
-        deviations=deviations,
     )
 
 

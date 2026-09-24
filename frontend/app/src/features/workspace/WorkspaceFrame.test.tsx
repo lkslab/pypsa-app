@@ -69,7 +69,6 @@ beforeEach(() => {
   })
   fetchStub.route("/api/v1/projects/", { data: [], meta: { ...LIST_META, limit: 100 } })
   fetchStub.route("/api/v1/projects/A/contents", EMPTY_CONTENTS)
-  fetchStub.route("/api/v1/projects/A/diff", { body: null }, 404)
   fetchStub.route("/api/v1/reports/", [])
   fetchStub.route("/api/v1/auth/me", ME)
   fetchStub.route("/api/v1/version/", { ...VERSION, agent: "ready" as const })
