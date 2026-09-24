@@ -127,7 +127,7 @@ export function FacetFilter({
         {Icon && <Icon />}
         <span className={labelClassName}>{title}</span>
         {selected.length > 0 && (
-          <Badge className="h-4 min-w-4 px-1 text-2xs tabular-nums">{selected.length}</Badge>
+          <Badge size="sm">{selected.length}</Badge>
         )}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start">

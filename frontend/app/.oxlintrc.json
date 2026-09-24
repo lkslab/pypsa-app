@@ -70,7 +70,7 @@
         "allow": ["*"],
         "contracts": [
           { "pattern": "^Button$", "deny": ["color", "font-*"] },
-          { "pattern": "^Badge$", "deny": ["color", "font-*"] },
+          { "pattern": "^Badge$", "deny": ["color", "typography", "shape", "effects", "motion"] },
           { "pattern": "^Tabs", "deny": ["color", "font-*"] },
           { "pattern": "^Toggle", "deny": ["color", "font-*"] }
         ]
@@ -147,9 +147,7 @@
       // shared PINNED_CELL const). require-static still guards new dynamic
       // classes everywhere else.
       "files": [
-        "src/components/run-status.tsx",
         "src/components/list-controls.tsx",
-        "src/features/admin/tabs/UsersTab.tsx",
         "src/features/tables/TablesView.tsx"
       ],
       "rules": {
@@ -162,7 +160,6 @@
       // button opting out of an Alert's red, a muted trigger). no-restyle still
       // polices these components everywhere else.
       "files": [
-        "src/features/runs/RunPage.tsx",
         "src/features/map/editor.tsx",
         "src/components/list-rows.tsx"
       ],

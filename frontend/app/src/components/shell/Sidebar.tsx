@@ -138,7 +138,8 @@ function VersionBadge() {
         render={
           <Badge
             variant="default"
-            className="ml-auto text-2xs px-1.5 group-data-[collapsible=icon]:hidden"
+            size="sm"
+            className="ml-auto group-data-[collapsible=icon]:hidden"
           >
             v{short}
           </Badge>
