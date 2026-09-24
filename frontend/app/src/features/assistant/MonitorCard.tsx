@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronRight, ListChecks, Loader2, Play, Workflow } from "lucide-react"
 import { useState } from "react"
 import { Link } from "react-router"
+import { EmbedCard } from "@/components/embed-card"
 import { RunStatusBadge } from "@/components/run-status"
 import type { MonitorResponse } from "@/lib/api/client"
 import { useResolvedRun } from "@/lib/api/queries"
@@ -48,7 +49,7 @@ export function MonitorCard({
   }
 
   return (
-    <div className="mx-auto mb-1.5 w-full max-w-3xl divide-y overflow-hidden rounded-lg border bg-card">
+    <EmbedCard className="mx-auto mb-1.5 w-full max-w-3xl divide-y overflow-hidden">
       {showHeader && (
         <button
           type="button"
@@ -71,7 +72,7 @@ export function MonitorCard({
           if (m.kind === "task") return <MonitorTaskRow key={m.id} monitor={m} />
           return <MonitorSubagentRow key={m.id} monitor={m} onSettled={onSubagentSettled} />
         })}
-    </div>
+    </EmbedCard>
   )
 }
 
