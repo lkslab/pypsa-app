@@ -10,6 +10,7 @@ import {
   pickerGroups,
   pieApplicable,
   resolveChannel,
+  resolveFlow,
   splitApplicable,
   type ChannelResolution,
   type SourceRef,
@@ -88,7 +89,7 @@ describe("resolveChannel", () => {
   })
 
   it("activates a listed statistic", () => {
-    expect(resolveChannel(sources, "flow", "s:flow").state).toBe("active")
+    expect(resolveChannel(sources, "width", "s:flow").state).toBe("active")
   })
 
   it("is off for an unresolvable ref when the channel has no default", () => {
@@ -142,6 +143,19 @@ describe("resolveChannel defaults", () => {
   it("leaves the color channels off by default", () => {
     expect(resolveChannel(solved, "buscolor", "")).toEqual({ state: "off" })
     expect(resolveChannel(solved, "branchcolor", "")).toEqual({ state: "off" })
+  })
+})
+
+describe("resolveFlow", () => {
+  it("is the flow statistic when on and listed", () => {
+    expect(resolveFlow(sources, true)).toMatchObject({ state: "active", ref: { kind: "statistic", name: "flow" } })
+  })
+
+  it("is off when switched off or when the catalog has no flow", () => {
+    expect(resolveFlow(sources, false)).toEqual({ state: "off" })
+    const unsolved: MapSourcesResponse = { ...sources, statistics: { ...sources.statistics, branch: [] } }
+    expect(resolveFlow(unsolved, true)).toEqual({ state: "off" })
+    expect(resolveFlow(undefined, true)).toEqual({ state: "off" })
   })
 })
 

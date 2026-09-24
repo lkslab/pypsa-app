@@ -30,6 +30,9 @@ function encodingProps(overrides: Partial<EncodingProps> = {}): EncodingProps {
     sources: undefined,
     resolutions: OFF,
     onChannel: vi.fn(),
+    flowAvailable: true,
+    flowOn: true,
+    onFlow: vi.fn(),
     pie: true,
     onPie: vi.fn(),
     split: false,
@@ -101,12 +104,17 @@ describe("MapToolbar", () => {
     expect(screen.queryByText(/No results yet/)).not.toBeInTheDocument()
   })
 
-  it("renders the Size, Width, Flow chips and the More button", () => {
+  it("renders the Size and Width chips, the Flow toggle and the More button", () => {
     renderToolbar()
     expect(screen.getByRole("button", { name: "Size" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Width" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Flow" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: /More/ })).toBeInTheDocument()
+  })
+
+  it("renders no Flow toggle when the network has no flows", () => {
+    renderToolbar({ flowAvailable: false })
+    expect(screen.queryByRole("button", { name: "Flow" })).not.toBeInTheDocument()
   })
 
   it("shows the selection badge and clears it", async () => {

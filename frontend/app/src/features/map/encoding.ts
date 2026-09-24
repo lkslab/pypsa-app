@@ -15,6 +15,8 @@ export type SourceRef =
 export type BusChannel = "size" | "buscolor"
 export type BranchChannel = "width" | "branchcolor" | "flow"
 export type Channel = BusChannel | BranchChannel
+/** The channels bound through a source picker. Flow is an on/off toggle instead. */
+export type PickerChannel = Exclude<Channel, "flow">
 
 export type ChannelResolution =
   | { state: "off" }
@@ -36,13 +38,14 @@ export interface PickerGroup {
 export const NONE = "none"
 
 /** Each channel's default statistics in order of preference, the first the catalog lists wins. */
-const DEFAULTS: Record<Channel, readonly string[]> = {
+const DEFAULTS: Record<PickerChannel, readonly string[]> = {
   size: ["optimal_capacity", "installed_capacity"],
   width: ["optimal_capacity", "nominal_capacity"],
   buscolor: [],
   branchcolor: [],
-  flow: [],
 }
+
+const FLOW: SourceRef = { kind: "statistic", name: "flow" }
 
 const BUS_CHANNELS: readonly BusChannel[] = ["size", "buscolor"]
 
@@ -100,7 +103,7 @@ function findEntry(sources: MapSourcesResponse, channel: Channel, ref: SourceRef
  */
 export function resolveChannel(
   sources: MapSourcesResponse | undefined,
-  channel: Channel,
+  channel: PickerChannel,
   field: string,
 ): ChannelResolution {
   if (!sources || field === NONE) return { state: "off" }
@@ -113,6 +116,17 @@ export function resolveChannel(
     if (found?.dtype === "numeric") return { state: "active", ref: fallback, entry: found }
   }
   return { state: "off" }
+}
+
+/** The flow statistic's entry, present only when the catalog lists it (a solved network). */
+export function flowEntry(sources: MapSourcesResponse | undefined): SourceEntry | undefined {
+  return sources && findEntry(sources, "flow", FLOW)
+}
+
+/** The flow channel: always the `flow` statistic, active when switched on and listed. */
+export function resolveFlow(sources: MapSourcesResponse | undefined, on: boolean): ChannelResolution {
+  const entry = flowEntry(sources)
+  return on && entry ? { state: "active", ref: FLOW, entry } : { state: "off" }
 }
 
 function toPickerItem(entry: SourceEntry, ref: SourceRef): PickerItem {
@@ -130,7 +144,7 @@ function toPickerItem(entry: SourceEntry, ref: SourceRef): PickerItem {
  * bus channel or one "<Component> attributes" group per component actually
  * present in the catalog for a branch channel.
  */
-export function pickerGroups(sources: MapSourcesResponse | undefined, channel: Channel): PickerGroup[] {
+export function pickerGroups(sources: MapSourcesResponse | undefined, channel: PickerChannel): PickerGroup[] {
   if (!sources) return []
   const groups: PickerGroup[] = []
 

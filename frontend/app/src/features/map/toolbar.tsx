@@ -1,6 +1,6 @@
 /**
- * The map lens' toolbar: the carrier picker, the Size/Width/Flow encoding
- * chips plus the More editor, and the selection badge. Sits in the row
+ * The map lens' toolbar: the carrier picker, the Size/Width encoding chips,
+ * the Flow toggle, the More editor, and the selection badge. Sits in the row
  * MapView reserves above the canvas.
  */
 import { X } from "lucide-react"
@@ -57,7 +57,14 @@ export function MapToolbar(
       )}
 
       <div className="flex items-center gap-1.5">
-        <EncodingChips sources={encoding.sources} resolutions={encoding.resolutions} onChannel={encoding.onChannel} />
+        <EncodingChips
+          sources={encoding.sources}
+          resolutions={encoding.resolutions}
+          onChannel={encoding.onChannel}
+          flowAvailable={encoding.flowAvailable}
+          flowOn={encoding.flowOn}
+          onFlow={encoding.onFlow}
+        />
         <MoreEditor {...encoding} />
       </div>
 

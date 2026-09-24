@@ -70,6 +70,9 @@ export default function MapView({ networkId }: { networkId: string }) {
     timeVarying,
     framesEnabled,
     onChannel,
+    flowAvailable,
+    flowOn,
+    onFlow,
     onPie,
     onSplit,
     onScale,
@@ -138,6 +141,9 @@ export default function MapView({ networkId }: { networkId: string }) {
         sources={sources}
         resolutions={resolutions}
         onChannel={onChannel}
+        flowAvailable={flowAvailable}
+        flowOn={flowOn}
+        onFlow={onFlow}
         pie={pie}
         onPie={onPie}
         split={split}

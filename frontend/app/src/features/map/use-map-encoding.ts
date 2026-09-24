@@ -1,6 +1,6 @@
 /**
- * The map lens' URL-backed encoding state: the five channel bindings
- * (size/buscolor/width/branchcolor/flow), the pie/split/scale toggles and
+ * The map lens' URL-backed encoding state: the four picker channel bindings
+ * (size/buscolor/width/branchcolor), the flow toggle, the pie/split/scale toggles and
  * the two colormaps, resolved against the source catalog into the booleans
  * MapView and its children key off.
  */
@@ -10,13 +10,16 @@ import { useSetTabState, useTabField } from "@/stores/tab-context"
 import { parseColormap, type Colormap } from "./color-scale"
 import {
   anyTimeVarying,
+  flowEntry,
   formatSourceRef,
   NONE,
   pieApplicable,
   resolveChannel,
+  resolveFlow,
   splitApplicable,
   type Channel,
   type ChannelResolution,
+  type PickerChannel,
   type SourceRef,
 } from "./encoding"
 
@@ -45,7 +48,11 @@ export interface MapEncoding {
   branchColormap: Colormap
   timeVarying: boolean
   framesEnabled: boolean
-  onChannel(channel: Channel, ref: SourceRef | null): void
+  /** The catalog lists `flow`, i.e. the network is solved. */
+  flowAvailable: boolean
+  flowOn: boolean
+  onChannel(channel: PickerChannel, ref: SourceRef | null): void
+  onFlow(v: boolean): void
   onPie(v: boolean): void
   onSplit(v: boolean): void
   onScale(s: number): void
@@ -70,6 +77,9 @@ export function useMapEncoding(sources: MapSourcesResponse | undefined): MapEnco
   // Pie defaults on (serialized only as "0"), split defaults off (serialized only as "1").
   const pie = pieField !== "0"
   const split = splitField === "1"
+  // Flow defaults on wherever it is listed (serialized only as "0").
+  const flowAvailable = flowEntry(sources) !== undefined
+  const flowOn = flowAvailable && flowField !== "0"
 
   const resolutions = useMemo<Record<Channel, ChannelResolution>>(
     () => ({
@@ -77,15 +87,16 @@ export function useMapEncoding(sources: MapSourcesResponse | undefined): MapEnco
       buscolor: resolveChannel(sources, "buscolor", buscolorField),
       width: resolveChannel(sources, "width", widthField),
       branchcolor: resolveChannel(sources, "branchcolor", branchcolorField),
-      flow: resolveChannel(sources, "flow", flowField),
+      flow: resolveFlow(sources, flowOn),
     }),
-    [sources, sizeField, buscolorField, widthField, branchcolorField, flowField],
+    [sources, sizeField, buscolorField, widthField, branchcolorField, flowOn],
   )
 
   const onChannel = useCallback(
-    (channel: Channel, ref: SourceRef | null) => setTabState({ [channel]: ref ? formatSourceRef(ref) : NONE }),
+    (channel: PickerChannel, ref: SourceRef | null) => setTabState({ [channel]: ref ? formatSourceRef(ref) : NONE }),
     [setTabState],
   )
+  const onFlow = useCallback((v: boolean) => setTabState({ flow: v ? "" : "0" }), [setTabState])
   const onPie = useCallback((v: boolean) => setTabState({ pie: v ? "" : "0" }), [setTabState])
   const onSplit = useCallback((v: boolean) => setTabState({ split: v ? "1" : "" }), [setTabState])
   const onScale = useCallback((s: number) => setScaleField(String(s)), [setScaleField])
@@ -132,7 +143,10 @@ export function useMapEncoding(sources: MapSourcesResponse | undefined): MapEnco
     branchColormap,
     timeVarying,
     framesEnabled,
+    flowAvailable,
+    flowOn,
     onChannel,
+    onFlow,
     onPie,
     onSplit,
     onScale,
