@@ -18,6 +18,7 @@ import type { PlotRenderResponse } from "@/lib/api/client"
 import { useNetwork } from "@/lib/api/queries"
 import { EChart, type ECharts, type EChartsOption } from "@/components/chart"
 import { useCarrierColors } from "@/lib/registry/carriers"
+import { cn } from "@/lib/utils"
 import { bindPlotOption } from "./bind-option"
 import { chartHeight, type WidthClass } from "./chart-heights"
 import { ChartFrame, type ChartFrameAttrs, type ChartFrameDefaults } from "./ChartFrame"
@@ -33,6 +34,7 @@ export function PlotChart({
   stacked,
   selected,
   editable,
+  sizing,
   onFrameChange,
   onChart,
 }: {
@@ -44,13 +46,17 @@ export function PlotChart({
   stacked: boolean
   selected: boolean
   editable: boolean
+  /** `"aspect"` sizes the canvas and placeholders off `aspect-4/3 min-h-60`
+   * instead of `chartHeight(width, stacked)`, `width`/`stacked` are then
+   * ignored for height. */
+  sizing?: "aspect"
   onFrameChange?: (patch: Partial<ChartFrameAttrs>) => void
   onChart?: (chart: ECharts | null, option: EChartsOption | null, data: PlotRenderResponse | undefined) => void
 }) {
   const { data: network } = useNetwork(networkId || undefined)
   const { colorFor } = useCarrierColors(networkId || undefined)
   const [chart, setChart] = useState<ECharts | null>(null)
-  const height = chartHeight(width, stacked)
+  const height = sizing === "aspect" ? "aspect" : chartHeight(width, stacked)
 
   const render = usePlotRender({ kind, networkId, params })
   // A kind with no network yet (freshly inserted, or an attr the reader
@@ -100,7 +106,10 @@ export function PlotChart({
         </Placeholder>
       )}
       {!needsNetwork && render.status === "loading" && (
-        <div className="animate-pulse rounded-md bg-muted" style={{ height }} />
+        <div
+          className={cn("animate-pulse rounded-md bg-muted", height === "aspect" && "aspect-4/3 min-h-60")}
+          style={height === "aspect" ? undefined : { height }}
+        />
       )}
       {!needsNetwork && render.status === "error" && (
         <Placeholder height={height} tone="error">
@@ -108,7 +117,10 @@ export function PlotChart({
         </Placeholder>
       )}
       {!needsNetwork && render.status === "ok" && boundOption && (
-        <div style={{ height }}>
+        <div
+          className={cn(height === "aspect" && "aspect-4/3 min-h-60")}
+          style={height === "aspect" ? undefined : { height }}
+        >
           <EChart option={boundOption} onInit={setChart} />
         </div>
       )}
