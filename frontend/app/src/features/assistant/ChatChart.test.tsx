@@ -1,16 +1,20 @@
 /**
  * `ChatChart` in isolation: no card, a view-only `ChartPill` with Copy
- * directive standing in for the report's edit actions. The underlying
- * `PlotChart`/`FigureChart` rendering contracts (frame defaults, error
- * slots) are those components' own tests' job, this file only pins the
- * routing, the pill's action set and the copy behavior.
+ * directive and Add to report standing in for the report's edit actions. The
+ * underlying `PlotChart`/`FigureChart` rendering contracts (frame defaults,
+ * error slots) are those components' own tests' job, this file only pins the
+ * routing, the pill's action set, the copy behavior and the insert wiring.
  */
 import { render, screen, waitFor } from "@testing-library/react"
 import { QueryClientProvider } from "@tanstack/react-query"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import type { Editor } from "@tiptap/core"
 import type { CustomFigurePart, NetworkResponse, PlotPart, PlotRenderResponse } from "@/lib/api/client"
 import { PlotDataProvider } from "@/features/reports"
+import { editorMarkdown, newReportEditor } from "@/features/reports/doc/editor"
+import { registerReportEditor } from "@/features/reports/report-editors"
+import { useTabStore } from "@/stores/tabs"
 import { stubClipboard, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
 import { ChatChart } from "./ChatChart"
 
@@ -19,12 +23,32 @@ const init = vi.fn(() => ({ setOption, dispose: vi.fn(), resize: vi.fn() }))
 vi.mock("echarts", () => ({ init }))
 vi.mock("echarts/theme/dark", () => ({}))
 
+vi.mock("sonner", () => ({
+  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
+}))
+const { toast } = await import("sonner")
+
 let restoreClipboard: (() => void) | undefined
+
+const REPORT_PROJECT = "p1"
+const REPORT_ID = "r1"
+
+/** Seeds a focused report tab, the same shape `NewChatComposer.test.tsx` seeds. */
+function focusReportTab(reportId: string) {
+  const entry = { key: `report:${reportId}`, desc: { kind: "report" as const, reportId }, state: {} }
+  useTabStore.setState({
+    activeProjectId: REPORT_PROJECT,
+    projects: {
+      [REPORT_PROJECT]: { groups: [{ id: "g1", entries: [entry], activeKey: entry.key }], focusedGroupId: "g1" },
+    },
+  })
+}
 
 afterEach(() => {
   vi.clearAllMocks()
   restoreClipboard?.()
   restoreClipboard = undefined
+  useTabStore.setState({ projects: {}, activeProjectId: null })
 })
 
 const NETWORK_ID = "11111111-1111-1111-1111-111111111111"
@@ -111,6 +135,37 @@ describe("ChatChart", () => {
     expect(screen.getByRole("button", { name: "Fullscreen" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Copy directive" })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument()
+  })
+
+  it("shows no Add to report button when no report tab is focused", async () => {
+    const http = stubFetch()
+    http.route("/api/v1/plots/batch", { results: { "0": { ok: RENDER } } })
+
+    mount(PLOT_PART, http)
+    await screen.findByText("capacity default title")
+
+    expect(screen.queryByRole("button", { name: "Add to report" })).not.toBeInTheDocument()
+  })
+
+  it("adds the directive to the focused report's editor and confirms with a toast", async () => {
+    const http = stubFetch()
+    http.route("/api/v1/plots/batch", { results: { "0": { ok: RENDER } } })
+    const user = userEvent.setup()
+
+    const editor: Editor = newReportEditor({ content: "", editable: true })
+    const unregister = registerReportEditor(REPORT_ID, editor)
+    focusReportTab(REPORT_ID)
+
+    mount(PLOT_PART, http)
+    await screen.findByText("capacity default title")
+
+    await user.click(await screen.findByRole("button", { name: "Add to report" }))
+
+    expect(editorMarkdown(editor)).toBe('::plot{kind="capacity" network="base"}')
+    expect(toast.success).toHaveBeenCalledWith("Added to report")
+
+    unregister()
+    editor.destroy()
   })
 
   it("copies the part's directive to the clipboard and flips the label to Copied", async () => {

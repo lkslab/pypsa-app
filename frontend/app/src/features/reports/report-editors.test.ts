@@ -1,0 +1,122 @@
+/**
+ * The registry itself: register/unregister, the focus-once flip, and
+ * `useInsertTarget`'s registered/editable/focused-tab gates. Runs against a
+ * real `newReportEditor`, so the insert exercises the editor's own markdown
+ * pipeline too, not just the registry's bookkeeping.
+ */
+import { act, renderHook } from "@testing-library/react"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import type { Editor } from "@tiptap/core"
+import { useTabStore } from "@/stores/tabs"
+import { editorMarkdown, newReportEditor } from "./doc/editor"
+import { registerReportEditor, useInsertTarget } from "./report-editors"
+
+vi.mock("sonner", () => ({
+  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
+}))
+const { toast } = await import("sonner")
+
+const PROJECT = "p1"
+const REPORT_ID = "r1"
+const DIRECTIVE = '::plot{kind="capacity" network="base"}'
+
+function focusReportTab(reportId: string) {
+  const entry = { key: `report:${reportId}`, desc: { kind: "report" as const, reportId }, state: {} }
+  useTabStore.setState({
+    activeProjectId: PROJECT,
+    projects: {
+      [PROJECT]: { groups: [{ id: "g1", entries: [entry], activeKey: entry.key }], focusedGroupId: "g1" },
+    },
+  })
+}
+
+/** Fires the editor's own `focus` event directly, the same signal
+ *  `registerReportEditor` listens for. A real DOM focus needs a mounted view
+ *  and a `requestAnimationFrame`, neither of which this file needs. */
+function emitFocus(editor: Editor) {
+  editor.emit("focus", { editor, event: new FocusEvent("focus"), transaction: editor.state.tr })
+}
+
+afterEach(() => {
+  useTabStore.setState({ projects: {}, activeProjectId: null })
+  vi.clearAllMocks()
+})
+
+describe("useInsertTarget", () => {
+  it("is null with no focused report tab", () => {
+    const editor = newReportEditor({ content: "Body.", editable: true })
+    registerReportEditor(REPORT_ID, editor)
+
+    const { result } = renderHook(() => useInsertTarget())
+    expect(result.current).toBeNull()
+    editor.destroy()
+  })
+
+  it("is null for a focused report whose editor is read-only", () => {
+    const editor = newReportEditor({ content: "Body.", editable: false })
+    registerReportEditor(REPORT_ID, editor)
+    focusReportTab(REPORT_ID)
+
+    const { result } = renderHook(() => useInsertTarget())
+    expect(result.current).toBeNull()
+    editor.destroy()
+  })
+
+  it("appends a block at the end for an editor that was never focused", () => {
+    const editor = newReportEditor({ content: "Intro.", editable: true })
+    registerReportEditor(REPORT_ID, editor)
+    focusReportTab(REPORT_ID)
+
+    const { result } = renderHook(() => useInsertTarget())
+    expect(result.current).not.toBeNull()
+    act(() => result.current!.insert(DIRECTIVE))
+
+    const markdown = editorMarkdown(editor)
+    expect(markdown.startsWith("Intro.")).toBe(true)
+    expect(markdown.endsWith(DIRECTIVE)).toBe(true)
+    editor.destroy()
+  })
+
+  it("inserts at the current selection once focused", () => {
+    const editor = newReportEditor({ content: "Before.\n\nAfter.", editable: true })
+    registerReportEditor(REPORT_ID, editor)
+    focusReportTab(REPORT_ID)
+    emitFocus(editor)
+    editor.commands.setTextSelection(0)
+
+    const { result } = renderHook(() => useInsertTarget())
+    act(() => result.current!.insert(DIRECTIVE))
+
+    const markdown = editorMarkdown(editor)
+    expect(markdown.startsWith(DIRECTIVE)).toBe(true)
+    expect(markdown.endsWith("After.")).toBe(true)
+    editor.destroy()
+  })
+
+  it("round-trips the inserted directive to the same markdown and confirms with a toast", () => {
+    const editor = newReportEditor({ content: "", editable: true })
+    registerReportEditor(REPORT_ID, editor)
+    focusReportTab(REPORT_ID)
+
+    const { result } = renderHook(() => useInsertTarget())
+    act(() => result.current!.insert(DIRECTIVE))
+
+    expect(editorMarkdown(editor)).toBe(DIRECTIVE)
+    expect(toast.success).toHaveBeenCalledWith("Added to report")
+    editor.destroy()
+  })
+
+  it("is null again once the editor is unregistered", () => {
+    const editor = newReportEditor({ content: "Body.", editable: true })
+    const unregister = registerReportEditor(REPORT_ID, editor)
+    focusReportTab(REPORT_ID)
+
+    const { result, rerender } = renderHook(() => useInsertTarget())
+    expect(result.current).not.toBeNull()
+
+    act(() => unregister())
+    rerender()
+    expect(result.current).toBeNull()
+    editor.destroy()
+  })
+})

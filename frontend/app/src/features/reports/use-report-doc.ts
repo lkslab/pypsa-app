@@ -34,6 +34,7 @@ import { clearDirty, markDirty } from "@/stores/dirty"
 import { clearStash, peekStash, stashDraft } from "@/stores/report-drafts"
 import { tabKey } from "@/stores/tabs"
 import { editorMarkdown, newReportEditor } from "./doc/editor"
+import { registerReportEditor } from "./report-editors"
 
 const SAVE_DEBOUNCE_MS = 800
 const PLACEHOLDER = "Write, press / for blocks, or ask the assistant"
@@ -70,6 +71,13 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
   // The metadata as the pending save will read it, since setState is not immediate.
   const current = useRef<ReportResponse | null>(null)
   const editorRef = useRef<Editor | null>(null)
+  // Set alongside `editorRef` in the seed effect below and torn down in the
+  // same synchronous pass as `editor.destroy()`, so chat's registry never
+  // addresses an editor this hook has let go of — a closed tab or a switch
+  // to a different report both unmount this hook (`EditorGroup` keys the
+  // tab's subtree by `entry.key`), which is what drives both paths through
+  // the one destroy effect below.
+  const unregisterRef = useRef<(() => void) | null>(null)
   // Bumped every time a conflict adopts the server's copy. A save queued in
   // `chain` behind the one that conflicted captured its markdown before that
   // adoption, but by the time its turn comes up `current.current.updated_at`
@@ -280,6 +288,7 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
       onUpdate: () => schedule(),
     })
     editorRef.current = created
+    unregisterRef.current = registerReportEditor(source.id, created)
     setEditor(created)
     // ProseMirror measures the DOM, which jsdom does not do, so tests drive
     // edits through the editor's own transaction API instead of simulated
@@ -365,6 +374,8 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
 
   useEffect(
     () => () => {
+      unregisterRef.current?.()
+      unregisterRef.current = null
       editorRef.current?.destroy()
       editorRef.current = null
       if (import.meta.env.MODE === "test") {

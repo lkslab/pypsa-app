@@ -6,10 +6,9 @@
  * floats above it in its view-only form (no `edit`, so no width control, no
  * Parameters/Regenerate, no Delete), hidden until hover, focus or a coarse pointer reveals
  * it, with Copy directive (the same copied/1500ms-reset behavior the old `ChartPartCard`
- * had) and `insertSlot` as its trailing actions. `insertSlot` is where a later task mounts
- * "Add to report"; nothing is passed yet.
+ * had) and Add to report as its trailing actions.
  */
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Check, Copy } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import type { ECharts, EChartsOption } from "@/components/chart"
@@ -17,14 +16,9 @@ import type { CustomFigurePart, PlotPart } from "@/lib/api/client"
 import { copyToClipboard } from "@/lib/clipboard"
 import { cn } from "@/lib/utils"
 import { ChartPill, FigureChart, PlotChart } from "@/features/reports"
+import { AddToReportButton } from "./AddToReportButton"
 
-export function ChatChart({
-  part,
-  insertSlot,
-}: {
-  part: PlotPart | CustomFigurePart
-  insertSlot?: ReactNode
-}) {
+export function ChatChart({ part }: { part: PlotPart | CustomFigurePart }) {
   const [chart, setChart] = useState<ECharts | null>(null)
   const [option, setOption] = useState<EChartsOption | null>(null)
   const [title, setTitle] = useState<string | null>(null)
@@ -55,7 +49,7 @@ export function ChatChart({
               <IconButton label={copied ? "Copied" : "Copy directive"} type="button" onClick={copyDirective}>
                 {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
               </IconButton>
-              {insertSlot}
+              <AddToReportButton directive={part.directive} />
             </>
           ),
         }}
