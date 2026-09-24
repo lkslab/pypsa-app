@@ -12,7 +12,7 @@ import { useMapFrames, useMapValues } from "@/lib/api/queries"
 import { formatSourceRef, type ChannelResolution } from "./encoding"
 import { metricsBranchTable, metricsBusTable, type BranchTable, type BusTable, valuesBranchTable, valuesBusTable } from "./model"
 import { frameIndex, frameTables, frameValues, type Axis } from "./time"
-import { columnRefOf, columnTimeVarying, type MapEncoding } from "./use-map-encoding"
+import { attributeRefOf, attributeTimeVarying, type MapEncoding } from "./use-map-encoding"
 import type { MapTime } from "./use-map-time"
 
 /**
@@ -33,7 +33,7 @@ function payloadFrameKey(steps: MapFrameSteps | null, current: number | undefine
  * resolution, else the source it resolves to. Two resolutions compare equal
  * under this exactly when `useLastDefined` below should keep bridging a
  * fetch gap between them. Anything else (the channel turned off, or got
- * rebound to a different statistic or column) is a fresh binding, not a gap. */
+ * rebound to a different statistic or attribute) is a fresh binding, not a gap. */
 function bindingKeyOf(res: ChannelResolution): string {
   return res.state === "active" ? formatSourceRef(res.ref) : res.state
 }
@@ -75,68 +75,68 @@ export function useMapTables(args: {
   const { resolutions, framesEnabled } = encoding
   const { request, current, axis } = time
 
-  const sizeColumn = columnRefOf(resolutions.size)
-  const buscolorColumn = columnRefOf(resolutions.buscolor)
-  const widthColumn = columnRefOf(resolutions.width)
-  const branchcolorColumn = columnRefOf(resolutions.branchcolor)
-  const flowColumn = columnRefOf(resolutions.flow)
+  const sizeAttribute = attributeRefOf(resolutions.size)
+  const buscolorAttribute = attributeRefOf(resolutions.buscolor)
+  const widthAttribute = attributeRefOf(resolutions.width)
+  const branchcolorAttribute = attributeRefOf(resolutions.branchcolor)
+  const flowAttribute = attributeRefOf(resolutions.flow)
 
   const { data: frames, error: framesError } = useMapFrames(networkId, carrier, request.step, request.window, framesEnabled)
 
   // Five fixed hooks, size/buscolor/width/branchcolor/flow, always run since
   // hooks can't be conditional, gating instead through the `enabled`
-  // argument. A static column passes undefined/null for step/window so its
+  // argument. A static attribute passes undefined/null for step/window so its
   // cache key stays fixed across every time-window shift, instead of
   // refetching the same row on each scroll or playback tick.
-  const sizeValuesStep = columnTimeVarying(resolutions.size) ? request.step : undefined
-  const sizeValuesWindow = columnTimeVarying(resolutions.size) ? request.window : null
+  const sizeValuesStep = attributeTimeVarying(resolutions.size) ? request.step : undefined
+  const sizeValuesWindow = attributeTimeVarying(resolutions.size) ? request.window : null
   const { data: sizeValuesData, error: sizeValuesError } = useMapValues(
     networkId,
-    sizeColumn?.component,
-    sizeColumn?.name,
+    sizeAttribute?.component,
+    sizeAttribute?.name,
     sizeValuesStep,
     sizeValuesWindow,
-    !!sizeColumn,
+    !!sizeAttribute,
   )
-  const buscolorValuesStep = columnTimeVarying(resolutions.buscolor) ? request.step : undefined
-  const buscolorValuesWindow = columnTimeVarying(resolutions.buscolor) ? request.window : null
+  const buscolorValuesStep = attributeTimeVarying(resolutions.buscolor) ? request.step : undefined
+  const buscolorValuesWindow = attributeTimeVarying(resolutions.buscolor) ? request.window : null
   const { data: buscolorValuesData, error: buscolorValuesError } = useMapValues(
     networkId,
-    buscolorColumn?.component,
-    buscolorColumn?.name,
+    buscolorAttribute?.component,
+    buscolorAttribute?.name,
     buscolorValuesStep,
     buscolorValuesWindow,
-    !!buscolorColumn,
+    !!buscolorAttribute,
   )
-  const widthValuesStep = columnTimeVarying(resolutions.width) ? request.step : undefined
-  const widthValuesWindow = columnTimeVarying(resolutions.width) ? request.window : null
+  const widthValuesStep = attributeTimeVarying(resolutions.width) ? request.step : undefined
+  const widthValuesWindow = attributeTimeVarying(resolutions.width) ? request.window : null
   const { data: widthValuesData, error: widthValuesError } = useMapValues(
     networkId,
-    widthColumn?.component,
-    widthColumn?.name,
+    widthAttribute?.component,
+    widthAttribute?.name,
     widthValuesStep,
     widthValuesWindow,
-    !!widthColumn,
+    !!widthAttribute,
   )
-  const branchcolorValuesStep = columnTimeVarying(resolutions.branchcolor) ? request.step : undefined
-  const branchcolorValuesWindow = columnTimeVarying(resolutions.branchcolor) ? request.window : null
+  const branchcolorValuesStep = attributeTimeVarying(resolutions.branchcolor) ? request.step : undefined
+  const branchcolorValuesWindow = attributeTimeVarying(resolutions.branchcolor) ? request.window : null
   const { data: branchcolorValuesData, error: branchcolorValuesError } = useMapValues(
     networkId,
-    branchcolorColumn?.component,
-    branchcolorColumn?.name,
+    branchcolorAttribute?.component,
+    branchcolorAttribute?.name,
     branchcolorValuesStep,
     branchcolorValuesWindow,
-    !!branchcolorColumn,
+    !!branchcolorAttribute,
   )
-  const flowValuesStep = columnTimeVarying(resolutions.flow) ? request.step : undefined
-  const flowValuesWindow = columnTimeVarying(resolutions.flow) ? request.window : null
+  const flowValuesStep = attributeTimeVarying(resolutions.flow) ? request.step : undefined
+  const flowValuesWindow = attributeTimeVarying(resolutions.flow) ? request.window : null
   const { data: flowValuesData, error: flowValuesError } = useMapValues(
     networkId,
-    flowColumn?.component,
-    flowColumn?.name,
+    flowAttribute?.component,
+    flowAttribute?.name,
     flowValuesStep,
     flowValuesWindow,
-    !!flowColumn,
+    !!flowAttribute,
   )
 
   // A time-varying statistic resolves to no table unless it's energy_balance

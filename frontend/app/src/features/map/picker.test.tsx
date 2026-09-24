@@ -13,8 +13,8 @@ const GROUPS: PickerGroup[] = [
     ],
   },
   {
-    label: "Bus columns",
-    items: [{ ref: { kind: "column", component: "Bus", name: "x" }, label: "X", unit: null, timeVarying: false }],
+    label: "Bus attributes",
+    items: [{ ref: { kind: "attribute", component: "Bus", name: "x" }, label: "X", unit: null, timeVarying: false }],
   },
 ]
 
@@ -29,7 +29,7 @@ describe("SourcePicker", () => {
     renderPicker()
     expect(screen.getByRole("listbox")).toBeInTheDocument()
     expect(screen.getByText("Statistics")).toBeInTheDocument()
-    expect(screen.getByText("Bus columns")).toBeInTheDocument()
+    expect(screen.getByText("Bus attributes")).toBeInTheDocument()
     expect(screen.getByRole("option", { name: /None/ })).toBeInTheDocument()
     expect(screen.getByText("Optimal capacity")).toBeInTheDocument()
     expect(screen.getByText("X")).toBeInTheDocument()

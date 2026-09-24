@@ -20,17 +20,17 @@ import {
   type SourceRef,
 } from "./encoding"
 
-/** The `{ component, name }` a channel's resolution points at when it's an active column source - null for a statistic, or any non-active resolution. */
-export function columnRefOf(res: ChannelResolution): { component: string; name: string } | null {
-  if (res.state !== "active" || res.ref.kind !== "column") return null
+/** The `{ component, name }` a channel's resolution points at when it's an active attribute source - null for a statistic, or any non-active resolution. */
+export function attributeRefOf(res: ChannelResolution): { component: string; name: string } | null {
+  if (res.state !== "active" || res.ref.kind !== "attribute") return null
   return { component: res.ref.component, name: res.ref.name }
 }
 
-/** An active column's own time-varying flag, distinct from the statistic
+/** An active attribute's own time-varying flag, distinct from the statistic
  * check below - drives whether that channel's values query keys off the
  * shared step/window at all or stays on one static cache entry. */
-export function columnTimeVarying(res: ChannelResolution): boolean {
-  return res.state === "active" && res.ref.kind === "column" && res.entry.time_varying
+export function attributeTimeVarying(res: ChannelResolution): boolean {
+  return res.state === "active" && res.ref.kind === "attribute" && res.entry.time_varying
 }
 
 export interface MapEncoding {
@@ -103,8 +103,8 @@ export function useMapEncoding(sources: MapSourcesResponse | undefined): MapEnco
 
   // The frames endpoint serves the only two time-varying statistics this
   // phase exposes, energy_balance (bus) and flow (branch). The values
-  // endpoint serves column sources only (phase 1 contract), so an active
-  // column never drives the frames request.
+  // endpoint serves attribute sources only (phase 1 contract), so an active
+  // attribute never drives the frames request.
   const statisticTimeVarying = (res: ChannelResolution): boolean =>
     res.state === "active" && res.ref.kind === "statistic" && res.entry.time_varying
   // The catalog lists a time-varying statistic only on a solved network, so

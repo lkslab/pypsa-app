@@ -87,7 +87,7 @@ describe("EncodingChips", () => {
     await userEvent.click(screen.getByRole("button", { name: "Size" }))
     await userEvent.click(await screen.findByRole("option", { name: /V Nom/ }))
 
-    expect(onChannel).toHaveBeenCalledWith("size", { kind: "column", component: "Bus", name: "v_nom" })
+    expect(onChannel).toHaveBeenCalledWith("size", { kind: "attribute", component: "Bus", name: "v_nom" })
     await waitFor(() => expect(screen.queryByRole("listbox")).not.toBeInTheDocument())
   })
 
@@ -125,8 +125,8 @@ describe("MoreEditor", () => {
     await waitFor(() => expect(screen.queryByText("Glyph scale")).not.toBeInTheDocument())
   })
 
-  it("disables the pie switch when size resolves to a column source", async () => {
-    const res = resolveChannel(SOURCES, "size", { kind: "column", component: "Bus", name: "v_nom" })
+  it("disables the pie switch when size resolves to an attribute source", async () => {
+    const res = resolveChannel(SOURCES, "size", { kind: "attribute", component: "Bus", name: "v_nom" })
     render(<MoreEditor {...moreProps({ resolutions: { ...OFF, size: res } })} />)
     await openMore()
     expect(screen.getByRole("switch", { name: /Per-carrier pies/ })).toHaveAttribute("data-disabled")
@@ -253,6 +253,6 @@ describe("MoreEditor", () => {
     await openMore()
     await userEvent.click(screen.getByRole("button", { name: "Width" }))
     await userEvent.click(await screen.findByRole("option", { name: /S Nom/ }))
-    expect(onChannel).toHaveBeenCalledWith("width", { kind: "column", component: "Line", name: "s_nom" })
+    expect(onChannel).toHaveBeenCalledWith("width", { kind: "attribute", component: "Line", name: "s_nom" })
   })
 })
