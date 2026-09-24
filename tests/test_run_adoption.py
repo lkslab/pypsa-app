@@ -21,6 +21,7 @@ import pytest
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.models import (
+    BackendType,
     Project,
     Run,
     RunStatus,
@@ -98,7 +99,10 @@ def _stale_running_run(db: Session, workdir: Path) -> Run:
     backend row, ``created_at`` past the submit-visibility lag."""
     project = Project(name=f"p-{uuid.uuid4().hex[:8]}", path=str(workdir))
     backend_row = SnakedispatchBackend(
-        name=f"b-{uuid.uuid4().hex[:6]}", url="http://backend.invalid", is_active=True
+        name=f"b-{uuid.uuid4().hex[:6]}",
+        type=BackendType.LAUNCHER,
+        url="http://backend.invalid",
+        is_active=True,
     )
     db.add_all([project, backend_row])
     db.commit()

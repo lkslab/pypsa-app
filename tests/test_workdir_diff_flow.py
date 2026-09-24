@@ -27,7 +27,7 @@ from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.auth.authenticate import _auth_disabled_user_id
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
-from pypsa_app.backend.models import Project, SnakedispatchBackend
+from pypsa_app.backend.models import BackendType, Project, SnakedispatchBackend
 from pypsa_app.backend.services.projects import git as workdir_git
 from pypsa_app.backend.services.projects import workdir as project_workdir
 from pypsa_app.backend.services.projects.workdir import project_dir
@@ -70,7 +70,9 @@ def app(app_factory) -> FastAPI:
 
 
 def add_backend(db) -> SnakedispatchBackend:
-    b = SnakedispatchBackend(name="local", url="http://local.invalid")
+    b = SnakedispatchBackend(
+        name="local", type=BackendType.LAUNCHER, url="http://local.invalid"
+    )
     db.add(b)
     db.commit()
     return b

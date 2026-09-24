@@ -19,7 +19,7 @@ class BackendPublicResponse(BaseModel):
 class BackendResponse(BackendPublicResponse):
     """Full backend info for admin endpoints."""
 
-    url: str
+    url: str | None
     created_at: datetime
     updated_at: datetime | None = None
     allowlist_user_ids: list[uuid.UUID]

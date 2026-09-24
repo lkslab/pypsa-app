@@ -16,7 +16,13 @@ from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import Project, Run, RunStatus, SnakedispatchBackend
+from pypsa_app.backend.models import (
+    BackendType,
+    Project,
+    Run,
+    RunStatus,
+    SnakedispatchBackend,
+)
 from pypsa_app.backend.services.projects.workdir import project_dir
 from pypsa_app.backend.services.runs.compute import ComputeError
 from pypsa_app.backend.tasks import run_flow
@@ -30,7 +36,9 @@ def app(app_factory) -> FastAPI:
 
 
 def add_backend(db: Session, name: str = "local") -> SnakedispatchBackend:
-    b = SnakedispatchBackend(name=name, url=f"http://{name}.invalid")
+    b = SnakedispatchBackend(
+        name=name, type=BackendType.LAUNCHER, url=f"http://{name}.invalid"
+    )
     db.add(b)
     db.commit()
     return b

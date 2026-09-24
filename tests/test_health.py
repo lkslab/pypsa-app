@@ -24,6 +24,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.exc import OperationalError
 
 import pypsa_app.backend.settings as settings_module
+from pypsa_app.backend.models import BackendType, SnakedispatchBackend
 from pypsa_app.backend.observability import health as health_module
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from snakedispatch.models import HealthResponse
@@ -32,6 +33,15 @@ from tests.test_app_wiring import build, build_authenticated
 
 PREFECT_URL = "http://prefect:4200/api"
 AGENT_URL = "http://agent:9000"
+
+
+def _launcher_row(name: str) -> SnakedispatchBackend:
+    return SnakedispatchBackend(
+        id=uuid.uuid4(),
+        name=name,
+        type=BackendType.LAUNCHER,
+        url=f"http://{name}.invalid",
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -363,7 +373,7 @@ def _registry_with_backends(
     )
     registry = BackendRegistry()
     for name in healths:
-        registry.register(uuid.uuid4(), name, f"http://{name}.invalid")
+        registry.register(_launcher_row(name))
     return registry
 
 
@@ -527,7 +537,7 @@ async def test_snakedispatch_check_times_out_on_a_hanging_backend(
         backend_registry_module, "compute_backend_for", lambda _row: slow
     )
     registry = BackendRegistry()
-    registry.register(uuid.uuid4(), "cluster", "http://cluster.invalid")
+    registry.register(_launcher_row("cluster"))
     settings = settings_module.Settings(
         mode="server",
         database_url="postgresql://x/y",
@@ -571,7 +581,7 @@ def test_snakedispatch_check_probes_backends_concurrently(
     )
     registry = BackendRegistry()
     for name in healths:
-        registry.register(uuid.uuid4(), name, f"http://{name}.invalid")
+        registry.register(_launcher_row(name))
     app = build_authenticated()
     app.state.backend_registry = registry
 

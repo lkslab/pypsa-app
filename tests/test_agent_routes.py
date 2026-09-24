@@ -28,6 +28,7 @@ from pypsa_app.backend.models import (
     AgentMessage,
     AgentMonitor,
     AgentSession,
+    BackendType,
     MonitorKind,
     MonitorState,
     Network,
@@ -68,7 +69,6 @@ from pypsa_app.backend.services.projects.workflow import (
 )
 from pypsa_app.backend.services.record import write_network_record
 from pypsa_app.backend.services.report import create_report
-from pypsa_app.backend.services.runs import backend_registry as registry_module
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.tasks import flows as flows_module
 from pypsa_app.backend.tasks import run_flow
@@ -1607,7 +1607,9 @@ def test_version_reports_agent_ready(agent_client) -> None:
 
 
 def _add_backend(db: Session, name: str = "local") -> SnakedispatchBackend:
-    b = SnakedispatchBackend(name=name, url=f"http://{name}.invalid")
+    b = SnakedispatchBackend(
+        name=name, type=BackendType.LAUNCHER, url=f"http://{name}.invalid"
+    )
     db.add(b)
     db.commit()
     return b
@@ -1766,7 +1768,7 @@ def test_agent_run_local_backend_dispatches_the_flow(
     origin = local_git_origin()
     token, session, project = _mint_turn_with_project(db, user, workflow_url=origin)
     _mark_workflow_cloned(project)
-    db.add(SnakedispatchBackend(name="local", url=registry_module.LOCAL_BACKEND_URL))
+    db.add(SnakedispatchBackend(name="local", type=BackendType.LOCAL, url=None))
     db.commit()
 
     r = _submit_run(
@@ -1832,7 +1834,7 @@ def test_agent_run_on_a_registered_project_runs_the_directory_in_place(
     repo = local_git_origin()
     project.path = repo
     db.commit()
-    db.add(SnakedispatchBackend(name="local", url=registry_module.LOCAL_BACKEND_URL))
+    db.add(SnakedispatchBackend(name="local", type=BackendType.LOCAL, url=None))
     db.commit()
 
     r = _submit_run(agent_client, token, configfile="config/test.yaml")

@@ -27,6 +27,7 @@ import pypsa_app.backend.settings as settings_module
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.main import create_app
 from pypsa_app.backend.models import (
+    BackendType,
     Project,
     Run,
     RunStatus,
@@ -122,7 +123,10 @@ def add_project_and_backend(db: Session) -> tuple[Project, SnakedispatchBackend]
     """A project (for the probe's workdir) and a backend row to resolve."""
     project = Project(name=f"p-{uuid.uuid4().hex[:8]}")
     backend = SnakedispatchBackend(
-        name=f"b-{uuid.uuid4().hex[:6]}", url="http://backend.invalid", is_active=True
+        name=f"b-{uuid.uuid4().hex[:6]}",
+        type=BackendType.LAUNCHER,
+        url="http://backend.invalid",
+        is_active=True,
     )
     db.add_all([project, backend])
     db.commit()

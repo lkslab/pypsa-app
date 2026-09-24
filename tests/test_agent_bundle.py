@@ -28,6 +28,7 @@ from pypsa_app.backend.models import (
     AgentMessage,
     AgentMonitor,
     AgentSession,
+    BackendType,
     MonitorKind,
     MonitorState,
     Project,
@@ -61,7 +62,6 @@ from pypsa_app.backend.services.projects.workdir import (
     read_report_file,
 )
 from pypsa_app.backend.services.report import save_report
-from pypsa_app.backend.services.runs.backend_registry import LOCAL_BACKEND_URL
 from pypsa_app.backend.settings import API_V1_PREFIX, settings
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 from tests.helpers.report import fill_todo as _fill_todo
@@ -280,9 +280,10 @@ def add_user(
 
 
 def _add_backend(
-    db: Session, name: str = "local", url: str = LOCAL_BACKEND_URL
+    db: Session, name: str = "local", url: str | None = None
 ) -> SnakedispatchBackend:
-    backend = SnakedispatchBackend(name=name, url=url, is_active=True)
+    type_ = BackendType.LOCAL if url is None else BackendType.LAUNCHER
+    backend = SnakedispatchBackend(name=name, type=type_, url=url, is_active=True)
     db.add(backend)
     db.commit()
     return backend

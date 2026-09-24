@@ -25,6 +25,7 @@ from pypsa_app.backend.models import (
     AgentMessage,
     AgentMonitor,
     AgentSession,
+    BackendType,
     MonitorKind,
     Project,
     ProjectMember,
@@ -49,7 +50,6 @@ from pypsa_app.backend.services.projects.workdir import (
     project_dir,
     write_baseline_config,
 )
-from pypsa_app.backend.services.runs.backend_registry import LOCAL_BACKEND_URL
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 
@@ -272,9 +272,10 @@ def pixi(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _add_backend(
-    db: Session, name: str = "local", url: str = LOCAL_BACKEND_URL
+    db: Session, name: str = "local", url: str | None = None
 ) -> SnakedispatchBackend:
-    backend = SnakedispatchBackend(name=name, url=url, is_active=True)
+    type_ = BackendType.LOCAL if url is None else BackendType.LAUNCHER
+    backend = SnakedispatchBackend(name=name, type=type_, url=url, is_active=True)
     db.add(backend)
     db.commit()
     return backend

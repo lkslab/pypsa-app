@@ -25,6 +25,7 @@ from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.database import get_engine, new_session
 from pypsa_app.backend.models import (
     AgentSession,
+    BackendType,
     MonitorKind,
     Network,
     Project,
@@ -41,7 +42,6 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services.agent import monitors as monitors_module
 from pypsa_app.backend.services.projects.workdir import project_dir
 from pypsa_app.backend.services.runs import dispatch, logs, storage
-from pypsa_app.backend.services.runs.backend_registry import LOCAL_BACKEND_URL
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from pypsa_app.backend.tasks import run_flow
 from snakedispatch.models import JobCreate, JobStatusResponse
@@ -71,7 +71,9 @@ def backend(db: Session) -> SnakedispatchBackend:
     existing = db.scalar(select(SnakedispatchBackend))
     if existing:
         return existing
-    b = SnakedispatchBackend(name="local", url="http://backend.invalid")
+    b = SnakedispatchBackend(
+        name="local", type=BackendType.LAUNCHER, url="http://backend.invalid"
+    )
     db.add(b)
     db.commit()
     return b
@@ -410,7 +412,10 @@ def test_get_run_monitored_matches_the_list_value(app: FastAPI, db: Session) -> 
 
 def _add_hpc_backend(db: Session) -> SnakedispatchBackend:
     b = SnakedispatchBackend(
-        name=f"hpc-{uuid.uuid4().hex[:6]}", url="http://hpc.invalid", is_active=True
+        name=f"hpc-{uuid.uuid4().hex[:6]}",
+        type=BackendType.LAUNCHER,
+        url="http://hpc.invalid",
+        is_active=True,
     )
     db.add(b)
     db.commit()
@@ -604,7 +609,9 @@ def test_user_without_backends_sees_an_empty_list(app: FastAPI, db: Session) -> 
 
 
 def add_local_backend(db: Session) -> SnakedispatchBackend:
-    b = SnakedispatchBackend(name="local", url=LOCAL_BACKEND_URL, is_active=True)
+    b = SnakedispatchBackend(
+        name="local", type=BackendType.LOCAL, url=None, is_active=True
+    )
     db.add(b)
     db.commit()
     return b
@@ -716,7 +723,7 @@ def test_inactive_backend_stays_hidden_regardless_of_allowlist(
     app: FastAPI, db: Session
 ) -> None:
     backend = SnakedispatchBackend(
-        name="off", url="http://off.invalid", is_active=False
+        name="off", type=BackendType.LAUNCHER, url="http://off.invalid", is_active=False
     )
     db.add(backend)
     db.commit()
@@ -856,7 +863,12 @@ def test_local_run_creation_is_503_when_the_prefect_api_is_not_listening_yet(
 
 
 def add_hpc_backend(db: Session, name: str = "hpc") -> SnakedispatchBackend:
-    b = SnakedispatchBackend(name=name, url=f"http://{name}.invalid", is_active=True)
+    b = SnakedispatchBackend(
+        name=name,
+        type=BackendType.LAUNCHER,
+        url=f"http://{name}.invalid",
+        is_active=True,
+    )
     db.add(b)
     db.commit()
     return b
@@ -1168,7 +1180,7 @@ def test_cancel_calls_the_compute_backend_and_fires_the_callback_once(
         monkeypatch,
         FakeComputeBackend(statuses=[JobStatusResponse(job_id="x", state="running")]),
     )
-    app.state.backend_registry.register(b.id, b.name, b.url)
+    app.state.backend_registry.register(b)
     run = Run(
         id=uuid.uuid4(),
         backend_id=b.id,
@@ -1202,7 +1214,7 @@ def test_delete_calls_the_backend_removes_job_rows_and_storage(
             statuses=[JobStatusResponse(job_id="x", state="exited", exit_code=0)]
         ),
     )
-    app.state.backend_registry.register(b.id, b.name, b.url)
+    app.state.backend_registry.register(b)
     run = Run(
         id=uuid.uuid4(),
         backend_id=b.id,
@@ -1273,7 +1285,9 @@ def registered_project(db: Session, owner: User, path: Path) -> Project:
 
 
 def remote_backend(db: Session) -> SnakedispatchBackend:
-    b = SnakedispatchBackend(name="cluster", url="http://cluster.invalid")
+    b = SnakedispatchBackend(
+        name="cluster", type=BackendType.LAUNCHER, url="http://cluster.invalid"
+    )
     db.add(b)
     db.commit()
     return b

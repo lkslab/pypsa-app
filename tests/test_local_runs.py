@@ -31,10 +31,15 @@ from sqlalchemy import select
 
 from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.database import new_session
-from pypsa_app.backend.models import Project, Run, RunStatus, SnakedispatchBackend
+from pypsa_app.backend.models import (
+    BackendType,
+    Project,
+    Run,
+    RunStatus,
+    SnakedispatchBackend,
+)
 from pypsa_app.backend.services.projects.workdir import project_dir, snakemake_cache_dir
 from pypsa_app.backend.services.runs import storage
-from pypsa_app.backend.services.runs.backend_registry import LOCAL_BACKEND_URL
 from pypsa_app.backend.services.runs.record import job_rows
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
 from pypsa_app.backend.settings import settings
@@ -98,12 +103,14 @@ def _materialize_clone(project: Project, origin: Path) -> None:
 def add_local_backend(db: Session) -> SnakedispatchBackend:
     existing = db.scalar(
         select(SnakedispatchBackend).where(
-            SnakedispatchBackend.url == LOCAL_BACKEND_URL
+            SnakedispatchBackend.type == BackendType.LOCAL
         )
     )
     if existing:
         return existing
-    backend = SnakedispatchBackend(name="local", url=LOCAL_BACKEND_URL, is_active=True)
+    backend = SnakedispatchBackend(
+        name="local", type=BackendType.LOCAL, url=None, is_active=True
+    )
     db.add(backend)
     db.commit()
     return backend

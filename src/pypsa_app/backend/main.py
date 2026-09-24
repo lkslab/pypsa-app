@@ -55,7 +55,10 @@ from pypsa_app.backend.services.agent.turns import TurnRegistry
 from pypsa_app.backend.services.runs.backend_registry import (
     BackendRegistry,
     sync_backends,
-    sync_local_backend,
+)
+from pypsa_app.backend.services.runs.backends_file import (
+    LauncherBackendSpec,
+    LocalBackendSpec,
 )
 from pypsa_app.backend.services.runs.limits import ensure_run_limits
 from pypsa_app.backend.services.runs.spawners import (
@@ -159,7 +162,7 @@ async def _sync_backend_registry(app: FastAPI, settings: Settings) -> None:
         app.state.local_prefect.start()
         db = new_session()
         try:
-            app.state.backend_registry.load([sync_local_backend(db)])
+            app.state.backend_registry.load(sync_backends(db, [LocalBackendSpec()]))
         finally:
             db.close()
         logger.info("Local runs enabled, executing as Prefect flows")
@@ -170,10 +173,13 @@ async def _sync_backend_registry(app: FastAPI, settings: Settings) -> None:
         return
 
     # Backends must exist in the DB before the registry can map ids.
-    configured = {b.name: b.url for b in settings.resolved_backends}
+    specs = [
+        LauncherBackendSpec(name=b.name, type="launcher", url=b.url)
+        for b in settings.resolved_backends
+    ]
     db = new_session()
     try:
-        app.state.backend_registry.load(sync_backends(db, configured))
+        app.state.backend_registry.load(sync_backends(db, specs))
     finally:
         db.close()
     # The startup health probe itself runs later, in `verify_launcher_runtimes`

@@ -4,13 +4,17 @@ startup DB sync that feeds it.
 
 import logging
 import uuid
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Sequence
 from typing import NamedTuple
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from pypsa_app.backend.models import SnakedispatchBackend
+from pypsa_app.backend.models import BackendType, SnakedispatchBackend
+from pypsa_app.backend.services.runs.backends_file import (
+    BackendSpec,
+    LauncherBackendSpec,
+)
 from pypsa_app.backend.services.runs.compute import (
     ComputeBackend,
     ComputeError,
@@ -19,12 +23,11 @@ from pypsa_app.backend.services.runs.compute import (
 
 logger = logging.getLogger(__name__)
 
-# Local mode's single backend row. The sentinel URL never resolves to a real
-# HTTP backend: local runs execute through the same run flow (tasks/run_flow.py)
-# as every other backend, over the in-process LocalComputeBackend that
-# compute_backend_for builds for this URL.
+# Local mode's single backend row. Its type resolves to the in-process
+# LocalComputeBackend (compute_backend_for), never a real HTTP backend: local
+# runs execute through the same run flow (tasks/run_flow.py) as every other
+# backend.
 LOCAL_BACKEND_NAME = "local"
-LOCAL_BACKEND_URL = "prefect-local://runs"
 
 
 class _BackendEntry(NamedTuple):
@@ -47,11 +50,23 @@ class BackendRegistry:
     def __init__(self) -> None:
         self._backends: dict[uuid.UUID, _BackendEntry] = {}
 
-    def register(self, backend_id: uuid.UUID, name: str, url: str) -> None:
-        """Register or update a backend."""
-        row = SnakedispatchBackend(id=backend_id, name=name, url=url)
-        self._backends[backend_id] = _BackendEntry(name, compute_backend_for(row))
-        logger.info("Registered backend %s (%s) → %s", name, backend_id, url)
+    def register(self, row: SnakedispatchBackend) -> None:
+        """Register or update a backend from a DB row.
+
+        A row whose type has no adapter yet (`compute_backend_for` raises
+        `ComputeError`) is logged at WARNING and skipped rather than failing
+        boot: the row still lists through the API, and `require_backend`
+        answers 503 for it.
+        """
+        try:
+            backend = compute_backend_for(row)
+        except ComputeError as exc:
+            logger.warning(
+                "Backend %s (%s) not registered: %s", row.name, row.id, exc.detail
+            )
+            return
+        self._backends[row.id] = _BackendEntry(row.name, backend)
+        logger.info("Registered backend %s (%s)", row.name, row.id)
 
     def get_backend(self, backend_id: uuid.UUID | None) -> ComputeBackend | None:
         """The backend for a backend_id, or None. For best-effort paths only.
@@ -92,67 +107,56 @@ class BackendRegistry:
     def load(self, rows: Iterable[SnakedispatchBackend]) -> None:
         """Replace every registration with the active rows in ``rows``.
 
-        Called by the lifespan after ``sync_backends``/``sync_local_backend``
-        has committed, so ids are always real DB ids. An inactive row is
-        dropped silently rather than registered and immediately unreachable.
+        Called by the lifespan after ``sync_backends`` has committed, so ids
+        are always real DB ids. An inactive row is dropped silently rather
+        than registered and immediately unreachable.
         """
         self.clear()
         for row in rows:
             if row.is_active:
-                self.register(row.id, row.name, row.url)
+                self.register(row)
+
+
+def _url_for(spec: BackendSpec) -> str | None:
+    """The url a spec carries, or None for every non-launcher type."""
+    return spec.url if isinstance(spec, LauncherBackendSpec) else None
 
 
 def sync_backends(
-    db: Session, configured: Mapping[str, str]
+    db: Session, specs: Sequence[BackendSpec]
 ) -> list[SnakedispatchBackend]:
-    """Upsert ``configured`` (name -> url) into the DB. Commits, returns every row.
+    """Upsert ``specs`` into the DB by name. Commits, returns every row.
 
-    A configured name updates its url and flips ``is_active`` on; a name no
-    longer configured flips off rather than being deleted, so a run that still
-    points at it keeps a display name; anything left in ``configured`` after
-    matching existing rows is a brand new backend, inserted active. Includes
-    both active and inactive rows in the return, so a caller wanting only the
-    live set filters on ``is_active`` itself (``BackendRegistry.load`` does).
+    A spec whose name matches an existing row updates its type and url
+    (``None`` for every non-launcher type) and flips ``is_active`` on; a row
+    whose name is absent from ``specs`` flips off rather than being deleted,
+    so a run that still points at it keeps a display name; a name with no
+    matching row is a brand new backend, inserted active. Includes both
+    active and inactive rows in the return, so a caller wanting only the live
+    set filters on ``is_active`` itself (``BackendRegistry.load`` does).
     """
-    remaining = dict(configured)
+    remaining = {spec.name: spec for spec in specs}
     for backend in db.scalars(select(SnakedispatchBackend)).all():
-        if backend.name in remaining:
-            backend.url = remaining.pop(backend.name)
-            backend.is_active = True
-        else:
+        spec = remaining.pop(backend.name, None)
+        if spec is None:
             backend.is_active = False
+            continue
+        backend.type = BackendType(spec.type)
+        backend.url = _url_for(spec)
+        backend.is_active = True
 
-    for name, url in remaining.items():
-        db.add(SnakedispatchBackend(name=name, url=url, is_active=True))
+    for spec in remaining.values():
+        db.add(
+            SnakedispatchBackend(
+                name=spec.name,
+                type=BackendType(spec.type),
+                url=_url_for(spec),
+                is_active=True,
+            )
+        )
 
     db.commit()
     return list(db.scalars(select(SnakedispatchBackend)).all())
-
-
-def sync_local_backend(db: Session) -> SnakedispatchBackend:
-    """Upsert the single local sentinel row, deactivating every other row.
-
-    Local runs execute as a Prefect flow, not through a compute backend
-    resolved from the registry, so the row this seeds is registered with a
-    LocalComputeBackend once loaded (see ``compute_backend_for``).
-    """
-    local_row = None
-    for backend in db.scalars(select(SnakedispatchBackend)).all():
-        if backend.name == LOCAL_BACKEND_NAME:
-            backend.url = LOCAL_BACKEND_URL
-            backend.is_active = True
-            local_row = backend
-        else:
-            backend.is_active = False
-
-    if local_row is None:
-        local_row = SnakedispatchBackend(
-            name=LOCAL_BACKEND_NAME, url=LOCAL_BACKEND_URL, is_active=True
-        )
-        db.add(local_row)
-
-    db.commit()
-    return local_row
 
 
 def is_local_backend(backend: SnakedispatchBackend | None) -> bool:
@@ -165,17 +169,15 @@ def is_local_backend(backend: SnakedispatchBackend | None) -> bool:
     to tell, so it resolves to False here — never local — and callers fall
     through to whichever check they already apply for that case.
     """
-    return backend is not None and backend.url == LOCAL_BACKEND_URL
+    return backend is not None and backend.type == BackendType.LOCAL
 
 
 __all__ = [
     "LOCAL_BACKEND_NAME",
-    "LOCAL_BACKEND_URL",
     "BackendRegistry",
     # Re-exported: the reconcile poller's adoption probe resolves backends
     # through this module attribute, so one test patch covers registry and probe.
     "compute_backend_for",
     "is_local_backend",
     "sync_backends",
-    "sync_local_backend",
 ]
