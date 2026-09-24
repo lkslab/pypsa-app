@@ -7,7 +7,7 @@ import { lazy } from "react"
 import { useLocation, useParams } from "react-router"
 import { EditorArea } from "@/components/shell/EditorArea"
 import { UrlSync } from "@/components/shell/UrlSync"
-import { overviewPath, useProjectMembership } from "@/lib/open"
+import { runsPath, useProjectMembership } from "@/lib/open"
 import { runLabel } from "@/lib/run-label"
 import { resolvePage } from "@/stores/tabs"
 import { WorkspaceFrame } from "./WorkspaceFrame"
@@ -47,7 +47,7 @@ export default function WorkspaceShell() {
     crumbs = runId
       ? [
           { label: project.name, href: `/projects/${projectId}` },
-          { label: "Runs", href: overviewPath(projectId, "runs") },
+          { label: "Runs", href: runsPath(projectId) },
           { label: run ? runLabel(run.configfile, run.workflow) : "…" },
         ]
       : [{ label: project.name }]

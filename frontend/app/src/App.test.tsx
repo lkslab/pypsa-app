@@ -184,9 +184,9 @@ describe("AppRoutes", () => {
     expect(location()).toBe("/runs/j1")
   })
 
-  it("titles the runs list All runs", async () => {
+  it("titles the runs list Runs", async () => {
     setup("/runs")
-    await waitFor(() => expect(document.title).toBe("All runs · PyPSA App"), { timeout: 5000 })
+    await waitFor(() => expect(document.title).toBe("Runs · PyPSA App"), { timeout: 5000 })
   })
 })
 
@@ -581,10 +581,7 @@ describe("AppRoutes run page", () => {
     await waitFor(() => expect(within(nav).getAllByRole("listitem")).toHaveLength(4))
     expect(within(nav).getByRole("link", { name: "Projects" })).toBeInTheDocument()
     expect(within(nav).getByRole("link", { name: "Acme" })).toHaveAttribute("href", "/projects/p1")
-    expect(within(nav).getByRole("link", { name: "Runs" })).toHaveAttribute(
-      "href",
-      "/projects/p1/overview?section=runs",
-    )
+    expect(within(nav).getByRole("link", { name: "Runs" })).toHaveAttribute("href", "/runs?project=p1")
     // RUN carries no configfile, so the run label falls back to the pypsa-eur repo name.
     expect(within(nav).getByText("pypsa-eur")).toBeInTheDocument()
   })

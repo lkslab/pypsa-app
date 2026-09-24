@@ -107,6 +107,9 @@ export const projectPath = (projectId: string, desc: TabDescriptor): string => {
 export const overviewPath = (projectId: string, section?: OverviewSection): string =>
   section ? `/projects/${projectId}/overview?section=${section}` : `/projects/${projectId}/overview`
 
+/** The address the runs list opens at, scoped to a project when one is given. */
+export const runsPath = (projectId?: string): string => (projectId ? `/runs?project=${projectId}` : "/runs")
+
 /** The address a run's own page opens at, a routed workspace page rather than a tab. */
 export const runPath = (projectId: string, runId: string, opts?: { section?: string; job?: string }): string => {
   const params = new URLSearchParams()

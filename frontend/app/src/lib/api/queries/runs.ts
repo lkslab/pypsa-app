@@ -198,11 +198,16 @@ export function useActiveRunSummaries(enabled = true) {
   return useRuns(SHELL_RUNS, enabled).data?.data
 }
 
-/** Shell activity: in-flight runs, and whether the newest one failed. Shares the viewlet's query. */
-export function useActiveRunCount({ enabled = true } = {}) {
+/**
+ * Shell activity: in-flight runs, and whether the newest one failed. Shares
+ * the viewlet's query. A `projectId` narrows both to that project's own runs,
+ * so a run notification page's own count never counts another project's.
+ */
+export function useActiveRunCount({ enabled = true, projectId }: { enabled?: boolean; projectId?: string } = {}) {
   const runs = useActiveRunSummaries(enabled) ?? []
+  const scoped = projectId ? runs.filter((r) => r.project_id === projectId) : runs
   return {
-    active: runs.filter((r) => NON_TERMINAL.has(r.status)).length,
-    failed: ["FAILED", "CRASHED"].includes(runs[0]?.status ?? ""),
+    active: scoped.filter((r) => NON_TERMINAL.has(r.status)).length,
+    failed: ["FAILED", "CRASHED"].includes(scoped[0]?.status ?? ""),
   }
 }
