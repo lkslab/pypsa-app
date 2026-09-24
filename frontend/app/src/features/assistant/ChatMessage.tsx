@@ -28,7 +28,7 @@ import { compactTokens } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { ChangeCard } from "@/features/changes"
 import { RunChip } from "@/features/runs"
-import { CHART_PILL_ROOT_CLASSES, ChartFrame } from "@/features/reports"
+import { CHART_PILL_HOVER_REVEAL_CLASSES, CHART_PILL_ROOT_CLASSES, ChartFrame } from "@/features/reports"
 import { useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { ChatChart } from "./ChatChart"
@@ -316,13 +316,7 @@ function FigureView({ sessionId, part }: { sessionId: string; part: FigurePart }
   return (
     <div className="group/chart relative">
       <div
-        className={cn(
-          CHART_PILL_ROOT_CLASSES,
-          "opacity-0 pointer-events-none",
-          "group-hover/chart:opacity-100 group-hover/chart:pointer-events-auto",
-          "group-focus-within/chart:opacity-100 group-focus-within/chart:pointer-events-auto",
-          "pointer-coarse:opacity-100 pointer-coarse:pointer-events-auto",
-        )}
+        className={cn(CHART_PILL_ROOT_CLASSES, CHART_PILL_HOVER_REVEAL_CLASSES)}
       >
         <IconButton
           label="Open"

@@ -17,7 +17,7 @@ import { bindFigure, EChart, type ECharts, type EChartsOption, type FigureSpec }
 import { useNetwork, useProjectFigure, useProjectFigureMeta } from "@/lib/api/queries"
 import { useCarrierColors } from "@/lib/registry/carriers"
 import { cn } from "@/lib/utils"
-import { chartHeight, type WidthClass } from "./chart-heights"
+import { CHART_ASPECT_CLASSES, chartHeight, type WidthClass } from "./chart-heights"
 import { ChartFrame, type ChartFrameAttrs, type ChartFrameDefaults } from "./ChartFrame"
 
 /** The frame's error/empty slot, in either of its two tones, `error` for
@@ -25,7 +25,7 @@ import { ChartFrame, type ChartFrameAttrs, type ChartFrameDefaults } from "./Cha
  * 404 placeholder. Shared with `PlotChart`'s own render-error slot and
  * `FigureNodeView`'s id/project checks, which render the same tones for a
  * directive-level problem this component never sees. `height: "aspect"` sizes
- * off `aspect-4/3 min-h-60` instead of a pixel height, for a caller mounting
+ * off `CHART_ASPECT_CLASSES` instead of a pixel height, for a caller mounting
  * with `sizing: "aspect"`. */
 export function Placeholder({
   height,
@@ -43,7 +43,7 @@ export function Placeholder({
         tone === "error"
           ? "border border-destructive/30 bg-destructive/5 text-destructive"
           : "border border-dashed border-border bg-muted/30 text-muted-foreground",
-        height === "aspect" && "aspect-4/3 min-h-60",
+        height === "aspect" && CHART_ASPECT_CLASSES,
       )}
       style={height === "aspect" ? undefined : { height }}
     >
@@ -71,7 +71,7 @@ export function FigureChart({
   stacked: boolean
   selected: boolean
   editable: boolean
-  /** `"aspect"` sizes the canvas and placeholders off `aspect-4/3 min-h-60`
+  /** `"aspect"` sizes the canvas and placeholders off `CHART_ASPECT_CLASSES`
    * instead of `chartHeight(width, stacked)`, `width`/`stacked` are then
    * ignored for height. */
   sizing?: "aspect"
@@ -141,7 +141,7 @@ export function FigureChart({
     >
       {query.isPending && (
         <div
-          className={cn("animate-pulse rounded-md bg-muted", height === "aspect" && "aspect-4/3 min-h-60")}
+          className={cn("animate-pulse rounded-md bg-muted", height === "aspect" && CHART_ASPECT_CLASSES)}
           style={height === "aspect" ? undefined : { height }}
         />
       )}
@@ -149,7 +149,7 @@ export function FigureChart({
       {loadFailed && <Placeholder height={height} tone="error">Could not load this figure.</Placeholder>}
       {!loadFailed && boundOption && (
         <div
-          className={cn(height === "aspect" && "aspect-4/3 min-h-60")}
+          className={cn(height === "aspect" && CHART_ASPECT_CLASSES)}
           style={height === "aspect" ? undefined : { height }}
         >
           <EChart option={boundOption} onInit={setChart} />

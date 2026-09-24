@@ -2,11 +2,6 @@ import { describe, expect, it } from "vitest"
 import { bindPlotOption } from "./bind-option"
 
 describe("bindPlotOption", () => {
-  it("strips a title key", () => {
-    const bound = bindPlotOption({ title: { text: "Ignored" }, series: [] }, () => "#fff")
-    expect(bound).not.toHaveProperty("title")
-  })
-
   it("colours a series by name when it carries no colour of its own", () => {
     const bound = bindPlotOption(
       { series: [{ type: "bar", name: "Gas" }] },

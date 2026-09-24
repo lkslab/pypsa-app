@@ -18,6 +18,10 @@ export const CHART_HEIGHTS: Record<WidthClass, number> = {
   "1/3": 280,
 }
 
+/** Canvas/placeholder sizing for `sizing: "aspect"` mounts (chat charts), in
+ *  place of a `chartHeight` pixel value. Shared by `PlotChart` and `FigureChart`. */
+export const CHART_ASPECT_CLASSES = "aspect-4/3 min-h-60"
+
 /**
  * A stacked `1/3` chart (its row collapsed to one column below 640px) draws
  * at the `1/2` height instead of its own 280px, at full column width a

@@ -44,6 +44,12 @@ function layoutLegend(legend: Obj): Obj {
   }
 }
 
+/** ECharts defaults an entry with no `type` to a slider (see
+ *  `installCommon.js`'s own default), so a type-less entry needs the same band. */
+function isSlider(entry: Obj): boolean {
+  return entry.type === "slider" || entry.type === undefined
+}
+
 function layoutSlider(slider: Obj): Obj {
   return {
     ...omit(slider, SLIDER_POSITION_KEYS),
@@ -103,7 +109,7 @@ export function layoutOption(option: EChartsOption): EChartsOption {
   const hasLegend = rest.legend !== undefined
   const dataZoomIsArray = Array.isArray(rest.dataZoom)
   const dataZoomList = asList<Obj>(rest.dataZoom as Obj | Obj[] | undefined)
-  const hasSlider = dataZoomList.some((entry) => entry.type === "slider")
+  const hasSlider = dataZoomList.some(isSlider)
   const band = bandFor(hasLegend, hasSlider)
 
   if (hasLegend) {
@@ -113,7 +119,7 @@ export function layoutOption(option: EChartsOption): EChartsOption {
   }
 
   if (rest.dataZoom !== undefined) {
-    const banded = dataZoomList.map((entry) => (entry.type === "slider" ? layoutSlider(entry) : entry))
+    const banded = dataZoomList.map((entry) => (isSlider(entry) ? layoutSlider(entry) : entry))
     rest.dataZoom = dataZoomIsArray ? banded : banded[0]
   }
 

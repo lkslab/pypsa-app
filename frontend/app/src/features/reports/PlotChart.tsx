@@ -20,7 +20,7 @@ import { EChart, type ECharts, type EChartsOption } from "@/components/chart"
 import { useCarrierColors } from "@/lib/registry/carriers"
 import { cn } from "@/lib/utils"
 import { bindPlotOption } from "./bind-option"
-import { chartHeight, type WidthClass } from "./chart-heights"
+import { CHART_ASPECT_CLASSES, chartHeight, type WidthClass } from "./chart-heights"
 import { ChartFrame, type ChartFrameAttrs, type ChartFrameDefaults } from "./ChartFrame"
 import { Placeholder } from "./FigureChart"
 import { usePlotRender } from "./plot-render"
@@ -46,7 +46,7 @@ export function PlotChart({
   stacked: boolean
   selected: boolean
   editable: boolean
-  /** `"aspect"` sizes the canvas and placeholders off `aspect-4/3 min-h-60`
+  /** `"aspect"` sizes the canvas and placeholders off `CHART_ASPECT_CLASSES`
    * instead of `chartHeight(width, stacked)`, `width`/`stacked` are then
    * ignored for height. */
   sizing?: "aspect"
@@ -107,7 +107,7 @@ export function PlotChart({
       )}
       {!needsNetwork && render.status === "loading" && (
         <div
-          className={cn("animate-pulse rounded-md bg-muted", height === "aspect" && "aspect-4/3 min-h-60")}
+          className={cn("animate-pulse rounded-md bg-muted", height === "aspect" && CHART_ASPECT_CLASSES)}
           style={height === "aspect" ? undefined : { height }}
         />
       )}
@@ -118,7 +118,7 @@ export function PlotChart({
       )}
       {!needsNetwork && render.status === "ok" && boundOption && (
         <div
-          className={cn(height === "aspect" && "aspect-4/3 min-h-60")}
+          className={cn(height === "aspect" && CHART_ASPECT_CLASSES)}
           style={height === "aspect" ? undefined : { height }}
         >
           <EChart option={boundOption} onInit={setChart} />

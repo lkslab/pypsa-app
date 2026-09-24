@@ -8,6 +8,11 @@ export { default as FileTab } from "./FileTab"
 export { PlotChart } from "./PlotChart"
 export { FigureChart } from "./FigureChart"
 export { PlotDataProvider } from "./plot-data"
-export { ChartPill, CHART_PILL_ROOT_CLASSES, type ChartPillActions } from "./ChartPill"
+export {
+  ChartPill,
+  CHART_PILL_ROOT_CLASSES,
+  CHART_PILL_HOVER_REVEAL_CLASSES,
+  type ChartPillActions,
+} from "./ChartPill"
 export { ChartFrame } from "./ChartFrame"
 export { useInsertTarget } from "./report-editors"

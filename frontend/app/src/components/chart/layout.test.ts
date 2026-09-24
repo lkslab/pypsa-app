@@ -43,6 +43,12 @@ describe("layoutOption", () => {
     expect((bound.grid as { bottom: number }).bottom).toBe(8 + 40)
   })
 
+  it("treats a type-less dataZoom entry as a slider, ECharts' own default", () => {
+    const bound = layoutOption({ dataZoom: { start: 0, end: 50, top: 20 } })
+    expect(bound.dataZoom).toEqual({ start: 0, end: 50, left: 8, right: 8, bottom: 4, height: 24 })
+    expect((bound.grid as { bottom: number }).bottom).toBe(8 + 40)
+  })
+
   it("gives the grid EDGE top and bottom when there is no legend and no slider", () => {
     const bound = layoutOption({})
     expect(bound.grid).toEqual({

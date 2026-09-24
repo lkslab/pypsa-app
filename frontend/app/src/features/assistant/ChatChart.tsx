@@ -12,8 +12,7 @@ import { IconButton } from "@/components/icon-button"
 import type { ECharts, EChartsOption } from "@/components/chart"
 import type { CustomFigurePart, PlotPart } from "@/lib/api/client"
 import { copyToClipboard } from "@/lib/clipboard"
-import { cn } from "@/lib/utils"
-import { ChartPill, FigureChart, PlotChart } from "@/features/reports"
+import { CHART_PILL_HOVER_REVEAL_CLASSES, ChartPill, FigureChart, PlotChart } from "@/features/reports"
 import { AddToReportButton } from "./AddToReportButton"
 
 export function ChatChart({ part }: { part: PlotPart | CustomFigurePart }) {
@@ -51,12 +50,7 @@ export function ChatChart({ part }: { part: PlotPart | CustomFigurePart }) {
             </>
           ),
         }}
-        className={cn(
-          "opacity-0 pointer-events-none",
-          "group-hover/chart:opacity-100 group-hover/chart:pointer-events-auto",
-          "group-focus-within/chart:opacity-100 group-focus-within/chart:pointer-events-auto",
-          "pointer-coarse:opacity-100 pointer-coarse:pointer-events-auto",
-        )}
+        className={CHART_PILL_HOVER_REVEAL_CLASSES}
       />
       {part.type === "plot" ? (
         <PlotChart

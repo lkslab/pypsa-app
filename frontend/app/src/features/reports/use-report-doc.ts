@@ -58,9 +58,8 @@ export interface ReportDoc {
 
 /** `groupId` identifies which editor group holds this hook's tab, so the same
  *  report open in both split groups registers two distinct editors (see
- *  `report-editors.ts`). Defaults to a fixed id for callers (tests, the swap
- *  dialog harness) that only ever mount one instance of a report at a time. */
-export function useReportDoc(reportId: string | undefined, groupId = "solo"): ReportDoc {
+ *  `report-editors.ts`). */
+export function useReportDoc(reportId: string | undefined, groupId: string): ReportDoc {
   const { data: fetched, isLoading, error, refetch } = useReport(reportId)
   const save = useSaveReport()
   const navigate = useNavigate()
