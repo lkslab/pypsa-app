@@ -67,10 +67,15 @@ axis with its unit ("GW", "TWh"); the tooltip shows it. A category axis
 entry may be `{"value": id, "note": [ids]}` to show related ids under the
 label in parentheses (a fuel and the technologies burning it), and a data
 item may carry `"detail": "text"`, a muted line in the hover (a source).
-Both are rendered by the client, ids through the carrier names. A dataZoom of type
-"slider" lets the user scrub a long time series; give it room with
-grid.bottom of 80 or so. Never rotate category labels: with more than
-eight categories or long names put the categories on the y axis instead.
+Both are rendered by the client, ids through the carrier names. A dataZoom
+of type "slider" lets the user scrub a long time series. Never rotate
+category labels: with more than eight categories or long names put the
+categories on the y axis instead.
+The app owns grid, legend, dataZoom slider and title placement -- it lays
+out every chart the same way after the fact, so set only the chart's
+content (series, axes, dataset, tooltip, legend.data) and leave position
+and size keys (grid, legend.left/top/orient, dataZoom.bottom/height,
+title) unset.
 A visualMap maps a value to color, e.g. for a heatmap. Two series with
 different units share a chart via yAxisIndex and a second yAxis entry. Use
 an axis of type "log" when it spans orders of magnitude.

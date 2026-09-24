@@ -1,6 +1,6 @@
 /**
- * The map lens' URL-backed encoding state: the five channel bindings
- * (size/buscolor/width/branchcolor/flow), the pie/split/scale toggles and
+ * The map lens' URL-backed encoding state: the four picker channel bindings
+ * (size/buscolor/width/branchcolor), the flow toggle, the pie/split/scale toggles and
  * the two colormaps, resolved against the source catalog into the booleans
  * MapView and its children key off.
  */
@@ -10,27 +10,30 @@ import { useSetTabState, useTabField } from "@/stores/tab-context"
 import { parseColormap, type Colormap } from "./color-scale"
 import {
   anyTimeVarying,
+  flowEntry,
   formatSourceRef,
-  parseSourceRef,
+  NONE,
   pieApplicable,
   resolveChannel,
+  resolveFlow,
   splitApplicable,
   type Channel,
   type ChannelResolution,
+  type PickerChannel,
   type SourceRef,
 } from "./encoding"
 
-/** The `{ component, name }` a channel's resolution points at when it's an active column source - null for a statistic, or any non-active resolution. */
-export function columnRefOf(res: ChannelResolution): { component: string; name: string } | null {
-  if (res.state !== "active" || res.ref.kind !== "column") return null
+/** The `{ component, name }` a channel's resolution points at when it's an active attribute source - null for a statistic, or any non-active resolution. */
+export function attributeRefOf(res: ChannelResolution): { component: string; name: string } | null {
+  if (res.state !== "active" || res.ref.kind !== "attribute") return null
   return { component: res.ref.component, name: res.ref.name }
 }
 
-/** An active column's own time-varying flag, distinct from the statistic
+/** An active attribute's own time-varying flag, distinct from the statistic
  * check below - drives whether that channel's values query keys off the
  * shared step/window at all or stays on one static cache entry. */
-export function columnTimeVarying(res: ChannelResolution): boolean {
-  return res.state === "active" && res.ref.kind === "column" && res.entry.time_varying
+export function attributeTimeVarying(res: ChannelResolution): boolean {
+  return res.state === "active" && res.ref.kind === "attribute" && res.entry.time_varying
 }
 
 export interface MapEncoding {
@@ -44,9 +47,12 @@ export interface MapEncoding {
   busColormap: Colormap
   branchColormap: Colormap
   timeVarying: boolean
-  locked: boolean
   framesEnabled: boolean
-  onChannel(channel: Channel, ref: SourceRef | null): void
+  /** The catalog lists `flow`, i.e. the network is solved. */
+  flowAvailable: boolean
+  flowOn: boolean
+  onChannel(channel: PickerChannel, ref: SourceRef | null): void
+  onFlow(v: boolean): void
   onPie(v: boolean): void
   onSplit(v: boolean): void
   onScale(s: number): void
@@ -54,7 +60,7 @@ export interface MapEncoding {
   onBranchColormap(c: Colormap): void
 }
 
-export function useMapEncoding(sources: MapSourcesResponse | undefined, hasResults: boolean): MapEncoding {
+export function useMapEncoding(sources: MapSourcesResponse | undefined): MapEncoding {
   const [sizeField] = useTabField("size", "")
   const [buscolorField] = useTabField("buscolor", "")
   const [widthField] = useTabField("width", "")
@@ -71,22 +77,26 @@ export function useMapEncoding(sources: MapSourcesResponse | undefined, hasResul
   // Pie defaults on (serialized only as "0"), split defaults off (serialized only as "1").
   const pie = pieField !== "0"
   const split = splitField === "1"
+  // Flow defaults on wherever it is listed (serialized only as "0").
+  const flowAvailable = flowEntry(sources) !== undefined
+  const flowOn = flowAvailable && flowField !== "0"
 
   const resolutions = useMemo<Record<Channel, ChannelResolution>>(
     () => ({
-      size: resolveChannel(sources, "size", parseSourceRef(sizeField)),
-      buscolor: resolveChannel(sources, "buscolor", parseSourceRef(buscolorField)),
-      width: resolveChannel(sources, "width", parseSourceRef(widthField)),
-      branchcolor: resolveChannel(sources, "branchcolor", parseSourceRef(branchcolorField)),
-      flow: resolveChannel(sources, "flow", parseSourceRef(flowField)),
+      size: resolveChannel(sources, "size", sizeField),
+      buscolor: resolveChannel(sources, "buscolor", buscolorField),
+      width: resolveChannel(sources, "width", widthField),
+      branchcolor: resolveChannel(sources, "branchcolor", branchcolorField),
+      flow: resolveFlow(sources, flowOn),
     }),
-    [sources, sizeField, buscolorField, widthField, branchcolorField, flowField],
+    [sources, sizeField, buscolorField, widthField, branchcolorField, flowOn],
   )
 
   const onChannel = useCallback(
-    (channel: Channel, ref: SourceRef | null) => setTabState({ [channel]: ref ? formatSourceRef(ref) : "" }),
+    (channel: PickerChannel, ref: SourceRef | null) => setTabState({ [channel]: ref ? formatSourceRef(ref) : NONE }),
     [setTabState],
   )
+  const onFlow = useCallback((v: boolean) => setTabState({ flow: v ? "" : "0" }), [setTabState])
   const onPie = useCallback((v: boolean) => setTabState({ pie: v ? "" : "0" }), [setTabState])
   const onSplit = useCallback((v: boolean) => setTabState({ split: v ? "1" : "" }), [setTabState])
   const onScale = useCallback((s: number) => setScaleField(String(s)), [setScaleField])
@@ -104,24 +114,22 @@ export function useMapEncoding(sources: MapSourcesResponse | undefined, hasResul
 
   // The frames endpoint serves the only two time-varying statistics this
   // phase exposes, energy_balance (bus) and flow (branch). The values
-  // endpoint serves column sources only (phase 1 contract), so an active
-  // column never drives the frames request.
+  // endpoint serves attribute sources only (phase 1 contract), so an active
+  // attribute never drives the frames request.
   const statisticTimeVarying = (res: ChannelResolution): boolean =>
     res.state === "active" && res.ref.kind === "statistic" && res.entry.time_varying
+  // The catalog lists a time-varying statistic only on a solved network, so
+  // an active one implies results.
   const framesEnabled =
-    (statisticTimeVarying(resolutions.size) ||
-      statisticTimeVarying(resolutions.buscolor) ||
-      statisticTimeVarying(resolutions.width) ||
-      statisticTimeVarying(resolutions.branchcolor) ||
-      statisticTimeVarying(resolutions.flow)) &&
-    hasResults
+    statisticTimeVarying(resolutions.size) ||
+    statisticTimeVarying(resolutions.buscolor) ||
+    statisticTimeVarying(resolutions.width) ||
+    statisticTimeVarying(resolutions.branchcolor) ||
+    statisticTimeVarying(resolutions.flow)
 
-  // Time strip mounts whenever any channel's resolution is time-varying
-  // (chosen-not-resolved still counts, docking the strip locked). It locks
-  // specifically when the driving choice needs a solve it doesn't have yet.
+  // The time strip mounts whenever any channel's active resolution is time-varying.
   const allResolutions = [resolutions.size, resolutions.buscolor, resolutions.width, resolutions.branchcolor, resolutions.flow]
   const timeVarying = anyTimeVarying(allResolutions)
-  const locked = allResolutions.some((res) => res.state === "locked" && res.entry.time_varying)
 
   return {
     resolutions,
@@ -134,9 +142,11 @@ export function useMapEncoding(sources: MapSourcesResponse | undefined, hasResul
     busColormap,
     branchColormap,
     timeVarying,
-    locked,
     framesEnabled,
+    flowAvailable,
+    flowOn,
     onChannel,
+    onFlow,
     onPie,
     onSplit,
     onScale,

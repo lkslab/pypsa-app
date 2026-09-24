@@ -143,6 +143,7 @@ export default function TablesView({ networkId }: { networkId: string }) {
         {isFetching && <Spinner className="h-auto" />}
         <div className="ml-auto flex items-center gap-2">
           <ColumnsMenu
+            label="Attributes"
             columns={columnOptions}
             hidden={table.hiddenCols}
             onChange={(v) => setTable({ hiddenCols: v })}

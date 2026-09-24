@@ -215,7 +215,7 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 
 The map lens: what is lens-specific and nothing shared.
 
-- `catalog.py`: The map lens' source catalog: which columns a component type can be sized/colored by.
+- `catalog.py`: The map lens' source catalog: the attributes a component type can be drawn by.
 
 ### src/pypsa_app/backend/services/networks
 

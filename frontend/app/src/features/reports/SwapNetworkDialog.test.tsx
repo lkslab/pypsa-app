@@ -55,7 +55,7 @@ const puts = () => http.requests.filter((r) => r.method === "PUT")
  * conditional render `AppDialogs` uses.
  */
 function Harness({ reportId }: { reportId: string }) {
-  const { editor, report: doc } = useReportDoc(reportId)
+  const { editor, report: doc } = useReportDoc(reportId, "solo")
   const [show, setShow] = useState(true)
   if (!editor || !doc) return null
   return (

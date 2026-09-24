@@ -4384,15 +4384,6 @@ export interface components {
             /** Optimal Capacity */
             optimal_capacity: (number | null)[] | null;
         };
-        /** MapCarrier */
-        MapCarrier: {
-            /** Branches */
-            branches: number;
-            /** Buses */
-            buses: number;
-            /** Name */
-            name: string;
-        };
         /** MapConversion */
         MapConversion: {
             /** Capacity */
@@ -4499,7 +4490,7 @@ export interface components {
             /** Carrier */
             carrier: string | null;
             /** Carriers */
-            carriers: components["schemas"]["MapCarrier"][];
+            carriers: string[];
             /** Conversions */
             conversions: {
                 [key: string]: components["schemas"]["MapConversion"][];
@@ -4572,17 +4563,15 @@ export interface components {
         };
         /**
          * MapSourcesResponse
-         * @description The whole map source catalog for one network: statistics plus columns.
+         * @description The whole map source catalog for one network: statistics plus attributes.
          *
          *     See `services.map.catalog.network_map_sources`.
          */
         MapSourcesResponse: {
-            /** Columns */
-            columns: {
+            /** Attributes */
+            attributes: {
                 [key: string]: components["schemas"]["SourceEntry"][];
             };
-            /** Has Results */
-            has_results: boolean;
             /** Statistics */
             statistics: {
                 [key: string]: components["schemas"]["SourceEntry"][];
@@ -5762,8 +5751,6 @@ export interface components {
             location: "statistic" | "static" | "input" | "output";
             /** Name */
             name: string;
-            /** Needs Results */
-            needs_results: boolean;
             /** Signed */
             signed: boolean;
             /** Time Varying */

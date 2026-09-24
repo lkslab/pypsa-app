@@ -98,6 +98,12 @@ describe("PlotChart", () => {
     expect(await screen.findByText("capacity default title")).toBeInTheDocument()
   })
 
+  it("defaults the source line to the network name, without the unit", async () => {
+    mount()
+
+    expect(await screen.findByText("Source: Base case")).toBeInTheDocument()
+  })
+
   it("shows the loading skeleton before the batch resolves", () => {
     const { container } = mount()
     expect(container.querySelector(".animate-pulse")).toBeInTheDocument()
@@ -128,5 +134,23 @@ describe("PlotChart", () => {
     expect(await screen.findByText("Choose a network")).toBeInTheDocument()
     expect(init).not.toHaveBeenCalled()
     await waitFor(() => expect(http.requests.some((r) => r.path === "/api/v1/plots/batch")).toBe(false))
+  })
+
+  it("shows the loading skeleton with aspect classes instead of a px height when sizing is aspect", () => {
+    const { container } = mount({ sizing: "aspect" })
+
+    const skeleton = container.querySelector(".animate-pulse")
+    expect(skeleton).toHaveClass("aspect-4/3", "min-h-60")
+    expect(skeleton).not.toHaveAttribute("style")
+  })
+
+  it("shows the error placeholder with aspect classes instead of a px height when sizing is aspect", async () => {
+    http.route("/api/v1/plots/batch", { results: { "0": { error: { status: 422, detail: "unknown carrier" } } } })
+
+    mount({ sizing: "aspect" })
+
+    const placeholder = await screen.findByText("unknown carrier")
+    expect(placeholder).toHaveClass("aspect-4/3", "min-h-60")
+    expect(placeholder).not.toHaveAttribute("style")
   })
 })

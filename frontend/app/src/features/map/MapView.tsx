@@ -58,8 +58,7 @@ export default function MapView({ networkId }: { networkId: string }) {
   const { colorFor, nameFor } = useCarrierColors(networkId)
   const isDark = useIsDark()
 
-  const hasResults = metrics?.has_results ?? false
-  const encoding = useMapEncoding(sources, hasResults)
+  const encoding = useMapEncoding(sources)
   const {
     resolutions,
     pie,
@@ -69,9 +68,11 @@ export default function MapView({ networkId }: { networkId: string }) {
     busColormap,
     branchColormap,
     timeVarying,
-    locked,
     framesEnabled,
     onChannel,
+    flowAvailable,
+    flowOn,
+    onFlow,
     onPie,
     onSplit,
     onScale,
@@ -135,11 +136,14 @@ export default function MapView({ networkId }: { networkId: string }) {
     <div className="flex h-full w-full flex-col overflow-hidden">
       <MapToolbar
         carriers={geo?.carriers ?? []}
-        carrier={carrier}
+        carrier={carrier || geo?.carrier || ""}
         onCarrier={setCarrier}
         sources={sources}
         resolutions={resolutions}
         onChannel={onChannel}
+        flowAvailable={flowAvailable}
+        flowOn={flowOn}
+        onFlow={onFlow}
         pie={pie}
         onPie={onPie}
         split={split}
@@ -290,7 +294,7 @@ export default function MapView({ networkId }: { networkId: string }) {
       </div>
 
       {timeVarying && (
-        <TimeStrip key={networkId} axis={axis} value={live} onChange={setLive} onCommit={onCommit} locked={locked} />
+        <TimeStrip key={networkId} axis={axis} value={live} onChange={setLive} onCommit={onCommit} />
       )}
     </div>
   )

@@ -214,4 +214,12 @@ describe("FigureChart", () => {
     // exhausts is the behaviour under test, not the absence of any earlier flash.
     expect(await screen.findByText("Could not load this figure.", {}, { timeout: 3000 })).toBeInTheDocument()
   })
+
+  it("shows the loading skeleton with aspect classes instead of a px height when sizing is aspect", () => {
+    const { container } = mount({ sizing: "aspect" })
+
+    const skeleton = container.querySelector(".animate-pulse")
+    expect(skeleton).toHaveClass("aspect-4/3", "min-h-60")
+    expect(skeleton).not.toHaveAttribute("style")
+  })
 })

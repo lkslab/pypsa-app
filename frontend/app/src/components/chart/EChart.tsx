@@ -4,12 +4,16 @@
  * once the chat renders them. Assistant figures can ask for any series or
  * component ECharts ships, so this loads the full build rather than a
  * curated core bundle. The lazy `import("echarts")` keeps that weight out of
- * the initial page and off any route that never draws a chart.
+ * the initial page and off any route that never draws a chart. Every option
+ * runs through `layoutOption` here, right before `setOption`, so the
+ * collision-free grid/legend/dataZoom layout applies identically wherever a
+ * chart mounts, chat or report, instead of each caller reserving its own space.
  */
 import { useEffect, useRef, useState } from "react"
 import type { ECharts, EChartsOption as FullEChartsOption } from "echarts"
 import { useIsDark } from "@/stores/theme"
 import { HOUSE_DEFAULTS } from "./house-style"
+import { layoutOption } from "./layout"
 import { loadEcharts, type EchartsModule } from "./load-echarts"
 
 export type EChartsOption = FullEChartsOption
@@ -98,7 +102,7 @@ export function EChart({
       for (const [name, geojson] of Object.entries(maps ?? {})) {
         if (!echarts.getMap(name)) echarts.registerMap(name, geojson as Parameters<typeof echarts.registerMap>[1])
       }
-      chart.setOption({ ...HOUSE_DEFAULTS, ...option }, true)
+      chart.setOption({ ...HOUSE_DEFAULTS, ...layoutOption(option) }, true)
     } catch (error) {
       onErrorRef.current?.(error instanceof Error ? error.message : String(error))
       return
