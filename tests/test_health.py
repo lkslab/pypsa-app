@@ -54,9 +54,13 @@ def _isolated_database(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     )
 
 
-def _with_backend(**overrides: object) -> Any:
+def _with_backend(tmp_path: Path, **overrides: object) -> Any:
+    backends_path = tmp_path / "backends.yaml"
+    backends_path.write_text(
+        "backends:\n  - name: cluster\n    type: launcher\n    url: http://sd:8000\n"
+    )
     return build_authenticated(
-        snakedispatch_backends="cluster=http://sd:8000",
+        backends_file=str(backends_path),
         prefect_api_url=PREFECT_URL,
         **overrides,
     )
@@ -110,7 +114,9 @@ def test_local_health_checks() -> None:
     assert body["status"] == "healthy"
 
 
-def test_server_health_fresh_worker_is_healthy(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_server_health_fresh_worker_is_healthy(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     fresh = datetime.now(UTC) - timedelta(seconds=5)
     monkeypatch.setattr(
         health_module, "get_client", _fake_get_client([_deployment(fresh)])
@@ -121,7 +127,7 @@ def test_server_health_fresh_worker_is_healthy(monkeypatch: pytest.MonkeyPatch) 
 
     with respx.mock:
         respx.get(f"{PREFECT_URL}/health").mock(return_value=httpx.Response(200))
-        response = TestClient(_with_backend()).get("/health")
+        response = TestClient(_with_backend(tmp_path)).get("/health")
 
     assert response.status_code == 200
     body = response.json()
@@ -138,7 +144,7 @@ def test_server_health_fresh_worker_is_healthy(monkeypatch: pytest.MonkeyPatch) 
 
 
 def test_server_health_prefect_unreachable_is_degraded(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.setattr(health_module, "get_client", _fake_get_client([]))
 
@@ -146,7 +152,7 @@ def test_server_health_prefect_unreachable_is_degraded(
         respx.get(f"{PREFECT_URL}/health").mock(
             side_effect=httpx.ConnectError("refused")
         )
-        response = TestClient(_with_backend()).get("/health")
+        response = TestClient(_with_backend(tmp_path)).get("/health")
 
     assert response.status_code == 200
     body = response.json()
@@ -155,7 +161,7 @@ def test_server_health_prefect_unreachable_is_degraded(
 
 
 def test_server_health_stale_worker_is_degraded(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     stale = datetime.now(UTC) - timedelta(seconds=600)
     monkeypatch.setattr(
@@ -164,7 +170,7 @@ def test_server_health_stale_worker_is_degraded(
 
     with respx.mock:
         respx.get(f"{PREFECT_URL}/health").mock(return_value=httpx.Response(200))
-        response = TestClient(_with_backend()).get("/health")
+        response = TestClient(_with_backend(tmp_path)).get("/health")
 
     assert response.status_code == 200
     body = response.json()
@@ -179,7 +185,7 @@ def test_server_health_stale_worker_is_degraded(
 
 
 def test_server_health_worker_probe_times_out_quickly(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """A hung Prefect call must not stall /health past the compose healthcheck's
     5s timeout. The probe gives up at 3s."""
@@ -188,7 +194,7 @@ def test_server_health_worker_probe_times_out_quickly(
     with respx.mock:
         respx.get(f"{PREFECT_URL}/health").mock(return_value=httpx.Response(200))
         started = time.monotonic()
-        response = TestClient(_with_backend()).get("/health")
+        response = TestClient(_with_backend(tmp_path)).get("/health")
         elapsed = time.monotonic() - started
 
     assert elapsed < 5
@@ -232,7 +238,7 @@ def test_local_health_skips_agent_and_snakedispatch() -> None:
 
 
 def _with_agent(**overrides: object) -> Any:
-    # No snakedispatch_backends/prefect_api_url: runs stay disabled, so the
+    # No backends_file/prefect_api_url: runs stay disabled, so the
     # prefect/worker checks are skipped and this test only has the agent
     # probe to mock.
     return build_authenticated(

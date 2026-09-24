@@ -1,0 +1,4 @@
+backends:
+  - name: launcher
+    type: launcher
+    url: http://snakedispatch:8000

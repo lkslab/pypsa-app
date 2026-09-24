@@ -116,9 +116,13 @@ def test_runs_are_absent_without_a_configured_backend() -> None:
     )
 
 
-def test_runs_appear_once_a_backend_is_configured() -> None:
+def test_runs_appear_once_a_backend_is_configured(tmp_path: Path) -> None:
     # Configured backends are a server-mode concept.
-    app = build_authenticated(snakedispatch_backends="cluster=http://sd:8000")
+    backends_path = tmp_path / "backends.yaml"
+    backends_path.write_text(
+        "backends:\n  - name: cluster\n    type: launcher\n    url: http://sd:8000\n"
+    )
+    app = build_authenticated(backends_file=str(backends_path))
 
     assert any(p.startswith(f"{API_V1_PREFIX}/runs") for p in paths(app))
 

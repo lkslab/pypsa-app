@@ -259,14 +259,14 @@ RUN_TIMEOUT = 600.0
 
 @pytest.fixture(scope="session")
 def local_backend_id(api: httpx.Client) -> str:
-    """The id of the `local` snakedispatch backend every run in the suite uses."""
+    """The id of the `launcher` snakedispatch backend every run in the suite uses."""
     response = api.get("/api/v1/runs/backends")
     assert response.status_code == 200, response.text
     backends = response.json()
-    local = next((b for b in backends if b["name"] == "local"), None)
+    local = next((b for b in backends if b["name"] == "launcher"), None)
     assert local is not None, (
-        f"no backend named 'local' among {[b['name'] for b in backends]}; "
-        "check SNAKEDISPATCH_BACKENDS in compose/compose.test.yaml"
+        f"no backend named 'launcher' among {[b['name'] for b in backends]}; "
+        "check compose/backends.yaml"
     )
     return str(local["id"])
 
