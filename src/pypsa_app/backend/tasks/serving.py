@@ -24,19 +24,17 @@ from prefect.flows import Flow
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.tasks.dispatch import DEPLOYMENT_NAME, RUN_DEPLOYMENT_NAME
 from pypsa_app.backend.tasks.flows import (
-    create_workspace_flow,
+    clone_workflow_flow,
     import_network_from_file_flow,
     import_network_from_url_flow,
     regenerate_figure_flow,
-    register_cloned_workflow_flow,
 )
 from pypsa_app.backend.tasks.run_flow import adopt_run_flow, run_workflow_flow
 
 logger = logging.getLogger(__name__)
 
 SERVED_FLOWS: tuple[Flow[Any, Any], ...] = (
-    create_workspace_flow,
-    register_cloned_workflow_flow,
+    clone_workflow_flow,
     import_network_from_file_flow,
     import_network_from_url_flow,
     regenerate_figure_flow,

@@ -248,7 +248,7 @@ def test_arm_monitor_task_default_timeout_is_thirty_minutes(
         session=session,
         kind=MonitorKind.TASK,
         subject_id=uuid.uuid4(),
-        name="workspace clone",
+        name="workflow clone",
         message="watching",
     )
 
@@ -446,7 +446,7 @@ async def test_evaluate_monitors_task_fires_success(app: FastAPI, db: Session) -
         session=session,
         kind=MonitorKind.TASK,
         subject_id=subject_id,
-        name="workspace clone",
+        name="workflow clone",
         message="watching",
     )
 
@@ -477,7 +477,7 @@ async def test_evaluate_monitors_task_fires_with_uuid_in_result_survives(
         session=session,
         kind=MonitorKind.TASK,
         subject_id=subject_id,
-        name="workspace clone",
+        name="workflow clone",
         message="watching",
     )
 
@@ -504,7 +504,7 @@ async def test_evaluate_monitors_task_fires_as_failure_on_error_result(
         session=session,
         kind=MonitorKind.TASK,
         subject_id=subject_id,
-        name="workspace clone",
+        name="workflow clone",
         message="watching",
     )
 
@@ -531,7 +531,7 @@ async def test_evaluate_monitors_task_fires_on_failure(
         session=session,
         kind=MonitorKind.TASK,
         subject_id=subject_id,
-        name="workspace clone",
+        name="workflow clone",
         message="watching",
     )
 
@@ -557,7 +557,7 @@ async def test_evaluate_monitors_task_clears_on_cancelled(
         session=session,
         kind=MonitorKind.TASK,
         subject_id=subject_id,
-        name="workspace clone",
+        name="workflow clone",
         message="watching",
     )
 
@@ -582,7 +582,7 @@ async def test_evaluate_monitors_task_stays_armed_on_running(
         session=session,
         kind=MonitorKind.TASK,
         subject_id=subject_id,
-        name="workspace clone",
+        name="workflow clone",
         message="watching",
     )
 
@@ -605,7 +605,7 @@ async def test_evaluate_monitors_task_past_deadline_expires(
         session=session,
         kind=MonitorKind.TASK,
         subject_id=subject_id,
-        name="workspace clone",
+        name="workflow clone",
         message="watching",
     )
     monitor.deadline = monitors_module.utcnow() - timedelta(seconds=1)
@@ -2124,14 +2124,14 @@ def test_task_success_text_string_result_names_the_commit() -> None:
         kind=MonitorKind.TASK,
         state=MonitorState.FIRED,
         outcome=None,
-        name="workspace clone",
+        name="workflow clone",
     )
 
     text = monitors_module._task_success_text(monitor, {"data": "abc1234"})
 
     assert (
         text
-        == f"Task workspace clone ({monitor.subject_id}) finished at commit abc1234."
+        == f"Task workflow clone ({monitor.subject_id}) finished at commit abc1234."
     )
     assert "finished. at" not in text
 

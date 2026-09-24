@@ -18,16 +18,9 @@ from sqlalchemy import select
 
 from pypsa_app.backend.api.routes.projects import local_router
 from pypsa_app.backend.api.routes.projects import router as projects_router
-from pypsa_app.backend.database import new_session
-from pypsa_app.backend.errors import RegistrationError
 from pypsa_app.backend.models import AgentSession, Project, User
-from pypsa_app.backend.services.projects import git as workdir_git
-from pypsa_app.backend.services.projects.registry import (
-    clone_and_register,
-    register_project_dir,
-)
+from pypsa_app.backend.services.projects.registry import register_project_dir
 from tests.helpers.git import git
-from tests.helpers.waiting import wait_for
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -321,74 +314,13 @@ def test_browse_of_a_missing_path_is_a_404(app: FastAPI, tmp_path: Path) -> None
     assert res.status_code == 404
 
 
-# --- clone and register --------------------------------------------------
-
-
-def test_clone_and_register_refuses_a_non_http_workflow(tmp_path: Path) -> None:
-    with pytest.raises(RegistrationError) as excinfo:
-        clone_and_register(
-            path=str(tmp_path / "target"),
-            workflow_url="git@github.com:me/study.git",
-            ref=None,
-            user_id=str(uuid.uuid4()),
-        )
-
-    assert excinfo.value.status_code == 422
-    assert "http" in str(excinfo.value)
-
-
-def test_clone_and_register_refuses_a_non_empty_target(
+def test_register_with_a_stray_workflow_key_still_adopts_synchronously(
     app: FastAPI, tmp_path: Path
 ) -> None:
-    target = tmp_path / "target"
-    target.mkdir()
-    (target / "leftover.txt").write_text("x")
-
-    with pytest.raises(RegistrationError) as excinfo:
-        clone_and_register(
-            path=str(target),
-            workflow_url="https://example.invalid/study.git",
-            ref=None,
-            user_id=str(uuid.uuid4()),
-        )
-
-    assert excinfo.value.status_code == 422
-
-
-def test_clone_and_register_registers_the_fresh_clone(
-    app: FastAPI, tmp_path: Path, db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    target = tmp_path / "target"
-    monkeypatch.setattr(
-        workdir_git,
-        "clone_repo",
-        lambda url, dest, ref=None: make_repo(dest, origin=url),
-    )
-    user_id = str(system_user(db).id)
-
-    project_id = clone_and_register(
-        path=str(target),
-        workflow_url="https://example.invalid/study.git",
-        ref="main",
-        user_id=user_id,
-    )
-
-    project = db.get(Project, uuid.UUID(project_id))
-    assert project is not None
-    assert project.path == str(target)
-    assert project.workflow_sha == head_of(target)
-    assert identity_of(target) == {"project_id": project_id}
-
-
-def test_register_with_a_workflow_queues_the_clone(
-    app: FastAPI, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    target = tmp_path / "cloned"
-    monkeypatch.setattr(
-        workdir_git,
-        "clone_repo",
-        lambda url, dest, ref=None: make_repo(dest, origin=url),
-    )
+    """Registration is synchronous only. A `workflow` key in the body is a
+    leftover from an older client and is ignored, never queuing a clone
+    (there is nothing to clone, the directory must already be a checkout)."""
+    target = make_repo(tmp_path / "already-a-checkout")
     client = TestClient(app)
 
     res = client.post(
@@ -400,32 +332,9 @@ def test_register_with_a_workflow_queues_the_clone(
         },
     )
 
-    assert res.status_code == 202, res.text
-    assert res.json()["task_id"]
-    project = _wait_for_project(str(target))
-    assert project["workflow_url"] == "https://example.invalid/study.git"
-
-
-def _wait_for_project(path: str, timeout: float = 20.0) -> dict:
-    """Poll for the row the background clone flow registers."""
-
-    def _check() -> dict | None:
-        with new_session() as db:
-            project = db.scalar(select(Project).where(Project.path == path))
-            if project is not None:
-                return {
-                    "id": str(project.id),
-                    "workflow_url": project.workflow_url,
-                    "workflow_sha": project.workflow_sha,
-                }
-        return None
-
-    return wait_for(
-        _check,
-        timeout=timeout,
-        interval=0.05,
-        message=f"no project was registered at {path}",
-    )
+    assert res.status_code == 201, res.text
+    assert res.json()["path"] == str(target)
+    assert res.json()["workflow_url"] is None
 
 
 # --- the service, directly ------------------------------------------------

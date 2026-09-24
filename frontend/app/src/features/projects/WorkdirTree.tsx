@@ -31,7 +31,7 @@ import { EmptyList, ErrorState, Row } from "@/components/list-rows"
 import { formatBytes } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { encodeUrlPath } from "@/lib/url-path"
-import { useProjectWorkspace, usePromoteNetwork, useWorkdirDir } from "@/lib/api/queries"
+import { usePromoteNetwork, useWorkdirDir, useWorkflowStatus } from "@/lib/api/queries"
 
 interface WorkdirEntry {
   name: string
@@ -175,7 +175,7 @@ function DirNode({
   if (error) return <ErrorState error={error} onRetry={() => refetch()} />
   if (!data || data.entries.length === 0)
     return path === "" ? (
-      <WorkspaceEmpty projectId={projectId} onReady={() => void refetch()} />
+      <WorkflowEmpty projectId={projectId} onReady={() => void refetch()} />
     ) : (
       <EmptyList>Empty</EmptyList>
     )
@@ -202,18 +202,18 @@ function DirNode({
 }
 
 /**
- * The root's empty state, worded from the workspace status: a clone still in
+ * The root's empty state, worded from the workflow status: a clone still in
  * flight or one that failed is not "no files yet". The status query polls while
- * pending, and the listing is refetched once the clone lands.
+ * cloning, and the listing is refetched once the clone lands.
  */
-function WorkspaceEmpty({ projectId, onReady }: { projectId: string; onReady: () => void }) {
-  const { data } = useProjectWorkspace(projectId)
+function WorkflowEmpty({ projectId, onReady }: { projectId: string; onReady: () => void }) {
+  const { data } = useWorkflowStatus(projectId)
   const status = data?.status
   useEffect(() => {
     if (status === "ready") onReady()
   }, [status, onReady])
 
-  if (status === "pending")
+  if (status === "cloning")
     return (
       <EmptyList>
         <span className="inline-flex items-center gap-2">

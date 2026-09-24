@@ -124,7 +124,7 @@ async def _instructions(deps: TurnDeps) -> str:
 async def test_bobs_prompt_is_identity_rules_landing_then_the_sessions_own(
     http: httpx.AsyncClient,
 ) -> None:
-    project = _project(networks=[_network()], specs=SPECS, workspace_status="ready")
+    project = _project(networks=[_network()], specs=SPECS, workflow_status="ready")
     deps = TurnDeps(
         app_base_url="http://app:8000",
         turn_token="tok",

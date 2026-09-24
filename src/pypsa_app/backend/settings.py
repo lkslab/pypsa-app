@@ -101,7 +101,7 @@ class Settings(BaseSettings):
     default_workflow: str = Field(
         default="pypsa-eur",
         description=(
-            "Default model workflow for a new project workspace: a catalog "
+            "Workflow the agent clones when a project has none: a catalog "
             "model id or an http(s) git URL."
         ),
         json_schema_extra={"category": "Application"},
@@ -347,7 +347,7 @@ class Settings(BaseSettings):
         default=2,
         ge=1,
         description=(
-            "How many background task flows (imports, workspace setup) one "
+            "How many background task flows (imports, workflow clones) one "
             "serve loop executes at once. Plots are served synchronously, "
             "not queued as flows."
         ),

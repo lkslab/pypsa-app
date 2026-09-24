@@ -16,7 +16,6 @@ import { Slider } from "@/components/ui/slider"
 import { Switch } from "@/components/ui/switch"
 import { Toggle } from "@/components/ui/toggle"
 import type { MapSourcesResponse } from "@/lib/api/client"
-import { cn } from "@/lib/utils"
 import { COLORMAPS, type Colormap } from "./color-scale"
 import {
   channelLabel,
@@ -92,8 +91,9 @@ function ChannelPickerTrigger({
         render={
           <Button
             variant="outline"
-            size="sm"
-            className={cn("h-7 gap-1.5 rounded-full px-2.5 text-xs font-normal", label === null && "text-muted-foreground")}
+            size="xs"
+            shape="pill"
+            className="h-7 gap-1.5 px-2.5"
           />
         }
       >
@@ -126,12 +126,9 @@ export function EncodingChips(
         <Toggle
           variant="outline"
           size="sm"
+          shape="pill"
           pressed={flowOn}
           onPressedChange={onFlow}
-          className={cn(
-            "rounded-full text-xs font-normal dark:bg-input/30 aria-pressed:bg-foreground/10 dark:aria-pressed:bg-foreground/20",
-            !flowOn && "text-muted-foreground",
-          )}
         >
           Flow
         </Toggle>

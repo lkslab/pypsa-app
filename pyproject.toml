@@ -326,6 +326,9 @@ modules = [
 ignore_imports = [
     "pypsa_app.backend.services.projects.project -> pypsa_app.backend.services.runs.control",
     "pypsa_app.backend.services.projects.project -> pypsa_app.backend.services.networks.queries",
+    # The workflow clone holds the project's run lock for the length of the
+    # clone, the same one a run holds for the length of its launch.
+    "pypsa_app.backend.services.projects.workflow -> pypsa_app.backend.services.runs.limits",
     "pypsa_app.backend.services.projects.workdir -> pypsa_app.backend.services.networks.importer",
     "pypsa_app.backend.services.projects.workdir -> pypsa_app.backend.services.networks.uploads",
     "pypsa_app.backend.services.projects.workdir -> pypsa_app.backend.services.networks.guest_stat",

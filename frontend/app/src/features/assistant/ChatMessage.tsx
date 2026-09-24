@@ -321,9 +321,9 @@ function TurnActions({ view, isLast }: { view: TurnView; isLast?: boolean }) {
         <IconButton
           label={copied ? "Copied" : "Copy"}
           type="button"
+          variant="muted"
           size="icon-xs"
           onClick={copy}
-          className="text-muted-foreground"
         >
           {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
         </IconButton>

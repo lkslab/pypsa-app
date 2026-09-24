@@ -1,10 +1,9 @@
-// Expect: clean
-// IconButton forwards className to Button but is exempt via
-// settings.shadcn.ignoreImports, so a colour override passes.
+// Expect: shadcn/no-restyle
+// IconButton forwards className to Button, so it inherits Button's contract.
 import { IconButton } from "@/components/icon-button"
 import { Copy } from "lucide-react"
 
-export function IconButtonExempt() {
+export function IconButtonRestyle() {
   return (
     <IconButton label="Copy" className="text-muted-foreground">
       <Copy />

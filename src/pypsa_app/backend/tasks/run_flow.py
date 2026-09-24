@@ -152,7 +152,6 @@ class RunSpec:
     workdir: Path
     in_place: bool
     workflow_url: str
-    git_ref: str | None
     configfile: str | None
     snakemake_args: list[str] | None
     extra_files: dict[str, str] | None
@@ -185,9 +184,6 @@ def _spec_from(run: Run) -> RunSpec:
         workdir=project_dir(project),
         in_place=in_place,
         workflow_url=run.workflow,
-        # A run executes the tree as the project pinned it. A registered
-        # directory runs as-is, so its registration ref is never checked out.
-        git_ref=None if in_place else project.workflow_ref,
         configfile=run.configfile,
         snakemake_args=run.snakemake_args,
         extra_files=run.extra_files,
@@ -253,7 +249,7 @@ def _retryable_launch_error(
 def prepare(spec: RunSpec) -> None:
     """Validate the workflow clone is there, and leave it ready to execute.
 
-    The workspace task is the only clone-maker: a run flow that finds no
+    The workflow clone task is the only clone-maker, a run flow that finds no
     clone fails preparation rather than cloning one itself. A registered
     project's directory runs as-is: no clone, no checkout, nothing in the
     tree touched beyond the git-exclude line every checkout gets.
@@ -263,8 +259,7 @@ def prepare(spec: RunSpec) -> None:
             msg = f"project directory is not a git repository: {spec.workdir}"
         else:
             msg = (
-                f"project workdir {spec.workdir} has no workflow clone; "
-                "create a workspace first"
+                f"project workdir {spec.workdir} has no workflow clone; clone one first"
             )
         raise PreparationError(msg)
     exclude_app_dir(spec.workdir)
@@ -304,7 +299,6 @@ def launch(spec: RunSpec, backend: ComputeBackend) -> JobStatusResponse:
         already_terminal = run.status in TERMINAL_STATUSES
         if not already_terminal:
             fresh_terminal = apply_launcher_status(run, status)
-            run.git_ref = spec.git_ref
             db.commit()
             if fresh_terminal:
                 pending = pending_callback(run)

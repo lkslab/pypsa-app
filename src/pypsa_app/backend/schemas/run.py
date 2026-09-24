@@ -105,7 +105,6 @@ class RunSummary(BaseModel):
     completed_at: datetime | None = None
     workflow: str
     configfile: str | None = None
-    git_ref: str | None = None
     git_sha: str | None = None
     git_dirty: bool | None = None
     total_job_count: int | None = None
@@ -219,7 +218,7 @@ class ConfigDeviation(BaseModel):
 
 
 class ConfigDeviationsResponse(BaseModel):
-    """Semantic config diff. Knobs the run or workspace changes vs stock defaults."""
+    """Semantic config diff. Knobs the run or the live checkout changes vs defaults."""
 
     base_sha: str
     configfile: str
@@ -232,7 +231,6 @@ class RunListMeta(ListMeta):
 
     statuses: list[str] | None = None
     workflows: list[str] | None = None
-    git_refs: list[str] | None = None
     configfiles: list[str] | None = None
     backends: list[BackendPublicResponse] | None = None
 

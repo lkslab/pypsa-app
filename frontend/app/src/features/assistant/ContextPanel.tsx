@@ -205,9 +205,9 @@ function DetailBlock({ title, text, empty }: { title: string; text: string; empt
           <IconButton
             label={copied ? "Copied" : `Copy ${title.toLowerCase()}`}
             type="button"
+            variant="muted"
             size="icon-xs"
             onClick={copy}
-            className="text-muted-foreground"
           >
             {copied ? <Check className="size-3" /> : <Copy className="size-3" />}
           </IconButton>

@@ -29,8 +29,8 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
   `input`, `ring`; `primary` (brand green, the one saturated UI color); status `success`, `info`, `warning`,
   `destructive`; `chart-1..5`; chrome `sidebar-*`, `chrome`, `chrome-border`, `editor`, `tab-active`,
   `list-item-hover`.
-- Run status maps onto tokens: PENDING and CANCELLED `secondary`, SETUP `warning`, RUNNING `info`,
-  COMPLETED `success`, FAILED and ERROR `destructive` (`features/runs/status.tsx`). No raw palette classes
+- Run status maps onto Badge variants: QUEUED `secondary`, RUNNING `info`, COMPLETED `success`, FAILED
+  and CRASHED `destructive`, CANCELLED `muted` (`components/run-status.tsx`). No raw palette classes
   (`amber-*`, `sky-*`, `red-*`, `white`) anywhere, light or `dark:`.
 - Dark mode: `.dark` class (`@custom-variant dark`, `src/stores/theme.ts`). Every surface is a lighter
   tone of the dark ground, never a light card. Saturated hues only through the lower-chroma dark tokens.
@@ -81,11 +81,22 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
   ListTable, Pager), `list-rows.tsx` (Row, Empty, ErrorState, InfoRow, TitleAction), `skeletons.tsx`,
   `date-time.tsx`, `ConfirmDialog.tsx`, `shell/IdentityBar.tsx`, `shell/SectionTabs.tsx`,
   `shell/LensToggle.tsx`, `data-table/app-table.tsx`.
-- No new primitives in `ui/`, no hand-written ones. Add via the shadcn registry. Never edit `ui/` files;
-  override with `className` or `[data-slot]` rules in `src/index.css` (input-fill block at its end).
+- No new primitives in `ui/`, no hand-written ones. Add via the shadcn registry. Never edit `ui/` files
+  beyond authoring variants (`*-variants.ts` plus the prop pass-through in the component); override
+  structural primitives with `className` or `[data-slot]` rules in `src/index.css` (input-fill block at its end).
+- Button, IconButton, Badge, Tabs and Toggle take their look from variants only: `no-restyle` denies
+  color, typography, shape, effects and motion classes on them, leaving spacing and layout.
+- Button variants beyond shadcn's: `muted` (ghost with muted text), `inverse` (hover for icons on a
+  `primary` fill), `shape="pill"` (`rounded-full` at any size). `outline` pins `text-foreground`, so it
+  never inherits a parent's color. Compact text is `size="xs"`, not `text-xs` (`ui/button-variants.ts`).
+- Toggle takes the same `shape="pill"` (`ui/toggle-variants.ts`).
+- Badge: `size` `sm` (counts, `tabular-nums`), `default`, `lg` (chips); status tones `info`, `success`,
+  `warning`, `muted` (`ui/badge-variants.ts`).
 - Button states: default, hover, `active:translate-y-px`, loading (`Spinner` or `Loader2 animate-spin`
-  inside, button disabled), disabled, focus ring in `primary` (`ui/button.tsx`). Dialog footer buttons
-  `min-w-24`.
+  inside, button disabled), disabled, `aria-disabled` (dimmed but still hoverable, for a tooltip
+  explaining why), focus ring in `primary` (`ui/button.tsx`). Dialog footer buttons `min-w-24`.
+- Reveal-on-hover lives on a row-owned wrapper around the button (`opacity-0 group-hover:opacity-100`),
+  never on the button (`shell/TabStrip.tsx`).
 - Tooltips on every icon-only button. A button bound in `src/lib/keys.ts` shows its shortcut with `Kbd`
   in the tooltip (`components/palette/CommandPalette.tsx`).
 - Loading: `PageSkeleton`, `TableSkeleton`, `DetailSkeleton` match the shape they replace

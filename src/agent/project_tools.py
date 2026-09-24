@@ -3,8 +3,8 @@
 A `FunctionToolset` registered on the consultant (`agent.tools`) and on Bob
 (`agent.bob`) alike, so the two agents see one definition of each tool.
 `list_networks` and `activate_skill` reach only the app's own back channel
-and show on every turn; `create_workspace`, `list_workflow_configs` and
-`workspace_status` only queue an app-owned Prefect clone or read a listing
+and show on every turn; `clone_workflow`, `list_workflow_configs` and
+`workflow_status` only queue an app-owned Prefect clone or read a listing
 over it, so they need a project but no exec config; `read_file` reads the
 checkout and waits for both. Nothing here is held back by the study's
 stage: materializing the checkout and reading its files are needed from the
@@ -23,13 +23,13 @@ from agent.deps import TurnDeps
 from agent.knowledge import Model
 from agent.workdir import (
     activate_skill_impl,
-    create_workspace_impl,
+    clone_workflow_impl,
     list_networks_impl,
     list_workflow_configs_impl,
     monitor_impl,
     query_network_impl,
     read_file_impl,
-    workspace_status_impl,
+    workflow_status_impl,
 )
 
 project_toolset: FunctionToolset[TurnDeps] = FunctionToolset()
@@ -95,35 +95,34 @@ async def list_workflow_configs(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
 
 
 @project_toolset.tool(prepare=project_present)
-async def create_workspace(
+async def clone_workflow(
     ctx: RunContext[TurnDeps],
     model: Model | None = None,
-    workflow: str | None = None,
+    url: str | None = None,
     ref: str | None = None,
 ) -> dict[str, Any]:
-    """Clone the project's workflow into the project directory to work on.
+    """Clone a workflow into the project directory to work on.
 
-    Pass `model` (a catalog model id, e.g. pypsa-eur) or `workflow` (a git
-    URL), never both; omit both to use the project's pinned workflow, or the
-    app's default when the project has no pin yet. The clone runs in the
-    background under a monitor that wakes this session when it lands, so
-    end your turn after calling it; {"status": "ready"} means the workspace
-    already exists. Call this before reading or editing files when the
-    checkout is not there yet.
+    Pass `model` (a catalog model id, e.g. pypsa-eur) or `url` (an http(s)
+    git URL), never both; omit both for the app's default workflow. The
+    clone runs in the background under a monitor that wakes this session
+    when it lands, so end your turn after calling it; {"status": "ready"}
+    means the checkout already exists. Call this before reading or editing
+    files when the checkout is not there yet.
     """
-    return await create_workspace_impl(ctx.deps, workflow, ref, model=model)
+    return await clone_workflow_impl(ctx.deps, url, ref, model=model)
 
 
 @project_toolset.tool(prepare=project_present)
-async def workspace_status(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
+async def workflow_status(ctx: RunContext[TurnDeps]) -> dict[str, Any]:
     """Where the project's workflow clone stands.
 
-    Returns {"status": ...} with "pending" while a clone runs, "ready" once the
+    Returns {"status": ...} with "cloning" while a clone runs, "ready" once the
     checkout exists, "failed" with the reason under "error" when the last clone
     attempt failed, or "absent" when none was requested. Call it to check on a
-    clone create_workspace queued, before reading files from the checkout.
+    clone clone_workflow queued, before reading files from the checkout.
     """
-    return await workspace_status_impl(ctx.deps)
+    return await workflow_status_impl(ctx.deps)
 
 
 @project_toolset.tool(prepare=project_present)

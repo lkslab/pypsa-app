@@ -517,7 +517,7 @@ async def test_monitor_instructions_reach_the_model_request() -> None:
                     id="mon-2",
                     kind="task",
                     subject_id="task-1",
-                    name="workspace clone",
+                    name="workflow clone",
                     started_at="2026-01-01T00:05:00",
                     deadline="2026-01-01T00:35:00",
                 ),
@@ -537,7 +537,7 @@ async def test_monitor_instructions_reach_the_model_request() -> None:
     # a task monitor is never read as a run.
     assert "run a.yaml, id run-1, monitor mon-1" in instructions
     assert "armed 2026-01-01T00:00:00, deadline none" in instructions
-    assert "task workspace clone, id task-1, monitor mon-2" in instructions
+    assert "task workflow clone, id task-1, monitor mon-2" in instructions
     assert "armed 2026-01-01T00:05:00, deadline 2026-01-01T00:35:00" in instructions
     assert "Since your last turn:" in instructions
     assert "Monitor mon-3 on run b.yaml (run-2) cleared: CANCELLED." in instructions

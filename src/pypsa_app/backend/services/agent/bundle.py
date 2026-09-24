@@ -554,7 +554,7 @@ async def submit_bundle(
 
     The backend and workflow resolve like every other run
     (`resolve_run_target`: a registered project runs in place, a provisioned
-    one runs its pinned workflow), then the local-backend restriction bundle
+    one runs its cloned workflow), then the local-backend restriction bundle
     runs carry applies. The overlay is applied while no other run of the
     project is live (taking the previous submission's files off under a
     running snakemake would corrupt it) and, like the files, before the

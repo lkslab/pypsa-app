@@ -40,10 +40,9 @@ from pypsa_app.backend.services.agent.monitors import armed_subject_ids
 from pypsa_app.backend.services.projects.config_deviations import compute_deviations
 from pypsa_app.backend.services.projects.git import show_file
 from pypsa_app.backend.services.projects.workdir import (
-    has_workflow_clone,
+    has_workflow,
     resolve_workdir_file,
 )
-from pypsa_app.backend.services.projects.workspace import ensure_ground_truth
 from pypsa_app.backend.services.runs import control
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
 from pypsa_app.backend.services.runs.callback import send_pending
@@ -182,7 +181,6 @@ def get_run_config(
 @router.get("/{run_id}/config/deviations")
 def get_run_config_deviations(
     auth: Annotated[Authorized[Run], Depends(require_run())],
-    db: Annotated[Session, Depends(get_db)],
 ) -> ConfigDeviationsResponse:
     """How the run's frozen config deviates from the workflow's stock default.
 
@@ -192,9 +190,9 @@ def get_run_config_deviations(
     run = auth.model
     if run.config_snapshot is None:
         raise HTTPException(404, "No config snapshot for this run")
-    pin = ensure_ground_truth(db, run.project)
-    if pin is None or not has_workflow_clone(run.project):
-        raise HTTPException(404, "Project has no pinned workspace")
+    pin = run.project.workflow_sha
+    if pin is None or not has_workflow(run.project):
+        raise HTTPException(404, "Project has no workflow")
     default_yaml = show_file(run.project, pin, settings.workflow_default_config)
     if default_yaml is None:
         raise HTTPException(404, "Default config is absent at the pinned commit")

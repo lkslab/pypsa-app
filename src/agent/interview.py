@@ -36,7 +36,7 @@ from pathlib import Path
 from pydantic_ai import RunContext
 
 from agent.deps import TurnDeps
-from agent.schemas import Stage, WorkspaceStatus
+from agent.schemas import Stage, WorkflowStatus
 
 CONSULTANT_IDENTITY = """\
 You are the PyPSA study consultant. You help users turn an energy question
@@ -308,43 +308,43 @@ def chat_instructions(ctx: RunContext[TurnDeps]) -> str:
 def project_instructions_text(
     root: Path,
     workflow: str | None,
-    workspace: WorkspaceStatus = "absent",
+    status: WorkflowStatus = "absent",
     error: str | None = None,
 ) -> str:
     """The sentence that tells the model about a session's project checkout.
 
     Shared by the turn's instruction hook and the observer view of what a
-    session was told, so both read the same words. `workspace` is the
-    backend's clone status at turn start and picks the clause that says what
-    to do about the checkout: nothing when ready, wait when a clone is in
-    flight, relay the reason when the last one failed, request one otherwise.
+    session was told, so both read the same words. `status` is the backend's
+    workflow status at turn start and picks the clause that says what to do
+    about the checkout: nothing when ready, wait while a clone is in flight,
+    relay the reason when the last one failed, request one otherwise.
     """
-    if workspace == "ready":
+    if status == "ready":
         checkout_clause = f"a checkout of {workflow}"
-        workspace_clause = ""
-    elif workspace == "pending":
-        checkout_clause = f"a checkout of {workflow} still being cloned"
-        workspace_clause = (
+        workflow_clause = ""
+    elif status == "cloning":
+        checkout_clause = "a project directory whose workflow is still being cloned"
+        workflow_clause = (
             " The clone is materializing in the background: call "
-            "workspace_status to see whether it has landed. While it is "
-            "pending, tell the user the workspace is still being prepared and "
-            "end the turn. Do not call create_workspace, it would only "
-            "re-queue the same clone."
+            "workflow_status to see whether it has landed. While it is "
+            "cloning, tell the user the workflow is still being prepared and "
+            "end the turn. Do not call clone_workflow, it would only refuse "
+            "with a clone already in progress."
         )
-    elif workspace == "failed":
+    elif status == "failed":
         checkout_clause = "a project directory whose workflow clone failed"
-        workspace_clause = (
+        workflow_clause = (
             f" The last clone attempt failed with: {error}. Tell the user "
             "this reason verbatim, it is usually a credentials or network "
             "problem on their side that they need to fix, and do not retry on "
-            "your own. Call create_workspace again only when the user asks "
+            "your own. Call clone_workflow again only when the user asks "
             "for a retry or names another workflow."
         )
     else:
-        checkout_clause = "an unpinned project directory"
-        workspace_clause = (
-            " The directory holds no checkout yet: call create_workspace to "
-            "clone and pin a workflow into it, then tell the user it is being "
+        checkout_clause = "an empty project directory"
+        workflow_clause = (
+            " The directory holds no checkout yet: call clone_workflow to "
+            "clone a workflow into it, then tell the user it is being "
             "prepared and end the turn; the next turn will find it ready or "
             "say why it is not."
         )
@@ -353,7 +353,7 @@ def project_instructions_text(
         "are relative to it. .pypsa-app/ inside it is app state, not workflow "
         "content; report.md, specs.yaml and bundle.yaml there are managed "
         "through the artifact tools, direct writes under .pypsa-app/ remain "
-        f"off limits.{workspace_clause} Before changing "
+        f"off limits.{workflow_clause} Before changing "
         "anything in the tree, check `git status` and `git diff` first; it "
         "may carry edits from earlier turns."
     )

@@ -67,7 +67,6 @@ export const keys = {
   /** Every per-project query, across every id — the assign menu's blast radius. */
   projectRoot: () => ["project"],
   projectContents: (id: string | undefined) => ["project", id, "contents"],
-  projectWorkspace: (id: string | undefined) => ["project", id, "workspace"],
   projectWorkdir: (projectId: string | undefined, path: string) => ["project", projectId, "workdir", path],
   /** The whole workdir tree of one project, every directory at once. */
   projectWorkdirRoot: (projectId: string) => ["project", projectId, "workdir"],
@@ -172,7 +171,7 @@ export const keys = {
   agentLLMSettings: () => ["settings", "agent-llm"],
   agentModels: () => ["settings", "agent-models"],
 
-  workflowCatalog: () => ["workflow-catalog"],
+  workflowStatus: (projectId: string) => ["projects", projectId, "workflow"],
 }
 
 export const invalidateNetworkLists = (qc: QueryClient) => {

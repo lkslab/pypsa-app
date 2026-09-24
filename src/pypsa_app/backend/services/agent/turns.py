@@ -50,10 +50,11 @@ from pypsa_app.backend.services.projects.git import (
     diff_summary,
     snapshot_tree,
 )
-from pypsa_app.backend.services.projects.workdir import has_workflow_clone
-from pypsa_app.backend.services.projects.workspace import (
+from pypsa_app.backend.services.projects.workdir import has_workflow
+from pypsa_app.backend.services.projects.workflow import (
+    WorkflowStatusInfo,
     default_workflow_url,
-    workspace_status,
+    workflow_status,
 )
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.agent_token import mint_turn_token
@@ -242,6 +243,7 @@ def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context i
     monitors: dict[str, Any] | None = None,
     app_url: str | None = None,
     subagent: dict[str, Any] | None = None,
+    workflow: WorkflowStatusInfo | None = None,
 ) -> dict[str, Any]:
     # Both URL settings are server-only, so local mode dials the address the
     # browser reached the app on.
@@ -263,10 +265,10 @@ def _build_payload(  # noqa: PLR0913, PLR0917 aggregates the full turn context i
         "workflow_url": workflow_url,
         "workdir": str(workdir),
         "stage": _stage(db, project_id, session_id),
-        # Read here rather than passed in, so a resumed turn sees the clone as
-        # it stands now, not as it stood when the turn was started.
-        "workspace_status": workspace_status(project) if project else "absent",
-        "workspace_error": project.workspace_error if project else None,
+        # Read when the turn runs rather than when it was started, so a
+        # resumed turn sees the clone as it stands now.
+        "workflow_status": workflow.status if workflow else "absent",
+        "workflow_error": workflow.error if workflow else None,
         "networks": landing.networks if landing else [],
         "specs": landing.specs if landing else None,
     }
@@ -411,6 +413,33 @@ class _PartsAccumulator:
         self.parts.append(part)
 
 
+async def _workflow_state(project_id: uuid.UUID) -> WorkflowStatusInfo | None:
+    """The project's workflow status for the turn payload, None without a row.
+
+    Async where `_build_payload` is not: a checkout that has not landed is
+    read off the latest clone flow run, which only Prefect's client knows.
+    Best effort, a failed read leaves the turn reading `absent` rather than
+    failing it.
+    """
+
+    def _load() -> Project | None:
+        with new_session() as db:
+            return db.get(Project, project_id)
+
+    project = await asyncio.to_thread(_load)
+    if project is None:
+        return None
+    try:
+        return await workflow_status(project)
+    except Exception:
+        logger.warning(
+            "Could not read the workflow status for a turn",
+            exc_info=True,
+            extra={"project_id": str(project_id)},
+        )
+        return None
+
+
 async def _run_turn(  # noqa: PLR0913 keyword-only turn context threaded to the payload
     *,
     session_id: uuid.UUID,
@@ -454,8 +483,10 @@ async def _run_turn(  # noqa: PLR0913 keyword-only turn context threaded to the 
                     monitors=monitors,
                     app_url=app_url,
                     subagent=subagent,
+                    workflow=workflow,
                 )
 
+        workflow = await _workflow_state(project_id)
         payload = await asyncio.to_thread(_resolve_payload)
         async with asyncio.timeout(settings.agent_turn_timeout):
             async for event in stream_turn(payload):
@@ -564,7 +595,7 @@ def snapshot_turn(
     with new_session() as db:
         session = db.get(AgentSession, session_id)
         project = session.project if session is not None else None
-        if project is None or not has_workflow_clone(project):
+        if project is None or not has_workflow(project):
             return None
 
         to_tree = snapshot_tree(project)

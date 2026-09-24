@@ -20,6 +20,7 @@ from pypsa_app.backend.services.projects.git import (
     clone_auth_env,
     clone_repo,
     commit_tree_of,
+    current_branch,
     diff_summary,
     file_patch,
     head_sha,
@@ -30,7 +31,7 @@ from pypsa_app.backend.services.projects.git import (
 )
 from pypsa_app.backend.services.projects.workdir import (
     app_dir,
-    has_workflow_clone,
+    has_workflow,
     project_dir,
 )
 from pypsa_app.backend.settings import settings
@@ -55,7 +56,7 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Project, P
     wd = project_dir(proj)
     wd.parent.mkdir(parents=True)
     git("clone", str(origin), str(wd), cwd=tmp_path)
-    # What clone_workspace leaves behind, so the app dir never dirties the tree.
+    # What clone_workflow leaves behind, so the app dir never dirties the tree.
     (wd / ".git" / "info" / "exclude").write_text(".pypsa-app/\n")
     return proj, wd
 
@@ -63,14 +64,14 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Project, P
 def test_clone_detection_and_head(project: tuple[Project, Path]) -> None:
     proj, wd = project
 
-    assert has_workflow_clone(proj) is True
+    assert has_workflow(proj) is True
     assert head_sha(proj) == git("rev-parse", "HEAD", cwd=wd)
 
 
 def test_no_clone_project() -> None:
     proj = Project(id=uuid.uuid4(), name="p")
 
-    assert has_workflow_clone(proj) is False
+    assert has_workflow(proj) is False
     assert head_sha(proj) is None
 
 
@@ -266,9 +267,28 @@ def test_a_registered_project_reads_its_own_directory(
     _proj, wd = project
     registered = Project(id=uuid.uuid4(), name="r", path=str(wd))
 
-    assert has_workflow_clone(registered) is True
+    assert has_workflow(registered) is True
     assert head_sha(registered) == git("rev-parse", "HEAD", cwd=wd)
     assert project_dir(registered) == wd
+
+
+def test_current_branch_returns_the_branch_name(project: tuple[Project, Path]) -> None:
+    proj, wd = project
+
+    assert current_branch(proj) == git("rev-parse", "--abbrev-ref", "HEAD", cwd=wd)
+
+
+def test_current_branch_is_none_when_detached(project: tuple[Project, Path]) -> None:
+    proj, wd = project
+    git("checkout", "--detach", "HEAD", cwd=wd)
+
+    assert current_branch(proj) is None
+
+
+def test_current_branch_is_none_without_a_clone() -> None:
+    proj = Project(id=uuid.uuid4(), name="p")
+
+    assert current_branch(proj) is None
 
 
 # --- path-based helpers, for registration before a row exists -------------
@@ -374,7 +394,7 @@ def test_clone_repo_cleans_up_git_dir_on_failure_and_keeps_app_dir(
 ) -> None:
     """A failed fetch (a ref that doesn't exist on the remote) must not wedge
     the destination. A half-initialized `.git` with no commit would make
-    `clone_workspace` treat the clone as already under way forever, and a
+    `clone_workflow` treat the clone as already under way forever, and a
     retry would then hit `remote origin already exists`. `.pypsa-app/` must
     survive untouched, and a second attempt into the same dir must succeed
     cleanly.

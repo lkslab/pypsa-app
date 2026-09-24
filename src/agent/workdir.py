@@ -1,6 +1,6 @@
 """What the workdir and run tools do, behind the agents that call them.
 
-The consultant keeps only the workspace tools (materialize the checkout,
+The consultant keeps only the workflow tools (materialize the checkout,
 read a file) and the two that hand a run's outputs to the app (promote a
 network, attach a figure); the diagnostician runs the shell, the editors
 and the dry run from here. One module so both agents call the same code
@@ -21,9 +21,9 @@ from agent.deps import TurnDeps, back_channel_error, halt_turn, json_dict, json_
 from agent.deps import headers as _headers
 from agent.executor import ExecResult, ExecutorError, JobClass
 from agent.project_dir import (
-    WORKSPACE_CLONE_TASK_NAME,
-    WORKSPACE_NOT_READY_DETAIL,
-    workspace_not_ready,
+    WORKFLOW_CLONE_TASK_NAME,
+    WORKFLOW_NOT_READY_DETAIL,
+    workflow_not_ready,
 )
 from agent.schemas import ExecConfig, ProjectDirInfo
 
@@ -45,11 +45,11 @@ def _require_project_dir(deps: TurnDeps) -> tuple[ExecConfig, Path]:
         raise ModelRetry(msg)
     root = _project_dir_path(deps.project)
     # Also keeps the write tools from planting a directory tree outside any
-    # git checkout before create_workspace has materialized the workdir.
+    # git checkout before clone_workflow has materialized the workdir.
     if not root.is_dir():
         msg = (
-            "The project workspace does not exist yet. "
-            "Call create_workspace to materialize it first."
+            "The project workflow does not exist yet. "
+            "Call clone_workflow to materialize it first."
         )
         raise ModelRetry(msg)
     return deps.exec_config, root
@@ -103,45 +103,43 @@ async def _run_exec(
 _back_channel_error = back_channel_error
 
 
-async def create_workspace_impl(
+async def clone_workflow_impl(
     deps: TurnDeps,
-    workflow: str | None = None,
+    url: str | None = None,
     ref: str | None = None,
     *,
     model: str | None = None,
 ) -> dict[str, Any]:
-    """Clone and pin the project's workflow through the app, in the background.
+    """Clone the project's workflow through the app, in the background.
 
-    `model` names a catalog entry, `workflow` a git URL; neither means the
-    app's default. The clone lands as a task the app arms a monitor on, so a
+    `model` names a catalog entry, `url` a git URL; neither means the app's
+    default. The clone lands as a task the app arms a monitor on, so a
     successful request halts the turn and the session resumes once it lands.
     """
-    if model is not None and workflow is not None:
-        return {"error": "pass model or workflow, not both"}
+    if model is not None and url is not None:
+        return {"error": "pass model or url, not both"}
     try:
         response = await deps.http.post(
-            f"{deps.app_base_url}/api/v1/agent/workspace",
+            f"{deps.app_base_url}/api/v1/agent/workflow",
             headers=_headers(deps),
-            json={"workflow": model or workflow, "ref": ref},
+            json={"workflow": model or url, "ref": ref},
         )
     except httpx.HTTPError as e:
-        return {"error": f"Could not create the workspace: {e}"}
+        return {"error": f"Could not clone the workflow: {e}"}
     if response.is_success:
         body = json_dict(response)
         if body.get("monitor_id") is not None:
             monitor_id = body["monitor_id"]
             halt_turn(
-                deps, f"monitor {monitor_id} armed on task {WORKSPACE_CLONE_TASK_NAME}"
+                deps, f"monitor {monitor_id} armed on task {WORKFLOW_CLONE_TASK_NAME}"
             )
         return body
-    # Only the workspace-exists 409 means a prior call materialized it. Other 409s
-    # (e.g. a pin conflict) must surface as errors, so match its exact phrase.
     detail = _back_channel_error(response)
-    if (
-        response.status_code == HTTPStatus.CONFLICT
-        and "already has a workspace" in detail
-    ):
-        return {"status": "ready"}
+    if response.status_code == HTTPStatus.CONFLICT:
+        if "already has a workflow" in detail:
+            return {"status": "ready"}
+        if "already in progress" in detail:
+            return await workflow_not_ready(deps)
     return {"error": detail}
 
 
@@ -159,9 +157,9 @@ async def list_workflow_configs_impl(deps: TurnDeps) -> dict[str, Any]:
     detail = _back_channel_error(response)
     if (
         response.status_code == HTTPStatus.CONFLICT
-        and detail == WORKSPACE_NOT_READY_DETAIL
+        and detail == WORKFLOW_NOT_READY_DETAIL
     ):
-        return await workspace_not_ready(deps)
+        return await workflow_not_ready(deps)
     return {"error": detail}
 
 
@@ -180,14 +178,14 @@ async def activate_skill_impl(deps: TurnDeps, skill: str) -> dict[str, Any]:
     return {"error": _back_channel_error(response)}
 
 
-async def workspace_status_impl(deps: TurnDeps) -> dict[str, Any]:
-    """The project's clone status through the app: pending, ready, failed or absent."""
+async def workflow_status_impl(deps: TurnDeps) -> dict[str, Any]:
+    """The project's clone status through the app: cloning, ready, failed or absent."""
     try:
         response = await deps.http.get(
-            f"{deps.app_base_url}/api/v1/agent/workspace", headers=_headers(deps)
+            f"{deps.app_base_url}/api/v1/agent/workflow", headers=_headers(deps)
         )
     except httpx.HTTPError as e:
-        return {"error": f"Could not read the workspace status: {e}"}
+        return {"error": f"Could not read the workflow status: {e}"}
     if not response.is_success:
         return {"error": _back_channel_error(response)}
     body = json_dict(response)

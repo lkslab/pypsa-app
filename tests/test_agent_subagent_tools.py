@@ -343,7 +343,7 @@ async def test_halt_notice_appears_and_tools_vanish_after_halt(turn: TurnDeps) -
     config = fixture_config(name="scout-halt", grants=(ShellGrant(),))
     agent = build_agent(config)
     deps = _sub_deps(turn)
-    turn.halt = "monitor mon-1 armed on task workspace clone"
+    turn.halt = "monitor mon-1 armed on task workflow clone"
 
     model = TestModel(call_tools=[])
     result = await agent.run("hi", deps=deps, model=model)
@@ -351,7 +351,7 @@ async def test_halt_notice_appears_and_tools_vanish_after_halt(turn: TurnDeps) -
     assert model.last_model_request_parameters.function_tools == []
     instructions = result.all_messages()[0].instructions or ""
     assert "Tools are off for the rest of this turn" in instructions
-    assert "monitor mon-1 armed on task workspace clone" in instructions
+    assert "monitor mon-1 armed on task workflow clone" in instructions
 
 
 # --- build_agent caching ------------------------------------------------------

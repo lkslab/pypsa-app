@@ -2,7 +2,7 @@
 
 Drives the assistant black-box over HTTP in the integration suite. It never
 inspects the `tools` a request carries, just the four tool functions the
-agent registers (`run_shell`, `run_python`, `snakemake`, `create_workspace`),
+agent registers (`run_shell`, `run_python`, `snakemake`, `clone_workflow`),
 picked from a directive in the last user message. A tool result always ends
 a turn in plain text, so exactly one tool call happens per turn.
 
@@ -45,7 +45,7 @@ def parse_directive(text: str) -> ToolCall | None:
 
     `!shell <command>` -> `run_shell`. `!python` (script on the following
     lines) -> `run_python`. `!dryrun <configfile> [<extra arg> ...]` ->
-    `snakemake` with `execute: false`. `!workspace <url>` -> `create_workspace`.
+    `snakemake` with `execute: false`. `!workflow <url>` -> `clone_workflow`.
     Anything else is not a directive.
     """
     first_line, _, rest = text.partition("\n")
@@ -69,9 +69,9 @@ def parse_directive(text: str) -> ToolCall | None:
             },
         )
 
-    if first_line.startswith("!workspace "):
-        workflow = first_line.removeprefix("!workspace ")
-        return ToolCall(name="create_workspace", arguments={"workflow": workflow})
+    if first_line.startswith("!workflow "):
+        url = first_line.removeprefix("!workflow ")
+        return ToolCall(name="clone_workflow", arguments={"url": url})
 
     return None
 

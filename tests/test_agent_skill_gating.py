@@ -26,7 +26,7 @@ STUDY_TOOLS = {
 
 # read_report and save_report are the chat session's report tools, hidden once
 # a project is set.
-ALWAYS_ON_TOOLS = {"list_networks", "create_workspace", "list_workflow_configs"}
+ALWAYS_ON_TOOLS = {"list_networks", "clone_workflow", "list_workflow_configs"}
 
 
 @pytest.fixture
@@ -56,8 +56,8 @@ BOB_FLOOR = {"list_networks", "activate_skill"}
 BOB_DISPATCHES = {"scope_question", "research_policy"}
 BOB_PROJECT_TOOLS = {
     "list_workflow_configs",
-    "create_workspace",
-    "workspace_status",
+    "clone_workflow",
+    "workflow_status",
     "monitor",
     "query_network",
     "list_plots",

@@ -139,8 +139,7 @@ export function ConfigTab({ runId }: { runId: string }) {
               {compareId && (
                 <Button
                   variant="ghost"
-                  size="sm"
-                  className="h-7 text-xs"
+                  size="xs"
                   onClick={() => setCompareId(null)}
                 >
                   Single file

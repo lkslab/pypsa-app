@@ -503,7 +503,7 @@ def test_apply_refuses_a_registered_project_and_a_missing_checkout(
     db.add(bare)
     db.commit()
     db.refresh(bare)
-    with pytest.raises(OverlayError, match="workspace not ready"):
+    with pytest.raises(OverlayError, match="workflow not ready"):
         apply_overlay(bare, empty_overlay(""))
 
 

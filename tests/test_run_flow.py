@@ -665,7 +665,6 @@ def test_drain_measures_consumed_bytes_not_characters() -> None:
         workdir=Path("/tmp/does-not-matter"),
         in_place=False,
         workflow_url="https://example.invalid/wf.git",
-        git_ref=None,
         configfile=None,
         snakemake_args=None,
         extra_files=None,

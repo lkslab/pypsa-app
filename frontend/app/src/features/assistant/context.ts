@@ -146,7 +146,7 @@ const TONES: Record<string, Tone> = {
   run_shell: "chart-3",
   run_python: "chart-3",
   snakemake: "chart-3",
-  create_workspace: "chart-3",
+  clone_workflow: "chart-3",
   get_run_status: "chart-3",
   get_runs: "chart-3",
   get_scenarios: "chart-3",

@@ -49,12 +49,12 @@ from pypsa_app.backend.models import AgentSession
 from pypsa_app.backend.referee.verdict import Stage
 from pypsa_app.backend.services.agent.landing import landing_state
 from pypsa_app.backend.services.projects.workdir import (
-    WorkspaceNotReadyError,
+    WorkflowNotReadyError,
     project_dir,
 )
-from pypsa_app.backend.services.projects.workspace import (
+from pypsa_app.backend.services.projects.workflow import (
     default_workflow_url,
-    workspace_status,
+    workflow_status,
 )
 from pypsa_app.backend.settings import settings
 
@@ -152,7 +152,7 @@ async def session_document(
             path=INSTRUCTIONS_PATH,
             kind="instructions",
             title="Instructions",
-            content=instructions_text(db, session, stage),
+            content=await instructions_text(db, session, stage),
             source=INSTRUCTIONS_SOURCE if study_active(session) else BOB_SOURCE,
         )
     if parts and parts[0] == TOOLS_PREFIX:
@@ -170,7 +170,7 @@ def study_active(session: AgentSession) -> bool:
     return session.active_skill == STUDY_SKILL
 
 
-def instructions_text(
+async def instructions_text(
     db: Session | None, session: AgentSession, stage: Stage = "scoping"
 ) -> str:
     """The instruction text a turn of this session is prompted with.
@@ -184,16 +184,12 @@ def instructions_text(
     close both.
     """
     info = _project_info(db, session, stage)
-    project_block = (
-        project_instructions_text(
-            Path(info.workdir),
-            info.workflow_url,
-            info.workspace_status,
-            info.workspace_error,
+    project_block = None
+    if info is not None and session.project is not None:
+        workflow = await workflow_status(session.project)
+        project_block = project_instructions_text(
+            Path(info.workdir), info.workflow_url, workflow.status, workflow.error
         )
-        if info is not None
-        else None
-    )
     if not study_active(session):
         blocks = [BOB_INSTRUCTIONS]
         if info is not None and project_block is not None:
@@ -254,7 +250,7 @@ def _project_info(
         return None
     try:
         root = project_dir(project)
-    except WorkspaceNotReadyError:
+    except WorkflowNotReadyError:
         # No checkout yet, so a turn would not carry the block either.
         return None
     landing = landing_state(db, project, session.id) if db is not None else None
@@ -262,8 +258,6 @@ def _project_info(
         project_id=str(project.id),
         workflow_url=project.workflow_url,
         workdir=str(root),
-        workspace_status=workspace_status(project),
-        workspace_error=project.workspace_error,
         stage=stage,
         networks=landing.networks if landing else [],
         specs=landing.specs if landing else None,

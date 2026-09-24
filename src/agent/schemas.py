@@ -43,7 +43,7 @@ class ExecConfig(BaseModel):
 Stage = Literal["scoping", "pre-bundle", "post-oracle"]
 
 
-WorkspaceStatus = Literal["absent", "pending", "ready", "failed"]
+WorkflowStatus = Literal["absent", "cloning", "ready", "failed"]
 
 
 class SnapshotInfo(BaseModel):
@@ -79,11 +79,11 @@ class ProjectDirInfo(BaseModel):
     workflow_url: str | None = None
     workdir: str
     # Where the project's workflow clone stands at turn start, the backend's
-    # `workspace_status`: the instruction text branches on it, so a failed
+    # `workflow_status`: the instruction text branches on it, so a failed
     # clone is relayed to the user rather than re-queued turn after turn.
-    workspace_status: WorkspaceStatus = "absent"
+    workflow_status: WorkflowStatus = "absent"
     # The failed clone's reason, client-facing text, when status is "failed".
-    workspace_error: str | None = None
+    workflow_error: str | None = None
     # Where the session's study stands, computed by the backend from its
     # artifacts at turn start; picks the instruction block and the tools.
     stage: Stage = "scoping"

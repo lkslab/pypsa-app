@@ -1,6 +1,7 @@
 /**
  * Projects: their metadata, workdir tree, workflow diffs, and membership.
  */
+import { useEffect, useRef } from "react"
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { useNavigate } from "react-router"
@@ -23,7 +24,6 @@ import {
   type ProjectMemberResponse,
   type ProjectRegisterRequest,
   type ProjectUpdate,
-  type TaskQueuedResponse,
   type UserPublicResponse,
 } from "../client"
 import { invalidateNetworkLists, invalidateProjectLists, invalidateRunLists, keys } from "./keys"
@@ -56,13 +56,35 @@ export function useProjects(params: ProjectListParams = PROJECT_NAME_LOOKUP) {
   })
 }
 
-/** The curated workflow catalog plus the instance's default, for the pin control. */
-export function useWorkflowCatalog() {
-  return useQuery({
-    queryKey: keys.workflowCatalog(),
-    queryFn: async () => unwrap(await api.GET("/api/v1/workflows/")),
-    staleTime: 60_000,
+/**
+ * A project's workflow clone status, one of absent, cloning, ready or failed.
+ * Polls every 2s while cloning, off otherwise, so the overview's empty-state
+ * form and read-only row track a clone landing without a manual refresh. When
+ * a poll observes cloning flip to ready, the project itself is invalidated
+ * too, since that is when its own workflow_url/workflow_sha actually land.
+ */
+export function useWorkflowStatus(projectId: string) {
+  const qc = useQueryClient()
+  const query = useQuery({
+    queryKey: keys.workflowStatus(projectId),
+    queryFn: async () =>
+      unwrap(
+        await api.GET("/api/v1/projects/{project_id}/workflow", {
+          params: { path: { project_id: projectId } },
+        }),
+      ),
+    refetchInterval: (query) => (query.state.data?.status === "cloning" ? 2000 : false),
   })
+
+  const prevStatus = useRef(query.data?.status)
+  useEffect(() => {
+    if (prevStatus.current === "cloning" && query.data?.status === "ready") {
+      qc.invalidateQueries({ queryKey: keys.project(projectId) })
+    }
+    prevStatus.current = query.data?.status
+  }, [query.data?.status, projectId, qc])
+
+  return query
 }
 
 export function useProject(id: string | undefined) {
@@ -217,40 +239,27 @@ export function usePromoteNetwork(projectId: string) {
 }
 
 /**
- * Where the project's workflow clone stands: absent, pending, ready, or failed
- * with the reason. Polls while a clone is pending, so an empty tree turns into
- * files the moment the checkout lands.
+ * Clone a workflow into a project's empty workdir, the overview empty-state
+ * form's action. `workflow` is a git URL, the form never sends the agent's
+ * default (`null`). Invalidates the workflow status so the queued clone
+ * (`cloning`) shows right away, and also invalidates the project, though it
+ * is usually a no-op this early since the clone has not landed yet. The
+ * project row's own workflow_url/workflow_sha only change once it does,
+ * which `useWorkflowStatus`'s own cloning-to-ready transition invalidates
+ * again.
  */
-export function useProjectWorkspace(projectId: string | undefined) {
-  return useQuery({
-    queryKey: keys.projectWorkspace(projectId),
-    queryFn: async () =>
-      unwrap(
-        await api.GET("/api/v1/projects/{project_id}/workspace", {
-          params: { path: { project_id: projectId! } },
-        }),
-      ),
-    enabled: !!projectId,
-    refetchInterval: (query) => (query.state.data?.status === "pending" ? 3000 : false),
-  })
-}
-
-/**
- * Pin an unpinned project's workspace to a workflow. `workflow` is a catalog
- * model id or a git URL, mirroring `usePromoteNetwork`'s shape. The project
- * query is invalidated on success so the new pin renders.
- */
-export function useCreateWorkspace(projectId: string) {
+export function useCloneWorkflow(projectId: string) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async (body: { workflow: string; ref?: string }) =>
+    mutationFn: async (body: { workflow: string | null; ref?: string }) =>
       unwrap(
-        await api.POST("/api/v1/projects/{project_id}/workspace", {
+        await api.POST("/api/v1/projects/{project_id}/workflow", {
           params: { path: { project_id: projectId } },
           body,
         }),
       ),
     onSuccess: () => {
+      qc.invalidateQueries({ queryKey: keys.workflowStatus(projectId) })
       qc.invalidateQueries({ queryKey: keys.project(projectId) })
     },
     onError: showApiError,
@@ -336,9 +345,8 @@ export function useProjectFigureMeta(projectId: string | undefined, figureId: st
 
 /**
  * Queue a rerun of a bundle's stored script, the human pill's Regenerate. Plain async rather
- * than a mutation hook, so a caller owns its own pending state (`useMutation` wrapping this),
- * the same split `useRegisterProject` draws between `runTask` and the hook around it. Once the
- * task settles, both the bundle's `figure.json` and its `meta.json` are stale, and invalidating
+ * than a mutation hook, so a caller owns its own pending state (`useMutation` wrapping this).
+ * Once the task settles, both the bundle's `figure.json` and its `meta.json` are stale, and invalidating
  * `projectFigure` alone covers both, `projectFigureMeta`'s key is nested under it, so the
  * default prefix match already reaches it. `projectFigures` is a separate key (list vs. one
  * bundle), invalidated alongside it since a regenerate can change the title, subtitle or
@@ -430,52 +438,24 @@ export function useBrowseDirectory(path: string | undefined) {
   })
 }
 
-/** The new project's id, returned by a finished clone-and-register task. */
-type RegisterCloneResult = { data?: string } | null
-
-/** One id, reused so a second clone replaces the first toast rather than stacking another. */
-const CLONE_TOAST_ID = "register-project-clone"
-
 /**
- * Registers a local directory as a project, local mode only. No workflow means an
- * existing checkout and resolves immediately, a workflow means a clone first,
- * through the task machinery. Either way resolves with the project id. The
- * clone branch has no other feedback once its dialog closes, so it toasts on
- * the way in and the existing onSuccess/onError resolve it.
+ * Registers an existing checkout as a project, local mode only. Synchronous,
+ * the directory must already be a git checkout, so this resolves with the
+ * project straight away, no task machinery.
  */
 export function useRegisterProject() {
   const qc = useQueryClient()
   const navigate = useNavigate()
   return useMutation({
-    mutationFn: async (body: ProjectRegisterRequest): Promise<string | undefined> => {
-      if (!body.workflow) {
-        const project = unwrap(await api.POST("/api/v1/projects/register", { body }))
-        // The schema's union covers both statuses, this is the 201 branch.
-        return "id" in project ? project.id : undefined
-      }
-      toast.loading("Cloning project…", { id: CLONE_TOAST_ID })
-      const result = await runTask<RegisterCloneResult>(async () =>
-        // The 202 branch.
-        unwrap(await api.POST("/api/v1/projects/register", { body })) as TaskQueuedResponse,
-      )
-      return result?.data
-    },
-    onSuccess: (id, variables) => {
-      // Only the clone branch ever showed the loading toast.
-      if (variables.workflow) toast.dismiss(CLONE_TOAST_ID)
+    mutationFn: async (body: ProjectRegisterRequest) =>
+      unwrap(await api.POST("/api/v1/projects/register", { body })),
+    onSuccess: (project) => {
       invalidateProjectLists(qc)
-      // Offered, not forced, a clone can land long after the dialog closed.
-      toast.success(
-        "Project registered",
-        id
-          ? { action: { label: "Open project", onClick: () => navigate(`/projects/${id}`) } }
-          : undefined,
-      )
+      toast.success("Project registered", {
+        action: { label: "Open project", onClick: () => navigate(`/projects/${project.id}`) },
+      })
     },
-    onError: (error, variables) => {
-      if (variables.workflow) toast.dismiss(CLONE_TOAST_ID)
-      showApiError(error)
-    },
+    onError: showApiError,
   })
 }
 

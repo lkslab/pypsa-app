@@ -120,7 +120,7 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
     """Tell the model about the session's project working tree.
 
     The working-directory and clone guidance applies whenever a project
-    exists, exec on or off, since create_workspace only queues an app-owned
+    exists, exec on or off, since clone_workflow only queues an app-owned
     clone.
     """
     deps = ctx.deps
@@ -129,8 +129,8 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
     return project_instructions_text(
         _project_dir_path(deps.project),
         deps.project.workflow_url,
-        deps.project.workspace_status,
-        deps.project.workspace_error,
+        deps.project.workflow_status,
+        deps.project.workflow_error,
     )
 
 

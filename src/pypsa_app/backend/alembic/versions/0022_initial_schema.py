@@ -1,8 +1,8 @@
 """initial schema
 
-Revision ID: 0020
+Revision ID: 0022
 Revises:
-Create Date: 2026-09-23 19:36:29.603193
+Create Date: 2026-09-24 16:41:48.117093
 
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "0020"
+revision: str = "0022"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -44,9 +44,7 @@ def upgrade() -> None:
         sa.Column("description", sa.Text(), nullable=True),
         sa.Column("path", sa.Text(), nullable=True),
         sa.Column("workflow_url", sa.Text(), nullable=True),
-        sa.Column("workspace_error", sa.Text(), nullable=True),
         sa.Column("workflow_sha", sa.String(length=40), nullable=True),
-        sa.Column("workflow_ref", sa.String(length=255), nullable=True),
         sa.Column(
             "instance_visible", sa.Boolean(), server_default=sa.false(), nullable=False
         ),
@@ -371,7 +369,6 @@ def upgrade() -> None:
         sa.Column("extra_files", sa.JSON(), nullable=True),
         sa.Column("config_snapshot", sa.Text(), nullable=True),
         sa.Column("callback_url", sa.String(length=512), nullable=True),
-        sa.Column("git_ref", sa.String(length=255), nullable=True),
         sa.Column("git_sha", sa.String(length=40), nullable=True),
         sa.Column("git_dirty", sa.Boolean(), nullable=True),
         sa.Column(

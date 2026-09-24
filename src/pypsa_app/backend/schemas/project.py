@@ -31,7 +31,6 @@ class ProjectResponse(BaseModel):
     path_missing: bool = False
     workflow_url: str | None = None
     workflow_sha: str | None = None
-    workflow_ref: str | None = None
     # Whether a viewer role is open to every active user with no membership row.
     instance_visible: bool = False
     is_personal: bool = False
@@ -131,31 +130,31 @@ class PromoteRequest(BaseModel):
     run_id: UUID | None = None
 
 
-class WorkspaceCreateRequest(BaseModel):
-    """Create a project workspace by cloning ``workflow`` at ``ref``.
+class WorkflowCloneRequest(BaseModel):
+    """Clone ``workflow`` at ``ref`` into a project's workdir.
 
     ``workflow`` accepts a catalog model id or an http(s) git URL (unambiguous
     since a URL has a scheme). A falsy value (absent or empty) falls back to
-    the app's default workflow on an unpinned project.
+    the app's default workflow.
     """
 
     workflow: str | None = None
     ref: str | None = None
 
 
-class WorkspaceStatusResponse(BaseModel):
-    """Whether a project's workflow clone exists, and its pinned workflow.
+class WorkflowStatusResponse(BaseModel):
+    """A project's workflow clone status, derived from disk and Prefect.
 
-    `pending` while a workflow is pinned but its clone has not landed yet.
-    `failed` reports the last clone attempt's error text, and a retry (same
-    url, or none) clears it back to `pending` until the clone lands.
+    `failed` reports the last clone attempt's error text, a retry clears it
+    back to `absent` until the clone lands. `branch` is null once the
+    checkout is detached, and always null before `ready`.
     """
 
-    status: Literal["absent", "pending", "ready", "failed"]
+    status: Literal["absent", "cloning", "ready", "failed"]
     error: str | None = None
     workflow_url: str | None = None
-    workflow_ref: str | None = None
     workflow_sha: str | None = None
+    branch: str | None = None
 
 
 class DiffFileEntry(BaseModel):
@@ -178,16 +177,10 @@ class DiffSummaryResponse(BaseModel):
 
 
 class ProjectRegisterRequest(BaseModel):
-    """Register the checkout at ``path``, cloning ``workflow`` into it first.
-
-    Without ``workflow`` the directory must already be a checkout and is adopted
-    synchronously. With one, ``path`` must be empty or absent and the clone runs
-    as a background task.
-    """
+    """Adopt the checkout at ``path`` as a project. Synchronous, the
+    directory must already be a git checkout."""
 
     path: str = Field(min_length=1)
-    workflow: str | None = None
-    ref: str | None = None
 
 
 class DirectoryEntry(BaseModel):
@@ -278,23 +271,3 @@ class AdminProjectResponse(BaseModel):
 class AdminProjectListResponse(BaseModel):
     data: list[AdminProjectResponse]
     meta: ListMeta
-
-
-class WorkflowCatalogEntryResponse(BaseModel):
-    """One curated workflow, as the model dropdown shows it.
-
-    Never carries a token value, only the ``private`` flag.
-    """
-
-    model: str
-    display_name: str
-    repo_url: str
-    pinned_ref: str
-    private: bool
-
-
-class WorkflowCatalogResponse(BaseModel):
-    """The curated catalog plus the instance's default workflow."""
-
-    entries: list[WorkflowCatalogEntryResponse]
-    default: str

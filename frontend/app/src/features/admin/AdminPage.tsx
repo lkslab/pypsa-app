@@ -16,7 +16,7 @@ import { ModelsTab } from "./tabs/ModelsTab"
 const RESOURCES = ["users", "projects", "networks", "runs", "backends", "sessions", "models"] as const
 type Resource = (typeof RESOURCES)[number]
 
-/** The same label capitalized in text rather than in CSS, for the tab title. */
+/** Display label for a resource, on its tab trigger and in the document title. */
 const resourceLabel = (r: Resource): string => r[0].toUpperCase() + r.slice(1)
 
 export default function AdminPage() {
@@ -61,8 +61,8 @@ export default function AdminPage() {
           >
             <TabsList className="shrink-0">
               {RESOURCES.map((r) => (
-                <TabsTrigger key={r} value={r} className="shrink-0 capitalize">
-                  {r}
+                <TabsTrigger key={r} value={r} className="shrink-0">
+                  {resourceLabel(r)}
                 </TabsTrigger>
               ))}
             </TabsList>

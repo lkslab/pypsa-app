@@ -15,7 +15,7 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `KNOWLEDGE_DIR` | Directory to read the assistant's knowledge base from instead of the bundled tree, e.g. a local zygon-knowledge checkout. Read in place, cards are re-read on every call. | - | both |
 | `MAP_STYLE_URL` | MapLibre style URL used for the map lens in light mode | `https://tiles.openfreemap.org/styles/positron` | both |
 | `MAP_STYLE_URL_DARK` | MapLibre style URL used for the map lens in dark mode | `https://tiles.openfreemap.org/styles/dark` | both |
-| `DEFAULT_WORKFLOW` | Default model workflow for a new project workspace: a catalog model id or an http(s) git URL. | `pypsa-eur` | both |
+| `DEFAULT_WORKFLOW` | Workflow the agent clones when a project has none: a catalog model id or an http(s) git URL. | `pypsa-eur` | both |
 | `DEFAULT_WORKFLOW_REF` | Ref used only when default_workflow is a raw URL; a catalog id always uses the catalog's pinned ref. | - | both |
 | `PYPSA_EUR_WORKFLOW_TOKEN` | Read token for the pypsa-eur catalog repo only, never sent to any other repo. | - | both |
 | `CORS_ORIGINS` | Comma-separated list of allowed CORS origins for the separate frontend | `http://localhost:5173,http://localhost:5174` | server |
@@ -61,7 +61,7 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | Variable | Description | Default | Mode |
 |----------|-------------|---------|------|
 | `PREFECT_API_URL` | Prefect API URL the app submits background flows to (e.g. http://prefect-server:4200/api). Server mode only: local mode runs an ephemeral Prefect under data_dir and requires this unset. | - | server |
-| `WORKER_CONCURRENCY` | How many background task flows (imports, workspace setup) one serve loop executes at once. Plots are served synchronously, not queued as flows. | `2` | both |
+| `WORKER_CONCURRENCY` | How many background task flows (imports, workflow clones) one serve loop executes at once. Plots are served synchronously, not queued as flows. | `2` | both |
 
 ## Runs
 

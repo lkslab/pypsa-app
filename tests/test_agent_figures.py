@@ -431,7 +431,7 @@ def test_assumptions_figure_without_a_checkout_is_409(
     )
 
     assert response.status_code == 409
-    assert "workspace" in response.json()["detail"]
+    assert "clone the workflow" in response.json()["detail"]
 
 
 def test_upload_on_a_provisioned_project_without_checkout_succeeds(

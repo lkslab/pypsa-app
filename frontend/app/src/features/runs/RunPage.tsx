@@ -203,7 +203,7 @@ export default function RunPage({ projectId, runId }: { projectId: string; runId
             <RunStatusBadge status={run.status} />
           </span>
           {typeof run.exit_code === "number" && run.exit_code !== 0 && (
-            <Badge variant="outline" className="shrink-0 whitespace-nowrap text-destructive">
+            <Badge variant="destructive" className="shrink-0 whitespace-nowrap">
               exit {run.exit_code}
             </Badge>
           )}
@@ -214,8 +214,7 @@ export default function RunPage({ projectId, runId }: { projectId: string; runId
           )}
           {run.git_dirty && (
             <Badge
-              variant="outline"
-              className="border-warning/40 text-warning"
+              variant="warning"
               title="this run executed against a modified tree"
             >
               edited inputs
@@ -226,7 +225,7 @@ export default function RunPage({ projectId, runId }: { projectId: string; runId
           <div className="hidden items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground md:flex">
             <span className="flex items-center gap-1">
               <GitBranch className="size-3.5" />
-              {run.git_sha?.slice(0, 8) ?? run.git_ref ?? "default"}
+              {run.git_sha?.slice(0, 8) ?? "default"}
             </span>
             {run.started_at && (
               <>

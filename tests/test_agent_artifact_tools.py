@@ -116,12 +116,12 @@ async def test_read_artifact_409_returns_detail_without_raising(
     deps: TurnDeps,
 ) -> None:
     respx.get(f"{ARTIFACTS_BACKCHANNEL}/report.md").mock(
-        return_value=httpx.Response(409, json={"detail": "workspace not ready"})
+        return_value=httpx.Response(409, json={"detail": "workflow not ready"})
     )
 
     result = await artifact_tools.read_artifact_impl(deps, "report.md")
 
-    assert result == "workspace not ready"
+    assert result == "workflow not ready"
 
 
 @respx.mock
