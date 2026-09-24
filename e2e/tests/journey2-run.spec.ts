@@ -108,9 +108,8 @@ async function launchRun(page: Page, configfile: string): Promise<{ projectId: s
 test("a run launched from a new project reaches completed", async ({ page }) => {
   const { projectId, runId } = await launchRun(page, CONFIGFILE)
 
-  // The sidebar's run row opens the run in the bottom runs pane, and the pane's
-  // Open run page reaches the same page a direct link would - drive it through
-  // the row once here, since the other test just proves the URL.
+  // The sidebar's run row opens the same run page a direct link would - drive
+  // it through the row once here, since the other test just proves the URL.
   await page.goto(`/projects/${projectId}`)
   // `sidebar-inner` is the desktop branch only, same scoping as journey 3's
   // workspace test - the header crumb publishes the same project name as a
@@ -118,8 +117,6 @@ test("a run launched from a new project reaches completed", async ({ page }) => 
   const sidebar = page.locator('[data-slot="sidebar-inner"]')
   await sidebar.getByRole("button", { name: "config.yaml" }).click()
 
-  await expect(page.getByRole("tab", { name: "config.yaml" })).toBeVisible()
-  await page.getByRole("button", { name: "Open run page" }).click()
   await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/runs/${runId}`))
 
   // A live run opens on Logs. Overview is the section that stays quiet, which

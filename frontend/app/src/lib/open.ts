@@ -25,11 +25,10 @@ export type Membership = "member" | "stranger" | "unreachable" | "pending"
 export type MemberCheck = (desc: TabDescriptor) => Membership
 
 export function memberOf(contents: ProjectContentsResponse | undefined, desc: TabDescriptor): boolean | undefined {
-  // The changes, context and figures views are the project's own, not
-  // artifacts it may or may not hold; a file tab speaks for a path in the
-  // project's own workdir, a knowledge tab for a document one of its sessions read.
+  // The context and figures views are the project's own, not artifacts it may
+  // or may not hold; a file tab speaks for a path in the project's own workdir,
+  // a knowledge tab for a document one of its sessions read.
   if (
-    desc.kind === "changes" ||
     desc.kind === "figures" ||
     desc.kind === "file" ||
     desc.kind === "context" ||
@@ -53,8 +52,8 @@ export interface ArtifactHome {
  * An artifact's own project, straight from the artifact's endpoint rather than
  * a project's contents, the seam UrlSync uses to redirect a mis-filed URL to
  * where the artifact actually lives, even when the route's project cannot say
- * whether it holds it. `changes` and `null` name no artifact, so both yield an
- * unknown, non-missing home.
+ * whether it holds it. `null` names no artifact, so it yields an unknown,
+ * non-missing home.
  */
 export function useArtifactHome(desc: TabDescriptor | null): ArtifactHome {
   const network = useNetwork(desc?.kind === "network" ? desc.networkId : undefined)
@@ -113,7 +112,6 @@ export function useOpenInProject(projectId: string | undefined) {
 export const projectPath = (projectId: string, desc: TabDescriptor): string => {
   const base = `/projects/${projectId}`
   if (desc.kind === "network") return `${base}/networks/${desc.networkId}`
-  if (desc.kind === "report") return `${base}/reports/${desc.reportId}`
   if (desc.kind === "file") return `${base}/files/${encodeUrlPath(desc.path)}`
   if (desc.kind === "figures") return `${base}/figures`
   if (desc.kind === "context") return `${base}/context/${encodeURIComponent(desc.sessionId)}`
@@ -121,7 +119,7 @@ export const projectPath = (projectId: string, desc: TabDescriptor): string => {
     const path = `${base}/knowledge/${encodeURIComponent(desc.sessionId)}/${encodeUrlPath(desc.path)}`
     return desc.query ? `${path}?${desc.query}` : path
   }
-  return `${base}/changes`
+  return `${base}/reports/${desc.reportId}`
 }
 
 /** The address a project's overview page opens at, optionally scrolled to a section. */

@@ -1,10 +1,7 @@
-/** ChangeCard's outer shell is the shared `EmbedCard`, whether it renders plain
- * or as a link to the Changes tab. */
-import { render } from "@testing-library/react"
-import { MemoryRouter } from "react-router"
+/** ChangeCard renders its summary on the shared `EmbedCard` shell, never as a link. */
+import { render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import type { ChangeCardPart } from "@/lib/api/client"
-import { useTabStore } from "@/stores/tabs"
 import { ChangeCard } from "./ChangeCard"
 
 const PART: ChangeCardPart = {
@@ -17,19 +14,14 @@ const PART: ChangeCardPart = {
 const SHELL_CLASSES = ["rounded-lg", "border", "border-border", "bg-card"]
 
 describe("ChangeCard", () => {
-  it("carries the shell classes on its root without an active project", () => {
-    useTabStore.setState({ activeProjectId: null })
+  it("carries the shell classes on its root", () => {
     const { container } = render(<ChangeCard part={PART} />)
-    expect(container.querySelector("div > div > div")).toHaveClass(...SHELL_CLASSES)
+    expect(container.firstElementChild).toHaveClass(...SHELL_CLASSES)
   })
 
-  it("carries the shell classes on its root when linking to the Changes tab", () => {
-    useTabStore.setState({ activeProjectId: "11111111-1111-1111-1111-111111111111" })
-    const { container } = render(
-      <MemoryRouter>
-        <ChangeCard part={PART} />
-      </MemoryRouter>,
-    )
-    expect(container.querySelector("a > div")).toHaveClass(...SHELL_CLASSES)
+  it("renders its summary without a link", () => {
+    render(<ChangeCard part={PART} />)
+    expect(screen.getByText("config.yaml")).toBeInTheDocument()
+    expect(screen.queryByRole("link")).not.toBeInTheDocument()
   })
 })

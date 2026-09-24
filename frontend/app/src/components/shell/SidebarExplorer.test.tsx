@@ -2,7 +2,7 @@
  * The project explorer. An Overview row, three foldable categories fed by a
  * project's contents, a filter box, and pending-import rows. These tests pin
  * the fixed category set, folding, filtering and caps, the ported
- * network/report rows, runs opening the pane, and the missing Files category.
+ * network/report rows, runs opening the run page, and the missing Files category.
  */
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
@@ -49,7 +49,7 @@ let fetchStub: FetchStub
 beforeEach(() => {
   fetchStub = stubFetch()
   useTabStore.setState({ projects: {}, activeProjectId: "A" })
-  useWorkspaceLayout.setState({ foldedCategories: [], activeSessions: {}, runs: false, paneRuns: {} })
+  useWorkspaceLayout.setState({ foldedCategories: [], activeSessions: {} })
   fetchStub.route(PROJECTS, projectList("A", "Alpha"))
   fetchStub.route("/api/v1/projects/A/contents", EMPTY_CONTENTS)
 })
@@ -242,17 +242,21 @@ describe("SidebarExplorer rows", () => {
     expect(firstSubtitle).not.toBe(secondSubtitle)
   })
 
-  it("opens a run's pane on click and marks it active while the pane shows it", async () => {
+  it("navigates to the run page on click", async () => {
     fetchStub.route("/api/v1/projects/A/contents", { ...EMPTY_CONTENTS, runs: [run("j1", "config/test/config.validator.yaml")] })
     renderExplorer()
 
     await userEvent.click(await screen.findByText("config.validator.yaml"))
 
-    // A run opens in the dockable pane rather than navigating away.
-    expect(path()).toBe("/projects/A")
-    expect(useWorkspaceLayout.getState().paneRuns.A?.active).toBe("j1")
-    expect(useWorkspaceLayout.getState().runs).toBe(true)
-    expect(screen.getByRole("button", { name: /config.validator.yaml/i })).toHaveAttribute("aria-current", "true")
+    expect(path()).toBe("/projects/A/runs/j1")
+  })
+
+  it("marks the run row active on its run page", async () => {
+    fetchStub.route("/api/v1/projects/A/contents", { ...EMPTY_CONTENTS, runs: [run("j1", "config/test/config.validator.yaml")] })
+    renderExplorer("/projects/A/runs/j1")
+
+    const row = await screen.findByRole("button", { name: /config.validator.yaml/i })
+    expect(row).toHaveAttribute("aria-current", "true")
   })
 })
 

@@ -14,7 +14,6 @@ import {
   FileCode2,
   FileText,
   Folder,
-  GitCompareArrows,
   MoreHorizontal,
   Sparkles,
 } from "lucide-react"
@@ -43,8 +42,6 @@ interface WorkdirEntry {
 /** The per-file actions the tree threads down to its rows. */
 interface TreeActions {
   promote: ReturnType<typeof usePromoteNetwork>
-  /** Open the workflow diff at a file. The workdir is the checkout itself. */
-  openDiff?: (path: string) => void
   /** Open a file read-only in the editor. */
   openFile?: (path: string) => void
   /** A viewer's promote call only 403s, so the action hides rather than firing it. */
@@ -66,7 +63,7 @@ function FileRow({
   actions: TreeActions
 }) {
   const isNetwork = /\.(nc|h5|xlsx)$/i.test(file.path)
-  const { promote, openDiff, openFile, canPromote } = actions
+  const { promote, openFile, canPromote } = actions
   return (
     <Row
       icon={<FileText className="size-3.5 shrink-0 text-muted-foreground" />}
@@ -95,12 +92,6 @@ function FileRow({
                 >
                   <Sparkles className="size-4" />
                   Promote to network
-                </DropdownMenuItem>
-              )}
-              {openDiff && (
-                <DropdownMenuItem onClick={() => openDiff(file.path)}>
-                  <GitCompareArrows className="size-4" />
-                  Open diff
                 </DropdownMenuItem>
               )}
               <DropdownMenuItem render={<a href={downloadHref(projectId, file.path)} download />}>
@@ -235,15 +226,12 @@ export function WorkdirTree({
   projectId,
   live = false,
   runId,
-  openDiff,
   openFile,
   canPromote = true,
 }: {
   projectId: string | undefined
   live?: boolean
   runId?: string
-  /** When set, workflow files offer to open the diff. Wired from the workspace. */
-  openDiff?: (path: string) => void
   /** When set, files offer to open in a read-only editor tab. Wired from the workspace. */
   openFile?: (path: string) => void
   /** Defaults to shown, since only the two mount points that can see a viewer's project pass false. */
@@ -251,8 +239,8 @@ export function WorkdirTree({
 }) {
   const promote = usePromoteNetwork(projectId ?? "")
   const actions = useMemo<TreeActions>(
-    () => ({ promote, openDiff, openFile, canPromote }),
-    [promote, openDiff, openFile, canPromote],
+    () => ({ promote, openFile, canPromote }),
+    [promote, openFile, canPromote],
   )
   const [openPaths, setOpenPaths] = useState<string[]>([])
   const expansion = useMemo<Expansion>(

@@ -7,7 +7,6 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { toast } from "sonner"
 import { api, ApiError, unwrap, type RunListResponse, type RunStatus } from "../client"
 import { invalidateRunLists, keys } from "./keys"
-import { projectFilterQ } from "./projects"
 import { showApiError } from "./shared"
 
 export interface RunListParams {
@@ -32,17 +31,6 @@ export function useRuns(params: RunListParams, enabled = true) {
     refetchInterval: (query) =>
       query.state.data?.data.some((r) => NON_TERMINAL.has(r.status)) ? 5000 : false,
   })
-}
-
-/**
- * A project's own recent runs, newest first, for the dockable runs pane.
- * Shares useRuns' poll-while-live behaviour.
- */
-export function useProjectRuns(projectId: string | undefined) {
-  return useRuns(
-    { filter_q: projectId ? projectFilterQ(projectId) : "", limit: 50, sort_by: "created_at", sort_dir: "desc" },
-    !!projectId,
-  )
 }
 
 export function useRun(id: string | undefined) {

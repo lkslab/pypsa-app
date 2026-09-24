@@ -22,7 +22,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 import pypsa_app.backend.settings as settings_module
-from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.api.routes.runs import router as runs_router
 from pypsa_app.backend.auth.authenticate import _auth_disabled_user_id
@@ -358,9 +357,7 @@ def test_workflow_checkout_carries_an_app_dir(app: FastAPI, clone_stub: None) ->
     assert listing.json()["entries"] == []
 
 
-def test_checkout_edit_shows_up_in_the_diff_and_the_listing(
-    app: FastAPI, clone_stub: None
-) -> None:
+def test_checkout_edit_shows_up_in_the_listing(app: FastAPI, clone_stub: None) -> None:
     client = TestClient(app)
     project_id = create_project(client)
     client.post(f"/projects/{project_id}/workflow", json={"workflow": WORKFLOW})
@@ -377,8 +374,6 @@ def test_checkout_edit_shows_up_in_the_diff_and_the_listing(
         f"/projects/{project_id}/workdir", params={"path": "results"}
     ).json()
     assert [e["path"] for e in listing["entries"]] == ["results/output.txt"]
-    body = client.get(f"/projects/{project_id}/diff").json()
-    assert [f["path"] for f in body["files"]] == ["results/output.txt"]
 
 
 def test_second_clone_workflow_is_409(app: FastAPI, clone_stub: None) -> None:
@@ -442,20 +437,9 @@ def _project_row(project_id) -> Project:
         return row
 
 
-def _git_wt(project_id, *args: str) -> str:
-    """Run a git command in the project's working tree."""
-    return subprocess.run(
-        ["git", "-c", "user.email=t@t", "-c", "user.name=t", *args],
-        cwd=provisioned_dir(project_id),
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout.strip()
-
-
-def _cloned_project(db, tmp_path, *, instance_visible: bool = False) -> uuid.UUID:
+def _cloned_project(db, tmp_path) -> uuid.UUID:
     """A project with a real workflow clone (a committed Snakefile) and a pin."""
-    project = Project(name="p", instance_visible=instance_visible)
+    project = Project(name="p")
     db.add(project)
     db.commit()
     project_id = project.id
@@ -464,171 +448,17 @@ def _cloned_project(db, tmp_path, *, instance_visible: bool = False) -> uuid.UUI
     return project_id
 
 
-def test_diff_clean_checkout_is_empty(app: FastAPI, db, tmp_path) -> None:
+def test_project_diff_routes_are_gone(app: FastAPI, db, tmp_path) -> None:
     project_id = _cloned_project(db, tmp_path)
     client = TestClient(app)
 
-    res = client.get(f"/projects/{project_id}/diff")
-    assert res.status_code == 200, res.text
-    body = res.json()
-    assert body["files"] == []
-    # A clean tree snapshots to the pinned tree, so the two SHAs are equal.
-    assert body["from_tree"] == body["to_tree"]
-
-
-def test_diff_tracked_edit_is_modified_with_counts(app: FastAPI, db, tmp_path) -> None:
-    project_id = _cloned_project(db, tmp_path)
-    snakefile = provisioned_dir(project_id) / "Snakefile"
-    snakefile.write_text("rule all:\n    input: []\n    output: []\n")
-    client = TestClient(app)
-
-    res = client.get(f"/projects/{project_id}/diff")
-    assert res.status_code == 200, res.text
-    body = res.json()
-    entry = next(f for f in body["files"] if f["path"] == "Snakefile")
-    assert entry["status"] == "modified"
-    assert entry["additions"] == 1
-    assert entry["deletions"] == 0
-
-    patch = client.get(
-        f"/projects/{project_id}/diff/file",
-        params={"path": "Snakefile", "from": body["from_tree"], "to": body["to_tree"]},
-    )
-    assert patch.status_code == 200, patch.text
-    assert "output: []" in patch.text
-    assert patch.headers["content-type"].startswith("text/plain")
-
-
-def test_diff_untracked_file_is_added(app: FastAPI, db, tmp_path) -> None:
-    project_id = _cloned_project(db, tmp_path)
-    (provisioned_dir(project_id) / "new.txt").write_text("hello\n")
-    client = TestClient(app)
-
-    res = client.get(f"/projects/{project_id}/diff")
-    body = res.json()
-    entry = next(f for f in body["files"] if f["path"] == "new.txt")
-    assert entry["status"] == "added"
-
-    patch = client.get(
-        f"/projects/{project_id}/diff/file",
-        params={"path": "new.txt", "from": body["from_tree"], "to": body["to_tree"]},
-    )
-    assert patch.status_code == 200, patch.text
-    assert "new file mode" in patch.text
-    assert "+hello" in patch.text
-
-
-def test_diff_deletion_is_deleted(app: FastAPI, db, tmp_path) -> None:
-    project_id = _cloned_project(db, tmp_path)
-    (provisioned_dir(project_id) / "Snakefile").unlink()
-    client = TestClient(app)
-
-    body = client.get(f"/projects/{project_id}/diff").json()
-    entry = next(f for f in body["files"] if f["path"] == "Snakefile")
-    assert entry["status"] == "deleted"
-
-
-def test_diff_omits_ignored_files_and_the_app_dir(app: FastAPI, db, tmp_path) -> None:
-    project_id = _cloned_project(db, tmp_path)
-    wd = provisioned_dir(project_id)
-    (wd / ".gitignore").write_text("ignored/\n")
-    (wd / "ignored").mkdir()
-    (wd / "ignored" / "out.csv").write_text("x\n")
-    # Control files and app state live in the git-excluded app dir.
-    control = provisioned_dir(project_id) / ".pypsa-app"
-    control.mkdir(exist_ok=True)
-    (control / ".pid").write_text("123\n")
-    (wd / "keep.txt").write_text("k\n")
-    client = TestClient(app)
-
-    body = client.get(f"/projects/{project_id}/diff").json()
-    paths = {f["path"] for f in body["files"]}
-    assert "keep.txt" in paths
-    assert "ignored/out.csv" not in paths
-    assert not any(path.startswith(".pypsa-app/") for path in paths)
-
-
-def test_diff_explicit_from_to_replays_historical_delta(
-    app: FastAPI, db, tmp_path
-) -> None:
-    project_id = _cloned_project(db, tmp_path)
-    snakefile = provisioned_dir(project_id) / "Snakefile"
-    snakefile.write_text("rule all:\n    input: [1]\n")
-    tree1 = workdir_git.snapshot_tree(_project_row(project_id))
-    snakefile.write_text("rule all:\n    input: [1, 2]\n")
-    tree2 = workdir_git.snapshot_tree(_project_row(project_id))
-    client = TestClient(app)
-
+    assert client.get(f"/projects/{project_id}/diff").status_code == 404
+    assert client.get(f"/projects/{project_id}/diff/file").status_code == 404
     res = client.get(
-        f"/projects/{project_id}/diff", params={"from": tree1, "to": tree2}
+        f"/projects/{project_id}/config/deviations",
+        params={"configfile": "config/config.yaml"},
     )
-    assert res.status_code == 200, res.text
-    body = res.json()
-    assert body["from_tree"] == tree1
-    assert body["to_tree"] == tree2
-    entry = next(f for f in body["files"] if f["path"] == "Snakefile")
-    assert entry["status"] == "modified"
-
-
-def test_diff_file_404s_on_untouched_path(app: FastAPI, db, tmp_path) -> None:
-    project_id = _cloned_project(db, tmp_path)
-    (provisioned_dir(project_id) / "new.txt").write_text("hello\n")
-    client = TestClient(app)
-    body = client.get(f"/projects/{project_id}/diff").json()
-
-    res = client.get(
-        f"/projects/{project_id}/diff/file",
-        params={"path": "Snakefile", "from": body["from_tree"], "to": body["to_tree"]},
-    )
-    assert res.status_code == 404, res.text
-
-
-def test_diff_invalid_sha_is_422(app: FastAPI, db, tmp_path) -> None:
-    project_id = _cloned_project(db, tmp_path)
-    client = TestClient(app)
-
-    res = client.get(
-        f"/projects/{project_id}/diff", params={"from": "deadbeef", "to": "HEAD"}
-    )
-    assert res.status_code == 422, res.text
-
-
-def test_diff_without_clone_is_404(app: FastAPI, db) -> None:
-    project = Project(name="p")
-    db.add(project)
-    db.commit()
-    client = TestClient(app)
-
-    assert client.get(f"/projects/{project.id}/diff").status_code == 404
-    file_res = client.get(
-        f"/projects/{project.id}/diff/file",
-        params={"path": "x", "from": "a", "to": "b"},
-    )
-    assert file_res.status_code == 404
-
-
-def test_diff_readable_by_stranger_on_public_project(
-    app: FastAPI, db, tmp_path
-) -> None:
-    from pypsa_app.backend.models import User, UserRole, UserStatus
-
-    project_id = _cloned_project(db, tmp_path, instance_visible=True)
-    (provisioned_dir(project_id) / "new.txt").write_text("hello\n")
-
-    stranger = User(username="stranger", role=UserRole.MEMBER, status=UserStatus.ACTIVE)
-    db.add(stranger)
-    db.commit()
-    stranger_id = stranger.id
-
-    async def _override() -> User:
-        with new_session() as s:
-            return s.get(User, stranger_id)
-
-    app.dependency_overrides[get_current_user_optional] = _override
-
-    res = TestClient(app).get(f"/projects/{project_id}/diff")
-    assert res.status_code == 200, res.text
-    assert any(f["path"] == "new.txt" for f in res.json()["files"])
+    assert res.status_code == 404
 
 
 # --- semantic config deviations, against a real clone -------------------
@@ -768,87 +598,6 @@ def test_run_deviations_404_when_default_absent_at_pin(
     client = TestClient(app)
 
     res = client.get(f"/runs/{run_id}/config/deviations")
-    assert res.status_code == 404, res.text
-
-
-def test_config_deviations_reflect_live_edit(app: FastAPI, db, tmp_path) -> None:
-    project_id = _cloned_config_project(db, tmp_path)
-    mine = provisioned_dir(project_id) / "config" / "mine.yaml"
-    mine.write_text(_GLPK_SNAPSHOT)
-    client = TestClient(app)
-
-    body = client.get(
-        f"/projects/{project_id}/config/deviations",
-        params={"configfile": "config/mine.yaml"},
-    ).json()
-    assert body["deviations"] == [_GLPK_DEVIATION]
-
-    # A live edit changes the answer, since the live checkout is the live file.
-    mine.write_text("solving:\n  solver:\n    name: cplex\n")
-    body = client.get(
-        f"/projects/{project_id}/config/deviations",
-        params={"configfile": "config/mine.yaml"},
-    ).json()
-    assert body["deviations"][0]["current"] == "cplex"
-
-
-def test_config_deviations_baseline_stays_at_pin(app: FastAPI, db, tmp_path) -> None:
-    project_id = _cloned_config_project(db, tmp_path)
-    default = provisioned_dir(project_id) / "config" / "config.default.yaml"
-    client = TestClient(app)
-
-    # The working-tree default equals the pin, so diffing it against itself is empty.
-    body = client.get(
-        f"/projects/{project_id}/config/deviations",
-        params={"configfile": "config/config.default.yaml"},
-    ).json()
-    assert body["deviations"] == []
-
-    # Editing the working-tree default must not move the baseline. It still
-    # reads from the pin, so the live edit now shows up as a deviation.
-    default.write_text(_GLPK_SNAPSHOT)
-    body = client.get(
-        f"/projects/{project_id}/config/deviations",
-        params={"configfile": "config/config.default.yaml"},
-    ).json()
-    assert body["deviations"] == [_GLPK_DEVIATION]
-
-
-def test_config_deviations_404_without_clone(app: FastAPI, db) -> None:
-    project = Project(name="p")
-    db.add(project)
-    db.commit()
-    client = TestClient(app)
-
-    res = client.get(
-        f"/projects/{project.id}/config/deviations",
-        params={"configfile": "config/mine.yaml"},
-    )
-    assert res.status_code == 404, res.text
-
-
-def test_config_deviations_404_when_default_absent(app: FastAPI, db, tmp_path) -> None:
-    project_id = _cloned_config_project(db, tmp_path, with_default=False)
-    (provisioned_dir(project_id) / "mine.yaml").write_text("a: 1\n")
-    client = TestClient(app)
-
-    res = client.get(
-        f"/projects/{project_id}/config/deviations",
-        params={"configfile": "mine.yaml"},
-    )
-    assert res.status_code == 404, res.text
-
-
-def test_config_deviations_404_when_configfile_missing(
-    app: FastAPI, db, tmp_path
-) -> None:
-    project_id = _cloned_config_project(db, tmp_path)
-    client = TestClient(app)
-
-    res = client.get(
-        f"/projects/{project_id}/config/deviations",
-        params={"configfile": "config/nope.yaml"},
-    )
     assert res.status_code == 404, res.text
 
 

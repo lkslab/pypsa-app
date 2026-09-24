@@ -176,130 +176,6 @@ describe("open child pointer per project", () => {
   })
 })
 
-describe("runs pane state per project", () => {
-  const store = () => useWorkspaceLayout.getState()
-
-  beforeEach(() => {
-    useWorkspaceLayout.setState({ runs: false, paneRuns: {} })
-  })
-
-  it("starts closed with nothing remembered", () => {
-    const init = useWorkspaceLayout.getInitialState()
-    expect(init.runs).toBe(false)
-    expect(init.paneRuns).toEqual({})
-  })
-
-  it("toggle flips the runs panel like any other", () => {
-    store().toggle("runs")
-    expect(store().runs).toBe(true)
-    store().toggle("runs")
-    expect(store().runs).toBe(false)
-  })
-
-  it("openRunInPane adds to opened, clears from dismissed, makes it active, and shows the panel", () => {
-    store().openRunInPane("p1", "r1")
-    expect(store().paneRuns.p1).toEqual({ active: "r1", opened: ["r1"], dismissed: [] })
-    expect(store().runs).toBe(true)
-  })
-
-  it("openRunInPane on an already-dismissed run un-dismisses it", () => {
-    store().openRunInPane("p1", "r1")
-    store().closePaneRun("p1", "r1")
-    expect(store().paneRuns.p1.dismissed).toEqual(["r1"])
-
-    store().openRunInPane("p1", "r1")
-    expect(store().paneRuns.p1).toEqual({ active: "r1", opened: ["r1"], dismissed: [] })
-  })
-
-  it("openRunInPane does not duplicate an id already in opened", () => {
-    store().openRunInPane("p1", "r1")
-    store().openRunInPane("p1", "r2")
-    store().openRunInPane("p1", "r1")
-    expect(store().paneRuns.p1).toEqual({ active: "r1", opened: ["r1", "r2"], dismissed: [] })
-  })
-
-  it("openRunInPane keeps state independent per project", () => {
-    store().openRunInPane("p1", "r1")
-    store().openRunInPane("p2", "r2")
-    expect(store().paneRuns).toEqual({
-      p1: { active: "r1", opened: ["r1"], dismissed: [] },
-      p2: { active: "r2", opened: ["r2"], dismissed: [] },
-    })
-  })
-
-  it("closePaneRun dismisses a non-active run without touching active", () => {
-    store().openRunInPane("p1", "r1")
-    store().openRunInPane("p1", "r2")
-    expect(store().paneRuns.p1.active).toBe("r2")
-
-    store().closePaneRun("p1", "r1")
-    expect(store().paneRuns.p1).toEqual({ active: "r2", opened: ["r2"], dismissed: ["r1"] })
-  })
-
-  it("closePaneRun moves active to a neighbour when the active tab closes", () => {
-    store().openRunInPane("p1", "r1")
-    store().openRunInPane("p1", "r2")
-    store().openRunInPane("p1", "r3")
-    store().setPaneActive("p1", "r2")
-
-    store().closePaneRun("p1", "r2")
-    expect(store().paneRuns.p1.active).toBe("r3")
-    expect(store().paneRuns.p1.opened).toEqual(["r1", "r3"])
-    expect(store().paneRuns.p1.dismissed).toEqual(["r2"])
-  })
-
-  it("closePaneRun falls back to the previous neighbour when the active tab was last", () => {
-    store().openRunInPane("p1", "r1")
-    store().openRunInPane("p1", "r2")
-
-    store().closePaneRun("p1", "r2")
-    expect(store().paneRuns.p1.active).toBe("r1")
-  })
-
-  it("closePaneRun on the last remaining tab clears active", () => {
-    store().openRunInPane("p1", "r1")
-    store().closePaneRun("p1", "r1")
-    expect(store().paneRuns.p1.active).toBeNull()
-  })
-
-  it("closePaneRun on a project with no prior state creates one, dismissing the id", () => {
-    // A tab the pane shows only because it is live or the newest of its
-    // config (never explicitly opened) must still be dismissable.
-    store().closePaneRun("p1", "r1")
-    expect(store().paneRuns.p1).toEqual({ active: null, opened: [], dismissed: ["r1"] })
-  })
-
-  it("setPaneActive sets the active id without touching opened or dismissed", () => {
-    store().openRunInPane("p1", "r1")
-    store().closePaneRun("p1", "r1")
-    store().setPaneActive("p1", "r9")
-    expect(store().paneRuns.p1).toEqual({ active: "r9", opened: [], dismissed: ["r1"] })
-  })
-
-  it("setPaneActive on a project with no prior state creates one", () => {
-    store().setPaneActive("p1", "r1")
-    expect(store().paneRuns.p1).toEqual({ active: "r1", opened: [], dismissed: [] })
-  })
-
-  it("caps dismissed history so a long-lived project's list does not grow without bound", () => {
-    for (let i = 0; i < 60; i++) {
-      store().openRunInPane("p1", `r${i}`)
-      store().closePaneRun("p1", `r${i}`)
-    }
-    expect(store().paneRuns.p1.dismissed).toHaveLength(50)
-    // Oldest ids fall off first, newest kept.
-    expect(store().paneRuns.p1.dismissed[0]).toBe("r10")
-    expect(store().paneRuns.p1.dismissed.at(-1)).toBe("r59")
-  })
-
-  it("caps opened history the same way", () => {
-    for (let i = 0; i < 60; i++) store().openRunInPane("p1", `r${i}`)
-    expect(store().paneRuns.p1.opened).toHaveLength(50)
-    expect(store().paneRuns.p1.opened[0]).toBe("r10")
-    expect(store().paneRuns.p1.opened.at(-1)).toBe("r59")
-  })
-})
-
 describe("panel sizes per surface", () => {
   const store = () => useWorkspaceLayout.getState()
 
@@ -342,10 +218,8 @@ describe("persistence", () => {
     expect(stored().state).toEqual({
       sidebar: true,
       chat: false,
-      runs: false,
       activeSessions: {},
       subagentSessions: {},
-      paneRuns: {},
       sizes: {},
       recentProjects: [],
       foldedCategories: [],
@@ -422,9 +296,7 @@ describe("persistence", () => {
         state: {
           sidebar: "yes",
           chat: 0,
-          runs: "yes",
           activeSessions: [1, 2],
-          paneRuns: [1, 2],
           sizes: null,
           currentProjectId: 7,
           recentProjects: "x",
@@ -436,9 +308,7 @@ describe("persistence", () => {
 
     expect(store().sidebar).toBe(true)
     expect(store().chat).toBe(true)
-    expect(store().runs).toBe(false)
     expect(store().activeSessions).toEqual({})
-    expect(store().paneRuns).toEqual({})
     expect(store().sizes).toEqual({})
     expect(store().currentProjectId).toBe("")
     expect(store().recentProjects).toEqual([])
@@ -466,53 +336,6 @@ describe("persistence", () => {
     )
 
     expect(store().subagentSessions).toEqual({ p1: "child1" })
-  })
-
-  it("comes back with the runs panel and paneRuns intact", async () => {
-    store().toggle("runs")
-    store().openRunInPane("p1", "r1")
-    store().openRunInPane("p1", "r2")
-    store().closePaneRun("p1", "r1")
-    const written = localStorage.getItem("pypsa-workspace-layout")!
-
-    await rehydrateWith(written)
-
-    expect(store().runs).toBe(true)
-    expect(store().paneRuns).toEqual({ p1: { active: "r2", opened: ["r2"], dismissed: ["r1"] } })
-  })
-
-  it("falls back to false and an empty paneRuns for a corrupt payload", async () => {
-    await rehydrateWith(JSON.stringify({ state: "nope", version: 0 }))
-
-    expect(store().runs).toBe(false)
-    expect(store().paneRuns).toEqual({})
-  })
-
-  it("drops a paneRuns entry of the wrong shape and rebuilds malformed arrays inside a valid one", async () => {
-    await rehydrateWith(
-      JSON.stringify({
-        state: {
-          paneRuns: {
-            p1: { active: "r1", opened: ["r1", 7, "r1"], dismissed: [null, "r2"] },
-            p2: "garbage",
-            p3: 7,
-          },
-        },
-        version: 0,
-      }),
-    )
-
-    expect(store().paneRuns).toEqual({
-      p1: { active: "r1", opened: ["r1"], dismissed: ["r2"] },
-    })
-  })
-
-  it("ignores a non-string, non-null active field", async () => {
-    await rehydrateWith(
-      JSON.stringify({ state: { paneRuns: { p1: { active: 7, opened: [], dismissed: [] } } }, version: 0 } ),
-    )
-
-    expect(store().paneRuns).toEqual({ p1: { active: null, opened: [], dismissed: [] } })
   })
 
   it("rebuilds malformed project arrays, dropping non-strings and dupes", async () => {

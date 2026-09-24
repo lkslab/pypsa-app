@@ -1,8 +1,7 @@
 /**
  * Whether the editor is empty and the active project has nothing in it yet, the
  * one state where the chat fills the whole frame and cannot be hidden, shared
- * by WorkspaceFrame, EditorColumn (the runs pane never shows here either, since
- * there is nothing else to look at yet) and ChatToggle so they never disagree.
+ * by WorkspaceFrame and ChatToggle so they never disagree.
  * A run page is exempt, since it addresses one specific artifact rather than
  * the project's aggregate contents, so it must render (or its own
  * error/redirect state) even when a mis-filed link names a project the run

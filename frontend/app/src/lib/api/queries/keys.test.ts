@@ -71,21 +71,6 @@ describe("keys", () => {
     expect(keys.projectContents("p1")).toEqual(["project", "p1", "contents"])
     expect(keys.projectWorkdir("p1", "a/b")).toEqual(["project", "p1", "workdir", "a/b"])
     expect(keys.projectWorkdirRoot("p1")).toEqual(["project", "p1", "workdir"])
-    expect(keys.projectDiff("p1")).toEqual(["project", "p1", "diff"])
-    expect(keys.projectDiffFile("p1", "a.yaml", "h1", "h2")).toEqual([
-      "project",
-      "p1",
-      "diff-file",
-      "a.yaml",
-      "h1",
-      "h2",
-    ])
-    expect(keys.projectConfigDeviations("p1", "config.yaml")).toEqual([
-      "project",
-      "p1",
-      "config-deviations",
-      "config.yaml",
-    ])
     expect(keys.projectMembers("p1")).toEqual(["project", "p1", "members"])
     expect(keys.memberLookup("p1", "ali")).toEqual(["project", "p1", "members", "lookup", "ali"])
 

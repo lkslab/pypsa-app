@@ -6,7 +6,7 @@
  */
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { MemoryRouter, Route, Routes } from "react-router"
+import { MemoryRouter, Route, Routes, useLocation } from "react-router"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { useNewChatIntent } from "@/features/assistant/new-chat"
@@ -92,9 +92,8 @@ beforeEach(() => {
   useTabStore.setState({ projects: {}, activeProjectId: ALPHA })
   useDialogStore.setState({ open: null })
   useNewChatIntent.setState({ projectId: null })
-  useWorkspaceLayout.setState({ chat: false, runs: false, paneRuns: {} })
+  useWorkspaceLayout.setState({ chat: false })
   fetchStub.route(`/api/v1/projects/${ALPHA}/contents`, EMPTY_CONTENTS)
-  fetchStub.route(`/api/v1/projects/${ALPHA}/diff`, { body: null }, 404)
   fetchStub.route(`/api/v1/projects/${ALPHA}/workflow`, READY_WORKFLOW)
 })
 
@@ -114,6 +113,10 @@ const AUTH: AuthState = {
   isAdmin: false,
   canAdminister: false,
   sharing: { instanceVisible: false, memberLookup: false },
+}
+
+function LocationProbe() {
+  return <div data-testid="path">{useLocation().pathname}</div>
 }
 
 function renderOverview(
@@ -264,33 +267,13 @@ describe("ProjectOverview", () => {
     })
   })
 
-  it("hides the changes row when the diff 404s", async () => {
+  it("offers no changes row or Open changes button", async () => {
     fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
-    fetchStub.route(`/api/v1/projects/${ALPHA}/diff`, { body: null }, 404)
     renderOverview()
 
     await screen.findByRole("heading", { name: "Alpha" })
     expect(screen.queryByText("Changes")).not.toBeInTheDocument()
-  })
-
-  it("shows the file count and opens the changes tab from a diff with files", async () => {
-    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
-    fetchStub.route(`/api/v1/projects/${ALPHA}/diff`, {
-      base_sha: "abc",
-      from_tree: "abc",
-      to_tree: "def",
-      files: [
-        { path: "a.yaml", status: "modified", additions: 1, deletions: 1 },
-        { path: "b.yaml", status: "added", additions: 3, deletions: 0 },
-        { path: "c.yaml", status: "deleted", additions: 0, deletions: 5 },
-      ],
-    })
-    renderOverview()
-
-    expect(await screen.findByText("3 files changed")).toBeInTheDocument()
-    await userEvent.click(screen.getByRole("button", { name: "Open changes" }))
-
-    expect(groupsOf(useTabStore.getState())[0].entries.map((e) => e.key)).toEqual(["changes"])
+    expect(screen.queryByRole("button", { name: "Open changes" })).not.toBeInTheDocument()
   })
 
   it("renames the project when an owner edits the title and presses Enter", async () => {
@@ -428,20 +411,26 @@ describe("ProjectOverview", () => {
     expect(screen.getByRole("button", { name: /base case/i })).toHaveAttribute("aria-current", "true")
   })
 
-  it("opens a run row in the runs pane instead of navigating", async () => {
+  it("navigates a run row to the run page", async () => {
     fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
     fetchStub.route(`/api/v1/projects/${ALPHA}/contents`, {
       ...EMPTY_CONTENTS,
       runs: [runSummary()],
     })
-    renderOverview()
+    render(
+      <MemoryRouter initialEntries={[`/projects/${ALPHA}`]}>
+        <QueryClientProvider client={testQueryClient()}>
+          <AuthContext.Provider value={AUTH}>
+            <ProjectOverview projectId={ALPHA} />
+            <LocationProbe />
+          </AuthContext.Provider>
+        </QueryClientProvider>
+      </MemoryRouter>,
+    )
 
     await userEvent.click(await screen.findByText("a.yaml"))
 
-    expect(useWorkspaceLayout.getState().paneRuns[ALPHA]?.active).toBe("run-1")
-    expect(useWorkspaceLayout.getState().runs).toBe(true)
-    // Still on the overview, nothing navigated away.
-    expect(await screen.findByRole("heading", { name: "Alpha" })).toBeInTheDocument()
+    expect(screen.getByTestId("path")).toHaveTextContent(`/projects/${ALPHA}/runs/run-1`)
   })
 
   it("shows the run's relative creation time as a subtitle", async () => {
@@ -456,22 +445,6 @@ describe("ProjectOverview", () => {
 
     expect(await screen.findByText("3 minutes ago")).toBeInTheDocument()
     vi.useRealTimers()
-  })
-
-  it("marks the run row active once its pane tab is the one showing", async () => {
-    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
-    fetchStub.route(`/api/v1/projects/${ALPHA}/contents`, {
-      ...EMPTY_CONTENTS,
-      runs: [runSummary()],
-    })
-    useWorkspaceLayout.setState({
-      runs: true,
-      paneRuns: { [ALPHA]: { active: "run-1", opened: ["run-1"], dismissed: [] } },
-    })
-    renderOverview()
-
-    const row = await screen.findByRole("button", { name: /a\.yaml/i })
-    expect(row).toHaveAttribute("aria-current", "true")
   })
 
   it("fires the not-implemented toast for Launch run", async () => {

@@ -7,7 +7,6 @@ import { toast } from "sonner"
 import { useNavigate } from "react-router"
 import { ROLE_LABEL, type ProjectRole } from "@/lib/roles"
 import { closeDeletedTab, removeProjectTabs } from "@/stores/tabs"
-import { encodeUrlPath } from "@/lib/url-path"
 import { queryClient } from "../query-client"
 import { runTask } from "../tasks"
 import {
@@ -182,38 +181,6 @@ export function useWorkdirFileText(projectId: string | undefined, path: string) 
 }
 
 /**
- * A workdir file's own content, `?format=text` inline, the same route
- * `WorkdirTree.tsx`'s download link points at, read here instead of downloaded.
- * `{path}` can itself hold slashes (a nested file), which openapi-fetch's
- * default path serializer would otherwise percent-encode into `%2F`. The
- * override below encodes each segment on its own instead, the same
- * per-segment convention that link's `downloadHref` uses. The schema types
- * the 200 body as a bare `unknown` (FastAPI/OpenAPI has no vocabulary for a
- * `StreamingResponse`'s real `text/plain` content), so the cast is unchecked
- * the same way `useProjectFigure`'s passthrough is.
- */
-export function useWorkdirFile(projectId: string | undefined, path: string | undefined) {
-  return useQuery({
-    queryKey: keys.projectWorkdirFile(projectId, path),
-    queryFn: async () =>
-      unwrap(
-        await api.GET("/api/v1/projects/{project_id}/workdir/{path}", {
-          params: {
-            path: { project_id: projectId!, path: path! },
-            query: { format: "text" },
-          },
-          parseAs: "text",
-          pathSerializer: (pathname, pathParams) =>
-            pathname
-              .replace("{project_id}", encodeURIComponent(String(pathParams.project_id)))
-              .replace("{path}", encodeUrlPath(String(pathParams.path))),
-        }),
-      ) as string,
-    enabled: !!projectId && !!path,
-  })
-}
-
-/**
  * Promote a produced workdir file into a project-owned network. The new network
  * joins the lists and the project contents, both on screen already, so there is
  * nothing left for a toast to say.
@@ -267,24 +234,6 @@ export function useCloneWorkflow(projectId: string) {
 }
 
 /**
- * The cumulative workflow diff against the ground-truth pin. A project with no
- * workspace yet answers 404, a definitive "none" that is not retried.
- */
-export function useProjectDiff(projectId: string | undefined) {
-  return useQuery({
-    queryKey: keys.projectDiff(projectId),
-    queryFn: async () =>
-      unwrap(
-        await api.GET("/api/v1/projects/{project_id}/diff", {
-          params: { path: { project_id: projectId! } },
-        }),
-      ),
-    enabled: !!projectId,
-    retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 1,
-  })
-}
-
-/**
  * A project's figure bundles, newest-updated first as the route itself
  * orders them, for the Figure slash item's picker (`InsertFigureDialog`).
  */
@@ -307,8 +256,7 @@ export function useProjectFigures(projectId: string | undefined) {
  * real, so the caller casts to `FigureSpec` unchecked, and `FigureNodeView`
  * wraps its `bindFigure` call accordingly. Bundles are hand-placed until
  * then, so 404 is a real, non-retried outcome (`FigureNodeView`'s
- * "unavailable" placeholder) rather than a transient failure, same retry
- * rule as `useProjectDiff` above.
+ * "unavailable" placeholder) rather than a transient failure.
  */
 export function useProjectFigure(projectId: string | undefined, figureId: string | undefined) {
   return useQuery({
@@ -362,53 +310,6 @@ export async function regenerateProjectFigure(projectId: string, figureId: strin
   )
   queryClient.invalidateQueries({ queryKey: keys.projectFigure(projectId, figureId) })
   queryClient.invalidateQueries({ queryKey: keys.projectFigures(projectId) })
-}
-
-/**
- * One file's unified patch, fetched against the summary's tree pair so the
- * rendered hunks match the listed counts. Cached forever since the pinned trees
- * never change under it.
- */
-export function useProjectDiffPatch(
-  projectId: string | undefined,
-  path: string | undefined,
-  from: string | undefined,
-  to: string | undefined,
-) {
-  return useQuery({
-    queryKey: keys.projectDiffFile(projectId, path, from, to),
-    queryFn: async () =>
-      unwrap(
-        await api.GET("/api/v1/projects/{project_id}/diff/file", {
-          params: { path: { project_id: projectId! }, query: { path: path!, from: from!, to: to! } },
-          parseAs: "text",
-        }),
-      ),
-    enabled: !!projectId && !!path && !!from && !!to,
-    staleTime: Infinity,
-  })
-}
-
-/**
- * The semantic diff of a project's live workflow tree against stock defaults, for
- * one chosen config file. Only runs with a configfile picked. A project with no
- * pin or default config answers 404, a definitive "none" that is not retried.
- */
-export function useProjectConfigDeviations(
-  projectId: string | undefined,
-  configfile: string | undefined,
-) {
-  return useQuery({
-    queryKey: keys.projectConfigDeviations(projectId, configfile),
-    queryFn: async () =>
-      unwrap(
-        await api.GET("/api/v1/projects/{project_id}/config/deviations", {
-          params: { path: { project_id: projectId! }, query: { configfile: configfile! } },
-        }),
-      ),
-    enabled: !!projectId && !!configfile,
-    retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 1,
-  })
 }
 
 export function useCreateProject() {

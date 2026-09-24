@@ -23,17 +23,15 @@ export function WorkspaceTitle(): null {
       ? network && (network.name || network.filename)
       : desc?.kind === "report"
         ? report?.name
-        : desc?.kind === "changes"
-          ? "Changes"
-          : desc?.kind === "figures"
-            ? "Figures"
-            : desc?.kind === "file"
-              ? basename(desc.path)
-              : desc?.kind === "context"
-                ? "Context"
-                : desc?.kind === "knowledge"
-                  ? knowledgeTitle(desc.path)
-                  : undefined
+        : desc?.kind === "figures"
+          ? "Figures"
+          : desc?.kind === "file"
+            ? basename(desc.path)
+            : desc?.kind === "context"
+              ? "Context"
+              : desc?.kind === "knowledge"
+                ? knowledgeTitle(desc.path)
+                : undefined
 
   useDocumentTitle(tabName ? [tabName, project?.name].filter(Boolean).join(" · ") : project?.name)
   return null

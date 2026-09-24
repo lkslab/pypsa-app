@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react"
-import { BookOpen, ChartColumn, FileCode2, FileText, FolderOpen, GitCompareArrows, X } from "lucide-react"
+import { BookOpen, ChartColumn, FileCode2, FileText, FolderOpen, X } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import { PypsaIcon } from "@/components/PypsaIcon"
 import {
@@ -52,15 +52,6 @@ function TabLabel({ desc }: { desc: TabDescriptor }) {
         </span>
       </>
     )
-  if (desc.kind === "report")
-    return (
-      <>
-        <FileText className="size-3.5 shrink-0 opacity-60" />
-        <span className="truncate">
-          <ReportName reportId={desc.reportId} />
-        </span>
-      </>
-    )
   if (desc.kind === "file")
     return (
       <>
@@ -93,8 +84,10 @@ function TabLabel({ desc }: { desc: TabDescriptor }) {
     )
   return (
     <>
-      <GitCompareArrows className="size-3.5 shrink-0 opacity-60" />
-      <span className="truncate">Changes</span>
+      <FileText className="size-3.5 shrink-0 opacity-60" />
+      <span className="truncate">
+        <ReportName reportId={desc.reportId} />
+      </span>
     </>
   )
 }

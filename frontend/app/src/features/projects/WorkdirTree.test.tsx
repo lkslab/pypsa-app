@@ -37,7 +37,7 @@ const dirRequests = (path: string) =>
   http.requests.filter((r) => r.path === WORKDIR && (new URL(r.url).searchParams.get("path") ?? "") === path)
 
 const mount = (
-  props: { live?: boolean; runId?: string; openDiff?: (path: string) => void; canPromote?: boolean } = {},
+  props: { live?: boolean; runId?: string; canPromote?: boolean } = {},
 ) => {
   const client = testQueryClient()
   const Wrapper = wrapper(client)
@@ -224,28 +224,6 @@ describe("WorkdirTree", () => {
     // The child errored, the root row is still on screen.
     expect(await screen.findByRole("button", { name: /try again/i })).toBeInTheDocument()
     expect(screen.getByText("broken")).toBeInTheDocument()
-  })
-
-  it("offers the diff action on listed files and fires openDiff with the path", async () => {
-    routeDirs({
-      "": [
-        { name: "config.yaml", path: "config.yaml", kind: "file", size: 100 },
-        { name: "base.nc", path: "base.nc", kind: "file", size: 2048 },
-      ],
-    })
-    const openDiff = vi.fn()
-    mount({ openDiff })
-    await screen.findByText("config.yaml")
-
-    const netRow = screen.getByTitle("base.nc")
-    await userEvent.click(within(netRow).getByRole("button", { name: /actions/i }))
-    expect(await screen.findByRole("menuitem", { name: /open diff/i })).toBeInTheDocument()
-    await userEvent.keyboard("{Escape}")
-
-    const row = screen.getByTitle("config.yaml")
-    await userEvent.click(within(row).getByRole("button", { name: /actions/i }))
-    await userEvent.click(await screen.findByRole("menuitem", { name: /open diff/i }))
-    expect(openDiff).toHaveBeenCalledWith("config.yaml")
   })
 
   it("shows an empty state for a project with no files", async () => {

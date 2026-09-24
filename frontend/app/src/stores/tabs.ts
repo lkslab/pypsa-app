@@ -26,7 +26,6 @@ import { encodeUrlPath } from "@/lib/url-path"
 export type TabDescriptor =
   | { kind: "network"; networkId: string }
   | { kind: "report"; reportId: string }
-  | { kind: "changes" }
   /** The gallery of every chart the assistant can draw. One tab per project. */
   | { kind: "figures" }
   | { kind: "file"; path: string; sessionId?: string }
@@ -95,9 +94,7 @@ export const tabKey = (d: TabDescriptor): string =>
           ? `context:${d.sessionId}`
           : d.kind === "knowledge"
             ? `knowledge:${d.sessionId}:${d.path}${d.query ? `?${d.query}` : ""}`
-            : d.kind === "figures"
-              ? "figures"
-              : "changes"
+            : "figures"
 
 /**
  * Addressable fields whose change is a history entry (like switching a page),
@@ -119,7 +116,6 @@ const PUSH_FIELDS: Record<TabDescriptor["kind"], AddressableField[]> = {
     "scale",
   ],
   report: [],
-  changes: [],
   figures: [],
   file: [],
   context: [],
@@ -153,7 +149,6 @@ function safeDecodeURIComponent(value: string): string {
 export function tabPath(projectId: string, entry: TabEntry): string {
   const { desc, state } = entry
   const base = `/projects/${projectId}`
-  if (desc.kind === "changes") return `${base}/changes`
   if (desc.kind === "figures") return `${base}/figures`
   if (desc.kind === "context") return `${base}/context/${encodeURIComponent(desc.sessionId)}`
   if (desc.kind === "knowledge") {
@@ -246,10 +241,6 @@ export interface ResolvedTab {
 export function resolveTab(pathname: string, search = ""): ResolvedTab | null {
   const q = new URLSearchParams(search)
 
-  const changes = matchPath("/projects/:projectId/changes", pathname)
-  if (changes?.params.projectId) {
-    return { projectId: changes.params.projectId, desc: { kind: "changes" }, addressable: {} }
-  }
   const figures = matchPath("/projects/:projectId/figures", pathname)
   if (figures?.params.projectId) {
     return { projectId: figures.params.projectId, desc: { kind: "figures" }, addressable: {} }

@@ -7,13 +7,11 @@ import {
   FileText,
   Folder,
   FolderOpen,
-  GitCompareArrows,
   Map as MapIcon,
   MessageSquare,
   Monitor,
   Moon,
   Network,
-  PanelBottom,
   PanelLeft,
   PanelRight,
   Play,
@@ -162,17 +160,6 @@ export const commands: Command[] = [
   },
 
   {
-    id: "view.changes",
-    label: "Open changes",
-    group: "View",
-    icon: GitCompareArrows,
-    // The changes view belongs to a project, so there is nothing to open outside one.
-    enabled: inWorkspace,
-    run: () => {
-      if (useTabStore.getState().activeProjectId) openTab({ kind: "changes" })
-    },
-  },
-  {
     id: "view.figures",
     label: "Open figure gallery",
     group: "View",
@@ -291,16 +278,6 @@ export const commands: Command[] = [
     enabled: (c) => inWorkspace(c) && !isEditorEmpty(useTabStore.getState()),
     run: () => useWorkspaceLayout.getState().toggle("chat"),
   },
-  {
-    id: "panel.runs",
-    label: "Toggle runs pane",
-    group: "View",
-    icon: PanelBottom,
-    shortcut: KEYS.runs,
-    enabled: (c) => inWorkspace(c) && !!c.runsEnabled,
-    run: () => useWorkspaceLayout.getState().toggle("runs"),
-  },
-
   {
     id: "theme.toggle",
     label: "Toggle dark mode",

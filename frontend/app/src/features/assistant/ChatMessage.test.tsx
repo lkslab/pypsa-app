@@ -61,7 +61,7 @@ describe("ChatMessage parts", () => {
     expect(screen.queryByRole("link")).not.toBeInTheDocument()
   })
 
-  it("renders a change-card part with file rows, linking to the Changes tab", () => {
+  it("renders a change-card part with file rows and no link", () => {
     stubFetch()
     renderTurn(
       assistantTurn([
@@ -79,7 +79,7 @@ describe("ChatMessage parts", () => {
 
     expect(screen.getByText("config/config.yaml")).toBeInTheDocument()
     expect(screen.getByText("scripts/build.py")).toBeInTheDocument()
-    expect(screen.getByRole("link")).toHaveAttribute("href", "/projects/p1/changes")
+    expect(screen.queryByRole("link")).not.toBeInTheDocument()
   })
 
   const FIGURE_SRC = "/api/v1/agent/sessions/s1/figures/abc123.png"

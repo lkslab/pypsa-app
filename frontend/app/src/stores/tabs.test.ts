@@ -35,13 +35,8 @@ describe("tabPath / resolveTab round trip", () => {
     expect(tabPath("p1", entry({ kind: "report", reportId: "r1" }))).toBe("/projects/p1/reports/r1")
   })
 
-  it("changes is a payload-less singleton on /changes", () => {
-    const r = roundTrip(entry({ kind: "changes" }))
-    expect(r.projectId).toBe("p1")
-    expect(r.desc).toEqual({ kind: "changes" })
-    expect(r.addressable).toEqual({})
-    expect(tabKey({ kind: "changes" })).toBe("changes")
-    expect(tabPath("p1", entry({ kind: "changes" }))).toBe("/projects/p1/changes")
+  it("resolves no tab for the removed changes route", () => {
+    expect(resolveTab("/projects/p1/changes")).toBeNull()
   })
 
   it("figures is a payload-less singleton on /figures", () => {
@@ -329,7 +324,7 @@ describe("resolvePage", () => {
 
   it("returns null for tab routes and the bare project root", () => {
     expect(resolvePage("/projects/p1/networks/n1")).toBeNull()
-    expect(resolvePage("/projects/p1/changes")).toBeNull()
+    expect(resolvePage("/projects/p1/reports/r1")).toBeNull()
     expect(resolvePage("/projects/p1")).toBeNull()
     expect(resolvePage("/projects")).toBeNull()
     expect(resolvePage("/")).toBeNull()
@@ -476,15 +471,6 @@ describe("mergePersistedGroups", () => {
     })
     expect(groups[0].entries).toHaveLength(0)
     expect(groups[0].activeKey).toBeNull()
-  })
-
-  it("keeps a persisted changes tab", () => {
-    const { groups } = mergePersistedGroups({
-      groups: [{ id: "g1", entries: [{ key: "changes", desc: { kind: "changes" }, state: {} }], activeKey: "changes" }],
-      focusedGroupId: "g1",
-    })
-    expect(groups[0].entries.map((e) => e.key)).toEqual(["changes"])
-    expect(tabPath("p1", groups[0].entries[0])).toBe("/projects/p1/changes")
   })
 
   it("falls back to the empty workspace for junk", () => {
