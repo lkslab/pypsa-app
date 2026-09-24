@@ -35,13 +35,9 @@ describe("tabPath / resolveTab round trip", () => {
     expect(tabPath("p1", entry({ kind: "report", reportId: "r1" }))).toBe("/projects/p1/reports/r1")
   })
 
-  it("changes is a payload-less singleton on /changes", () => {
-    const r = roundTrip(entry({ kind: "changes" }))
-    expect(r.projectId).toBe("p1")
-    expect(r.desc).toEqual({ kind: "changes" })
-    expect(r.addressable).toEqual({})
-    expect(tabKey({ kind: "changes" })).toBe("changes")
-    expect(tabPath("p1", entry({ kind: "changes" }))).toBe("/projects/p1/changes")
+  it("resolves no tab for the removed changes and file routes", () => {
+    expect(resolveTab("/projects/p1/changes")).toBeNull()
+    expect(resolveTab("/projects/p1/files/x")).toBeNull()
   })
 
   it("network keeps component and row", () => {
@@ -205,33 +201,6 @@ describe("tabPath / resolveTab round trip", () => {
     const r = roundTrip(entry({ kind: "network", networkId: "n1" }), "other-project")
     expect(r.projectId).toBe("other-project")
   })
-
-  it("file round trip preserves a nested path", () => {
-    const e = entry({ kind: "file", path: "docs/sub/deep.md" })
-    expect(tabPath("p1", e)).toBe("/projects/p1/files/docs/sub/deep.md")
-    const r = roundTrip(e)
-    expect(r.projectId).toBe("p1")
-    expect(r.desc).toEqual({ kind: "file", path: "docs/sub/deep.md" })
-    expect(r.addressable).toEqual({})
-    expect(tabKey({ kind: "file", path: "docs/sub/deep.md" })).toBe("file:docs/sub/deep.md")
-  })
-
-  it("file path segments are percent-encoded, not the slashes between them", () => {
-    const e = entry({ kind: "file", path: "my notes/a b.md" })
-    expect(tabPath("p1", e)).toBe("/projects/p1/files/my%20notes/a%20b.md")
-    const r = roundTrip(e)
-    expect(r.desc).toEqual({ kind: "file", path: "my notes/a b.md" })
-  })
-
-  it("a malformed escape in a file path resolves instead of throwing", () => {
-    // A literal "%" that isn't a valid escape (e.g. a filename like "50%.md")
-    // makes decodeURIComponent throw a URIError. resolveTab runs inside
-    // UrlSync, above the app's only ErrorBoundary, so that throw would
-    // white-screen the whole shell rather than just showing a raw path.
-    const r = resolveTab("/projects/p1/files/50%.md")
-    expect(r).not.toBeNull()
-    expect(r!.desc).toEqual({ kind: "file", path: "50%.md" })
-  })
 })
 
 describe("resolveTab", () => {
@@ -296,7 +265,7 @@ describe("resolvePage", () => {
 
   it("returns null for tab routes and the bare project root", () => {
     expect(resolvePage("/projects/p1/networks/n1")).toBeNull()
-    expect(resolvePage("/projects/p1/changes")).toBeNull()
+    expect(resolvePage("/projects/p1/reports/r1")).toBeNull()
     expect(resolvePage("/projects/p1")).toBeNull()
     expect(resolvePage("/projects")).toBeNull()
     expect(resolvePage("/")).toBeNull()
@@ -427,13 +396,22 @@ describe("mergePersistedGroups", () => {
     expect(groups[0].activeKey).toBeNull()
   })
 
-  it("keeps a persisted changes tab", () => {
+  it("drops persisted changes and file entries", () => {
     const { groups } = mergePersistedGroups({
-      groups: [{ id: "g1", entries: [{ key: "changes", desc: { kind: "changes" }, state: {} }], activeKey: "changes" }],
+      groups: [
+        {
+          id: "g1",
+          entries: [
+            { key: "changes", desc: { kind: "changes" }, state: {} },
+            { key: "file:a.md", desc: { kind: "file", path: "a.md" }, state: {} },
+          ],
+          activeKey: "changes",
+        },
+      ],
       focusedGroupId: "g1",
     })
-    expect(groups[0].entries.map((e) => e.key)).toEqual(["changes"])
-    expect(tabPath("p1", groups[0].entries[0])).toBe("/projects/p1/changes")
+    expect(groups[0].entries).toHaveLength(0)
+    expect(groups[0].activeKey).toBeNull()
   })
 
   it("falls back to the empty workspace for junk", () => {

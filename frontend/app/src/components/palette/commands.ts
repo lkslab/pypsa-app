@@ -6,7 +6,6 @@ import {
   FileText,
   Folder,
   FolderOpen,
-  GitCompareArrows,
   Map as MapIcon,
   MessageSquare,
   Monitor,
@@ -159,17 +158,6 @@ export const commands: Command[] = [
     run: (c) => c.navigate("/admin/users"),
   },
 
-  {
-    id: "view.changes",
-    label: "Open changes",
-    group: "View",
-    icon: GitCompareArrows,
-    // The changes view belongs to a project, so there is nothing to open outside one.
-    enabled: inWorkspace,
-    run: () => {
-      if (useTabStore.getState().activeProjectId) openTab({ kind: "changes" })
-    },
-  },
   {
     id: "view.map",
     label: "View: Map",

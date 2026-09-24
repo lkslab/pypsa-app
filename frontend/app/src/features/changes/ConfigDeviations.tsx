@@ -1,8 +1,7 @@
 /**
  * A semantic view of the config knobs that differ from the workflow's stock
- * defaults, anchored to the base sha they were computed against. Shared by the
- * run detail Config tab (frozen snapshot) and the workspace Changes tab (live
- * tree). The two differ only in which hook feeds the deviations in.
+ * defaults, anchored to the base sha they were computed against, for the run
+ * detail Config tab.
  */
 import { GitCompareArrows } from "lucide-react"
 import type { ConfigDeviation } from "@/lib/api/client"

@@ -28,7 +28,6 @@ import {
   useCreateWorkspace,
   useProject,
   useProjectContents,
-  useProjectDiff,
   useUpdateProject,
   useWorkflowCatalog,
 } from "@/lib/api/queries"
@@ -38,7 +37,7 @@ import { runLabel } from "@/lib/run-label"
 import { canEdit, canOwn, ROLE_LABEL } from "@/lib/roles"
 import { useAuth } from "@/stores/auth"
 import { showDialog } from "@/stores/dialogs"
-import { openTab, tabKey, useVisibleTabKeys, type OverviewSection, type TabDescriptor } from "@/stores/tabs"
+import { tabKey, useVisibleTabKeys, type OverviewSection, type TabDescriptor } from "@/stores/tabs"
 
 function Section({
   id,
@@ -229,7 +228,6 @@ export default function ProjectOverview({
     error: contentsError,
     refetch: refetchContents,
   } = useProjectContents(projectId)
-  const diff = useProjectDiff(projectId)
   const { data: catalog } = useWorkflowCatalog()
   const open = useOpenInProject(projectId)
   const visible = useVisibleTabKeys()
@@ -266,7 +264,6 @@ export default function ProjectOverview({
   const networks = contents?.networks ?? []
   const runs = contents?.runs ?? []
   const reports = contents?.reports ?? []
-  const fileCount = diff.data?.files.length ?? 0
   const workflowUrl = project.workflow_url
   const catalogEntries = catalog?.entries ?? []
   const catalogEntry = workflowUrl ? matchCatalogEntry(catalogEntries, workflowUrl) : undefined
@@ -330,19 +327,6 @@ export default function ProjectOverview({
               {project.workflow_sha && (
                 <span className="ml-2 text-muted-foreground">{project.workflow_sha.slice(0, 8)}</span>
               )}
-            </dd>
-          </>
-        )}
-        {diff.data && (
-          <>
-            <dt className="text-muted-foreground">Changes</dt>
-            <dd className="flex items-center gap-2">
-              <span>
-                {fileCount} file{fileCount === 1 ? "" : "s"} changed
-              </span>
-              <Button variant="ghost" size="sm" onClick={() => openTab({ kind: "changes" })}>
-                Open changes
-              </Button>
             </dd>
           </>
         )}

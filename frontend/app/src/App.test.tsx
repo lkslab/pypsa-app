@@ -275,16 +275,6 @@ const OVERVIEW_CONTENTS = {
   sessions: [],
 }
 
-const OVERVIEW_DIFF = {
-  base_sha: "abc",
-  from_tree: "abc",
-  to_tree: "def",
-  files: [
-    { path: "a.yaml", status: "modified" as const, additions: 1, deletions: 1 },
-    { path: "b.yaml", status: "added" as const, additions: 3, deletions: 0 },
-  ],
-}
-
 describe("AppRoutes project overview", () => {
   // A preceding suite's project route (e.g. AppRoutes sidebar's own
   // /projects/p1/networks/n1 setup) persists an open tab for p1 into the tab
@@ -299,19 +289,17 @@ describe("AppRoutes project overview", () => {
   beforeEach(resetStores)
   afterEach(resetStores)
 
-  /** The bare project route, seeded with a pinned workflow, one of each content kind, and a two-file diff. */
+  /** The bare project route, seeded with a pinned workflow, and one of each content kind. */
   const setupOverview = (effectiveRole: "owner" | "editor" | "viewer" = "owner") =>
     setup("/projects/p1", (h) => {
       h.route("/api/v1/projects/p1", { ...OVERVIEW_PROJECT, effective_role: effectiveRole })
       h.route("/api/v1/projects/p1/contents", OVERVIEW_CONTENTS)
-      h.route("/api/v1/projects/p1/diff", OVERVIEW_DIFF)
     })
 
   it("shows the overview on the bare project route", async () => {
     setupOverview()
     expect(await screen.findByRole("heading", { name: "Acme" }, { timeout: 4000 })).toBeInTheDocument()
     expect(screen.getByText("https://github.com/PyPSA/pypsa-eur")).toBeInTheDocument()
-    expect(await screen.findByText("2 files changed")).toBeInTheDocument()
   })
 
   it("opens the network row as a tab and lands the URL on it", async () => {
@@ -328,13 +316,6 @@ describe("AppRoutes project overview", () => {
     expect(
       within(screen.getByRole("tablist")).getByRole("tab", { name: /n1\.nc/ }),
     ).toBeInTheDocument()
-  })
-
-  it("opens the changes tab from Open changes", async () => {
-    setupOverview()
-    await userEvent.click(await screen.findByRole("button", { name: "Open changes" }, { timeout: 4000 }))
-
-    expect(await screen.findByRole("tab", { name: /changes/i })).toBeInTheDocument()
   })
 
   it("raises the visible upload dialog from Import network", async () => {
@@ -461,8 +442,8 @@ describe("AppRoutes mis-filed artifacts", () => {
           groups: [
             {
               id: "g1",
-              entries: [{ key: "changes", desc: { kind: "changes" }, state: {} }],
-              activeKey: "changes",
+              entries: [{ key: "report:r1", desc: { kind: "report", reportId: "r1" }, state: {} }],
+              activeKey: "report:r1",
             },
           ],
           focusedGroupId: "g1",

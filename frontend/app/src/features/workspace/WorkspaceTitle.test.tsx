@@ -107,10 +107,4 @@ describe("WorkspaceTitle", () => {
     await waitFor(() => expect(document.title).toBe("Alpha · PyPSA App"))
   })
 
-  it("names the changes tab, which has no artifact to load", async () => {
-    seedTabs([entry("changes", { kind: "changes" })], "changes")
-    renderTitle()
-    await waitFor(() => expect(document.title).toBe("Changes · Alpha · PyPSA App"))
-  })
-
 })

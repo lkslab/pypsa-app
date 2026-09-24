@@ -8,7 +8,7 @@
  * page it passes the run id along, so the network records where it came from.
  */
 import { useMemo, useState } from "react"
-import { ChevronRight, Download, FileText, Folder, GitCompareArrows, MoreHorizontal, Sparkles } from "lucide-react"
+import { ChevronRight, Download, FileText, Folder, MoreHorizontal, Sparkles } from "lucide-react"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import {
   DropdownMenu,
@@ -34,8 +34,6 @@ interface WorkdirEntry {
 /** The per-file actions the tree threads down to its rows. */
 interface TreeActions {
   promote: ReturnType<typeof usePromoteNetwork>
-  /** Open the workflow diff at a file. The workdir is the checkout itself. */
-  openDiff?: (path: string) => void
   /** A viewer's promote call only 403s, so the action hides rather than firing it. */
   canPromote: boolean
 }
@@ -55,7 +53,7 @@ function FileRow({
   actions: TreeActions
 }) {
   const isNetwork = /\.(nc|h5|xlsx)$/i.test(file.path)
-  const { promote, openDiff, canPromote } = actions
+  const { promote, canPromote } = actions
   return (
     <Row
       icon={<FileText className="size-3.5 shrink-0 text-muted-foreground" />}
@@ -78,12 +76,6 @@ function FileRow({
                 >
                   <Sparkles className="size-4" />
                   Promote to network
-                </DropdownMenuItem>
-              )}
-              {openDiff && (
-                <DropdownMenuItem onClick={() => openDiff(file.path)}>
-                  <GitCompareArrows className="size-4" />
-                  Open diff
                 </DropdownMenuItem>
               )}
               <DropdownMenuItem render={<a href={downloadHref(projectId, file.path)} download />}>
@@ -184,21 +176,18 @@ export function WorkdirTree({
   projectId,
   live = false,
   runId,
-  openDiff,
   canPromote = true,
 }: {
   projectId: string | undefined
   live?: boolean
   runId?: string
-  /** When set, workflow files offer to open the diff. Wired from the workspace. */
-  openDiff?: (path: string) => void
   /** Defaults to shown, since only the two mount points that can see a viewer's project pass false. */
   canPromote?: boolean
 }) {
   const promote = usePromoteNetwork(projectId ?? "")
   const actions = useMemo<TreeActions>(
-    () => ({ promote, openDiff, canPromote }),
-    [promote, openDiff, canPromote],
+    () => ({ promote, canPromote }),
+    [promote, canPromote],
   )
   const [openPaths, setOpenPaths] = useState<string[]>([])
   const expansion = useMemo<Expansion>(

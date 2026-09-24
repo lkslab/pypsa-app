@@ -16,14 +16,11 @@ import { useMemo } from "react"
 import { create } from "zustand"
 import { persist } from "zustand/middleware"
 import { matchPath } from "react-router"
-import { encodeUrlPath } from "@/lib/url-path"
 
 /** The artifacts the workspace can hold as tabs. */
 export type TabDescriptor =
   | { kind: "network"; networkId: string }
   | { kind: "report"; reportId: string }
-  | { kind: "changes" }
-  | { kind: "file"; path: string }
 
 /** Per-tab state keys that mirror the URL, as opposed to the store-only rest. */
 export type AddressableField =
@@ -70,13 +67,7 @@ export interface ProjectTabs {
 }
 
 export const tabKey = (d: TabDescriptor): string =>
-  d.kind === "network"
-    ? `network:${d.networkId}`
-    : d.kind === "report"
-      ? `report:${d.reportId}`
-      : d.kind === "file"
-        ? `file:${d.path}`
-        : "changes"
+  d.kind === "network" ? `network:${d.networkId}` : `report:${d.reportId}`
 
 /**
  * Addressable fields whose change is a history entry (like switching a page),
@@ -98,8 +89,6 @@ const PUSH_FIELDS: Record<TabDescriptor["kind"], AddressableField[]> = {
     "scale",
   ],
   report: [],
-  changes: [],
-  file: [],
 }
 
 /** Derived, so a new kind missed here cannot silently drop its persisted tabs. */
@@ -112,25 +101,10 @@ const isEntry = (e: unknown): e is TabEntry =>
 
 const str = (v: unknown) => (typeof v === "string" && v ? v : null)
 
-/** `decodeURIComponent`, falling back to the raw value on a malformed escape
- * (a stray `%` in a filename, e.g. `50%.md`), the same fallback convention
- * react-router's own path decoding uses. `resolveTab` runs inside `UrlSync`,
- * which renders above the app's only `ErrorBoundary`, so a throw here would
- * white-screen the whole shell instead of just showing the wrong-looking path. */
-function safeDecodeURIComponent(value: string): string {
-  try {
-    return decodeURIComponent(value)
-  } catch {
-    return value
-  }
-}
-
 /** Serialize a tab's stored addressable state back into a URL. Inverse of resolveTab. */
 export function tabPath(projectId: string, entry: TabEntry): string {
   const { desc, state } = entry
   const base = `/projects/${projectId}`
-  if (desc.kind === "changes") return `${base}/changes`
-  if (desc.kind === "file") return `${base}/files/${encodeUrlPath(desc.path)}`
   if (desc.kind === "report") return `${base}/reports/${desc.reportId}`
   const params = new URLSearchParams()
   const component = str(state.component)
@@ -213,26 +187,11 @@ export interface ResolvedTab {
 export function resolveTab(pathname: string, search = ""): ResolvedTab | null {
   const q = new URLSearchParams(search)
 
-  const changes = matchPath("/projects/:projectId/changes", pathname)
-  if (changes?.params.projectId) {
-    return { projectId: changes.params.projectId, desc: { kind: "changes" }, addressable: {} }
-  }
   const report = matchPath("/projects/:projectId/reports/:id", pathname)
   if (report?.params.projectId && report.params.id) {
     return {
       projectId: report.params.projectId,
       desc: { kind: "report", reportId: report.params.id },
-      addressable: {},
-    }
-  }
-  // A splat, not a single `:id` segment, a project file's path is its own
-  // identity and may be nested (react-router does not decode it for us, so
-  // this is the one place that undoes `encodeUrlPath`).
-  const file = matchPath("/projects/:projectId/files/*", pathname)
-  if (file?.params.projectId && file.params["*"]) {
-    return {
-      projectId: file.params.projectId,
-      desc: { kind: "file", path: safeDecodeURIComponent(file.params["*"]) },
       addressable: {},
     }
   }
