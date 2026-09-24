@@ -1,4 +1,4 @@
-"""`ShellBackend` over `FakeTransport`, exercises the SSH-shaped paths.
+"""`ShellBackend` over `FakeTransport`, exercises its transport-agnostic paths.
 
 Every scenario that needs to control exactly what a fake process does under
 termination (stays alive through a liveness poll, dies at once) gets its own
@@ -491,9 +491,7 @@ class TestDelete:
 class TestLocalRunsDisabled:
     async def test_create_raises_when_process_transport_is_disabled(self) -> None:
         transport = FakeTransport()
-        backend = ShellBackend(
-            transport, LauncherConfig(transport="process", local_runtime="disabled")
-        )
+        backend = ShellBackend(transport, LauncherConfig(local_runtime="disabled"))
 
         with pytest.raises(LocalRunsDisabledError):
             await backend.create(JOB_ID, JobCreate(workdir_path=WORKDIR))
@@ -506,7 +504,7 @@ class TestHealth:
         transport = FakeTransport()
         backend = ShellBackend(
             transport,
-            LauncherConfig(transport="process", local_runtime="unsafe-process"),
+            LauncherConfig(local_runtime="unsafe-process"),
         )
 
         result = await backend.health()
@@ -519,9 +517,7 @@ class TestHealth:
 
     async def test_reports_disabled_runtime(self) -> None:
         transport = FakeTransport()
-        backend = ShellBackend(
-            transport, LauncherConfig(transport="process", local_runtime="disabled")
-        )
+        backend = ShellBackend(transport, LauncherConfig(local_runtime="disabled"))
 
         result = await backend.health()
 
@@ -535,7 +531,7 @@ class TestHealth:
         transport.kvm_available = True
         backend = ShellBackend(
             transport,
-            LauncherConfig(transport="process", local_runtime="unsafe-process"),
+            LauncherConfig(local_runtime="unsafe-process"),
         )
 
         result = await backend.health()
@@ -559,7 +555,6 @@ class TestHealth:
         backend = ShellBackend(
             transport,
             LauncherConfig(
-                transport="process",
                 local_runtime="microvm",
                 image="ghcr.io/example/runner:latest",
                 pixi_cache_dir="/data/pixi-cache",

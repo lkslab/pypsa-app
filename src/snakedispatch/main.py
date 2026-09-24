@@ -47,7 +47,6 @@ def create_app(config: LauncherConfig | None = None) -> FastAPI:
         logger.info(
             "Snakedispatch launcher started",
             extra={
-                "transport": resolved.transport,
                 "runtime": resolved.local_runtime,
                 "image_digest": backend.image_digest,
             },

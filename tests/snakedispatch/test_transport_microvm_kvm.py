@@ -117,7 +117,6 @@ def _backend(
     pixi_cache_dir = tmp_path / "pixi-cache"
     pixi_cache_dir.mkdir(exist_ok=True)
     config = LauncherConfig(
-        transport="process",
         local_runtime="microvm",
         image=runner_image,
         pixi_path=str(pixi),

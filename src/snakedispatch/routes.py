@@ -49,7 +49,8 @@ router = APIRouter()
 BackendDep = Annotated[ShellBackend, Depends(get_backend)]
 # `ge=0` rejects a negative offset/limit as a uniform 422 before either ever
 # reaches a transport, where the same value fails in a transport-dependent way
-# (a `ValueError` from `Path.seek` locally, a `TransportError` over SSH).
+# (a `ValueError` from `Path.seek` locally, a `TransportError` from a remote
+# one).
 OffsetQuery = Annotated[int, Query(ge=0)]
 LimitQuery = Annotated[int, Query(ge=0)]
 

@@ -123,7 +123,6 @@ class LocalComputeBackend:
         directory's included, shares the app-wide between-workflow cache.
         """
         config = LauncherConfig(
-            transport="process",
             local_runtime="unsafe-process",
             pixi_path=settings.pixi_path,
             cache_dir=str(snakemake_cache_dir()),

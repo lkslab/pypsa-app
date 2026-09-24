@@ -4,11 +4,10 @@ Renders three settings classes: the app's own `Settings` (grouped by its
 per-field `category`), then `agent.settings.AgentSettings` under
 one `Agent service` heading with `AGENT_<FIELD>` names, then
 `snakedispatch.config.LauncherConfig` under one `Snakedispatch launcher`
-heading with `SNAKEDISPATCH_<FIELD>` names and nested
-`SNAKEDISPATCH_SSH__<FIELD>` names for `SSHSettings`. Those two sections
-render every line commented, since they configure separate processes, not
-the app's own env file — except `AGENT_EXEC_RUNTIME`, which the app section
-already renders once (it must equal the agent service's own setting).
+heading with `SNAKEDISPATCH_<FIELD>` names. Those two sections render every
+line commented, since they configure separate processes, not the app's own
+env file — except `AGENT_EXEC_RUNTIME`, which the app section already
+renders once (it must equal the agent service's own setting).
 """
 
 import logging
@@ -21,7 +20,7 @@ from pydantic_core import PydanticUndefined
 
 from agent.settings import AgentSettings
 from pypsa_app.backend.settings import DERIVED_DATABASE_URL, Settings
-from snakedispatch.config import LauncherConfig, SSHSettings
+from snakedispatch.config import LauncherConfig
 
 ROOT = Path(__file__).parent.parent
 logger = logging.getLogger(__name__)
@@ -100,21 +99,11 @@ def agent_service_fields() -> list[tuple[str, FieldInfo]]:
 
 
 def snakedispatch_fields() -> list[tuple[str, FieldInfo]]:
-    """LauncherConfig fields as (env name, field), SNAKEDISPATCH_-prefixed.
-
-    ssh itself is a nested settings object with no scalar env var; its
-    fields render as SNAKEDISPATCH_SSH__<FIELD> instead.
-    """
-    fields = [
+    """LauncherConfig fields as (env name, field), SNAKEDISPATCH_-prefixed."""
+    return [
         (f"SNAKEDISPATCH_{name.upper()}", field)
         for name, field in LauncherConfig.model_fields.items()
-        if name != "ssh"
     ]
-    fields += [
-        (f"SNAKEDISPATCH_SSH__{name.upper()}", field)
-        for name, field in SSHSettings.model_fields.items()
-    ]
-    return fields
 
 
 def render_env_field(

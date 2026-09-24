@@ -355,11 +355,10 @@ Access to the standalone logger plugin's source, as package data.
 
 ### src/snakedispatch/transports
 
-Transport implementations, process execution exposed eagerly, SSH and microVM wired lazily behind their own optional dependency.
+Transport implementations, process execution exposed eagerly, microVM wired lazily behind its own optional dependency.
 
 - `microvm.py`: Transport that runs each job's wrapper as a named, detached microVM.
 - `process.py`: Transport that runs commands and touches files on the local machine.
-- `ssh.py`: Transport that runs commands and touches files over a persistent SSH connection.
 
 ## frontend/app/src/features
 

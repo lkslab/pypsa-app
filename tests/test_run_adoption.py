@@ -83,7 +83,6 @@ def make_local_backend(tmp_path: Path):
         pixi_dir.mkdir(exist_ok=True)
         pixi = write_fake_pixi(pixi_dir, **pixi_kwargs)
         config = LauncherConfig(
-            transport="process",
             local_runtime="unsafe-process",
             pixi_path=str(pixi),
             launch_timeout=5.0,

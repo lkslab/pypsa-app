@@ -158,8 +158,7 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 
 | Variable | Description | Default | Mode |
 |----------|-------------|---------|------|
-| `SNAKEDISPATCH_TRANSPORT` | Where a run's commands actually execute: 'process' runs them as a subprocess of this launcher, 'ssh' runs them on a remote HPC head node over SSH (see `ssh`). | `process` | snakedispatch |
-| `SNAKEDISPATCH_LOCAL_RUNTIME` | The sandbox a 'process'-transport run executes under: 'disabled' refuses to launch runs at all, 'unsafe-process' runs them unsandboxed on this machine, 'microvm' (not yet available) would run them in an ephemeral microVM. Ignored when transport is 'ssh', where it must stay 'disabled'. | `disabled` | snakedispatch |
+| `SNAKEDISPATCH_LOCAL_RUNTIME` | The sandbox a run executes under: 'disabled' refuses to launch runs at all, 'unsafe-process' runs them unsandboxed on this machine, 'microvm' runs them in an ephemeral microVM. | `disabled` | snakedispatch |
 | `SNAKEDISPATCH_PIXI_PATH` | Path to the `pixi` binary. | `pixi` | snakedispatch |
 | `SNAKEDISPATCH_DEFAULT_SNAKEMAKE_ARGS` | Snakemake CLI args prepended to every run's own args. | `[]` | snakedispatch |
 | `SNAKEDISPATCH_LAUNCH_TIMEOUT` | Seconds to wait for a launched run's pid file to appear. | `10.0` | snakedispatch |
@@ -173,8 +172,3 @@ The Mode column reads `both` or `server` for the app's own settings (read from t
 | `SNAKEDISPATCH_MAX_VMS` | Maximum number of run VMs this launcher may hold open at once. | `1` | snakedispatch |
 | `SNAKEDISPATCH_PIXI_CACHE_DIR` | Absolute path to the pixi package cache shared across run VMs. Required when local_runtime is 'microvm'. | - | snakedispatch |
 | `SNAKEDISPATCH_DOWNLOAD_CACHE_DIR` | Absolute path to Snakemake's shared download cache, mounted into each run VM. | - | snakedispatch |
-| `SNAKEDISPATCH_SSH__HOST` | Hostname or IP of the HPC head node. | - | snakedispatch |
-| `SNAKEDISPATCH_SSH__USER` | SSH username on the HPC head node. | - | snakedispatch |
-| `SNAKEDISPATCH_SSH__KEY_PATH` | Path to the SSH private key. | `~/.ssh/id_rsa` | snakedispatch |
-| `SNAKEDISPATCH_SSH__PROXY_JUMP` | Optional `ssh -J` jump host. | - | snakedispatch |
-| `SNAKEDISPATCH_SSH__COMMAND_TIMEOUT` | Timeout in seconds for a single SSH command. | `120.0` | snakedispatch |
