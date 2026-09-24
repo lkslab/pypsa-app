@@ -21,6 +21,7 @@ const PROJECT = "p1"
 const REPORT_ID = "r1"
 const GROUP_ID = "g1"
 const DIRECTIVE = '::plot{kind="capacity" network="base"}'
+const DIRECTIVE2 = '::plot{kind="energy" network="base"}'
 
 function focusReportTab(reportId: string, groupId = GROUP_ID) {
   const entry = { key: `report:${reportId}`, desc: { kind: "report" as const, reportId }, state: {} }
@@ -110,6 +111,44 @@ describe("useInsertTarget", () => {
     const markdown = editorMarkdown(editor)
     expect(markdown.startsWith(DIRECTIVE)).toBe(true)
     expect(markdown.endsWith("After.")).toBe(true)
+    editor.destroy()
+  })
+
+  it("keeps a selected text range and inserts the directive after it, instead of replacing it", () => {
+    const editor = newReportEditor({ content: "Before selected text after.", editable: true })
+    registerReportEditor(REPORT_ID, GROUP_ID, editor)
+    focusReportTab(REPORT_ID)
+    emitFocus(editor)
+    // Selects the word "selected" (a text range, not a collapsed cursor).
+    editor.commands.setTextSelection({ from: 8, to: 16 })
+
+    const { result } = renderHook(() => useInsertTarget())
+    act(() => result.current!.insert(DIRECTIVE))
+
+    // A block-level directive splits the paragraph around the insertion point, but
+    // the selected text itself ("selected") must survive, not be replaced by the directive.
+    const markdown = editorMarkdown(editor)
+    expect(markdown).toContain("selected")
+    expect(markdown).toContain("text after.")
+    expect(markdown).toContain(DIRECTIVE)
+    editor.destroy()
+  })
+
+  it("keeps a selected plot node and inserts the new one after it, instead of replacing it", () => {
+    const editor = newReportEditor({ content: DIRECTIVE, editable: true })
+    registerReportEditor(REPORT_ID, GROUP_ID, editor)
+    focusReportTab(REPORT_ID)
+    emitFocus(editor)
+    editor.commands.setNodeSelection(0)
+    expect(editor.state.selection.constructor.name).toBe("NodeSelection")
+
+    const { result } = renderHook(() => useInsertTarget())
+    act(() => result.current!.insert(DIRECTIVE2))
+
+    const markdown = editorMarkdown(editor)
+    expect(markdown).toContain(DIRECTIVE)
+    expect(markdown).toContain(DIRECTIVE2)
+    expect(markdown.indexOf(DIRECTIVE)).toBeLessThan(markdown.indexOf(DIRECTIVE2))
     editor.destroy()
   })
 

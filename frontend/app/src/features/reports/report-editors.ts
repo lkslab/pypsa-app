@@ -73,11 +73,14 @@ export function touchReportEditors(): void {
 /** Parses `directive` through the editor's own markdown pipeline (the same
  *  parse `newReportEditor`/`setContent` use on load, so the inserted node is
  *  identical to a pasted or loaded one) and inserts it as a block at the last
- *  selection once focused, otherwise appended at the end. */
+ *  cursor position once focused, otherwise appended at the end. Always a
+ *  collapsed position (`selection.to`, not the `[from, to]` range), so an
+ *  existing selection - text or a selected node like a plot - is never
+ *  replaced. */
 function insertDirective(entry: RegistryEntry, directive: string): void {
   const { editor, focused } = entry
   const { selection, doc } = editor.state
-  const position = focused ? { from: selection.from, to: selection.to } : doc.content.size
+  const position = focused ? selection.to : doc.content.size
   editor.chain().insertContentAt(position, directive, { contentType: "markdown" }).run()
   toast.success("Added to report")
 }
