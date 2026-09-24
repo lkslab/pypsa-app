@@ -88,9 +88,9 @@ class SnakedispatchBackend(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(255), unique=True)
-    # Dispatch kind, stored as plain varchar rather than a DB-level enum. The
-    # backends file, not a fixed app vocabulary, governs which values appear,
-    # matching BackendSpec's own `type` fields being plain string literals.
+    # Dispatch kind. Plain varchar rather than a native DB enum so adding a
+    # BackendType member needs no type migration. The vocabulary itself is
+    # BackendType, which sync_backends coerces every spec through.
     type: Mapped[BackendType] = mapped_column(String(32))
     # Null for every non-launcher type. Only a launcher backend is reached
     # over HTTP at a URL.

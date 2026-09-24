@@ -160,7 +160,7 @@ async def _sync_backend_registry(app: FastAPI, settings: Settings) -> None:
     elsewhere. A server deployment with an empty file still syncs, so stale
     rows deactivate instead of lingering active.
     """
-    if settings.backends_file is not None and not settings.backends_file_path.exists():
+    if settings.backends_file and not settings.backends_file_path.exists():
         msg = f"BACKENDS_FILE={settings.backends_file} does not exist"
         raise BackendsFileError(msg)
     file_specs = load_backends_file(settings.backends_file_path)

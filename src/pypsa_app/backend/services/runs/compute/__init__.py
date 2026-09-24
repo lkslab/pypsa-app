@@ -16,9 +16,9 @@ from pathlib import PurePath
 from typing import TYPE_CHECKING, Protocol
 
 from pypsa_app.backend.errors import DomainError
+from pypsa_app.backend.models import BackendType, SnakedispatchBackend
 
 if TYPE_CHECKING:
-    from pypsa_app.backend.models import SnakedispatchBackend
     from snakedispatch.control import Stream
     from snakedispatch.models import (
         HealthResponse,
@@ -119,8 +119,6 @@ def compute_backend_for(row: SnakedispatchBackend) -> ComputeBackend:
     `row.url`. `slurm-ssh` has no adapter yet (#120). Syncing one into an
     active row is fine, only dispatch refuses it.
     """
-    from pypsa_app.backend.models import BackendType  # noqa: PLC0415
-
     if row.type == BackendType.LOCAL:
         from pypsa_app.backend.services.runs.compute.local import (  # noqa: PLC0415
             LocalComputeBackend,

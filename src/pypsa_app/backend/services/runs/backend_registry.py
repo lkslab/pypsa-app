@@ -5,6 +5,7 @@ startup DB sync that feeds it.
 import logging
 import uuid
 from collections.abc import Iterable, Sequence
+from http import HTTPStatus
 from typing import NamedTuple
 
 from sqlalchemy import select
@@ -53,14 +54,18 @@ class BackendRegistry:
     def register(self, row: SnakedispatchBackend) -> None:
         """Register or update a backend from a DB row.
 
-        A row whose type has no adapter yet (`compute_backend_for` raises
-        `ComputeError`) is logged at WARNING and skipped rather than failing
-        boot. The row still lists through the API, and `require_backend`
-        answers 503 for it.
+        A row whose type has no adapter yet (`compute_backend_for` raises a
+        501 `ComputeError`) is logged at WARNING and skipped rather than
+        failing boot. The row still lists through the API, and
+        `require_backend` answers 503 for it. Any other `ComputeError` (a
+        launcher row with no url, for instance) is a misconfiguration, not a
+        missing adapter, and re-raises through to the caller.
         """
         try:
             backend = compute_backend_for(row)
         except ComputeError as exc:
+            if exc.status_code != HTTPStatus.NOT_IMPLEMENTED:
+                raise
             logger.warning(
                 "Backend %s (%s) not registered: %s", row.name, row.id, exc.detail
             )

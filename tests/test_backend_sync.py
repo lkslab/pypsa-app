@@ -219,6 +219,16 @@ def test_load_skips_a_slurm_ssh_row_with_a_warning(
     assert any("cluster" in record.message for record in caplog.records)
 
 
+def test_load_raises_for_a_launcher_row_with_no_url(app: FastAPI, db: Session) -> None:
+    broken = add_backend(db, "cluster", type_=BackendType.LAUNCHER, url=None)
+    registry = BackendRegistry()
+
+    with pytest.raises(ComputeError) as exc_info:
+        registry.load([broken])
+
+    assert exc_info.value.status_code == 500
+
+
 def test_load_drops_previous_entries(app: FastAPI, db: Session) -> None:
     first = add_backend(db, "first", url="http://first.invalid")
     second = add_backend(db, "second", url="http://second.invalid")
