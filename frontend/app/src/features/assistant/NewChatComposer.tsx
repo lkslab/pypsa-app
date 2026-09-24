@@ -58,7 +58,7 @@ export function NewChatComposer({
         <h2 className="text-center text-2xl font-semibold">Where would you like to start?</h2>
         {boundReportId && (
           <div className="flex justify-center">
-            <Badge variant="secondary" className="h-7 gap-1.5 rounded-full px-2.5 text-xs">
+            <Badge variant="secondary" size="lg">
               {boundReport?.name ?? "Report"}
               <button
                 type="button"

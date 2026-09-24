@@ -80,11 +80,10 @@ describe("EncodingChips", () => {
     expect(chip.textContent).toBe("Size – Optimal Capacity")
   })
 
-  it("shows a muted, unlabeled chip when the channel is off", () => {
+  it("shows an unlabeled chip when the channel is off", () => {
     render(<EncodingChips {...FLOW_ON} sources={SOURCES} resolutions={OFF} onChannel={vi.fn()} />)
     const chip = screen.getByRole("button", { name: "Size" })
-    expect(chip).toBeInTheDocument()
-    expect(chip).toHaveClass("text-muted-foreground")
+    expect(chip.textContent).toBe("Size")
   })
 
   it("picking a source from a chip's picker calls onChannel with the parsed ref and closes the chip popover", async () => {

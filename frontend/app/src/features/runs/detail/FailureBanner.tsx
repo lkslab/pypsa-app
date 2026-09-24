@@ -38,8 +38,8 @@ export function FailureBanner({
         </span>
         <Button
           variant="outline"
-          size="sm"
-          className="ml-auto h-8 text-xs md:h-6"
+          size="xs"
+          className="ml-auto h-8 md:h-6"
           onClick={onOpenLogs}
         >
           View logs
@@ -85,15 +85,15 @@ export function FailureBanner({
           )}
         </span>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
-          <Button variant="outline" size="sm" className="h-8 text-xs md:h-6" onClick={copy}>
+          <Button variant="outline" size="xs" className="h-8 md:h-6" onClick={copy}>
             <Copy className="size-3" />
             Copy error
           </Button>
           {failedJob?.log_path && (
             <Button
               variant="outline"
-              size="sm"
-              className="h-8 text-xs md:h-6"
+              size="xs"
+              className="h-8 md:h-6"
               render={<a href={jobLogHref(run.id, failedJob.log_path)} target="_blank" rel="noopener" />}
             >
               <ExternalLink className="size-3" />
@@ -103,8 +103,8 @@ export function FailureBanner({
           {failedJob && (
             <Button
               variant="outline"
-              size="sm"
-              className="h-8 text-xs md:h-6"
+              size="xs"
+              className="h-8 md:h-6"
               onClick={() => onShowJob(failedJob.snakemake_job_id)}
             >
               Show job
@@ -112,8 +112,8 @@ export function FailureBanner({
           )}
           <Button
             variant="outline"
-            size="sm"
-            className="h-8 text-xs md:h-6"
+            size="xs"
+            className="h-8 md:h-6"
             onClick={onOpenLogs}
           >
             View logs
@@ -140,7 +140,7 @@ export function FailureBanner({
           {failedJob.traceback && (
             <Collapsible>
               <CollapsibleTrigger
-                render={<Button variant="ghost" size="sm" className="h-6 px-1 text-xs" />}
+                render={<Button variant="ghost" size="xs" className="px-1" />}
               >
                 Show traceback ({tracebackLines} lines)
               </CollapsibleTrigger>

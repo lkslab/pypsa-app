@@ -69,7 +69,7 @@ export function MapToolbar(
 
       <div className="ml-auto flex items-center gap-2">
         {selectionCount > 0 && (
-          <Badge variant="secondary" className="h-7 gap-1.5 rounded-full px-2.5 text-xs">
+          <Badge variant="secondary" size="lg">
             {selectionCount} selected
             <button
               type="button"

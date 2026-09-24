@@ -57,12 +57,12 @@ function DevBanner() {
         </a>
         .
       </span>
-      {/* The ghost hover greys disappear on the primary fill, so this one brings its own. */}
       <IconButton
         label="Dismiss"
         onClick={dismiss}
+        variant="inverse"
         size="icon-xs"
-        className="absolute right-2 hover:bg-primary-foreground/20 hover:text-primary-foreground dark:hover:bg-primary-foreground/20"
+        className="absolute right-2"
       >
         <X className="size-4" />
       </IconButton>

@@ -19,7 +19,6 @@ import { Spinner } from "@/components/ui/spinner"
 import { IconButton } from "@/components/icon-button"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { isMac, KEYS } from "@/lib/keys"
-import { cn } from "@/lib/utils"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { useChatFill } from "./use-chat-fill"
 
@@ -48,7 +47,7 @@ export function ChatToggle() {
         aria-pressed={true}
         aria-disabled={true}
         onClick={() => {}}
-        className="cursor-not-allowed self-center text-foreground opacity-60"
+        className="self-center"
       >
         <PanelRight className="size-4" />
       </IconButton>
@@ -63,7 +62,8 @@ export function ChatToggle() {
       side="bottom"
       aria-pressed={open}
       onClick={() => toggle("chat")}
-      className={cn("self-center", open ? "text-foreground" : "text-muted-foreground")}
+      variant={open ? "ghost" : "muted"}
+      className="self-center"
     >
       <PanelRight className="size-4" />
     </IconButton>

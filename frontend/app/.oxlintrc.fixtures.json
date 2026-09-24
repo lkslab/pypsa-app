@@ -4,11 +4,10 @@
   "ignorePatterns": ["!design-lint-fixtures"],
   // oxlint's extends merges rules and overrides but not settings, so settings.shadcn
   // is mirrored from .oxlintrc.json here. Without it the gate would lint with
-  // different component recognition (notably the IconButton ignoreImports exemption).
+  // different component recognition.
   "settings": {
     "shadcn": {
-      "ui": "@/components/ui",
-      "ignoreImports": ["/icon-button(/|$)"]
+      "ui": "@/components/ui"
     }
   }
 }

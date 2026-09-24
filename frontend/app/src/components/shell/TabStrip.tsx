@@ -154,20 +154,18 @@ function Tab({
             />
           )}
           <TabLabel desc={entry.desc} />
-          <IconButton
-            label="Close tab"
-            size="icon-xs"
-            onClick={(e) => {
-              e.stopPropagation()
-              closeTab()
-            }}
-            className={cn(
-              "ml-1",
-              active ? "opacity-60 hover:opacity-100" : "opacity-0 group-hover:opacity-60 hover:!opacity-100",
-            )}
-          >
-            <X className="size-3.5" />
-          </IconButton>
+          <span className={cn("ml-1 flex", !active && "opacity-0 group-hover:opacity-100")}>
+            <IconButton
+              label="Close tab"
+              size="icon-xs"
+              onClick={(e) => {
+                e.stopPropagation()
+                closeTab()
+              }}
+            >
+              <X className="size-3.5" />
+            </IconButton>
+          </span>
       </ContextMenuTrigger>
       <ContextMenuContent>
         <ContextMenuItem onClick={closeTab}>Close</ContextMenuItem>

@@ -71,14 +71,13 @@ export function LogViewer({ runId, compact = false }: { runId: string; compact?:
             Autoscroll
             <Switch checked={autoscroll} onCheckedChange={setAutoscroll} />
           </label>
-          <Button variant="outline" size="sm" className="h-6 text-xs" onClick={copyAll}>
+          <Button variant="outline" size="xs" onClick={copyAll}>
             <Copy className="size-3" />
             Copy
           </Button>
           <Button
             variant="outline"
-            size="sm"
-            className="h-6 text-xs"
+            size="xs"
             render={<a href={`/api/v1/runs/${runId}/logs?format=text`} download={`run-${runId}.log`} />}
           >
             <ArrowDownToLine className="size-3" />
@@ -90,7 +89,7 @@ export function LogViewer({ runId, compact = false }: { runId: string; compact?:
       {status === "error" && (
         <div className="flex shrink-0 items-center gap-3 border-b border-destructive/40 bg-destructive/10 px-3 py-2 text-xs">
           <span>The log stream stopped. Output since then is missing.</span>
-          <Button variant="outline" size="sm" className="ml-auto h-6 text-xs" onClick={reconnect}>
+          <Button variant="outline" size="xs" className="ml-auto" onClick={reconnect}>
             <RefreshCw className="size-3" />
             Reconnect
           </Button>

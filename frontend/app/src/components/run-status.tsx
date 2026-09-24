@@ -1,6 +1,7 @@
 import { Ban, Check, CircleAlert, Clock, Loader2, TriangleAlert } from "lucide-react"
 import type { LucideIcon } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
+import type { BadgeVariant } from "@/components/ui/badge-variants"
 import { Progress } from "@/components/ui/progress"
 import { percentOf } from "@/lib/format"
 import { OUTCOME_LABEL } from "@/lib/monitor-status"
@@ -9,13 +10,13 @@ import { RUN_STATUS_LABEL } from "@/lib/run-status"
 import type { RunStatus } from "@/lib/api/client"
 import { cn } from "@/lib/utils"
 
-const STATUS_STYLES: Record<RunStatus, string> = {
-  QUEUED: "bg-secondary text-secondary-foreground",
-  RUNNING: "bg-info/10 text-info",
-  COMPLETED: "bg-success/10 text-success",
-  FAILED: "bg-destructive/10 text-destructive",
-  CANCELLED: "bg-secondary text-muted-foreground",
-  CRASHED: "bg-destructive/10 text-destructive",
+const STATUS_VARIANT: Record<RunStatus, BadgeVariant> = {
+  QUEUED: "secondary",
+  RUNNING: "info",
+  COMPLETED: "success",
+  FAILED: "destructive",
+  CANCELLED: "muted",
+  CRASHED: "destructive",
 }
 
 /**
@@ -37,7 +38,7 @@ const STATUS_GLYPH: Record<RunStatus, { icon: LucideIcon; className: string }> =
 export function RunStatusBadge({ status }: { status: RunStatus }) {
   const { icon: Icon } = STATUS_GLYPH[status]
   return (
-    <Badge className={STATUS_STYLES[status]}>
+    <Badge variant={STATUS_VARIANT[status]}>
       <Icon aria-hidden />
       {RUN_STATUS_LABEL[status]}
     </Badge>

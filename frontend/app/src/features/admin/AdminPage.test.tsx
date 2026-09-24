@@ -48,6 +48,6 @@ describe("AdminPage", () => {
   it("renders the Models tab at /admin/models", async () => {
     renderAt("/admin/models")
     expect(await screen.findByLabelText("Base URL")).toBeInTheDocument()
-    expect(screen.getByRole("tab", { name: "models" })).toHaveAttribute("aria-selected", "true")
+    expect(screen.getByRole("tab", { name: "Models" })).toHaveAttribute("aria-selected", "true")
   })
 })

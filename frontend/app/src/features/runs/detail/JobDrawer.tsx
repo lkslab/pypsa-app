@@ -22,7 +22,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 function FoldedText({ trigger, text }: { trigger: string; text: string }) {
   return (
     <Collapsible>
-      <CollapsibleTrigger render={<Button variant="ghost" size="sm" className="h-6 px-1 text-xs" />}>
+      <CollapsibleTrigger render={<Button variant="ghost" size="xs" className="px-1" />}>
         {trigger}
       </CollapsibleTrigger>
       <CollapsibleContent>
