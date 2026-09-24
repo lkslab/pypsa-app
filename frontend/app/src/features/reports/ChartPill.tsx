@@ -124,14 +124,14 @@ export function ChartPill({
           label="Regenerate"
           variant="ghost"
           size="icon-sm"
-          className="rounded-full"
+          shape="pill"
           disabled={actions.regenerate.pending || actions.regenerate.disabled}
           onClick={actions.regenerate.run}
         >
           {actions.regenerate.pending ? <Loader2 className="animate-spin" /> : <RefreshCw />}
         </IconButton>
       ) : (
-        <IconButton label="Parameters" variant="ghost" size="icon-sm" className="rounded-full" disabled>
+        <IconButton label="Parameters" variant="ghost" size="icon-sm" shape="pill" disabled>
           <SlidersHorizontal />
         </IconButton>
       )}
@@ -140,7 +140,7 @@ export function ChartPill({
         label="Download PNG"
         variant="ghost"
         size="icon-sm"
-        className="rounded-full"
+        shape="pill"
         onClick={() => {
           if (actions.chart) downloadEChartPng(actions.chart, actions.title)
         }}
@@ -152,13 +152,13 @@ export function ChartPill({
         label="Fullscreen"
         variant="ghost"
         size="icon-sm"
-        className="rounded-full"
+        shape="pill"
         onClick={() => setFullscreen(true)}
       >
         <Maximize2 />
       </IconButton>
 
-      <IconButton label="Delete" variant="ghost" size="icon-sm" className="rounded-full" onClick={actions.onDelete}>
+      <IconButton label="Delete" variant="ghost" size="icon-sm" shape="pill" onClick={actions.onDelete}>
         <Trash2 />
       </IconButton>
 

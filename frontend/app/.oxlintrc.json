@@ -5,8 +5,7 @@
   "ignorePatterns": ["design-lint-fixtures"],
   "settings": {
     "shadcn": {
-      "ui": "@/components/ui",
-      "ignoreImports": ["/icon-button(/|$)"]
+      "ui": "@/components/ui"
     }
   },
   "rules": {

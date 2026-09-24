@@ -209,37 +209,37 @@ function HistoryRow({
         </>
       )}
       {canEdit && (
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <IconButton
-                label={`Actions for ${session.name}`}
-                className={cn(
-                  "shrink-0 opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100",
-                  renaming && "hidden",
-                )}
-                onClick={(e) => e.stopPropagation()}
-              />
-            }
-          >
-            <Ellipsis className="size-4" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
-            <DropdownMenuItem onClick={() => setRenaming(true)}>
-              <Pencil className="size-4" />
-              Rename
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={() => {
-                showDialog({ kind: "deleteSession", id: session.id, label: session.name })
-                onClosePopover()
-              }}
+        <span
+          className={cn(
+            "flex shrink-0 opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100",
+            renaming && "hidden",
+          )}
+        >
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={
+                <IconButton label={`Actions for ${session.name}`} onClick={(e) => e.stopPropagation()} />
+              }
             >
-              <Trash2 className="size-4" />
-              Delete
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+              <Ellipsis className="size-4" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
+              <DropdownMenuItem onClick={() => setRenaming(true)}>
+                <Pencil className="size-4" />
+                Rename
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={() => {
+                  showDialog({ kind: "deleteSession", id: session.id, label: session.name })
+                  onClosePopover()
+                }}
+              >
+                <Trash2 className="size-4" />
+                Delete
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </span>
       )}
     </li>
   )

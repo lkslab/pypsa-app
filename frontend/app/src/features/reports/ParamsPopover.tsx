@@ -244,7 +244,7 @@ export function ParamsPopover({
       }}
     >
       <PopoverTrigger
-        render={<IconButton label="Parameters" variant="ghost" size="icon-sm" className="rounded-full" />}
+        render={<IconButton label="Parameters" variant="ghost" size="icon-sm" shape="pill" />}
       >
         <SlidersHorizontal />
       </PopoverTrigger>
