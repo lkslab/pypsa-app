@@ -3,15 +3,16 @@
 The consultant never reads a solved network or draws a result figure
 itself. It hands the settled submission's run id to the analyst, which
 reads where each scenario's network landed, computes the numbers with pypsa
-in the checkout, writes each results chart as a `figure.json` (the chart
-contract the figure guide describes) and attaches it under its report
-anchor, then returns the figures, the headline numbers and draft Results
-bullets. The consultant relays the numbers; the report writer picks the
-charts up by the anchor names they were attached under.
+in the checkout, has the app draw each results chart (or writes one as a
+`figure.json`, the chart contract the figure guide describes) and stores it
+as a project figure bundle under its report anchor, then returns the
+figures, the headline numbers and draft Results bullets. The consultant
+relays the numbers; the report writer picks the charts up by the anchor
+names they were drawn under and embeds their `::figure` directives.
 
 Runs through `subagent.run_nested`: the outer turn's model and usage, every
-tool call forwarded to the outer stream tagged "results_analyst". Each
-attached chart also goes out as a live `figure` chip.
+tool call forwarded to the outer stream tagged "results_analyst". Each drawn
+chart also goes out as a live `custom-figure` chip.
 """
 
 from dataclasses import dataclass, field
@@ -24,9 +25,9 @@ from pydantic_ai.usage import RunUsage
 from agent.artifact_tools import SPECS_HEADING, read_specs
 from agent.deps import TurnDeps
 from agent.figure_guide import FIGURE_GUIDE
+from agent.figure_tools import attach_chart_impl
 from agent.subagent import run_nested
 from agent.workdir import (
-    attach_figure_impl,
     draw_figure_impl,
     get_run_status_impl,
     run_python_impl,
@@ -67,9 +68,11 @@ captions say what each scenario changes. Without a framing, chart
 optimised capacity and note it in gaps.
 
 The four results charts are drawn by the app from your numbers with
-draw_figure(kind, data, name, caption): the layout, colours and display
-names are the app's, you hand over the data. name is the anchor exactly,
-caption one line naming the scenario(s) and the quantity. A refused call
+draw_figure(kind, data, name, title, caption): the layout, colours and
+display names are the app's, you hand over the data. name is the anchor
+exactly, title a short chart heading, caption one line naming the
+scenario(s) and the quantity. Each draw returns the figure's id and its
+`::figure` directive, the line the report writer embeds. A refused call
 names what to fix; a re-draw with the returned figure_id replaces the
 chart in place. The four, in this order:
 1. fig-result, kind grouped_bars: with more than one scenario, the
@@ -119,7 +122,8 @@ When the prompt carries a request instead, draw that one chart at anchor
 fig-extra with draw_figure when one of its kinds fits (stacked_bars is
 the fifth, one stacked series per carrier over categories; conversion_graph
 the sixth, below; the three line kinds after it), else write a figure.json
-following the figure guide below and attach it with attach_figure.
+following the figure guide below and attach it with attach_figure(path,
+name, title, caption).
 The line kinds colour their series in scenario order themselves, so name
 series by bus, country, scenario or pathway, never by carrier:
 emission_pathways for a region's emissions to date and its projections,
@@ -192,12 +196,14 @@ CHART_DIR = ".pypsa-app/charts"
 
 
 class ResultFigure(BaseModel):
-    """One attached results chart and the anchor it belongs at."""
+    """One drawn results chart and the anchor it belongs at."""
 
     # fig-result, fig-capacity-map, fig-energy-flows, fig-dispatch-weeks, or
     # fig-extra for a chart the user asked for after the series.
     anchor: str
     figure_id: str
+    # The `::figure{id="..."}` line the report writer embeds.
+    directive: str = ""
     caption: str
     numbers: dict[str, Any] = Field(default_factory=dict)
 
@@ -300,25 +306,26 @@ async def write_file(
 
 
 @results_agent.tool(retries=2)
-async def draw_figure(
+async def draw_figure(  # noqa: PLR0913, PLR0917 the model passes keywords
     ctx: RunContext[ResultsDeps],
     kind: str,
     data: dict[str, Any],
     name: str,
+    title: str,
     caption: str = "",
     figure_id: str | None = None,
     regions_file: str | None = None,
 ) -> dict[str, Any]:
-    """Have the app draw a standard chart from numbers and attach it under its anchor.
+    """Have the app draw a standard chart from numbers and store it under its anchor.
 
     `kind` is grouped_bars, stacked_bars, cost_breakdown, cost_treemap,
     energy_balance, sankey, capacity_map, conversion_graph,
     emission_pathways, duration_curves or time_series; `data` the kind's
-    payload as the instructions describe;
-    `name` the anchor. A refused call says what to fix. Pass the
-    `figure_id` of a prior draw to replace it in place, and `regions_file`
-    (a GeoJSON under .pypsa-app/charts/) for a capacity map's regions.
-    Returns the figure's id, the reference the report embeds.
+    payload as the instructions describe; `name` the anchor, `title` the
+    chart's heading. A refused call says what to fix. Pass the `figure_id`
+    of a prior draw to replace it in place, and `regions_file` (a GeoJSON
+    under .pypsa-app/charts/) for a capacity map's regions. Returns the
+    figure's id and the `::figure` directive the report embeds.
     """
     deps = ctx.deps
     result = await draw_figure_impl(
@@ -326,12 +333,13 @@ async def draw_figure(
         kind=kind,
         data=data,
         name=name,
+        title=title,
         caption=caption,
         figure_id=figure_id,
         regions_file=regions_file,
     )
     if "figure_id" in result and deps.turn.events is not None:
-        await deps.turn.events.put(("figure", result))
+        await deps.turn.events.put(("custom-figure", result))
     return result
 
 
@@ -340,23 +348,25 @@ async def attach_figure(
     ctx: RunContext[ResultsDeps],
     path: str,
     name: str,
+    title: str,
     caption: str = "",
     figure_id: str | None = None,
 ) -> dict[str, Any]:
-    """Attach a written figure.json to the chat under its anchor name.
+    """Store a written figure.json as a project figure under its anchor name.
 
     `name` is the anchor (fig-result, fig-capacity-map, fig-energy-flows,
-    fig-dispatch-weeks, or fig-extra). A rejected chart lists every finding
-    with its JSON path and the fix; rewrite the file and attach again,
-    passing the `figure_id` of a prior attach to replace it in place.
-    Returns the figure's id, the reference the report embeds.
+    fig-dispatch-weeks, or fig-extra), `title` the chart's heading. A
+    rejected chart lists every finding with its JSON path and the fix;
+    rewrite the file and attach again, passing the `figure_id` of a prior
+    attach to replace it in place. Returns the figure's id and the
+    `::figure` directive the report embeds.
     """
     deps = ctx.deps
-    result = await attach_figure_impl(deps.turn, path, name, caption, figure_id)
-    # The outer loop fires figure chips only for the outer agent's own
-    # attach calls; a nested attach announces its own so the chart shows live.
+    result = await attach_chart_impl(deps.turn, path, name, title, caption, figure_id)
+    # The outer loop fires figure chips only for the outer agent's own tool
+    # calls; a nested draw announces its own so the chart shows live.
     if "figure_id" in result and deps.turn.events is not None:
-        await deps.turn.events.put(("figure", result))
+        await deps.turn.events.put(("custom-figure", result))
     return result
 
 

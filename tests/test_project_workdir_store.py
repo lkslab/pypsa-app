@@ -951,6 +951,7 @@ def test_promotion_creates_a_network_under_the_project_tree(promote_env) -> None
     assert network.project_id == project.id
     assert network.source_path == "results/net.nc"
     assert network.filename == "net.nc"
+    assert network.name == "net"
     assert source.exists()
 
 

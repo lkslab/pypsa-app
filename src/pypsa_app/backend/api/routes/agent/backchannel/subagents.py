@@ -75,6 +75,7 @@ async def create_subagent_dispatch(
             model=dispatched.model,
             instructions=None,
             active_skill=None,
+            study_type=None,
             monitors=None,
             # In local mode the back-channel dials the address the browser
             # reached the app on, since no app URL is configured there.

@@ -47,7 +47,7 @@ async def test_plot_network_hidden_without_a_project(deps: TurnDeps) -> None:
 
 
 async def test_plot_network_without_a_model_is_an_error(deps: TurnDeps) -> None:
-    result = await plot_network(_Ctx(deps), "n1")  # type: ignore[arg-type]
+    result = await plot_network(_Ctx(deps), ["n1"])  # type: ignore[arg-type]
 
     assert result == {"error": "No model is configured for this turn."}
 
@@ -62,8 +62,8 @@ async def test_plot_network_returns_the_brief_as_a_dict(deps: TurnDeps) -> None:
                 ToolCallPart(
                     tool_name=tool,
                     args={
-                        "network_id": "n1",
-                        "name": "mine",
+                        "network_ids": ["n1"],
+                        "names": ["mine"],
                         "solved": False,
                         "plain_summary": "A small network.",
                     },
@@ -73,8 +73,8 @@ async def test_plot_network_returns_the_brief_as_a_dict(deps: TurnDeps) -> None:
 
     deps.model = FunctionModel(analyst)
     with network_agent.override(model=FunctionModel(analyst)):
-        result = await plot_network(_Ctx(deps), "n1", request="the cost split")  # type: ignore[arg-type]
+        result = await plot_network(_Ctx(deps), ["n1"], request="the cost split")  # type: ignore[arg-type]
 
-    assert result["network_id"] == "n1"
+    assert result["network_ids"] == ["n1"]
     assert result["plain_summary"] == "A small network."
     assert result["figures"] == []

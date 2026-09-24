@@ -204,6 +204,36 @@ def test_instructions_end_with_the_sessions_own() -> None:
     assert doc.content.endswith("Answer in German.\n")
 
 
+def test_instructions_carry_the_tile_before_the_sessions_own() -> None:
+    """The Context tab renders the tile block where the agents' hooks put it,
+    right before the session's own text, on Bob and on the consultant."""
+    for active_skill in (None, "study"):
+        doc = asyncio.run(
+            session_document(
+                None,
+                AgentSession(
+                    active_skill=active_skill,
+                    study_type="marginal-price-prediction",
+                    instructions="Answer in German.",
+                ),
+                "instructions",
+                PolicyFilters(),
+            )
+        )
+
+        tile = doc.content.index("'Marginal price prediction' tile")
+        assert tile < doc.content.index("Answer in German.")
+        assert doc.content.endswith("Answer in German.\n")
+
+
+def test_instructions_without_a_tile_carry_no_tile_block() -> None:
+    doc = asyncio.run(
+        session_document(None, AgentSession(), "instructions", PolicyFilters())
+    )
+
+    assert "tile" not in doc.content
+
+
 def test_tools_of_a_session_without_a_project_skip_the_project_bound_ones() -> None:
     session = AgentSession(active_skill="study")
     names = [t.name for t in asyncio.run(session_tools(None, session))]

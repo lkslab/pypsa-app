@@ -566,62 +566,26 @@ async def show_assumptions_impl(
     return json_dict(response)
 
 
-async def attach_figure_impl(
-    deps: TurnDeps,
-    path: str,
-    name: str,
-    caption: str = "",
-    figure_id: str | None = None,
-) -> dict[str, Any]:
-    """Post a project-dir figure file to the back-channel, returning its reference.
-
-    `figure_id` names a chart of this session to replace in place, the edit
-    path for a revised `figure.json`.
-    """
-    _, root = _require_project_dir(deps)
-    target = _safe_path(root, path)
-    try:
-        data = target.read_bytes()
-    except OSError as e:
-        msg = f"Could not read {path!r}: {e}"
-        raise ModelRetry(msg) from e
-    form_data = {"name": name, "caption": caption}
-    if figure_id is not None:
-        form_data["figure_id"] = figure_id
-    try:
-        response = await deps.http.post(
-            f"{deps.app_base_url}/api/v1/agent/figures",
-            headers=_headers(deps),
-            data=form_data,
-            files={"file": (Path(path).name, data)},
-        )
-    except httpx.HTTPError as e:
-        msg = f"Could not attach the figure: {e}"
-        raise ModelRetry(msg) from e
-    if not response.is_success:
-        # A 422 carries one rejection finding per line (JSON path plus fix),
-        # the figure.json validator's output verbatim.
-        raise ModelRetry(_back_channel_error(response))
-    return json_dict(response)
-
-
-async def draw_figure_impl(
+async def draw_figure_impl(  # noqa: PLR0913
     deps: TurnDeps,
     *,
     kind: str,
     data: dict[str, Any],
     name: str,
+    title: str,
     caption: str = "",
     figure_id: str | None = None,
     regions_file: str | None = None,
 ) -> dict[str, Any]:
-    """Have the app draw a standard chart from numbers, returning its reference.
+    """Have the app draw a standard chart from numbers, returning its bundle.
 
     The figure template on the back-channel owns the layout; a refused
-    payload comes back as a retry carrying what to fix. `figure_id` names a
-    chart of this session to replace in place. Only a `regions_file` needs
-    the checkout (the app reads it from there), so a draw from numbers works
-    without an exec config, the network analyst's case.
+    payload comes back as a retry carrying what to fix. The chart lands as a
+    project figure bundle under the anchor `name`, and the result carries
+    its `::figure` directive; `figure_id` names a bundle of this project to
+    replace in place. Only a `regions_file` needs the checkout (the app
+    reads it from there), so a draw from numbers works without an exec
+    config, the network analyst's case.
     """
     if deps.project is None:  # pragma: no cover, tools hidden without a project
         msg = "This session has no project."
@@ -632,6 +596,7 @@ async def draw_figure_impl(
         "kind": kind,
         "data": data,
         "name": name,
+        "title": title,
         "caption": caption,
     }
     if figure_id is not None:
@@ -640,7 +605,7 @@ async def draw_figure_impl(
         body["regions_file"] = regions_file
     try:
         response = await deps.http.post(
-            f"{deps.app_base_url}/api/v1/agent/figures/draw",
+            f"{deps.app_base_url}/api/v1/agent/project-figures/draw",
             headers=_headers(deps),
             json=body,
         )
@@ -690,12 +655,59 @@ async def network_statistics_impl(
     return json_dict(response)
 
 
+async def draw_network_comparison_impl(  # noqa: PLR0913
+    deps: TurnDeps,
+    network_ids: list[str],
+    *,
+    kind: str,
+    name: str,
+    title: str,
+    caption: str = "",
+    figure_id: str | None = None,
+    bus_carrier: str | None = None,
+    quantity: str = "installed",
+) -> dict[str, Any]:
+    """Have the app draw one chart over several networks, the first the reference.
+
+    Same contract as `draw_network_figure_impl`: the app computes the numbers
+    and lays the chart out; the result carries the bundle reference, the
+    networks it lined up and the `summary` with each network's total and its
+    delta against the reference. A refused draw comes back as a retry.
+    """
+    body: dict[str, Any] = {
+        "network_ids": network_ids,
+        "kind": kind,
+        "name": name,
+        "title": title,
+        "caption": caption,
+        "quantity": quantity,
+    }
+    if figure_id is not None:
+        body["figure_id"] = figure_id
+    if bus_carrier is not None:
+        body["bus_carrier"] = bus_carrier
+    try:
+        response = await deps.http.post(
+            f"{deps.app_base_url}/api/v1/agent/networks/figures/compare",
+            headers=_headers(deps),
+            json=body,
+            timeout=_NETWORK_TIMEOUT,
+        )
+    except httpx.HTTPError as e:
+        msg = f"Could not draw the comparison: {e}"
+        raise ModelRetry(msg) from e
+    if not response.is_success:
+        raise ModelRetry(_back_channel_error(response))
+    return json_dict(response)
+
+
 async def draw_network_figure_impl(  # noqa: PLR0913
     deps: TurnDeps,
     network_id: str,
     *,
     kind: str,
     name: str,
+    title: str,
     caption: str = "",
     figure_id: str | None = None,
     bus_carrier: str | None = None,
@@ -705,12 +717,14 @@ async def draw_network_figure_impl(  # noqa: PLR0913
     """Have the app draw one of its standard network figures from the record.
 
     The app computes the numbers and lays the chart out; the result carries
-    the figure reference plus the `summary` the analyst quotes from. A
-    refused draw comes back as a retry carrying what to fix.
+    the bundle reference (its id and `::figure` directive) plus the
+    `summary` the analyst quotes from. A refused draw comes back as a retry
+    carrying what to fix.
     """
     body: dict[str, Any] = {
         "kind": kind,
         "name": name,
+        "title": title,
         "caption": caption,
         "quantity": quantity,
     }

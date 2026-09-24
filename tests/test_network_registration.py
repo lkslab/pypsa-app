@@ -23,6 +23,7 @@ from pypsa_app.backend.errors import RegistrationError
 from pypsa_app.backend.models import Network, Project, User
 from pypsa_app.backend.services.networks.registration import register_network_path
 from pypsa_app.backend.services.projects.project import ensure_personal_project
+from pypsa_app.backend.services.record import build_network
 from pypsa_app.backend.settings import settings
 
 if TYPE_CHECKING:
@@ -42,10 +43,14 @@ def app(app_factory, tmp_path: Path) -> FastAPI:
     )
 
 
-def write_nc(path: Path, buses: int = 1) -> Path:
-    """A minimal valid netCDF network with ``buses`` buses at ``path``."""
+def write_nc(path: Path, buses: int = 1, name: str | None = None) -> Path:
+    """A minimal valid netCDF network with ``buses`` buses at ``path``.
+
+    Named after its stem unless ``name`` says otherwise ("" for an unnamed
+    file, as pypsa-eur writes them).
+    """
     n = pypsa.Network()
-    n.name = path.stem
+    n.name = path.stem if name is None else name
     n.set_snapshots(pd.date_range("2024-01-01", periods=3, freq="h"))
     for i in range(buses):
         n.add("Bus", f"b{i}")
@@ -128,6 +133,68 @@ def test_registering_an_xlsx_file_works_the_same(
     assert res.json()["components_count"]["Bus"] == 1
 
 
+# --- naming ------------------------------------------------------------------
+
+
+def test_register_uses_the_given_name(app: FastAPI, source_nc: Path) -> None:
+    res = TestClient(app).post(
+        "/networks/register", json={"path": str(source_nc), "name": "Base case"}
+    )
+
+    assert res.status_code == 201, res.text
+    assert res.json()["name"] == "Base case"
+
+
+def test_an_unnamed_file_registers_under_its_stem(app: FastAPI, tmp_path: Path) -> None:
+    source = write_nc(tmp_path / "nets" / "base_s_50_2030.nc", name="")
+
+    res = TestClient(app).post("/networks/register", json={"path": str(source)})
+
+    assert res.status_code == 201, res.text
+    assert res.json()["name"] == "base_s_50_2030"
+
+
+def test_the_files_own_name_beats_the_stem(app: FastAPI, tmp_path: Path) -> None:
+    source = write_nc(tmp_path / "nets" / "other.nc", name="pypsa-eur base")
+
+    res = TestClient(app).post("/networks/register", json={"path": str(source)})
+
+    assert res.status_code == 201, res.text
+    assert res.json()["name"] == "pypsa-eur base"
+
+
+def test_reregistering_keeps_a_name_the_user_set_unless_given_a_new_one(
+    app: FastAPI, source_nc: Path
+) -> None:
+    client = TestClient(app)
+    network_id = client.post(
+        "/networks/register", json={"path": str(source_nc)}
+    ).json()["id"]
+    assert (
+        client.patch(f"/networks/{network_id}", json={"name": "renamed"}).status_code
+        == 200
+    )
+
+    again = client.post("/networks/register", json={"path": str(source_nc)})
+    assert again.status_code == 201, again.text
+    assert again.json()["id"] == network_id
+    assert again.json()["name"] == "renamed"
+
+    renamed = client.post(
+        "/networks/register", json={"path": str(source_nc), "name": "v2"}
+    )
+    assert renamed.json()["id"] == network_id
+    assert renamed.json()["name"] == "v2"
+
+
+def test_a_blank_name_is_refused(app: FastAPI, source_nc: Path) -> None:
+    res = TestClient(app).post(
+        "/networks/register", json={"path": str(source_nc), "name": ""}
+    )
+
+    assert res.status_code == 422
+
+
 def test_reregistering_a_changed_file_refreshes_the_same_row(
     app: FastAPI, source_nc: Path, db: Session
 ) -> None:
@@ -189,22 +256,32 @@ def test_registering_an_unreadable_file_is_refused(
     res = TestClient(app).post("/networks/register", json={"path": str(garbage)})
 
     assert res.status_code == 422, res.text
-    assert "not a readable network file" in res.json()["detail"]
+    assert "garbage.nc could not be read as a network" in res.json()["detail"]
     assert not db.scalars(select(Network)).all()
 
 
-def write_unconvertible_nc(path: Path) -> Path:
-    """A valid netCDF network datarecord cannot represent.
+def write_clashing_nc(path: Path) -> Path:
+    """A valid netCDF network whose names a record cannot key as they are.
 
-    The record format keys members by name across component types, so a name
-    claimed twice loads fine but cannot be stored.
+    The record format keys members by name across component types; pypsa-eur
+    names loads after their bus, so this is the common case, not an edge.
     """
     n = pypsa.Network()
     n.add("Carrier", "same")
     n.add("Bus", "same", carrier="same")
+    n.add("Load", "same", bus="same", p_set=1.0)
     path.parent.mkdir(parents=True, exist_ok=True)
     n.export_to_netcdf(path)
     return path
+
+
+def break_conversion(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make every record write fail, standing in for what datarecord refuses."""
+
+    def refuse(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("no record for you")
+
+    monkeypatch.setattr("pypsa_app.backend.services.record.write_record", refuse)
 
 
 def test_an_uppercase_suffix_registers_fine(
@@ -219,25 +296,45 @@ def test_an_uppercase_suffix_registers_fine(
     assert res.json()["filename"] == "STUDY.NC"
 
 
-def test_a_file_that_cannot_be_converted_is_refused_not_a_server_error(
+def test_a_name_shared_across_types_registers_with_the_bus_kept(
     app: FastAPI, tmp_path: Path, db: Session
 ) -> None:
-    source = write_unconvertible_nc(tmp_path / "nets" / "toy.nc")
+    """pypsa-eur's shape: the record renames the load, never the bus."""
+    source = write_clashing_nc(tmp_path / "nets" / "toy.nc")
+
+    res = TestClient(app).post("/networks/register", json={"path": str(source)})
+
+    assert res.status_code == 201, res.text
+    back = build_network(Path(row_of(db, res.json()["id"]).record_path))
+    assert back.buses.index.tolist() == ["same"]
+    assert back.loads.index.tolist() == ["same [Load]"]
+    assert back.carriers.index.tolist() == ["same [Carrier]"]
+    assert back.buses.carrier.tolist() == ["same [Carrier]"]
+
+
+def test_a_file_that_cannot_be_converted_is_refused_not_a_server_error(
+    app: FastAPI, tmp_path: Path, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = write_nc(tmp_path / "nets" / "toy.nc")
+    break_conversion(monkeypatch)
 
     res = TestClient(app).post("/networks/register", json={"path": str(source)})
 
     assert res.status_code == 422, res.text
-    assert "not a readable network file" in res.json()["detail"]
+    # The record layer's own reason, prefixed by the file, never a bare "unreadable".
+    detail = res.json()["detail"]
+    assert detail == "toy.nc: the network could not be converted into a record"
     assert not db.scalars(select(Network)).all()
     # The user dir may exist, but nothing was written inside it.
     assert not list(settings.networks_path.glob("*/*"))
 
 
 def test_the_service_refuses_an_unconvertible_file_too(
-    app: FastAPI, tmp_path: Path, db: Session
+    app: FastAPI, tmp_path: Path, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The CLI registers through the service, so it must refuse, not traceback."""
-    source = write_unconvertible_nc(tmp_path / "nets" / "toy.nc")
+    source = write_nc(tmp_path / "nets" / "toy.nc")
+    break_conversion(monkeypatch)
 
     user = system_user(db)
     with pytest.raises(RegistrationError) as excinfo:
@@ -247,12 +344,12 @@ def test_the_service_refuses_an_unconvertible_file_too(
 
 
 def test_a_file_that_stops_converting_is_refused_on_refresh(
-    app: FastAPI, source_nc: Path, db: Session
+    app: FastAPI, source_nc: Path, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     client = TestClient(app)
     first = client.post("/networks/register", json={"path": str(source_nc)}).json()
     record_path = row_of(db, first["id"]).record_path
-    write_unconvertible_nc(source_nc)
+    break_conversion(monkeypatch)
 
     res = client.post("/networks/register", json={"path": str(source_nc)})
 

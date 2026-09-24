@@ -1,20 +1,25 @@
-"""The network analyst: a nested agent that charts one project network.
+"""The network analyst: a nested agent that charts one project network, or
+a set of them side by side.
 
 The main agent (`agent.bob`) never reads a network or draws a chart itself.
-It hands the analyst a network id, and the analyst reads the network's
-summary through the app, has the app draw its standard figures from the
-record (`draw_network_figure`: the app computes the numbers and lays the
-chart out, the analyst names the kind, orders the set and captions it) and
-returns a brief with the figures, the headline numbers each draw's summary
-carried, and draft bullets. No sandbox, no run and no `.nc` file: a network
-the user uploaded charts the same way as one a study run promoted.
+It hands the analyst network ids, and the analyst reads their summaries
+through the app, has the app draw the standard figures from the records
+(`draw_network_figure` for one network, `draw_comparison` across the set:
+the app computes the numbers and lays the chart out, the analyst names the
+kind, orders the set and captions it) and returns a brief with the figures,
+the headline numbers each draw's summary carried, and draft bullets. With
+several networks the first is the reference: capacity and cost are compared
+across the set, the rest of the basic set is the reference's own. No
+sandbox, no run and no `.nc` file: networks the user brought chart the same
+way as ones a study run promoted.
 
 Runs through `subagent.run_nested`: the outer turn's model and usage, every
 tool call forwarded to the outer stream tagged "network_analyst". Each drawn
-chart also goes out as a live `figure` chip.
+chart lands as a project figure bundle (what a report embeds by its
+`::figure` directive) and goes out as a live `custom-figure` chip.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -26,27 +31,31 @@ from agent.deps import TurnDeps
 from agent.subagent import run_nested
 from agent.workdir import (
     draw_figure_impl,
+    draw_network_comparison_impl,
     draw_network_figure_impl,
     list_networks_impl,
     network_statistics_impl,
 )
 
 _NETWORK_METHOD = """\
-You chart one network of the project and return a typed brief. You never
-talk to the user; the main agent relays your numbers and the charts show
-in the chat as they are drawn.
+You chart one network of the project, or a set of them, and return a typed
+brief. You never talk to the user; the main agent relays your numbers and
+the charts show in the chat as they are drawn.
 
-Call get_network first: it says whether the network is solved (holds
-optimisation results), its snapshots, bus carriers and countries. That
-decides the set.
+Call get_network first: it says for each network whether it is solved
+(holds optimisation results), its snapshots, bus carriers and countries,
+and which is the reference. That decides the set.
 
 The app draws the standard charts from the network itself with
-draw_network_figure(kind, name, caption): you name the kind, the anchor
-and a one-line caption naming the network and the quantity; the app
-computes the numbers, lays the chart out and returns a summary, the only
-source of the numbers you report. A refused call says what to fix; a
-re-draw with the returned figure_id replaces the chart in place. The
-basic set, in this order:
+draw_network_figure(kind, name, title, caption): you name the kind, the
+anchor, a short chart heading and a one-line caption naming the network
+and the quantity; the app computes the numbers, lays the chart out and
+returns a summary, the only source of the numbers you report, plus the
+chart's `::figure` directive. A refused call says what to fix; a re-draw
+with the returned figure_id replaces the chart in place. The report
+writer picks charts up by anchor, so keep net-capacity-map,
+net-energy-flows, net-dispatch and net-cost exactly. The basic set, in
+this order:
 1. net-structure, kind conversion_graph: what converts into what, the
    model's structure. Every network.
 2. net-capacity, kind capacity_bars: capacity by carrier on the
@@ -54,27 +63,43 @@ basic set, in this order:
    "optimal" for a solved one (both bars then show, each in its
    carrier's colour: the brownfield bar full, the model investment bar
    shaded; call them so, never installed and optimal).
-3. net-capacity-map, kind capacity_map: the same quantity on a map, one
-   pie per location.
-4. net-energy-flows, kind energy_flows: the year's energy balance as
+3. net-energy-flows, kind energy_flows: the year's energy balance as
    flows between carriers. Solved networks only.
-5. net-dispatch, kind dispatch: supply and withdrawal per carrier over
+4. net-dispatch, kind dispatch: supply and withdrawal per carrier over
    time on the electricity buses. Solved networks only; the app resamples
    a long year itself.
-A solved network gets all five; an unsolved one the first three, and you
+A solved network gets all four; an unsolved one the first two, and you
 say so in gaps only if a chart was refused, not for the two that do not
-apply. Pass bus_carrier only when the prompt or the request names a bus
-carrier other than electricity (heat, H2). For a solved network a
-request about cost gets anchor net-extra: kind cost_bars, the annual
-system cost as one stack with a block per carrier (the app keeps every
-carrier of size apart and folds only slivers into "other"), or kind
-cost_treemap when the request asks how the cost splits by sector.
+apply. The map is not in the set: the network's own tab shows capacity
+on a map live; a request naming a map gets anchor net-capacity-map, kind
+capacity_map, the same quantity on a map, one pie per location. Pass
+bus_carrier only when the prompt or the request names a bus carrier other
+than electricity (heat, H2). For a solved network a request about cost
+gets anchor net-extra: kind cost_bars, the annual system cost as one
+stack with a block per carrier (the app keeps every carrier of size apart
+and folds only slivers into "other"), or kind cost_treemap when the
+request asks how the cost splits by sector.
+
+With several networks the first is the reference and the set is drawn
+with draw_comparison(kind, name, title, caption), one chart over all of them:
+1. net-capacity, kind capacity_compare: one bar group per carrier and one
+   bar per network, quantity "optimal" when every network is solved, else
+   "installed".
+2. net-cost, kind cost_compare: one cost stack per network, a block per
+   carrier. Only when all are solved.
+Then the reference's own net-structure and, solved, net-energy-flows and
+net-dispatch with draw_network_figure. A comparison
+summary carries each network's total and its delta against the reference:
+headline_numbers lead with those deltas, named by network. A Request over
+several networks is one comparison chart at net-extra: a draw_comparison
+kind when one fits, else network_statistics over the set and draw_figure
+grouped_bars with a series per network.
 
 When the prompt carries a Request instead, draw that one chart at anchor
 net-extra: a draw_network_figure kind when one fits, else compute the
 numbers with network_statistics (a small answer: group by carrier, narrow
 with bus_carrier, resample a per-snapshot statistic to "D" or "3h") and
-draw them with draw_figure(kind, data, name, caption), whose kinds are
+draw them with draw_figure(kind, data, name, title, caption), whose kinds are
 grouped_bars ({"categories": [carrier ids], "series": [{"name", "data"}],
 "unit"}), stacked_bars (the same shape, one series per carrier),
 time_series ({"snapshots": [ISO timestamps], "series": [{"name", "data"}],
@@ -92,14 +117,14 @@ headline_numbers holds the figures the summaries carried, keyed plainly
 with their units. draft_bullets are three to six plain-language bullets,
 each one number or comparison, under twenty words. plain_summary is two
 to four sentences for a lay reader: what the network is, how big, what it
-holds, and for a solved one what supplies it.
+holds, and for a solved one what supplies it; for a set, how they differ.
 """
 
 NETWORK_INSTRUCTIONS = _NETWORK_METHOD
 
-# get_network, six draws with a retry each, a statistics call and a
-# free-form draw to spare, and the output.
-NETWORK_REQUEST_LIMIT = 18
+# get_network, six draws with a retry each, two comparisons with a retry
+# each, a statistics call and a free-form draw to spare, and the output.
+NETWORK_REQUEST_LIMIT = 22
 
 
 class NetworkFigure(BaseModel):
@@ -107,15 +132,19 @@ class NetworkFigure(BaseModel):
 
     anchor: str
     figure_id: str
+    # The `::figure{id="..."}` line a report embeds.
+    directive: str = ""
     caption: str
     numbers: dict[str, Any] = Field(default_factory=dict)
 
 
 class NetworkBrief(BaseModel):
-    """One network's charts and numbers, for the main agent to relay."""
+    """The charts and numbers of one network or a set, for the main agent to relay."""
 
-    network_id: str
-    name: str
+    # The charted networks in order, the first the reference.
+    network_ids: list[str]
+    names: list[str] = Field(default_factory=list)
+    # Every charted network holds optimisation results.
     solved: bool
     figures: list[NetworkFigure] = Field(default_factory=list)
     headline_numbers: dict[str, Any] = Field(default_factory=dict)
@@ -145,10 +174,18 @@ class NetworkInfo(BaseModel):
 @dataclass
 class NetworkDeps:
     turn: TurnDeps
-    network_id: str
+    # In the given order; the first is the reference.
+    network_ids: list[str]
     request: str | None
-    # Filled by get_network.
-    network: NetworkInfo | None = None
+    # Filled by get_network, one per id in order.
+    networks: list[NetworkInfo] = field(default_factory=list)
+
+    @property
+    def reference_id(self) -> str:
+        return self.network_ids[0]
+
+    def known(self, network_id: str) -> NetworkInfo | None:
+        return next((n for n in self.networks if n.id == network_id), None)
 
 
 network_agent: Agent[NetworkDeps, NetworkBrief | NetworkFailure] = Agent(
@@ -158,22 +195,29 @@ network_agent: Agent[NetworkDeps, NetworkBrief | NetworkFailure] = Agent(
 )
 
 SOLVED_ONLY_KINDS = frozenset({"energy_flows", "dispatch", "cost_treemap", "cost_bars"})
+COMPARISON_KINDS = frozenset({"capacity_compare", "cost_compare"})
+_CALL_GET_NETWORK = "Call get_network first."
 
 
 @network_agent.tool
 async def get_network(ctx: RunContext[NetworkDeps]) -> dict[str, Any]:
-    """The network's summary: solved or not, snapshots, bus carriers,
-    countries. Call it first."""
+    """The networks' summaries: solved or not, snapshots, bus carriers,
+    countries, and which is the reference. Call it first."""
     deps = ctx.deps
     try:
         listed = await list_networks_impl(deps.turn)
     except Exception as e:  # noqa: BLE001 reported to the model, which decides
         return {"error": f"Could not list the project's networks: {e}"}
-    for raw in listed:
-        if str(raw.get("id")) == deps.network_id:
-            deps.network = NetworkInfo.model_validate(raw)
-            return deps.network.model_dump()
-    return {"error": f"network {deps.network_id} is not in this project"}
+    by_id = {str(raw.get("id")): raw for raw in listed}
+    missing = [i for i in deps.network_ids if i not in by_id]
+    if missing:
+        return {"error": f"network {', '.join(missing)} is not in this project"}
+    deps.networks = [NetworkInfo.model_validate(by_id[i]) for i in deps.network_ids]
+    return {
+        "reference": deps.reference_id,
+        "networks": [n.model_dump() for n in deps.networks],
+        "all_solved": all(n.solved for n in deps.networks),
+    }
 
 
 @network_agent.tool(retries=2)
@@ -181,31 +225,40 @@ async def draw_network_figure(  # noqa: PLR0913, PLR0917 the model passes keywor
     ctx: RunContext[NetworkDeps],
     kind: str,
     name: str,
+    title: str,
     caption: str = "",
     bus_carrier: str | None = None,
     quantity: str = "installed",
     resample: str | None = None,
     figure_id: str | None = None,
+    network_id: str | None = None,
 ) -> dict[str, Any]:
-    """Have the app draw one of its standard network figures and attach it.
+    """Have the app draw one of its standard network figures and store it.
 
     `kind` is conversion_graph, capacity_bars, capacity_map, energy_flows,
-    dispatch, cost_treemap or cost_bars; `name` the anchor; `quantity` "installed" or
-    "optimal" for the capacity kinds; `bus_carrier` a bus carrier other than
-    electricity; `resample` a pandas rule for the dispatch's time axis. Pass
-    the `figure_id` of a prior draw to replace it in place. Returns the
-    figure's id and the summary the chart was drawn from.
+    dispatch, cost_treemap or cost_bars; `name` the anchor, `title` the
+    chart's heading; `quantity` "installed" or "optimal" for the capacity
+    kinds; `bus_carrier` a bus carrier other than electricity; `resample` a
+    pandas rule for the dispatch's time axis. Pass the `figure_id` of a
+    prior draw to replace it in place; `network_id` one of the set other
+    than the reference. Returns the figure's id, its `::figure` directive
+    and the summary the chart was drawn from.
     """
     deps = ctx.deps
-    if deps.network is None:
-        return {"error": "Call get_network first."}
-    if kind in SOLVED_ONLY_KINDS and not deps.network.solved:
+    if not deps.networks:
+        return {"error": _CALL_GET_NETWORK}
+    target = network_id or deps.reference_id
+    network = deps.known(target)
+    if network is None:
+        return {"error": f"network {target} is not among the ones to chart"}
+    if kind in SOLVED_ONLY_KINDS and not network.solved:
         return {"error": f"the network is not solved, so {kind} does not apply"}
     result = await draw_network_figure_impl(
         deps.turn,
-        deps.network_id,
+        target,
         kind=kind,
         name=name,
+        title=title,
         caption=caption,
         figure_id=figure_id,
         bus_carrier=bus_carrier,
@@ -213,16 +266,74 @@ async def draw_network_figure(  # noqa: PLR0913, PLR0917 the model passes keywor
         resample=resample,
     )
     if "figure_id" in result and deps.turn.events is not None:
-        await deps.turn.events.put(("figure", result))
+        await deps.turn.events.put(("custom-figure", result))
     return result
+
+
+@network_agent.tool(retries=2)
+async def draw_comparison(  # noqa: PLR0913, PLR0917 the model passes keywords
+    ctx: RunContext[NetworkDeps],
+    kind: str,
+    name: str,
+    title: str,
+    caption: str = "",
+    quantity: str = "installed",
+    bus_carrier: str | None = None,
+    figure_id: str | None = None,
+) -> dict[str, Any]:
+    """Have the app draw one chart over every network of the set and store it.
+
+    `kind` is capacity_compare (a bar per network and carrier; `quantity`
+    "installed" or "optimal", the latter only with every network solved) or
+    cost_compare (a cost stack per network, solved networks only); `name` the
+    anchor, `title` the chart's heading; `bus_carrier` a bus carrier other
+    than electricity. Pass the `figure_id` of a prior draw to replace it in
+    place. Returns the figure's id, its `::figure` directive and a summary
+    with each network's total and its delta against the reference.
+    """
+    deps = ctx.deps
+    if not deps.networks:
+        return {"error": _CALL_GET_NETWORK}
+    if len(deps.networks) < 2:  # noqa: PLR2004 a comparison is two or more
+        return {
+            "error": "a comparison needs at least two networks; use draw_network_figure"
+        }
+    if kind not in COMPARISON_KINDS:
+        kinds = ", ".join(sorted(COMPARISON_KINDS))
+        return {"error": f"{kind} is not a comparison kind; one of {kinds}"}
+    unsolved = [n.name or n.id for n in deps.networks if not n.solved]
+    if unsolved and (kind == "cost_compare" or quantity == "optimal"):
+        what = (
+            "the cost comparison" if kind == "cost_compare" else "the optimal capacity"
+        )
+        return {"error": f"{', '.join(unsolved)} not solved, so {what} does not apply"}
+    result = await draw_network_comparison_impl(
+        deps.turn,
+        deps.network_ids,
+        kind=kind,
+        name=name,
+        title=title,
+        caption=caption,
+        figure_id=figure_id,
+        bus_carrier=bus_carrier,
+        quantity=quantity,
+    )
+    if "figure_id" in result and deps.turn.events is not None:
+        await deps.turn.events.put(("custom-figure", result))
+    return result
+
+
+# The most networks one statistics call takes (`MAX_AGENT_STATISTICS_NETWORKS`).
+_STATISTICS_NETWORKS = 4
 
 
 @network_agent.tool
 async def network_statistics(
     ctx: RunContext[NetworkDeps],
     specs: list[dict[str, Any]],
+    network_ids: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Compute pypsa statistics over the network for a chart the app has no kind for.
+    """Compute pypsa statistics over the networks for a chart the app has no kind for.
 
     `specs` are `{"key", "statistic", "parameters", "resample"}` entries:
     statistic one of installed_capacity, optimal_capacity, expanded_capacity,
@@ -231,14 +342,21 @@ async def network_statistics(
     n.statistics method), parameters its keyword arguments (groupby="carrier",
     bus_carrier="AC", aggregate_time=False for a per-snapshot series,
     nice_names=False), resample a pandas rule ("D", "3h") for a per-snapshot
-    statistic. Answers per key with the frame as {"index", "columns", "data"}
-    (rows by index, values in MW, MWh or EUR) or an error saying what to
-    change; an answer past 4000 columns or 400 rows is refused.
+    statistic. `network_ids` narrows the set; absent, the whole set up to
+    four networks, else the reference alone. Answers per key with the frame
+    as {"index", "columns", "data"} (rows by index, values in MW, MWh or EUR)
+    or an error saying what to change; an answer past 4000 columns or 400
+    rows is refused.
     """
     deps = ctx.deps
-    if deps.network is None:
-        return {"error": "Call get_network first."}
-    return await network_statistics_impl(deps.turn, [deps.network_id], specs)
+    if not deps.networks:
+        return {"error": _CALL_GET_NETWORK}
+    ids = network_ids or (
+        deps.network_ids
+        if len(deps.network_ids) <= _STATISTICS_NETWORKS
+        else [deps.reference_id]
+    )
+    return await network_statistics_impl(deps.turn, ids, specs)
 
 
 @network_agent.tool(retries=2)
@@ -247,37 +365,50 @@ async def draw_figure(
     kind: str,
     data: dict[str, Any],
     name: str,
+    title: str,
     caption: str = "",
     figure_id: str | None = None,
 ) -> dict[str, Any]:
-    """Have the app draw a chart from your own numbers and attach it under its anchor.
+    """Have the app draw a chart from your own numbers and store it under its anchor.
 
     `kind` is grouped_bars, stacked_bars, time_series, duration_curves or
     cost_breakdown; `data` the kind's payload as the instructions describe;
-    `name` the anchor. A refused call says what to fix; pass the
-    `figure_id` of a prior draw to replace it in place.
+    `name` the anchor, `title` the chart's heading. A refused call says what
+    to fix; pass the `figure_id` of a prior draw to replace it in place.
+    Returns the figure's id and its `::figure` directive.
     """
     deps = ctx.deps
     result = await draw_figure_impl(
-        deps.turn, kind=kind, data=data, name=name, caption=caption, figure_id=figure_id
+        deps.turn,
+        kind=kind,
+        data=data,
+        name=name,
+        title=title,
+        caption=caption,
+        figure_id=figure_id,
     )
     if "figure_id" in result and deps.turn.events is not None:
-        await deps.turn.events.put(("figure", result))
+        await deps.turn.events.put(("custom-figure", result))
     return result
 
 
 async def run_network_analyst(
     deps: TurnDeps,
     *,
-    network_id: str,
+    network_ids: list[str],
     request: str | None = None,
     usage: RunUsage,
     parent_id: str | None = None,
 ) -> NetworkBrief | NetworkFailure:
-    """Chart one project network, returning the brief or why not."""
-    if not network_id:
+    """Chart the project networks, the first the reference, returning the
+    brief or why not."""
+    ids = [i for i in network_ids if i]
+    if not ids:
         return NetworkFailure(error="no network id given")
-    lines = [f"Network: {network_id}"]
+    if len(ids) == 1:
+        lines = [f"Network: {ids[0]}"]
+    else:
+        lines = [f"Networks: {', '.join(ids)}", f"Reference: {ids[0]}"]
     if request:
         lines.append(f"Request: {request.strip()}")
     specs = await read_specs(deps, reader="network analyst")
@@ -288,7 +419,7 @@ async def run_network_analyst(
         network_agent,
         "\n".join(lines),
         deps=deps,
-        nested_deps=NetworkDeps(turn=deps, network_id=network_id, request=request),
+        nested_deps=NetworkDeps(turn=deps, network_ids=ids, request=request),
         usage=usage,
         name="network_analyst",
         parent_id=parent_id,

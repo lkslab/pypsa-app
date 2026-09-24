@@ -4,12 +4,13 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from pypsa_app.backend.models import DEFAULT_SESSION_NAME, RunStatus
 from pypsa_app.backend.referee.bundle import ModelName
 from pypsa_app.backend.referee.verdict import Finding, Stage, Verdict
 from pypsa_app.backend.schemas.common import ListMeta
+from pypsa_app.backend.schemas.figures import AgentFigureBundleResponse
 from pypsa_app.backend.schemas.run import RunJobFailure
 from pypsa_app.backend.schemas.statistics import (
     MAX_AGENT_STATISTICS_NETWORKS,
@@ -246,6 +247,7 @@ class AgentSessionResponse(BaseModel):
     project_id: UUID
     instructions: str | None = None
     active_skill: str | None = None
+    study_type: str | None = None
     # Set only on a subagent's own child session.
     subagent_name: str | None = None
     parent_message_id: UUID | None = None
@@ -261,12 +263,18 @@ class AgentSessionResponse(BaseModel):
 
 
 class AgentSessionCreate(BaseModel):
-    """A null ``project_id`` lands the session in the caller's personal project."""
+    """A null ``project_id`` lands the session in the caller's personal project.
+
+    ``study_type`` is the landing tile the chat was opened from, validated
+    against the registry (`is_known_study_type`) and fixed for the session's
+    life: there is no field for it on ``AgentSessionUpdate``.
+    """
 
     name: str = Field(default=DEFAULT_SESSION_NAME, min_length=1, max_length=255)
     model: str | None = Field(default=None, max_length=255)
     project_id: UUID | None = None
     instructions: str | None = Field(default=None, max_length=64_000)
+    study_type: str | None = Field(default=None, max_length=64)
 
 
 class AgentSessionUpdate(BaseModel):
@@ -503,15 +511,61 @@ class AgentNetworkFigureRequest(BaseModel):
     """One of the app's standard network figures, drawn from the record."""
 
     kind: NetworkFigureKind
+    # The report anchor the chart is drawn under (net-capacity, fig-result, ...).
     name: str = Field(min_length=1, max_length=255)
+    # The chart's own heading, what its frame shows.
+    title: str = Field(min_length=1, max_length=255)
     caption: str = Field(default="", max_length=2000)
-    # An existing chart of this session to replace in place.
+    # An existing figure bundle of this project to replace in place.
     figure_id: str | None = None
     # The bus carrier a capacity chart or the dispatch reads; AC when unset.
     bus_carrier: str | None = Field(default=None, max_length=64)
     quantity: Literal["installed", "optimal"] = "installed"
     # A pandas rule for the dispatch's time axis; chosen by the app when unset.
     resample: str | None = Field(default=None, max_length=8)
+
+
+NetworkComparisonKind = Literal["capacity_compare", "cost_compare"]
+
+# The most networks one comparison chart lines up: a bar group or a cost
+# stack per network stays readable to about here.
+MAX_COMPARISON_NETWORKS = 8
+
+
+class AgentNetworkComparisonRequest(BaseModel):
+    """One chart over several project networks, drawn from their records.
+
+    The first id is the reference the summary's deltas are against.
+    """
+
+    network_ids: list[UUID] = Field(min_length=2, max_length=MAX_COMPARISON_NETWORKS)
+    kind: NetworkComparisonKind
+    name: str = Field(min_length=1, max_length=255)
+    title: str = Field(min_length=1, max_length=255)
+    caption: str = Field(default="", max_length=2000)
+    # An existing figure bundle of this project to replace in place.
+    figure_id: str | None = None
+    bus_carrier: str | None = Field(default=None, max_length=64)
+    quantity: Literal["installed", "optimal"] = "installed"
+
+    @field_validator("network_ids")
+    @classmethod
+    def _distinct(cls, ids: list[UUID]) -> list[UUID]:
+        seen: set[UUID] = set()
+        for network_id in ids:
+            if network_id in seen:
+                msg = f"network_ids repeat {network_id}"
+                raise ValueError(msg)
+            seen.add(network_id)
+        return ids
+
+
+class AgentComparedNetwork(BaseModel):
+    """One network of a comparison, with the label its bars carry."""
+
+    id: UUID
+    label: str
+    solved: bool
 
 
 class AgentNetworkQuery(BaseModel):
@@ -545,18 +599,39 @@ class AgentWorkspaceCreatedResponse(BaseModel):
 
 
 class AgentFigureCreatedResponse(BaseModel):
+    """A session figure a turn attached (a static image, or the assumptions
+    chart), rendered inline in chat under the session's own figure route."""
+
     figure_id: str
     name: str
     caption: str
     media_type: str
 
 
-class AgentNetworkFigureResponse(AgentFigureCreatedResponse):
+class AgentDrawnFigureResponse(AgentFigureBundleResponse):
+    """A chart the app drew and stored as a project figure bundle: the bundle
+    reference (id, project, title, `::figure` directive) plus the anchor it
+    was drawn under and the numbers behind it, for the analyst's brief."""
+
+    anchor: str
+    caption: str = ""
+    kind: str
+    summary: dict[str, Any] = Field(default_factory=dict)
+    notes: list[str] = Field(default_factory=list)
+
+
+class AgentNetworkFigureResponse(AgentDrawnFigureResponse):
     """A drawn network figure plus the numbers behind it, for the brief."""
 
     kind: NetworkFigureKind
-    summary: dict[str, Any] = Field(default_factory=dict)
-    notes: list[str] = Field(default_factory=list)
+
+
+class AgentNetworkComparisonResponse(AgentDrawnFigureResponse):
+    """A drawn comparison plus the numbers behind it, for the brief."""
+
+    kind: NetworkComparisonKind
+    # In the given order, the first the reference.
+    networks: list[AgentComparedNetwork]
 
 
 EfficiencyKindName = Literal["efficiency", "cop", "round_trip"]
@@ -642,19 +717,6 @@ class AgentAssumptionsCatalogueResponse(BaseModel):
     catalogue: list[AgentAssumptionsCatalogueRow]
 
 
-class AgentFigureListed(BaseModel):
-    """One figure a session's turns attached, as the report writer lists them.
-
-    A results chart's name is the report anchor id the analyst attached it
-    under (fig-result, fig-capacity-map, fig-energy-flows, fig-dispatch-weeks).
-    """
-
-    figure_id: str
-    name: str
-    caption: str
-    media_type: str
-
-
 class FigureRenderFailure(BaseModel):
     """The browser's report that a `figure.json` failed to render, e.g. a
     `showTip` probe throwing. Posted back so the next turn's history carries it."""
@@ -677,13 +739,15 @@ class AgentGalleryVariant(BaseModel):
 
 
 class AgentDrawFigureRequest(BaseModel):
-    """A results chart drawn by a figure template from the analyst's numbers."""
+    """A results chart drawn by a figure template from the analyst's numbers,
+    stored as a project figure bundle under the anchor `name`."""
 
     name: str = Field(min_length=1, max_length=255)
+    title: str = Field(min_length=1, max_length=255)
     caption: str = Field(default="", max_length=2000)
     kind: str
     data: dict[str, Any]
-    # An existing chart of this session to replace in place.
+    # An existing figure bundle of this project to replace in place.
     figure_id: str | None = None
     # A project-dir-relative GeoJSON the analyst wrote (under
     # `.pypsa-app/charts/`), loaded into `data.regions` for a capacity map.

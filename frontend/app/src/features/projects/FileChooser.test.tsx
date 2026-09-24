@@ -24,7 +24,11 @@ const LISTINGS: Record<string, unknown> = {
     ],
   },
   [ALPHA]: { path: ALPHA, parent: HOME, entries: [] },
-  [BETA]: { path: BETA, parent: HOME, entries: [] },
+  [BETA]: {
+    path: BETA,
+    parent: HOME,
+    entries: [{ name: "solved.nc", path: `${BETA}/solved.nc`, kind: "file", is_git_repo: false }],
+  },
   [PYPSA]: { path: PYPSA, parent: HOME, entries: [] },
   "/home": {
     path: "/home",
@@ -45,12 +49,24 @@ beforeEach(() => {
   })
 })
 
-const setup = (select: "dir" | "any" = "dir") => {
+const setup = (select: "dir" | "file" = "dir") => {
   const onConfirm = vi.fn()
   const Wrapper = wrapper(testQueryClient())
   render(
     <Wrapper>
       <FileChooser select={select} confirmLabel="Use this folder" onConfirm={onConfirm} />
+    </Wrapper>,
+  )
+  return { onConfirm }
+}
+
+/** "files" mode has its own handler shape, so it cannot share `setup`'s spread props. */
+const setupMany = () => {
+  const onConfirm = vi.fn()
+  const Wrapper = wrapper(testQueryClient())
+  render(
+    <Wrapper>
+      <FileChooser select="files" confirmLabel="Continue" onConfirm={onConfirm} />
     </Wrapper>,
   )
   return { onConfirm }
@@ -108,9 +124,24 @@ describe("FileChooser", () => {
   })
 
   it("keeps option rows out of the tab order, since focus belongs to the listbox", async () => {
-    setup("any")
+    setup("file")
     expect(await screen.findByRole("option", { name: /alpha/ })).toHaveAttribute("tabIndex", "-1")
     expect(screen.getByRole("option", { name: /base\.nc/ })).toHaveAttribute("tabIndex", "-1")
+  })
+
+  it("in file mode only a file is a pick: folders navigate, the open folder confirms nothing", async () => {
+    const { onConfirm } = setup("file")
+    const confirm = () => screen.getByRole("button", { name: "Use this folder" })
+    await screen.findByRole("option", { name: /alpha/ })
+    expect(confirm()).toBeDisabled()
+
+    await userEvent.click(screen.getByRole("option", { name: /alpha/ }))
+    expect(confirm()).toBeDisabled()
+
+    await userEvent.click(screen.getByRole("option", { name: /base\.nc/ }))
+    expect(confirm()).toBeEnabled()
+    await userEvent.click(confirm())
+    expect(onConfirm).toHaveBeenCalledWith({ path: `${HOME}/base.nc`, kind: "file" })
   })
 
   it("greys .nc rows in dir mode and clicking them does not highlight", async () => {
@@ -190,5 +221,84 @@ describe("FileChooser", () => {
     await userEvent.type(input, `${BETA}{Enter}`)
 
     await waitFor(() => expect(askedPaths()).toContain(BETA))
+  })
+})
+
+describe("FileChooser in files mode", () => {
+  const continueButton = () => screen.getByRole("button", { name: "Continue" })
+
+  it("a click ticks a file, the footer counts, confirm reports every tick", async () => {
+    const { onConfirm } = setupMany()
+    expect(await screen.findByRole("listbox")).toHaveAttribute("aria-multiselectable", "true")
+    expect(continueButton()).toBeDisabled()
+
+    await userEvent.click(await screen.findByRole("option", { name: /base\.nc/ }))
+    expect(screen.getByRole("option", { name: /base\.nc/ })).toHaveAttribute("aria-selected", "true")
+    expect(screen.getByText("1 file chosen")).toBeInTheDocument()
+
+    await userEvent.click(continueButton())
+    expect(onConfirm).toHaveBeenCalledWith([{ path: `${HOME}/base.nc`, kind: "file" }])
+  })
+
+  it("a second click unticks, and Continue disables again at zero", async () => {
+    const { onConfirm } = setupMany()
+    const row = await screen.findByRole("option", { name: /base\.nc/ })
+    await userEvent.click(row)
+    await userEvent.click(row)
+
+    expect(row).toHaveAttribute("aria-selected", "false")
+    expect(screen.queryByText(/chosen/)).not.toBeInTheDocument()
+    expect(continueButton()).toBeDisabled()
+    expect(onConfirm).not.toHaveBeenCalled()
+  })
+
+  it("a folder is never ticked; double click still enters it", async () => {
+    const { onConfirm } = setupMany()
+    const alpha = await screen.findByRole("option", { name: /alpha/ })
+    await userEvent.click(alpha)
+    expect(alpha).toHaveAttribute("aria-selected", "false")
+    expect(continueButton()).toBeDisabled()
+
+    await userEvent.dblClick(alpha)
+    await waitFor(() => expect(askedPaths()).toContain(ALPHA))
+    expect(onConfirm).not.toHaveBeenCalled()
+  })
+
+  it("ticks survive navigation, so files from two folders go together in tick order", async () => {
+    const { onConfirm } = setupMany()
+    await userEvent.click(await screen.findByRole("option", { name: /base\.nc/ }))
+    await userEvent.dblClick(screen.getByRole("option", { name: /beta/ }))
+    await userEvent.click(await screen.findByRole("option", { name: /solved\.nc/ }))
+    expect(screen.getByText("2 files chosen")).toBeInTheDocument()
+
+    screen.getByRole("listbox").focus()
+    await userEvent.keyboard("{Backspace}")
+    expect(await screen.findByRole("option", { name: /base\.nc/ })).toHaveAttribute("aria-selected", "true")
+
+    await userEvent.click(continueButton())
+    expect(onConfirm).toHaveBeenCalledWith([
+      { path: `${HOME}/base.nc`, kind: "file" },
+      { path: `${BETA}/solved.nc`, kind: "file" },
+    ])
+  })
+
+  it("Space ticks the highlighted file and Enter toggles it rather than confirming", async () => {
+    const { onConfirm } = setupMany()
+    await screen.findByRole("option", { name: /base\.nc/ })
+    screen.getByRole("listbox").focus()
+    await userEvent.keyboard("ba")
+    const row = screen.getByRole("option", { name: /base\.nc/ })
+    expect(row).toHaveAttribute("aria-selected", "false")
+
+    await userEvent.keyboard(" ")
+    expect(row).toHaveAttribute("aria-selected", "true")
+    await userEvent.keyboard("{Enter}")
+    expect(row).toHaveAttribute("aria-selected", "false")
+    expect(onConfirm).not.toHaveBeenCalled()
+  })
+
+  it("single modes are not multiselectable", async () => {
+    setup("file")
+    expect(await screen.findByRole("listbox")).not.toHaveAttribute("aria-multiselectable")
   })
 })

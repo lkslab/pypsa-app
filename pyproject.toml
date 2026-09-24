@@ -292,6 +292,7 @@ ignore_imports = [
     "pypsa_app.backend.services.agent.knowledge_docs -> agent.registry",
     "pypsa_app.backend.services.agent.knowledge_docs -> agent.schemas",
     "pypsa_app.backend.services.agent.knowledge_docs -> agent.skills",
+    "pypsa_app.backend.services.agent.knowledge_docs -> agent.study_types",
 ]
 
 [[tool.importlinter.contracts]]

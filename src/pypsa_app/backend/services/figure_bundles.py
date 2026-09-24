@@ -66,6 +66,16 @@ class FigureMeta(BaseModel):
     source: str | None = None
     networks: list[UUID] | Literal["custom"]
     session_id: UUID | None = None
+    # The report anchor a chart was drawn under (fig-result, net-cost, ...),
+    # how the report writer picks a session's charts up; None for a bundle
+    # a script authored outside the analysts' flow.
+    anchor: str | None = None
+    # The draw kind (the analyst's vocabulary: cost_compare, capacity_bars,
+    # grouped_bars, ...), so a reader can tell what a chart shows.
+    kind: str | None = None
+    # False for a bundle the app drew from numbers or a record with no
+    # script of its own: nothing to rerun, so regenerate refuses it.
+    regenerable: bool = True
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
 
@@ -121,12 +131,21 @@ def create_bundle(
     """Validate figure_json, mint a new bundle id, and write all three files.
 
     Validation runs before the id is minted or anything touches disk, so a
-    rejected upload leaves no bundle directory behind.
+    rejected upload leaves no bundle directory behind. An empty `script` is
+    a chart the app drew itself (a template over the analyst's numbers or a
+    network record): `generate.py` is written empty and the meta stamped
+    `regenerable=False`, so nothing ever tries to rerun it.
     """
     _validate(figure_json)
     figure_id = uuid.uuid4().hex
     now = utcnow()
-    stamped = meta.model_copy(update={"created_at": now, "updated_at": now})
+    stamped = meta.model_copy(
+        update={
+            "created_at": now,
+            "updated_at": now,
+            "regenerable": bool(script.strip()),
+        }
+    )
     write_project_figure_bundle(
         project,
         figure_id,
@@ -150,6 +169,34 @@ def read_bundle(project: "Project", figure_id: str) -> FigureBundle:
         read_project_figure_file(project, figure_id, "meta.json")
     )
     return FigureBundle(figure_id=figure_id, script=script, meta=meta)
+
+
+def bundle_exists(project: "Project", figure_id: str) -> bool:
+    """Whether a bundle dir exists at `figure_id`; a malformed id is False,
+    never a raise, so the referee can resolve any model-written id safely."""
+    if not PROJECT_FIGURE_ID_RE.fullmatch(figure_id):
+        return False
+    return project_figure_dir(project, figure_id).is_dir()
+
+
+def require_regenerable(project: "Project", figure_id: str) -> FigureBundle:
+    """`read_bundle`, refusing a bundle with no script to rerun."""
+    bundle = read_bundle(project, figure_id)
+    if not bundle.meta.regenerable:
+        msg = (
+            "This figure was drawn by the app from its network data and has "
+            "no script to rerun; ask the assistant to draw it again instead"
+        )
+        raise FigureBundleError(msg)
+    return bundle
+
+
+def list_session_bundles(project: "Project", session_id: UUID) -> list[FigureListItem]:
+    """The bundles one session created, oldest first: what its report writer
+    picks charts from."""
+    mine = [b for b in list_bundles(project) if b.meta.session_id == session_id]
+    mine.sort(key=lambda item: item.meta.created_at)
+    return mine
 
 
 def list_bundles(project: "Project") -> list[FigureListItem]:
@@ -229,7 +276,7 @@ async def regenerate_bundle(
     boundary as plain data (`client.run_figure_script`'s contract), never a
     pydantic model from the agent package.
     """
-    bundle = read_bundle(project, figure_id)
+    bundle = require_regenerable(project, figure_id)
     workdir = str(project_dir(project))
     payload = {
         "user_id": user_id,

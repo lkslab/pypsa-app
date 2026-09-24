@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from pypsa_app.backend.models import ProjectRole
 from pypsa_app.backend.schemas.common import ListMeta
@@ -81,6 +81,9 @@ class NetworkRegisterRequest(BaseModel):
     path: str
     # Absent means the caller's personal project.
     project_id: UUID | None = None
+    # The row's display name. Absent: the file's own name, else the filename's
+    # stem; on a re-registration the row keeps the name it has.
+    name: str | None = Field(default=None, min_length=1, max_length=255)
 
 
 class ComponentDataResponse(BaseModel):

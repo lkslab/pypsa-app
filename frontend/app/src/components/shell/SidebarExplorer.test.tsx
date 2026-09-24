@@ -10,6 +10,7 @@ import { QueryClientProvider } from "@tanstack/react-query"
 import { beforeEach, describe, expect, it } from "vitest"
 import { ProjectUrlSync } from "@/features/workspace/WorkspaceShell"
 import { queryClient } from "@/lib/api/query-client"
+import { useDialogStore } from "@/stores/dialogs"
 import { groupsOf, useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { EMPTY_CONTENTS, LIST_META, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
@@ -39,6 +40,7 @@ let fetchStub: FetchStub
 beforeEach(() => {
   fetchStub = stubFetch()
   useTabStore.setState({ projects: {}, activeProjectId: "A" })
+  useDialogStore.setState({ open: null })
   useWorkspaceLayout.setState({ foldedCategories: [], activeSessions: {} })
   fetchStub.route(PROJECTS, projectList("A", "Alpha"))
   fetchStub.route("/api/v1/projects/A/contents", EMPTY_CONTENTS)
@@ -159,6 +161,51 @@ describe("SidebarExplorer rows", () => {
     renderExplorer()
 
     expect(await screen.findByText("pypsa-eur")).toBeInTheDocument()
+  })
+})
+
+describe("SidebarExplorer network row actions", () => {
+  it("offers Rename to an editor and raises the request without opening the tab", async () => {
+    fetchStub.route("/api/v1/projects/A", projectSummary("A", "Alpha", "editor"))
+    fetchStub.route("/api/v1/projects/A/contents", { ...EMPTY_CONTENTS, networks: [{ id: "n1", name: "Base case" }] })
+    renderExplorer()
+
+    await userEvent.click(await screen.findByRole("button", { name: "Actions for Base case" }))
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Rename" }))
+
+    expect(useDialogStore.getState().open).toEqual({ kind: "renameNetwork", id: "n1", name: "Base case" })
+    expect(groupsOf(useTabStore.getState())[0]?.entries ?? []).toEqual([])
+  })
+
+  it("hides row actions from a viewer", async () => {
+    fetchStub.route("/api/v1/projects/A", projectSummary("A", "Alpha", "viewer"))
+    fetchStub.route("/api/v1/projects/A/contents", { ...EMPTY_CONTENTS, networks: [{ id: "n1", name: "Base case" }] })
+    renderExplorer()
+
+    await screen.findByText("Base case")
+    expect(screen.queryByRole("button", { name: "Actions for Base case" })).not.toBeInTheDocument()
+  })
+})
+
+describe("SidebarExplorer Import network button", () => {
+  it("shows Import network on the Networks heading for an editor and raises the dialog for this project", async () => {
+    fetchStub.route("/api/v1/projects/A", projectSummary("A", "Alpha", "editor"))
+    renderExplorer()
+
+    await userEvent.click(await screen.findByRole("button", { name: "Import network" }))
+
+    expect(useDialogStore.getState().open).toEqual({ kind: "uploadNetwork", projectId: "A" })
+    // The plus never toggles the fold, and nothing navigated.
+    expect(useWorkspaceLayout.getState().foldedCategories).toEqual([])
+    expect(path()).toBe("/projects/A")
+  })
+
+  it("hides Import network from a viewer", async () => {
+    fetchStub.route("/api/v1/projects/A", projectSummary("A", "Alpha", "viewer"))
+    renderExplorer()
+
+    await screen.findByText("Networks")
+    expect(screen.queryByRole("button", { name: "Import network" })).not.toBeInTheDocument()
   })
 })
 

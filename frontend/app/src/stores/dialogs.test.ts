@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it } from "vitest"
-import type { NetworkResponse } from "@/lib/api/client"
 import { showDialog, useDialogStore } from "./dialogs"
 
 beforeEach(() => {
@@ -27,12 +26,9 @@ describe("dialog store", () => {
     })
   })
 
-  it("keeps the whole network on a rename request", () => {
-    const network = { id: "n1", name: "Grid" } as NetworkResponse
-    showDialog({ kind: "renameNetwork", network })
-    const open = useDialogStore.getState().open
-    expect(open?.kind).toBe("renameNetwork")
-    expect(open && "network" in open && open.network).toBe(network)
+  it("carries the id and current name on a rename request", () => {
+    showDialog({ kind: "renameNetwork", id: "n1", name: "Grid" })
+    expect(useDialogStore.getState().open).toEqual({ kind: "renameNetwork", id: "n1", name: "Grid" })
   })
 
   it("closes", () => {

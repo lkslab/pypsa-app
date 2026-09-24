@@ -2,7 +2,9 @@
 
 Gates the source suffix, converts the file into a record directory, and files
 the row that points at it. The record directory exists only if the row
-committed; either failing takes the other down with it.
+committed; either failing takes the other down with it. The row's name follows
+one rule for every import path (`resolve_network_name`): a name the caller
+gave, else the file's own, else the filename's stem.
 """
 
 from __future__ import annotations
@@ -47,9 +49,34 @@ def check_source_suffix(filename: str) -> str:
     return suffix
 
 
-def _apply_network_info(network: Network, info: NetworkDbInfo) -> None:
-    """Copy extracted metadata onto a row and stamp the update history."""
-    network.name = info["name"]
+# pypsa's default `Network.name`, what a file whose author never set one
+# carries; a literal in pypsa, not a constant it exports.
+_PYPSA_UNNAMED = "Unnamed Network"
+
+
+def resolve_network_name(
+    explicit: str | None, own_name: str | None, filename: str
+) -> str:
+    """The row's display name: ``explicit`` when given, else the file's own
+    ``own_name``, else the stem of ``filename`` (the filename itself when it
+    has none). Blank and pypsa's "Unnamed Network" placeholder count as
+    absent, so an unnamed pypsa-eur file lands under its filename rather than
+    as an empty label."""
+    for candidate in (explicit, own_name):
+        if candidate and candidate.strip() and candidate.strip() != _PYPSA_UNNAMED:
+            return candidate.strip()
+    return PurePosixPath(filename).stem or filename
+
+
+def _apply_network_info(
+    network: Network, info: NetworkDbInfo, *, name: str | None = None
+) -> None:
+    """Copy extracted metadata onto a row and stamp the update history.
+
+    ``name`` is the caller's explicit name; see `resolve_network_name` for
+    what an absent one falls back to. The row's ``filename`` is set already.
+    """
+    network.name = resolve_network_name(name, info["name"], network.filename)
     network.dimensions = info["dimensions"]
     network.components_count = info["components_count"]
     network.meta = info["meta"]
@@ -71,6 +98,7 @@ def import_network_file(  # noqa: PLR0913
     source_path: str | None = None,
     project_id: uuid.UUID,
     dest_dir: Path | None = None,
+    name: str | None = None,
 ) -> Network:
     """Convert the source file at ``file_path`` into a record and file a row.
 
@@ -83,7 +111,8 @@ def import_network_file(  # noqa: PLR0913
     The row is flushed last, so a source that fails to convert leaves neither
     row nor directory. A failed flush takes the directory back down with it.
     The caller has already authorized the request and resolved the project,
-    this function only converts.
+    this function only converts. ``name`` is the row's display name when
+    given; else the file's own name, else the filename's stem.
     """
     n = load_source_network(file_path, display_name=original_filename)
     network_id = uuid.uuid4()
@@ -100,7 +129,7 @@ def import_network_file(  # noqa: PLR0913
             record_size=record_size(dest),
             source_path=source_path,
         )
-        _apply_network_info(network, extract_network_info(n))
+        _apply_network_info(network, extract_network_info(n), name=name)
         db.add(network)
         db.flush()
     except Exception:

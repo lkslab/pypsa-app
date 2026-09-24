@@ -1,4 +1,8 @@
-"""Agent figure storage: upload, replace-in-place, and the session's listing."""
+"""Session figures: a static image a turn attaches, and the assumptions chart.
+
+A chart drawn for a report is a project figure bundle instead
+(`figure_bundles.py`); what lands here is served only under the session.
+"""
 
 from pathlib import Path
 from typing import Annotated
@@ -18,20 +22,13 @@ from pypsa_app.backend.schemas.agent import (
     AgentAssumptionsCatalogueResponse,
     AgentAssumptionsFigureResponse,
     AgentAssumptionsRequest,
-    AgentDrawFigureRequest,
     AgentFigureCreatedResponse,
-    AgentFigureListed,
 )
 from pypsa_app.backend.services.agent.assumptions_figure import (
     show_assumptions,
     show_assumptions_catalogue,
 )
-from pypsa_app.backend.services.agent.figure_draw import draw_and_store
-from pypsa_app.backend.services.agent.figures import (
-    FIGURE_MEDIA,
-    list_session_figures,
-    store_figure,
-)
+from pypsa_app.backend.services.agent.figures import FIGURE_MEDIA, store_figure
 from pypsa_app.backend.settings import settings
 
 router = APIRouter()
@@ -43,57 +40,17 @@ def create_agent_figure(
     file: UploadFile,
     name: Annotated[str, Form(min_length=1, max_length=255)],
     caption: Annotated[str, Form(max_length=2000)] = "",
-    figure_id: Annotated[str | None, Form()] = None,
 ) -> AgentFigureCreatedResponse:
-    """Store a figure a turn produced, under the session's app-owned dir.
-
-    `figure_id` replaces that chart artifact in place instead of minting a
-    new id, the edit path for a `figure.json` re-attach.
-    """
+    """Store a figure a turn produced, under the session's app-owned dir."""
     session = context.turn.session
     project = context.project
     max_bytes = settings.max_upload_size_mb * 1024 * 1024
     stored_id = store_figure(
-        project,
-        session.id,
-        file.filename or "",
-        iter_upload_file(file),
-        max_bytes,
-        replace=figure_id,
+        project, session.id, file.filename or "", iter_upload_file(file), max_bytes
     )
     media_type = FIGURE_MEDIA[Path(stored_id).suffix]
     return AgentFigureCreatedResponse(
         figure_id=stored_id, name=name, caption=caption, media_type=media_type
-    )
-
-
-@router.post("/figures/draw", status_code=201)
-def draw_agent_figure(
-    context: Annotated[TurnContext, Depends(require_editor)],
-    body: AgentDrawFigureRequest,
-) -> AgentFigureCreatedResponse:
-    """Draw a results chart from the analyst's numbers through a figure template.
-
-    The template owns the layout, so the model never writes an ECharts option
-    for a standard chart; a refused payload is a 422 whose detail names what
-    to fix. `figure_id` replaces a chart of this session in place.
-    """
-    session = context.turn.session
-    max_bytes = settings.max_upload_size_mb * 1024 * 1024
-    stored_id = draw_and_store(
-        context.project,
-        session.id,
-        kind=body.kind,
-        data=body.data,
-        figure_id=body.figure_id,
-        regions_file=body.regions_file,
-        max_bytes=max_bytes,
-    )
-    return AgentFigureCreatedResponse(
-        figure_id=stored_id,
-        name=body.name,
-        caption=body.caption,
-        media_type=FIGURE_MEDIA[".json"],
     )
 
 
@@ -144,20 +101,3 @@ def _session_project(db: Session, project_id: object) -> Project:
     if project is None:
         raise HTTPException(409, "Figures need a project")
     return project
-
-
-@router.get("/figures")
-def list_agent_figures(
-    db: Annotated[Session, Depends(get_db)],
-    context: Annotated[TurnContext, Depends(get_turn_context)],
-) -> list[AgentFigureListed]:
-    """Every figure the session has attached so far, oldest first.
-
-    What the report writer embeds: each entry carries the figure id its
-    markdown embed names and the name it was attached under, the report
-    anchor id for a results chart.
-    """
-    return [
-        AgentFigureListed(**figure)
-        for figure in list_session_figures(db, context.turn.session.id)
-    ]

@@ -39,7 +39,22 @@ PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 RUN_ID = "8a3a2e6e-0000-0000-0000-000000000000"
 BASE = "http://app:8000/api/v1/agent"
 RUNS_URL = f"{BASE}/runs/"
-CHART_ID = "0123456789abcdef0123456789abcdef.json"
+CHART_ID = "0123456789abcdef0123456789abcdef"
+DIRECTIVE = f'::figure{{id="{CHART_ID}"}}'
+
+
+def _bundle(**extra: object) -> dict[str, object]:
+    """A drawn figure's response: the bundle reference plus what the draw
+    route adds (anchor, caption, kind)."""
+    return {
+        "figure_id": CHART_ID,
+        "project_id": PROJECT_ID,
+        "title": "Chart",
+        "directive": DIRECTIVE,
+        **extra,
+    }
+
+
 SPECS = """\
 schema_version: "1"
 keys:
@@ -164,21 +179,15 @@ def _drain(deps: TurnDeps) -> list[tuple[str, dict]]:
 
 
 def _mock_figures() -> respx.Route:
+    """The project-figures back channel: a hand-written figure.json posted as
+    a scriptless bundle; the response echoes the meta's title."""
+
     def respond(request: httpx.Request) -> httpx.Response:
         body = request.content.decode(errors="replace")
-        name = body.split('name="name"')[1].split("\r\n\r\n")[1].split("\r\n")[0]
-        caption = body.split('name="caption"')[1].split("\r\n\r\n")[1].split("\r\n")[0]
-        return httpx.Response(
-            201,
-            json={
-                "figure_id": CHART_ID,
-                "name": name,
-                "caption": caption,
-                "media_type": "application/json",
-            },
-        )
+        meta = json.loads(body.split('name="meta"\r\n\r\n')[1].split("\r\n")[0])
+        return httpx.Response(201, json=_bundle(title=meta["title"]))
 
-    return respx.post(f"{BASE}/figures").mock(side_effect=respond)
+    return respx.post(f"{BASE}/project-figures").mock(side_effect=respond)
 
 
 @respx.mock
@@ -216,6 +225,7 @@ async def test_finds_the_networks_charts_and_returns_the_brief(
                 "attach_figure",
                 path=".pypsa-app/charts/fig-result.json",
                 name="fig-result",
+                title="Onshore wind by scenario",
                 caption="Onshore wind, reference against tight cap.",
             )
         seen["attach"] = _last_part(messages, "attach_figure", ToolReturnPart).content
@@ -230,7 +240,8 @@ async def test_finds_the_networks_charts_and_returns_the_brief(
                     {
                         "anchor": "fig-result",
                         "figure_id": seen["attach"]["figure_id"],
-                        "caption": seen["attach"]["caption"],
+                        "directive": seen["attach"]["directive"],
+                        "caption": "Onshore wind, reference against tight cap.",
                         "numbers": {
                             "onwind_gw": {"reference": 91.2, "tight-cap": 94.7}
                         },
@@ -255,6 +266,7 @@ async def test_finds_the_networks_charts_and_returns_the_brief(
     assert isinstance(outcome, ResultsBrief)
     assert [f.anchor for f in outcome.figures] == ["fig-result"]
     assert outcome.figures[0].figure_id == CHART_ID
+    assert outcome.figures[0].directive == DIRECTIVE
     assert outcome.headline_numbers == {"onwind_delta_gw": 3.5}
     # get_scenarios lists the set in order and names the primary and the reference.
     listed = seen["scenarios"]
@@ -269,10 +281,10 @@ async def test_finds_the_networks_charts_and_returns_the_brief(
     assert seen["python"]["exit_code"] == 0
     assert "onwind_gw" in seen["python"]["stdout"]
     assert deps.executor.calls[0]["cwd"] == workdir  # type: ignore[union-attr]
-    # The chart was written in the checkout and attached under its anchor.
+    # The chart was written in the checkout and stored as a bundle.
     assert (workdir / ".pypsa-app" / "charts" / "fig-result.json").is_file()
     assert figures.called
-    assert seen["attach"]["name"] == "fig-result"
+    assert seen["attach"]["title"] == "Onshore wind by scenario"
     events = _drain(deps)
     analyst = [
         d for n, d in events if n == "tool-call" and d["agent"] == "results_analyst"
@@ -284,10 +296,10 @@ async def test_finds_the_networks_charts_and_returns_the_brief(
         "attach_figure",
     ]
     assert all(d["parent_id"] == "analyse-1" for d in analyst)
-    chips = [d for n, d in events if n == "figure"]
+    chips = [d for n, d in events if n == "custom-figure"]
     assert [d["figure_id"] for d in chips] == [CHART_ID]
-    assert chips[0]["media_type"] == "application/json"
-    assert chips[0]["name"] == "fig-result"
+    assert chips[0]["directive"] == DIRECTIVE
+    assert chips[0]["project_id"] == PROJECT_ID
 
 
 @respx.mock
@@ -382,17 +394,9 @@ async def test_a_rejected_chart_is_retried_with_the_findings(deps: TurnDeps) -> 
             return httpx.Response(
                 422, json={"detail": "option.series[0].datasetId: no such dataset"}
             )
-        return httpx.Response(
-            201,
-            json={
-                "figure_id": CHART_ID,
-                "name": "fig-result",
-                "caption": "",
-                "media_type": "application/json",
-            },
-        )
+        return httpx.Response(201, json=_bundle())
 
-    respx.post(f"{BASE}/figures").mock(side_effect=respond)
+    respx.post(f"{BASE}/project-figures").mock(side_effect=respond)
     calls = {"n": 0}
     seen: dict[str, object] = {}
 
@@ -411,6 +415,7 @@ async def test_a_rejected_chart_is_retried_with_the_findings(deps: TurnDeps) -> 
                 "attach_figure",
                 path=".pypsa-app/charts/fig-result.json",
                 name="fig-result",
+                title="Chart",
             )
         return _final(
             info,
@@ -521,15 +526,15 @@ def _mock_draw() -> respx.Route:
             )
         return httpx.Response(
             201,
-            json={
-                "figure_id": CHART_ID,
-                "name": body["name"],
-                "caption": body["caption"],
-                "media_type": "application/json",
-            },
+            json=_bundle(
+                title=body["title"],
+                anchor=body["name"],
+                caption=body["caption"],
+                kind=body["kind"],
+            ),
         )
 
-    return respx.post(f"{BASE}/figures/draw").mock(side_effect=respond)
+    return respx.post(f"{BASE}/project-figures/draw").mock(side_effect=respond)
 
 
 @respx.mock
@@ -559,6 +564,7 @@ async def test_draw_figure_posts_the_numbers_and_announces_the_chip(
                 kind="grouped_bars",
                 data=data,
                 name="fig-result",
+                title="Optimised capacity",
                 caption="Optimised capacity of the study.",
             )
         if calls["n"] == 3:
@@ -568,6 +574,7 @@ async def test_draw_figure_posts_the_numbers_and_announces_the_chip(
                 kind="sankey",
                 data={"links": []},
                 name="fig-energy-flows",
+                title="Energy flows",
                 caption="Energy balance.",
             )
         seen["retry"] = _last_part(messages, "draw_figure", RetryPromptPart)
@@ -604,12 +611,14 @@ async def test_draw_figure_posts_the_numbers_and_announces_the_chip(
     assert first["kind"] == "grouped_bars"
     assert first["data"] == data
     assert first["name"] == "fig-result"
+    assert first["title"] == "Optimised capacity"
     assert "figure_id" not in first
     # The refused draw reached the model as a retry carrying the reason.
     assert "cycle" in str(seen["retry"].content)
-    chips = [d for n, d in _drain(deps) if n == "figure"]
+    chips = [d for n, d in _drain(deps) if n == "custom-figure"]
     assert [d["figure_id"] for d in chips] == [CHART_ID]
-    assert chips[0]["name"] == "fig-result"
+    assert chips[0]["anchor"] == "fig-result"
+    assert chips[0]["directive"] == DIRECTIVE
 
 
 def test_the_analyst_instructions_name_the_draw_kinds() -> None:

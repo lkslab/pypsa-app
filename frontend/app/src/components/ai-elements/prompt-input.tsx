@@ -14,6 +14,8 @@ interface PromptInputProps {
   placeholder?: string
   className?: string
   autoFocus?: boolean
+  /** Rendered in the toolbar's left cluster, after the attach/dictate stubs. */
+  chipSlot?: ReactNode
   /** Rendered in the toolbar's right cluster, before the send/stop button. */
   modelSlot?: ReactNode
   /**
@@ -31,8 +33,8 @@ interface PromptInputProps {
 
 /**
  * Chat composer. A glass rounded box with the textarea on top and a toolbar
- * below: attach/dictate affordances on the left, the model picker and the
- * send button on the right. Enter sends, Shift+Enter breaks the line, and the
+ * below: attach/dictate affordances and an optional chip on the left, the
+ * model picker and the send button on the right. Enter sends, Shift+Enter breaks the line, and the
  * send button turns into a stop button for as long as a turn is streaming.
  */
 function PromptInput({
@@ -45,6 +47,7 @@ function PromptInput({
   placeholder = "Ask anything…",
   className,
   autoFocus,
+  chipSlot,
   modelSlot,
   menuSlot,
   onKeyDown,
@@ -106,6 +109,7 @@ function PromptInput({
           >
             <Mic />
           </Button>
+          {chipSlot}
           <div className="ml-auto flex items-center gap-1">
             {modelSlot}
             {streaming ? (

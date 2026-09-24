@@ -19,9 +19,11 @@ from pypsa_app.backend.services.agent.network_charts import (
     _flow_edges,
     _sankey_links,
     capacity_bars_data,
+    capacity_compare_data,
     capacity_map_data,
     conversion_graph_data,
     cost_bars_data,
+    cost_compare_data,
     cost_treemap_data,
     dispatch_data,
     energy_flows_data,
@@ -129,6 +131,26 @@ def _sited_network(periods: int = 4) -> pypsa.Network:
     return n
 
 
+def _variant_network() -> pypsa.Network:
+    """The sited network with more wind, no battery and solar instead: what a
+    second scenario of the same study looks like beside the first."""
+    n = _sited_network()
+    n.generators.loc["wind1", "p_nom"] = 80.0
+    n.remove("StorageUnit", "batt1")
+    n.add("Carrier", "solar")
+    n.add(
+        "Generator",
+        "solar1",
+        bus="a2",
+        carrier="solar",
+        p_nom=30.0,
+        marginal_cost=0.5,
+        capital_cost=1.5e6,
+        p_max_pu=pd.Series(([0.5, 0.0] * 4)[:4], index=n.snapshots),
+    )
+    return n
+
+
 @pytest.fixture
 def unsolved(tmp_path: Path) -> Path:
     path = tmp_path / "unsolved"
@@ -140,6 +162,20 @@ def unsolved(tmp_path: Path) -> Path:
 def solved_record(tmp_path: Path) -> Path:
     path = tmp_path / "solved"
     write_network_record(solved(_sited_network()), path)
+    return path
+
+
+@pytest.fixture
+def unsolved_variant(tmp_path: Path) -> Path:
+    path = tmp_path / "unsolved-variant"
+    write_network_record(_variant_network(), path)
+    return path
+
+
+@pytest.fixture
+def solved_variant(tmp_path: Path) -> Path:
+    path = tmp_path / "solved-variant"
+    write_network_record(solved(_variant_network()), path)
     return path
 
 
@@ -322,6 +358,87 @@ def test_cost_bars_keep_every_carrier_of_size_apart(solved_record: Path) -> None
 def test_cost_bars_refuse_an_unsolved_network(unsolved: Path) -> None:
     with pytest.raises(ChartDataError):
         cost_bars_data(unsolved, "unsolved")
+
+
+# --- comparisons across networks ------------------------------------------------
+
+
+def test_capacity_compare_lines_up_carriers_across_networks(
+    solved_record: Path, solved_variant: Path
+) -> None:
+    payload = capacity_compare_data(
+        [(solved_record, "base"), (solved_variant, "more wind")], None, "installed"
+    )
+
+    categories = payload.data["categories"]
+    # The reference's carriers lead, by its own value; solar, which only the
+    # variant holds, comes after them.
+    assert categories[:3] == ["gas", "wind", "battery"]
+    assert categories[-1] == "solar"
+    series = {
+        s["name"]: dict(zip(categories, s["data"], strict=True))
+        for s in payload.data["series"]
+    }
+    assert list(series) == ["base", "more wind"]
+    assert series["base"]["solar"] == 0
+    assert series["more wind"]["battery"] == 0
+    assert series["more wind"]["wind"] - series["base"]["wind"] == pytest.approx(0.03)
+    assert payload.summary["reference"] == "base"
+    assert payload.summary["deltas_gw"]["more wind"]["wind"] == pytest.approx(0.03)
+    assert set(payload.summary["totals_gw"]) == {"base", "more wind"}
+    draw("grouped_bars", payload.data)
+
+
+def test_capacity_compare_refuses_optimal_with_an_unsolved_member(
+    solved_record: Path, unsolved_variant: Path
+) -> None:
+    with pytest.raises(ChartDataError, match="more wind"):
+        capacity_compare_data(
+            [(solved_record, "base"), (unsolved_variant, "more wind")], None, "optimal"
+        )
+
+
+def test_capacity_compare_names_the_network_missing_a_bus_carrier(
+    solved_record: Path, solved_variant: Path
+) -> None:
+    with pytest.raises(ChartDataError, match="base has no heat buses"):
+        capacity_compare_data(
+            [(solved_record, "base"), (solved_variant, "more wind")],
+            "heat",
+            "installed",
+        )
+
+
+def test_cost_compare_keeps_a_carrier_of_size_in_any_network(
+    solved_record: Path, solved_variant: Path
+) -> None:
+    payload = cost_compare_data(
+        [(solved_record, "base"), (solved_variant, "more wind")]
+    )
+
+    assert payload.data["scenarios"] == ["base", "more wind"]
+    components = {c["name"]: c["data"] for c in payload.data["components"]}
+    assert all(len(values) == 2 for values in components.values())
+    # Solar costs only the variant; it is kept apart and reads zero for the base.
+    assert components["solar"][0] == 0
+    assert components["solar"][1] > 0
+    assert components["gas"][0] > 0
+    totals = payload.summary["totals_bn_eur"]
+    assert totals["base"] > 0
+    assert totals["more wind"] > 0
+    assert payload.summary["reference"] == "base"
+    assert payload.summary["deltas_bn_eur"]["more wind"] == pytest.approx(
+        totals["more wind"] - totals["base"], abs=1e-3
+    )
+    assert not set(payload.summary["other_carriers"]) & set(components)
+    draw("cost_breakdown", payload.data)
+
+
+def test_cost_compare_refuses_an_unsolved_member(
+    solved_record: Path, unsolved_variant: Path
+) -> None:
+    with pytest.raises(ChartDataError, match="more wind"):
+        cost_compare_data([(solved_record, "base"), (unsolved_variant, "more wind")])
 
 
 def test_flow_edges_name_a_bus_own_members_by_their_role() -> None:

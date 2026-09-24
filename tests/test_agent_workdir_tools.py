@@ -12,6 +12,7 @@ from pydantic_ai.models.test import TestModel
 
 from agent import tools, workdir
 from agent.executor import ExecResult, LocalExecutor, SandboxBusyError
+from agent.figure_tools import attach_figure_impl
 from agent.interview import project_instructions_text
 from agent.schemas import ArmedMonitor, ExecConfig, MonitorContext, ProjectDirInfo
 from agent.tools import TurnDeps
@@ -864,13 +865,13 @@ async def test_query_network_posts_sql_and_returns_rows(deps: TurnDeps) -> None:
 
 async def test_attach_figure_missing_file_is_retryable(deps: TurnDeps) -> None:
     with pytest.raises(ModelRetry):
-        await workdir.attach_figure_impl(deps, "missing.png", "Chart")
+        await attach_figure_impl(deps, "missing.png", "Chart")
 
 
 @pytest.mark.parametrize("bad_path", ["../escape.png", "/etc/passwd"])
 async def test_attach_figure_rejects_escapes(deps: TurnDeps, bad_path: str) -> None:
     with pytest.raises(ModelRetry):
-        await workdir.attach_figure_impl(deps, bad_path, "Chart")
+        await attach_figure_impl(deps, bad_path, "Chart")
 
 
 @respx.mock

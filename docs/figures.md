@@ -11,11 +11,16 @@ with a fresh context: run id, primary scenario, an optional free-text request,
 and the study framing rendered from `specs.yaml` (question, extraction,
 carriers, scenarios, emissions_target). The analyst writes pandas/pypsa scripts
 and runs them in the checkout with `run_python`, reads the printed JSON, and
-calls `draw_figure(kind, data, name, caption)`. That posts to
-`POST /agent/figures/draw`, where a fixed backend template lays the chart out
-as a `figure.json`, the validator checks it, and it is stored for the session.
-The client binds the stored spec at render time: carrier colours, display names,
-tooltips, the card height, and map registration. So there are three layers:
+calls `draw_figure(kind, data, name, title, caption)`. That posts to
+`POST /agent/project-figures/draw`, where a fixed backend template lays the
+chart out as a `figure.json`, the validator checks it, and it is stored as a
+project figure bundle under `.pypsa-app/figures/<id>/` (an empty `generate.py`,
+`meta.json` with `regenerable: false`, the anchor `name` and the draw kind), the
+same shape `create_figure` writes, so chat and the report reference it by one
+`::figure{id="..."}` directive and the human Regenerate pill knows there is no
+script to rerun. The client binds the stored spec at render time: carrier
+colours, display names, tooltips, the card height, and map registration. So
+there are three layers:
 
 | Layer | Where | What decides |
 |---|---|---|
@@ -25,8 +30,13 @@ tooltips, the card height, and map registration. So there are three layers:
 
 The analyst never writes an ECharts option for the standard charts. Only
 `fig-extra` (a chart the user asked for that no template fits) is free-form,
-written as a `figure.json` and attached with `attach_figure`; the guide it
-follows is `src/agent/figure_guide.py`.
+written as a `figure.json` and stored with `attach_figure(path, name, title,
+caption)`, a scriptless bundle like a drawn one; the guide it follows is
+`src/agent/figure_guide.py`. The report writer lists a session's bundles over
+`GET /agent/project-figures` (each with its anchor and directive) and pastes
+the directive line after the slot's anchor; the referee accepts a required
+figure only as a `::figure`/`::plot` line whose id names a bundle of the
+project, never a markdown image.
 
 ## Network figures without a run
 
@@ -45,16 +55,30 @@ results analyst's charts:
 |---|---|---|---|
 | `conversion_graph` | `conversion_graph` | `net-structure` | no |
 | `capacity_bars` | `grouped_bars` (brownfield, plus model investment once solved; `colour_by: category`) | `net-capacity` | no |
-| `capacity_map` | `capacity_map` | `net-capacity-map` | no |
+| `capacity_map` | `capacity_map` | `net-capacity-map` | no (on request only: the workspace's map lens shows it live) |
 | `energy_flows` | `sankey` | `net-energy-flows` | yes |
 | `dispatch` | `energy_balance` (auto-resampled to stay under 4000 snapshots) | `net-dispatch` | yes |
 | `cost_treemap` | `cost_treemap` | `net-extra` | yes |
+| `cost_bars` | `cost_breakdown` (one stack, a block per carrier) | `net-extra` | yes |
+
+One chart over several networks goes through `POST /agent/networks/figures/compare`
+(2 to 8 network ids, the first the reference, labelled by the rows' names with
+an id tag where two share one):
+
+| kind | template | anchor | needs results |
+|---|---|---|---|
+| `capacity_compare` | `grouped_bars` (one series per network, reference first) | `net-capacity` | no (`optimal` needs every network solved) |
+| `cost_compare` | `cost_breakdown` (one stack per network, a carrier kept apart when it is of size in any of them) | `net-cost` | yes, every network |
 
 Every draw returns the figure reference plus a small `summary` (the totals
 and top carriers the chart was drawn from) and `notes` (what was folded or
 dropped); the analyst quotes the summary, never its memory. The `net-*` anchors
 keep clear of the results analyst's `fig-*`, since a handed-over session holds
-both. For a chart no kind fits, `POST /agent/networks/statistics` answers
+both; the report writer maps them onto its slots when no `fig-*` chart exists
+(`net-capacity-map` -> `fig-capacity-map`, `net-energy-flows` ->
+`fig-energy-flows`, `net-dispatch` -> `fig-dispatch-weeks`, `net-cost` or a
+cost comparison -> `fig-result`). For a chart no kind fits,
+`POST /agent/networks/statistics` answers
 `n.statistics` by name (with an app-side `resample` and a size cap) and the
 analyst draws the numbers with `draw_figure`, which no longer needs the
 checkout unless a `regions_file` is passed.

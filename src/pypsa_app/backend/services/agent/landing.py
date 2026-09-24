@@ -7,7 +7,10 @@ what the Context tab mirrors, and `project_networks` is also what the agent's
 `GET /agent/networks` lists, so the model and the observer read one summary.
 `solved` is read off the record's output frames per call (pypsa's own
 `objective` never survives the record round trip), a directory open per
-network.
+network. `new_since_reply` marks a network added after the session's last
+completed reply, so the main agent can notice an import mid-conversation;
+nothing is new on a first turn, and the agent's own `GET /agent/networks`
+(no session) never sets it.
 """
 
 from __future__ import annotations
@@ -16,14 +19,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypedDict
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
-from pypsa_app.backend.models import Network
+from pypsa_app.backend.models import AgentMessage, Network
 from pypsa_app.backend.services.agent.artifacts import SPECS, peek_session_artifact
 from pypsa_app.backend.services.record import has_results
 
 if TYPE_CHECKING:
     import uuid
+    from datetime import datetime
 
     from sqlalchemy.orm import Session
 
@@ -50,6 +54,8 @@ class ProjectNetworkInfo(TypedDict):
     # The record's host path, None once it has gone from disk; the sandbox
     # mounts it read-only for figure scripts.
     record_path: str | None
+    # Added after the session's last completed reply (see the module doc).
+    new_since_reply: bool
 
 
 @dataclass(frozen=True)
@@ -84,9 +90,16 @@ def _facet_names(facets: Any, key: str) -> list[str]:
     return []
 
 
-def network_info(network: Network) -> ProjectNetworkInfo:
-    """One network's summary, the row's metadata plus the record's solved flag."""
+def network_info(
+    network: Network, *, since: datetime | None = None
+) -> ProjectNetworkInfo:
+    """One network's summary, the row's metadata plus the record's solved flag.
+
+    `since` is the session's last reply time; a network created after it is
+    marked new. None (no session, or none replied yet) marks nothing.
+    """
     missing = network.record_missing
+    added = network.created_at
     return ProjectNetworkInfo(
         id=str(network.id),
         name=network.name or "",
@@ -98,22 +111,42 @@ def network_info(network: Network) -> ProjectNetworkInfo:
         created_at=network.created_at.isoformat() if network.created_at else None,
         record_missing=missing,
         record_path=None if missing else str(network.record_path),
+        new_since_reply=since is not None and added is not None and added > since,
     )
 
 
-def project_networks(db: Session, project: Project) -> list[ProjectNetworkInfo]:
-    """Every network of `project`, oldest first."""
+def project_networks(
+    db: Session, project: Project, *, since: datetime | None = None
+) -> list[ProjectNetworkInfo]:
+    """Every network of `project`, oldest first, those after `since` marked new."""
     rows = db.scalars(
         select(Network)
         .where(Network.project_id == project.id)
         .order_by(Network.created_at, Network.id)
     ).all()
-    return [network_info(row) for row in rows]
+    return [network_info(row, since=since) for row in rows]
+
+
+def last_reply_at(db: Session, session_id: uuid.UUID) -> datetime | None:
+    """When the session's latest completed assistant reply ended, None before
+    any did. The turn's own streaming row is excluded by status; a row that
+    never streamed (created complete) counts from its creation."""
+    ended = func.coalesce(AgentMessage.completed_at, AgentMessage.created_at)
+    return db.scalar(
+        select(ended)
+        .where(
+            AgentMessage.session_id == session_id,
+            AgentMessage.role == "assistant",
+            AgentMessage.status != "streaming",
+        )
+        .order_by(ended.desc())
+        .limit(1)
+    )
 
 
 def landing_state(db: Session, project: Project, session_id: uuid.UUID) -> LandingState:
     """The project's networks and the session's specs text, as a turn starts."""
     return LandingState(
-        networks=project_networks(db, project),
+        networks=project_networks(db, project, since=last_reply_at(db, session_id)),
         specs=peek_session_artifact(project, session_id, SPECS),
     )

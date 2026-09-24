@@ -1,5 +1,6 @@
 """check_report: the report.md contract, five sections filled as bullets."""
 
+from collections.abc import Callable
 from pathlib import Path
 
 from pypsa_app.backend.referee.report import (
@@ -20,12 +21,19 @@ def _write(sdir: Path, text: str) -> None:
 
 
 def check_report(
-    sdir: Path, stage: Stage, knowledge_root: Path | None = None
+    sdir: Path,
+    stage: Stage,
+    knowledge_root: Path | None = None,
+    resolver: Callable[[str], bool] | None = None,
 ) -> Verdict:
     """The oracle over a session dir's report.md, the shape these tests grew
-    up with: the text comes off the file, figure embeds resolve under sdir."""
+    up with: the text comes off the file; `resolver` says which `::figure`
+    ids name a bundle (None keeps the figure check format-only)."""
     return check_report_text(
-        (sdir / "report.md").read_text(), stage, knowledge_root, session_dir=sdir
+        (sdir / "report.md").read_text(),
+        stage,
+        knowledge_root,
+        figure_resolver=resolver,
     )
 
 
@@ -60,10 +68,12 @@ def test_scaffold_has_all_contract_headings_and_anchors() -> None:
             assert para.anchor in text
 
 
-def test_scaffold_directs_figures_to_attach_figure_not_a_plots_path() -> None:
+def test_scaffold_directs_figures_to_the_directive_not_an_image_or_plots_path() -> None:
     text = report_scaffold()
 
-    assert "attach_figure" in text
+    assert "::figure" in text
+    assert "attach_figure" not in text
+    assert "![" not in text
     assert "plots/" not in text
 
 
@@ -109,12 +119,8 @@ def test_deleted_anchor_over_kept_prose_warns_not_fails(tmp_path: Path) -> None:
     assert "prose-missing" not in fail_codes
 
 
-def _figure_file(sdir: Path, name: str) -> str:
-    """Write an empty figure file under sdir/figures/<name>/figure.png."""
-    fig_dir = sdir / "figures" / name
-    fig_dir.mkdir(parents=True)
-    (fig_dir / "figure.png").write_bytes(b"")
-    return f"figures/{name}/figure.png"
+FIGURE_ID = "0123456789abcdef0123456789abcdef"
+FIGURE_LINE = f'::figure{{id="{FIGURE_ID}"}}'
 
 
 def _filled_bullets(anchor: str, n: int, prefix: str) -> str:
@@ -138,11 +144,10 @@ def _pre_bundle_report(tmp_path: Path) -> str:
     )
 
 
-def _with_energy_flows(tmp_path: Path, text: str) -> str:
-    src = _figure_file(tmp_path, "1-energy_flows")
+def _with_energy_flows(tmp_path: Path, text: str, line: str = FIGURE_LINE) -> str:
     return text.replace(
         "<!-- z:fig-energy-flows -->\n",
-        f"<!-- z:fig-energy-flows -->\n![flows]({src})\n",
+        f"<!-- z:fig-energy-flows -->\n{line}\n",
     )
 
 
@@ -158,6 +163,46 @@ def test_matching_figure_satisfies_required_figure_at_post_oracle(
     assert "figure-energy-flows" in ok_codes
     fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
     assert "figure-energy-flows" not in fail_codes
+    # A directive line is a figure, not prose: it never trips bullets-only.
+    assert "bullets-only" not in fail_codes
+
+
+def test_plot_directive_satisfies_a_due_figure(tmp_path: Path) -> None:
+    line = '::plot{kind="capacity_bars" network="n1"}'
+    _write(tmp_path, _with_energy_flows(tmp_path, _pre_bundle_report(tmp_path), line))
+
+    verdict = check_report(tmp_path, "post-oracle", resolver=lambda _fid: False)
+
+    ok_codes = [f.code for f in verdict.findings if f.level == "pass"]
+    assert "figure-energy-flows" in ok_codes
+
+
+def test_figure_directive_with_a_resolver_checks_the_id(tmp_path: Path) -> None:
+    """With a resolver, a `::figure` satisfies its slot only when its id
+    names a bundle of the project; an unknown id fails, saying so."""
+    _write(tmp_path, _with_energy_flows(tmp_path, _pre_bundle_report(tmp_path)))
+
+    known = check_report(tmp_path, "post-oracle", resolver=lambda fid: fid == FIGURE_ID)
+    unknown = check_report(tmp_path, "post-oracle", resolver=lambda _fid: False)
+
+    assert "figure-energy-flows" in [
+        f.code for f in known.findings if f.level == "pass"
+    ]
+    failed = [f for f in unknown.findings if f.level == "fail"]
+    assert "figure-energy-flows" in [f.code for f in failed]
+    msg = next(f.msg for f in failed if f.code == "figure-energy-flows")
+    assert "names no figure of this project" in msg
+
+
+def test_figure_directive_without_an_id_does_not_satisfy(tmp_path: Path) -> None:
+    line = '::figure{caption="flows"}'
+    _write(tmp_path, _with_energy_flows(tmp_path, _pre_bundle_report(tmp_path), line))
+
+    verdict = check_report(tmp_path, "post-oracle")
+
+    failed = {f.code: f.msg for f in verdict.findings if f.level == "fail"}
+    assert "figure-energy-flows" in failed
+    assert 'no id="..."' in failed["figure-energy-flows"]
 
 
 def test_no_figure_is_required_before_post_oracle(tmp_path: Path) -> None:
@@ -170,54 +215,21 @@ def test_no_figure_is_required_before_post_oracle(tmp_path: Path) -> None:
     assert all(sec.required_from == "post-oracle" for sec in SECTIONS if sec.figures)
 
 
-def test_figure_todo_instructs_embedding_under_the_figures_prefix() -> None:
-    """The scaffold's TODO must match how attach_figure's figure_id resolves:
-    session-relative under `figures/`, never the bare figure_id."""
+def test_figure_todo_instructs_a_directive_line() -> None:
+    """The scaffold's TODO names the `::figure` directive the report editor
+    renders, and carries no angle brackets: the editor's markdown parser
+    reads `<word>` inside an HTML comment as a tag and would show the
+    comment as prose."""
     fig = next(
         fig for sec in SECTIONS for fig in sec.figures if fig.id == "energy-flows"
     )
 
     todo = _figure_todo(fig)
 
-    assert "](figures/<figure_id>)" in todo
-
-
-def test_embed_in_the_todo_instructed_form_satisfies_the_figure_slot(
-    tmp_path: Path,
-) -> None:
-    """A model that follows the TODO literally embeds
-    `![...](figures/<figure_id>)` with attach_figure's own figure_id. That
-    embed must resolve against a real file under the session dir."""
-    figure_id = "1-energy_flows/figure.png"
-    fig_dir = tmp_path / "figures" / "1-energy_flows"
-    fig_dir.mkdir(parents=True)
-    (fig_dir / "figure.png").write_bytes(b"")
-
-    text = report_scaffold(title="Battery sizing for GB 2035")
-    text = text.replace(
-        "<!-- z:problem-statement -->\n",
-        _filled_bullets("<!-- z:problem-statement -->", 3, "problem"),
-    )
-    text = text.replace(
-        "<!-- z:modelling-ansatz -->\n",
-        _filled_bullets("<!-- z:modelling-ansatz -->", 4, "ansatz"),
-    )
-    text = text.replace(
-        "<!-- z:policy-context -->\n",
-        _filled_bullets("<!-- z:policy-context -->", 3, "policy"),
-    )
-    text = text.replace(
-        "<!-- z:fig-energy-flows -->\n",
-        f"<!-- z:fig-energy-flows -->\n![flows](figures/{figure_id})\n",
-    )
-    _write(tmp_path, text)
-
-    verdict = check_report(tmp_path, "post-oracle")
-
-    ok_codes = [f.code for f in verdict.findings if f.level == "pass"]
-    fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
-    assert "figure-energy-flows" in ok_codes
-    assert "figure-energy-flows" not in fail_codes
+    assert "::figure" in todo
+    assert "<" not in todo
+    assert ">" not in todo
+    assert "TODO(energy-flows)" in todo
 
 
 def test_missing_anchor_figures_fail_even_with_an_unrelated_embed_present(
@@ -272,41 +284,19 @@ def test_repair_on_clean_scaffold_is_a_noop(tmp_path: Path) -> None:
     assert "repair" in ok_codes
 
 
-def test_embed_escaping_session_dir_is_unsatisfied_and_leaks_no_path(
-    tmp_path: Path,
-) -> None:
-    sdir = tmp_path / "session"
-    sdir.mkdir()
-    outside = tmp_path / "secret"
-    outside.mkdir()
-    (outside / "figure.png").write_bytes(b"")
+def test_image_embed_does_not_satisfy_a_due_figure(tmp_path: Path) -> None:
+    """A markdown image is prose to the report editor, never a chart: the
+    slot stays unsatisfied and the finding says to paste the directive."""
+    line = "![flows](figures/0123456789abcdef0123456789abcdef.json)"
+    _write(tmp_path, _with_energy_flows(tmp_path, _pre_bundle_report(tmp_path), line))
 
-    text = report_scaffold(title="Battery sizing for GB 2035")
-    text = text.replace(
-        "<!-- z:problem-statement -->\n",
-        _filled_bullets("<!-- z:problem-statement -->", 3, "problem"),
-    )
-    text = text.replace(
-        "<!-- z:modelling-ansatz -->\n",
-        _filled_bullets("<!-- z:modelling-ansatz -->", 4, "ansatz"),
-    )
-    text = text.replace(
-        "<!-- z:policy-context -->\n",
-        _filled_bullets("<!-- z:policy-context -->", 3, "policy"),
-    )
-    text = text.replace(
-        "<!-- z:fig-energy-flows -->\n",
-        "<!-- z:fig-energy-flows -->\n![x](../secret/figure.png)\n",
-    )
-    _write(sdir, text)
-
-    verdict = check_report(sdir, "post-oracle")
+    verdict = check_report(tmp_path, "post-oracle")
 
     ok_codes = [f.code for f in verdict.findings if f.level == "pass"]
     assert "figure-energy-flows" not in ok_codes
-    for finding in verdict.findings:
-        assert str(tmp_path) not in finding.msg
-        assert str(outside) not in finding.msg
+    failed = {f.code: f.msg for f in verdict.findings if f.level == "fail"}
+    assert "markdown image embed" in failed["figure-energy-flows"]
+    assert "::figure" in failed["figure-energy-flows"]
 
 
 def test_results_prose_ahead_of_incomplete_earlier_section_fails_fill_order(
@@ -323,6 +313,63 @@ def test_results_prose_ahead_of_incomplete_earlier_section_fails_fill_order(
 
     fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
     assert "fill-order" in fail_codes
+
+
+def test_results_prose_with_one_policy_opt_out_bullet_passes_fill_order(
+    tmp_path: Path,
+) -> None:
+    """A session the user brought a network to: no policy frames it, and the
+    report still carries Results. One plain opt-out bullet completes Policy
+    Context, so the fill-order gate never binds on a missing policy."""
+    text = report_scaffold(title="The user's own GB network")
+    text = text.replace(
+        "<!-- z:problem-statement -->\n",
+        _filled_bullets("<!-- z:problem-statement -->", 3, "problem"),
+    )
+    text = text.replace(
+        "<!-- z:modelling-ansatz -->\n",
+        _filled_bullets("<!-- z:modelling-ansatz -->", 4, "ansatz"),
+    )
+    text = text.replace(
+        "<!-- z:policy-context -->\n",
+        "<!-- z:policy-context -->\n- No policy target or rule frames this session.\n",
+    )
+    text = text.replace(
+        "<!-- z:results-policy-read -->\n",
+        _filled_bullets("<!-- z:results-policy-read -->", 1, "headline"),
+    )
+    _write(tmp_path, text)
+
+    verdict = check_report(tmp_path, "scoping")
+
+    fail_codes = [f.code for f in verdict.findings if f.level == "fail"]
+    assert "fill-order" not in fail_codes
+    assert not verdict.failed
+
+
+def test_results_prose_with_empty_policy_context_still_fails_fill_order(
+    tmp_path: Path,
+) -> None:
+    text = report_scaffold(title="The user's own GB network")
+    text = text.replace(
+        "<!-- z:problem-statement -->\n",
+        _filled_bullets("<!-- z:problem-statement -->", 3, "problem"),
+    )
+    text = text.replace(
+        "<!-- z:modelling-ansatz -->\n",
+        _filled_bullets("<!-- z:modelling-ansatz -->", 4, "ansatz"),
+    )
+    text = text.replace(
+        "<!-- z:results-policy-read -->\n",
+        _filled_bullets("<!-- z:results-policy-read -->", 1, "headline"),
+    )
+    _write(tmp_path, text)
+
+    verdict = check_report(tmp_path, "scoping")
+
+    fill = [f for f in verdict.findings if f.code == "fill-order"]
+    assert [f.level for f in fill] == ["fail"]
+    assert "## Policy Context" in fill[0].msg
 
 
 def test_policy_jargon_in_visible_text_fails_registry_jargon(tmp_path: Path) -> None:

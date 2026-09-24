@@ -412,6 +412,23 @@ def test_marginal_price_option_has_no_title(dispatched: Dispatched) -> None:
     assert body["option"]["series"][0]["name"] == "AC"
 
 
+def test_a_timestamp_axis_encodes_each_datum_as_a_step_value_pair(
+    dispatched: Dispatched,
+) -> None:
+    """ECharts ignores `xAxis.data` on a time axis and reads a bare scalar
+    datum as both x and y, so every series datum is its own `[step, value]`
+    pair there and the axis carries no `data`."""
+    body = dispatched.solved.render("marginal_price", bus_carrier="AC")
+    option = body["option"]
+    assert option["xAxis"] == {"type": "time"}
+    steps = [row[0] for row in body["frame"]["rows"]]
+    values = [row[1] for row in body["frame"]["rows"]]
+    assert option["series"][0]["data"] == [
+        list(pair) for pair in zip(steps, values, strict=True)
+    ]
+    assert steps[0].startswith("2")
+
+
 def test_marginal_price_automatic_step_gives_per_snapshot_buckets(
     dispatched: Dispatched,
 ) -> None:
@@ -505,6 +522,12 @@ def test_a_non_timestamp_axis_renders_position_labels(
 
     price = plots.render("marginal_price", bus_carrier="AC")
     assert [row[0] for row in price["frame"]["rows"]] == [str(i) for i in range(6)]
+    # A category axis keeps its labels as `data`, its series a bare value list.
+    assert price["option"]["xAxis"] == {
+        "type": "category",
+        "data": [str(i) for i in range(6)],
+    }
+    assert all(not isinstance(v, list) for v in price["option"]["series"][0]["data"])
 
 
 # --- automatic_step (pure unit) --------------------------------------------

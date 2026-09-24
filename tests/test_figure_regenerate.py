@@ -278,6 +278,24 @@ def test_route_404s_an_unknown_bundle(app: FastAPI, db: Session) -> None:
     assert res.status_code == 404
 
 
+def test_route_422s_a_bundle_the_app_drew_without_a_script(
+    app: FastAPI, db: Session
+) -> None:
+    """An app-drawn chart has an empty generate.py and `regenerable` False:
+    the route refuses before queuing, naming why."""
+    owner = add_user(db)
+    project = add_project(db, owner)
+    figure_id = create_bundle(
+        project, figure_json=VALID_FIGURE_JSON, script="", meta=_meta()
+    )
+    authenticate_as(app, owner)
+
+    res = TestClient(app).post(f"/projects/{project.id}/figures/{figure_id}/regenerate")
+
+    assert res.status_code == 422, res.text
+    assert "no script" in res.json()["detail"]
+
+
 def test_route_is_403_for_a_viewer(app: FastAPI, db: Session) -> None:
     owner = add_user(db)
     project = add_project(db, owner)

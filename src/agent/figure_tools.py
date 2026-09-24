@@ -3,9 +3,11 @@
 `create_figure`/`regenerate_figure` run a script through the sandbox (the
 project's network records mounted read-only) and hand its `figure.json`
 output to the project-figures back channel, which validates and stores it;
-`attach_figure` instead posts a project-dir `.png`/`.svg` straight through as
-a session-scoped chat figure, no script involved. All three need both an
-exec config and a project, the same gating as the other exec tools.
+`attach_chart_impl` posts a `figure.json` an analyst wrote by hand as a
+scriptless bundle the same way; `attach_figure` instead posts a project-dir
+`.png`/`.svg` straight through as a session-scoped chat figure, no script
+involved. All of them need both an exec config and a project, the same
+gating as the other exec tools.
 """
 
 import json
@@ -59,6 +61,59 @@ async def attach_figure_impl(
     if not response.is_success:
         # A 422 here carries one rejection finding per line (JSON path plus
         # fix), the figure.json validator's output verbatim.
+        raise ModelRetry(back_channel_error(response))
+    return json_dict(response)
+
+
+async def attach_chart_impl(
+    deps: TurnDeps,
+    path: str,
+    name: str,
+    title: str,
+    caption: str = "",
+    figure_id: str | None = None,
+) -> dict[str, Any]:
+    """Post a project-dir `figure.json` as a scriptless project figure bundle.
+
+    `name` is the report anchor the chart belongs at, recorded on the
+    bundle; `figure_id` names a bundle of this project to replace in place,
+    the edit path for a revised chart. Returns the bundle reference, the
+    `::figure` directive included.
+    """
+    _, root = await _require_project_dir(deps)
+    target = _safe_path(root, path)
+    if target.suffix.lower() != ".json":
+        msg = (
+            f"{path!r} is not a figure.json; a report chart is a figure.json, "
+            "a static image goes through attach_figure"
+        )
+        raise ModelRetry(msg)
+    try:
+        data = target.read_bytes()
+    except OSError as e:
+        msg = f"Could not read {path!r}: {e}"
+        raise ModelRetry(msg) from e
+    try:
+        if figure_id is None:
+            meta = {"title": title, "caption": caption, "anchor": name}
+            response = await deps.http.post(
+                f"{deps.app_base_url}/api/v1/agent/project-figures",
+                headers=_headers(deps),
+                data={"script": "", "meta": json.dumps(meta)},
+                files={"file": ("figure.json", data)},
+            )
+        else:
+            response = await deps.http.put(
+                f"{deps.app_base_url}/api/v1/agent/project-figures/{figure_id}",
+                headers=_headers(deps),
+                files={"file": ("figure.json", data)},
+            )
+    except httpx.HTTPError as e:
+        msg = f"Could not attach the chart: {e}"
+        raise ModelRetry(msg) from e
+    if not response.is_success:
+        # A 422 carries one rejection finding per line (JSON path plus fix),
+        # the figure.json validator's output verbatim.
         raise ModelRetry(back_channel_error(response))
     return json_dict(response)
 
@@ -127,7 +182,14 @@ async def regenerate_figure_impl(deps: TurnDeps, figure_id: str) -> dict[str, An
         raise ModelRetry(msg) from e
     if not detail_response.is_success:
         raise ModelRetry(back_channel_error(detail_response))
-    script = json_dict(detail_response)["script"]
+    detail = json_dict(detail_response)
+    if not detail.get("meta", {}).get("regenerable", True):
+        msg = (
+            f"figure {figure_id} was drawn by the app from its network data and "
+            "has no script to rerun; draw it again instead"
+        )
+        raise ModelRetry(msg)
+    script = detail["script"]
 
     result = await run_figure_script(
         deps.executor, script=script, exec_config=exec_config, project=deps.project

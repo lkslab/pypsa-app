@@ -2,6 +2,7 @@
 
 import json
 import logging
+from pathlib import Path
 from typing import Any, NotRequired, TypedDict, cast
 
 import pandas as pd
@@ -9,6 +10,7 @@ import pandas as pd
 from pypsa_app.backend.cache import cache
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.services.networks.load import load_network_service
+from pypsa_app.backend.services.record import has_results
 from pypsa_app.backend.settings import settings
 from pypsa_app.backend.utils.errors import sanitize_task_error
 from pypsa_app.backend.utils.serializers import SerializedDataFrame, serialize_df
@@ -20,6 +22,41 @@ class StatisticResampleError(DomainError):
     """`resample` asked of a statistic that has no time axis."""
 
     status_code = 422
+
+
+class NoResultsError(DomainError):
+    """A results-based statistic asked of a network that was never solved."""
+
+    status_code = 422
+
+
+# The statistics an unsolved network answers: they read the installed
+# capacities, inputs, and nothing off the solve. Everything else reads the
+# dispatch or the optimised capacities, which an unsolved network lacks, and
+# comes back as a table of missing values rather than an error, so it is
+# refused up front.
+RESULT_FREE_STATISTICS: frozenset[str] = frozenset(
+    {"installed_capacity", "installed_capex"}
+)
+
+
+def require_results(record_paths: list[str], statistic: str) -> None:
+    """Refuse `statistic` when one of the records holds no optimisation results.
+
+    Read off the records, not the built networks: pypsa's own `is_solved`
+    hangs on `objective`, which never survives the record round trip.
+    """
+    if statistic in RESULT_FREE_STATISTICS:
+        return
+    unsolved = [p for p in record_paths if not has_results(Path(p))]
+    if unsolved:
+        which = "the network" if len(record_paths) == 1 else f"{len(unsolved)} networks"
+        msg = (
+            f"{statistic} needs optimisation results and {which} carries none: "
+            "it was never solved. Only installed_capacity and installed_capex "
+            "can be read off an unsolved network."
+        )
+        raise NoResultsError(msg)
 
 
 def get_statistics(
@@ -34,8 +71,9 @@ def get_statistics(
     axis of a per-snapshot statistic (`aggregate_time=False`), averaging
     each bin, so a caller bounded in what it can carry gets a coarser
     series instead of the full one. Refused on a statistic without a
-    time axis.
+    time axis, and on a results-based statistic of an unsolved network.
     """
+    require_results(record_paths, statistic)
     service = load_network_service(record_paths, use_cache=True)
     stats_data = getattr(service.n.statistics, statistic)(**parameters)
     if resample:
@@ -105,6 +143,7 @@ def get_plot(
     record_paths: list[str], statistic: str, plot_type: str, parameters: dict[str, Any]
 ) -> dict[str, Any]:
     """Generate plot from network records (handles single or multiple networks)"""
+    require_results(record_paths, statistic)
     service = load_network_service(record_paths, use_cache=True)
     service.sanitize_carriers_inplace()
 

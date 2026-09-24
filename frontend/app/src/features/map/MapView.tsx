@@ -10,6 +10,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Map as MaplibreMap } from "maplibre-gl"
 import { MapboxOverlay, type MapboxOverlayProps } from "@deck.gl/mapbox"
 import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { errorMessage, type MapFrameSteps } from "@/lib/api/client"
 import {
@@ -73,6 +74,7 @@ import {
 } from "./time"
 import { MapToolbar } from "./toolbar"
 import { basemapStyle } from "./use-basemap"
+import { webgl2Available } from "./webgl"
 
 type ClickHandler = NonNullable<MapboxOverlayProps["onClick"]>
 type HoverHandler = NonNullable<MapboxOverlayProps["onHover"]>
@@ -104,6 +106,9 @@ function resolveThemeColor(varName: string): string {
 // metric) is keyed by the same edge index as "edges" - hover and click treat
 // it identically to a pick on the edge line itself. Pure, so it lives at
 // module scope rather than being reallocated as a closure every render.
+const NO_WEBGL2 =
+  "The map needs WebGL2, which this browser has turned off. Restart the browser or enable graphics acceleration."
+
 function isEdgeLayer(id: string | undefined): boolean {
   return id === "edges" || id === "flows"
 }
@@ -545,6 +550,10 @@ export default function MapView({ networkId }: { networkId: string }) {
   const mapRef = useRef<MaplibreMap | null>(null)
   const overlayRef = useRef<MapboxOverlay | null>(null)
   const [mapReady, setMapReady] = useState(false)
+  // Why the map could not be built at all: no WebGL2 in this browser, or a
+  // constructor failure. Rendered in the map's place instead of escaping to
+  // the shell's error boundary, which would take the whole tab with it.
+  const [mapFailure, setMapFailure] = useState<string | null>(null)
 
   const [hover, setHover] = useState<HoverState | null>(null)
   const hoverCardRef = useRef<HTMLDivElement>(null)
@@ -577,16 +586,28 @@ export default function MapView({ networkId }: { networkId: string }) {
   // the body below builds a new one.
   useEffect(() => {
     if (!containerRef.current || !version) return
-    const map = new MaplibreMap({
-      container: containerRef.current,
-      style,
-      attributionControl: { compact: true },
-    })
-    // Swallowed, an offline user still gets the network drawn on the ground
-    // colour, tiles or no tiles.
-    map.on("error", () => {})
-    const overlay = new MapboxOverlay({ interleaved: false, layers: [] })
-    map.addControl(overlay)
+    if (!webgl2Available()) {
+      setMapFailure(NO_WEBGL2)
+      return
+    }
+    let map: MaplibreMap
+    let overlay: MapboxOverlay
+    try {
+      map = new MaplibreMap({
+        container: containerRef.current,
+        style,
+        attributionControl: { compact: true },
+      })
+      // Swallowed, an offline user still gets the network drawn on the ground
+      // colour, tiles or no tiles.
+      map.on("error", () => {})
+      overlay = new MapboxOverlay({ interleaved: false, layers: [] })
+      map.addControl(overlay)
+    } catch (e) {
+      setMapFailure(errorMessage(e))
+      return
+    }
+    setMapFailure(null)
     mapRef.current = map
     overlayRef.current = overlay
     setMapReady(true)
@@ -993,6 +1014,19 @@ export default function MapView({ networkId }: { networkId: string }) {
           {/* maplibre's stylesheet forces position relative on its container,
               which beats the absolute class, so size it explicitly. */}
           <div ref={containerRef} className="h-full w-full" />
+
+          {mapFailure && (
+            <div className="absolute inset-0 z-overlay flex items-center justify-center bg-background p-6">
+              <Alert variant="destructive" className="max-w-md">
+                <AlertDescription className="flex flex-col items-start gap-3">
+                  <span>{mapFailure}</span>
+                  <Button variant="outline" size="sm" onClick={() => setTabState({ view: "tables" })}>
+                    Show tables
+                  </Button>
+                </AlertDescription>
+              </Alert>
+            </div>
+          )}
 
           {mode === "lasso" && (
             <svg

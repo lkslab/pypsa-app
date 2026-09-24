@@ -44,6 +44,7 @@ from agent.registry import (
 )
 from agent.schemas import ExecConfig, KnowledgeConfig, ProjectDirInfo
 from agent.skills import STUDY_SKILL
+from agent.study_types import study_type_text
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.models import AgentSession
 from pypsa_app.backend.referee.verdict import Stage
@@ -180,8 +181,8 @@ def instructions_text(
     project sentence and the landing block (networks, specs, State); in the
     study it is the consultant identity, then the chat block for a session
     without a project or the project sentence and the interview method at
-    the study's stage for one with a project. The session's own instructions
-    close both.
+    the study's stage for one with a project. The tile the chat was opened
+    from, when one was, and then the session's own instructions close both.
     """
     info = _project_info(db, session, stage)
     project_block = (
@@ -206,6 +207,8 @@ def instructions_text(
             if project_block is not None:
                 blocks.append(project_block)
             blocks.append(study_text(stage))
+    if tile := study_type_text(session.study_type):
+        blocks.append(tile)
     if session.instructions:
         blocks.append(session.instructions)
     return "\n\n".join(block.strip("\n") for block in blocks) + "\n"
@@ -295,6 +298,7 @@ def _session_deps(
         project=project_info,
         knowledge=KnowledgeConfig(root=str(settings.knowledge_path)),
         active_skill=session.active_skill,
+        study_type=session.study_type,
     )
 
 

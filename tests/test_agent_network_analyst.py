@@ -36,8 +36,26 @@ from agent.schemas import ProjectDirInfo
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
 NETWORK_ID = "22222222-2222-2222-2222-222222222222"
 BASE = "http://app:8000/api/v1/agent"
-FIGURE_ID = "0123456789abcdef0123456789abcdef.json"
-UNSOLVED_SET = ["conversion_graph", "capacity_bars", "capacity_map"]
+FIGURE_ID = "0123456789abcdef0123456789abcdef"
+DIRECTIVE = f'::figure{{id="{FIGURE_ID}"}}'
+
+
+def _drawn(body: dict, **extra: object) -> dict[str, object]:
+    """A drawn figure's response: the bundle reference plus the anchor,
+    caption and kind the draw route echoes."""
+    return {
+        "figure_id": FIGURE_ID,
+        "project_id": PROJECT_ID,
+        "title": body["title"],
+        "directive": DIRECTIVE,
+        "anchor": body["name"],
+        "caption": body["caption"],
+        "kind": body["kind"],
+        **extra,
+    }
+
+
+UNSOLVED_SET = ["conversion_graph", "capacity_bars"]
 SOLVED_SET = [*UNSOLVED_SET, "energy_flows", "dispatch"]
 
 
@@ -63,6 +81,42 @@ def _mock_listing(*, solved: bool) -> respx.Route:
     )
 
 
+OTHER_ID = "33333333-3333-3333-3333-333333333333"
+
+
+def _mock_pair(*, other_solved: bool = True) -> respx.Route:
+    """Two networks: `mine` solved, `other` as asked."""
+    other = {**_listing(solved=other_solved)[0], "id": OTHER_ID, "name": "other"}
+    return respx.get(f"{BASE}/networks").mock(
+        return_value=httpx.Response(200, json=[*_listing(solved=True), other])
+    )
+
+
+def _mock_compare() -> respx.Route:
+    def respond(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        return httpx.Response(
+            201,
+            json=_drawn(
+                body,
+                networks=[
+                    {"id": i, "label": label, "solved": True}
+                    for i, label in zip(
+                        body["network_ids"], ["mine", "other"], strict=True
+                    )
+                ],
+                summary={
+                    "unit": "GW",
+                    "reference": "mine",
+                    "deltas_gw": {"other": {"wind": 2.5}},
+                },
+                notes=[],
+            ),
+        )
+
+    return respx.post(f"{BASE}/networks/figures/compare").mock(side_effect=respond)
+
+
 def _mock_specs(status: int = HTTPStatus.OK) -> respx.Route:
     body = {"name": "specs.yaml", "content": "schema_version: '1'\nkeys: {}\n"}
     return respx.get(f"{BASE}/artifacts/specs.yaml").mock(
@@ -81,15 +135,9 @@ def _mock_figures(*, refuse: set[str] = frozenset()) -> respx.Route:
             )
         return httpx.Response(
             201,
-            json={
-                "figure_id": FIGURE_ID,
-                "name": body["name"],
-                "caption": body["caption"],
-                "media_type": "application/json",
-                "kind": body["kind"],
-                "summary": {"unit": "GW", "totals_gw": {"wind": 12.5}},
-                "notes": [],
-            },
+            json=_drawn(
+                body, summary={"unit": "GW", "totals_gw": {"wind": 12.5}}, notes=[]
+            ),
         )
 
     return respx.post(f"{BASE}/networks/{NETWORK_ID}/figures").mock(side_effect=respond)
@@ -133,7 +181,7 @@ def _drain(deps: TurnDeps) -> list[tuple[str, dict]]:
     events = []
     while not deps.events.empty():
         event = deps.events.get_nowait()
-        if event[0] == "figure":
+        if event[0] == "custom-figure":
             events.append(event)
     return events
 
@@ -153,6 +201,7 @@ def _sweep(kinds: list[str], *, gaps: list[str] | None = None):
                 "draw_network_figure",
                 kind=kind,
                 name=f"net-{kind}",
+                title=kind.replace("_", " "),
                 caption=f"mine: {kind}",
                 quantity="optimal" if "solved" in str(messages[1]) else "installed",
             )
@@ -162,13 +211,14 @@ def _sweep(kinds: list[str], *, gaps: list[str] | None = None):
             info,
             "NetworkBrief",
             {
-                "network_id": NETWORK_ID,
-                "name": info_part["name"],
-                "solved": info_part["solved"],
+                "network_ids": [NETWORK_ID],
+                "names": [info_part["networks"][0]["name"]],
+                "solved": info_part["all_solved"],
                 "figures": [
                     {
                         "anchor": f"net-{kind}",
                         "figure_id": FIGURE_ID,
+                        "directive": DIRECTIVE,
                         "caption": f"mine: {kind}",
                     }
                     for kind in kinds
@@ -186,7 +236,7 @@ def _sweep(kinds: list[str], *, gaps: list[str] | None = None):
 
 
 @respx.mock
-async def test_an_unsolved_network_gets_the_three_structural_charts(
+async def test_an_unsolved_network_gets_the_two_structural_charts(
     deps: TurnDeps,
 ) -> None:
     _mock_specs()
@@ -194,7 +244,9 @@ async def test_an_unsolved_network_gets_the_three_structural_charts(
     figures = _mock_figures()
 
     with network_agent.override(model=FunctionModel(_sweep(UNSOLVED_SET))):
-        brief = await run_network_analyst(deps, network_id=NETWORK_ID, usage=RunUsage())
+        brief = await run_network_analyst(
+            deps, network_ids=[NETWORK_ID], usage=RunUsage()
+        )
 
     assert isinstance(brief, NetworkBrief)
     assert brief.solved is False
@@ -202,9 +254,11 @@ async def test_an_unsolved_network_gets_the_three_structural_charts(
     assert brief.headline_numbers == {"unit": "GW", "totals_gw": {"wind": 12.5}}
     posted = [json.loads(c.request.content)["kind"] for c in figures.calls]
     assert posted == UNSOLVED_SET
+    assert brief.figures[0].directive == DIRECTIVE
     events = _drain(deps)
-    assert [e[0] for e in events] == ["figure"] * 3
+    assert [e[0] for e in events] == ["custom-figure"] * 2
     assert events[0][1]["figure_id"] == FIGURE_ID
+    assert events[0][1]["directive"] == DIRECTIVE
 
 
 @respx.mock
@@ -216,13 +270,15 @@ async def test_a_solved_network_gets_the_flows_and_the_dispatch_too(
     figures = _mock_figures()
 
     with network_agent.override(model=FunctionModel(_sweep(SOLVED_SET))):
-        brief = await run_network_analyst(deps, network_id=NETWORK_ID, usage=RunUsage())
+        brief = await run_network_analyst(
+            deps, network_ids=[NETWORK_ID], usage=RunUsage()
+        )
 
     assert isinstance(brief, NetworkBrief)
     assert brief.solved is True
-    assert len(brief.figures) == 5
+    assert len(brief.figures) == 4
     assert [json.loads(c.request.content)["kind"] for c in figures.calls] == SOLVED_SET
-    assert len(_drain(deps)) == 5
+    assert len(_drain(deps)) == 4
 
 
 @respx.mock
@@ -241,7 +297,10 @@ async def test_a_solved_only_kind_is_refused_locally_on_an_unsolved_network(
             return _call("get_network")
         if calls["n"] == 2:
             return _call(
-                "draw_network_figure", kind="energy_flows", name="net-energy-flows"
+                "draw_network_figure",
+                kind="energy_flows",
+                name="net-energy-flows",
+                title="Energy flows",
             )
         seen["refusal"] = _last_part(
             messages, "draw_network_figure", ToolReturnPart
@@ -250,7 +309,7 @@ async def test_a_solved_only_kind_is_refused_locally_on_an_unsolved_network(
 
     with network_agent.override(model=FunctionModel(model_fn)):
         outcome = await run_network_analyst(
-            deps, network_id=NETWORK_ID, usage=RunUsage()
+            deps, network_ids=[NETWORK_ID], usage=RunUsage()
         )
 
     assert isinstance(outcome, NetworkFailure)
@@ -271,7 +330,10 @@ async def test_a_draw_before_get_network_is_refused(deps: TurnDeps) -> None:
         calls["n"] += 1
         if calls["n"] == 1:
             return _call(
-                "draw_network_figure", kind="conversion_graph", name="net-structure"
+                "draw_network_figure",
+                kind="conversion_graph",
+                name="net-structure",
+                title="Structure",
             )
         seen["refusal"] = _last_part(
             messages, "draw_network_figure", ToolReturnPart
@@ -279,7 +341,7 @@ async def test_a_draw_before_get_network_is_refused(deps: TurnDeps) -> None:
         return _final(info, "NetworkFailure", {"error": "nothing drawn"})
 
     with network_agent.override(model=FunctionModel(model_fn)):
-        await run_network_analyst(deps, network_id=NETWORK_ID, usage=RunUsage())
+        await run_network_analyst(deps, network_ids=[NETWORK_ID], usage=RunUsage())
 
     assert seen["refusal"] == {"error": "Call get_network first."}
 
@@ -298,7 +360,10 @@ async def test_a_refused_draw_is_retried_with_the_finding(deps: TurnDeps) -> Non
             return _call("get_network")
         if calls["n"] == 2:
             return _call(
-                "draw_network_figure", kind="capacity_map", name="net-capacity-map"
+                "draw_network_figure",
+                kind="capacity_map",
+                name="net-capacity-map",
+                title="Capacity map",
             )
         retry = _last_part(messages, "draw_network_figure", RetryPromptPart)
         seen["retry"] = retry.content if retry is not None else None
@@ -306,8 +371,8 @@ async def test_a_refused_draw_is_retried_with_the_finding(deps: TurnDeps) -> Non
             info,
             "NetworkBrief",
             {
-                "network_id": NETWORK_ID,
-                "name": "mine",
+                "network_ids": [NETWORK_ID],
+                "names": ["mine"],
                 "solved": False,
                 "gaps": ["capacity map: no bus has coordinates"],
                 "plain_summary": "A small network without coordinates.",
@@ -315,7 +380,9 @@ async def test_a_refused_draw_is_retried_with_the_finding(deps: TurnDeps) -> Non
         )
 
     with network_agent.override(model=FunctionModel(model_fn)):
-        brief = await run_network_analyst(deps, network_id=NETWORK_ID, usage=RunUsage())
+        brief = await run_network_analyst(
+            deps, network_ids=[NETWORK_ID], usage=RunUsage()
+        )
 
     assert isinstance(brief, NetworkBrief)
     assert brief.gaps == ["capacity map: no bus has coordinates"]
@@ -338,14 +405,16 @@ async def test_an_unknown_network_is_reported(deps: TurnDeps) -> None:
         return _final(info, "NetworkFailure", {"error": "not in this project"})
 
     with network_agent.override(model=FunctionModel(model_fn)):
-        outcome = await run_network_analyst(deps, network_id="nope", usage=RunUsage())
+        outcome = await run_network_analyst(
+            deps, network_ids=["nope"], usage=RunUsage()
+        )
 
     assert outcome == NetworkFailure(error="not in this project")
     assert seen["info"] == {"error": "network nope is not in this project"}
 
 
 async def test_an_empty_network_id_fails_without_a_model(deps: TurnDeps) -> None:
-    outcome = await run_network_analyst(deps, network_id="", usage=RunUsage())
+    outcome = await run_network_analyst(deps, network_ids=[""], usage=RunUsage())
 
     assert outcome == NetworkFailure(error="no network id given")
 
@@ -362,7 +431,7 @@ async def test_the_request_and_the_specs_frame_the_analyst(deps: TurnDeps) -> No
 
     with network_agent.override(model=FunctionModel(model_fn)):
         await run_network_analyst(
-            deps, network_id=NETWORK_ID, request="the cost split", usage=RunUsage()
+            deps, network_ids=[NETWORK_ID], request="the cost split", usage=RunUsage()
         )
 
     prompt = seen["prompt"]
@@ -381,7 +450,7 @@ async def test_an_unreadable_specs_leaves_the_framing_out(deps: TurnDeps) -> Non
         return _final(info, "NetworkFailure", {"error": "stop"})
 
     with network_agent.override(model=FunctionModel(model_fn)):
-        await run_network_analyst(deps, network_id=NETWORK_ID, usage=RunUsage())
+        await run_network_analyst(deps, network_ids=[NETWORK_ID], usage=RunUsage())
 
     assert "no specs readable" in seen["prompt"]
 
@@ -410,3 +479,219 @@ def test_the_instructions_name_every_kind_and_anchor() -> None:
         "net-extra",
     ]:
         assert anchor in NETWORK_INSTRUCTIONS
+
+
+# --- a set of networks --------------------------------------------------------
+
+
+def _set_sweep(comparisons: list[str], kinds: list[str]):
+    """A scripted analyst over two networks: get_network, the comparisons,
+    the reference's own kinds, then the brief."""
+    calls = {"n": 0}
+
+    def model_fn(messages, info: AgentInfo) -> ModelResponse:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return _call("get_network")
+        index = calls["n"] - 2
+        if index < len(comparisons):
+            kind = comparisons[index]
+            return _call(
+                "draw_comparison",
+                kind=kind,
+                name="net-capacity" if kind == "capacity_compare" else "net-cost",
+                title=kind.replace("_", " "),
+                caption=f"mine against other: {kind}",
+                quantity="optimal",
+            )
+        index -= len(comparisons)
+        if index < len(kinds):
+            kind = kinds[index]
+            return _call(
+                "draw_network_figure",
+                kind=kind,
+                name=f"net-{kind}",
+                title=kind,
+                caption=kind,
+            )
+        compared = _last_part(messages, "draw_comparison", ToolReturnPart).content
+        info_part = _last_part(messages, "get_network", ToolReturnPart).content
+        return _final(
+            info,
+            "NetworkBrief",
+            {
+                "network_ids": [NETWORK_ID, OTHER_ID],
+                "names": [n["name"] for n in info_part["networks"]],
+                "solved": info_part["all_solved"],
+                "figures": [],
+                "headline_numbers": compared["summary"],
+                "draft_bullets": ["Other holds 2.5 GW more wind than mine."],
+                "gaps": [],
+                "plain_summary": "Two networks.",
+            },
+        )
+
+    return model_fn
+
+
+@respx.mock
+async def test_a_set_is_compared_then_the_reference_is_charted(deps: TurnDeps) -> None:
+    _mock_specs()
+    _mock_pair()
+    compare = _mock_compare()
+    figures = _mock_figures()
+    comparisons = ["capacity_compare", "cost_compare"]
+    own = ["conversion_graph", "energy_flows", "dispatch"]
+
+    with network_agent.override(model=FunctionModel(_set_sweep(comparisons, own))):
+        brief = await run_network_analyst(
+            deps, network_ids=[NETWORK_ID, OTHER_ID], usage=RunUsage()
+        )
+
+    assert isinstance(brief, NetworkBrief)
+    assert brief.network_ids == [NETWORK_ID, OTHER_ID]
+    assert brief.names == ["mine", "other"]
+    assert brief.solved is True
+    assert brief.headline_numbers["deltas_gw"] == {"other": {"wind": 2.5}}
+    posted = [json.loads(c.request.content) for c in compare.calls]
+    assert [b["kind"] for b in posted] == comparisons
+    assert all(b["network_ids"] == [NETWORK_ID, OTHER_ID] for b in posted)
+    # The reference's own charts go to the reference alone.
+    assert [json.loads(c.request.content)["kind"] for c in figures.calls] == own
+    assert all(
+        str(c.request.url).endswith(f"/networks/{NETWORK_ID}/figures")
+        for c in figures.calls
+    )
+    assert len(_drain(deps)) == 5
+
+
+@respx.mock
+async def test_a_comparison_is_refused_locally_for_one_network_or_before_get_network(
+    deps: TurnDeps,
+) -> None:
+    _mock_specs()
+    _mock_listing(solved=True)
+    compare = _mock_compare()
+    seen: dict[str, object] = {}
+    calls = {"n": 0}
+
+    def model_fn(messages, info: AgentInfo) -> ModelResponse:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return _call(
+                "draw_comparison",
+                kind="capacity_compare",
+                name="net-capacity",
+                title="Capacity",
+            )
+        if calls["n"] == 2:
+            seen["early"] = _last_part(
+                messages, "draw_comparison", ToolReturnPart
+            ).content
+            return _call("get_network")
+        if calls["n"] == 3:
+            return _call(
+                "draw_comparison",
+                kind="capacity_compare",
+                name="net-capacity",
+                title="Capacity",
+            )
+        seen["alone"] = _last_part(messages, "draw_comparison", ToolReturnPart).content
+        return _final(info, "NetworkFailure", {"error": "stop"})
+
+    with network_agent.override(model=FunctionModel(model_fn)):
+        await run_network_analyst(deps, network_ids=[NETWORK_ID], usage=RunUsage())
+
+    assert seen["early"] == {"error": "Call get_network first."}
+    assert seen["alone"] == {
+        "error": "a comparison needs at least two networks; use draw_network_figure"
+    }
+    assert not compare.calls
+
+
+@respx.mock
+async def test_a_cost_comparison_is_refused_locally_with_an_unsolved_member(
+    deps: TurnDeps,
+) -> None:
+    _mock_specs()
+    _mock_pair(other_solved=False)
+    compare = _mock_compare()
+    seen: dict[str, object] = {}
+    calls = {"n": 0}
+
+    def model_fn(messages, info: AgentInfo) -> ModelResponse:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return _call("get_network")
+        if calls["n"] == 2:
+            return _call(
+                "draw_comparison", kind="cost_compare", name="net-cost", title="Cost"
+            )
+        seen["refusal"] = _last_part(
+            messages, "draw_comparison", ToolReturnPart
+        ).content
+        return _final(info, "NetworkFailure", {"error": "stop"})
+
+    with network_agent.override(model=FunctionModel(model_fn)):
+        await run_network_analyst(
+            deps, network_ids=[NETWORK_ID, OTHER_ID], usage=RunUsage()
+        )
+
+    assert seen["refusal"] == {
+        "error": "other not solved, so the cost comparison does not apply"
+    }
+    assert not compare.calls
+
+
+@respx.mock
+async def test_a_set_prompt_names_the_networks_and_the_reference(
+    deps: TurnDeps,
+) -> None:
+    _mock_specs()
+    _mock_pair()
+    seen: dict[str, str] = {}
+
+    def model_fn(messages, info: AgentInfo) -> ModelResponse:
+        seen["prompt"] = messages[0].parts[-1].content
+        return _final(info, "NetworkFailure", {"error": "stop"})
+
+    with network_agent.override(model=FunctionModel(model_fn)):
+        await run_network_analyst(
+            deps, network_ids=[NETWORK_ID, OTHER_ID], usage=RunUsage()
+        )
+
+    assert seen["prompt"].startswith(
+        f"Networks: {NETWORK_ID}, {OTHER_ID}\nReference: {NETWORK_ID}\n"
+    )
+
+
+@respx.mock
+async def test_a_missing_member_of_a_set_is_reported(deps: TurnDeps) -> None:
+    _mock_specs()
+    _mock_listing(solved=True)
+    seen: dict[str, object] = {}
+    calls = {"n": 0}
+
+    def model_fn(messages, info: AgentInfo) -> ModelResponse:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return _call("get_network")
+        seen["info"] = _last_part(messages, "get_network", ToolReturnPart).content
+        return _final(info, "NetworkFailure", {"error": "stop"})
+
+    with network_agent.override(model=FunctionModel(model_fn)):
+        await run_network_analyst(
+            deps, network_ids=[NETWORK_ID, OTHER_ID], usage=RunUsage()
+        )
+
+    assert seen["info"] == {"error": f"network {OTHER_ID} is not in this project"}
+
+
+def test_the_instructions_name_the_comparison_kinds_and_anchor() -> None:
+    for word in ["capacity_compare", "cost_compare", "net-cost", "draw_comparison"]:
+        assert word in NETWORK_INSTRUCTIONS
+
+
+def test_the_instructions_tie_the_anchors_to_the_report_writer() -> None:
+    assert "::figure" in NETWORK_INSTRUCTIONS
+    assert "picks charts up by anchor" in NETWORK_INSTRUCTIONS

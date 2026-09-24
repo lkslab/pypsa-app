@@ -5,16 +5,18 @@
  * own doc comment), which turns a comment into a DOM `Comment` node the schema
  * has no rule for, so it silently vanishes without this node claiming the
  * token first - the same `unknownDirective` verbatim-carrier shape, one level
- * up from the directive grammar. Single-line only, the shape every marker
- * this app writes actually takes. A comment spanning multiple lines falls
- * through to plain HTML stripping like any other raw HTML.
+ * up from the directive grammar. Claims a comment whole whether it sits on
+ * one line or several: the referee's scaffold wraps its `TODO(...)` slot
+ * comments over multiple lines, and one left to the plain HTML path would
+ * either vanish or, when its text happens to contain `<angle brackets>`,
+ * surface as literal prose and get saved back that way.
  */
 import { Node } from "@tiptap/core"
 import type { MarkdownToken, MarkdownTokenizer } from "@tiptap/core"
 
 export const HTML_COMMENT_NAME = "htmlComment"
 
-const HTML_COMMENT = /^<!--.*?-->[ \t]*(?:\n|$)/
+const HTML_COMMENT = /^<!--[\s\S]*?-->[ \t]*(?:\n|$)/
 
 export const htmlCommentTokenizer: MarkdownTokenizer = {
   name: HTML_COMMENT_NAME,

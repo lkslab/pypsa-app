@@ -5,8 +5,9 @@ the same order, prose filled as capped bullets. `SECTIONS` transcribes the
 schema (section order, anchors, bullet limits, figure specs, stage gates) so
 it exists exactly once. `report_scaffold` renders the empty skeleton a fresh
 session starts from, `check_report` is the pure oracle (text in, `Verdict`
-out, with the session dir only to resolve figure embeds), and `repair_report`
-restores missing headings/anchors without touching prose.
+out; an optional resolver says whether a `::figure` id names a bundle of the
+project), and `repair_report` restores missing headings/anchors without
+touching prose.
 
 Ported from zygon's referee/check_report.py, replacing the loaded YAML dict
 with the SECTIONS spec below and the print-based Report with Verdict.
@@ -17,6 +18,7 @@ report_scaffold()'s output to disk).
 
 import re
 import textwrap
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -39,7 +41,13 @@ _SCAFFOLD_NOTE = (
 )
 _EXTRA_MARKER = '<!-- z:extra reason="..." -->'
 
-_EMBED_RE = re.compile(r"!\[[^\]]*\]\(([^)\s]+)\)")
+# A required figure is satisfied only by a `::plot{...}` or `::figure{...}`
+# directive line, the report editor's figure nodes; a markdown image embed
+# is prose, not a figure. A `::figure` names a project figure bundle by its
+# 32-hex id.
+_DIRECTIVE_RE = re.compile(r"^::(plot|figure)\{.*\}\s*$")
+_FIGURE_ID_RE = re.compile(r'^::figure\{[^}]*\bid="([0-9a-f]{32})"')
+_IMAGE_RE = re.compile(r"!\[[^\]]*\]\([^)\s]+\)")
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
 _FENCE_RE = re.compile(r"^\s*```")
 _BULLET_RE = re.compile(r"^- \S")
@@ -60,6 +68,10 @@ REGISTRY_MARKS = (
 JARGON_MARKS = (*REGISTRY_MARKS, "registry")
 _REFS_TABLES = TABLE_FILES
 _SOURCE_LINK_RE = re.compile(r"\]\(https?://")
+
+# Whether a `::figure` id names a bundle of the project. None at the call
+# site (a check on bare text) keeps the check format-only.
+FigureResolver = Callable[[str], bool]
 
 
 # ── contract spec ────────────────────────────────────────────────────────────
@@ -155,14 +167,15 @@ SECTIONS: tuple[SectionSpec, ...] = (
         required_from="pre-bundle",
         anchor="<!-- z:policy-context -->",
         prose=SlotSpec(
-            bullets=BulletLimits(min=3, max=8, max_words=24),
+            bullets=BulletLimits(min=1, max=8, max_words=24),
             cites="policy",
             todo=(
                 "TODO(policy context): bullets ONLY, the targets, rules or "
                 "subsidies that make this question live. Cite user-facing: "
                 "each load-bearing fact carries a markdown link to its "
                 "source. Say plainly when nothing covers these countries or "
-                "this technology."
+                "this technology, or write one bullet saying no policy "
+                "target or rule frames this session."
             ),
         ),
     ),
@@ -202,7 +215,7 @@ SECTIONS: tuple[SectionSpec, ...] = (
             SlotSpec(
                 id="policy-read",
                 anchor="<!-- z:results-policy-read -->",
-                bullets=BulletLimits(min=3, max=8, max_words=24),
+                bullets=BulletLimits(min=1, max=8, max_words=24),
                 cites="policy",
                 position="last",
                 todo=(
@@ -237,10 +250,9 @@ def _comment(body: str, indent: str = "") -> list[str]:
 def _figure_todo(fig: FigureSpec) -> str:
     """The scaffold's instruction for one required figure slot."""
     return (
-        f"TODO({fig.id}): {fig.shows} -- write figure.json and call "
-        f"attach_figure, embed the figure here as "
-        f"`![<what it shows>](figures/<figure_id>)` using the figure_id it "
-        f"returns, and follow it with one italic caption line."
+        f"TODO({fig.id}): {fig.shows} -- paste the ::figure directive line "
+        f"of the matching chart from list_figures on the line after this "
+        f"anchor, then delete this comment."
     )
 
 
@@ -349,15 +361,14 @@ def _slot_bullets(lines: list[str]) -> tuple[list[int], list[str]]:
         if _FENCE_RE.match(line):
             fenced = not fenced
             continue
-        if fenced or _HEADING_RE.match(line):
+        if fenced or _HEADING_RE.match(line) or _DIRECTIVE_RE.match(line):
             continue
-        text = _EMBED_RE.sub(" ", line)
-        if not text.strip():
+        if not line.strip():
             continue
         if _BULLET_RE.match(line):
-            bullets.append(len(text.strip()[1:].split()))
+            bullets.append(len(line.strip()[1:].split()))
         elif line[:1] in (" ", "\t") and bullets:
-            bullets[-1] += len(text.split())
+            bullets[-1] += len(line.split())
         else:
             bad.append(line.strip())
     return bullets, bad
@@ -375,41 +386,40 @@ def _slot_span(
 
 
 # ── figure checks ────────────────────────────────────────────────────────────
-def _figure_matches(
-    lines: list[str], sdir: Path | None
+def _figure_hit(
+    lines: list[str], resolver: FigureResolver | None
 ) -> tuple[str | None, list[str]]:
-    """The first embed in these lines whose target file exists under sdir/figures.
+    """The first directive line in these lines that satisfies the figure.
 
-    With no session dir to resolve against (a check on bare text) every embed
-    falls short, since only an attached figure counts.
-
-    Returns (src, []) on a hit, or (None, reasons) with why every embed found
-    fell short. A src that resolves outside sdir/figures (`../` traversal, an
-    absolute path, or another session file such as report.md) is
-    never treated as a hit -- only an attached figure counts. Reasons may
-    echo the model-authored src verbatim, and no server-side path is ever
-    included.
+    A `::plot{...}` line always counts (the plot registry draws it live); a
+    `::figure{...}` line counts when its id parses and, with a resolver,
+    names a bundle of the project. Returns (line, []) on a hit, or (None,
+    reasons) with why every candidate fell short, so the writer learns
+    whether it pasted an image embed, a directive without an id, or an id
+    the project does not hold. Reasons echo the model-written line, never
+    a server-side path.
     """
-    figures_root = (sdir / "figures").resolve() if sdir is not None else None
     reasons: list[str] = []
     for line in _strip_comments(lines):
-        for src in _EMBED_RE.findall(line):
-            if src.startswith(("http://", "https://")):
-                reasons.append(f"{src} is an external link, not an attached figure")
-                continue
-            if sdir is None or figures_root is None:
-                reasons.append(
-                    f"{src} cannot be resolved without the session's figures/"
-                )
-                continue
-            path = (sdir / src).resolve()
-            if not path.is_relative_to(figures_root):
-                reasons.append(f"{src} does not resolve under the session's figures/")
-                continue
-            if not path.is_file():
-                reasons.append(f"{src} has no file there")
-                continue
-            return src, []
+        stripped = line.strip()
+        if _IMAGE_RE.search(line):
+            reasons.append(
+                f"{stripped} is a markdown image embed, not a figure -- paste "
+                f"the ::figure directive line from list_figures instead"
+            )
+            continue
+        if not _DIRECTIVE_RE.match(line):
+            continue
+        if stripped.startswith("::plot"):
+            return stripped, []
+        m = _FIGURE_ID_RE.match(stripped)
+        if m is None:
+            reasons.append(f'{stripped} carries no id="..." naming a figure')
+            continue
+        if resolver is not None and not resolver(m.group(1)):
+            reasons.append(f"{stripped} names no figure of this project")
+            continue
+        return stripped, []
     return None, reasons
 
 
@@ -461,7 +471,7 @@ def _survey_sections(
     spans: dict[str, tuple[int, int]],
     heads: list[tuple[int, int, str]],
     anchor_idx: dict[str, int],
-    sdir: Path | None,
+    resolver: FigureResolver | None,
 ) -> list[_SectionEntry]:
     """Per-section facts: each text slot's bullets, each figure's match."""
     out: list[_SectionEntry] = []
@@ -497,12 +507,12 @@ def _survey_sections(
             idx = anchor_idx.get(fig.anchor)
             anchored = idx is not None and span[0] < idx < span[1]
             if anchored and idx is not None:
-                hit, reasons = _figure_matches(
-                    _slot_span(lines, span, idx, boundaries), sdir
+                hit, reasons = _figure_hit(
+                    _slot_span(lines, span, idx, boundaries), resolver
                 )
             else:
                 # the anchor is this figure's only identity now that cards
-                # are gone -- without it, no embed in the section can be
+                # are gone -- without it, no directive in the section can be
                 # attributed to this figure, so it is unsatisfied.
                 hit, reasons = None, [f"{fig.anchor} is missing from this section"]
             entry.figs.append(_FigureResult(fig=fig, hit=hit, reasons=reasons))
@@ -669,8 +679,8 @@ def _check_fill_order(survey: list[_SectionEntry], verdict: Verdict) -> None:
                 "fill-order",
                 f"{entry.sec.heading} has prose but {first_open.sec.heading} "
                 f"is not done ({_incomplete_detail(first_open)}) -- "
-                f"{entry.sec.heading} waits for the designed study and its "
-                f"run; write the earlier sections first",
+                f"{entry.sec.heading} waits for the earlier sections; write "
+                f"them first",
             )
 
 
@@ -729,13 +739,13 @@ def _check_due_figures(
             detail = (
                 "; ".join(dict.fromkeys(f.reasons))
                 if f.reasons
-                else "no image embedded in this figure's slot"
+                else "no ::figure/::plot directive line in this figure's slot"
             )
             verdict.fail(
                 f"figure-{fig.id}",
-                f"{sec.heading} needs {fig.shows or fig.id} embedded with "
-                f"markdown image syntax pointing at a file that exists "
-                f"under the session's figures/ -- found: {detail}",
+                f"{sec.heading} needs {fig.shows or fig.id} as one "
+                f'::figure{{id="..."}} directive line right after {fig.anchor} '
+                f"(list_figures returns the line) -- found: {detail}",
             )
         if fig.anchor not in text:
             verdict.warn(
@@ -759,7 +769,7 @@ def _check_closing_paragraph(
         if idx is None:
             continue
         last_embed = max(
-            (span[0] + 1 + k for k, ln in enumerate(body) if _EMBED_RE.search(ln)),
+            (span[0] + 1 + k for k, ln in enumerate(body) if _DIRECTIVE_RE.match(ln)),
             default=-1,
         )
         if last_embed > idx:
@@ -877,17 +887,17 @@ def check_report(
     stage: Stage,
     knowledge_root: Path | None = None,
     *,
-    session_dir: Path | None = None,
+    figure_resolver: FigureResolver | None = None,
 ) -> Verdict:
     """Validate a report's markdown text against SECTIONS for the given stage.
 
     knowledge_root=None turns the refs-unresolvable check into a SKIP.
-    `session_dir` is where a figure embed (`figures/<figure_id>`) resolves;
-    without it no embed satisfies a required figure. An empty string is
-    checked like any other text -- the report row always has a body.
+    `figure_resolver` says whether a `::figure` id names a bundle of the
+    project; without one the figure check is format-only (any well-formed
+    directive line satisfies its slot). An empty string is checked like any
+    other text -- the report row always has a body.
     """
     verdict = Verdict(checker="report")
-    sdir = session_dir
     lines = text.split("\n")
     heads = _headings_of(lines)
     spans, order = _sections_of(lines, heads)
@@ -898,7 +908,7 @@ def check_report(
     _check_stray_headings(lines, heads, contract, verdict)
 
     anchor_idx = _anchor_index(lines, verdict)
-    survey = _survey_sections(lines, spans, heads, anchor_idx, sdir)
+    survey = _survey_sections(lines, spans, heads, anchor_idx, figure_resolver)
 
     _check_format(survey, verdict)
     _check_fill_order(survey, verdict)

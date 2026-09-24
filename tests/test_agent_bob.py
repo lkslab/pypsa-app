@@ -93,6 +93,36 @@ def test_landing_text_reads_the_users_own_network() -> None:
     assert text.rstrip("\n").endswith(STATE_OWN)
 
 
+def test_landing_text_marks_a_network_added_since_the_last_reply() -> None:
+    project = _project(
+        networks=[_network(), _network(id="n2", name="fresh", new_since_reply=True)],
+        specs=specs_scaffold(),
+    )
+
+    text = landing_text(project)
+
+    assert "- study (n1): solved; brought in; 8760 snapshots" in text
+    assert "- fresh (n2): solved; brought in; new since your last reply; 8760" in text
+
+
+def test_bob_offers_network_plots_instead_of_drawing_them_unasked() -> None:
+    method = " ".join(BOB_METHOD.split())
+    assert "right away" not in method
+    assert "offering the basic set of network plots" in method
+    assert "`plot_network` runs only when the user asks" in method
+    assert "never charted" in method
+
+
+def test_bob_treats_the_users_networks_as_one_set_to_compare() -> None:
+    method = " ".join(BOB_METHOD.split())
+    assert "name them and ask which" not in method
+    assert (
+        "gets `plot_network` on all of them, the first listed as the reference"
+        in method
+    )
+    assert "a message naming one gets that one alone" in method
+
+
 def test_landing_text_without_networks_or_specs() -> None:
     text = landing_text(_project())
 
@@ -131,6 +161,7 @@ async def test_bobs_prompt_is_identity_rules_landing_then_the_sessions_own(
         http=http,
         project=project,
         instructions="Answer in German.",
+        study_type="capacity-expansion",
     )
 
     text = await _instructions(deps)
@@ -144,10 +175,26 @@ async def test_bobs_prompt_is_identity_rules_landing_then_the_sessions_own(
         text.index(BOB_METHOD.strip("\n")),
         text.index(project_sentence),
         text.index(LANDING_HEADING),
+        text.index("'Capacity expansion' tile"),
         text.index("Answer in German."),
     ]
     assert order == sorted(order)
     assert text.endswith("Answer in German.")
+
+
+async def test_bob_without_a_study_type_carries_no_tile_block(
+    http: httpx.AsyncClient,
+) -> None:
+    deps = TurnDeps(
+        app_base_url="http://app:8000",
+        turn_token="tok",
+        http=http,
+        project=_project(networks=[], specs=SPECS),
+    )
+
+    text = await _instructions(deps)
+
+    assert "tile" not in text
 
 
 async def test_bob_without_a_project_carries_no_landing_block(

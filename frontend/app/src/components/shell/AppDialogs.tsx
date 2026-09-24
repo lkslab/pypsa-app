@@ -82,7 +82,7 @@ export function AppDialogs() {
         />
       )}
       {open?.kind === "renameNetwork" && (
-        <RenameNetworkDialog network={open.network} open onOpenChange={onOpenChange} />
+        <RenameNetworkDialog id={open.id} name={open.name} open onOpenChange={onOpenChange} />
       )}
       {open?.kind === "deleteNetwork" && (
         <DeleteNetworkConfirm request={open} onOpenChange={onOpenChange} />

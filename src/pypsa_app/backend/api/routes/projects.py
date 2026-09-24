@@ -62,7 +62,7 @@ from pypsa_app.backend.schemas.task import TaskQueuedResponse
 from pypsa_app.backend.services.figure_bundles import (
     FigureBundleError,
     list_bundles,
-    read_bundle,
+    require_regenerable,
 )
 from pypsa_app.backend.services.networks.importer import commit_imported_network
 from pypsa_app.backend.services.networks.queries import network_response
@@ -531,14 +531,14 @@ async def regenerate_project_figure(
 
     Refuses up front, before queuing, when code execution is disabled
     instance-wide, rather than queue a flow that is doomed to fail. 404s an
-    unknown bundle before ever queuing too, the same check the tools use to
-    read one back.
+    unknown bundle before ever queuing too, and 422s one the app drew with
+    no script to rerun, the same checks the tools make.
     """
     if not settings.agent_exec_active:
         msg = "Code execution is disabled on this instance"
         raise FigureBundleError(msg)
     project = auth.model
-    await run_in_threadpool(read_bundle, project, figure_id)
+    await run_in_threadpool(require_regenerable, project, figure_id)
     return await queue_task(
         regenerate_figure_flow,
         owner=auth.user,

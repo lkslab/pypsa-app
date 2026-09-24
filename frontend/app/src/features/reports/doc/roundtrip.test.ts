@@ -312,6 +312,34 @@ describe("html comment lines", () => {
     ].join("\n")
     expect(roundtrip(md)).toBe(md)
   })
+
+  // The referee wraps a slot's TODO comment over several lines, and its text can
+  // carry `<angle brackets>` and a markdown image, which the plain HTML path would
+  // read as unknown tags and render as literal prose.
+  const WRAPPED_TODO = [
+    "<!-- TODO(capacity-map): the fleet -- embed the figure here as",
+    "`![<what it shows>](figures/<figure_id>)` using the id it returns,",
+    "and follow it with one italic caption line. -->",
+  ].join("\n")
+
+  it("round trips a multi-line TODO comment between paragraphs, invisibly", () => {
+    const md = ["Above.", "", WRAPPED_TODO, "", "Below."].join("\n")
+    expect(roundtrip(md)).toBe(md)
+
+    const editor = newReportEditor({ content: md, editable: true })
+    const paragraphs: string[] = []
+    editor.state.doc.descendants((node) => {
+      if (node.type.name === "paragraph") paragraphs.push(node.textContent)
+      return true
+    })
+    editor.destroy()
+    expect(paragraphs).toEqual(["Above.", "Below."])
+  })
+
+  it("round trips a multi-line comment between two figure directives", () => {
+    const md = ['::figure{id="a"}', "", WRAPPED_TODO, "", '::figure{id="b"}'].join("\n")
+    expect(roundtrip(md)).toBe(md)
+  })
 })
 
 describe("fidelity regressions (review findings)", () => {

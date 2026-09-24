@@ -73,6 +73,7 @@ from pypsa_app.backend.services.agent.session import (
     cancel_session_turns,
     delete_agent_session,
     find_tool_call,
+    validate_study_type,
 )
 from pypsa_app.backend.services.agent.stage import session_stage
 from pypsa_app.backend.services.agent.turns import TurnRegistry, open_turn
@@ -160,6 +161,7 @@ def create_session(
         model=_validated_model(db, body.model, user.id),
         project_id=project.id,
         instructions=body.instructions or None,
+        study_type=validate_study_type(body.study_type),
     )
     db.add(session)
     db.commit()
@@ -425,6 +427,7 @@ async def post_message(
         model=session.model,
         instructions=session.instructions,
         active_skill=session.active_skill,
+        study_type=session.study_type,
         monitors=opened.monitors,
         # In local mode the back-channel dials the address the browser reached
         # the app on, since no app URL is configured there.

@@ -62,6 +62,7 @@ def _request(
     instructions: str | None = None,
     active_skill: str | None = "study",
     monitors: MonitorContext | None = None,
+    study_type: str | None = None,
 ) -> TurnRequest:
     """A consultant turn by default: outside the study the turn is Bob's,
     whose stub answers nothing these tests exercise."""
@@ -73,6 +74,7 @@ def _request(
         history=history or [],
         instructions=instructions,
         active_skill=active_skill,
+        study_type=study_type,
         monitors=monitors,
         model=ModelConfig(
             model="claude-sonnet-4-5",
@@ -359,6 +361,25 @@ async def test_session_instructions_reach_the_model_request() -> None:
 
     assert received
     assert "Answer in French." in received[0][-1].instructions
+
+
+@respx.mock
+async def test_the_tile_reaches_the_model_request_before_the_sessions_own() -> None:
+    """The tile block sits between the study method and the session's own
+    text, on the consultant as on Bob."""
+    received: list[list] = []
+
+    async def stream_model(messages, info: AgentInfo):
+        received.append(list(messages))
+        yield "ok"
+
+    request = _request(instructions="Answer in French.", study_type="storage-dispatch")
+    with agent.override(model=FunctionModel(stream_function=stream_model)):
+        [e async for e in turn_events(request)]
+
+    text = received[0][-1].instructions
+    assert "'Storage dispatch' tile" in text
+    assert text.index("'Storage dispatch' tile") < text.index("Answer in French.")
 
 
 @respx.mock

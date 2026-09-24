@@ -7,7 +7,7 @@
  * The owner-facing and admin lists show the same networks and runs, so a write to
  * one is a write to both — invalidateNetworkLists and invalidateRunLists live
  * here too, rather than at each call site, where the admin one kept being the
- * one left out.
+ * one left out. A network write also moves the project outline the sidebar reads.
  */
 import type { QueryClient } from "@tanstack/react-query"
 import type { AdminSessionListParams } from "./admin"
@@ -173,9 +173,22 @@ export const keys = {
   workflowCatalog: () => ["workflow-catalog"],
 }
 
+/**
+ * Every project's outline, whatever its id: a network write moves it in exactly
+ * one project, unknown to a rename or delete that holds only the network id.
+ * A predicate rather than the `["project"]` root, which would also refetch
+ * workdir trees, diffs and figures on every rename.
+ */
+export const invalidateProjectContents = (qc: QueryClient) =>
+  qc.invalidateQueries({
+    predicate: (q) => q.queryKey[0] === "project" && q.queryKey[2] === "contents",
+  })
+
 export const invalidateNetworkLists = (qc: QueryClient) => {
   qc.invalidateQueries({ queryKey: keys.networks() })
   qc.invalidateQueries({ queryKey: keys.adminNetworks() })
+  // The sidebar's Networks category reads the project outline, not the list.
+  invalidateProjectContents(qc)
 }
 
 export const invalidateRunLists = (qc: QueryClient) => {

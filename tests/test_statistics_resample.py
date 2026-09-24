@@ -30,6 +30,8 @@ def per_snapshot(monkeypatch: pytest.MonkeyPatch) -> pd.DataFrame:
     monkeypatch.setattr(
         statistics_module, "load_network_service", lambda *_a, **_k: service
     )
+    # The fake path is no record; the results guard is another test's subject.
+    monkeypatch.setattr(statistics_module, "has_results", lambda _p: True)
     return hourly
 
 

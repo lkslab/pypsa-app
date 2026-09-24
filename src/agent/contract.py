@@ -14,6 +14,14 @@ from __future__ import annotations
 from agent.inventory import ToolSpec
 from agent.schemas import TurnRequest
 from agent.skills import STUDY_SKILL, is_known_skill
+from agent.study_types import is_known_study_type
 from agent.subagents import DEPTH_CAP
 
-__all__ = ["DEPTH_CAP", "STUDY_SKILL", "ToolSpec", "TurnRequest", "is_known_skill"]
+__all__ = [
+    "DEPTH_CAP",
+    "STUDY_SKILL",
+    "ToolSpec",
+    "TurnRequest",
+    "is_known_skill",
+    "is_known_study_type",
+]

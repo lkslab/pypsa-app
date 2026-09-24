@@ -1,8 +1,8 @@
 /**
  * A `plot` or `custom-figure` part in a chat turn: the same `PlotChart`/`FigureChart` the
- * report page renders, mounted read-only (no frame editing, nothing ever selected) at half
- * width so it fits the chat column, inside a `Card` the same way a session figure or change
- * card gets one. The directive is opaque to the reader here, the "Copy directive" action is
+ * report page renders, mounted read-only (no frame editing, nothing ever selected) at the
+ * chat column's full width, like a session figure card, inside a `Card` the same way a
+ * session figure or change card gets one. The directive is opaque to the reader here, the "Copy directive" action is
  * how a chart drawn in chat makes it into a report, by hand: pasted into the editor, it
  * parses the same as one the editor's own slash menu (its Chart item) would have inserted.
  */
@@ -28,7 +28,7 @@ export function ChartPartCard({ part }: { part: PlotPart | CustomFigurePart }) {
   }
 
   return (
-    <Card size="sm" className="w-full max-w-96">
+    <Card size="sm" className="w-full">
       <CardContent>
         {part.type === "plot" ? (
           <PlotChart
@@ -39,7 +39,7 @@ export function ChartPartCard({ part }: { part: PlotPart | CustomFigurePart }) {
             // the schema types this generically since a bundle can carry any JSON.
             params={(part.params ?? {}) as Record<string, string>}
             frame={{}}
-            width="1/2"
+            width="full"
             stacked={false}
             selected={false}
             editable={false}
@@ -49,7 +49,7 @@ export function ChartPartCard({ part }: { part: PlotPart | CustomFigurePart }) {
             projectId={part.project_id}
             figureId={part.figure_id}
             frame={{}}
-            width="1/2"
+            width="full"
             stacked={false}
             selected={false}
             editable={false}

@@ -22,6 +22,7 @@ from agent.bundle_tools import bundle_toolset
 from agent.check_tools import check_toolset
 from agent.deps import TurnDeps, json_dict
 from agent.deps import headers as _headers
+from agent.figure_tools import attach_figure_impl
 from agent.interview import (
     CONSULTANT,
     chat_instructions,
@@ -35,10 +36,10 @@ from agent.run_tools import run_toolset
 from agent.runner_tools import runner_toolset
 from agent.scope_tools import scope_toolset
 from agent.skills import skill_descriptions
+from agent.study_types import study_type_instructions
 from agent.subagents import dispatch_toolset
 from agent.workdir import (
     _project_dir_path,
-    attach_figure_impl,
     promote_network_impl,
 )
 
@@ -134,6 +135,7 @@ def project_instructions(ctx: RunContext[TurnDeps]) -> str:
 
 agent.instructions(study_instructions)
 agent.instructions(chat_instructions)
+agent.instructions(study_type_instructions)
 
 
 @agent.instructions
@@ -238,21 +240,13 @@ async def show_assumptions(
 
 @agent.tool(prepare=_exec_enabled)
 async def attach_figure(
-    ctx: RunContext[TurnDeps],
-    path: str,
-    name: str,
-    caption: str = "",
-    figure_id: str | None = None,
+    ctx: RunContext[TurnDeps], path: str, name: str, caption: str = ""
 ) -> dict[str, Any]:
-    """Attach a figure file from the project dir to the chat.
+    """Attach a static image file (`.png` or `.svg`) from the project dir to the chat.
 
-    A `.json` file is a chart following the figure.json contract (see the
-    figure guide in your instructions); `.png`, `.svg` and `.html` files are
-    shown as static files. The path is relative to the project directory.
-    Pass `figure_id` from a prior attach to update that chart in place
-    instead of creating a new one, the edit path for a revised chart. A
-    rejected chart lists every finding with its JSON path and the fix;
-    correct them and retry. Returns the created figure's reference, which is
+    The path is relative to the project directory. A chart belongs to the
+    analysts (`analyse_results` draws the results charts as project figures);
+    this tool is for a plain image. Returns the created figure's reference,
     shown inline in the conversation.
     """
-    return await attach_figure_impl(ctx.deps, path, name, caption, figure_id)
+    return await attach_figure_impl(ctx.deps, path, name, caption)

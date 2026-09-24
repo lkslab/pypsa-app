@@ -26,6 +26,7 @@ import {
   useDisableUser,
   useEnableUser,
   useImportNetwork,
+  useRegisterNetworks,
   useSetUserRole,
   useUpdateNetwork,
 } from "./queries"
@@ -211,7 +212,38 @@ describe("useImportNetwork", () => {
     vi.mocked(toast.success).mockClear()
   })
 
-  it("offers the new network instead of opening it, so a late import cannot steal focus", async () => {
+  it("opens the new network on its map when it lands in the workspace on screen", async () => {
+    taskRunner.mockResolvedValue({ data: { network_id: "n9" } })
+    const { result, invalidated } = setupWithLocation(() => useImportNetwork())
+    result.current.hook.mutate({ url: "https://example.org/grid.nc", projectId: "p1" })
+
+    await waitFor(() => expect(result.current.hook.isSuccess).toBe(true))
+    expect(keys(invalidated)).toEqual([`["networks"]`, `["admin","networks"]`])
+    const groups = groupsOf(useTabStore.getState())
+    expect(groups.flatMap((g) => g.entries.map((e) => e.key))).toEqual(["network:n9"])
+    expect(groups[0]?.activeKey).toBe("network:n9")
+    // A fresh tab carries no view, so the lens toggle's default, the map, shows.
+    expect(groups[0]?.entries[0]?.state).toEqual({})
+    expect(toast.success).toHaveBeenCalledWith("Network imported")
+    // Nothing fetched: the project came with the request.
+    expect(http.requests.some((r) => r.path === "/api/v1/networks/n9")).toBe(false)
+  })
+
+  it("only offers the network when it lands in another project, so a late import cannot steal focus", async () => {
+    taskRunner.mockResolvedValue({ data: { network_id: "n9" } })
+    const { result } = setupWithLocation(() => useImportNetwork())
+    result.current.hook.mutate({ url: "https://example.org/grid.nc", projectId: "p9" })
+
+    await waitFor(() => expect(result.current.hook.isSuccess).toBe(true))
+    expect(groupsOf(useTabStore.getState()).every((g) => g.entries.length === 0)).toBe(true)
+    const [, options] = vi.mocked(toast.success).mock.calls[0] as [
+      string,
+      { action: { label: string; onClick: () => void } },
+    ]
+    expect(options.action.label).toBe("Open network")
+  })
+
+  it("offers the new network instead of opening it when no project was named", async () => {
     taskRunner.mockResolvedValue({ data: { network_id: "n9" } })
     http.route("/api/v1/networks/n9", {
       id: "n9",
@@ -255,6 +287,69 @@ describe("useImportNetwork", () => {
 
     release({ data: { network_id: "n9" } })
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Network imported", expect.anything()))
+  })
+})
+
+describe("useRegisterNetworks", () => {
+  const landed = (id: string) => ({
+    id,
+    name: id,
+    filename: `${id}.nc`,
+    created_at: "2026-01-01T00:00:00Z",
+    project_id: "p1",
+    effective_role: "editor",
+    record_missing: false,
+  })
+
+  beforeEach(() => {
+    vi.mocked(toast.success).mockClear()
+  })
+
+  it("registers the files in order and opens a tab for each, the last one showing", async () => {
+    http.reply(landed("n1"))
+    http.reply(landed("n2"))
+    const { result, invalidated } = setup(() => useRegisterNetworks())
+    result.current.mutate({
+      files: [
+        { path: "/data/a.nc", name: "n1" },
+        { path: "/data/b.nc", name: "n2" },
+      ],
+      projectId: "p1",
+    })
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(http.requests.map((r) => r.body)).toEqual([
+      { path: "/data/a.nc", project_id: "p1", name: "n1" },
+      { path: "/data/b.nc", project_id: "p1", name: "n2" },
+    ])
+    // One invalidation per landed file, so the sidebar fills in as they convert.
+    expect(keys(invalidated).filter((k) => k === `["networks"]`)).toHaveLength(2)
+    const groups = groupsOf(useTabStore.getState())
+    expect(groups.flatMap((g) => g.entries.map((e) => e.key))).toEqual(["network:n1", "network:n2"])
+    expect(groups[0]?.activeKey).toBe("network:n2")
+    expect(toast.success).toHaveBeenCalledWith("2 networks imported")
+  })
+
+  it("keeps a failed file out of the tabs and reports it in its outcome", async () => {
+    http.reply({ detail: "not a network file" }, 422)
+    http.reply(landed("n2"))
+    const { result } = setup(() => useRegisterNetworks())
+    const seen: string[] = []
+    result.current.mutate({
+      files: [
+        { path: "/data/a.txt", name: "n1" },
+        { path: "/data/b.nc", name: "n2" },
+      ],
+      projectId: "p1",
+      onProgress: (o) => seen.push(`${o.name}:${o.ok}`),
+    })
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(seen).toEqual(["n1:false", "n2:true"])
+    expect(result.current.data?.[0]).toMatchObject({ ok: false, error: "not a network file" })
+    const groups = groupsOf(useTabStore.getState())
+    expect(groups.flatMap((g) => g.entries.map((e) => e.key))).toEqual(["network:n2"])
+    expect(toast.error).toHaveBeenCalledWith("1 of 2 networks failed to import")
   })
 })
 

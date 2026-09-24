@@ -3,8 +3,9 @@
 A tool call uploads bytes over the back-channel into the session's app-owned
 figures dir and gets an opaque id back; a session-scoped route later serves
 the file to the browser. A `.json` upload is a chart artifact (the ECharts
-`figure.json` contract), validated before it ever touches disk. The other
-media types are opaque static files.
+`figure.json` contract, the assumptions sign-off chart), validated before it
+ever touches disk. The other media types are opaque static files. A chart
+meant for a report is a project figure bundle instead (`figure_bundles.py`).
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ from __future__ import annotations
 import re
 import uuid
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
@@ -50,9 +51,6 @@ FIGURE_JSON_MAX_BYTES = 8 * 1024 * 1024
 # An uploaded file's opaque hex id, the only shape a figure_id takes now that
 # rendered-card ids are gone.
 _FIGURE_ID_RE = re.compile(r"[0-9a-f]{32}\.(?:png|svg|html|json)")
-
-# What `replace` may name: only a chart artifact can be replaced in place.
-_JSON_FIGURE_ID_RE = re.compile(r"[0-9a-f]{32}\.json")
 
 
 class FigureError(DomainError):
@@ -109,8 +107,6 @@ def store_figure(
     filename: str,
     chunks: Iterable[bytes],
     max_bytes: int,
-    *,
-    replace: str | None = None,
 ) -> str:
     """Write an uploaded figure under the session dir, returning its figure_id.
 
@@ -121,36 +117,16 @@ def store_figure(
     independent of the network-upload limit) and passed through
     `validate_figure` before anything is written. A `FigureSpecError`
     propagates with its findings as the detail.
-
-    `replace` names an existing `.json` figure of this session to overwrite
-    in place, keeping its id. Anything else (unknown id, wrong session, a
-    non-`.json` id) is a 404, the same refusal as a lookup of an unknown
-    figure. A `replace` also requires the upload itself to be `.json`,
-    rejected up front rather than as a confusing validation failure.
     """
     suffix = Path(filename).suffix.lower()
     if suffix not in FIGURE_MEDIA:
         msg = "unsupported figure type"
         raise UnsupportedSourceError(msg)
-    if replace is not None and suffix != ".json":
-        msg = "replace requires a .json upload"
-        raise FigureError(msg)
 
     figures_dir = session_dir(project, session_id) / "figures"
     figures_dir.mkdir(parents=True, exist_ok=True)
-
-    if replace is not None:
-        if not _JSON_FIGURE_ID_RE.fullmatch(replace):
-            msg = "Figure not found"
-            raise FigureError(msg, status_code=404)
-        dest = figures_dir / replace
-        if not dest.is_file():
-            msg = "Figure not found"
-            raise FigureError(msg, status_code=404)
-        figure_id = replace
-    else:
-        figure_id = f"{uuid.uuid4().hex}{suffix}"
-        dest = figures_dir / figure_id
+    figure_id = f"{uuid.uuid4().hex}{suffix}"
+    dest = figures_dir / figure_id
 
     if figure_id.endswith(".json"):
         json_max_bytes = min(max_bytes, FIGURE_JSON_MAX_BYTES)
@@ -163,37 +139,6 @@ def store_figure(
             dest.unlink(missing_ok=True)
             raise
     return figure_id
-
-
-def list_session_figures(db: Session, session_id: uuid.UUID) -> list[dict[str, Any]]:
-    """Every figure the session's turns attached, oldest first, one entry per id.
-
-    Read from the stored message parts (the `figure` chips a turn's events
-    folded in), so a re-attach under the same id shows once, with its latest
-    name and caption. What the report writer picks its embeds from.
-    """
-    rows = db.scalars(
-        select(AgentMessage)
-        .where(AgentMessage.session_id == session_id)
-        .order_by(AgentMessage.created_at.asc())
-    ).all()
-    figures: dict[str, dict[str, Any]] = {}
-    for row in rows:
-        parts = row.parts.get("parts", []) if isinstance(row.parts, dict) else []
-        for part in parts:
-            if not isinstance(part, dict) or part.get("type") != "figure":
-                continue
-            figure_id = str(part.get("figure_id") or "")
-            if not figure_id:
-                continue
-            figures.pop(figure_id, None)
-            figures[figure_id] = {
-                "figure_id": figure_id,
-                "name": str(part.get("name") or ""),
-                "caption": str(part.get("caption") or ""),
-                "media_type": str(part.get("media_type") or ""),
-            }
-    return list(figures.values())
 
 
 def figure_path(project: Project, session_id: uuid.UUID, figure_id: str) -> Path:

@@ -181,18 +181,18 @@ describe("OpenLocalDialog", () => {
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
   })
 
-  it("registers a picked .nc file as a network and closes", async () => {
+  it("greys a .nc file, which the Import network dialog takes instead", async () => {
     const http = localSetup()
-    const onOpenChange = vi.fn()
-    http.route(`/api/v1/networks/register`, { id: "n1" }, 201)
-    renderDialog(<OpenLocalDialog open onOpenChange={onOpenChange} />)
+    renderDialog(<OpenLocalDialog open onOpenChange={vi.fn()} />)
 
-    await userEvent.click(await screen.findByRole("option", { name: /base\.nc/ }))
+    const ncRow = await screen.findByRole("option", { name: /base\.nc/ })
+    expect(ncRow).toHaveClass("opacity-50")
+    await userEvent.click(ncRow)
     await userEvent.click(screen.getByRole("button", { name: /^open$/i }))
 
-    await waitFor(() => expect(registerNetworkPost(http)?.body).toEqual({ path: `${HOME}/base.nc` }))
-    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
-    expect(registerPost(http)).toBeUndefined()
+    expect(registerNetworkPost(http)).toBeUndefined()
+    // With nothing highlighted, Open registers the folder being browsed.
+    await waitFor(() => expect(registerPost(http)?.body).toEqual({ path: HOME }))
   })
 
   it("closes via Cancel without registering anything", async () => {

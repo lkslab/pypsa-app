@@ -78,8 +78,8 @@ Endpoints the agent service calls with a turn token.
 - `auth.py`: Shared turn-token dependency for the agent back-channel routes.
 - `bundle.py`: Agent bundle submission and its preview.
 - `configs.py`: Workflow clone config discovery, so the assistant knows what it can run.
-- `figure_bundles.py`: Custom figure bundles, uploaded over the back channel and served by the project route (`api/routes/projects.py`) and here alike.
-- `figures.py`: Agent figure storage: upload, replace-in-place, and the session's listing.
+- `figure_bundles.py`: Project figure bundles over the back channel: a script's output uploaded as a bundle, a chart the app draws from the analyst's numbers, a session's own listing for the report writer, and the detail and replace routes. Served by the project route (`api/routes/projects.py`) and here alike.
+- `figures.py`: Session figures: a static image a turn attaches, and the assumptions chart.
 - `files.py`: Agent session files: the sources of a bundle's `data` changes.
 - `monitors.py`: Explicit monitor arming, for a run or task the model did not itself start.
 - `network_analysis.py`: Agent statistics and figures over the project's networks.
@@ -185,7 +185,7 @@ Agent-facing services: sessions, turns, figures, reports, artifacts.
 - `capability.py`: Whether the assistant is usable, and which models it may run.
 - `client.py`: HTTP client for the agent service. Mirrors the Snakedispatch client shape.
 - `errors.py`: Agent-session errors shared across modules that would otherwise cycle.
-- `figure_draw.py`: Draw a results chart through a figure template and store it for the session.
+- `figure_draw.py`: Draw a chart through a figure template and store it as a project figure bundle.
 - `figure_gallery.py`: The figure gallery: every chart the app can draw, under production inputs.
 - `figure_templates.py`: Figure templates: the one layout of every standard chart the assistant draws.
 - `figures.py`: Figures a turn drops into chat.
@@ -337,8 +337,8 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `loop.py`: Translate one PydanticAI run into the turn event protocol.
 - `main.py`: Agent service FastAPI app.
 - `nested_agents.py`: The subagents an observer can inspect, by name.
-- `network_analyst.py`: The network analyst: a nested agent that charts one project network.
-- `network_tools.py`: The main agent's plotting dispatch: chart one project network.
+- `network_analyst.py`: The network analyst: a nested agent that charts one project network, or a set of them side by side.
+- `network_tools.py`: The main agent's plotting dispatch: chart one project network, or a set.
 - `plot_tools.py`: Plot registry tools: discovery and deterministic render, over the same registry the report page's own plot component draws from. Both only reach the app's back channel, so they need a project but no exec config.
 - `policy_researcher.py`: The policy researcher: a nested agent that reads the policy registry.
 - `policy_tools.py`: Policy registry tools over `agent.registry`, ported from zygon's registry.py.
@@ -346,7 +346,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `project_tools.py`: The project floor both agents share: networks, the workflow clone, files.
 - `registry.py`: Query the assistant's policy registry, ported from zygon's registry.py.
 - `report_tools.py`: The compile_report tool: the consultant's one way to get report.md written.
-- `report_writer.py`: The report writer: a nested agent that writes report.md on request.
+- `report_writer.py`: The report writer: a nested agent that writes report.md from what the session has.
 - `results_analyst.py`: The results analyst: a nested agent that reads a settled scenario set and charts it.
 - `run_tools.py`: The consultant's two post-oracle dispatches: diagnose a run, analyse results.
 - `runner.py`: The Runner: a nested agent that writes bundle.yaml, the recipe a submission runs.
@@ -358,6 +358,7 @@ Agent service. Runs the assistant loop for pypsa-app.
 - `scoper.py`: The scoper: a nested agent that reads the knowledge base for one question.
 - `settings.py`: The agent service's own environment configuration.
 - `skills.py`: The skill registry, what is available beyond the always-on floor.
+- `study_types.py`: The study-type registry: the landing tiles a chat can be opened from.
 - `subagent.py`: Run a nested agent inside an outer turn's tool call.
 - `subagent_tools.py`: Grant-derived toolsets and the cached Agent builder for subagents.
 - `subagents.py`: Subagent config vocabulary, grants, deps, envelope, and the config registry.
@@ -409,7 +410,7 @@ Transport implementations, process execution exposed eagerly, SSH and microVM wi
 - `changes`: The changes domain's public surface is the tab, and the pieces other domains embed.
 - `map`: The map domain's public surface is the lens the network lens toggle lazily mounts.
 - `networks`: The networks domain's public surface is the lens embedded in the workspace. The networks dialogs and confirms stay off this barrel, reached only through the shell's own dynamic import() (AppDialogs.tsx), so that lazy chunk keeps splitting.
-- `projects`: The projects domain's public surface is the routed list page, the workdir tree, and the project data hooks. The project dialogs and the shell's project confirm stay off this barrel, reached only through the shell's own dynamic import() (AppDialogs.tsx), so that lazy chunk keeps splitting.
+- `projects`: The projects domain's public surface is the routed list page, the workdir tree, and the project data hooks. The project dialogs and the shell's project confirm stay off this barrel, reached only through the shell's own dynamic import() (AppDialogs.tsx), so that lazy chunk keeps splitting. The file chooser is shared with the networks dialog, which imports a file the same way a project imports a folder.
 - `reports`: The reports domain's public surface is the tab. The shell's report confirms stay off this barrel, reached only through AppDialogs.tsx's own dynamic import(), so that lazy chunk keeps splitting.
 - `runs`: The runs domain's public surface is the runs list page, the chip other domains embed, and run-completion notices. The run tab is reached only through the workspace's own dynamic import (components/shell/editor-content.ts), and the shell's run confirms stay off this barrel too, reached only through the shell's own dynamic import() (AppDialogs.tsx), so those lazy chunks keep splitting.
 - `settings`: The settings domain's public surface is the one routed page.

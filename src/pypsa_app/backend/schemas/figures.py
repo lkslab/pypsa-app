@@ -17,6 +17,11 @@ class FigureMetaResponse(BaseModel):
     source: str | None = None
     networks: list[UUID] | Literal["custom"]
     session_id: UUID | None = None
+    anchor: str | None = None
+    kind: str | None = None
+    # False for an app-drawn chart with no script: the Regenerate pill
+    # stays disabled and the regenerate routes refuse it.
+    regenerable: bool = True
     created_at: datetime
     updated_at: datetime
 
@@ -37,13 +42,28 @@ class AgentFigureBundleCreate(BaseModel):
     caption: str | None = Field(default=None, max_length=2000)
     source: str | None = Field(default=None, max_length=2000)
     networks: list[UUID] = Field(default_factory=list)
+    # The report anchor the chart belongs at, when it was drawn for one.
+    anchor: str | None = Field(default=None, max_length=255)
+    kind: str | None = Field(default=None, max_length=64)
 
 
 class AgentFigureBundleResponse(BaseModel):
+    """A bundle as the agent's tools get it back: the id, the project it
+    lives in, its title and the `::figure{...}` line a report embeds."""
+
     figure_id: str
     project_id: UUID
     title: str
     directive: str
+
+
+class AgentFigureBundleListed(AgentFigureBundleResponse):
+    """One of a session's bundles, as the report writer lists them: the
+    anchor it was drawn under is how the writer matches it to a slot."""
+
+    caption: str | None = None
+    anchor: str | None = None
+    kind: str | None = None
 
 
 class AgentFigureBundleDetail(BaseModel):

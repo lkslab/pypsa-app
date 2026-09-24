@@ -172,6 +172,7 @@ def _turn_deps(
         project=request.project,
         instructions=request.instructions,
         active_skill=request.active_skill,
+        study_type=request.study_type,
         knowledge=request.knowledge,
         monitors=request.monitors,
         events=asyncio.Queue(),

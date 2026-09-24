@@ -4,7 +4,8 @@
  * props, its own `onFrameChange` writes back through `updateAttributes`, and its `onChart`
  * callback feeds the pill (PNG export, Fullscreen). The pill's Regenerate action queues
  * `POST .../regenerate` (`regenerateProjectFigure`), staying pending until the task settles, at
- * which point `FigureChart`'s own queries (invalidated by that call) refetch and re-render. A
+ * which point `FigureChart`'s own queries (invalidated by that call) refetch and re-render; a
+ * bundle the app drew itself (`meta.regenerable` false, no script) keeps the action disabled. A
  * directive naming no id, or mounted with no project in context (`ReportProjectContext`), never
  * reaches `FigureChart` at all, both are directive/context problems `FigureChart` itself has no
  * way to diagnose.
@@ -13,7 +14,7 @@ import { useCallback, useState } from "react"
 import { NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react"
 import { useMutation } from "@tanstack/react-query"
 import type { ECharts, EChartsOption } from "@/components/chart"
-import { regenerateProjectFigure, showApiError } from "@/lib/api/queries"
+import { regenerateProjectFigure, showApiError, useProjectFigureMeta } from "@/lib/api/queries"
 import { FigureChart, Placeholder } from "./FigureChart"
 import { ChartPill } from "./ChartPill"
 import { chartHeight, WIDTH_CLASSES, type WidthClass } from "./chart-heights"
@@ -49,11 +50,14 @@ export function FigureNodeView({ node, editor, getPos, updateAttributes, deleteN
     setOption(opt)
   }, [])
 
-  // Only ever invoked through the pill's `regenerate.run`, wired up below only once `ready`.
+  // Only ever invoked through the pill's `regenerate.run`, wired up below only once `ready`
+  // and the bundle carries a script to rerun (an app-drawn chart does not).
   const regenerate = useMutation({
     mutationFn: async () => regenerateProjectFigure(projectId!, figureId!),
     onError: showApiError,
   })
+  const { data: meta } = useProjectFigureMeta(ready ? projectId : undefined, ready ? figureId : undefined)
+  const regenerable = ready && meta?.regenerable !== false
 
   // Width only comes from the node's own `width` attr when it sits inside a row, a bare
   // figure at the top level always reads the column's full width regardless of a stray
@@ -89,7 +93,7 @@ export function FigureNodeView({ node, editor, getPos, updateAttributes, deleteN
               option,
               title: pillTitle,
               onDelete: deleteNode,
-              regenerate: ready
+              regenerate: regenerable
                 ? { run: () => regenerate.mutate(), pending: regenerate.isPending }
                 : { run: () => {}, pending: false, disabled: true },
             }}

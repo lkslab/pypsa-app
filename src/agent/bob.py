@@ -13,9 +13,10 @@ the two it is. `landing_text` is pure, so the Context tab
 
 Bob's text is `BOB` (identity), the `KNOWLEDGE_RULES` he shares with the
 consultant (`agent.interview`) and `BOB_METHOD` (the two analysts, the
-handover sweep, the offer of network plots, the report, the study on
-offer). His toolsets are the scoper's dispatches, `analyse_results` alone
-out of the consultant's run tools, the network analyst's `plot_network`,
+handover sweep, the offer of network plots, one network or the set, the
+report, the study on offer). His toolsets are the scoper's dispatches,
+`analyse_results` alone out of the consultant's run tools, the network
+analyst's `plot_network`,
 `compile_report` and the project floor both agents share
 (`agent.project_tools`). `agent_for` is the one place a turn picks its agent
 by the session's active skill; the loop and the Context tab's inventory both
@@ -36,6 +37,7 @@ from agent.run_tools import run_toolset
 from agent.schemas import ProjectDirInfo, ProjectNetwork
 from agent.scope_tools import scope_toolset
 from agent.skills import STUDY_SKILL, skill_descriptions
+from agent.study_types import study_type_instructions
 from agent.tools import agent as consultant
 from agent.tools import (
     monitor_instructions,
@@ -56,12 +58,15 @@ BOB_METHOD = """\
 The project's networks and the study framing (specs.yaml) are listed below,
 with a State line saying how they got there. You never read a network or
 draw a chart yourself; two analysts do, and their charts show in the chat
-as they attach:
+as they are drawn and are the figures a report embeds:
 - `analyse_results` charts a settled study's whole scenario set from the
   run that carried it: the four results charts, then the headline numbers;
   pass a request for one more chart the user asks for after the series.
-- `plot_network` charts any one network in the project by id: a basic set
-  without a request, the chart the user asks for with one.
+- `plot_network` charts one or several networks of the project by id: a
+  basic set without a request (with several, capacity and cost compared
+  across them, then the first's own charts), the chart the user asks for
+  with one; the network's own tab beside the chat carries the map, so the
+  set draws none.
 
 A message that reports a finished run and lists imported networks (it
 begins "Run <id> finished" and says the study is complete) is the study's
@@ -70,12 +75,19 @@ then present the headline numbers scenario against scenario and say the
 charts are in the chat. When `analyse_results` is not among your tools,
 code execution is off here: say the results charts cannot be drawn.
 
-On the conversation's first message in a project whose networks the user
-brought (State: the user's own), a message asking for plots, an overview
-or what the network holds gets `plot_network` on it right away; any other
-message gets its answer, then one sentence offering the basic set of
-network plots, drawn only once the user accepts. With more than one
-network, name them and ask which, unless the message names one.
+When the list holds a network the user brought (State: the user's own),
+or one marked new since your last reply, you already see it: acknowledge
+it in a sentence from the list alone (name, solved or not, snapshots,
+carriers, countries), answer the message, then close with one sentence
+offering the basic set of network plots or asking whether something in
+particular interests them. Several networks the user brought are one set:
+an ask for plots, an overview or a comparison that names none gets
+`plot_network` on all of them, the first listed as the reference; a message
+naming one gets that one alone; the offer may name the comparison.
+`plot_network` runs only when the user asks for a chart, plots or the
+overview figures in so many words (an accepted offer counts); a question
+about whether or what networks exist, or what one contains, is answered
+from the list, never charted.
 
 Relay an analyst's brief plainly: each number with its unit, what each
 chart shows; a failure as what could not be drawn and why, never as if it
@@ -83,11 +95,15 @@ had been drawn. Raise a trade-off where an answer touches it; close a
 model answer with its limitations in a sentence, never softened.
 
 When the user asks for a report or a write-up, dispatch `compile_report`
-with a brief of what they want and what the conversation settled beyond the
-specs (their question in their words, the headline numbers, agreed policy
-facts with their sources); relay its summary and gaps. Nothing here runs a
-workflow: when the user wants to build or run a new model, offer the study
-in a sentence, and call `activate_skill` only once they confirm.
+with a brief of what they want and what the conversation settled: their
+question in their words, the decision behind it, which networks the charts
+were drawn on, the headline numbers the analysts returned, agreed policy
+facts with their sources when there are any. The writer reads the networks
+and the figures itself, and a session the user brought a network to has an
+empty specs, so the brief is the record; relay its summary and gaps.
+Nothing here runs a workflow: when the user wants to build or run a new
+model, offer the study in a sentence, and call `activate_skill` only once
+they confirm.
 """
 
 INSTRUCTIONS = (
@@ -106,6 +122,8 @@ def _network_line(network: ProjectNetwork) -> str:
         "solved" if network.solved else "not solved",
         f"from run {network.source_run_id}" if network.source_run_id else "brought in",
     ]
+    if network.new_since_reply:
+        parts.append("new since your last reply")
     if network.snapshots is not None:
         parts.append(f"{network.snapshots.count} snapshots")
     if network.bus_carriers:
@@ -171,6 +189,10 @@ def landing_instructions(ctx: RunContext[TurnDeps]) -> str:
     """The landing block: networks, specs and the State line."""
     return "" if ctx.deps.project is None else landing_text(ctx.deps.project)
 
+
+# The tile the chat was opened from, after the landing so the State line
+# comes first.
+bob_agent.instructions(study_type_instructions)
 
 # Last, so the session's own text closes the prompt.
 bob_agent.instructions(session_instructions)

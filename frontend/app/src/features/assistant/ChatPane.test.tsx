@@ -139,6 +139,20 @@ describe("ChatPane", () => {
     setup()
     expect(await screen.findByPlaceholderText(/ask/i)).toBeTruthy()
   })
+
+  it("shows the session's study type as a read-only chip in the composer", async () => {
+    setup({ sessions: [session({ study_type: "storage-dispatch" })] })
+
+    expect(await screen.findByText("Storage dispatch")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Clear study type" })).toBeNull()
+  })
+
+  it("shows no chip when the session was opened without a tile", async () => {
+    setup({ sessions: [session({ study_type: null })] })
+
+    expect(await screen.findByPlaceholderText(/ask/i)).toBeTruthy()
+    expect(document.querySelector('[data-slot="study-type-chip"]')).toBeNull()
+  })
 })
 
 const assistantMessage = (overrides: Partial<TestMessage> = {}): TestMessage => ({

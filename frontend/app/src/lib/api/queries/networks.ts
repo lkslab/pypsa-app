@@ -4,9 +4,9 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { useNavigate } from "react-router"
-import { closeDeletedTab } from "@/stores/tabs"
+import { closeDeletedTab, openTab, useTabStore } from "@/stores/tabs"
 import { runTask } from "../tasks"
-import { api, unwrap, type NetworkListResponse } from "../client"
+import { api, errorMessage, unwrap, type NetworkListResponse, type NetworkResponse } from "../client"
 import { invalidateNetworkLists, keys } from "./keys"
 import { showApiError } from "./shared"
 
@@ -101,6 +101,18 @@ export function useDeleteNetwork() {
 type ImportResult = { data?: { network_id?: string } } | null
 
 /**
+ * Open a landed network's tab, the map lens by default, when its project is the
+ * workspace on screen. Straight through `openTab`: the membership check
+ * `useOpenInProject` runs reads the project contents, which do not list a
+ * network this fresh yet. Elsewhere nothing opens, and the caller offers instead.
+ */
+function openLandedNetwork(network: { id: string; project_id: string }): boolean {
+  if (useTabStore.getState().activeProjectId !== network.project_id) return false
+  openTab({ kind: "network", networkId: network.id })
+  return true
+}
+
+/**
  * A file and a URL are two sources for one operation: both run as background
  * tasks and both end in the same invalidation. An import can take half an hour,
  * so the caller fires and forgets — these callbacks live on the hook rather than
@@ -131,13 +143,19 @@ export function useImportNetwork() {
         ),
       )
     },
-    onSuccess: (result) => {
+    onSuccess: (result, source) => {
       invalidateNetworkLists(qc)
       const id = result?.data?.network_id
-      // Offered, not forced: the import finishes long after the user moved on,
-      // so stealing focus with a navigation would interrupt whatever they do now.
-      // The network's project is resolved on click rather than eagerly, so a
-      // late import that nobody opens never pays for the extra request.
+      // Filed under the workspace still on screen, the network opens there on
+      // its map. Otherwise it is offered, not forced: the import finishes long
+      // after the user moved on, so stealing focus with a navigation would
+      // interrupt whatever they do now. The network's project is then resolved
+      // on click rather than eagerly, so a late import that nobody opens never
+      // pays for the extra request.
+      if (id && source.projectId && openLandedNetwork({ id, project_id: source.projectId })) {
+        toast.success("Network imported")
+        return
+      }
       toast.success(
         "Network imported",
         id
@@ -162,16 +180,60 @@ export function useImportNetwork() {
   })
 }
 
-/** Adopts a `.nc` file where it lies, local mode only. No copy, no task, resolves with the network itself. */
-export function useRegisterNetwork() {
+export type RegisterFile = { path: string; name: string }
+export type RegisterOutcome = RegisterFile &
+  ({ ok: true; network: NetworkResponse } | { ok: false; error: string })
+
+/**
+ * Adopts network files where they lie, local mode only. One request per file,
+ * strictly in order (a 300 MB file takes a minute, and parallel reads would
+ * fight over the disk), invalidating after each so the sidebar fills in as they
+ * land, and opening each one's tab in turn when the workspace is on screen, so
+ * the last one shows and the rest sit one click away. A failed file is reported
+ * in its outcome and never stops the rest;
+ * registering the same path again is a refresh, so a retry is safe. `onProgress`
+ * fires after each file, in order, for the caller's inline status. The summary
+ * toast lives on the hook, so it survives the dialog that started the batch.
+ */
+export function useRegisterNetworks() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async ({ path, projectId }: { path: string; projectId?: string }) =>
-      unwrap(await api.POST("/api/v1/networks/register", { body: { path, project_id: projectId } })),
-    onSuccess: () => {
-      toast.success("Network registered")
-      invalidateNetworkLists(qc)
+    mutationFn: async ({
+      files,
+      projectId,
+      onProgress,
+    }: {
+      files: RegisterFile[]
+      projectId?: string
+      onProgress?: (outcome: RegisterOutcome) => void
+    }) => {
+      const outcomes: RegisterOutcome[] = []
+      for (const file of files) {
+        let outcome: RegisterOutcome
+        try {
+          const network = unwrap(
+            await api.POST("/api/v1/networks/register", {
+              body: { path: file.path, project_id: projectId, name: file.name },
+            }),
+          )
+          invalidateNetworkLists(qc)
+          openLandedNetwork(network)
+          outcome = { ...file, ok: true, network }
+        } catch (error) {
+          outcome = { ...file, ok: false, error: errorMessage(error) }
+        }
+        outcomes.push(outcome)
+        onProgress?.(outcome)
+      }
+      return outcomes
     },
+    onSuccess: (outcomes) => {
+      const failed = outcomes.filter((o) => !o.ok).length
+      const landed = outcomes.length - failed
+      if (failed === 0) toast.success(landed === 1 ? "Network imported" : `${landed} networks imported`)
+      else toast.error(`${failed} of ${outcomes.length} ${outcomes.length === 1 ? "network" : "networks"} failed to import`)
+    },
+    // Per-file failures are outcomes; only a programming error reaches here.
     onError: showApiError,
   })
 }

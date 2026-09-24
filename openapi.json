@@ -625,8 +625,33 @@
     "title": "AgentBundleSubmitResponse",
     "type": "object"
    },
+   "AgentComparedNetwork": {
+    "description": "One network of a comparison, with the label its bars carry.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "label": {
+      "title": "Label",
+      "type": "string"
+     },
+     "solved": {
+      "title": "Solved",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "id",
+     "label",
+     "solved"
+    ],
+    "title": "AgentComparedNetwork",
+    "type": "object"
+   },
    "AgentDrawFigureRequest": {
-    "description": "A results chart drawn by a figure template from the analyst's numbers.",
+    "description": "A results chart drawn by a figure template from the analyst's numbers,\nstored as a project figure bundle under the anchor `name`.",
     "properties": {
      "caption": {
       "default": "",
@@ -670,14 +695,78 @@
        }
       ],
       "title": "Regions File"
+     },
+     "title": {
+      "maxLength": 255,
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
      }
     },
     "required": [
      "name",
+     "title",
      "kind",
      "data"
     ],
     "title": "AgentDrawFigureRequest",
+    "type": "object"
+   },
+   "AgentDrawnFigureResponse": {
+    "description": "A chart the app drew and stored as a project figure bundle: the bundle\nreference (id, project, title, `::figure` directive) plus the anchor it\nwas drawn under and the numbers behind it, for the analyst's brief.",
+    "properties": {
+     "anchor": {
+      "title": "Anchor",
+      "type": "string"
+     },
+     "caption": {
+      "default": "",
+      "title": "Caption",
+      "type": "string"
+     },
+     "directive": {
+      "title": "Directive",
+      "type": "string"
+     },
+     "figure_id": {
+      "title": "Figure Id",
+      "type": "string"
+     },
+     "kind": {
+      "title": "Kind",
+      "type": "string"
+     },
+     "notes": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Notes",
+      "type": "array"
+     },
+     "project_id": {
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
+     },
+     "summary": {
+      "additionalProperties": true,
+      "title": "Summary",
+      "type": "object"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "figure_id",
+     "project_id",
+     "title",
+     "directive",
+     "anchor",
+     "kind"
+    ],
+    "title": "AgentDrawnFigureResponse",
     "type": "object"
    },
    "AgentFigureBundleDetail": {
@@ -702,7 +791,71 @@
     "title": "AgentFigureBundleDetail",
     "type": "object"
    },
+   "AgentFigureBundleListed": {
+    "description": "One of a session's bundles, as the report writer lists them: the\nanchor it was drawn under is how the writer matches it to a slot.",
+    "properties": {
+     "anchor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Anchor"
+     },
+     "caption": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Caption"
+     },
+     "directive": {
+      "title": "Directive",
+      "type": "string"
+     },
+     "figure_id": {
+      "title": "Figure Id",
+      "type": "string"
+     },
+     "kind": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Kind"
+     },
+     "project_id": {
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "figure_id",
+     "project_id",
+     "title",
+     "directive"
+    ],
+    "title": "AgentFigureBundleListed",
+    "type": "object"
+   },
    "AgentFigureBundleResponse": {
+    "description": "A bundle as the agent's tools get it back: the id, the project it\nlives in, its title and the `::figure{...}` line a report embeds.",
     "properties": {
      "directive": {
       "title": "Directive",
@@ -732,6 +885,7 @@
     "type": "object"
    },
    "AgentFigureCreatedResponse": {
+    "description": "A session figure a turn attached (a static image, or the assumptions\nchart), rendered inline in chat under the session's own figure route.",
     "properties": {
      "caption": {
       "title": "Caption",
@@ -757,35 +911,6 @@
      "media_type"
     ],
     "title": "AgentFigureCreatedResponse",
-    "type": "object"
-   },
-   "AgentFigureListed": {
-    "description": "One figure a session's turns attached, as the report writer lists them.\n\nA results chart's name is the report anchor id the analyst attached it\nunder (fig-result, fig-capacity-map, fig-energy-flows, fig-dispatch-weeks).",
-    "properties": {
-     "caption": {
-      "title": "Caption",
-      "type": "string"
-     },
-     "figure_id": {
-      "title": "Figure Id",
-      "type": "string"
-     },
-     "media_type": {
-      "title": "Media Type",
-      "type": "string"
-     },
-     "name": {
-      "title": "Name",
-      "type": "string"
-     }
-    },
-    "required": [
-     "figure_id",
-     "name",
-     "caption",
-     "media_type"
-    ],
-    "title": "AgentFigureListed",
     "type": "object"
    },
    "AgentGalleryRow": {
@@ -1161,6 +1286,156 @@
     "title": "AgentMonitorArm",
     "type": "object"
    },
+   "AgentNetworkComparisonRequest": {
+    "description": "One chart over several project networks, drawn from their records.\n\nThe first id is the reference the summary's deltas are against.",
+    "properties": {
+     "bus_carrier": {
+      "anyOf": [
+       {
+        "maxLength": 64,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Bus Carrier"
+     },
+     "caption": {
+      "default": "",
+      "maxLength": 2000,
+      "title": "Caption",
+      "type": "string"
+     },
+     "figure_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Figure Id"
+     },
+     "kind": {
+      "enum": [
+       "capacity_compare",
+       "cost_compare"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "name": {
+      "maxLength": 255,
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+     },
+     "network_ids": {
+      "items": {
+       "format": "uuid",
+       "type": "string"
+      },
+      "maxItems": 8,
+      "minItems": 2,
+      "title": "Network Ids",
+      "type": "array"
+     },
+     "quantity": {
+      "default": "installed",
+      "enum": [
+       "installed",
+       "optimal"
+      ],
+      "title": "Quantity",
+      "type": "string"
+     },
+     "title": {
+      "maxLength": 255,
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "network_ids",
+     "kind",
+     "name",
+     "title"
+    ],
+    "title": "AgentNetworkComparisonRequest",
+    "type": "object"
+   },
+   "AgentNetworkComparisonResponse": {
+    "description": "A drawn comparison plus the numbers behind it, for the brief.",
+    "properties": {
+     "anchor": {
+      "title": "Anchor",
+      "type": "string"
+     },
+     "caption": {
+      "default": "",
+      "title": "Caption",
+      "type": "string"
+     },
+     "directive": {
+      "title": "Directive",
+      "type": "string"
+     },
+     "figure_id": {
+      "title": "Figure Id",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "capacity_compare",
+       "cost_compare"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "networks": {
+      "items": {
+       "$ref": "#/components/schemas/AgentComparedNetwork"
+      },
+      "title": "Networks",
+      "type": "array"
+     },
+     "notes": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Notes",
+      "type": "array"
+     },
+     "project_id": {
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
+     },
+     "summary": {
+      "additionalProperties": true,
+      "title": "Summary",
+      "type": "object"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "figure_id",
+     "project_id",
+     "title",
+     "directive",
+     "anchor",
+     "kind",
+     "networks"
+    ],
+    "title": "AgentNetworkComparisonResponse",
+    "type": "object"
+   },
    "AgentNetworkFigureRequest": {
     "description": "One of the app's standard network figures, drawn from the record.",
     "properties": {
@@ -1232,11 +1507,18 @@
        }
       ],
       "title": "Resample"
+     },
+     "title": {
+      "maxLength": 255,
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
      }
     },
     "required": [
      "kind",
-     "name"
+     "name",
+     "title"
     ],
     "title": "AgentNetworkFigureRequest",
     "type": "object"
@@ -1244,8 +1526,17 @@
    "AgentNetworkFigureResponse": {
     "description": "A drawn network figure plus the numbers behind it, for the brief.",
     "properties": {
+     "anchor": {
+      "title": "Anchor",
+      "type": "string"
+     },
      "caption": {
+      "default": "",
       "title": "Caption",
+      "type": "string"
+     },
+     "directive": {
+      "title": "Directive",
       "type": "string"
      },
      "figure_id": {
@@ -1265,14 +1556,6 @@
       "title": "Kind",
       "type": "string"
      },
-     "media_type": {
-      "title": "Media Type",
-      "type": "string"
-     },
-     "name": {
-      "title": "Name",
-      "type": "string"
-     },
      "notes": {
       "items": {
        "type": "string"
@@ -1280,17 +1563,27 @@
       "title": "Notes",
       "type": "array"
      },
+     "project_id": {
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
+     },
      "summary": {
       "additionalProperties": true,
       "title": "Summary",
       "type": "object"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
      }
     },
     "required": [
      "figure_id",
-     "name",
-     "caption",
-     "media_type",
+     "project_id",
+     "title",
+     "directive",
+     "anchor",
      "kind"
     ],
     "title": "AgentNetworkFigureResponse",
@@ -2041,7 +2334,7 @@
     "type": "object"
    },
    "AgentSessionCreate": {
-    "description": "A null ``project_id`` lands the session in the caller's personal project.",
+    "description": "A null ``project_id`` lands the session in the caller's personal project.\n\n``study_type`` is the landing tile the chat was opened from, validated\nagainst the registry (`is_known_study_type`) and fixed for the session's\nlife: there is no field for it on ``AgentSessionUpdate``.",
     "properties": {
      "instructions": {
       "anyOf": [
@@ -2085,6 +2378,18 @@
        }
       ],
       "title": "Project Id"
+     },
+     "study_type": {
+      "anyOf": [
+       {
+        "maxLength": 64,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Study Type"
      }
     },
     "title": "AgentSessionCreate",
@@ -2194,6 +2499,17 @@
       "format": "uuid",
       "title": "Project Id",
       "type": "string"
+     },
+     "study_type": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Study Type"
      },
      "subagent_name": {
       "anyOf": [
@@ -2693,17 +3009,6 @@
       "title": "Caption",
       "type": "string"
      },
-     "figure_id": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Figure Id"
-     },
      "file": {
       "contentMediaType": "application/octet-stream",
       "title": "File",
@@ -2763,6 +3068,7 @@
       "type": "string"
      },
      "script": {
+      "default": "",
       "maxLength": 100000,
       "title": "Script",
       "type": "string"
@@ -2770,7 +3076,6 @@
     },
     "required": [
      "file",
-     "script",
      "meta"
     ],
     "title": "Body_create_project_figure_bundle_api_v1_agent_project_figures_post",
@@ -3320,6 +3625,17 @@
    "FigureListItemResponse": {
     "description": "One bundle in a project's figure list: its meta plus the id it's\naddressed by.",
     "properties": {
+     "anchor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Anchor"
+     },
      "caption": {
       "anyOf": [
        {
@@ -3340,6 +3656,17 @@
       "title": "Figure Id",
       "type": "string"
      },
+     "kind": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Kind"
+     },
      "networks": {
       "anyOf": [
        {
@@ -3355,6 +3682,11 @@
        }
       ],
       "title": "Networks"
+     },
+     "regenerable": {
+      "default": true,
+      "title": "Regenerable",
+      "type": "boolean"
      },
      "session_id": {
       "anyOf": [
@@ -3413,6 +3745,17 @@
    "FigureMetaResponse": {
     "description": "A bundle's `meta.json`, as served back to a client.",
     "properties": {
+     "anchor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Anchor"
+     },
      "caption": {
       "anyOf": [
        {
@@ -3429,6 +3772,17 @@
       "title": "Created At",
       "type": "string"
      },
+     "kind": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Kind"
+     },
      "networks": {
       "anyOf": [
        {
@@ -3444,6 +3798,11 @@
        }
       ],
       "title": "Networks"
+     },
+     "regenerable": {
+      "default": true,
+      "title": "Regenerable",
+      "type": "boolean"
      },
      "session_id": {
       "anyOf": [
@@ -4767,6 +5126,19 @@
    "NetworkRegisterRequest": {
     "description": "A network file on this machine to adopt by path. Local mode only.",
     "properties": {
+     "name": {
+      "anyOf": [
+       {
+        "maxLength": 255,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     },
      "path": {
       "title": "Path",
       "type": "string"
@@ -10559,53 +10931,8 @@
    }
   },
   "/api/v1/agent/figures": {
-   "get": {
-    "description": "Every figure the session has attached so far, oldest first.\n\nWhat the report writer embeds: each entry carries the figure id its\nmarkdown embed names and the name it was attached under, the report\nanchor id for a results chart.",
-    "operationId": "list_agent_figures_api_v1_agent_figures_get",
-    "parameters": [
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
-       "type": "string"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "items": {
-          "$ref": "#/components/schemas/AgentFigureListed"
-         },
-         "title": "Response List Agent Figures Api V1 Agent Figures Get",
-         "type": "array"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "List Agent Figures",
-    "tags": [
-     "agent"
-    ]
-   },
    "post": {
-    "description": "Store a figure a turn produced, under the session's app-owned dir.\n\n`figure_id` replaces that chart artifact in place instead of minting a\nnew id, the edit path for a `figure.json` re-attach.",
+    "description": "Store a figure a turn produced, under the session's app-owned dir.",
     "operationId": "create_agent_figure_api_v1_agent_figures_post",
     "parameters": [
      {
@@ -10767,59 +11094,6 @@
      }
     },
     "summary": "Get Assumptions Catalogue",
-    "tags": [
-     "agent"
-    ]
-   }
-  },
-  "/api/v1/agent/figures/draw": {
-   "post": {
-    "description": "Draw a results chart from the analyst's numbers through a figure template.\n\nThe template owns the layout, so the model never writes an ECharts option\nfor a standard chart; a refused payload is a 422 whose detail names what\nto fix. `figure_id` replaces a chart of this session in place.",
-    "operationId": "draw_agent_figure_api_v1_agent_figures_draw_post",
-    "parameters": [
-     {
-      "in": "header",
-      "name": "authorization",
-      "required": true,
-      "schema": {
-       "title": "Authorization",
-       "type": "string"
-      }
-     }
-    ],
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/AgentDrawFigureRequest"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "201": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/AgentFigureCreatedResponse"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Draw Agent Figure",
     "tags": [
      "agent"
     ]
@@ -11101,6 +11375,59 @@
      }
     },
     "summary": "List Agent Networks",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/networks/figures/compare": {
+   "post": {
+    "description": "One chart over several of the project's networks, drawn from their records.",
+    "operationId": "draw_agent_network_comparison_api_v1_agent_networks_figures_compare_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AgentNetworkComparisonRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentNetworkComparisonResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Draw Agent Network Comparison",
     "tags": [
      "agent"
     ]
@@ -11414,8 +11741,53 @@
    }
   },
   "/api/v1/agent/project-figures": {
+   "get": {
+    "description": "The bundles this session created, oldest first: what the report writer\nembeds, each with the anchor it was drawn under and its directive line.",
+    "operationId": "list_session_project_figures_api_v1_agent_project_figures_get",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/AgentFigureBundleListed"
+         },
+         "title": "Response List Session Project Figures Api V1 Agent Project Figures Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "List Session Project Figures",
+    "tags": [
+     "agent"
+    ]
+   },
    "post": {
-    "description": "Store a new bundle under the session's project.\n\n`meta` is the `AgentFigureBundleCreate` shape as a JSON string (a plain\nmultipart field can't carry a nested object). `file` is the figure.json\nbytes, capped independently of the network-upload limit -- see\n`FIGURE_JSON_MAX_BYTES`.",
+    "description": "Store a new bundle under the session's project.\n\n`meta` is the `AgentFigureBundleCreate` shape as a JSON string (a plain\nmultipart field can't carry a nested object). `file` is the figure.json\nbytes, capped independently of the network-upload limit -- see\n`FIGURE_JSON_MAX_BYTES`. An empty `script` is a chart written by hand\n(the analyst's own figure.json): stored without anything to rerun.",
     "operationId": "create_project_figure_bundle_api_v1_agent_project_figures_post",
     "parameters": [
      {
@@ -11461,6 +11833,59 @@
      }
     },
     "summary": "Create Project Figure Bundle",
+    "tags": [
+     "agent"
+    ]
+   }
+  },
+  "/api/v1/agent/project-figures/draw": {
+   "post": {
+    "description": "Draw a chart from the analyst's numbers through a figure template and\nstore it as a bundle under the anchor `name`.\n\nThe template owns the layout, so the model never writes an ECharts option\nfor a standard chart; a refused payload is a 422 whose detail names what\nto fix. `figure_id` replaces a bundle of this project in place.",
+    "operationId": "draw_project_figure_api_v1_agent_project_figures_draw_post",
+    "parameters": [
+     {
+      "in": "header",
+      "name": "authorization",
+      "required": true,
+      "schema": {
+       "title": "Authorization",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AgentDrawFigureRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AgentDrawnFigureResponse"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Draw Project Figure",
     "tags": [
      "agent"
     ]
@@ -13285,7 +13710,7 @@
   },
   "/api/v1/networks/register": {
    "post": {
-    "description": "Adopt a network file on this machine, reading it where it lies.\n\nRegistering a path already known re-reads the file onto its existing row,\nso the same call both adds a network and picks up an edit to one. Lands in\nthe caller's personal project unless ``project_id`` names another one the\ncaller can edit.",
+    "description": "Adopt a network file on this machine, reading it where it lies.\n\nRegistering a path already known re-reads the file onto its existing row,\nso the same call both adds a network and picks up an edit to one. Lands in\nthe caller's personal project unless ``project_id`` names another one the\ncaller can edit. ``name`` labels the network; absent, the file's own name\nor its filename's stem does.",
     "operationId": "register_network_api_v1_networks_register_post",
     "requestBody": {
      "content": {
@@ -15034,7 +15459,7 @@
   },
   "/api/v1/projects/{project_id}/figures/{figure_id}/regenerate": {
    "post": {
-    "description": "Queue a rerun of a bundle's stored script, the human pill's Regenerate.\n\nRefuses up front, before queuing, when code execution is disabled\ninstance-wide, rather than queue a flow that is doomed to fail. 404s an\nunknown bundle before ever queuing too, the same check the tools use to\nread one back.",
+    "description": "Queue a rerun of a bundle's stored script, the human pill's Regenerate.\n\nRefuses up front, before queuing, when code execution is disabled\ninstance-wide, rather than queue a flow that is doomed to fail. 404s an\nunknown bundle before ever queuing too, and 422s one the app drew with\nno script to rerun, the same checks the tools make.",
     "operationId": "regenerate_project_figure_api_v1_projects__project_id__figures__figure_id__regenerate_post",
     "parameters": [
      {

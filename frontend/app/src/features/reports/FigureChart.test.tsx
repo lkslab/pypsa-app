@@ -45,6 +45,16 @@ const NETWORK: NetworkResponse = {
   record_missing: false,
 }
 
+const META = {
+  title: "Meta title",
+  subtitle: null,
+  caption: null,
+  source: "Meta source",
+  networks: "custom" as const,
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+}
+
 function figureRoute() {
   return `/api/v1/projects/${PROJECT_ID}/figures/${FIGURE_ID}/figure.json`
 }
@@ -102,6 +112,28 @@ describe("FigureChart", () => {
     expect(screen.getByText("Meta caption")).toBeInTheDocument()
     expect(screen.getByText("Source: Meta source")).toBeInTheDocument()
     await waitFor(() => expect(init).toHaveBeenCalled())
+  })
+
+  it("draws at the bundle's own height when it declares one", async () => {
+    http.route(figureRoute(), { ...SPEC, height: 960 }, 200)
+    http.route(metaRoute(), META, 200)
+
+    const { container } = mount({ width: "1/2" })
+
+    await waitFor(() => expect(init).toHaveBeenCalled())
+    const slot = container.querySelector('[style*="height"]') as HTMLElement
+    expect(slot.style.height).toBe("960px")
+  })
+
+  it("falls back to the width class height for a bundle without one", async () => {
+    http.route(figureRoute(), SPEC, 200)
+    http.route(metaRoute(), META, 200)
+
+    const { container } = mount({ width: "1/2" })
+
+    await waitFor(() => expect(init).toHaveBeenCalled())
+    const slot = container.querySelector('[style*="height"]') as HTMLElement
+    expect(slot.style.height).toBe("340px")
   })
 
   it("lets a directive attr win over the meta default", async () => {

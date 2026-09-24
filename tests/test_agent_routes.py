@@ -55,10 +55,12 @@ from pypsa_app.backend.services.agent.artifacts import (
     peek_artifact,
     write_artifact,
 )
+from pypsa_app.backend.services.figure_bundles import read_bundle
 from pypsa_app.backend.services.projects.project import ensure_personal_project
 from pypsa_app.backend.services.projects.workdir import (
     create_session_dir,
     project_dir,
+    project_figure_dir,
     read_report_file,
     session_dir,
 )
@@ -1026,6 +1028,45 @@ def test_session_created_with_instructions_returns_them(agent_client) -> None:
     assert r.json()["instructions"] == "Answer in French."
 
 
+def test_session_created_with_study_type_returns_it(agent_client) -> None:
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/",
+        json={"name": "chat", "study_type": "transmission-planning"},
+    )
+    assert r.status_code == 201
+    assert r.json()["study_type"] == "transmission-planning"
+
+
+def test_session_created_without_a_study_type_has_none(agent_client) -> None:
+    r = agent_client.post(f"{AGENT_PREFIX}/sessions/", json={"name": "chat"})
+    assert r.status_code == 201
+    assert r.json()["study_type"] is None
+
+
+def test_session_created_with_unknown_study_type_is_422(agent_client) -> None:
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/", json={"name": "chat", "study_type": "nope"}
+    )
+    assert r.status_code == 422
+    assert "Unknown study type" in r.json()["detail"]
+
+
+def test_session_patch_cannot_change_the_study_type(agent_client) -> None:
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/",
+        json={"name": "chat", "study_type": "storage-dispatch"},
+    )
+    session_id = r.json()["id"]
+
+    r = agent_client.patch(
+        f"{AGENT_PREFIX}/sessions/{session_id}",
+        json={"name": "renamed", "study_type": "capacity-expansion"},
+    )
+
+    assert r.status_code == 200
+    assert r.json()["study_type"] == "storage-dispatch"
+
+
 def test_session_created_with_blank_instructions_stores_null(agent_client) -> None:
     r = agent_client.post(
         f"{AGENT_PREFIX}/sessions/", json={"name": "chat", "instructions": ""}
@@ -1357,6 +1398,22 @@ def test_post_message_passes_session_instructions_to_start_turn(
     _post(agent_client, session_id, "hello")
 
     assert calls[0]["instructions"] == "Answer in French."
+
+
+def test_post_message_passes_session_study_type_to_start_turn(
+    agent_client, app: FastAPI, monkeypatch
+) -> None:
+    calls: list[dict] = []
+    monkeypatch.setattr(app.state.turns, "start", lambda **kw: calls.append(kw))
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/sessions/",
+        json={"name": "chat", "study_type": "clean-procurement"},
+    )
+    session_id = r.json()["id"]
+
+    _post(agent_client, session_id, "hello")
+
+    assert calls[0]["study_type"] == "clean-procurement"
 
 
 def test_messages_expose_usage(agent_client, stub_turn, db: Session) -> None:
@@ -2963,6 +3020,7 @@ def test_agent_network_figure_is_drawn_from_the_record(
         json={
             "kind": "capacity_bars",
             "name": "net-capacity",
+            "title": "Installed capacity",
             "caption": "raw: installed",
         },
         headers={"Authorization": f"Bearer {token}"},
@@ -2971,11 +3029,21 @@ def test_agent_network_figure_is_drawn_from_the_record(
     assert r.status_code == 201, r.text
     body = r.json()
     assert body["kind"] == "capacity_bars"
-    assert body["name"] == "net-capacity"
-    assert body["media_type"] == "application/json"
-    assert body["summary"]["installed_gw"] == {"wind": 0.005}
-    stored = session_dir(project, session.id) / "figures" / body["figure_id"]
-    assert stored.is_file()
+    assert body["anchor"] == "net-capacity"
+    assert body["title"] == "Installed capacity"
+    assert body["project_id"] == str(project.id)
+    assert body["directive"] == f'::figure{{id="{body["figure_id"]}"}}'
+    assert body["summary"]["brownfield_gw"] == {"wind": 0.005}
+    # The chart is a project figure bundle: no script, the anchor and the
+    # source network on its meta, owned by this session.
+    bundle = read_bundle(project, body["figure_id"])
+    assert bundle.script == ""
+    assert bundle.meta.regenerable is False
+    assert bundle.meta.anchor == "net-capacity"
+    assert bundle.meta.kind == "capacity_bars"
+    assert bundle.meta.networks == [network.id]
+    assert bundle.meta.session_id == session.id
+    assert (project_figure_dir(project, body["figure_id"]) / "figure.json").is_file()
 
 
 def test_agent_network_figure_needing_results_is_refused_unsolved(
@@ -2987,7 +3055,7 @@ def test_agent_network_figure_needing_results_is_refused_unsolved(
 
     r = agent_client.post(
         f"{AGENT_PREFIX}/networks/{network.id}/figures",
-        json={"kind": "energy_flows", "name": "net-energy-flows"},
+        json={"kind": "energy_flows", "name": "net-energy-flows", "title": "Flows"},
         headers={"Authorization": f"Bearer {token}"},
     )
 
@@ -3003,11 +3071,114 @@ def test_agent_network_figure_of_an_unknown_network_is_404(
 
     r = agent_client.post(
         f"{AGENT_PREFIX}/networks/{uuid.uuid4()}/figures",
-        json={"kind": "conversion_graph", "name": "net-structure"},
+        json={"kind": "conversion_graph", "name": "net-structure", "title": "S"},
         headers={"Authorization": f"Bearer {token}"},
     )
 
     assert r.status_code == 404
+
+
+def _compare(
+    agent_client: TestClient, token: str, ids: list[str], **body: object
+) -> httpx.Response:
+    return agent_client.post(
+        f"{AGENT_PREFIX}/networks/figures/compare",
+        json={
+            "network_ids": ids,
+            "kind": "capacity_compare",
+            "name": "net-capacity",
+            "title": "Capacity by network",
+            **body,
+        },
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+
+def test_agent_network_comparison_lines_up_two_networks(
+    agent_client: TestClient, db: Session, make_record, tmp_path: Path
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, session, project = _mint_turn_with_project(db, user)
+    base = _network_in(db, project, make_record, tmp_path)
+    other = _network_in(db, project, make_record, tmp_path, name="other")
+
+    r = _compare(
+        agent_client, token, [str(base.id), str(other.id)], caption="raw vs other"
+    )
+
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert body["kind"] == "capacity_compare"
+    assert body["anchor"] == "net-capacity"
+    assert body["directive"] == f'::figure{{id="{body["figure_id"]}"}}'
+    assert [n["label"] for n in body["networks"]] == ["raw", "other"]
+    assert body["summary"]["reference"] == "raw"
+    assert body["summary"]["totals_gw"] == {"raw": 0.005, "other": 0.005}
+    bundle = read_bundle(project, body["figure_id"])
+    assert bundle.meta.networks == [base.id, other.id]
+    assert bundle.meta.session_id == session.id
+
+
+def test_agent_network_comparison_tells_two_networks_of_one_name_apart(
+    agent_client: TestClient, db: Session, make_record, tmp_path: Path
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _session, project = _mint_turn_with_project(db, user)
+    base = _network_in(db, project, make_record, tmp_path)
+    twin = _network_in(db, project, make_record, tmp_path / "twin")
+
+    r = _compare(agent_client, token, [str(base.id), str(twin.id)])
+
+    assert r.status_code == 201, r.text
+    assert [n["label"] for n in r.json()["networks"]] == [
+        f"raw ({str(base.id)[:8]})",
+        f"raw ({str(twin.id)[:8]})",
+    ]
+
+
+def test_agent_network_cost_comparison_names_the_unsolved_member(
+    agent_client: TestClient, db: Session, make_record, tmp_path: Path
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _session, project = _mint_turn_with_project(db, user)
+    base = _network_in(db, project, make_record, tmp_path)
+    other = _network_in(db, project, make_record, tmp_path, name="other")
+
+    r = _compare(
+        agent_client, token, [str(base.id), str(other.id)], kind="cost_compare"
+    )
+
+    assert r.status_code == 422
+    assert "raw, other not solved" in r.json()["detail"]
+
+
+def test_agent_network_comparison_of_a_foreign_network_is_404(
+    agent_client: TestClient, db: Session, make_record, tmp_path: Path
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _session, project = _mint_turn_with_project(db, user)
+    _other_token, _other_session, other_project = _mint_turn_with_project(db, user)
+    mine = _network_in(db, project, make_record, tmp_path)
+    theirs = _network_in(db, other_project, make_record, tmp_path, name="theirs")
+
+    r = _compare(agent_client, token, [str(mine.id), str(theirs.id)])
+
+    assert r.status_code == 404
+
+
+def test_agent_network_comparison_needs_two_to_eight_distinct_networks(
+    agent_client: TestClient, db: Session, make_record, tmp_path: Path
+) -> None:
+    user = add_user(db, UserRole.ADMIN)
+    token, _session, project = _mint_turn_with_project(db, user)
+    mine = _network_in(db, project, make_record, tmp_path)
+
+    assert _compare(agent_client, token, [str(mine.id)]).status_code == 422
+    assert (
+        _compare(agent_client, token, [str(mine.id), str(mine.id)]).status_code == 422
+    )
+    nine = [str(uuid.uuid4()) for _ in range(9)]
+    assert _compare(agent_client, token, nine).status_code == 422
 
 
 # --- POST /agent/monitors --------------------------------------------------

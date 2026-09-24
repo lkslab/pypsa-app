@@ -7,6 +7,7 @@ import { ChatMessage } from "./ChatMessage"
 import { ModelPicker } from "./ModelPicker"
 import { MonitorCard } from "./MonitorCard"
 import { SlashMenu } from "./SlashMenu"
+import { StudyTypeChip } from "./StudyTypeChip"
 import { matchSlashCommands } from "./slash-commands"
 import { liveStatus, partsText, toTurnView } from "./turn"
 import { useAgentTurn } from "@/lib/api/agent-stream"
@@ -65,6 +66,7 @@ export function ChatPane({
   // the instance default.
   const sessionModel = sessions?.find((s) => s.id === sessionId)?.model ?? agentModels[0]
   const activeSkill = sessions?.find((s) => s.id === sessionId)?.active_skill ?? null
+  const studyType = sessions?.find((s) => s.id === sessionId)?.study_type ?? null
   const [liveMessageId, setLiveMessageId] = useState<string | null>(null)
   const turn = useAgentTurn(sessionId, liveMessageId)
   const activeRuns = useActiveRunSummaries()
@@ -316,6 +318,7 @@ export function ChatPane({
       disabled={send.isPending}
       placeholder="Ask about your networks…"
       autoFocus={fill}
+      chipSlot={studyType ? <StudyTypeChip id={studyType} /> : undefined}
       modelSlot={
         <ModelPicker
           value={sessionModel}

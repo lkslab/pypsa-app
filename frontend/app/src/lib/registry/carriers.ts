@@ -12,8 +12,40 @@ export interface CarrierInfo {
 
 export type CarrierMap = Record<string, CarrierInfo>
 
-function isValidColor(c: unknown): c is string {
-  return typeof c === "string" && c.trim() !== "" && c !== "nan" && c !== "None"
+/**
+ * matplotlib's one-letter colour shorthands, which pypsa-eur's carrier table
+ * carries as they are (`k` on "HVC to air"). The browser cannot parse them:
+ * canvas ignores the fill, and zrender's gradient interpolation, which every
+ * sankey link with `color: "gradient"` runs, throws on the unparsed stop on
+ * every animation frame, aborting the paint of everything after it.
+ */
+const MATPLOTLIB_SHORTHANDS: Record<string, string> = {
+  b: "blue",
+  g: "green",
+  r: "red",
+  c: "cyan",
+  m: "magenta",
+  y: "yellow",
+  k: "black",
+  w: "white",
+}
+
+/**
+ * The CSS spelling of a carrier colour cell, or null when the cell holds
+ * nothing usable: empty, pandas' NaN/None spellings, or a value the browser
+ * cannot parse (checked through `CSS.supports` where the runtime has it, so a
+ * matplotlib name like `tab:blue` falls back to the hash instead of a broken
+ * fill).
+ */
+export function cssColor(c: unknown): string | null {
+  if (typeof c !== "string") return null
+  const value = c.trim()
+  if (value === "" || value === "nan" || value === "None") return null
+  const spelled = MATPLOTLIB_SHORTHANDS[value] ?? value
+  if (typeof CSS !== "undefined" && typeof CSS.supports === "function" && !CSS.supports("color", spelled)) {
+    return null
+  }
+  return spelled
 }
 
 export function buildCarrierMap(network: NetworkResponse | undefined, table: ComponentDataResponse | undefined): CarrierMap {
@@ -24,7 +56,7 @@ export function buildCarrierMap(network: NetworkResponse | undefined, table: Com
   if (facetCarriers) {
     for (const [name, info] of Object.entries(facetCarriers)) {
       map[name] = {
-        color: isValidColor(info?.color) ? info.color : hashColor(name),
+        color: cssColor(info?.color) ?? hashColor(name),
         niceName: info?.nice_name || name,
       }
     }
@@ -38,7 +70,7 @@ export function buildCarrierMap(network: NetworkResponse | undefined, table: Com
       const color = colorIdx >= 0 ? row?.[colorIdx] : undefined
       const nice = niceIdx >= 0 ? row?.[niceIdx] : undefined
       map[name] = {
-        color: isValidColor(color) ? color : (map[name]?.color ?? hashColor(name)),
+        color: cssColor(color) ?? map[name]?.color ?? hashColor(name),
         niceName: typeof nice === "string" && nice !== "" ? nice : (map[name]?.niceName ?? name),
       }
     })

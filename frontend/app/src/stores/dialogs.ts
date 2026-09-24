@@ -1,5 +1,4 @@
 import { create } from "zustand"
-import type { NetworkResponse } from "@/lib/api/client"
 
 /**
  * App-level dialogs, so every surface (palette, list page, tool, admin) opens the
@@ -13,7 +12,8 @@ export type DialogRequest =
    * and is omitted otherwise so the server defaults to the caller's personal one.
    */
   | { kind: "uploadNetwork"; file?: File; projectId?: string }
-  | { kind: "renameNetwork"; network: NetworkResponse }
+  /** The id and current name are all a sidebar row holds; the dialog reads the rest by id. */
+  | { kind: "renameNetwork"; id: string; name: string | null }
   /** `admin` picks the /admin endpoint and cache, for the same dialog. */
   | { kind: "deleteNetwork"; id: string; label: string; admin?: boolean }
   | { kind: "deleteRun"; id: string; label: string; admin?: boolean }

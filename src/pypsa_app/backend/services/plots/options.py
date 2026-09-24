@@ -48,21 +48,33 @@ def time_series(
     lockstep order) by the caller. `kind="area"` stacks every series with
     `stackStrategy: "samesign"` (so a negative and a positive series each
     build their own stack rather than cancelling into one), `kind="line"`
-    leaves them unstacked. `datetime_axis` picks the x-axis type; `steps`
-    itself already carries the right labels either way (ISO timestamps or
-    snapshot positions).
+    leaves them unstacked.
+
+    `datetime_axis` picks the x-axis type, and with it how each datum is
+    encoded. A category axis carries `steps` (snapshot positions) as its
+    `data` and every series is a bare list of values, matched to it by index.
+    A time axis ignores `xAxis.data` entirely, and ECharts reads a bare
+    scalar datum on one as both its x and its y (`value[dimIndex]` only
+    applies to an array datum), which plotted every step at `x = y`
+    milliseconds after the epoch: a sorted straight line under a row of
+    overlapping `00:00:00` labels. So on a time axis each datum is the
+    `[iso_step, value]` pair itself and the axis carries no `data`.
     """
-    x_axis: dict[str, Any] = {
-        "type": "time" if datetime_axis else "category",
-        "data": steps,
-    }
+    x_axis: dict[str, Any] = {"type": "time" if datetime_axis else "category"}
+    if not datetime_axis:
+        x_axis["data"] = steps
     y_axis: dict[str, Any] = {"type": "value"}
     if unit:
         y_axis["name"] = unit
 
     echarts_series: list[dict[str, Any]] = []
     for name, values in series:
-        one: dict[str, Any] = {"name": name, "type": "line", "data": values}
+        data: list[Any] = (
+            [[step, value] for step, value in zip(steps, values, strict=True)]
+            if datetime_axis
+            else list(values)
+        )
+        one: dict[str, Any] = {"name": name, "type": "line", "data": data}
         if kind == "area":
             one["areaStyle"] = {}
             one["stack"] = "total"

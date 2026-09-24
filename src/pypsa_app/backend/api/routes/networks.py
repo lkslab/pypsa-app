@@ -95,12 +95,13 @@ def register_network(
     Registering a path already known re-reads the file onto its existing row,
     so the same call both adds a network and picks up an edit to one. Lands in
     the caller's personal project unless ``project_id`` names another one the
-    caller can edit.
+    caller can edit. ``name`` labels the network; absent, the file's own name
+    or its filename's stem does.
     """
     project = resolve_owner_project(
         db, user, body.project_id, ProjectRole.EDITOR, request=request
     )
-    network = register_network_path(db, Path(body.path), user, project)
+    network = register_network_path(db, Path(body.path), user, project, name=body.name)
     access = effective_role(
         user,
         project,

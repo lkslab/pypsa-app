@@ -337,18 +337,27 @@ key: which technology, dispatching again with it, or none in particular, null), 
 Context bullet needs; dispatched in pre-bundle from the specs' `policy` key, the last scoping
 key, and at scoping only when the user raises a policy), `diagnostician.py` (`diagnose_run`: log tail, inspection, a dry-run-validated
 config fix, over `workdir.py`'s impls; never dispatches), `results_analyst.py` (`analyse_results`:
-reads the set's solved networks with pypsa through `workdir.py`'s `run_python`, writes each of the
-four Results charts as a `figure.json` and attaches it under its report anchor name, returning the
-numbers) and `report_writer.py` (`compile_report`: the only writer of `report.md`,
-dispatched when, and only when, the user asks for the report; it reads `specs.yaml` and the
-session's attached figures over `GET /agent/figures`, writes through the artifact back-channel
-and works down the referee's verdict, so the report contract lives in its instructions and
-nowhere the consultant reads) `network_analyst.py` (`plot_network`, Bob's: charts one project network by id without the
+reads the set's solved networks with pypsa through `workdir.py`'s `run_python`, has the app draw
+each of the four Results charts (or writes one as a `figure.json`) and stores it as a scriptless
+project figure bundle carrying its report anchor name, returning the numbers and each chart's
+`::figure` directive) and `report_writer.py` (`compile_report`: the only writer of `report.md`,
+dispatched when, and only when, the user asks for the report; it reads the project's networks
+over `GET /agent/networks`, `specs.yaml` where it holds keys and the bundles the session drew over
+`GET /agent/project-figures`, so a session the user brought a network to (an empty specs) reports
+from the networks and the dispatching agent's brief alone, with the Modelling Ansatz's facts
+taken off the network summaries and Policy Context a single bullet saying no policy frames the
+session when none does (the referee's Policy Context and policy-read minimums are one bullet for
+that reason); it pastes each slot's `::figure{id="..."}` line after its anchor (never a markdown
+image; the referee accepts only a directive line whose id names a bundle of the project), a chart
+whose slot is taken as its own line before the policy-read anchor, writes through the artifact
+back-channel and works down the referee's verdict, so the report contract lives in its
+instructions and nowhere the dispatching agent reads) `network_analyst.py` (`plot_network`, Bob's: charts one project network by id without the
 sandbox; it reads the network's summary over `GET /agent/networks` and has the app draw its
 standard figures through `POST /agent/networks/{id}/figures`, where
 `services/agent/network_charts.py` computes the payload off the record, `net-structure`
-(conversion graph), `net-capacity` (bars), `net-capacity-map`, and for a solved network
-`net-energy-flows` (sankey) and `net-dispatch`, through `network_figures.draw_network_figure` and
+(conversion graph), `net-capacity` (bars), and for a solved network `net-energy-flows` (sankey)
+and `net-dispatch` (`net-capacity-map` only on request, since the workspace opens the map lens
+on import), through `network_figures.draw_network_figure` and
 the figure templates, returning the figure plus a `summary` the analyst quotes; ad hoc charts go
 through `POST /agent/networks/statistics`, `n.statistics` by name with an app-side `resample`,
 capped, and `draw_figure`, which needs no exec config since only a regions file needs the
@@ -398,7 +407,8 @@ the same project row on re-registration; a checkout without one at a path the ap
 was deleted and cloned again, and nothing survives that (the stale project and its contents are
 deleted before the new one is created). App-owned
 state lives in a git-excluded `.pypsa-app/` inside it (`project.json`, promoted networks, the run
-control files snakedispatch writes, and project-owned figure bundles under `figures/<id>/`, each
+control files snakedispatch writes, and project-owned figure bundles under `figures/<id>/` (a
+script's output, or an app-drawn chart with an empty `generate.py` and `regenerable: false`), each
 holding `figure.json`, `generate.py` and `meta.json`). A session's own figures — opaque uploads a
 tool call drops into chat, `.png`/`.svg` only — live under its own session dir instead, distinct
 from a project-owned bundle. For a provisioned project the `.pypsa-app/` container is created

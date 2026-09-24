@@ -1395,6 +1395,35 @@ async def test_start_resume_turn_two_fired_monitors_one_event_one_turn(
     assert len(calls) == 1
     assert calls[0]["session_id"] == session.id
     assert calls[0]["message_id"] == assistant_msg.id
+    assert calls[0]["study_type"] is None
+
+
+async def test_start_resume_turn_threads_the_sessions_study_type(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The tile the chat was opened from survives into the resumed turn."""
+    calls = _capture_start_turn(app, monkeypatch)
+    user = add_user(db)
+    project = add_project(db, user)
+    session = add_session(db, user, project)
+    session.study_type = "capacity-expansion"
+    run = add_run(db, project=project, status=RunStatus.COMPLETED, configfile="a.yaml")
+    monitors_module.arm_monitor(
+        db,
+        session=session,
+        kind=MonitorKind.RUN,
+        subject_id=run.id,
+        name="a.yaml",
+        message="watching a",
+    )
+    db.commit()
+
+    await monitors_module.evaluate_monitors()
+    delivery = monitors_module.claim_deliveries()[0]
+
+    await resume_module.start_resume_turn(delivery, app.state.turns)
+
+    assert calls[0]["study_type"] == "capacity-expansion"
 
 
 async def test_start_resume_turn_session_gone_returns_without_writing(

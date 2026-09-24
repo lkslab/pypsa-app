@@ -43,6 +43,11 @@ if (typeof globalThis.ClipboardEvent === "undefined") {
 // overlay require to construct. Every test that merely mounts a network tab,
 // not testing the map itself, gets an inert stand-in instead of a
 // GPUInitializationError.
+// The map lens probes for WebGL2 before constructing maplibre; jsdom has none,
+// so every test mounting it would otherwise see the "browser has no WebGL2"
+// fallback instead of the map. `webgl.test.ts` unmocks this to test the probe.
+vi.mock("@/features/map/webgl", () => ({ webgl2Available: () => true }))
+
 vi.mock("maplibre-gl", () => {
   class FakeMap {
     dragPan = { enable: () => {}, disable: () => {} }

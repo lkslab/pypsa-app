@@ -68,6 +68,9 @@ class ProjectNetwork(BaseModel):
     # The record's host path, the one deliberate path exposure in the payload:
     # the sandbox mounts it read-only for figure scripts (`agent.sandbox`).
     record_path: str | None = None
+    # Added to the project after the session's last completed reply, so the
+    # landing block can mark it; False on a session's first turn.
+    new_since_reply: bool = False
 
 
 # The name main's sandbox and figure tools know the landing entry by.
@@ -141,6 +144,7 @@ class TurnRequest(BaseModel):
     history: list[HistoryEntry] = Field(default_factory=list)
     instructions: str | None = None
     active_skill: str | None = None
+    study_type: str | None = None
     monitors: MonitorContext | None = None
     model: ModelConfig
     app: AppConfig

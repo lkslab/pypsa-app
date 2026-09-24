@@ -21,6 +21,11 @@ from pypsa_app.backend.models import (
     UserStatus,
 )
 from pypsa_app.backend.referee.report import report_scaffold
+from pypsa_app.backend.services.figure_bundles import (
+    FigureMeta,
+    create_bundle,
+    figure_directive,
+)
 from pypsa_app.backend.services.projects.workdir import (
     create_session_dir,
     project_dir,
@@ -31,6 +36,7 @@ from pypsa_app.backend.services.projects.workdir import (
 from pypsa_app.backend.settings import API_V1_PREFIX
 from pypsa_app.backend.utils.agent_token import mint_turn_token
 from tests.helpers.agent import mint_turn
+from tests.test_figure_bundles import VALID_FIGURE_JSON
 
 
 def _report_text(db: Session, project: Project, session: AgentSession) -> str:
@@ -397,17 +403,26 @@ def test_check_post_oracle_uses_the_settled_runs_and_fails_uncited_figure(
     db.add(run)
     db.commit()
 
-    sdir = create_session_dir(project, session.id)
-    figdir = sdir / "figures" / "1-result"
-    figdir.mkdir(parents=True)
-    (figdir / "figure.png").write_bytes(b"fake")
+    create_session_dir(project, session.id)
+    figure_id = create_bundle(
+        project,
+        figure_json=VALID_FIGURE_JSON,
+        script="",
+        meta=FigureMeta(
+            title="Result",
+            networks="custom",
+            session_id=session.id,
+            anchor="fig-result",
+        ),
+    )
     # A full scaffold keeps every other figure's anchor in place, so only
-    # "result" (embedded below) is anchored to a real file. The other three
-    # required figures stay unanchored and fail on their own. The report
-    # text lands on the session's report row, the figure in its session dir.
+    # "result" (its directive pasted below) names a real bundle. The other
+    # three required figures stay unanchored and fail on their own. The
+    # report text lands on the session's report row, the chart in the
+    # project's figure bundles.
     report_text = report_scaffold(title="Study").replace(
         "<!-- z:fig-result -->\n",
-        "<!-- z:fig-result -->\n![result](figures/1-result/figure.png)\n",
+        f"<!-- z:fig-result -->\n{figure_directive(figure_id)}\n",
     )
     _put(agent_client, token, "report.md", report_text)
 
@@ -419,11 +434,25 @@ def test_check_post_oracle_uses_the_settled_runs_and_fails_uncited_figure(
     report_fail_codes = {
         f["code"] for f in body["report"]["findings"] if f["level"] == "fail"
     }
-    # The embedded file exists, so "result" itself passes. Results still
-    # fails overall because its other three required figures are missing.
+    # The directive names a bundle of the project, so "result" itself
+    # passes. Results still fails overall because its other three required
+    # figures are missing.
     assert "figure-result" not in report_fail_codes
     assert "figure-capacity-map" in report_fail_codes
     assert body["passed"] is False
+
+    # A directive naming no bundle of the project fails its slot.
+    _put(
+        agent_client,
+        token,
+        "report.md",
+        report_text.replace(figure_id, "f" * 32),
+    )
+    r = _check(agent_client, token, "post-oracle")
+    unknown_fail_codes = {
+        f["code"] for f in r.json()["report"]["findings"] if f["level"] == "fail"
+    }
+    assert "figure-result" in unknown_fail_codes
 
 
 def test_check_post_oracle_without_bundle_run_has_no_run_prefixes(

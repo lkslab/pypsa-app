@@ -5,7 +5,9 @@ computes the payload off the record, the figure template lays it out and
 the figure is stored like any attached chart (`figure_draw.draw_and_store`).
 The result carries the figure reference and the builder's summary, the
 numbers the analyst quotes. Solved-only kinds are refused on an unsolved
-network before anything is built.
+network before anything is built. `draw_network_comparison` does the same
+for one chart over several networks (capacity or cost side by side), the
+first the reference, each labelled by its name.
 """
 
 from __future__ import annotations
@@ -14,20 +16,23 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from pypsa_app.backend.services.agent.figure_draw import draw_and_store
-from pypsa_app.backend.services.agent.figures import FIGURE_MEDIA
 from pypsa_app.backend.services.agent.network_charts import (
     ChartDataError,
     ChartPayload,
+    Member,
     Quantity,
     capacity_bars_data,
+    capacity_compare_data,
     capacity_map_data,
     conversion_graph_data,
     cost_bars_data,
+    cost_compare_data,
     cost_treemap_data,
     dispatch_data,
     energy_flows_data,
 )
 from pypsa_app.backend.services.agent.network_data import project_network
+from pypsa_app.backend.services.figure_bundles import figure_directive
 from pypsa_app.backend.services.record import has_results
 
 if TYPE_CHECKING:
@@ -35,7 +40,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
-    from pypsa_app.backend.models import Project
+    from pypsa_app.backend.models import Network, Project
 
 # The figure template each network figure kind draws through.
 TEMPLATE_KIND: dict[str, str] = {
@@ -50,6 +55,13 @@ TEMPLATE_KIND: dict[str, str] = {
 SOLVED_ONLY: frozenset[str] = frozenset(
     {"energy_flows", "dispatch", "cost_treemap", "cost_bars"}
 )
+# The figure template each comparison kind draws through.
+COMPARISON_TEMPLATE: dict[str, str] = {
+    "capacity_compare": "grouped_bars",
+    "cost_compare": "cost_breakdown",
+}
+# How many characters of the id tell two networks of one name apart.
+_ID_TAG = 8
 
 
 def _build(  # noqa: PLR0911 one branch per kind
@@ -87,14 +99,14 @@ def draw_network_figure(  # noqa: PLR0913
     *,
     kind: str,
     name: str,
+    title: str,
     caption: str,
     figure_id: str | None,
     bus_carrier: str | None,
     quantity: Quantity,
     resample: str | None,
-    max_bytes: int,
 ) -> dict[str, Any]:
-    """The stored figure's reference plus the builder's summary and notes."""
+    """The stored bundle's reference plus the builder's summary and notes."""
     network = project_network(db, project, network_id)
     record_path = Path(network.record_path)
     if kind in SOLVED_ONLY and not has_results(record_path):
@@ -103,26 +115,116 @@ def draw_network_figure(  # noqa: PLR0913
     payload = _build(
         kind,
         record_path,
-        label=network.name or network.filename or "network",
+        label=network_label(network),
         bus_carrier=bus_carrier,
         quantity=quantity,
         resample=resample,
     )
-    stored_id = draw_and_store(
+    stored_id, meta = draw_and_store(
         project,
-        session_id,
+        session_id=session_id,
         kind=TEMPLATE_KIND[kind],
         data=payload.data,
+        title=title,
+        caption=caption,
+        anchor=name,
         figure_id=figure_id,
         regions_file=None,
-        max_bytes=max_bytes,
+        networks=[network.id],
+        kind_label=kind,
     )
     return {
         "figure_id": stored_id,
-        "name": name,
+        "project_id": project.id,
+        "title": meta.title,
+        "directive": figure_directive(stored_id),
+        "anchor": name,
         "caption": caption,
-        "media_type": FIGURE_MEDIA[".json"],
         "kind": kind,
+        "summary": payload.summary,
+        "notes": payload.notes,
+    }
+
+
+def network_label(network: Network) -> str:
+    """What a chart calls the network: its name, else its filename."""
+    return network.name or network.filename or "network"
+
+
+def comparison_labels(networks: list[Network]) -> list[str]:
+    """One label per network, in order; a name two networks share gets each
+    holder's id tagged on, so their series stay apart."""
+    labels = [network_label(n) for n in networks]
+    shared = {label for label in labels if labels.count(label) > 1}
+    return [
+        f"{label} ({str(n.id)[:_ID_TAG]})" if label in shared else label
+        for label, n in zip(labels, networks, strict=True)
+    ]
+
+
+def draw_network_comparison(  # noqa: PLR0913
+    db: Session,
+    project: Project,
+    session_id: uuid.UUID,
+    network_ids: list[uuid.UUID],
+    *,
+    kind: str,
+    name: str,
+    title: str,
+    caption: str,
+    figure_id: str | None,
+    bus_carrier: str | None,
+    quantity: Quantity,
+) -> dict[str, Any]:
+    """The stored comparison's reference, the networks it lines up and the
+    builder's summary. Every id must be a project network with a record."""
+    if kind not in COMPARISON_TEMPLATE:
+        msg = (
+            f"unknown comparison kind {kind!r}; one of {', '.join(COMPARISON_TEMPLATE)}"
+        )
+        raise ChartDataError(msg)
+    networks = [project_network(db, project, i) for i in network_ids]
+    labels = comparison_labels(networks)
+    solved = [has_results(Path(n.record_path)) for n in networks]
+    if kind == "cost_compare" and not all(solved):
+        unsolved = [label for label, ok in zip(labels, solved, strict=True) if not ok]
+        msg = (
+            f"{', '.join(unsolved)} not solved, so the cost comparison cannot be drawn"
+        )
+        raise ChartDataError(msg)
+    members: list[Member] = [
+        (Path(n.record_path), label) for n, label in zip(networks, labels, strict=True)
+    ]
+    payload = (
+        cost_compare_data(members)
+        if kind == "cost_compare"
+        else capacity_compare_data(members, bus_carrier, quantity)
+    )
+    stored_id, meta = draw_and_store(
+        project,
+        session_id=session_id,
+        kind=COMPARISON_TEMPLATE[kind],
+        data=payload.data,
+        title=title,
+        caption=caption,
+        anchor=name,
+        figure_id=figure_id,
+        regions_file=None,
+        networks=[n.id for n in networks],
+        kind_label=kind,
+    )
+    return {
+        "figure_id": stored_id,
+        "project_id": project.id,
+        "title": meta.title,
+        "directive": figure_directive(stored_id),
+        "anchor": name,
+        "caption": caption,
+        "kind": kind,
+        "networks": [
+            {"id": n.id, "label": label, "solved": ok}
+            for n, label, ok in zip(networks, labels, solved, strict=True)
+        ],
         "summary": payload.summary,
         "notes": payload.notes,
     }

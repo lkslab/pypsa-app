@@ -1,8 +1,10 @@
-"""Custom figure bundles, uploaded over the back channel and served by the
-project route (`api/routes/projects.py`) and here alike.
+"""Project figure bundles over the back channel: a script's output uploaded
+as a bundle, a chart the app draws from the analyst's numbers, a session's
+own listing for the report writer, and the detail and replace routes. Served
+by the project route (`api/routes/projects.py`) and here alike.
 
 `generate.py` is stored verbatim and never executed in this process -- the
-sandbox script runner (a later task) is what runs it.
+sandbox script runner is what runs it; an app-drawn bundle has none.
 """
 
 from typing import Annotated
@@ -21,18 +23,25 @@ from pypsa_app.backend.api.routes.agent.backchannel.auth import (
     require_editor,
 )
 from pypsa_app.backend.models import Network
+from pypsa_app.backend.schemas.agent import (
+    AgentDrawFigureRequest,
+    AgentDrawnFigureResponse,
+)
 from pypsa_app.backend.schemas.figures import (
     AgentFigureBundleCreate,
     AgentFigureBundleDetail,
+    AgentFigureBundleListed,
     AgentFigureBundleResponse,
     FigureMetaResponse,
 )
+from pypsa_app.backend.services.agent.figure_draw import draw_and_store
 from pypsa_app.backend.services.figure_bundles import (
     FIGURE_JSON_MAX_BYTES,
     SCRIPT_MAX_CHARS,
     FigureMeta,
     create_bundle,
     figure_directive,
+    list_session_bundles,
     read_bundle,
     replace_figure_json,
 )
@@ -64,15 +73,16 @@ def create_project_figure_bundle(
     context: Annotated[TurnContext, Depends(require_editor)],
     db: Annotated[Session, Depends(get_db)],
     file: UploadFile,
-    script: Annotated[str, Form(max_length=SCRIPT_MAX_CHARS)],
     meta: Annotated[str, Form()],
+    script: Annotated[str, Form(max_length=SCRIPT_MAX_CHARS)] = "",
 ) -> AgentFigureBundleResponse:
     """Store a new bundle under the session's project.
 
     `meta` is the `AgentFigureBundleCreate` shape as a JSON string (a plain
     multipart field can't carry a nested object). `file` is the figure.json
     bytes, capped independently of the network-upload limit -- see
-    `FIGURE_JSON_MAX_BYTES`.
+    `FIGURE_JSON_MAX_BYTES`. An empty `script` is a chart written by hand
+    (the analyst's own figure.json): stored without anything to rerun.
     """
     try:
         body = AgentFigureBundleCreate.model_validate_json(meta)
@@ -102,6 +112,8 @@ def create_project_figure_bundle(
             source=body.source,
             networks=networks,
             session_id=context.turn.session_id,
+            anchor=body.anchor,
+            kind=body.kind,
         ),
     )
     return AgentFigureBundleResponse(
@@ -110,6 +122,62 @@ def create_project_figure_bundle(
         title=body.title,
         directive=figure_directive(figure_id),
     )
+
+
+# The two static paths are declared before `/{figure_id}` so neither ever
+# binds as a bundle id.
+@router.post("/project-figures/draw", status_code=201)
+def draw_project_figure(
+    context: Annotated[TurnContext, Depends(require_editor)],
+    body: AgentDrawFigureRequest,
+) -> AgentDrawnFigureResponse:
+    """Draw a chart from the analyst's numbers through a figure template and
+    store it as a bundle under the anchor `name`.
+
+    The template owns the layout, so the model never writes an ECharts option
+    for a standard chart; a refused payload is a 422 whose detail names what
+    to fix. `figure_id` replaces a bundle of this project in place.
+    """
+    figure_id, meta = draw_and_store(
+        context.project,
+        session_id=context.turn.session_id,
+        kind=body.kind,
+        data=body.data,
+        title=body.title,
+        caption=body.caption,
+        anchor=body.name,
+        figure_id=body.figure_id,
+        regions_file=body.regions_file,
+    )
+    return AgentDrawnFigureResponse(
+        figure_id=figure_id,
+        project_id=context.project.id,
+        title=meta.title,
+        directive=figure_directive(figure_id),
+        anchor=body.name,
+        caption=body.caption,
+        kind=body.kind,
+    )
+
+
+@router.get("/project-figures")
+def list_session_project_figures(
+    context: Annotated[TurnContext, Depends(get_turn_context)],
+) -> list[AgentFigureBundleListed]:
+    """The bundles this session created, oldest first: what the report writer
+    embeds, each with the anchor it was drawn under and its directive line."""
+    return [
+        AgentFigureBundleListed(
+            figure_id=item.figure_id,
+            project_id=context.project.id,
+            title=item.meta.title,
+            directive=figure_directive(item.figure_id),
+            caption=item.meta.caption,
+            anchor=item.meta.anchor,
+            kind=item.meta.kind,
+        )
+        for item in list_session_bundles(context.project, context.turn.session_id)
+    ]
 
 
 @router.get("/project-figures/{figure_id}")

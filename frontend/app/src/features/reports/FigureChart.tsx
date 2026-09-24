@@ -113,8 +113,13 @@ export function FigureChart({
       return { option: null, bindError: err instanceof Error ? err.message : String(err), legendExtra: 0 }
     }
   }, [spec, style, slotWidth])
-  // The frame's own height plus the rows the bottom legend wraps into.
-  const height = chartHeight(width, stacked) + legendExtra
+  // A bundle that declares its own height (every template figure does: a
+  // sankey grows with its node count, a bar chart with its categories) draws
+  // at it, the way the chat's session figure card does; only a bundle without
+  // one takes the report's fixed height for its width class. Plus the rows the
+  // bottom legend wraps into either way.
+  const ownHeight = typeof spec?.height === "number" ? spec.height : null
+  const height = (ownHeight ?? chartHeight(width, stacked)) + legendExtra
   // A non-404 meta.json failure is folded into the same slot figure.json's own failure uses,
   // rather than silently rendering with empty defaults, a 404 there is not one (a bundle
   // created before phase 3 wrote meta.json for real, same non-retried "definitive none" as

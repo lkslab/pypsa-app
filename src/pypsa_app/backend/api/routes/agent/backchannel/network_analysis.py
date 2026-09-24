@@ -1,8 +1,9 @@
 """Agent statistics and figures over the project's networks.
 
 The network analyst's door to a network by id: `n.statistics` per spec and
-the app's standard figures, both computed in-process from the record. Sync
-routes, so the network build runs in the threadpool.
+the app's standard figures, both computed in-process from the record, plus
+one chart over several networks side by side. Sync routes, so the network
+build runs in the threadpool.
 """
 
 import uuid
@@ -18,14 +19,18 @@ from pypsa_app.backend.api.routes.agent.backchannel.auth import (
     require_editor,
 )
 from pypsa_app.backend.schemas.agent import (
+    AgentNetworkComparisonRequest,
+    AgentNetworkComparisonResponse,
     AgentNetworkFigureRequest,
     AgentNetworkFigureResponse,
     AgentNetworkStatisticsRequest,
     AgentNetworkStatisticsResponse,
 )
 from pypsa_app.backend.services.agent.network_data import agent_network_statistics
-from pypsa_app.backend.services.agent.network_figures import draw_network_figure
-from pypsa_app.backend.settings import settings
+from pypsa_app.backend.services.agent.network_figures import (
+    draw_network_comparison,
+    draw_network_figure,
+)
 
 router = APIRouter()
 
@@ -46,6 +51,31 @@ def agent_network_statistics_route(
     return AgentNetworkStatisticsResponse(results=results)
 
 
+# Declared before the per-network figure route, so "figures" never binds as
+# a network id.
+@router.post("/networks/figures/compare", status_code=201)
+def draw_agent_network_comparison(
+    body: AgentNetworkComparisonRequest,
+    db: Annotated[Session, Depends(get_db)],
+    context: Annotated[TurnContext, Depends(require_editor)],
+) -> AgentNetworkComparisonResponse:
+    """One chart over several of the project's networks, drawn from their records."""
+    drawn = draw_network_comparison(
+        db,
+        context.project,
+        context.turn.session_id,
+        body.network_ids,
+        kind=body.kind,
+        name=body.name,
+        title=body.title,
+        caption=body.caption,
+        figure_id=body.figure_id,
+        bus_carrier=body.bus_carrier,
+        quantity=body.quantity,
+    )
+    return AgentNetworkComparisonResponse(**drawn)
+
+
 @router.post("/networks/{network_id}/figures", status_code=201)
 def draw_agent_network_figure(
     network_id: uuid.UUID,
@@ -61,11 +91,11 @@ def draw_agent_network_figure(
         network_id,
         kind=body.kind,
         name=body.name,
+        title=body.title,
         caption=body.caption,
         figure_id=body.figure_id,
         bus_carrier=body.bus_carrier,
         quantity=body.quantity,
         resample=body.resample,
-        max_bytes=settings.max_upload_size_mb * 1024 * 1024,
     )
     return AgentNetworkFigureResponse(**drawn)

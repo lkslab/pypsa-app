@@ -1,4 +1,4 @@
-"""The main agent's plotting dispatch: chart one project network.
+"""The main agent's plotting dispatch: chart one project network, or a set.
 
 Runs the nested network analyst (`agent.network_analyst`) and hands the
 outer model the typed brief as a dict. Shows whenever the turn has a
@@ -30,29 +30,37 @@ async def _project_present(
 
 @network_toolset.tool(prepare=_project_present)
 async def plot_network(
-    ctx: RunContext[TurnDeps], network_id: str, request: str | None = None
+    ctx: RunContext[TurnDeps], network_ids: list[str], request: str | None = None
 ) -> dict[str, Any]:
-    """Chart one of the project's networks with the app's standard figures.
+    """Chart one or several of the project's networks with the app's standard figures.
 
-    A nested analyst reads the network by id and has the app draw the basic
+    A nested analyst reads the networks by id and has the app draw the basic
     set: the model's structure (what converts into what), capacity by
-    carrier, the capacity map, and for a solved network the energy flows and
-    the dispatch over time. Returns the figures with their ids and captions,
+    carrier, and for a solved network the energy flows and the dispatch over
+    time. The app's map lens in the network's tab shows capacity on a map, so
+    the set leaves that out; a request naming a map gets it. With several
+    ids the analyst compares them, capacity by carrier across the set and
+    the annual cost across the set when all are solved, then draws the first
+    network's own charts; the first id is the reference the deltas are
+    against. Returns the figures with their ids and captions,
     headline_numbers, draft_bullets, gaps and a plain_summary. The charts
     show in the chat as they are drawn; tell the user the numbers plainly
-    with their units.
+    with their units. Dispatch only on the user's own ask for charts (an
+    accepted offer counts); a question about what the project holds is
+    answered from the network list.
 
     Args:
-        network_id: The network's id, from the project's network list.
+        network_ids: The networks' ids, from the project's network list, the
+            reference first.
         request: One chart the user asked for instead of the basic set, in
-            words (a cost split, prices over a week); the analyst draws that
-            one alone.
+            words (a cost split, prices over a week, a comparison of one
+            quantity); the analyst draws that one alone.
     """
     if ctx.deps.model is None:
         return {"error": _NO_MODEL}
     outcome = await run_network_analyst(
         ctx.deps,
-        network_id=network_id,
+        network_ids=network_ids,
         request=request,
         usage=ctx.usage,
         parent_id=ctx.tool_call_id,

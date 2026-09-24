@@ -12,6 +12,7 @@ source surfaces here, at write time, not at submit.
 
 from __future__ import annotations
 
+from functools import partial
 from typing import TYPE_CHECKING
 
 from pypsa_app.backend.errors import DomainError
@@ -28,6 +29,7 @@ from pypsa_app.backend.services.agent.session_report import (
     ensure_session_report,
     session_report,
 )
+from pypsa_app.backend.services.figure_bundles import bundle_exists
 from pypsa_app.backend.services.projects.workdir import (
     project_dir,
     read_report_file,
@@ -161,7 +163,10 @@ def _check(session: AgentSession, name: str, text: str, stage: Stage) -> Verdict
     sdir = session_dir(project, session.id)
     if name == "report.md":
         return check_report(
-            text, stage, knowledge_root=settings.knowledge_path, session_dir=sdir
+            text,
+            stage,
+            knowledge_root=settings.knowledge_path,
+            figure_resolver=partial(bundle_exists, project),
         )
     if name == "specs.yaml":
         return check_specs(sdir, stage)
@@ -251,7 +256,10 @@ def check_artifacts(
     sdir = session_dir(session.project, session.id)
     return {
         "report.md": check_report(
-            report_text, stage, knowledge_root=settings.knowledge_path, session_dir=sdir
+            report_text,
+            stage,
+            knowledge_root=settings.knowledge_path,
+            figure_resolver=partial(bundle_exists, session.project),
         ),
         "specs.yaml": check_specs(sdir, stage),
     }

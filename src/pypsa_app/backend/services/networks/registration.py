@@ -3,8 +3,9 @@
 The local-mode counterpart to uploading: the file is read where it is, never
 moved or written to, and what the app keeps is the record it converts the file
 into. Registering the same path again re-reads it onto the existing row
-instead of forking a second one. Builds on `networks.importer`, never the
-other way around.
+instead of forking a second one; a name given then replaces the row's, an
+absent one leaves it. Builds on `networks.importer`, never the other way
+around.
 """
 
 from __future__ import annotations
@@ -39,14 +40,17 @@ if TYPE_CHECKING:
 
 
 def register_network_path(
-    db: Session, path: Path, user: User, project: Project
+    db: Session, path: Path, user: User, project: Project, *, name: str | None = None
 ) -> Network:
     """Adopt the network file at ``path`` as a network in ``project``.
 
     The file is read, never moved or written to. What the app keeps is the
     record it converts the file into, so deleting the network leaves the user's
     own file alone. Registering the same path again, into the same project,
-    re-reads it onto the existing row instead of forking a second one.
+    re-reads it onto the existing row instead of forking a second one. ``name``
+    is the row's display name when given (on a re-registration it replaces the
+    row's); absent, a new row is named after the file (its own name, else the
+    filename's stem) and an existing row keeps the name it has.
     """
     _validate_registration_path(path)
 
@@ -58,15 +62,25 @@ def register_network_path(
     ).first()
 
     try:
-        return _register_or_refresh(db, path, user, project, existing)
-    except (OSError, RecordError) as exc:
+        return _register_or_refresh(db, path, user, project, existing, name=name)
+    except OSError as exc:
         # The user picks the file, so a read failure is a refusal, not a crash.
         msg = f"{path.name} is not a readable network file"
         raise RegistrationError(422, msg) from exc
+    except RecordError as exc:
+        # The record layer already says what is wrong with the file, and that
+        # reason is the only thing the user can act on.
+        raise RegistrationError(422, f"{path.name}: {exc.detail}") from exc
 
 
 def _register_or_refresh(
-    db: Session, path: Path, user: User, project: Project, existing: Network | None
+    db: Session,
+    path: Path,
+    user: User,
+    project: Project,
+    existing: Network | None,
+    *,
+    name: str | None,
 ) -> Network:
     """File a new row for ``path`` or re-read it onto the row it already has.
 
@@ -79,7 +93,7 @@ def _register_or_refresh(
     try:
         if existing is not None:
             superseded = Path(existing.record_path)
-            written = _refresh_registered_network(existing, path)
+            written = _refresh_registered_network(existing, path, name=name)
             db.commit()
             shutil.rmtree(superseded, ignore_errors=True)
             db.refresh(existing)
@@ -92,6 +106,7 @@ def _register_or_refresh(
             db=db,
             source_path=str(path),
             project_id=project.id,
+            name=name,
         )
         written = Path(network.record_path)
         db.commit()
@@ -104,13 +119,17 @@ def _register_or_refresh(
     return network
 
 
-def _refresh_registered_network(network: Network, path: Path) -> Path:
+def _refresh_registered_network(
+    network: Network, path: Path, *, name: str | None
+) -> Path:
     """Re-read ``path`` onto an existing row, into a new record directory.
 
     A fresh directory rather than an overwrite, so a conversion that fails
     halfway leaves the row pointing at the record it already had. Returns the
     directory it wrote, which is the caller's to drop if the commit that
-    follows fails. A failure before that return drops it here.
+    follows fails. A failure before that return drops it here. ``name``
+    replaces the row's name; absent, the row keeps the one it has (a rename
+    survives a refresh), falling back to the file only if it never had one.
     """
     n = load_source_network(path)
     dest = _write_record(n, Path(network.record_path).parent, uuid.uuid4())
@@ -123,7 +142,7 @@ def _refresh_registered_network(network: Network, path: Path) -> Path:
     network.filename = path.name
     network.record_path = str(dest)
     network.record_size = size
-    _apply_network_info(network, info)
+    _apply_network_info(network, info, name=name or network.name)
     return dest
 
 

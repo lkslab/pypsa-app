@@ -1,4 +1,6 @@
-"""attach_figure: figure_id replace-in-place, 422 findings as a retry."""
+"""attach_figure (a static image to the chat), attach_chart_impl (a
+figure.json as a project figure bundle, create or replace in place), and 422
+findings as a retry."""
 
 import json
 from pathlib import Path
@@ -16,6 +18,7 @@ from agent import tools
 from agent.assumptions_planner import planner_agent, show_assumptions_planned
 from agent.executor import LocalExecutor
 from agent.figure_guide import FIGURE_GUIDE
+from agent.figure_tools import attach_chart_impl
 from agent.interview import CONSULTANT
 from agent.results_analyst import RESULTS_INSTRUCTIONS
 from agent.schemas import ExecConfig, ProjectDirInfo
@@ -24,8 +27,15 @@ from agent.workdir import show_assumptions_impl
 from tests.helpers.agent import tool_names
 
 FIGURES_BACKCHANNEL = "http://app:8000/api/v1/agent/figures"
-
+BUNDLES_BACKCHANNEL = "http://app:8000/api/v1/agent/project-figures"
 PROJECT_ID = "11111111-1111-1111-1111-111111111111"
+BUNDLE_ID = "0123456789abcdef0123456789abcdef"
+BUNDLE = {
+    "figure_id": BUNDLE_ID,
+    "project_id": PROJECT_ID,
+    "title": "Chart",
+    "directive": f'::figure{{id="{BUNDLE_ID}"}}',
+}
 
 
 @pytest.fixture
@@ -66,30 +76,59 @@ def _project_path(deps: TurnDeps) -> Path:
 
 
 @respx.mock
-async def test_attach_figure_posts_figure_id_when_given(deps: TurnDeps) -> None:
+async def test_attach_chart_posts_a_scriptless_bundle_under_its_anchor(
+    deps: TurnDeps,
+) -> None:
     path = _project_path(deps)
     (path / "figure.json").write_bytes(b'{"version": 1}')
-    route = respx.post(FIGURES_BACKCHANNEL).mock(
-        return_value=httpx.Response(
-            201,
-            json={
-                "figure_id": "1-chart.json",
-                "name": "Chart",
-                "caption": "",
-                "media_type": "application/json",
-            },
-        )
+    route = respx.post(BUNDLES_BACKCHANNEL).mock(
+        return_value=httpx.Response(201, json=BUNDLE)
     )
 
-    result = await tools.attach_figure_impl(
-        deps, "figure.json", "Chart", figure_id="1-chart.json"
+    result = await attach_chart_impl(
+        deps, "figure.json", "fig-result", "Chart", "one line"
     )
 
     assert route.called
     body = route.calls[0].request.read()
-    assert b'name="figure_id"' in body
-    assert b"1-chart.json" in body
-    assert result["figure_id"] == "1-chart.json"
+    assert b'name="script"\r\n\r\n\r\n' in body
+    meta_json = body.split(b'name="meta"\r\n\r\n')[1].split(b"\r\n")[0]
+    assert json.loads(meta_json) == {
+        "title": "Chart",
+        "caption": "one line",
+        "anchor": "fig-result",
+    }
+    assert result == BUNDLE
+
+
+@respx.mock
+async def test_attach_chart_with_a_figure_id_replaces_the_bundle_in_place(
+    deps: TurnDeps,
+) -> None:
+    path = _project_path(deps)
+    (path / "figure.json").write_bytes(b'{"version": 1}')
+    create = respx.post(BUNDLES_BACKCHANNEL).mock(
+        return_value=httpx.Response(201, json=BUNDLE)
+    )
+    replace = respx.put(f"{BUNDLES_BACKCHANNEL}/{BUNDLE_ID}").mock(
+        return_value=httpx.Response(200, json=BUNDLE)
+    )
+
+    result = await attach_chart_impl(
+        deps, "figure.json", "fig-result", "Chart", figure_id=BUNDLE_ID
+    )
+
+    assert not create.called
+    assert replace.called
+    assert result["figure_id"] == BUNDLE_ID
+
+
+async def test_attach_chart_refuses_a_non_json_path(deps: TurnDeps) -> None:
+    path = _project_path(deps)
+    (path / "chart.png").write_bytes(b"png")
+
+    with pytest.raises(ModelRetry, match="attach_figure"):
+        await attach_chart_impl(deps, "chart.png", "fig-result", "Chart")
 
 
 @respx.mock

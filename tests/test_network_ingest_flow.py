@@ -63,6 +63,8 @@ def test_each_accepted_format_imports_into_a_readable_record(
     body = imported_network(client, sources[suffix])
 
     assert body["filename"] == f"grid{suffix}"
+    # The sample network carries no name of its own, so the stem labels it.
+    assert body["name"] == "grid"
     assert body["components_count"]["Bus"] == 1
     assert body["components_count"]["Generator"] == 1
     assert body["dimensions"]["timesteps"]["count"] == 3
@@ -207,17 +209,21 @@ def test_a_failed_import_tells_the_client_nothing_about_the_storage(
 
 
 def test_an_unconvertible_network_fails_the_task_without_naming_a_path(
-    app: FastAPI, tmp_path: Path
+    app: FastAPI, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A file pypsa reads happily but datarecord cannot store.
 
-    The record format keys members by name across component types, so a name
-    claimed twice is refused by the writer.
+    Names shared across types are renamed on the way in, so the refusal is
+    stood in for by a writer that fails outright.
     """
-    unconvertible = pypsa.Network()
-    unconvertible.add("Carrier", "same")
-    unconvertible.add("Bus", "same", carrier="same")
-    unconvertible.export_to_netcdf(tmp_path / "toy.nc")
+    fine = pypsa.Network()
+    fine.add("Bus", "b")
+    fine.export_to_netcdf(tmp_path / "toy.nc")
+
+    def refuse(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError(f"wrote nothing under {tmp_path}")
+
+    monkeypatch.setattr("pypsa_app.backend.services.record.write_record", refuse)
     client = TestClient(app)
 
     result = await_task(client, upload(client, tmp_path / "toy.nc"))

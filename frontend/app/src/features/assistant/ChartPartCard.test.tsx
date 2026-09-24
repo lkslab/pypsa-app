@@ -1,6 +1,6 @@
 /**
  * `ChartPartCard` in isolation: it must mount `PlotChart`/`FigureChart` at
- * half width, read-only, and copy the part's own directive text. The
+ * full width, read-only, and copy the part's own directive text. The
  * underlying components' own rendering contracts (frame defaults, error
  * slots) are `PlotChart.test.tsx`/`FigureChart.test.tsx`'s job. This file
  * only pins the card's own routing and the copy action.
@@ -89,7 +89,7 @@ function mount(part: PlotPart | CustomFigurePart, http: FetchStub) {
 }
 
 describe("ChartPartCard", () => {
-  it("renders a plot part as a half-width PlotChart from the batch response", async () => {
+  it("renders a plot part as a full-width PlotChart from the batch response", async () => {
     const http = stubFetch()
     http.route("/api/v1/plots/batch", { results: { "0": { ok: RENDER } } })
 

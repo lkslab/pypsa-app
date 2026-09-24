@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select, update
 
-from agent.contract import is_known_skill
+from agent.contract import is_known_skill, is_known_study_type
 from pypsa_app.backend.errors import DomainError
 from pypsa_app.backend.filters import FieldMap, apply_filter_to_query
 from pypsa_app.backend.models import DEFAULT_SESSION_NAME, AgentMessage, AgentSession
@@ -48,6 +48,12 @@ class ToolCallNotFoundError(DomainError):
 
 class UnknownSkillError(DomainError):
     """Refused: activation named a skill the app does not know."""
+
+    status_code = 422
+
+
+class UnknownStudyTypeError(DomainError):
+    """Refused: session creation named a study type the app does not know."""
 
     status_code = 422
 
@@ -138,6 +144,15 @@ def apply_generated_title(db: Session, session_id: uuid.UUID, title: str) -> boo
     )
     db.commit()
     return True
+
+
+def validate_study_type(study_type: str | None) -> str | None:
+    """The tile a new session is opened from: null passes through, anything
+    else must be a registered tile id (`agent.study_types`)."""
+    if study_type is not None and not is_known_study_type(study_type):
+        msg = f"Unknown study type: {study_type!r}"
+        raise UnknownStudyTypeError(msg)
+    return study_type
 
 
 def activate_skill(db: Session, session: AgentSession, skill: str) -> None:

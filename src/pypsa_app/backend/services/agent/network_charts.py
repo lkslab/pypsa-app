@@ -6,12 +6,12 @@ figure template of that kind (`figure_templates`), so no multi-thousand-number
 payload passes through the model. Each builder returns the template's `data`
 plus a small `summary` the analyst quotes from and `notes` on what was
 folded or dropped. Everything is read off the record through
-`services.record`'s SQL door and the map services, never a rebuilt pypsa
-network: the record keeps a solved network's outputs (`p`, the port flows,
-the optimised capacities) but a network built back from it carries none of
-them, so `n.statistics` would report an unsolved network. The sign
-conventions mirror `n.statistics.energy_balance`: supply positive, a load
-negative, a link port `-p_i`. Units are GW, TWh and bn EUR, rounded; a chart
+`services.record`'s SQL door and the map services rather than a rebuilt
+pypsa network: a chart needs one aggregate per carrier, which DuckDB
+computes over the record's output frames without materialising every
+per-snapshot table the way `build_network` does. The sign conventions
+mirror `n.statistics.energy_balance`: supply positive, a load negative, a
+link port `-p_i`. Units are GW, TWh and bn EUR, rounded; a chart
 that cannot be drawn raises `ChartDataError`, client-facing text.
 """
 
@@ -34,6 +34,7 @@ from pypsa_app.backend.services.record import (
     static_table,
 )
 from pypsa_app.backend.services.statistics.geo import (
+    UnknownBusCarrierError,
     resolve_bus_carrier,
     resolve_bus_locations,
 )
@@ -47,6 +48,7 @@ from pypsa_app.backend.services.statistics.metrics import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
 Quantity = Literal["installed", "optimal"]
@@ -1070,3 +1072,147 @@ def cost_bars_data(record_path: Path, label: str) -> ChartPayload:
         data={"scenarios": [label], "components": components, "unit": "bn EUR/a"},
         summary=summary,
     )
+
+
+# ── comparisons across networks ───────────────────────────────────────────
+
+# A record and the label its bars carry in a comparison.
+type Member = tuple[Path, str]
+
+
+def _compared_carriers(values: Sequence[dict[str, float]]) -> list[str]:
+    """The category order of a comparison: the reference's carriers by its own
+    value, then carriers only the others hold by their largest value."""
+    reference = values[0]
+    lead = sorted(reference, key=lambda c: -reference[c])
+    rest = {c for v in values[1:] for c in v} - set(reference)
+    return [*lead, *sorted(rest, key=lambda c: -max(v.get(c, 0.0) for v in values))]
+
+
+def capacity_compare_data(
+    members: Sequence[Member], bus_carrier: str | None, quantity: Quantity
+) -> ChartPayload:
+    """Capacity by carrier on the electricity buses (or the one named) across
+    several networks, one bar per network and carrier, in GW.
+
+    The first member is the reference: its carriers lead the category order,
+    by its own value, and the summary's deltas are against it. A carrier a
+    network lacks reads 0; past `MAX_BAR_CARRIERS` the rest fold into one
+    "other" bar per network. "optimal" needs every network solved, since a
+    bar of what a network came with beside bars of what others built would
+    read as a comparison it is not.
+    """
+    labels = [label for _, label in members]
+    values: list[dict[str, float]] = []
+    unsolved: list[str] = []
+    group: list[str] = []
+    for path, label in members:
+        try:
+            group = _electricity_group(path, bus_carrier)
+        except UnknownBusCarrierError as exc:
+            msg = f"{label} has no {bus_carrier} buses"
+            raise ChartDataError(msg) from exc
+        installed, optimal, solved = _metrics_by_carrier(path, group)
+        if not solved:
+            unsolved.append(label)
+        values.append(optimal if quantity == "optimal" else installed)
+    if quantity == "optimal" and unsolved:
+        msg = (
+            f"optimal capacity needs every network solved, and {', '.join(unsolved)} "
+            "not; draw the installed capacity instead"
+        )
+        raise ChartDataError(msg)
+    carriers = _compared_carriers(values)
+    if not carriers:
+        msg = "no carrier carries capacity on these buses"
+        raise ChartDataError(msg)
+    notes: list[str] = []
+    if len(carriers) > MAX_BAR_CARRIERS:
+        kept, folded = carriers[:MAX_BAR_CARRIERS], carriers[MAX_BAR_CARRIERS:]
+        for by_carrier in values:
+            other = sum(by_carrier.pop(c, 0.0) for c in folded)
+            if other > 0:
+                by_carrier["other"] = other
+        carriers = [*kept, "other"] if any("other" in v for v in values) else kept
+        notes.append(f"{len(folded)} small carriers folded into other")
+    series = [
+        {"name": label, "data": [_round(v.get(c, 0.0)) for c in carriers]}
+        for label, v in zip(labels, values, strict=True)
+    ]
+    reference = values[0]
+    summary = {
+        "bus_carrier": group[0] if len(group) == 1 else ELECTRICITY,
+        "quantity": quantity,
+        "unit": "GW",
+        "reference": labels[0],
+        "totals_gw": {
+            label: _round(sum(v.values()))
+            for label, v in zip(labels, values, strict=True)
+        },
+        "deltas_gw": {
+            label: {
+                c: _round(d)
+                for c, d in _top(
+                    {c: v.get(c, 0.0) - reference.get(c, 0.0) for c in carriers}
+                ).items()
+            }
+            for label, v in zip(labels[1:], values[1:], strict=True)
+        },
+    }
+    data = {"categories": carriers, "series": series, "unit": "GW"}
+    return ChartPayload(data=data, summary=summary, notes=notes)
+
+
+def cost_compare_data(members: Sequence[Member]) -> ChartPayload:
+    """Annual system cost across several networks, one stack per network in
+    the given order, one block per carrier.
+
+    A carrier is kept apart when it is of size (`_COST_FOLD_SHARE` of the
+    absolute total) in any one network, so a block reads as zero where a
+    network lacks it rather than vanishing; the rest fold into "other" per
+    network. The summary carries each network's total and its delta against
+    the first, the reference.
+    """
+    labels = [label for _, label in members]
+    costs: list[dict[str, float]] = []
+    for path, label in members:
+        try:
+            by_carrier, _ = _carrier_costs(path)
+        except ChartDataError as exc:
+            msg = f"{label}: {exc.detail}"
+            raise ChartDataError(msg) from exc
+        costs.append(by_carrier)
+    of_size: set[str] = set()
+    for by_carrier in costs:
+        cutoff = _COST_FOLD_SHARE * sum(abs(v) for v in by_carrier.values())
+        of_size |= {c for c, v in by_carrier.items() if abs(v) >= cutoff}
+    weight = {c: sum(abs(v.get(c, 0.0)) for v in costs) for c in of_size}
+    kept = sorted(weight, key=lambda c: -weight[c])[: MAX_SERIES - 1]
+    folded = sorted({c for v in costs for c in v} - set(kept))
+    components = [
+        {"name": c, "data": [_round(v.get(c, 0.0)) for v in costs]} for c in kept
+    ]
+    other = [
+        sum(v for c, v in by_carrier.items() if c in folded) for by_carrier in costs
+    ]
+    if any(abs(o) >= _EPS for o in other):
+        components.append({"name": _COST_OTHER, "data": [_round(o) for o in other]})
+    totals = [sum(v for v in by_carrier.values() if v > 0) for by_carrier in costs]
+    summary = {
+        "unit": "bn EUR/a",
+        "reference": labels[0],
+        "totals_bn_eur": {
+            label: _round(t) for label, t in zip(labels, totals, strict=True)
+        },
+        "deltas_bn_eur": {
+            label: _round(t - totals[0])
+            for label, t in zip(labels[1:], totals[1:], strict=True)
+        },
+        "top_costs_bn_eur": {
+            label: {c: _round(v) for c, v in _top(by_carrier).items()}
+            for label, by_carrier in zip(labels, costs, strict=True)
+        },
+        "other_carriers": folded,
+    }
+    data = {"scenarios": labels, "components": components, "unit": "bn EUR/a"}
+    return ChartPayload(data=data, summary=summary)

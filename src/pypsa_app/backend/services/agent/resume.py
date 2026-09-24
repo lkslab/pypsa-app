@@ -244,6 +244,7 @@ def _prepare_delivery(delivery: Delivery) -> _Prepared | None:
             "model": session.model,
             "instructions": session.instructions,
             "active_skill": session.active_skill,
+            "study_type": session.study_type,
             "monitors": monitors,
         }
         # A resumed subagent (depth-1+) needs its dispatch block replayed so

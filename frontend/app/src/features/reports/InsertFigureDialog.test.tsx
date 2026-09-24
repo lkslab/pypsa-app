@@ -31,6 +31,7 @@ function figure(partial: Partial<FigureListItemResponse> & { figure_id: string }
     source: null,
     session_id: null,
     networks: [],
+    regenerable: true,
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-01T00:00:00Z",
     ...partial,

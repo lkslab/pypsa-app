@@ -586,22 +586,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * List Agent Figures
-         * @description Every figure the session has attached so far, oldest first.
-         *
-         *     What the report writer embeds: each entry carries the figure id its
-         *     markdown embed names and the name it was attached under, the report
-         *     anchor id for a results chart.
-         */
-        get: operations["list_agent_figures_api_v1_agent_figures_get"];
+        get?: never;
         put?: never;
         /**
          * Create Agent Figure
          * @description Store a figure a turn produced, under the session's app-owned dir.
-         *
-         *     `figure_id` replaces that chart artifact in place instead of minting a
-         *     new id, the edit path for a `figure.json` re-attach.
          */
         post: operations["create_agent_figure_api_v1_agent_figures_post"];
         delete?: never;
@@ -650,30 +639,6 @@ export interface paths {
         get: operations["get_assumptions_catalogue_api_v1_agent_figures_assumptions_catalogue_get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/figures/draw": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Draw Agent Figure
-         * @description Draw a results chart from the analyst's numbers through a figure template.
-         *
-         *     The template owns the layout, so the model never writes an ECharts option
-         *     for a standard chart; a refused payload is a 422 whose detail names what
-         *     to fix. `figure_id` replaces a chart of this session in place.
-         */
-        post: operations["draw_agent_figure_api_v1_agent_figures_draw_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -781,6 +746,26 @@ export interface paths {
         get: operations["list_agent_networks_api_v1_agent_networks_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/networks/figures/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Draw Agent Network Comparison
+         * @description One chart over several of the project's networks, drawn from their records.
+         */
+        post: operations["draw_agent_network_comparison_api_v1_agent_networks_figures_compare_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -922,7 +907,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * List Session Project Figures
+         * @description The bundles this session created, oldest first: what the report writer
+         *     embeds, each with the anchor it was drawn under and its directive line.
+         */
+        get: operations["list_session_project_figures_api_v1_agent_project_figures_get"];
         put?: never;
         /**
          * Create Project Figure Bundle
@@ -931,9 +921,35 @@ export interface paths {
          *     `meta` is the `AgentFigureBundleCreate` shape as a JSON string (a plain
          *     multipart field can't carry a nested object). `file` is the figure.json
          *     bytes, capped independently of the network-upload limit -- see
-         *     `FIGURE_JSON_MAX_BYTES`.
+         *     `FIGURE_JSON_MAX_BYTES`. An empty `script` is a chart written by hand
+         *     (the analyst's own figure.json): stored without anything to rerun.
          */
         post: operations["create_project_figure_bundle_api_v1_agent_project_figures_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/project-figures/draw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Draw Project Figure
+         * @description Draw a chart from the analyst's numbers through a figure template and
+         *     store it as a bundle under the anchor `name`.
+         *
+         *     The template owns the layout, so the model never writes an ECharts option
+         *     for a standard chart; a refused payload is a 422 whose detail names what
+         *     to fix. `figure_id` replaces a bundle of this project in place.
+         */
+        post: operations["draw_project_figure_api_v1_agent_project_figures_draw_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1625,7 +1641,8 @@ export interface paths {
          *     Registering a path already known re-reads the file onto its existing row,
          *     so the same call both adds a network and picks up an edit to one. Lands in
          *     the caller's personal project unless ``project_id`` names another one the
-         *     caller can edit.
+         *     caller can edit. ``name`` labels the network; absent, the file's own name
+         *     or its filename's stem does.
          */
         post: operations["register_network_api_v1_networks_register_post"];
         delete?: never;
@@ -2185,8 +2202,8 @@ export interface paths {
          *
          *     Refuses up front, before queuing, when code execution is disabled
          *     instance-wide, rather than queue a flow that is doomed to fail. 404s an
-         *     unknown bundle before ever queuing too, the same check the tools use to
-         *     read one back.
+         *     unknown bundle before ever queuing too, and 422s one the app drew with
+         *     no script to rerun, the same checks the tools make.
          */
         post: operations["regenerate_project_figure_api_v1_projects__project_id__figures__figure_id__regenerate_post"];
         delete?: never;
@@ -3054,8 +3071,24 @@ export interface components {
             targets: string[];
         };
         /**
+         * AgentComparedNetwork
+         * @description One network of a comparison, with the label its bars carry.
+         */
+        AgentComparedNetwork: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Label */
+            label: string;
+            /** Solved */
+            solved: boolean;
+        };
+        /**
          * AgentDrawFigureRequest
-         * @description A results chart drawn by a figure template from the analyst's numbers.
+         * @description A results chart drawn by a figure template from the analyst's numbers,
+         *     stored as a project figure bundle under the anchor `name`.
          */
         AgentDrawFigureRequest: {
             /**
@@ -3075,6 +3108,42 @@ export interface components {
             name: string;
             /** Regions File */
             regions_file?: string | null;
+            /** Title */
+            title: string;
+        };
+        /**
+         * AgentDrawnFigureResponse
+         * @description A chart the app drew and stored as a project figure bundle: the bundle
+         *     reference (id, project, title, `::figure` directive) plus the anchor it
+         *     was drawn under and the numbers behind it, for the analyst's brief.
+         */
+        AgentDrawnFigureResponse: {
+            /** Anchor */
+            anchor: string;
+            /**
+             * Caption
+             * @default
+             */
+            caption: string;
+            /** Directive */
+            directive: string;
+            /** Figure Id */
+            figure_id: string;
+            /** Kind */
+            kind: string;
+            /** Notes */
+            notes?: string[];
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Summary */
+            summary?: {
+                [key: string]: unknown;
+            };
+            /** Title */
+            title: string;
         };
         /** AgentFigureBundleDetail */
         AgentFigureBundleDetail: {
@@ -3084,7 +3153,35 @@ export interface components {
             /** Script */
             script: string;
         };
-        /** AgentFigureBundleResponse */
+        /**
+         * AgentFigureBundleListed
+         * @description One of a session's bundles, as the report writer lists them: the
+         *     anchor it was drawn under is how the writer matches it to a slot.
+         */
+        AgentFigureBundleListed: {
+            /** Anchor */
+            anchor?: string | null;
+            /** Caption */
+            caption?: string | null;
+            /** Directive */
+            directive: string;
+            /** Figure Id */
+            figure_id: string;
+            /** Kind */
+            kind?: string | null;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Title */
+            title: string;
+        };
+        /**
+         * AgentFigureBundleResponse
+         * @description A bundle as the agent's tools get it back: the id, the project it
+         *     lives in, its title and the `::figure{...}` line a report embeds.
+         */
         AgentFigureBundleResponse: {
             /** Directive */
             directive: string;
@@ -3098,25 +3195,12 @@ export interface components {
             /** Title */
             title: string;
         };
-        /** AgentFigureCreatedResponse */
-        AgentFigureCreatedResponse: {
-            /** Caption */
-            caption: string;
-            /** Figure Id */
-            figure_id: string;
-            /** Media Type */
-            media_type: string;
-            /** Name */
-            name: string;
-        };
         /**
-         * AgentFigureListed
-         * @description One figure a session's turns attached, as the report writer lists them.
-         *
-         *     A results chart's name is the report anchor id the analyst attached it
-         *     under (fig-result, fig-capacity-map, fig-energy-flows, fig-dispatch-weeks).
+         * AgentFigureCreatedResponse
+         * @description A session figure a turn attached (a static image, or the assumptions
+         *     chart), rendered inline in chat under the session's own figure route.
          */
-        AgentFigureListed: {
+        AgentFigureCreatedResponse: {
             /** Caption */
             caption: string;
             /** Figure Id */
@@ -3243,6 +3327,77 @@ export interface components {
             timeout?: number | null;
         };
         /**
+         * AgentNetworkComparisonRequest
+         * @description One chart over several project networks, drawn from their records.
+         *
+         *     The first id is the reference the summary's deltas are against.
+         */
+        AgentNetworkComparisonRequest: {
+            /** Bus Carrier */
+            bus_carrier?: string | null;
+            /**
+             * Caption
+             * @default
+             */
+            caption: string;
+            /** Figure Id */
+            figure_id?: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "capacity_compare" | "cost_compare";
+            /** Name */
+            name: string;
+            /** Network Ids */
+            network_ids: string[];
+            /**
+             * Quantity
+             * @default installed
+             * @enum {string}
+             */
+            quantity: "installed" | "optimal";
+            /** Title */
+            title: string;
+        };
+        /**
+         * AgentNetworkComparisonResponse
+         * @description A drawn comparison plus the numbers behind it, for the brief.
+         */
+        AgentNetworkComparisonResponse: {
+            /** Anchor */
+            anchor: string;
+            /**
+             * Caption
+             * @default
+             */
+            caption: string;
+            /** Directive */
+            directive: string;
+            /** Figure Id */
+            figure_id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "capacity_compare" | "cost_compare";
+            /** Networks */
+            networks: components["schemas"]["AgentComparedNetwork"][];
+            /** Notes */
+            notes?: string[];
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Summary */
+            summary?: {
+                [key: string]: unknown;
+            };
+            /** Title */
+            title: string;
+        };
+        /**
          * AgentNetworkFigureRequest
          * @description One of the app's standard network figures, drawn from the record.
          */
@@ -3271,14 +3426,23 @@ export interface components {
             quantity: "installed" | "optimal";
             /** Resample */
             resample?: string | null;
+            /** Title */
+            title: string;
         };
         /**
          * AgentNetworkFigureResponse
          * @description A drawn network figure plus the numbers behind it, for the brief.
          */
         AgentNetworkFigureResponse: {
-            /** Caption */
+            /** Anchor */
+            anchor: string;
+            /**
+             * Caption
+             * @default
+             */
             caption: string;
+            /** Directive */
+            directive: string;
             /** Figure Id */
             figure_id: string;
             /**
@@ -3286,16 +3450,19 @@ export interface components {
              * @enum {string}
              */
             kind: "conversion_graph" | "capacity_bars" | "capacity_map" | "energy_flows" | "dispatch" | "cost_treemap" | "cost_bars";
-            /** Media Type */
-            media_type: string;
-            /** Name */
-            name: string;
             /** Notes */
             notes?: string[];
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
             /** Summary */
             summary?: {
                 [key: string]: unknown;
             };
+            /** Title */
+            title: string;
         };
         /**
          * AgentNetworkListed
@@ -3567,6 +3734,10 @@ export interface components {
         /**
          * AgentSessionCreate
          * @description A null ``project_id`` lands the session in the caller's personal project.
+         *
+         *     ``study_type`` is the landing tile the chat was opened from, validated
+         *     against the registry (`is_known_study_type`) and fixed for the session's
+         *     life: there is no field for it on ``AgentSessionUpdate``.
          */
         AgentSessionCreate: {
             /** Instructions */
@@ -3580,6 +3751,8 @@ export interface components {
             name: string;
             /** Project Id */
             project_id?: string | null;
+            /** Study Type */
+            study_type?: string | null;
         };
         /** AgentSessionListResponse */
         AgentSessionListResponse: {
@@ -3618,6 +3791,8 @@ export interface components {
              * Format: uuid
              */
             project_id: string;
+            /** Study Type */
+            study_type?: string | null;
             /** Subagent Name */
             subagent_name?: string | null;
             /**
@@ -3836,8 +4011,6 @@ export interface components {
              * @default
              */
             caption: string;
-            /** Figure Id */
-            figure_id?: string | null;
             /** File */
             file: string;
             /** Name */
@@ -3859,7 +4032,10 @@ export interface components {
             file: string;
             /** Meta */
             meta: string;
-            /** Script */
+            /**
+             * Script
+             * @default
+             */
             script: string;
         };
         /** Body_replace_project_figure_bundle_api_v1_agent_project_figures__figure_id__put */
@@ -4080,6 +4256,8 @@ export interface components {
          *     addressed by.
          */
         FigureListItemResponse: {
+            /** Anchor */
+            anchor?: string | null;
             /** Caption */
             caption?: string | null;
             /**
@@ -4089,8 +4267,15 @@ export interface components {
             created_at: string;
             /** Figure Id */
             figure_id: string;
+            /** Kind */
+            kind?: string | null;
             /** Networks */
             networks: string[] | "custom";
+            /**
+             * Regenerable
+             * @default true
+             */
+            regenerable: boolean;
             /** Session Id */
             session_id?: string | null;
             /** Source */
@@ -4110,6 +4295,8 @@ export interface components {
          * @description A bundle's `meta.json`, as served back to a client.
          */
         FigureMetaResponse: {
+            /** Anchor */
+            anchor?: string | null;
             /** Caption */
             caption?: string | null;
             /**
@@ -4117,8 +4304,15 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Kind */
+            kind?: string | null;
             /** Networks */
             networks: string[] | "custom";
+            /**
+             * Regenerable
+             * @default true
+             */
+            regenerable: boolean;
             /** Session Id */
             session_id?: string | null;
             /** Source */
@@ -4550,6 +4744,8 @@ export interface components {
          * @description A network file on this machine to adopt by path. Local mode only.
          */
         NetworkRegisterRequest: {
+            /** Name */
+            name?: string | null;
             /** Path */
             path: string;
             /** Project Id */
@@ -7177,37 +7373,6 @@ export interface operations {
             };
         };
     };
-    list_agent_figures_api_v1_agent_figures_get: {
-        parameters: {
-            query?: never;
-            header: {
-                authorization: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentFigureListed"][];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     create_agent_figure_api_v1_agent_figures_post: {
         parameters: {
             query?: never;
@@ -7298,41 +7463,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentAssumptionsCatalogueResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    draw_agent_figure_api_v1_agent_figures_draw_post: {
-        parameters: {
-            query?: never;
-            header: {
-                authorization: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AgentDrawFigureRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentFigureCreatedResponse"];
                 };
             };
             /** @description Validation Error */
@@ -7520,6 +7650,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentNetworkListed"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    draw_agent_network_comparison_api_v1_agent_networks_figures_compare_post: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentNetworkComparisonRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentNetworkComparisonResponse"];
                 };
             };
             /** @description Validation Error */
@@ -7732,6 +7897,37 @@ export interface operations {
             };
         };
     };
+    list_session_project_figures_api_v1_agent_project_figures_get: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentFigureBundleListed"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     create_project_figure_bundle_api_v1_agent_project_figures_post: {
         parameters: {
             query?: never;
@@ -7754,6 +7950,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentFigureBundleResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    draw_project_figure_api_v1_agent_project_figures_draw_post: {
+        parameters: {
+            query?: never;
+            header: {
+                authorization: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentDrawFigureRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentDrawnFigureResponse"];
                 };
             };
             /** @description Validation Error */

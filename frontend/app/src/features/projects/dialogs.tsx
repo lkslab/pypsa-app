@@ -28,7 +28,6 @@ import {
   useDeleteProject,
   useProject,
   useProjectContents,
-  useRegisterNetwork,
   useRegisterProject,
   useUpdateProject,
 } from "@/lib/api/queries"
@@ -42,18 +41,16 @@ interface DialogProps {
 }
 
 /**
- * Adopt a checkout or a `.nc` file that already exists. Registration is synchronous
- * and offline, so unlike a clone this waits for its answer before closing.
+ * Adopt a checkout that already exists. Registration is synchronous and
+ * offline, so unlike a clone this waits for its answer before closing. A
+ * network file on disk goes through the Import network dialog instead.
  */
 export function OpenLocalDialog({ open, onOpenChange }: DialogProps) {
   const registerProject = useRegisterProject()
-  const registerNetwork = useRegisterNetwork()
-  const busy = registerProject.isPending || registerNetwork.isPending
 
   const confirm = (pick: ChooserPick) => {
-    const close = () => onOpenChange(false)
-    if (pick.kind === "dir") registerProject.mutate({ path: pick.path }, { onSuccess: close })
-    else registerNetwork.mutate({ path: pick.path }, { onSuccess: close })
+    if (pick.kind !== "dir") return
+    registerProject.mutate({ path: pick.path }, { onSuccess: () => onOpenChange(false) })
   }
 
   return (
@@ -62,15 +59,14 @@ export function OpenLocalDialog({ open, onOpenChange }: DialogProps) {
         <DialogHeader>
           <DialogTitle>Import project</DialogTitle>
           <DialogDescription>
-            Import a workflow checkout as a project, or a NetCDF file as a network. Nothing is
-            copied or changed.
+            Import a workflow checkout as a project. Nothing is copied or changed.
           </DialogDescription>
         </DialogHeader>
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border">
           <FileChooser
-            select="any"
+            select="dir"
             confirmLabel="Open"
-            busy={busy}
+            busy={registerProject.isPending}
             onConfirm={confirm}
             footerStart={
               <DialogClose render={<Button variant="outline" size="sm" className="min-w-24" />}>

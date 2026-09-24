@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react"
-import { FileUp, Link as LinkIcon, Loader2 } from "lucide-react"
+import { FileUp, FolderOpen, Link as LinkIcon, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -14,10 +14,10 @@ import { Dropzone } from "@/components/ui/dropzone"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import type { NetworkResponse } from "@/lib/api/client"
-import { useImportNetwork, useUpdateNetwork } from "@/lib/api/queries"
+import { useImportNetwork, useNetwork, useUpdateNetwork } from "@/lib/api/queries"
 import { useAuth } from "@/stores/auth"
 import { revealTasks } from "@/stores/shell"
+import { RegisterFromDisk } from "./RegisterFromDisk"
 
 interface DialogProps {
   open: boolean
@@ -27,6 +27,11 @@ interface DialogProps {
 /**
  * `initialFile` preloads the file tab, which is what a drop onto the list starts.
  * `projectId` files the new network under that project, omitted the server defaults to the caller's personal project.
+ *
+ * Local mode has no upload: the machine's own files are read in place through
+ * the register endpoint, so its first tab is a filesystem picker (any number of
+ * files, named before they go), the URL form second. A dropped `File` carries
+ * no path, so `initialFile` is ignored there.
  */
 export function UploadNetworkDialog({
   open,
@@ -87,19 +92,54 @@ export function UploadNetworkDialog({
     </form>
   )
 
+  const localTabs = (
+    <Tabs defaultValue="disk" className="flex min-h-0 flex-1 flex-col">
+      <TabsList className="grid w-full shrink-0 grid-cols-2">
+        <TabsTrigger value="disk">
+          <FolderOpen className="size-4" />
+          From disk
+        </TabsTrigger>
+        <TabsTrigger value="url">
+          <LinkIcon className="size-4" />
+          From URL
+        </TabsTrigger>
+      </TabsList>
+      <TabsContent
+        value="disk"
+        className="mt-4 flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border"
+      >
+        {/* Registration is synchronous and offline, so unlike an import the
+            tab waits for every file's answer before the dialog closes. */}
+        <RegisterFromDisk
+          projectId={projectId}
+          onClose={() => onOpenChange(false)}
+          cancel={
+            <DialogClose render={<Button variant="outline" size="sm" className="min-w-24" />}>
+              Cancel
+            </DialogClose>
+          }
+        />
+      </TabsContent>
+      <TabsContent value="url" className="mt-4">
+        {urlForm}
+      </TabsContent>
+    </Tabs>
+  )
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      {/* The picker needs height to browse in; the upload form does not. */}
+      <DialogContent className={isLocal ? "md:max-w-2xl h-viewport-85 md:h-viewport-80 flex flex-col" : undefined}>
         <DialogHeader>
           <DialogTitle>Import network</DialogTitle>
           <DialogDescription>
             {isLocal
-              ? "Import a network from a URL. For a file on this machine use Open from disk."
+              ? "Import one or more .nc, .h5 or .xlsx files on this machine, read in place, or a network from a URL."
               : "Import a PyPSA network from a .nc, .h5 or .xlsx file, or a URL."}
           </DialogDescription>
         </DialogHeader>
         {isLocal ? (
-          urlForm
+          localTabs
         ) : (
           <Tabs defaultValue="file">
             <TabsList className="grid w-full grid-cols-2">
@@ -142,12 +182,19 @@ export function UploadNetworkDialog({
   )
 }
 
+/**
+ * Takes the id and current name rather than a whole network: the sidebar's
+ * rows hold no more than that. The filename in the hint is read by id, so it
+ * shows once the network is in the cache (at once for an open one).
+ */
 export function RenameNetworkDialog({
-  network,
+  id,
+  name: initial,
   open,
   onOpenChange,
-}: DialogProps & { network: NetworkResponse }) {
-  const [name, setName] = useState(network.name ?? "")
+}: DialogProps & { id: string; name: string | null }) {
+  const [name, setName] = useState(initial ?? "")
+  const { data: network } = useNetwork(id)
   const update = useUpdateNetwork()
 
   return (
@@ -161,7 +208,7 @@ export function RenameNetworkDialog({
             e.preventDefault()
             // The mutation owns the toast, so renaming from anywhere says the same thing.
             update.mutate(
-              { id: network.id, name: name || null },
+              { id, name: name || null },
               { onSuccess: () => onOpenChange(false) },
             )
           }}
@@ -174,9 +221,9 @@ export function RenameNetworkDialog({
               autoFocus
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder={network.filename}
+              placeholder={network?.filename}
             />
-            <FieldDescription>Leave blank to show the filename, {network.filename}.</FieldDescription>
+            {network && <FieldDescription>Leave blank to show the filename, {network.filename}.</FieldDescription>}
           </Field>
           <DialogFooter>
             <DialogClose render={<Button variant="outline" className="min-w-24" />}>

@@ -48,6 +48,11 @@ from pypsa_app.backend.models import (
     User,
 )
 from pypsa_app.backend.services.agent import monitors as monitors_module
+from pypsa_app.backend.services.figure_bundles import (
+    FigureMeta,
+    create_bundle,
+    figure_directive,
+)
 from pypsa_app.backend.services.projects.workdir import create_session_dir
 from pypsa_app.backend.services.runs.backend_registry import LOCAL_BACKEND_URL
 from pypsa_app.backend.services.runs.status import TERMINAL_STATUSES
@@ -60,6 +65,7 @@ from tests.test_agent_bundle import (
     _bundle_doc,
     _local_git_repo,
 )
+from tests.test_figure_bundles import VALID_FIGURE_JSON
 
 AGENT_PREFIX = f"{API_V1_PREFIX}/agent"
 # The profile's prepared target for the study's single scenario: run.name
@@ -151,12 +157,18 @@ def _filled_bullets(anchor: str, n: int, prefix: str) -> str:
     return f"{anchor}\n{bullets}\n"
 
 
-def _figure(sdir: Path, name: str) -> str:
-    """Fabricate one attached figure file, without actually rendering anything."""
-    fig_dir = sdir / "figures" / name
-    fig_dir.mkdir(parents=True)
-    (fig_dir / "figure.png").write_bytes(b"")
-    return f"figures/{name}/figure.png"
+def _figure(project: Project, session_id: uuid.UUID, anchor: str) -> str:
+    """Store one app-drawn chart as a scriptless project figure bundle and hand
+    back the `::figure` line the report embeds for it."""
+    figure_id = create_bundle(
+        project,
+        figure_json=VALID_FIGURE_JSON,
+        script="",
+        meta=FigureMeta(
+            title=anchor, networks="custom", session_id=session_id, anchor=anchor
+        ),
+    )
+    return figure_directive(figure_id)
 
 
 @pytest.mark.prefect
@@ -175,7 +187,7 @@ async def test_interview_loop_walks_policy_to_post_oracle(
     repo = _local_git_repo(tmp_path)
     token, project, session = _mint_turn_with_registered_project(db, user, repo)
     _add_backend(db)
-    sdir = create_session_dir(project, session.id)
+    create_session_dir(project, session.id)
 
     transport = ASGITransport(app=app)
     async with httpx.AsyncClient(
@@ -295,28 +307,11 @@ async def test_interview_loop_walks_policy_to_post_oracle(
             "- The solved network still clears coal past the 2038 exit\n"
             "- Capacity shifts toward cheaper firm alternatives once it exits\n",
         )
-        result_src = _figure(sdir, "5-result")
-        report_text = report_text.replace(
-            "<!-- z:fig-result -->\n",
-            f"<!-- z:fig-result -->\n![result]({result_src})\n*result figure*\n",
-        )
-        capacity_src = _figure(sdir, "6-capacity-map")
-        report_text = report_text.replace(
-            "<!-- z:fig-capacity-map -->\n",
-            f"<!-- z:fig-capacity-map -->\n![capacity]({capacity_src})\n"
-            "*capacity map*\n",
-        )
-        flows_src = _figure(sdir, "7-energy-flows")
-        report_text = report_text.replace(
-            "<!-- z:fig-energy-flows -->\n",
-            f"<!-- z:fig-energy-flows -->\n![flows]({flows_src})\n*energy flows*\n",
-        )
-        dispatch_src = _figure(sdir, "8-dispatch-weeks")
-        report_text = report_text.replace(
-            "<!-- z:fig-dispatch-weeks -->\n",
-            f"<!-- z:fig-dispatch-weeks -->\n![dispatch]({dispatch_src})\n"
-            "*dispatch weeks*\n",
-        )
+        for anchor in ("result", "capacity-map", "energy-flows", "dispatch-weeks"):
+            line = _figure(project, session.id, f"fig-{anchor}")
+            report_text = report_text.replace(
+                f"<!-- z:fig-{anchor} -->\n", f"<!-- z:fig-{anchor} -->\n{line}\n"
+            )
         policy_read = (
             "<!-- z:results-policy-read -->\n"
             f"<!-- refs: regulation.csv {COAL_RECORD_ID} -->\n"
