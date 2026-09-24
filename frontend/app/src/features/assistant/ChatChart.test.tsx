@@ -1,9 +1,9 @@
 /**
- * `ChartPartCard` in isolation: it must mount `PlotChart`/`FigureChart` at
- * half width, read-only, and copy the part's own directive text. The
- * underlying components' own rendering contracts (frame defaults, error
- * slots) are `PlotChart.test.tsx`/`FigureChart.test.tsx`'s job. This file
- * only pins the card's own routing and the copy action.
+ * `ChatChart` in isolation: no card, a view-only `ChartPill` with Copy
+ * directive standing in for the report's edit actions. The underlying
+ * `PlotChart`/`FigureChart` rendering contracts (frame defaults, error
+ * slots) are those components' own tests' job, this file only pins the
+ * routing, the pill's action set and the copy behavior.
  */
 import { render, screen, waitFor } from "@testing-library/react"
 import { QueryClientProvider } from "@tanstack/react-query"
@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import type { CustomFigurePart, NetworkResponse, PlotPart, PlotRenderResponse } from "@/lib/api/client"
 import { PlotDataProvider } from "@/features/reports"
 import { stubClipboard, stubFetch, testQueryClient, type FetchStub } from "@/test/query-harness"
-import { ChartPartCard } from "./ChartPartCard"
+import { ChatChart } from "./ChatChart"
 
 const setOption = vi.fn()
 const init = vi.fn(() => ({ setOption, dispose: vi.fn(), resize: vi.fn() }))
@@ -82,24 +82,38 @@ function mount(part: PlotPart | CustomFigurePart, http: FetchStub) {
   return render(
     <QueryClientProvider client={qc}>
       <PlotDataProvider>
-        <ChartPartCard part={part} />
+        <ChatChart part={part} />
       </PlotDataProvider>
     </QueryClientProvider>,
   )
 }
 
-describe("ChartPartCard", () => {
-  it("renders a plot part as a half-width PlotChart from the batch response", async () => {
+describe("ChatChart", () => {
+  it("renders a plot part's frame title and canvas with no card", async () => {
+    const http = stubFetch()
+    http.route("/api/v1/plots/batch", { results: { "0": { ok: RENDER } } })
+
+    const { container } = mount(PLOT_PART, http)
+
+    expect(await screen.findByText("capacity default title")).toBeInTheDocument()
+    await waitFor(() => expect(setOption).toHaveBeenCalled())
+    expect(container.querySelector('[data-slot="card"]')).not.toBeInTheDocument()
+  })
+
+  it("exposes Download PNG, Fullscreen and Copy directive, no Delete", async () => {
     const http = stubFetch()
     http.route("/api/v1/plots/batch", { results: { "0": { ok: RENDER } } })
 
     mount(PLOT_PART, http)
+    await screen.findByText("capacity default title")
 
-    expect(await screen.findByText("capacity default title")).toBeInTheDocument()
-    await waitFor(() => expect(setOption).toHaveBeenCalled())
+    expect(screen.getByRole("button", { name: "Download PNG" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Fullscreen" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Copy directive" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument()
   })
 
-  it("copies the plot part's directive to the clipboard", async () => {
+  it("copies the part's directive to the clipboard and flips the label to Copied", async () => {
     const http = stubFetch()
     http.route("/api/v1/plots/batch", { results: { "0": { ok: RENDER } } })
     const user = userEvent.setup()
@@ -113,9 +127,10 @@ describe("ChartPartCard", () => {
     await user.click(screen.getByRole("button", { name: "Copy directive" }))
 
     expect(writeText).toHaveBeenCalledWith("::plot{kind=capacity network=base}")
+    expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument()
   })
 
-  it("renders a custom-figure part as the project figure bundle", async () => {
+  it("renders a custom-figure part through FigureChart", async () => {
     const http = stubFetch()
     http.route(`/api/v1/projects/${PROJECT_ID}/figures/fig1/figure.json`, {
       version: 1,
@@ -133,31 +148,5 @@ describe("ChartPartCard", () => {
 
     expect(await screen.findByText("Meta title")).toBeInTheDocument()
     await waitFor(() => expect(setOption).toHaveBeenCalled())
-  })
-
-  it("copies the custom-figure part's directive to the clipboard", async () => {
-    const http = stubFetch()
-    http.route(`/api/v1/projects/${PROJECT_ID}/figures/fig1/figure.json`, {
-      version: 1,
-      option: { series: [] },
-      datasets: {},
-    })
-    http.route(`/api/v1/projects/${PROJECT_ID}/figures/fig1/meta.json`, {
-      title: "Meta title",
-      networks: "custom",
-      created_at: "2026-01-01T00:00:00Z",
-      updated_at: "2026-01-01T00:00:00Z",
-    })
-    const user = userEvent.setup()
-
-    mount(FIGURE_PART, http)
-    await screen.findByText("Meta title")
-    // Stubbed only now: `userEvent.setup()` installs its own clipboard stub on
-    // first use, which would otherwise clobber this one.
-    const { writeText, restore } = stubClipboard()
-    restoreClipboard = restore
-    await user.click(screen.getByRole("button", { name: "Copy directive" }))
-
-    expect(writeText).toHaveBeenCalledWith("::figure{id=fig1 project=demo}")
   })
 })

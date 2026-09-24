@@ -13,7 +13,7 @@ import { PlotDataProvider } from "@/features/reports"
 import { ChatMessage } from "./ChatMessage"
 import type { TurnView } from "./turn"
 
-// A plot or custom-figure part renders through ChartPartCard, which mounts an
+// A plot or custom-figure part renders through ChatChart, which mounts an
 // EChart. Stand in for the real module the same way EChart.test.tsx does,
 // since jsdom cannot render one.
 vi.mock("echarts", () => ({

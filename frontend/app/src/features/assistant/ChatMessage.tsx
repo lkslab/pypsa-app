@@ -18,7 +18,7 @@ import { ChangeCard } from "@/features/changes"
 import { RunChip } from "@/features/runs"
 import { useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
-import { ChartPartCard } from "./ChartPartCard"
+import { ChatChart } from "./ChatChart"
 import { FieldLines, OutputCard } from "./OutputCard"
 import { SubagentChip } from "./SubagentChip"
 import { dispatchTarget, parseEnvelope } from "./subagent"
@@ -283,7 +283,7 @@ function PartView({
       return <FigureView sessionId={sessionId} part={part} />
     case "plot":
     case "custom-figure":
-      return <ChartPartCard part={part} />
+      return <ChatChart part={part} />
     case "output":
       return <OutputCard envelope={parseEnvelope(part.envelope)} />
     default:
