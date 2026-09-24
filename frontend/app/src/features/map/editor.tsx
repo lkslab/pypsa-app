@@ -97,8 +97,7 @@ function ChannelPickerTrigger({
           />
         }
       >
-        {CHANNEL_LABEL[channel]}
-        {label !== null && <span>{"– "}{label}</span>}
+        {label === null ? CHANNEL_LABEL[channel] : `${CHANNEL_LABEL[channel]} – ${label}`}
       </PopoverTrigger>
       <PopoverContent align="start" className="w-64 p-1">
         <SourcePicker
