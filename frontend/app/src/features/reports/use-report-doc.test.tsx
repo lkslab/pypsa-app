@@ -38,7 +38,7 @@ const report = (partial: Partial<ReportResponse> = {}): ReportResponse => ({
 
 function setup(reportId = "r1") {
   const client = testQueryClient()
-  return renderHook(() => useReportDoc(reportId), { wrapper: wrapper(client) })
+  return renderHook(() => useReportDoc(reportId, "solo"), { wrapper: wrapper(client) })
 }
 
 const puts = () => http.requests.filter((r) => r.method === "PUT")

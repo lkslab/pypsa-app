@@ -91,6 +91,11 @@ describe("ColumnsMenu", () => {
     await userEvent.click(await screen.findByText("Size"))
     expect(onChange).toHaveBeenCalledWith([])
   })
+
+  it("renders a custom trigger label", () => {
+    render(<ColumnsMenu columns={columns} hidden={[]} onChange={vi.fn()} label="Attributes" />)
+    expect(screen.getByRole("button", { name: "Attributes" })).toBeInTheDocument()
+  })
 })
 
 describe("SortButton", () => {

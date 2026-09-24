@@ -163,7 +163,7 @@ export function useMapLayers(args: {
     ],
   )
 
-  // The catalog is the unit source - a locked or unresolved channel has no unit.
+  // The catalog is the unit source - an off channel has no unit.
   const busUnit = channelUnit(resolutions.size)
   const branchUnit = channelUnit(resolutions.width)
   const flowUnit = channelUnit(resolutions.flow)

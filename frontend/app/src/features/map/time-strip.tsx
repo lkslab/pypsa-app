@@ -4,7 +4,7 @@
  * and drives it through onChange/onCommit.
  */
 import { useLayoutEffect, useRef, useState, type JSX } from "react"
-import { Lock, Pause, Play } from "lucide-react"
+import { Pause, Play } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import {
@@ -69,15 +69,14 @@ export function TimeStrip(props: {
   onChange: (sel: TimeSelection) => void
   /** Drag end, key release, pause, play reaching the last bucket, toggle change. */
   onCommit: (sel: TimeSelection) => void
-  locked: boolean
 }): JSX.Element | null {
-  const { axis, value, onChange, onCommit, locked } = props
+  const { axis, value, onChange, onCommit } = props
 
   const [playing, setPlaying] = useState(false)
   const [width, setWidth] = useState(FALLBACK_WIDTH)
   const containerRef = useRef<HTMLDivElement>(null)
 
-  // Keyed on the props gating the locked/no-axis early returns below, since
+  // Keyed on the axis gating the no-axis early return below, since
   // the container only mounts past them. A ResizeObserver, not a window
   // listener, also catches container-only size changes.
   useLayoutEffect(() => {
@@ -88,7 +87,7 @@ export function TimeStrip(props: {
     const observer = new ResizeObserver(measure)
     observer.observe(el)
     return () => observer.disconnect()
-  }, [locked, axis])
+  }, [axis])
 
   // Refs so the playback interval and the keyboard/pointer commit handlers
   // always read the latest callbacks and pending index without tearing the
@@ -124,15 +123,6 @@ export function TimeStrip(props: {
     }, PLAY_INTERVAL_MS)
     return () => clearInterval(id)
   }, [playing, hasAxis, value.step, n])
-
-  if (locked) {
-    return (
-      <div className="flex shrink-0 items-center gap-2 border-t bg-background px-3 py-2 text-xs text-muted-foreground">
-        <Lock className="size-3.5 shrink-0" />
-        <span>Time needs a solve. The chosen source draws dispatch results.</span>
-      </div>
-    )
-  }
 
   if (!axis) return null
 

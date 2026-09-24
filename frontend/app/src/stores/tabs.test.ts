@@ -128,8 +128,8 @@ describe("tabPath / resolveTab round trip", () => {
     const channels = {
       size: "s:optimal_capacity",
       buscolor: "s:marginal_price",
-      width: "c:Line.s_nom",
-      branchcolor: "c:Line.carrier",
+      width: "a:Line.s_nom",
+      branchcolor: "a:Line.carrier",
       flow: "s:p0",
     }
     const e = entry({ kind: "network", networkId: "n1" }, { ...channels, scale: "2" })
@@ -344,8 +344,8 @@ describe("view and carrier history semantics", () => {
     for (const patch of [
       { size: "s:optimal_capacity" },
       { buscolor: "s:marginal_price" },
-      { width: "c:Line.s_nom" },
-      { branchcolor: "c:Line.carrier" },
+      { width: "a:Line.s_nom" },
+      { branchcolor: "a:Line.carrier" },
       { flow: "s:p0" },
       { pie: "0" },
       { split: "1" },

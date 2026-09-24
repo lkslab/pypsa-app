@@ -34,6 +34,7 @@ import { clearDirty, markDirty } from "@/stores/dirty"
 import { clearStash, peekStash, stashDraft } from "@/stores/report-drafts"
 import { tabKey } from "@/stores/tabs"
 import { editorMarkdown, newReportEditor } from "./doc/editor"
+import { registerReportEditor, touchReportEditors } from "./report-editors"
 
 const SAVE_DEBOUNCE_MS = 800
 const PLACEHOLDER = "Write, press / for blocks, or ask the assistant"
@@ -55,7 +56,10 @@ export interface ReportDoc {
   refetch: () => void
 }
 
-export function useReportDoc(reportId: string | undefined): ReportDoc {
+/** `groupId` identifies which editor group holds this hook's tab, so the same
+ *  report open in both split groups registers two distinct editors (see
+ *  `report-editors.ts`). */
+export function useReportDoc(reportId: string | undefined, groupId: string): ReportDoc {
   const { data: fetched, isLoading, error, refetch } = useReport(reportId)
   const save = useSaveReport()
   const navigate = useNavigate()
@@ -70,6 +74,8 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
   // The metadata as the pending save will read it, since setState is not immediate.
   const current = useRef<ReportResponse | null>(null)
   const editorRef = useRef<Editor | null>(null)
+  // Torn down in the destroy effect below, before editor.destroy(), so the registry never holds a dead editor.
+  const unregisterRef = useRef<(() => void) | null>(null)
   // Bumped every time a conflict adopts the server's copy. A save queued in
   // `chain` behind the one that conflicted captured its markdown before that
   // adoption, but by the time its turn comes up `current.current.updated_at`
@@ -280,6 +286,7 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
       onUpdate: () => schedule(),
     })
     editorRef.current = created
+    unregisterRef.current = registerReportEditor(source.id, groupId, created)
     setEditor(created)
     // ProseMirror measures the DOM, which jsdom does not do, so tests drive
     // edits through the editor's own transaction API instead of simulated
@@ -347,9 +354,13 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
   // which arms a save through the exact same `onUpdate` a keystroke does,
   // and since every successful save's own `apply()` changes `meta`, that
   // save would re-run this effect, which would emit again, forever. A viewer
-  // would 403 in the same loop, permanently stuck dirty.
+  // would 403 in the same loop, permanently stuck dirty. `touchReportEditors`
+  // notifies chat's registry directly, since `setEditable`'s silence would
+  // otherwise leave the Add to report button stale.
   useEffect(() => {
-    if (meta) editorRef.current?.setEditable(canEdit(meta.effective_role), false)
+    if (!meta) return
+    editorRef.current?.setEditable(canEdit(meta.effective_role), false)
+    touchReportEditors()
   }, [meta])
 
   // Closing the tab right after an edit must not drop the debounced save.
@@ -365,6 +376,8 @@ export function useReportDoc(reportId: string | undefined): ReportDoc {
 
   useEffect(
     () => () => {
+      unregisterRef.current?.()
+      unregisterRef.current = null
       editorRef.current?.destroy()
       editorRef.current = null
       if (import.meta.env.MODE === "test") {

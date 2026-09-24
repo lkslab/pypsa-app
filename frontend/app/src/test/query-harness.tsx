@@ -146,9 +146,8 @@ export const EMPTY_MAP_FRAMES: MapFramesResponse = {
  * `/api/v1/networks/{id}/map/sources` alongside the other EMPTY_MAP_* bodies.
  */
 export const EMPTY_MAP_SOURCES: MapSourcesResponse = {
-  has_results: false,
   statistics: {},
-  columns: {},
+  attributes: {},
 }
 
 /**

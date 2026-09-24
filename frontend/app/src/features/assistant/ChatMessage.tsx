@@ -1,5 +1,16 @@
 import { format } from "date-fns"
-import { Check, CircleStop, Copy, Info, RotateCw, TriangleAlert, Unplug, Workflow } from "lucide-react"
+import {
+  Check,
+  CircleStop,
+  Copy,
+  Download,
+  ExternalLink,
+  Info,
+  RotateCw,
+  TriangleAlert,
+  Unplug,
+  Workflow,
+} from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { Message, MessageContent } from "./ai-elements/message"
 import { Reasoning } from "./ai-elements/reasoning"
@@ -14,11 +25,13 @@ import type { AgentUsage } from "@/lib/api/agent-stream"
 import type { FigurePart, MessagePart } from "@/lib/api/client"
 import { copyToClipboard } from "@/lib/clipboard"
 import { compactTokens } from "@/lib/format"
+import { cn } from "@/lib/utils"
 import { ChangeCard } from "@/features/changes"
 import { RunChip } from "@/features/runs"
+import { CHART_PILL_HOVER_REVEAL_CLASSES, CHART_PILL_ROOT_CLASSES, ChartFrame } from "@/features/reports"
 import { useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
-import { ChartPartCard } from "./ChartPartCard"
+import { ChatChart } from "./ChatChart"
 import { FieldLines, OutputCard } from "./OutputCard"
 import { SubagentChip } from "./SubagentChip"
 import { dispatchTarget, parseEnvelope } from "./subagent"
@@ -283,7 +296,7 @@ function PartView({
       return <FigureView sessionId={sessionId} part={part} />
     case "plot":
     case "custom-figure":
-      return <ChartPartCard part={part} />
+      return <ChatChart part={part} />
     case "output":
       return <OutputCard envelope={parseEnvelope(part.envelope)} />
     default:
@@ -291,29 +304,48 @@ function PartView({
   }
 }
 
-/** A session figure a tool attached to the turn, a static `.png`/`.svg` file,
- * rendered inline, image media types only. A chat bubble can render one too
- * narrow to read, so it also links out to the full-size figure in a new tab. */
+/** A session figure a tool attached to the turn, a static `.png`/`.svg` file, rendered inline
+ * in the same `ChartFrame` chrome a report chart gets, image media types only. A chat bubble
+ * can render one too narrow to read, so a hover pill styled like `ChartPill` also links out to
+ * the full-size figure and offers a download, both plain `IconButton`s since there is no
+ * ECharts instance backing this to drive `ChartPill` itself. */
 function FigureView({ sessionId, part }: { sessionId: string; part: FigurePart }) {
   if (!part.media_type.startsWith("image/")) return null
 
   const src = `/api/v1/agent/sessions/${sessionId}/figures/${part.figure_id}`
   return (
-    <div className="flex flex-col gap-1">
-      <a href={src} target="_blank" rel="noreferrer">
-        <img src={src} alt={part.name} className="max-w-full rounded-md border border-border" />
-      </a>
-      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        {part.caption && <span>{part.caption}</span>}
-        <a
-          href={src}
-          target="_blank"
-          rel="noreferrer"
-          className="underline underline-offset-2 hover:text-foreground"
+    <div className="group/chart relative">
+      <div
+        className={cn(CHART_PILL_ROOT_CLASSES, CHART_PILL_HOVER_REVEAL_CLASSES)}
+      >
+        <IconButton
+          label="Open"
+          variant="ghost"
+          size="icon-sm"
+          className="rounded-full"
+          render={<a href={src} target="_blank" rel="noreferrer" />}
         >
-          Open
-        </a>
+          <ExternalLink />
+        </IconButton>
+        <IconButton
+          label="Download"
+          variant="ghost"
+          size="icon-sm"
+          className="rounded-full"
+          render={<a href={src} download />}
+        >
+          <Download />
+        </IconButton>
       </div>
+      <ChartFrame
+        frame={{}}
+        defaults={{ title: part.name, caption: part.caption }}
+        selected={false}
+        editable={false}
+        onFrameChange={() => {}}
+      >
+        <img src={src} alt={part.name} className="max-w-full" />
+      </ChartFrame>
     </div>
   )
 }

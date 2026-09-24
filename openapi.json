@@ -2977,29 +2977,6 @@
     "title": "MapBusMetrics",
     "type": "object"
    },
-   "MapCarrier": {
-    "properties": {
-     "branches": {
-      "title": "Branches",
-      "type": "integer"
-     },
-     "buses": {
-      "title": "Buses",
-      "type": "integer"
-     },
-     "name": {
-      "title": "Name",
-      "type": "string"
-     }
-    },
-    "required": [
-     "name",
-     "buses",
-     "branches"
-    ],
-    "title": "MapCarrier",
-    "type": "object"
-   },
    "MapConversion": {
     "properties": {
      "capacity": {
@@ -3406,7 +3383,7 @@
      },
      "carriers": {
       "items": {
-       "$ref": "#/components/schemas/MapCarrier"
+       "type": "string"
       },
       "title": "Carriers",
       "type": "array"
@@ -3631,21 +3608,17 @@
     "type": "object"
    },
    "MapSourcesResponse": {
-    "description": "The whole map source catalog for one network: statistics plus columns.\n\nSee `services.map.catalog.network_map_sources`.",
+    "description": "The whole map source catalog for one network: statistics plus attributes.\n\nSee `services.map.catalog.network_map_sources`.",
     "properties": {
-     "columns": {
+     "attributes": {
       "additionalProperties": {
        "items": {
         "$ref": "#/components/schemas/SourceEntry"
        },
        "type": "array"
       },
-      "title": "Columns",
+      "title": "Attributes",
       "type": "object"
-     },
-     "has_results": {
-      "title": "Has Results",
-      "type": "boolean"
      },
      "statistics": {
       "additionalProperties": {
@@ -3659,9 +3632,8 @@
      }
     },
     "required": [
-     "has_results",
      "statistics",
-     "columns"
+     "attributes"
     ],
     "title": "MapSourcesResponse",
     "type": "object"
@@ -6579,10 +6551,6 @@
       "title": "Name",
       "type": "string"
      },
-     "needs_results": {
-      "title": "Needs Results",
-      "type": "boolean"
-     },
      "signed": {
       "title": "Signed",
       "type": "boolean"
@@ -6611,8 +6579,7 @@
      "dtype",
      "signed",
      "time_varying",
-     "aggregation",
-     "needs_results"
+     "aggregation"
     ],
     "title": "SourceEntry",
     "type": "object"

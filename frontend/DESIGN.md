@@ -89,6 +89,7 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
 - Button variants beyond shadcn's: `muted` (ghost with muted text), `inverse` (hover for icons on a
   `primary` fill), `shape="pill"` (`rounded-full` at any size). `outline` pins `text-foreground`, so it
   never inherits a parent's color. Compact text is `size="xs"`, not `text-xs` (`ui/button-variants.ts`).
+- Toggle takes the same `shape="pill"` (`ui/toggle-variants.ts`).
 - Badge: `size` `sm` (counts, `tabular-nums`), `default`, `lg` (chips); status tones `info`, `success`,
   `warning`, `muted` (`ui/badge-variants.ts`).
 - Button states: default, hover, `active:translate-y-px`, loading (`Spinner` or `Loader2 animate-spin`

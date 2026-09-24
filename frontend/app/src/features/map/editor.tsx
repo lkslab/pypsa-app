@@ -1,5 +1,5 @@
 /**
- * The Size/Width/Flow chips and the More popover: the encoding editor that
+ * The Size/Width chips, the Flow toggle and the More popover: the encoding editor that
  * sits in the map toolbar. A chip's own popover is ordinary and dismissable -
  * picking a source applies immediately and closes it. The More popover is
  * non-modal and never closes on map interaction: only its header X and the
@@ -7,13 +7,14 @@
  * user pans, clicks or hovers the map to see live changes.
  */
 import { useEffect, useState } from "react"
-import { Lock, SlidersHorizontal, X } from "lucide-react"
+import { SlidersHorizontal, X } from "lucide-react"
 import { IconButton } from "@/components/icon-button"
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Slider } from "@/components/ui/slider"
 import { Switch } from "@/components/ui/switch"
+import { Toggle } from "@/components/ui/toggle"
 import type { MapSourcesResponse } from "@/lib/api/client"
 import { COLORMAPS, type Colormap } from "./color-scale"
 import {
@@ -23,6 +24,7 @@ import {
   splitApplicable,
   type Channel,
   type ChannelResolution,
+  type PickerChannel,
   type SourceRef,
 } from "./encoding"
 import { SourcePicker } from "./picker"
@@ -30,7 +32,11 @@ import { SourcePicker } from "./picker"
 export interface EncodingProps {
   sources: MapSourcesResponse | undefined
   resolutions: Record<Channel, ChannelResolution>
-  onChannel: (channel: Channel, ref: SourceRef | null) => void
+  onChannel: (channel: PickerChannel, ref: SourceRef | null) => void
+  /** False hides the Flow controls, the network has no flows. */
+  flowAvailable: boolean
+  flowOn: boolean
+  onFlow: (v: boolean) => void
   pie: boolean
   onPie: (v: boolean) => void
   split: boolean
@@ -43,12 +49,11 @@ export interface EncodingProps {
   onBranchColormap: (c: Colormap) => void
 }
 
-const CHANNEL_LABEL: Record<Channel, string> = {
+const CHANNEL_LABEL: Record<PickerChannel, string> = {
   size: "Size",
   buscolor: "Bus color",
   width: "Width",
   branchcolor: "Branch color",
-  flow: "Flow",
 }
 
 /** Capitalizes a colormap name for display, e.g. `viridis` -> `Viridis`. */
@@ -66,8 +71,7 @@ const formatScale = (scale: number) => (scale < 1 ? scale.toFixed(2) : scale.toF
 
 /**
  * A channel's picker trigger: a pill showing the channel name, plus the
- * resolved source's label once one is chosen and a lock glyph when it needs
- * a solve. Its own popover is ordinary - picking a source applies
+ * resolved source's label once one is chosen. Its own popover is ordinary - picking a source applies
  * immediately and closes it.
  */
 function ChannelPickerTrigger({
@@ -75,12 +79,11 @@ function ChannelPickerTrigger({
   sources,
   resolutions,
   onChannel,
-}: { channel: Channel } & Pick<EncodingProps, "sources" | "resolutions" | "onChannel">) {
+}: { channel: PickerChannel } & Pick<EncodingProps, "sources" | "resolutions" | "onChannel">) {
   const [open, setOpen] = useState(false)
   const res = resolutions[channel]
   const label = channelLabel(res)
-  const locked = res.state === "locked"
-  const value = res.state === "locked" || res.state === "active" ? res.ref : null
+  const value = res.state === "active" ? res.ref : null
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -94,9 +97,7 @@ function ChannelPickerTrigger({
           />
         }
       >
-        {CHANNEL_LABEL[channel]}
-        {label !== null && <span>{" – "}{label}</span>}
-        {locked && <Lock className="size-3" aria-label="needs a solve" />}
+        {label === null ? CHANNEL_LABEL[channel] : `${CHANNEL_LABEL[channel]} – ${label}`}
       </PopoverTrigger>
       <PopoverContent align="start" className="w-64 p-1">
         <SourcePicker
@@ -112,13 +113,26 @@ function ChannelPickerTrigger({
   )
 }
 
-/** The Size, Width and Flow chips, directly editable in the toolbar. */
-export function EncodingChips(props: Pick<EncodingProps, "sources" | "resolutions" | "onChannel">) {
+/** The Size and Width chips plus the Flow toggle, directly editable in the toolbar. */
+export function EncodingChips(
+  props: Pick<EncodingProps, "sources" | "resolutions" | "onChannel" | "flowAvailable" | "flowOn" | "onFlow">,
+) {
+  const { flowAvailable, flowOn, onFlow, ...pickers } = props
   return (
-    <div className="flex items-center gap-1.5">
-      <ChannelPickerTrigger channel="size" {...props} />
-      <ChannelPickerTrigger channel="width" {...props} />
-      <ChannelPickerTrigger channel="flow" {...props} />
+    <div className="contents">
+      <ChannelPickerTrigger channel="size" {...pickers} />
+      <ChannelPickerTrigger channel="width" {...pickers} />
+      {flowAvailable && (
+        <Toggle
+          variant="outline"
+          size="sm"
+          shape="pill"
+          pressed={flowOn}
+          onPressedChange={onFlow}
+        >
+          Flow
+        </Toggle>
+      )}
     </div>
   )
 }
@@ -160,7 +174,7 @@ function SwitchRow({
   label: string
   checked: boolean
   onCheckedChange: (v: boolean) => void
-  disabled: boolean
+  disabled?: boolean
 }) {
   return (
     <label className="flex items-center justify-between gap-2 py-0.5 pl-2 text-xs text-muted-foreground">
@@ -181,6 +195,9 @@ export function MoreEditor(props: EncodingProps) {
     sources,
     resolutions,
     onChannel,
+    flowAvailable,
+    flowOn,
+    onFlow,
     pie,
     onPie,
     split,
@@ -261,7 +278,7 @@ export function MoreEditor(props: EncodingProps) {
           )}
         </div>
 
-        <ChannelPickerTrigger channel="flow" sources={sources} resolutions={resolutions} onChannel={onChannel} />
+        {flowAvailable && <SwitchRow label="Flow arrows" checked={flowOn} onCheckedChange={onFlow} />}
 
         <div className="flex items-center justify-between text-sm">
           <span>Glyph scale</span>

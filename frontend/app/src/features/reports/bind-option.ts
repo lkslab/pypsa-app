@@ -1,11 +1,9 @@
 /**
  * Binds a plot registry option (`PlotRenderResponse.option`) into a concrete
- * ECharts option, the frame (`ChartFrame`) owns the chart's title, not the
- * canvas, so any `title` key the option carries is dropped. Every series
- * whose `name` resolves through `colorFor` and carries no colour of its own
- * gets one, through the same `colorSeriesByName` helper `bindFigure`
- * (`@/components/chart`) uses for an assistant-authored figure, one rule,
- * not two copies of it.
+ * ECharts option. Every series whose `name` resolves through `colorFor` and
+ * carries no colour of its own gets one, through the same `colorSeriesByName`
+ * helper `bindFigure` (`@/components/chart`) uses for an assistant-authored
+ * figure, one rule, not two copies of it.
  *
  * A registry plot showing one dimension (e.g. capacity by carrier) comes back
  * as a single UNNAMED bar series with the dimension on the category axis
@@ -81,21 +79,12 @@ function colorBarSeriesByCategory(
   }
 }
 
-/** ECharts' own default grid leaves large margins inside a fixed-height
- *  chart box when an option carries no `grid` at all, ~80px of dead space
- *  between the x-axis and the frame's `Source: ` caption below it. Applied
- *  only when the option is silent on `grid`, one that sets its own (however
- *  minimal) is left untouched. `top` stays tall enough for a `yAxis.name`
- *  label like `MW` sitting above the plot area. */
-const DEFAULT_GRID = { top: 28, right: 16, bottom: 28, left: 40, containLabel: true }
-
 export function bindPlotOption(
   option: Record<string, unknown>,
   colorFor: (name: string) => string,
 ): EChartsOption {
-  const { title: _title, ...rest } = structuredClone(option)
+  const rest = structuredClone(option)
   colorSeriesByName(rest.series, colorFor)
   colorBarSeriesByCategory(rest, colorFor)
-  if (rest.grid === undefined) rest.grid = DEFAULT_GRID
   return rest as unknown as EChartsOption
 }
