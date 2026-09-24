@@ -102,7 +102,7 @@ export default function SettingsPage() {
               variant="outline"
               value={[theme]}
               onValueChange={(v) => v[0] && setTheme(v[0] as Theme)}
-              className="justify-start rounded-md"
+              className="justify-start"
             >
               <ToggleGroupItem value="light">
                 <Sun className="size-4" />

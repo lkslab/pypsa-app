@@ -55,9 +55,10 @@
 
     // @shadcn/lint, the AST-based design-system gate, all six rules at error.
     // no-restyle allows everything globally so structural primitives compose
-    // freely, and only the four variant-bearing components are policed, by
-    // contracts that deny colour and font-weight overrides so their identity
-    // comes from a variant. The stricter deny and its variants wait for #99.
+    // freely, and only the variant-bearing families are policed: Button (and
+    // IconButton, which forwards className to it), Badge, Tabs and Toggle.
+    // Their contracts deny colour, typography, shape, effects and motion, so
+    // identity comes from a variant; spacing and layout stay open.
     "shadcn/no-raw-colors": ["error", { "allow": ["fill-none"] }],
     "shadcn/no-arbitrary-values": "error",
     "shadcn/no-inline-styles": "error",
@@ -70,8 +71,8 @@
         "contracts": [
           { "pattern": "^Button$", "deny": ["color", "typography", "shape", "effects", "motion"] },
           { "pattern": "^Badge$", "deny": ["color", "typography", "shape", "effects", "motion"] },
-          { "pattern": "^Tabs", "deny": ["color", "font-*"] },
-          { "pattern": "^Toggle", "deny": ["color", "font-*"] }
+          { "pattern": "^Tabs", "deny": ["color", "typography", "shape", "effects", "motion"] },
+          { "pattern": "^Toggle", "deny": ["color", "typography", "shape", "effects", "motion"] }
         ]
       }
     ]
@@ -141,10 +142,10 @@
       }
     },
     {
-      // Grandfathered pending #99. Legitimately dynamic classNames the linter
-      // cannot read (status-to-style lookup tables, forwarded style props, the
-      // shared PINNED_CELL const). require-static still guards new dynamic
-      // classes everywhere else.
+      // Table cells and the search Input compose classes the linter cannot read:
+      // the shared PINNED_CELL const, per-column className/cellClassName config
+      // and a forwarded inputClassName. None of these are the five policed
+      // families, whose identity comes from variants.
       "files": [
         "src/components/list-controls.tsx",
         "src/features/tables/TablesView.tsx"

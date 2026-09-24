@@ -15,6 +15,15 @@ import { ModelsTab } from "./tabs/ModelsTab"
 
 const RESOURCES = ["users", "projects", "networks", "runs", "backends", "sessions", "models"] as const
 type Resource = (typeof RESOURCES)[number]
+const RESOURCE_LABEL: Record<Resource, string> = {
+  users: "Users",
+  projects: "Projects",
+  networks: "Networks",
+  runs: "Runs",
+  backends: "Backends",
+  sessions: "Sessions",
+  models: "Models",
+}
 
 /** The same label capitalized in text rather than in CSS, for the tab title. */
 const resourceLabel = (r: Resource): string => r[0].toUpperCase() + r.slice(1)
@@ -61,8 +70,8 @@ export default function AdminPage() {
           >
             <TabsList className="shrink-0">
               {RESOURCES.map((r) => (
-                <TabsTrigger key={r} value={r} className="shrink-0 capitalize">
-                  {r}
+                <TabsTrigger key={r} value={r} className="shrink-0">
+                  {RESOURCE_LABEL[r]}
                 </TabsTrigger>
               ))}
             </TabsList>
