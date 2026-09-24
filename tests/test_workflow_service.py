@@ -227,8 +227,9 @@ async def test_workflow_status_is_ready_with_branch_for_a_branch_checkout(
     db.add(project)
     db.commit()
     git("clone", str(repo), str(project_dir(project)), cwd=tmp_path)
-    # `ready` now gates on the row's own sha too (registration is the real
-    # caller that builds a project this way, and it always records one).
+    # `ready` gates a provisioned project on the row's own sha, but a
+    # registered project (`path` set) is ready off the checkout alone; set
+    # the sha anyway since registration itself always tries to record one.
     project.workflow_sha = git("rev-parse", "HEAD", cwd=project_dir(project))
     db.commit()
 
@@ -236,6 +237,27 @@ async def test_workflow_status_is_ready_with_branch_for_a_branch_checkout(
 
     assert info.status == "ready"
     assert info.branch == "feature"
+
+
+async def test_workflow_status_is_ready_for_a_registered_project_with_an_unborn_head(
+    db: Session, tmp_path: Path
+) -> None:
+    """Registration records `workflow_sha` from whatever HEAD it found, which
+    is `None` for a bare `git init` dir with no commits yet. A registered
+    project must still read `ready` off the checkout alone, or the UI would
+    offer a clone that the route refuses for an already-registered path."""
+    project = Project(name="p", path=str(tmp_path / "checkout"))
+    db.add(project)
+    db.commit()
+    dest = project_dir(project)
+    dest.mkdir(parents=True)
+    git("init", "-b", "main", cwd=dest)
+    assert project.workflow_sha is None
+
+    info = await workflow_status(project)
+
+    assert info.status == "ready"
+    assert info.branch is None
 
 
 async def test_workflow_status_branch_is_none_for_a_detached_checkout(
