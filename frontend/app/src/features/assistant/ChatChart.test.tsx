@@ -153,7 +153,7 @@ describe("ChatChart", () => {
     const user = userEvent.setup()
 
     const editor: Editor = newReportEditor({ content: "", editable: true })
-    const unregister = registerReportEditor(REPORT_ID, editor)
+    const unregister = registerReportEditor(REPORT_ID, "g1", editor)
     focusReportTab(REPORT_ID)
 
     mount(PLOT_PART, http)

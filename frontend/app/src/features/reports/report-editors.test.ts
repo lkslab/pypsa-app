@@ -1,5 +1,6 @@
 /**
- * The registry itself: register/unregister, the focus-once flip, and
+ * The registry itself: register/unregister, the focus-once flip, the
+ * editability-change notify, split-group targeting, and
  * `useInsertTarget`'s registered/editable/focused-tab gates. Runs against a
  * real `newReportEditor`, so the insert exercises the editor's own markdown
  * pipeline too, not just the registry's bookkeeping.
@@ -9,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Editor } from "@tiptap/core"
 import { useTabStore } from "@/stores/tabs"
 import { editorMarkdown, newReportEditor } from "./doc/editor"
-import { registerReportEditor, useInsertTarget } from "./report-editors"
+import { registerReportEditor, touchReportEditors, useInsertTarget } from "./report-editors"
 
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
@@ -18,14 +19,33 @@ const { toast } = await import("sonner")
 
 const PROJECT = "p1"
 const REPORT_ID = "r1"
+const GROUP_ID = "g1"
 const DIRECTIVE = '::plot{kind="capacity" network="base"}'
 
-function focusReportTab(reportId: string) {
+function focusReportTab(reportId: string, groupId = GROUP_ID) {
   const entry = { key: `report:${reportId}`, desc: { kind: "report" as const, reportId }, state: {} }
   useTabStore.setState({
     activeProjectId: PROJECT,
     projects: {
-      [PROJECT]: { groups: [{ id: "g1", entries: [entry], activeKey: entry.key }], focusedGroupId: "g1" },
+      [PROJECT]: { groups: [{ id: groupId, entries: [entry], activeKey: entry.key }], focusedGroupId: groupId },
+    },
+  })
+}
+
+/** Both split groups holding the same report (same tab key in each, entry
+ *  identity is (groupId, key)), `focusedGroupId` naming which one is on screen. */
+function focusReportInBothGroups(reportId: string, focusedGroupId: string) {
+  const entry = () => ({ key: `report:${reportId}`, desc: { kind: "report" as const, reportId }, state: {} })
+  useTabStore.setState({
+    activeProjectId: PROJECT,
+    projects: {
+      [PROJECT]: {
+        groups: [
+          { id: "g1", entries: [entry()], activeKey: `report:${reportId}` },
+          { id: "g2", entries: [entry()], activeKey: `report:${reportId}` },
+        ],
+        focusedGroupId,
+      },
     },
   })
 }
@@ -45,7 +65,7 @@ afterEach(() => {
 describe("useInsertTarget", () => {
   it("is null with no focused report tab", () => {
     const editor = newReportEditor({ content: "Body.", editable: true })
-    registerReportEditor(REPORT_ID, editor)
+    registerReportEditor(REPORT_ID, GROUP_ID, editor)
 
     const { result } = renderHook(() => useInsertTarget())
     expect(result.current).toBeNull()
@@ -54,7 +74,7 @@ describe("useInsertTarget", () => {
 
   it("is null for a focused report whose editor is read-only", () => {
     const editor = newReportEditor({ content: "Body.", editable: false })
-    registerReportEditor(REPORT_ID, editor)
+    registerReportEditor(REPORT_ID, GROUP_ID, editor)
     focusReportTab(REPORT_ID)
 
     const { result } = renderHook(() => useInsertTarget())
@@ -64,7 +84,7 @@ describe("useInsertTarget", () => {
 
   it("appends a block at the end for an editor that was never focused", () => {
     const editor = newReportEditor({ content: "Intro.", editable: true })
-    registerReportEditor(REPORT_ID, editor)
+    registerReportEditor(REPORT_ID, GROUP_ID, editor)
     focusReportTab(REPORT_ID)
 
     const { result } = renderHook(() => useInsertTarget())
@@ -79,7 +99,7 @@ describe("useInsertTarget", () => {
 
   it("inserts at the current selection once focused", () => {
     const editor = newReportEditor({ content: "Before.\n\nAfter.", editable: true })
-    registerReportEditor(REPORT_ID, editor)
+    registerReportEditor(REPORT_ID, GROUP_ID, editor)
     focusReportTab(REPORT_ID)
     emitFocus(editor)
     editor.commands.setTextSelection(0)
@@ -95,7 +115,7 @@ describe("useInsertTarget", () => {
 
   it("round-trips the inserted directive to the same markdown and confirms with a toast", () => {
     const editor = newReportEditor({ content: "", editable: true })
-    registerReportEditor(REPORT_ID, editor)
+    registerReportEditor(REPORT_ID, GROUP_ID, editor)
     focusReportTab(REPORT_ID)
 
     const { result } = renderHook(() => useInsertTarget())
@@ -108,7 +128,7 @@ describe("useInsertTarget", () => {
 
   it("is null again once the editor is unregistered", () => {
     const editor = newReportEditor({ content: "Body.", editable: true })
-    const unregister = registerReportEditor(REPORT_ID, editor)
+    const unregister = registerReportEditor(REPORT_ID, GROUP_ID, editor)
     focusReportTab(REPORT_ID)
 
     const { result, rerender } = renderHook(() => useInsertTarget())
@@ -118,5 +138,58 @@ describe("useInsertTarget", () => {
     rerender()
     expect(result.current).toBeNull()
     editor.destroy()
+  })
+
+  it("reacts to the editor's editability flipping, without remounting", () => {
+    const editor = newReportEditor({ content: "Body.", editable: true })
+    registerReportEditor(REPORT_ID, GROUP_ID, editor)
+    focusReportTab(REPORT_ID)
+
+    const { result, rerender } = renderHook(() => useInsertTarget())
+    expect(result.current).not.toBeNull()
+
+    // Mirrors `use-report-doc.ts`'s own call: `setEditable(..., false)` emits
+    // no editor event, so the registry has to be told explicitly.
+    act(() => {
+      editor.setEditable(false, false)
+      touchReportEditors()
+    })
+    rerender()
+    expect(result.current).toBeNull()
+
+    act(() => {
+      editor.setEditable(true, false)
+      touchReportEditors()
+    })
+    rerender()
+    expect(result.current).not.toBeNull()
+    editor.destroy()
+  })
+
+  it("targets the focused group's editor when the same report is open in both split groups", () => {
+    const editorLeft = newReportEditor({ content: "Left.", editable: true })
+    const editorRight = newReportEditor({ content: "Right.", editable: true })
+    const unregisterLeft = registerReportEditor(REPORT_ID, "g1", editorLeft)
+    const unregisterRight = registerReportEditor(REPORT_ID, "g2", editorRight)
+
+    focusReportInBothGroups(REPORT_ID, "g1")
+    const { result, rerender } = renderHook(() => useInsertTarget())
+    act(() => result.current!.insert(DIRECTIVE))
+    expect(editorMarkdown(editorLeft)).toContain(DIRECTIVE)
+    expect(editorMarkdown(editorRight)).toBe("Right.")
+
+    focusReportInBothGroups(REPORT_ID, "g2")
+    rerender()
+    act(() => result.current!.insert(DIRECTIVE))
+    expect(editorMarkdown(editorRight)).toContain(DIRECTIVE)
+
+    // Closing the left tab (group g1) leaves the still-open right one targetable.
+    unregisterLeft()
+    rerender()
+    expect(result.current).not.toBeNull()
+
+    unregisterRight()
+    editorLeft.destroy()
+    editorRight.destroy()
   })
 })
