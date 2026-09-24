@@ -34,7 +34,7 @@ export function EditorArea() {
         {page.page.kind === "run" ? (
           <RunPage key={page.page.runId} projectId={page.projectId} runId={page.page.runId} />
         ) : (
-          <ProjectOverview projectId={page.projectId} section={page.page.section} />
+          <ProjectOverview projectId={page.projectId} />
         )}
       </Suspense>
     )

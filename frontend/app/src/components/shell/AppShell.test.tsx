@@ -79,7 +79,7 @@ describe("ShellBreadcrumbs", () => {
     useBreadcrumbStore.setState({
       segments: [
         { label: "A very long project name that would overflow a narrow viewport", href: "/projects/p1" },
-        { label: "Runs", href: "/projects/p1/overview?section=runs" },
+        { label: "Runs", href: "/runs?project=p1" },
         { label: "config.validator.yaml" },
       ],
     })

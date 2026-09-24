@@ -5,7 +5,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useLocation, useNavigationType } from "react-router"
-import { toast } from "sonner"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useNewChatIntent } from "@/features/assistant/new-chat"
 import { keys } from "@/lib/api/queries"
@@ -315,22 +314,6 @@ describe("AppRoutes project overview", () => {
     expect(screen.getByText("https://github.com/PyPSA/pypsa-eur")).toBeInTheDocument()
   })
 
-  it("opens the network row as a tab and lands the URL on it", async () => {
-    setupOverview()
-    await screen.findByRole("heading", { name: "Acme" }, { timeout: 4000 })
-    // The sidebar's Networks category mirrors the same row once a project tab
-    // opens (both draw on the same contents query), so the row is scoped to
-    // the routed content area (AppShell's own <main>, the innermost of the two
-    // nested `main` landmarks the shell renders) to pick the overview's own copy.
-    const [, main] = await screen.findAllByRole("main")
-    await userEvent.click(within(main).getByRole("button", { name: "Base network" }))
-
-    await waitFor(() => expect(location()).toBe("/projects/p1/networks/n1"), { timeout: 5000 })
-    expect(
-      within(screen.getByRole("tablist")).getByRole("tab", { name: /n1\.nc/ }),
-    ).toBeInTheDocument()
-  })
-
   it("raises the visible upload dialog from Import network", async () => {
     setupOverview()
     await userEvent.click(await screen.findByRole("button", { name: "Import network" }, { timeout: 4000 }))
@@ -345,20 +328,12 @@ describe("AppRoutes project overview", () => {
     expect(await screen.findByText(/assistant is not configured/i)).toBeInTheDocument()
   })
 
-  it("calls the mocked toast for Launch run", async () => {
-    setupOverview()
-    await userEvent.click(await screen.findByRole("button", { name: "Launch run" }, { timeout: 4000 }))
-
-    expect(toast).toHaveBeenCalledWith("Not implemented yet. Ask the assistant to launch a run.")
-  })
-
-  it("renders none of the three actions for a viewer", async () => {
+  it("renders neither action for a viewer", async () => {
     setupOverview("viewer")
     await screen.findByRole("heading", { name: "Acme" }, { timeout: 4000 })
 
     expect(screen.queryByRole("button", { name: "Import network" })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Start chat" })).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Launch run" })).not.toBeInTheDocument()
   })
 
   it("keeps the chat filling the frame and renders no overview for an untouched project", async () => {

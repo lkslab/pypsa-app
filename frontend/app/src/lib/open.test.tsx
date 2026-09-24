@@ -5,7 +5,7 @@ import type { ProjectContentsResponse } from "@/lib/api/client"
 import { keys } from "@/lib/api/queries"
 import { stubFetch, testQueryClient, wrapper } from "@/test/query-harness"
 import { focusedGroup, tabKey, useTabStore } from "@/stores/tabs"
-import { memberOf, projectPath, runPath, runsPath, useOpenInProject } from "./open"
+import { memberOf, overviewPath, projectPath, runPath, runsPath, useOpenInProject } from "./open"
 
 const contents = (over: Partial<ProjectContentsResponse> = {}): ProjectContentsResponse => ({
   networks: [],
@@ -37,6 +37,12 @@ describe("memberOf", () => {
 describe("projectPath", () => {
   it("addresses a report inside the project", () => {
     expect(projectPath("p1", { kind: "report", reportId: "r1" })).toBe("/projects/p1/reports/r1")
+  })
+})
+
+describe("overviewPath", () => {
+  it("addresses the project's overview page", () => {
+    expect(overviewPath("p1")).toBe("/projects/p1/overview")
   })
 })
 
