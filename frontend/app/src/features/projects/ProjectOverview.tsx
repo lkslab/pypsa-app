@@ -70,19 +70,27 @@ function Section({
  * error above the form and relabels the button Retry). The assistant's
  * `clone_workflow` tool is the other entry point, so the form never offers
  * the app's default workflow, only an explicit URL.
+ *
+ * `cloneWorkflow` is created by the parent and passed in rather than owned
+ * here: a `cloning` status renders a different branch of the Workflow row
+ * entirely (see below), so this component unmounts and remounts when a
+ * clone lands on `failed`. Owning the mutation locally would lose its
+ * `variables` on that remount, blanking the URL field and leaving Retry
+ * disabled; a parent that survives the remount keeps them.
  */
 function WorkflowEmptyState({
-  projectId,
   status,
   canEdit,
+  cloneWorkflow,
 }: {
-  projectId: string
   status: WorkflowStatusResponse
   canEdit: boolean
+  cloneWorkflow: ReturnType<typeof useCloneWorkflow>
 }) {
-  const cloneWorkflow = useCloneWorkflow(projectId)
-  const [url, setUrl] = useState("")
-  const [ref, setRef] = useState("")
+  const [url, setUrl] = useState(
+    () => cloneWorkflow.variables?.workflow || status.workflow_url || "",
+  )
+  const [ref, setRef] = useState(() => cloneWorkflow.variables?.ref ?? "")
 
   if (!canEdit) {
     return <span className="text-muted-foreground">No workflow yet.</span>
@@ -107,8 +115,8 @@ function WorkflowEmptyState({
           className="h-7 w-64 max-w-full"
         />
         <Input
-          aria-label="Workflow ref"
-          placeholder="branch or tag, optional"
+          aria-label="Workflow ref, optional"
+          placeholder="main"
           value={ref}
           onChange={(e) => setRef(e.target.value)}
           className="h-7 w-48 max-w-full"
@@ -199,6 +207,7 @@ export default function ProjectOverview({
     isLoading: workflowStatusLoading,
     refetch: refetchWorkflowStatus,
   } = useWorkflowStatus(projectId)
+  const cloneWorkflow = useCloneWorkflow(projectId)
   const open = useOpenInProject(projectId)
   const visible = useVisibleTabKeys()
   const runsOpen = useWorkspaceLayout((s) => s.runs)
@@ -294,7 +303,7 @@ export default function ProjectOverview({
               Cloning workflow
             </span>
           ) : (
-            <WorkflowEmptyState projectId={projectId} status={workflowStatus} canEdit={editable} />
+            <WorkflowEmptyState status={workflowStatus} canEdit={editable} cloneWorkflow={cloneWorkflow} />
           )}
         </dd>
         {diff.data && (

@@ -158,7 +158,7 @@ describe("ProjectOverview", () => {
       screen.getByRole("textbox", { name: "Workflow git URL" }),
       "https://github.com/example/other-workflow",
     )
-    await userEvent.type(screen.getByRole("textbox", { name: "Workflow ref" }), "v1.2.3")
+    await userEvent.type(screen.getByRole("textbox", { name: "Workflow ref, optional" }), "v1.2.3")
     expect(cloneButton).not.toBeDisabled()
     await userEvent.click(cloneButton)
 
@@ -193,6 +193,40 @@ describe("ProjectOverview", () => {
     expect(screen.getByText("repository not found")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Clone" })).not.toBeInTheDocument()
+  })
+
+  it("keeps the attempted url after a clone fails, so Retry is usable", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
+    let statusCalls = 0
+    fetchStub.route(`/api/v1/projects/${ALPHA}/workflow`, (request) => {
+      if (request.method === "POST") {
+        return { task_id: "t1", status_url: "/api/v1/tasks/t1", message: "queued" }
+      }
+      statusCalls += 1
+      if (statusCalls === 1) return workflowStatus("absent")
+      if (statusCalls === 2) return workflowStatus("cloning")
+      return workflowStatus("failed", { error: "repository not found" })
+    })
+    renderOverview()
+
+    await screen.findByRole("heading", { name: "Alpha" })
+    await userEvent.type(
+      screen.getByRole("textbox", { name: "Workflow git URL" }),
+      "https://github.com/example/other-workflow",
+    )
+    await userEvent.click(screen.getByRole("button", { name: "Clone" }))
+
+    expect(await screen.findByText("Cloning workflow")).toBeInTheDocument()
+
+    await vi.advanceTimersByTimeAsync(2000)
+
+    expect(await screen.findByText("repository not found")).toBeInTheDocument()
+    const urlInput: HTMLInputElement = screen.getByRole("textbox", { name: "Workflow git URL" })
+    expect(urlInput.value).toBe("https://github.com/example/other-workflow")
+    expect(screen.getByRole("button", { name: "Retry" })).not.toBeDisabled()
+
+    vi.useRealTimers()
   })
 
   it("shows plain text and no form for a viewer with no workflow", async () => {
