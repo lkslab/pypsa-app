@@ -356,9 +356,8 @@ export function useReportDoc(reportId: string | undefined, groupId = "solo"): Re
   // and since every successful save's own `apply()` changes `meta`, that
   // save would re-run this effect, which would emit again, forever. A viewer
   // would 403 in the same loop, permanently stuck dirty. `touchReportEditors`
-  // makes up for that silence, notifying chat's registry (`useInsertTarget`
-  // reads `editor.isEditable` fresh, but only re-renders on notify) so its
-  // Add to report button reacts to the same editability change.
+  // notifies chat's registry directly, since `setEditable`'s silence would
+  // otherwise leave the Add to report button stale.
   useEffect(() => {
     if (!meta) return
     editorRef.current?.setEditable(canEdit(meta.effective_role), false)

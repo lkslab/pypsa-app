@@ -1,12 +1,10 @@
 /**
- * A `plot` or `custom-figure` part in a chat turn: the same `PlotChart`/`FigureChart` the
- * report page renders, mounted read-only (no frame editing, nothing ever selected), full
- * width and sized off its own aspect ratio rather than the report's row-height table. No
- * card, no border, so it reads as part of the chat rather than an attachment. `ChartPill`
- * floats above it in its view-only form (no `edit`, so no width control, no
- * Parameters/Regenerate, no Delete), hidden until hover, focus or a coarse pointer reveals
- * it, with Copy directive (the same copied/1500ms-reset behavior the old `ChartPartCard`
- * had) and Add to report as its trailing actions.
+ * Renders a `plot` or `custom-figure` chat part with the same `PlotChart`/`FigureChart`
+ * the report page uses, read-only and full width, sized off its own aspect ratio rather
+ * than the report's row-height table. No card, no border, so it reads as part of the chat
+ * rather than an attachment. `ChartPill` floats above it in view-only form (no width
+ * control, no Parameters/Regenerate, no Delete), hidden until hover, focus or a coarse
+ * pointer reveals it, with Copy directive and Add to report as trailing actions.
  */
 import { useEffect, useRef, useState } from "react"
 import { Check, Copy } from "lucide-react"

@@ -64,10 +64,8 @@ export function registerReportEditor(reportId: string, groupId: string, editor: 
 }
 
 /** Bump the registry so every mounted `useInsertTarget` re-reads live editor
- *  state. `setEditable` doesn't itself notify (`use-report-doc.ts` calls it
- *  with `emitUpdate: false` to avoid arming a save), so its effect calls this
- *  directly whenever a report's effective role, and so its editability, may
- *  have changed. */
+ *  state. The registry only listens for `focus`, so no `setEditable` call
+ *  reaches it, `use-report-doc.ts` calls this after flipping editability. */
 export function touchReportEditors(): void {
   notify()
 }

@@ -73,7 +73,7 @@ async def render_plot(
 
     Call query_network first for any number you plan to quote in prose --
     this tool's own frame backs the chart, it is not a source to quote from
-    directly. The chat already shows the rendered chart automatically; the
+    directly. The chat already shows the rendered chart automatically. The
     response's `directive` field is a `::plot{...}` line only for pasting
     into a report, to show the identical chart there.
     """
