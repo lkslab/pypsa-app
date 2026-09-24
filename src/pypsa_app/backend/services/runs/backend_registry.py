@@ -24,9 +24,9 @@ from pypsa_app.backend.services.runs.compute import (
 logger = logging.getLogger(__name__)
 
 # Local mode's single backend row. Its type resolves to the in-process
-# LocalComputeBackend (compute_backend_for), never a real HTTP backend: local
-# runs execute through the same run flow (tasks/run_flow.py) as every other
-# backend.
+# LocalComputeBackend (compute_backend_for), never a real HTTP backend.
+# Local runs execute through the same run flow (tasks/run_flow.py) as every
+# other backend.
 LOCAL_BACKEND_NAME = "local"
 
 
@@ -55,7 +55,7 @@ class BackendRegistry:
 
         A row whose type has no adapter yet (`compute_backend_for` raises
         `ComputeError`) is logged at WARNING and skipped rather than failing
-        boot: the row still lists through the API, and `require_backend`
+        boot. The row still lists through the API, and `require_backend`
         answers 503 for it.
         """
         try:
@@ -128,9 +128,9 @@ def sync_backends(
     """Upsert ``specs`` into the DB by name. Commits, returns every row.
 
     A spec whose name matches an existing row updates its type and url
-    (``None`` for every non-launcher type) and flips ``is_active`` on; a row
+    (``None`` for every non-launcher type) and flips ``is_active`` on. A row
     whose name is absent from ``specs`` flips off rather than being deleted,
-    so a run that still points at it keeps a display name; a name with no
+    so a run that still points at it keeps a display name. A name with no
     matching row is a brand new backend, inserted active. Includes both
     active and inactive rows in the return, so a caller wanting only the live
     set filters on ``is_active`` itself (``BackendRegistry.load`` does).

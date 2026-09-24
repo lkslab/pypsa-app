@@ -6,7 +6,7 @@ one `Agent service` heading with `AGENT_<FIELD>` names, then
 `snakedispatch.config.LauncherConfig` under one `Snakedispatch launcher`
 heading with `SNAKEDISPATCH_<FIELD>` names. Those two sections render every
 line commented, since they configure separate processes, not the app's own
-env file — except `AGENT_EXEC_RUNTIME`, which the app section already
+env file, except `AGENT_EXEC_RUNTIME`, which the app section already
 renders once (it must equal the agent service's own setting).
 """
 

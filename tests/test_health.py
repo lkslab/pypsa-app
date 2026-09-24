@@ -238,8 +238,8 @@ def test_local_health_skips_agent_and_snakedispatch() -> None:
 
 
 def _with_agent(**overrides: object) -> Any:
-    # No backends_file/prefect_api_url: runs stay disabled, so the
-    # prefect/worker checks are skipped and this test only has the agent
+    # No backends_file/prefect_api_url, so runs stay disabled, the
+    # prefect/worker checks are skipped, and this test only has the agent
     # probe to mock.
     return build_authenticated(
         agent_service_url=AGENT_URL, agent_service_secret="s", **overrides

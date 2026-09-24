@@ -116,7 +116,7 @@ def compute_backend_for(row: SnakedispatchBackend) -> ComputeBackend:
     """The `ComputeBackend` for a `SnakedispatchBackend` row, matched on its type.
 
     `local` builds the in-process adapter, `launcher` the HTTP one against
-    `row.url`. `slurm-ssh` has no adapter yet (#120): syncing one into an
+    `row.url`. `slurm-ssh` has no adapter yet (#120). Syncing one into an
     active row is fine, only dispatch refuses it.
     """
     from pypsa_app.backend.models import BackendType  # noqa: PLC0415

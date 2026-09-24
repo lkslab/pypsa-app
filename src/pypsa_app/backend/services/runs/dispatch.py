@@ -135,7 +135,7 @@ def resolve_run_target(
         backend = available[0]
     else:
         # The assistant's run tool never sends a backend_id, so more than one
-        # available backend must not always 400: when the local sentinel is
+        # available backend must not always 400. When the local sentinel is
         # among them it is the unambiguous default, and only a choice among
         # multiple non-local backends is genuinely ambiguous.
         local = next((b for b in available if is_local_backend(b)), None)

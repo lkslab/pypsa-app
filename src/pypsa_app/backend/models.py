@@ -65,8 +65,8 @@ backend_allowlist = Table(
 class BackendType(enum.StrEnum):
     """A compute backend's dispatch kind, deciding which adapter runs it.
 
-    LOCAL is the single in-process sentinel row; LAUNCHER speaks the
-    Snakedispatch HTTP launcher; SLURM_SSH is accepted by the backends file
+    LOCAL is the single in-process sentinel row. LAUNCHER speaks the
+    Snakedispatch HTTP launcher. SLURM_SSH is accepted by the backends file
     and synced like any other type, but `compute_backend_for` refuses to
     dispatch it (#120 wires the adapter).
     """
@@ -88,12 +88,11 @@ class SnakedispatchBackend(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     name: Mapped[str] = mapped_column(String(255), unique=True)
-    # Dispatch kind. Stored as a plain varchar (str_enum's native PostgreSQL
-    # enum isn't used here since the backends file, not a fixed app vocabulary,
-    # governs which values ever appear) rather than a DB-level enum, matching
-    # how BackendSpec's own `type` fields are plain string literals.
+    # Dispatch kind, stored as plain varchar rather than a DB-level enum. The
+    # backends file, not a fixed app vocabulary, governs which values appear,
+    # matching BackendSpec's own `type` fields being plain string literals.
     type: Mapped[BackendType] = mapped_column(String(32))
-    # Null for every non-launcher type; only a launcher backend is reached
+    # Null for every non-launcher type. Only a launcher backend is reached
     # over HTTP at a URL.
     url: Mapped[str | None] = mapped_column(String(512), unique=True, nullable=True)
     is_active: Mapped[bool] = mapped_column(default=True)

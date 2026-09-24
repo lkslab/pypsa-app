@@ -1141,7 +1141,7 @@ def test_lifespan_local_boot_with_a_backends_file_registers_sentinel_and_launche
     tmp_path: Path,
 ) -> None:
     """Local mode's sentinel and a file-configured launcher are not mutually
-    exclusive: both land in the registry."""
+    exclusive, both land in the registry."""
     backends_path = tmp_path / "backends.yaml"
     backends_path.write_text(
         "backends:\n  - name: cluster\n    type: launcher\n    url: http://sd.invalid:8000\n"
@@ -1179,7 +1179,7 @@ def test_lifespan_server_boot_with_an_explicit_missing_backends_file_refuses_to_
     tmp_path: Path,
 ) -> None:
     """An explicitly configured BACKENDS_FILE that does not exist on disk
-    must fail boot rather than silently run with no backends: unlike the
+    must fail boot rather than silently run with no backends. Unlike the
     default path (unset setting), a caller who names a path this way
     almost certainly typoed it or forgot to mount it."""
     missing_path = tmp_path / "does-not-exist.yaml"

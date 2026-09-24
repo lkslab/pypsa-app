@@ -1,8 +1,6 @@
 """Parses `BACKENDS_FILE` (backends.yaml) into typed backend specs.
 
-Pure parsing only: `Settings.backends_file_path` names the file, this module
-turns its contents into `BackendSpec` instances. Nothing here talks to the
-database; Task 2 wires `load_backends_file`'s output into `sync_backends`.
+Pure parsing only, nothing here talks to the database.
 """
 
 import logging
@@ -16,8 +14,8 @@ from pypsa_app.backend.errors import DomainError
 
 logger = logging.getLogger(__name__)
 
-# The name Settings.mode=local and the lifespan's own sync reserve for the
-# in-process sentinel backend; a file entry can never claim it.
+# Reserved for the in-process local sentinel backend. A file entry can never
+# claim it.
 RESERVED_LOCAL_NAME = "local"
 
 
@@ -48,8 +46,7 @@ class LauncherBackendSpec(BaseModel):
 class SlurmSshBackendSpec(BaseModel):
     """A Slurm cluster reached over SSH.
 
-    Fields are declared only in this phase: nothing interprets them yet, no
-    env-reference expansion (#120).
+    Declared but not yet interpreted, including env-reference expansion (#120).
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -71,9 +68,9 @@ class SlurmSshBackendSpec(BaseModel):
 class LocalBackendSpec(BaseModel):
     """The in-process sentinel backend.
 
-    Never accepted from the file (`load_backends_file` rejects the name and
-    parses no `type: local` entry); it exists so the lifespan can hand this
-    sentinel to the same sync function that upserts file-configured backends.
+    `load_backends_file` rejects the name, so it never comes from the file.
+    It exists so the lifespan can hand this sentinel to the same sync
+    function that upserts file-configured backends.
     """
 
     model_config = ConfigDict(extra="forbid")
