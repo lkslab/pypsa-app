@@ -94,7 +94,7 @@ describe("FileTab", () => {
     expect(screen.queryByText(/saved|saving/i)).not.toBeInTheDocument()
     // ContentDropZone (the tab root's parent) is a plain overflow-hidden
     // block, not a flex container, so the tab's own root has to size and
-    // scroll itself, the same classes RunTab/ChangesTab/ReportEditor carry.
+    // scroll itself, the same classes RunPage/ChangesTab/ReportEditor carry.
     expect(document.querySelector(".ProseMirror")!.closest(".overflow-y-auto")).toHaveClass(
       "h-full",
       "min-h-0",

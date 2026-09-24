@@ -1795,6 +1795,9 @@ export interface paths {
         /**
          * Get Project Contents
          * @description Everything the project holds, as the delete dialog and outline need it.
+         *
+         *     Subagent child sessions are hidden here, since they aren't a chat a user
+         *     picks from. Only the cascade (``include_subagents`` default) needs to see them.
          */
         get: operations["get_project_contents_api_v1_projects__project_id__contents_get"];
         put?: never;
@@ -4456,6 +4459,11 @@ export interface components {
         ProjectRunRef: {
             /** Configfile */
             configfile?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
             /**
              * Id
              * Format: uuid

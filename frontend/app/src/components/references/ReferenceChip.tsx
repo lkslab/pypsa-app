@@ -1,5 +1,6 @@
 import type { MouseEvent } from "react"
 import { Unlink } from "lucide-react"
+import { useNavigate } from "react-router"
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card"
 import { projectPath, useOpenInProject } from "@/lib/open"
 import { useTabStore } from "@/stores/tabs"
@@ -30,6 +31,7 @@ function ReferenceChipFor<T>({ spec, id }: { spec: RefKindSpec<T>; id: string })
   const activeProjectId = useTabStore((s) => s.activeProjectId)
   const entity = query.data
   const openInProject = useOpenInProject(entity ? spec.projectId(entity) : undefined)
+  const navigate = useNavigate()
 
   if (query.isPending) {
     return (
@@ -61,18 +63,23 @@ function ReferenceChipFor<T>({ spec, id }: { spec: RefKindSpec<T>; id: string })
   }
 
   const pid = spec.projectId(entity)
-  const desc = spec.descriptor(id)
   const Card = spec.Card
+  const target = spec.target
+  const href = target.kind === "tab" ? projectPath(pid, target.descriptor(id)) : target.path(pid, id)
+  const onOpen = () => {
+    if (target.kind === "tab") openInProject(target.descriptor(id))
+    else navigate(href)
+  }
 
   return (
     <HoverCard>
       <HoverCardTrigger
         render={
           <a
-            href={projectPath(pid, desc)}
+            href={href}
             onClick={(event: MouseEvent) => {
               event.preventDefault()
-              openInProject(desc)
+              onOpen()
             }}
             className={CHIP_CLASS}
           >

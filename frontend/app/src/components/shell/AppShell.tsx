@@ -74,8 +74,6 @@ function DevBanner() {
 const SECTIONS: Record<string, string> = {
   runs: "All runs",
   projects: "Projects",
-  reports: "Reports",
-  workspace: "Workspace",
   settings: "Settings",
   admin: "Admin",
 }
@@ -92,25 +90,37 @@ export function ShellBreadcrumbs() {
   const rootHref = first in SECTIONS ? `/${first}` : "/"
 
   return (
-    <Breadcrumb>
-      <BreadcrumbList className="flex-nowrap whitespace-nowrap">
-        <BreadcrumbItem>
+    <Breadcrumb className="min-w-0 flex-1">
+      <BreadcrumbList className="min-w-0 flex-nowrap whitespace-nowrap">
+        <BreadcrumbItem className="shrink-0">
           <BreadcrumbLink render={<Link to={rootHref} />}>{rootLabel}</BreadcrumbLink>
         </BreadcrumbItem>
-        {trailing.map((segment, i) => (
-          <Fragment key={`${segment.label}-${i}`}>
-            <BreadcrumbSeparator />
-            <BreadcrumbItem>
-              {segment.href ? (
-                <BreadcrumbLink render={<Link to={segment.href} />}>
-                  {segment.label}
-                </BreadcrumbLink>
-              ) : (
-                <BreadcrumbPage>{segment.label}</BreadcrumbPage>
-              )}
-            </BreadcrumbItem>
-          </Fragment>
-        ))}
+        {trailing.map((segment, i) => {
+          // The first trailing crumb (the project name on a run route) is the
+          // one that gives way first: it alone shrinks, everything else keeps
+          // its natural width. Plain min-w-0 keeps the item's default flex
+          // (grow 0, shrink 1, basis auto) so it shrinks but never grows, or
+          // crumbs would split apart with a gap once there is slack instead
+          // of sitting contiguous.
+          const shrinks = i === 0
+          return (
+            <Fragment key={`${segment.label}-${i}`}>
+              <BreadcrumbSeparator className="shrink-0" />
+              <BreadcrumbItem className={shrinks ? "min-w-0" : "min-w-0 shrink-0"}>
+                {segment.href ? (
+                  <BreadcrumbLink
+                    className="block min-w-0 truncate"
+                    render={<Link to={segment.href} />}
+                  >
+                    {segment.label}
+                  </BreadcrumbLink>
+                ) : (
+                  <BreadcrumbPage className="block min-w-0 truncate">{segment.label}</BreadcrumbPage>
+                )}
+              </BreadcrumbItem>
+            </Fragment>
+          )
+        })}
       </BreadcrumbList>
     </Breadcrumb>
   )

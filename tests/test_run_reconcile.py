@@ -1000,7 +1000,7 @@ def test_lifespan_refuses_to_boot_when_run_vm_limits_cannot_be_created(
     monkeypatch: pytest.MonkeyPatch,
     fake_session_store,
 ) -> None:
-    """`ensure_run_vm_limits` raising during the lifespan (server mode, a
+    """`ensure_run_limits` raising during the lifespan (server mode, a
     configured backend) must stop the app from ever serving, the same
     `RuntimeError` idiom the rate-limit storage and spawner-mismatch checks
     already use. Server mode's own boot dependencies (Redis for sessions,
@@ -1030,7 +1030,7 @@ def test_lifespan_refuses_to_boot_when_run_vm_limits_cannot_be_created(
         msg = "boom"
         raise RuntimeError(msg)
 
-    monkeypatch.setattr(main_module, "ensure_run_vm_limits", _raise)
+    monkeypatch.setattr(main_module, "ensure_run_limits", _raise)
 
     app = create_app(settings_module.settings)
     with (

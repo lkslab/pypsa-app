@@ -1,4 +1,5 @@
-import { useRef } from "react"
+import { useEffect, useRef } from "react"
+import { useLocation, useNavigate, useSearchParams } from "react-router"
 import {
   Ban,
   Calendar,
@@ -17,13 +18,12 @@ import { IconButton } from "@/components/icon-button"
 import { IdentityBar } from "@/components/shell/IdentityBar"
 import { SectionTabs, type SectionDef } from "@/components/shell/SectionTabs"
 import { useAuth } from "@/stores/auth"
-import { isTerminalRun, useRun } from "@/lib/api/queries"
+import { isTerminalRun, useProject, useRun } from "@/lib/api/queries"
 import { DateTime } from "@/components/date-time"
 import { DetailSkeleton } from "@/components/skeletons"
 import { showDialog } from "@/stores/dialogs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 import { canEdit, ROLE_LABEL } from "@/lib/roles"
-import { useProjectLookup } from "@/features/projects"
 import { RunStatusBadge } from "@/components/run-status"
 import {
   DropdownMenu,
@@ -31,8 +31,9 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { useTabEntry, useTabField } from "@/stores/tab-context"
-import { closeDeletedTab } from "@/stores/tabs"
+import { useDocumentTitle } from "@/lib/document-title"
+import { runPath } from "@/lib/open"
+import { runLabel } from "@/lib/run-label"
 import { LogViewer } from "./detail/LogViewer"
 import { OutputsTab } from "./detail/OutputsTab"
 import { ConfigTab } from "./detail/ConfigTab"
@@ -49,34 +50,66 @@ const SECTIONS: SectionDef[] = [
 ]
 const SECTION_IDS = new Set(SECTIONS.map((s) => s.id))
 
-/** The workspace-tab surface of a run, for watching a run next to its project. */
-export default function RunTab() {
-  const { entry, setState } = useTabEntry()
-  const id = entry.desc.kind === "run" ? entry.desc.runId : undefined
+/** The routed page for watching a run next to its project. */
+export default function RunPage({ projectId, runId }: { projectId: string; runId: string }) {
+  const navigate = useNavigate()
+  const location = useLocation()
   const { runsEnabled, mode, deploymentMode } = useAuth()
   // Hooks run before the guards below, so the id is withheld rather than the
   // call skipped: a server with runs off has nothing to answer with.
-  const { data: run, error, refetch } = useRun(runsEnabled ? id : undefined)
-  const projects = useProjectLookup()
+  const { data: run, error, refetch } = useRun(runsEnabled ? runId : undefined)
+  // The route's own project, the same source WorkspaceShell's breadcrumb reads.
+  const { data: project } = useProject(projectId)
   const setActiveSession = useWorkspaceLayout((s) => s.setActiveSession)
   const showPanel = useWorkspaceLayout((s) => s.show)
-  // The section is per-tab state, so a logs tab and an outputs tab of the same
-  // run are different addresses. A live run lands on Logs and a finished one on
-  // Overview, but the fallback is locked to the first resolved status so a later
-  // flip does not yank the viewer off the section they are reading.
+  // The run label outranks the project name, mirroring the workspace title's
+  // own tab-over-project ranking, since this hook mounts after WorkspaceTitle.
+  useDocumentTitle(
+    run ? [runLabel(run.configfile, run.workflow), project?.name].filter(Boolean).join(" · ") : undefined,
+  )
+  // The section and job are addressed through the query string. A live run
+  // lands on Logs and a finished one on Overview, but the fallback is locked
+  // to the first resolved status so a later flip does not yank the viewer off
+  // the section they are reading.
   const initialSection = useRef<string | null>(null)
   if (run && !initialSection.current)
     initialSection.current = isTerminalRun(run.status) ? "overview" : "logs"
   const defaultSection = initialSection.current ?? "logs"
-  const [rawSection, setSection] = useTabField("section", defaultSection)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const rawSection = searchParams.get("section") ?? defaultSection
   // A stale section (e.g. from the retired Workflow tab) must land on the
   // default section instead of matching no tab and rendering a blank body.
   const section = SECTION_IDS.has(rawSection) ? rawSection : defaultSection
   // The job a viewer asked to see, e.g. from the failure banner's "Show job".
-  const [job, setJob] = useTabField("job", "")
-  const onShowJob = (snakemakeJobId: number) => {
-    setState({ job: String(snakemakeJobId), section: "jobs" })
+  const job = searchParams.get("job") ?? ""
+
+  // Neither field is a history entry, e.g. switching Logs to Outputs replaces
+  // rather than pushing, so back/forward doesn't step through every section.
+  const setFields = (patch: Record<string, string | null>) => {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        for (const [k, v] of Object.entries(patch)) {
+          if (v) next.set(k, v)
+          else next.delete(k)
+        }
+        return next
+      },
+      { replace: true },
+    )
   }
+  const setSection = (next: string) => setFields({ section: next })
+  const setJob = (next: string) => setFields({ job: next })
+  const onShowJob = (snakemakeJobId: number) => setFields({ job: String(snakemakeJobId), section: "jobs" })
+
+  // A run addressed under the wrong project (a stale link, a moved run) settles
+  // on its own project's address, the same redirect UrlSync does for a tab
+  // whose artifact home is not this route's project.
+  useEffect(() => {
+    if (run && run.project_id !== projectId) {
+      navigate(runPath(run.project_id, runId) + location.search, { replace: true })
+    }
+  }, [run, projectId, runId, location.search, navigate])
 
   if (mode === "loading") return null
   if (!runsEnabled)
@@ -88,9 +121,8 @@ export default function RunTab() {
         </EmptyHeader>
       </Empty>
     )
-  if (!id) return null
 
-  // A tab pointing at a run that is gone (deleted elsewhere, stale state). Only
+  // A page pointing at a run that is gone (deleted elsewhere, a bad link). Only
   // fires when nothing ever loaded, since a failed poll of a run already on
   // screen is not gone.
   if (error && !run) {
@@ -98,12 +130,8 @@ export default function RunTab() {
       <div className="flex h-full flex-col gap-3 p-6">
         <ErrorState error={error} onRetry={() => void refetch()} className="rounded-lg border p-6" />
         <div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => closeDeletedTab({ kind: "run", runId: id })}
-          >
-            Close tab
+          <Button variant="outline" size="sm" onClick={() => navigate(`/projects/${projectId}`)}>
+            Back to project
           </Button>
         </div>
       </div>
@@ -111,16 +139,15 @@ export default function RunTab() {
   }
 
   // Error and off-server cases handled above, so a missing run here is the
-  // initial load. Hold the layout with a skeleton rather than a bare spinner.
-  if (!run) return <DetailSkeleton />
+  // initial load, or a redirect to the run's own project waiting to land.
+  if (!run || run.project_id !== projectId) return <DetailSkeleton />
 
-  const project = projects.get(run.project_id)
   const terminal = isTerminalRun(run.status)
   const label = run.workflow
   const writable = canEdit(run.effective_role)
 
   // Reopen the chat that dispatched this run on the session that owns it. The
-  // tab already sits in the run's project, so there is nowhere to navigate.
+  // page already sits in the run's project, so there is nowhere to navigate.
   const openDispatchingChat = () => {
     if (!run.agent_session_id) return
     setActiveSession(run.project_id, run.agent_session_id)
@@ -144,7 +171,7 @@ export default function RunTab() {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => showDialog({ kind: "cancelRun", id, label })}
+                onClick={() => showDialog({ kind: "cancelRun", id: runId, label })}
               >
                 <Ban className="size-4" />
                 <span className="hidden md:inline">Cancel</span>
@@ -159,7 +186,7 @@ export default function RunTab() {
                 <DropdownMenuContent align="end">
                   <DropdownMenuItem
                     variant="destructive"
-                    onClick={() => showDialog({ kind: "deleteRun", id, label })}
+                    onClick={() => showDialog({ kind: "deleteRun", id: runId, label })}
                   >
                     <Trash2 className="size-4" />
                     Delete
@@ -256,17 +283,17 @@ export default function RunTab() {
           <OverviewTab run={run} onOpenSection={setSection} onShowJob={onShowJob} />
         )}
         {section === "jobs" && <JobsTab run={run} selectedJob={job} onSelectJob={setJob} />}
-        {section === "logs" && <LogViewer runId={id} />}
+        {section === "logs" && <LogViewer runId={runId} />}
         {section === "outputs" && (
           <OutputsTab
             projectId={run.project_id}
-            runId={id}
+            runId={runId}
             networks={run.networks}
             live={!terminal}
             canPromote={writable}
           />
         )}
-        {section === "config" && <ConfigTab runId={id} />}
+        {section === "config" && <ConfigTab runId={runId} />}
       </div>
     </div>
   )

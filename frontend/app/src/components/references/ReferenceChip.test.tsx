@@ -5,9 +5,11 @@
  */
 import { act, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { MemoryRouter, useLocation } from "react-router"
+import { QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { NetworkResponse, ReportResponse } from "@/lib/api/client"
-import { EMPTY_CONTENTS, RUN, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
+import { RUN, stubFetch, testQueryClient, wrapper, type FetchStub } from "@/test/query-harness"
 import { useTabStore } from "@/stores/tabs"
 import { ReferenceChip } from "./ReferenceChip"
 
@@ -160,25 +162,32 @@ describe("ReferenceChip", () => {
     vi.useRealTimers()
   })
 
-  it("opens the run tab on click instead of navigating", async () => {
+  it("navigates to the run's own page on click, opening no tab", async () => {
     http.route("/api/v1/runs/r1", {
       ...RUN,
       id: "r1",
       project_id: "p1",
       configfile: "config/test/config.validator.yaml",
     })
-    http.route("/api/v1/projects/p1/contents", {
-      ...EMPTY_CONTENTS,
-      runs: [{ id: "r1", configfile: "config/test/config.validator.yaml", status: "QUEUED", workflow: RUN.workflow }],
-    })
     const openSpy = vi.spyOn(useTabStore.getState(), "open")
-    setup("run", "r1")
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <QueryClientProvider client={testQueryClient()}>
+          <ReferenceChip kind="run" id="r1" />
+          <LocationProbe />
+        </QueryClientProvider>
+      </MemoryRouter>,
+    )
 
     const link = await screen.findByRole("link")
     await userEvent.click(link)
 
-    await waitFor(() =>
-      expect(openSpy).toHaveBeenCalledWith({ kind: "run", runId: "r1" }, undefined),
-    )
+    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/projects/p1/runs/r1"))
+    expect(openSpy).not.toHaveBeenCalled()
   })
 })
+
+function LocationProbe() {
+  const { pathname } = useLocation()
+  return <div data-testid="location">{pathname}</div>
+}

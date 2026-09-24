@@ -1,7 +1,7 @@
 import { isTerminalRun, useResolvedRun } from "@/lib/api/queries"
 import { RunStatusDot } from "@/components/run-status"
 import { formatDuration } from "@/lib/format"
-import { projectPath } from "@/lib/open"
+import { runPath } from "@/lib/open"
 import { RUN_STATUS_LABEL } from "@/lib/run-status"
 import { useTick } from "@/lib/use-tick"
 import { MonitorChip } from "@/components/MonitorChip"
@@ -31,7 +31,7 @@ export function RunChip({ runId, name }: { runId: string; name: string }) {
       label={label}
       duration={duration}
       title={runId}
-      to={projectId ? projectPath(projectId, { kind: "run", runId }) : undefined}
+      to={projectId ? runPath(projectId, runId) : undefined}
     />
   )
 }

@@ -12,6 +12,7 @@ import {
   Monitor,
   Moon,
   Network,
+  PanelBottom,
   PanelLeft,
   PanelRight,
   Play,
@@ -39,7 +40,7 @@ import {
 } from "@/stores/tabs"
 import { useThemeStore } from "@/stores/theme"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
-import { projectPath } from "@/lib/open"
+import { projectPath, runPath } from "@/lib/open"
 import { runLabel } from "@/lib/run-label"
 
 export interface CommandCtx {
@@ -278,6 +279,15 @@ export const commands: Command[] = [
     enabled: (c) => inWorkspace(c) && !isEditorEmpty(useTabStore.getState()),
     run: () => useWorkspaceLayout.getState().toggle("chat"),
   },
+  {
+    id: "panel.runs",
+    label: "Toggle runs pane",
+    group: "View",
+    icon: PanelBottom,
+    shortcut: KEYS.runs,
+    enabled: (c) => inWorkspace(c) && !!c.runsEnabled,
+    run: () => useWorkspaceLayout.getState().toggle("runs"),
+  },
 
   {
     id: "theme.toggle",
@@ -342,7 +352,7 @@ export function runCommands(
     label: runLabel(r.configfile, r.workflow),
     group: "Open run",
     icon: Play,
-    run: (c) => c.navigate(projectPath(r.project_id, { kind: "run", runId: r.id })),
+    run: (c) => c.navigate(runPath(r.project_id, r.id)),
   }))
 }
 

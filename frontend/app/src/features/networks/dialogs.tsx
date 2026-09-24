@@ -17,7 +17,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import type { NetworkResponse } from "@/lib/api/client"
 import { useImportNetwork, useUpdateNetwork } from "@/lib/api/queries"
 import { useAuth } from "@/stores/auth"
-import { revealTasks } from "@/stores/shell"
 
 interface DialogProps {
   open: boolean
@@ -41,12 +40,11 @@ export function UploadNetworkDialog({
   const importNetwork = useImportNetwork()
 
   /**
-   * An import runs for minutes, so the dialog gets out of the way at once and
-   * the tasks tool carries the progress. The mutation's own callbacks report the
-   * outcome, so nothing is lost by unmounting here.
+   * An import runs for minutes, so the dialog gets out of the way at once. The
+   * mutation's own callbacks report the outcome, so nothing is lost by
+   * unmounting here.
    */
   const start = (source: { file: File } | { url: string }) => {
-    revealTasks()
     importNetwork.mutate({ ...source, projectId })
     onOpenChange(false)
   }

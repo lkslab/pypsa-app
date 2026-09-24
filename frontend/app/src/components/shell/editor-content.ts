@@ -9,6 +9,5 @@ export const TAB_CONTENT: Record<TabDescriptor["kind"], LazyExoticComponent<Comp
   network: lazy(() => import("@/features/workspace/WorkspacePage")),
   report: lazy(() => import("@/features/reports/ReportTab")),
   changes: lazy(() => import("@/features/changes/ChangesTab")),
-  run: lazy(() => import("@/features/runs/RunTab")),
   file: lazy(() => import("@/features/reports/FileTab")),
 }

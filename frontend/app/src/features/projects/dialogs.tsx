@@ -2,7 +2,7 @@
  * Project dialogs for create, edit, and delete. Deleting a registered project
  * (local mode) only unregisters it, since the directory belongs to the user.
  */
-import { useState, type FormEvent, type ReactNode } from "react"
+import { useRef, useState, type FormEvent, type ReactNode } from "react"
 import { Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { ConfirmDialog } from "@/components/ConfirmDialog"
@@ -162,6 +162,10 @@ function EditProjectForm({
     instanceVisible: project.instance_visible,
   })
   const set = (patch: Partial<typeof form>) => setForm({ ...form, ...patch })
+  // Selects the name field's text once, on the dialog's own opening focus, so
+  // typing replaces it. A later re-focus (tabbing away and back) must not
+  // re-select, or a stray keystroke there would wipe the whole field.
+  const selectedOnce = useRef(false)
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
@@ -187,6 +191,11 @@ function EditProjectForm({
           value={form.name}
           disabled={!canRename}
           onChange={(e) => set({ name: e.target.value })}
+          onFocus={(e) => {
+            if (selectedOnce.current) return
+            selectedOnce.current = true
+            e.target.select()
+          }}
         />
       </Field>
       <Field>

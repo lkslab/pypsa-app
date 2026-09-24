@@ -80,6 +80,7 @@ class ProjectRunRef(BaseModel):
     workflow: str
     configfile: str | None = None
     status: RunStatus
+    created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
 
