@@ -158,6 +158,7 @@ export function ColumnsMenu({
   onChange,
   size = "sm",
   className,
+  label = "Columns",
   labelClassName,
 }: {
   columns: ColumnOption[]
@@ -165,6 +166,8 @@ export function ColumnsMenu({
   onChange: (hidden: string[]) => void
   size?: Density
   className?: string
+  /** The trigger text, Attributes where the columns are PyPSA attributes. */
+  label?: string
   labelClassName?: string
 }) {
   if (!columns.length) return null
@@ -173,7 +176,7 @@ export function ColumnsMenu({
     <DropdownMenu>
       <DropdownMenuTrigger render={<Button variant="outline" size={size} className={className} />}>
         <Columns3 />
-        <span className={labelClassName}>Columns</span>
+        <span className={labelClassName}>{label}</span>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         {columns.map((c, i) => (

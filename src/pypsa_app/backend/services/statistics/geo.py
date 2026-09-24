@@ -70,12 +70,6 @@ def resolve_bus_carrier(names: Sequence[str], requested: str | None) -> str:
     raise UnknownBusCarrierError(msg)
 
 
-class MapCarrier(TypedDict):
-    name: str
-    buses: int
-    branches: int
-
-
 class MapLocations(TypedDict):
     name: list[str]
     bus: list[str]
@@ -117,7 +111,7 @@ class MapConversion(TypedDict):
 
 class MapGeo(TypedDict):
     carrier: str | None
-    carriers: list[MapCarrier]
+    carriers: list[str]
     dropped: int
     locations: MapLocations
     edges: MapEdges
@@ -144,11 +138,10 @@ def network_map(record_path: Path, bus_carrier: str | None) -> MapGeo:
         carrier1=branch_ends["bus1"].map(carrier_of_bus),
     )
 
-    carriers = _carrier_table(buses, branch_ends)
-    names = [c["name"] for c in carriers]
-    if not names:
+    carriers = _carrier_names(buses)
+    if not carriers:
         return _empty_map()
-    resolved = resolve_bus_carrier(names, bus_carrier)
+    resolved = resolve_bus_carrier(carriers, bus_carrier)
 
     loc_of_bus = dict(zip(buses["name"], buses["_location"], strict=True))
 
@@ -293,20 +286,9 @@ def _resolve_buses(buses: pd.DataFrame) -> pd.DataFrame:
     return buses
 
 
-def _carrier_table(buses: pd.DataFrame, branch_ends: pd.DataFrame) -> list[MapCarrier]:
-    """Every distinct non-null bus carrier, with its bus and branch counts."""
-    counts = buses["carrier"].dropna().value_counts()
-    if branch_ends.empty:
-        branch_counts = pd.Series(dtype="int64")
-    else:
-        matched = branch_ends[branch_ends["carrier0"] == branch_ends["carrier1"]]
-        branch_counts = matched["carrier0"].dropna().value_counts()
-    return [
-        MapCarrier(
-            name=name, buses=int(counts[name]), branches=int(branch_counts.get(name, 0))
-        )
-        for name in sorted(counts.index)
-    ]
+def _carrier_names(buses: pd.DataFrame) -> list[str]:
+    """Every distinct non-null bus carrier, sorted by name."""
+    return sorted(buses["carrier"].dropna().unique())
 
 
 def _pair_ports(conns: pd.DataFrame) -> pd.DataFrame:

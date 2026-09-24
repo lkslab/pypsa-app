@@ -10,16 +10,16 @@ import { humanize } from "@/lib/format"
 
 export type SourceRef =
   | { kind: "statistic"; name: string }
-  | { kind: "column"; component: string; name: string }
+  | { kind: "attribute"; component: string; name: string }
 
 export type BusChannel = "size" | "buscolor"
 export type BranchChannel = "width" | "branchcolor" | "flow"
 export type Channel = BusChannel | BranchChannel
+/** The channels bound through a source picker, flow being a toggle. */
+export type PickerChannel = Exclude<Channel, "flow">
 
 export type ChannelResolution =
   | { state: "off" }
-  | { state: "unknown" }
-  | { state: "locked"; ref: SourceRef; entry: SourceEntry }
   | { state: "active"; ref: SourceRef; entry: SourceEntry }
 
 export interface PickerItem {
@@ -27,7 +27,6 @@ export interface PickerItem {
   label: string
   unit: string | null
   timeVarying: boolean
-  locked: boolean
 }
 
 export interface PickerGroup {
@@ -35,32 +34,45 @@ export interface PickerGroup {
   items: PickerItem[]
 }
 
+/** The field an explicitly emptied channel stores, since an empty field means the default. */
+export const NONE = "none"
+
+/** Each channel's default statistics in order of preference, the first the catalog lists wins. */
+const DEFAULTS: Record<PickerChannel, readonly string[]> = {
+  size: ["optimal_capacity", "installed_capacity"],
+  width: ["optimal_capacity", "nominal_capacity"],
+  buscolor: [],
+  branchcolor: [],
+}
+
+const FLOW: SourceRef = { kind: "statistic", name: "flow" }
+
 const BUS_CHANNELS: readonly BusChannel[] = ["size", "buscolor"]
 
-const BRANCH_COLUMN_COMPONENTS = ["Line", "Link", "Transformer"] as const
+const BRANCH_ATTRIBUTE_COMPONENTS = ["Line", "Link", "Transformer"] as const
 
 function isBusChannel(channel: Channel): channel is BusChannel {
   return (BUS_CHANNELS as readonly Channel[]).includes(channel)
 }
 
-/** `"s:flow"` -> a statistic ref, `"c:Line.s_nom"` -> a column ref (the first `.` separates component from name). Anything else is malformed. */
+/** `"s:flow"` -> a statistic ref, `"a:Line.s_nom"` -> an attribute ref (the first `.` separates component from name). Anything else is malformed. */
 export function parseSourceRef(field: string): SourceRef | null {
   if (field.startsWith("s:")) {
     const name = field.slice(2)
     return name ? { kind: "statistic", name } : null
   }
-  if (field.startsWith("c:")) {
+  if (field.startsWith("a:")) {
     const rest = field.slice(2)
     const dot = rest.indexOf(".")
     if (dot <= 0 || dot === rest.length - 1) return null
-    return { kind: "column", component: rest.slice(0, dot), name: rest.slice(dot + 1) }
+    return { kind: "attribute", component: rest.slice(0, dot), name: rest.slice(dot + 1) }
   }
   return null
 }
 
 /** The exact inverse of `parseSourceRef`. */
 export function formatSourceRef(ref: SourceRef): string {
-  return ref.kind === "statistic" ? `s:${ref.name}` : `c:${ref.component}.${ref.name}`
+  return ref.kind === "statistic" ? `s:${ref.name}` : `a:${ref.component}.${ref.name}`
 }
 
 /** The statistic group (`sources.statistics[...]`) a channel resolves statistic refs against. */
@@ -68,9 +80,9 @@ function statisticGroup(channel: Channel): "bus" | "branch" {
   return isBusChannel(channel) ? "bus" : "branch"
 }
 
-/** Whether a column ref's component is valid for this channel's group (bus allows only `Bus`, branch allows `Line`/`Link`/`Transformer`). */
+/** Whether an attribute ref's component is valid for this channel's group (bus allows only `Bus`, branch allows `Line`/`Link`/`Transformer`). */
 function componentAllowed(channel: Channel, component: string): boolean {
-  return isBusChannel(channel) ? component === "Bus" : (BRANCH_COLUMN_COMPONENTS as readonly string[]).includes(component)
+  return isBusChannel(channel) ? component === "Bus" : (BRANCH_ATTRIBUTE_COMPONENTS as readonly string[]).includes(component)
 }
 
 function findEntry(sources: MapSourcesResponse, channel: Channel, ref: SourceRef): SourceEntry | undefined {
@@ -78,51 +90,56 @@ function findEntry(sources: MapSourcesResponse, channel: Channel, ref: SourceRef
     return sources.statistics[statisticGroup(channel)]?.find((e) => e.name === ref.name)
   }
   if (!componentAllowed(channel, ref.component)) return undefined
-  // dtype === "numeric" only - the picker never offers a categorical column,
+  // dtype === "numeric" only - the picker never offers a categorical attribute,
   // so a deep-linked one must not resolve either (there's nothing to draw).
-  return sources.columns[ref.component]?.find((e) => e.name === ref.name && e.dtype === "numeric")
+  return sources.attributes[ref.component]?.find((e) => e.name === ref.name && e.dtype === "numeric")
 }
 
-/** Whether an entry needs a solve it doesn't have. Shared by `resolveChannel` and `toPickerItem` so the rule lives in one place. */
-function isLocked(entry: SourceEntry, hasResults: boolean): boolean {
-  return entry.needs_results && !hasResults
-}
-
-/**
- * Resolves a source ref against the catalog for one channel. `sources`
- * undefined (catalog not loaded yet) resolves any non-null ref to
- * `"unknown"` rather than throwing; a null ref is always `"off"`.
- */
+/** Resolves a raw tab field, falling back to the channel's default unless it is `NONE` or a ref the catalog holds. */
 export function resolveChannel(
   sources: MapSourcesResponse | undefined,
-  channel: Channel,
-  ref: SourceRef | null,
+  channel: PickerChannel,
+  field: string,
 ): ChannelResolution {
-  if (ref === null) return { state: "off" }
-  if (!sources) return { state: "unknown" }
-  const entry = findEntry(sources, channel, ref)
-  if (!entry) return { state: "unknown" }
-  if (isLocked(entry, sources.has_results)) return { state: "locked", ref, entry }
-  return { state: "active", ref, entry }
+  if (!sources || field === NONE) return { state: "off" }
+  const ref = parseSourceRef(field)
+  const entry = ref && findEntry(sources, channel, ref)
+  if (ref && entry) return { state: "active", ref, entry }
+  for (const name of DEFAULTS[channel]) {
+    const fallback: SourceRef = { kind: "statistic", name }
+    const found = findEntry(sources, channel, fallback)
+    if (found) return { state: "active", ref: fallback, entry: found }
+  }
+  return { state: "off" }
 }
 
-function toPickerItem(entry: SourceEntry, ref: SourceRef, hasResults: boolean): PickerItem {
+/** The flow statistic's entry, present only when the catalog lists it (a solved network). */
+export function flowEntry(sources: MapSourcesResponse | undefined): SourceEntry | undefined {
+  return sources && findEntry(sources, "flow", FLOW)
+}
+
+/** The flow channel, the `flow` statistic when switched on and listed. */
+export function resolveFlow(sources: MapSourcesResponse | undefined, on: boolean): ChannelResolution {
+  const entry = flowEntry(sources)
+  return on && entry ? { state: "active", ref: FLOW, entry } : { state: "off" }
+}
+
+function toPickerItem(entry: SourceEntry, ref: SourceRef): PickerItem {
   return {
     ref,
     label: humanize(entry.name),
     unit: entry.unit,
     timeVarying: entry.time_varying,
-    locked: isLocked(entry, hasResults),
   }
 }
 
 /**
  * The picker vocabulary for one channel: numeric-only entries (every phase 2
- * channel is a magnitude), grouped "Statistics" first, then "Columns" for a
- * bus channel or one "<Component> columns" group per component actually
+ * channel is a magnitude), grouped "Statistics" first, then "Attributes" for a
+ * bus channel or one "<Component> attributes" group per component actually
  * present in the catalog for a branch channel.
  */
-export function pickerGroups(sources: MapSourcesResponse | undefined, channel: Channel): PickerGroup[] {
+export function pickerGroups(sources: MapSourcesResponse | undefined, channel: PickerChannel): PickerGroup[] {
   if (!sources) return []
   const groups: PickerGroup[] = []
 
@@ -131,29 +148,29 @@ export function pickerGroups(sources: MapSourcesResponse | undefined, channel: C
     groups.push({
       label: "Statistics",
       items: statistics.map((entry) =>
-        toPickerItem(entry, { kind: "statistic", name: entry.name }, sources.has_results),
+        toPickerItem(entry, { kind: "statistic", name: entry.name }),
       ),
     })
   }
 
   if (isBusChannel(channel)) {
-    const columns = (sources.columns.Bus ?? []).filter((e) => e.dtype === "numeric")
-    if (columns.length > 0) {
+    const attributes = (sources.attributes.Bus ?? []).filter((e) => e.dtype === "numeric")
+    if (attributes.length > 0) {
       groups.push({
-        label: "Columns",
-        items: columns.map((entry) =>
-          toPickerItem(entry, { kind: "column", component: "Bus", name: entry.name }, sources.has_results),
+        label: "Attributes",
+        items: attributes.map((entry) =>
+          toPickerItem(entry, { kind: "attribute", component: "Bus", name: entry.name }),
         ),
       })
     }
   } else {
-    for (const component of BRANCH_COLUMN_COMPONENTS) {
-      const columns = (sources.columns[component] ?? []).filter((e) => e.dtype === "numeric")
-      if (columns.length === 0) continue
+    for (const component of BRANCH_ATTRIBUTE_COMPONENTS) {
+      const attributes = (sources.attributes[component] ?? []).filter((e) => e.dtype === "numeric")
+      if (attributes.length === 0) continue
       groups.push({
-        label: `${component} columns`,
-        items: columns.map((entry) =>
-          toPickerItem(entry, { kind: "column", component, name: entry.name }, sources.has_results),
+        label: `${component} attributes`,
+        items: attributes.map((entry) =>
+          toPickerItem(entry, { kind: "attribute", component, name: entry.name }),
         ),
       })
     }
@@ -162,17 +179,17 @@ export function pickerGroups(sources: MapSourcesResponse | undefined, channel: C
   return groups
 }
 
-/** The humanized entry name for a locked or active resolution, null otherwise. */
+/** The humanized entry name for an active resolution, null otherwise. */
 export function channelLabel(res: ChannelResolution): string | null {
-  return res.state === "locked" || res.state === "active" ? humanize(res.entry.name) : null
+  return res.state === "active" ? humanize(res.entry.name) : null
 }
 
-/** The entry's unit for a locked or active resolution, empty otherwise. */
+/** The entry's unit for an active resolution, empty otherwise. */
 export function channelUnit(res: ChannelResolution): string {
-  return res.state === "locked" || res.state === "active" ? (res.entry.unit ?? "") : ""
+  return res.state === "active" ? (res.entry.unit ?? "") : ""
 }
 
-/** True only for an active statistic - a column resolution has no per-carrier rows to draw. */
+/** True only for an active statistic - an attribute resolution has no per-carrier rows to draw. */
 export function pieApplicable(res: ChannelResolution): boolean {
   return res.state === "active" && res.ref.kind === "statistic"
 }
@@ -182,11 +199,7 @@ export function splitApplicable(res: ChannelResolution): boolean {
   return res.state === "active" && res.entry.signed
 }
 
-/**
- * Whether any resolution is time-varying. A locked (chosen but not yet
- * resolvable) entry still counts, matching the shipped chosen-not-resolved
- * rule for docking the time strip.
- */
+/** Whether any active resolution is time-varying. */
 export function anyTimeVarying(resolutions: ChannelResolution[]): boolean {
-  return resolutions.some((res) => (res.state === "locked" || res.state === "active") && res.entry.time_varying)
+  return resolutions.some((res) => res.state === "active" && res.entry.time_varying)
 }

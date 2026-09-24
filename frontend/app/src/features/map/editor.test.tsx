@@ -3,11 +3,15 @@
  * render tests suffice - no query harness needed (same seam as picker.tsx).
  */
 import { render, screen, waitFor } from "@testing-library/react"
+import { useEffect } from "react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 import type { MapSourcesResponse, SourceEntry } from "@/lib/api/client"
+import { TabProvider } from "@/stores/tab-providers"
+import { useTabStore, type TabEntry } from "@/stores/tabs"
 import { resolveChannel, type Channel, type ChannelResolution } from "./encoding"
 import { EncodingChips, MoreEditor, type EncodingProps } from "./editor"
+import { useMapEncoding } from "./use-map-encoding"
 
 function entry(overrides: Partial<SourceEntry> & { name: string }): SourceEntry {
   return {
@@ -15,7 +19,6 @@ function entry(overrides: Partial<SourceEntry> & { name: string }): SourceEntry 
     dtype: "numeric",
     signed: false,
     time_varying: false,
-    needs_results: false,
     location: "statistic",
     aggregation: null,
     default: null,
@@ -24,12 +27,11 @@ function entry(overrides: Partial<SourceEntry> & { name: string }): SourceEntry 
 }
 
 const SOURCES: MapSourcesResponse = {
-  has_results: true,
   statistics: {
     bus: [entry({ name: "optimal_capacity" })],
     branch: [entry({ name: "flow", time_varying: true })],
   },
-  columns: {
+  attributes: {
     Bus: [entry({ name: "v_nom" })],
     Line: [entry({ name: "s_nom" })],
   },
@@ -43,11 +45,14 @@ const OFF: Record<Channel, ChannelResolution> = {
   flow: { state: "off" },
 }
 
+const FLOW_ON = { flowAvailable: true, flowOn: true, onFlow: vi.fn() }
+
 function moreProps(overrides: Partial<EncodingProps> = {}): EncodingProps {
   return {
     sources: SOURCES,
     resolutions: OFF,
     onChannel: vi.fn(),
+    ...FLOW_ON,
     pie: true,
     onPie: vi.fn(),
     split: false,
@@ -68,56 +73,50 @@ async function openMore() {
 
 describe("EncodingChips", () => {
   it("shows a channel's resolved label on its chip, joined with an en dash", () => {
-    const res = resolveChannel(SOURCES, "size", { kind: "statistic", name: "optimal_capacity" })
-    render(<EncodingChips sources={SOURCES} resolutions={{ ...OFF, size: res }} onChannel={vi.fn()} />)
+    const res = resolveChannel(SOURCES, "size", "s:optimal_capacity")
+    render(<EncodingChips {...FLOW_ON} sources={SOURCES} resolutions={{ ...OFF, size: res }} onChannel={vi.fn()} />)
     const chip = screen.getByRole("button", { name: /Size.*Optimal Capacity/ })
-    // "–" is an en dash, not a hyphen - the chip's own literal separator.
+    // An en dash, not a hyphen.
     expect(chip.textContent).toBe("Size – Optimal Capacity")
   })
 
   it("shows a muted, unlabeled chip when the channel is off", () => {
-    render(<EncodingChips sources={SOURCES} resolutions={OFF} onChannel={vi.fn()} />)
+    render(<EncodingChips {...FLOW_ON} sources={SOURCES} resolutions={OFF} onChannel={vi.fn()} />)
     const chip = screen.getByRole("button", { name: "Size" })
     expect(chip).toBeInTheDocument()
     expect(chip).toHaveClass("text-muted-foreground")
   })
 
-  it("shows a lock glyph on a locked chip", () => {
-    const lockedSources: MapSourcesResponse = {
-      ...SOURCES,
-      has_results: false,
-      statistics: { ...SOURCES.statistics, bus: [entry({ name: "optimal_capacity", needs_results: true })] },
-    }
-    const res = resolveChannel(lockedSources, "size", { kind: "statistic", name: "optimal_capacity" })
-    render(<EncodingChips sources={lockedSources} resolutions={{ ...OFF, size: res }} onChannel={vi.fn()} />)
-    expect(screen.getByLabelText("needs a solve")).toBeInTheDocument()
-  })
-
   it("picking a source from a chip's picker calls onChannel with the parsed ref and closes the chip popover", async () => {
     const onChannel = vi.fn()
-    render(<EncodingChips sources={SOURCES} resolutions={OFF} onChannel={onChannel} />)
+    render(<EncodingChips {...FLOW_ON} sources={SOURCES} resolutions={OFF} onChannel={onChannel} />)
 
     await userEvent.click(screen.getByRole("button", { name: "Size" }))
     await userEvent.click(await screen.findByRole("option", { name: /V Nom/ }))
 
-    expect(onChannel).toHaveBeenCalledWith("size", { kind: "column", component: "Bus", name: "v_nom" })
+    expect(onChannel).toHaveBeenCalledWith("size", { kind: "attribute", component: "Bus", name: "v_nom" })
     await waitFor(() => expect(screen.queryByRole("listbox")).not.toBeInTheDocument())
   })
 
-  it("disables a locked entry in the chip's picker", async () => {
-    const lockedSources: MapSourcesResponse = {
-      ...SOURCES,
-      has_results: false,
-      statistics: { ...SOURCES.statistics, bus: [entry({ name: "optimal_capacity", needs_results: true })] },
-    }
-    render(<EncodingChips sources={lockedSources} resolutions={OFF} onChannel={vi.fn()} />)
+  it("renders the Flow toggle pressed when flow is on, with no picker behind it", async () => {
+    const onFlow = vi.fn()
+    render(<EncodingChips {...FLOW_ON} onFlow={onFlow} sources={SOURCES} resolutions={OFF} onChannel={vi.fn()} />)
+    const toggle = screen.getByRole("button", { name: "Flow" })
+    expect(toggle).toHaveAttribute("aria-pressed", "true")
+    await userEvent.click(toggle)
+    expect(onFlow.mock.calls[0]?.[0]).toBe(false)
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument()
+  })
 
-    await userEvent.click(screen.getByRole("button", { name: "Size" }))
-    expect(await screen.findByRole("option", { name: /Optimal Capacity/ })).toBeDisabled()
+  it("hides the Flow toggle when the network has no flows", () => {
+    render(
+      <EncodingChips {...FLOW_ON} flowAvailable={false} sources={SOURCES} resolutions={OFF} onChannel={vi.fn()} />,
+    )
+    expect(screen.queryByRole("button", { name: "Flow" })).not.toBeInTheDocument()
   })
 
   it("renders the Size, Width and Flow chips only", () => {
-    render(<EncodingChips sources={SOURCES} resolutions={OFF} onChannel={vi.fn()} />)
+    render(<EncodingChips {...FLOW_ON} sources={SOURCES} resolutions={OFF} onChannel={vi.fn()} />)
     expect(screen.getByRole("button", { name: "Size" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Width" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Flow" })).toBeInTheDocument()
@@ -150,22 +149,22 @@ describe("MoreEditor", () => {
     await waitFor(() => expect(screen.queryByText("Glyph scale")).not.toBeInTheDocument())
   })
 
-  it("disables the pie switch when size resolves to a column source", async () => {
-    const res = resolveChannel(SOURCES, "size", { kind: "column", component: "Bus", name: "v_nom" })
+  it("disables the pie switch when size resolves to an attribute source", async () => {
+    const res = resolveChannel(SOURCES, "size", "a:Bus.v_nom")
     render(<MoreEditor {...moreProps({ resolutions: { ...OFF, size: res } })} />)
     await openMore()
     expect(screen.getByRole("switch", { name: /Per-carrier pies/ })).toHaveAttribute("data-disabled")
   })
 
   it("enables the pie switch when size resolves to an active statistic", async () => {
-    const res = resolveChannel(SOURCES, "size", { kind: "statistic", name: "optimal_capacity" })
+    const res = resolveChannel(SOURCES, "size", "s:optimal_capacity")
     render(<MoreEditor {...moreProps({ resolutions: { ...OFF, size: res } })} />)
     await openMore()
     expect(screen.getByRole("switch", { name: /Per-carrier pies/ })).not.toHaveAttribute("data-disabled")
   })
 
   it("disables the split switch when size resolves to an unsigned source", async () => {
-    const res = resolveChannel(SOURCES, "size", { kind: "statistic", name: "optimal_capacity" })
+    const res = resolveChannel(SOURCES, "size", "s:optimal_capacity")
     render(<MoreEditor {...moreProps({ resolutions: { ...OFF, size: res } })} />)
     await openMore()
     expect(screen.getByRole("switch", { name: /Split/ })).toHaveAttribute("data-disabled")
@@ -176,10 +175,25 @@ describe("MoreEditor", () => {
       ...SOURCES,
       statistics: { ...SOURCES.statistics, bus: [entry({ name: "p", signed: true })] },
     }
-    const res = resolveChannel(signedSources, "size", { kind: "statistic", name: "p" })
+    const res = resolveChannel(signedSources, "size", "s:p")
     render(<MoreEditor {...moreProps({ sources: signedSources, resolutions: { ...OFF, size: res } })} />)
     await openMore()
     expect(screen.getByRole("switch", { name: /Split/ })).not.toHaveAttribute("data-disabled")
+  })
+
+  it("shows a Flow arrows switch instead of a Flow picker", async () => {
+    const onFlow = vi.fn()
+    render(<MoreEditor {...moreProps({ onFlow })} />)
+    await openMore()
+    expect(screen.queryByRole("button", { name: /^Flow/ })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole("switch", { name: /Flow arrows/ }))
+    expect(onFlow.mock.calls[0]?.[0]).toBe(false)
+  })
+
+  it("has no Flow arrows switch when the network has no flows", async () => {
+    render(<MoreEditor {...moreProps({ flowAvailable: false })} />)
+    await openMore()
+    expect(screen.queryByRole("switch", { name: /Flow arrows/ })).not.toBeInTheDocument()
   })
 
   it("no longer shows a disabled by-value-coloring placeholder", async () => {
@@ -212,20 +226,8 @@ describe("MoreEditor", () => {
     expect(screen.queryByRole("combobox", { name: /colormap/i })).not.toBeInTheDocument()
   })
 
-  it("shows no colormap select when the bus color channel is locked", async () => {
-    const lockedSources: MapSourcesResponse = {
-      ...SOURCES,
-      has_results: false,
-      statistics: { ...SOURCES.statistics, bus: [entry({ name: "optimal_capacity", needs_results: true })] },
-    }
-    const res = resolveChannel(lockedSources, "buscolor", { kind: "statistic", name: "optimal_capacity" })
-    render(<MoreEditor {...moreProps({ sources: lockedSources, resolutions: { ...OFF, buscolor: res } })} />)
-    await openMore()
-    expect(screen.queryByRole("combobox", { name: /colormap/i })).not.toBeInTheDocument()
-  })
-
   it("shows a colormap select once the bus color channel is active, defaulting to its prop", async () => {
-    const res = resolveChannel(SOURCES, "buscolor", { kind: "statistic", name: "optimal_capacity" })
+    const res = resolveChannel(SOURCES, "buscolor", "s:optimal_capacity")
     render(<MoreEditor {...moreProps({ resolutions: { ...OFF, buscolor: res }, busColormap: "magma" })} />)
     await openMore()
     expect(screen.getByRole("combobox", { name: /bus color colormap/i })).toHaveTextContent("Magma")
@@ -233,7 +235,7 @@ describe("MoreEditor", () => {
 
   it("picking a bus colormap calls onBusColormap", async () => {
     const onBusColormap = vi.fn()
-    const res = resolveChannel(SOURCES, "buscolor", { kind: "statistic", name: "optimal_capacity" })
+    const res = resolveChannel(SOURCES, "buscolor", "s:optimal_capacity")
     render(<MoreEditor {...moreProps({ resolutions: { ...OFF, buscolor: res }, onBusColormap })} />)
     await openMore()
     await userEvent.click(screen.getByRole("combobox", { name: /bus color colormap/i }))
@@ -243,7 +245,7 @@ describe("MoreEditor", () => {
 
   it("shows a colormap select once the branch color channel is active and picking one calls onBranchColormap", async () => {
     const onBranchColormap = vi.fn()
-    const res = resolveChannel(SOURCES, "branchcolor", { kind: "statistic", name: "flow" })
+    const res = resolveChannel(SOURCES, "branchcolor", "s:flow")
     render(<MoreEditor {...moreProps({ resolutions: { ...OFF, branchcolor: res }, onBranchColormap })} />)
     await openMore()
     await userEvent.click(screen.getByRole("combobox", { name: /branch color colormap/i }))
@@ -253,7 +255,7 @@ describe("MoreEditor", () => {
 
   it("toggling the pie switch calls onPie", async () => {
     const onPie = vi.fn()
-    const res = resolveChannel(SOURCES, "size", { kind: "statistic", name: "optimal_capacity" })
+    const res = resolveChannel(SOURCES, "size", "s:optimal_capacity")
     render(<MoreEditor {...moreProps({ resolutions: { ...OFF, size: res }, pie: false, onPie })} />)
     await openMore()
     await userEvent.click(screen.getByRole("switch", { name: /Per-carrier pies/ }))
@@ -290,6 +292,83 @@ describe("MoreEditor", () => {
     await openMore()
     await userEvent.click(screen.getByRole("button", { name: "Width" }))
     await userEvent.click(await screen.findByRole("option", { name: /S Nom/ }))
-    expect(onChannel).toHaveBeenCalledWith("width", { kind: "column", component: "Line", name: "s_nom" })
+    expect(onChannel).toHaveBeenCalledWith("width", { kind: "attribute", component: "Line", name: "s_nom" })
+  })
+})
+
+describe("useMapEncoding through the chips", () => {
+  const KEY = "network:n1"
+
+  const seen: { encoding?: ReturnType<typeof useMapEncoding> } = {}
+
+  function Harness({ sources }: { sources: MapSourcesResponse }) {
+    const encoding = useMapEncoding(sources)
+    useEffect(() => {
+      seen.encoding = encoding
+    })
+    return <EncodingChips {...encoding} sources={sources} />
+  }
+
+  // Reads the entry back from the store, as the workspace does, so a write re-renders.
+  let hostSources = SOURCES
+
+  function Host() {
+    const entry = useTabStore((st) => st.projects.p1!.groups[0].entries[0])
+    return (
+      <TabProvider groupId="g1" entry={entry} isFocused>
+        <Harness sources={hostSources} />
+      </TabProvider>
+    )
+  }
+
+  function renderWithTab(state: Record<string, unknown> = {}, sources = SOURCES) {
+    hostSources = sources
+    const entry: TabEntry = { key: KEY, desc: { kind: "network", networkId: "n1" }, state }
+    useTabStore.setState({
+      projects: { p1: { groups: [{ id: "g1", entries: [entry], activeKey: KEY }], focusedGroupId: "g1" } },
+      activeProjectId: "p1",
+    })
+    render(<Host />)
+  }
+
+  const tabState = () => useTabStore.getState().projects.p1?.groups[0].entries[0].state
+
+  it("opens Size on its default with a clean tab", () => {
+    renderWithTab()
+    expect(screen.getByRole("button", { name: /^Size/ }).textContent).toBe("Size – Optimal Capacity")
+  })
+
+  it("picking None on Size stores none and shows the bare chip", async () => {
+    renderWithTab()
+    await userEvent.click(screen.getByRole("button", { name: /^Size/ }))
+    await userEvent.click(await screen.findByRole("option", { name: "None" }))
+    expect(tabState()?.size).toBe("none")
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Size/ }).textContent).toBe("Size"))
+  })
+
+  it("marks None selected in the picker once Size is none", async () => {
+    renderWithTab({ size: "none" })
+    await userEvent.click(screen.getByRole("button", { name: "Size" }))
+    expect(await screen.findByRole("option", { name: "None" })).toHaveAttribute("aria-selected", "true")
+  })
+  it("turns flow on by default when the network has flows", () => {
+    renderWithTab()
+    expect(screen.getByRole("button", { name: "Flow" })).toHaveAttribute("aria-pressed", "true")
+    expect(seen.encoding?.resolutions.flow).toMatchObject({ state: "active", ref: { kind: "statistic", name: "flow" } })
+  })
+
+  it("stores 0 when flow is turned off and reads it back as off", async () => {
+    renderWithTab()
+    await userEvent.click(screen.getByRole("button", { name: "Flow" }))
+    expect(tabState()?.flow).toBe("0")
+    await waitFor(() => expect(screen.getByRole("button", { name: "Flow" })).toHaveAttribute("aria-pressed", "false"))
+    expect(seen.encoding?.resolutions.flow).toEqual({ state: "off" })
+  })
+
+  it("shows no Flow toggle on a network without flows", () => {
+    renderWithTab({}, { ...SOURCES, statistics: { ...SOURCES.statistics, branch: [] } })
+    expect(screen.queryByRole("button", { name: "Flow" })).not.toBeInTheDocument()
+    expect(seen.encoding?.flowAvailable).toBe(false)
+    expect(seen.encoding?.resolutions.flow).toEqual({ state: "off" })
   })
 })

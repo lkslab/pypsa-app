@@ -2,7 +2,7 @@
  * The map lens' five channel tables - bus/buscolor/branch/branchcolor/flow -
  * bridging the metrics, frames and values payloads into the small per-row
  * tables the glyph, layer and legend builders draw from. Fetches the frames
- * query and the five `useMapValues` queries, then bridges each channel's own
+ * query and the four picker channels' `useMapValues` queries, then bridges each channel's own
  * table through `useLastDefined` so a bucket mid-fetch keeps drawing its
  * last frame instead of blanking the map mid-scrub.
  */
@@ -12,7 +12,7 @@ import { useMapFrames, useMapValues } from "@/lib/api/queries"
 import { formatSourceRef, type ChannelResolution } from "./encoding"
 import { metricsBranchTable, metricsBusTable, type BranchTable, type BusTable, valuesBranchTable, valuesBusTable } from "./model"
 import { frameIndex, frameTables, frameValues, type Axis } from "./time"
-import { columnRefOf, columnTimeVarying, type MapEncoding } from "./use-map-encoding"
+import { attributeRefOf, attributeTimeVarying, type MapEncoding } from "./use-map-encoding"
 import type { MapTime } from "./use-map-time"
 
 /**
@@ -29,11 +29,11 @@ function payloadFrameKey(steps: MapFrameSteps | null, current: number | undefine
   return frameIndex(steps, current, axis.datetime)
 }
 
-/** A channel's binding identity - `off`/`locked`/`unknown` for a non-active
+/** A channel's binding identity - `off` for a non-active
  * resolution, else the source it resolves to. Two resolutions compare equal
  * under this exactly when `useLastDefined` below should keep bridging a
  * fetch gap between them. Anything else (the channel turned off, or got
- * rebound to a different statistic or column) is a fresh binding, not a gap. */
+ * rebound to a different statistic or attribute) is a fresh binding, not a gap. */
 function bindingKeyOf(res: ChannelResolution): string {
   return res.state === "active" ? formatSourceRef(res.ref) : res.state
 }
@@ -75,68 +75,57 @@ export function useMapTables(args: {
   const { resolutions, framesEnabled } = encoding
   const { request, current, axis } = time
 
-  const sizeColumn = columnRefOf(resolutions.size)
-  const buscolorColumn = columnRefOf(resolutions.buscolor)
-  const widthColumn = columnRefOf(resolutions.width)
-  const branchcolorColumn = columnRefOf(resolutions.branchcolor)
-  const flowColumn = columnRefOf(resolutions.flow)
+  const sizeAttribute = attributeRefOf(resolutions.size)
+  const buscolorAttribute = attributeRefOf(resolutions.buscolor)
+  const widthAttribute = attributeRefOf(resolutions.width)
+  const branchcolorAttribute = attributeRefOf(resolutions.branchcolor)
 
   const { data: frames, error: framesError } = useMapFrames(networkId, carrier, request.step, request.window, framesEnabled)
 
-  // Five fixed hooks, size/buscolor/width/branchcolor/flow, always run since
+  // Four fixed hooks, one per picker channel, always run since
   // hooks can't be conditional, gating instead through the `enabled`
-  // argument. A static column passes undefined/null for step/window so its
+  // argument. A static attribute passes undefined/null for step/window so its
   // cache key stays fixed across every time-window shift, instead of
   // refetching the same row on each scroll or playback tick.
-  const sizeValuesStep = columnTimeVarying(resolutions.size) ? request.step : undefined
-  const sizeValuesWindow = columnTimeVarying(resolutions.size) ? request.window : null
+  const sizeValuesStep = attributeTimeVarying(resolutions.size) ? request.step : undefined
+  const sizeValuesWindow = attributeTimeVarying(resolutions.size) ? request.window : null
   const { data: sizeValuesData, error: sizeValuesError } = useMapValues(
     networkId,
-    sizeColumn?.component,
-    sizeColumn?.name,
+    sizeAttribute?.component,
+    sizeAttribute?.name,
     sizeValuesStep,
     sizeValuesWindow,
-    !!sizeColumn,
+    !!sizeAttribute,
   )
-  const buscolorValuesStep = columnTimeVarying(resolutions.buscolor) ? request.step : undefined
-  const buscolorValuesWindow = columnTimeVarying(resolutions.buscolor) ? request.window : null
+  const buscolorValuesStep = attributeTimeVarying(resolutions.buscolor) ? request.step : undefined
+  const buscolorValuesWindow = attributeTimeVarying(resolutions.buscolor) ? request.window : null
   const { data: buscolorValuesData, error: buscolorValuesError } = useMapValues(
     networkId,
-    buscolorColumn?.component,
-    buscolorColumn?.name,
+    buscolorAttribute?.component,
+    buscolorAttribute?.name,
     buscolorValuesStep,
     buscolorValuesWindow,
-    !!buscolorColumn,
+    !!buscolorAttribute,
   )
-  const widthValuesStep = columnTimeVarying(resolutions.width) ? request.step : undefined
-  const widthValuesWindow = columnTimeVarying(resolutions.width) ? request.window : null
+  const widthValuesStep = attributeTimeVarying(resolutions.width) ? request.step : undefined
+  const widthValuesWindow = attributeTimeVarying(resolutions.width) ? request.window : null
   const { data: widthValuesData, error: widthValuesError } = useMapValues(
     networkId,
-    widthColumn?.component,
-    widthColumn?.name,
+    widthAttribute?.component,
+    widthAttribute?.name,
     widthValuesStep,
     widthValuesWindow,
-    !!widthColumn,
+    !!widthAttribute,
   )
-  const branchcolorValuesStep = columnTimeVarying(resolutions.branchcolor) ? request.step : undefined
-  const branchcolorValuesWindow = columnTimeVarying(resolutions.branchcolor) ? request.window : null
+  const branchcolorValuesStep = attributeTimeVarying(resolutions.branchcolor) ? request.step : undefined
+  const branchcolorValuesWindow = attributeTimeVarying(resolutions.branchcolor) ? request.window : null
   const { data: branchcolorValuesData, error: branchcolorValuesError } = useMapValues(
     networkId,
-    branchcolorColumn?.component,
-    branchcolorColumn?.name,
+    branchcolorAttribute?.component,
+    branchcolorAttribute?.name,
     branchcolorValuesStep,
     branchcolorValuesWindow,
-    !!branchcolorColumn,
-  )
-  const flowValuesStep = columnTimeVarying(resolutions.flow) ? request.step : undefined
-  const flowValuesWindow = columnTimeVarying(resolutions.flow) ? request.window : null
-  const { data: flowValuesData, error: flowValuesError } = useMapValues(
-    networkId,
-    flowColumn?.component,
-    flowColumn?.name,
-    flowValuesStep,
-    flowValuesWindow,
-    !!flowColumn,
+    !!branchcolorAttribute,
   )
 
   // A time-varying statistic resolves to no table unless it's energy_balance
@@ -222,23 +211,10 @@ export function useMapTables(args: {
   const branchColorTable = useLastDefined(branchColorTableRaw, bindingKeyOf(resolutions.branchcolor))
 
   const flowTableRaw = useMemo(() => {
-    const res = resolutions.flow
-    if (res.state !== "active") return undefined
-    if (res.ref.kind === "statistic") {
-      if (res.entry.time_varying) {
-        if (res.ref.name !== "flow" || !frames) return undefined
-        const k = payloadFrameKey(frames.steps, current, axis)
-        return k === null ? undefined : frameTables(frames, k).branches
-      }
-      if (!metrics) return undefined
-      return metricsBranchTable(metrics, res.ref.name)
-    }
-    if (!flowValuesData) return undefined
-    const k = payloadFrameKey(flowValuesData.steps, current, axis)
-    return k === null
-      ? undefined
-      : valuesBranchTable(flowValuesData.component, flowValuesData.name, frameValues(flowValuesData, k))
-  }, [resolutions.flow, metrics, frames, current, axis, flowValuesData])
+    if (resolutions.flow.state !== "active" || !frames) return undefined
+    const k = payloadFrameKey(frames.steps, current, axis)
+    return k === null ? undefined : frameTables(frames, k).branches
+  }, [resolutions.flow, frames, current, axis])
   const flowTable = useLastDefined(flowTableRaw, bindingKeyOf(resolutions.flow))
 
   return {
@@ -247,6 +223,6 @@ export function useMapTables(args: {
     branchTable,
     branchColorTable,
     flowTable,
-    error: framesError ?? sizeValuesError ?? buscolorValuesError ?? widthValuesError ?? branchcolorValuesError ?? flowValuesError,
+    error: framesError ?? sizeValuesError ?? buscolorValuesError ?? widthValuesError ?? branchcolorValuesError,
   }
 }
