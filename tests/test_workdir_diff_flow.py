@@ -311,7 +311,7 @@ def _wait_ready(client: TestClient, project_id: str) -> dict:
     # load it may queue briefly behind another test's task before running.
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
-        res = client.get(f"/projects/{project_id}/workspace")
+        res = client.get(f"/projects/{project_id}/workflow")
         assert res.status_code == 200, res.text
         body = res.json()
         if body["status"] == "ready" and body["workflow_sha"]:
@@ -327,7 +327,7 @@ def test_create_workspace_clones_pins_and_reports_ready(
     project_id = create_project(client)
 
     res = client.post(
-        f"/projects/{project_id}/workspace",
+        f"/projects/{project_id}/workflow",
         json={"workflow": WORKFLOW, "ref": "main"},
     )
     assert res.status_code == 202, res.text
@@ -344,7 +344,7 @@ def test_materialized_workspace_is_the_checkout_with_an_app_dir(
     client = TestClient(app)
     project_id = create_project(client)
 
-    client.post(f"/projects/{project_id}/workspace", json={"workflow": WORKFLOW})
+    client.post(f"/projects/{project_id}/workflow", json={"workflow": WORKFLOW})
     _wait_ready(client, project_id)
 
     # The checkout is the project dir itself, no workflow/ level anywhere.
@@ -362,7 +362,7 @@ def test_workspace_edit_shows_up_in_the_diff_and_the_listing(
 ) -> None:
     client = TestClient(app)
     project_id = create_project(client)
-    client.post(f"/projects/{project_id}/workspace", json={"workflow": WORKFLOW})
+    client.post(f"/projects/{project_id}/workflow", json={"workflow": WORKFLOW})
     _wait_ready(client, project_id)
 
     res = client.post(
@@ -383,10 +383,10 @@ def test_workspace_edit_shows_up_in_the_diff_and_the_listing(
 def test_second_create_workspace_is_409(app: FastAPI, clone_stub: None) -> None:
     client = TestClient(app)
     project_id = create_project(client)
-    client.post(f"/projects/{project_id}/workspace", json={"workflow": WORKFLOW})
+    client.post(f"/projects/{project_id}/workflow", json={"workflow": WORKFLOW})
     _wait_ready(client, project_id)
 
-    res = client.post(f"/projects/{project_id}/workspace", json={"workflow": WORKFLOW})
+    res = client.post(f"/projects/{project_id}/workflow", json={"workflow": WORKFLOW})
     assert res.status_code == 409, res.text
 
 
@@ -395,7 +395,7 @@ def test_create_workspace_non_url_is_422(app: FastAPI) -> None:
     project_id = create_project(client)
 
     res = client.post(
-        f"/projects/{project_id}/workspace", json={"workflow": "not-a-url"}
+        f"/projects/{project_id}/workflow", json={"workflow": "not-a-url"}
     )
     assert res.status_code == 422, res.text
 
@@ -404,7 +404,7 @@ def test_get_workspace_absent_when_never_materialized(app: FastAPI) -> None:
     client = TestClient(app)
     project_id = create_project(client)
 
-    res = client.get(f"/projects/{project_id}/workspace")
+    res = client.get(f"/projects/{project_id}/workflow")
     assert res.status_code == 200, res.text
     body = res.json()
     assert body["status"] == "absent"
@@ -420,7 +420,7 @@ def test_run_creation_succeeds_after_workspace_created(
     fake = _terminal_backend(monkeypatch)
     client = TestClient(app)
     project_id = create_project(client)
-    client.post(f"/projects/{project_id}/workspace", json={"workflow": WORKFLOW})
+    client.post(f"/projects/{project_id}/workflow", json={"workflow": WORKFLOW})
     _wait_ready(client, project_id)
 
     # No workflow in the body. The earlier workspace pin is the only source.

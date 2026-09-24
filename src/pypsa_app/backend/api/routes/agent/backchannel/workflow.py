@@ -14,10 +14,10 @@ from pypsa_app.backend.api.routes.agent.backchannel.auth import (
 )
 from pypsa_app.backend.models import MonitorKind
 from pypsa_app.backend.schemas.agent import (
-    AgentWorkspaceCreate,
-    AgentWorkspaceCreatedResponse,
+    AgentWorkflowClone,
+    AgentWorkflowClonedResponse,
 )
-from pypsa_app.backend.schemas.project import WorkspaceStatusResponse
+from pypsa_app.backend.schemas.project import WorkflowStatusResponse
 from pypsa_app.backend.services.agent.monitors import arm_monitor
 from pypsa_app.backend.services.projects.workflow import (
     WORKFLOW_CLONE_TAG,
@@ -30,12 +30,12 @@ from pypsa_app.backend.tasks import clone_workflow_flow, queue_task
 router = APIRouter()
 
 
-@router.post("/workspace")
-async def create_agent_workspace(
-    body: AgentWorkspaceCreate,
+@router.post("/workflow")
+async def create_agent_workflow_clone(
+    body: AgentWorkflowClone,
     db: Annotated[Session, Depends(get_db)],
     context: Annotated[TurnContext, Depends(require_editor)],
-) -> AgentWorkspaceCreatedResponse:
+) -> AgentWorkflowClonedResponse:
     """Clone the session project's workflow into its workdir in the background."""
     project = context.project
     info = await workflow_status(project)
@@ -59,22 +59,22 @@ async def create_agent_workspace(
         session=context.turn.session,
         kind=MonitorKind.TASK,
         subject_id=uuid.UUID(queued.task_id),
-        name="workspace clone",
-        message="Started workspace clone.",
+        name="workflow clone",
+        message="Started workflow clone.",
     )
-    return AgentWorkspaceCreatedResponse(task_id=queued.task_id, monitor_id=monitor.id)
+    return AgentWorkflowClonedResponse(task_id=queued.task_id, monitor_id=monitor.id)
 
 
-@router.get("/workspace")
-async def get_agent_workspace(
+@router.get("/workflow")
+async def get_agent_workflow(
     context: Annotated[TurnContext, Depends(get_turn_context)],
-) -> WorkspaceStatusResponse:
+) -> WorkflowStatusResponse:
     """Report the session project's workflow status."""
     info = await workflow_status(context.project)
-    return WorkspaceStatusResponse(
+    return WorkflowStatusResponse(
         status=info.status,
         error=info.error,
         workflow_url=info.workflow_url,
-        workflow_ref=None,
         workflow_sha=info.workflow_sha,
+        branch=info.branch,
     )

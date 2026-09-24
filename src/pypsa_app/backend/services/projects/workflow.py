@@ -19,6 +19,7 @@ from prefect.client.orchestration import get_client
 from prefect.client.schemas.filters import FlowRunFilter, FlowRunFilterTags
 from prefect.client.schemas.sorting import FlowRunSort
 from prefect.exceptions import ObjectNotFound
+from starlette.concurrency import run_in_threadpool
 
 from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import DomainError
@@ -137,7 +138,7 @@ async def workflow_status(project: Project) -> WorkflowStatusInfo:
         # commit lands, so the branch lookup can hit an unborn HEAD. Report
         # the status we can rather than fail a poll on that narrow window.
         try:
-            branch = workdir_git.current_branch(project)
+            branch = await run_in_threadpool(workdir_git.current_branch, project)
         except GitError:
             branch = None
         return WorkflowStatusInfo(

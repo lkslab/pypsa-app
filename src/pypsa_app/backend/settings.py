@@ -91,7 +91,7 @@ class Settings(BaseSettings):
     default_workflow: str = Field(
         default="pypsa-eur",
         description=(
-            "Default model workflow for a new project workspace: a catalog "
+            "Workflow the agent clones when a project has none: a catalog "
             "model id or an http(s) git URL."
         ),
         json_schema_extra={"category": "Application"},

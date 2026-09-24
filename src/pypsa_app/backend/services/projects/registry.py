@@ -18,17 +18,11 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
-from pypsa_app.backend.database import new_session
 from pypsa_app.backend.errors import RegistrationError
 from pypsa_app.backend.models import Project, ProjectMember, ProjectRole, User
-from pypsa_app.backend.process.command import GitError
 from pypsa_app.backend.schemas.project import DirectoryEntry, DirectoryListingResponse
 from pypsa_app.backend.services.projects import git as workdir_git
 from pypsa_app.backend.services.projects.workdir import ensure_app_dir, exclude_app_dir
-from pypsa_app.backend.services.projects.workflow import (
-    WorkflowRequestError,
-    resolve_workflow_selection,
-)
 from pypsa_app.backend.services.record import SUPPORTED_SOURCE_SUFFIXES
 from snakedispatch.control import APP_DIR
 
@@ -72,37 +66,6 @@ def register_project_dir(db: Session, path: Path, user: User) -> Project:
         extra={"project_id": str(project.id), "path": str(path)},
     )
     return project
-
-
-def clone_and_register(
-    path: str, workflow_url: str, ref: str | None, user_id: str
-) -> str:
-    """Clone ``workflow_url`` into ``path`` and register it, returning its id.
-
-    ``workflow_url`` takes a catalog id or an http(s) URL; it is resolved via
-    `resolve_workflow_selection` before cloning. The flow body behind the
-    clone-and-register task. Runs in a worker with its own DB session, and
-    refuses a target that holds anything, so a mistyped path can never land a
-    clone on top of the user's files.
-    """
-    target = Path(path)
-    _validate_clone_target(target)
-    try:
-        resolved_url, resolved_ref = resolve_workflow_selection(workflow_url, ref)
-    except WorkflowRequestError as exc:
-        raise RegistrationError(exc.status_code, exc.detail) from exc
-
-    try:
-        workdir_git.clone_repo(resolved_url, target, resolved_ref)
-    except GitError as exc:
-        raise RegistrationError(422, f"clone failed: {exc}") from exc
-
-    with new_session() as db:
-        user = db.get(User, uuid.UUID(user_id))
-        if user is None:
-            msg = f"user {user_id} not found"
-            raise RegistrationError(404, msg)
-        return str(register_project_dir(db, target, user).id)
 
 
 def browse_directory(path: str | None) -> DirectoryListingResponse:
@@ -162,21 +125,6 @@ def _validate_checkout(path: Path) -> None:
         raise RegistrationError(404, msg)
     if not (path / ".git").is_dir():
         msg = f"not a git repository: {path}"
-        raise RegistrationError(422, msg)
-
-
-def _validate_clone_target(target: Path) -> None:
-    """Refuse a clone target that is not an absolute, empty-or-absent directory."""
-    if not target.is_absolute():
-        msg = "path must be absolute"
-        raise RegistrationError(422, msg)
-    if not target.exists():
-        return
-    if not target.is_dir():
-        msg = f"target exists and is not a directory: {target}"
-        raise RegistrationError(422, msg)
-    if any(target.iterdir()):
-        msg = f"target directory is not empty: {target}"
         raise RegistrationError(422, msg)
 
 

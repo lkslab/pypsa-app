@@ -56,7 +56,7 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Project, P
     wd = project_dir(proj)
     wd.parent.mkdir(parents=True)
     git("clone", str(origin), str(wd), cwd=tmp_path)
-    # What clone_workspace leaves behind, so the app dir never dirties the tree.
+    # What clone_workflow leaves behind, so the app dir never dirties the tree.
     (wd / ".git" / "info" / "exclude").write_text(".pypsa-app/\n")
     return proj, wd
 
@@ -394,7 +394,7 @@ def test_clone_repo_cleans_up_git_dir_on_failure_and_keeps_app_dir(
 ) -> None:
     """A failed fetch (a ref that doesn't exist on the remote) must not wedge
     the destination. A half-initialized `.git` with no commit would make
-    `clone_workspace` treat the clone as already under way forever, and a
+    `clone_workflow` treat the clone as already under way forever, and a
     retry would then hit `remote origin already exists`. `.pypsa-app/` must
     survive untouched, and a second attempt into the same dir must succeed
     cleanly.

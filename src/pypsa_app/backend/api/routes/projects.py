@@ -7,6 +7,7 @@ one. Server mode never mounts it.
 
 import logging
 import posixpath
+from dataclasses import asdict
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -51,8 +52,8 @@ from pypsa_app.backend.schemas.project import (
     PromoteRequest,
     WorkdirEntryResponse,
     WorkdirListingResponse,
-    WorkspaceCreateRequest,
-    WorkspaceStatusResponse,
+    WorkflowCloneRequest,
+    WorkflowStatusResponse,
 )
 from pypsa_app.backend.schemas.run import ConfigDeviationsResponse
 from pypsa_app.backend.schemas.task import TaskQueuedResponse
@@ -254,9 +255,9 @@ def browse_directories(
     return browse_directory(path)
 
 
-@router.post("/{project_id}/workspace", status_code=202)
-async def create_project_workspace(
-    body: WorkspaceCreateRequest,
+@router.post("/{project_id}/workflow", status_code=202)
+async def clone_project_workflow(
+    body: WorkflowCloneRequest,
     auth: Annotated[Authorized[Project], Depends(require_project(ProjectRole.EDITOR))],
     db: Annotated[Session, Depends(get_db)],
 ) -> TaskQueuedResponse:
@@ -280,19 +281,13 @@ async def create_project_workspace(
     )
 
 
-@router.get("/{project_id}/workspace")
-async def get_project_workspace(
+@router.get("/{project_id}/workflow")
+async def get_project_workflow(
     auth: Annotated[Authorized[Project], Depends(require_project())],
-) -> WorkspaceStatusResponse:
+) -> WorkflowStatusResponse:
     """Report the project's workflow status."""
     info = await workflow_status(auth.model)
-    return WorkspaceStatusResponse(
-        status=info.status,
-        error=info.error,
-        workflow_url=info.workflow_url,
-        workflow_ref=None,
-        workflow_sha=info.workflow_sha,
-    )
+    return WorkflowStatusResponse(**asdict(info))
 
 
 @router.get("/{project_id}/diff")
@@ -309,7 +304,7 @@ def get_project_diff(
     """
     project = auth.model
     if not has_workflow(project):
-        raise HTTPException(404, "project has no workspace")
+        raise HTTPException(404, "project has no workflow")
     pin = project.workflow_sha
     base_sha = pin if pin is not None else head_sha(project)
     if base_sha is None:
@@ -345,7 +340,7 @@ def get_project_diff_file(
     """
     project = auth.model
     if not has_workflow(project):
-        raise HTTPException(404, "project has no workspace")
+        raise HTTPException(404, "project has no workflow")
     from_tree = commit_tree_of(project, from_)
     to_tree = commit_tree_of(project, to)
     patch = file_patch(project, from_tree, to_tree, path)
@@ -367,7 +362,7 @@ def get_project_config_deviations(
     project = auth.model
     pin = project.workflow_sha
     if pin is None or not has_workflow(project):
-        raise HTTPException(404, "project has no workspace")
+        raise HTTPException(404, "project has no workflow")
     default_yaml = show_file(project, pin, settings.workflow_default_config)
     if default_yaml is None:
         raise HTTPException(404, "default config is absent at the pinned commit")

@@ -165,7 +165,7 @@ def test_create_leaves_an_app_dir_with_no_workflow_clone(
     assert json.loads(identity.read_text())["project_id"] == project_id
 
     assert not (workdir / ".git").exists()
-    status = client.get(f"/projects/{project_id}/workspace")
+    status = client.get(f"/projects/{project_id}/workflow")
     assert status.status_code == 200
     assert status.json()["status"] == "absent"
 
@@ -744,7 +744,7 @@ def test_create_workspace_with_empty_body_falls_back_to_the_default_workflow(
 
     monkeypatch.setattr(projects_module, "queue_task", fake_queue_task)
 
-    res = TestClient(app).post(f"/projects/{project.id}/workspace", json={})
+    res = TestClient(app).post(f"/projects/{project.id}/workflow", json={})
 
     assert res.status_code == 202, res.text
     assert calls == [
@@ -779,7 +779,7 @@ def test_create_workspace_with_explicit_workflow_and_no_ref_queues_ref_none(
     monkeypatch.setattr(projects_module, "queue_task", fake_queue_task)
 
     res = TestClient(app).post(
-        f"/projects/{project.id}/workspace",
+        f"/projects/{project.id}/workflow",
         json={"workflow": "https://example.com/study.git"},
     )
 
@@ -813,7 +813,7 @@ def test_create_workspace_second_post_once_ready_is_409(
     client = TestClient(app)
 
     res = client.post(
-        f"/projects/{project.id}/workspace",
+        f"/projects/{project.id}/workflow",
         json={"workflow": "https://github.com/other/repo"},
     )
 
@@ -842,14 +842,14 @@ def test_create_workspace_post_while_cloning_is_a_conflict(
 
     try:
         first = client.post(
-            f"/projects/{project.id}/workspace",
+            f"/projects/{project.id}/workflow",
             json={"workflow": "https://example.com/study.git"},
         )
         assert first.status_code == 202, first.text
         assert started.wait(timeout=10)
 
         second = client.post(
-            f"/projects/{project.id}/workspace",
+            f"/projects/{project.id}/workflow",
             json={"workflow": "https://example.com/study.git"},
         )
     finally:
@@ -883,13 +883,13 @@ def test_create_workspace_clone_failure_reports_failed_with_nothing_persisted(
     client = TestClient(app)
 
     res = client.post(
-        f"/projects/{project.id}/workspace",
+        f"/projects/{project.id}/workflow",
         json={"workflow": "https://example.invalid/study.git"},
     )
     assert res.status_code == 202, res.text
 
     def _status() -> dict | None:
-        status = client.get(f"/projects/{project.id}/workspace")
+        status = client.get(f"/projects/{project.id}/workflow")
         body = status.json()
         return body if body["status"] == "failed" else None
 
@@ -926,32 +926,32 @@ def test_create_workspace_retry_after_a_failure_lands_ready(
     client = TestClient(app)
 
     first = client.post(
-        f"/projects/{project.id}/workspace",
+        f"/projects/{project.id}/workflow",
         json={"workflow": "https://example.invalid/study.git"},
     )
     assert first.status_code == 202, first.text
 
     def _failed() -> bool | None:
-        status = client.get(f"/projects/{project.id}/workspace")
+        status = client.get(f"/projects/{project.id}/workflow")
         return True if status.json()["status"] == "failed" else None
 
     wait_for(_failed, timeout=20, interval=0.05, message="clone never reported failed")
 
     retry = client.post(
-        f"/projects/{project.id}/workspace",
+        f"/projects/{project.id}/workflow",
         json={"workflow": "https://example.invalid/study.git"},
     )
     assert retry.status_code == 202, retry.text
 
     def _ready() -> bool | None:
-        status = client.get(f"/projects/{project.id}/workspace")
+        status = client.get(f"/projects/{project.id}/workflow")
         return True if status.json()["status"] == "ready" else None
 
     wait_for(
         _ready, timeout=20, interval=0.05, message="the retried clone never landed"
     )
 
-    final = client.get(f"/projects/{project.id}/workspace")
+    final = client.get(f"/projects/{project.id}/workflow")
     assert final.json()["status"] == "ready"
     assert final.json()["error"] is None
 
@@ -971,7 +971,7 @@ def test_create_workspace_queue_task_failure_is_a_500_with_nothing_persisted(
     client = TestClient(app, raise_server_exceptions=False)
 
     res = client.post(
-        f"/projects/{project.id}/workspace",
+        f"/projects/{project.id}/workflow",
         json={"workflow": "https://example.invalid/study.git"},
     )
     assert res.status_code == 500, res.text
@@ -979,7 +979,7 @@ def test_create_workspace_queue_task_failure_is_a_500_with_nothing_persisted(
     db.refresh(project)
     assert project.workflow_url is None
 
-    status = client.get(f"/projects/{project.id}/workspace")
+    status = client.get(f"/projects/{project.id}/workflow")
     assert status.json()["status"] == "absent"
 
 

@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from pypsa_app.backend.api.deps import get_current_user_optional
 from pypsa_app.backend.api.routes.agent import router as agent_router
 from pypsa_app.backend.api.routes.agent.backchannel import (
-    workspace as agent_workspace_module,
+    workflow as agent_workflow_module,
 )
 from pypsa_app.backend.api.routes.projects import router as projects_router
 from pypsa_app.backend.api.routes.version import router as version_router
@@ -707,7 +707,7 @@ def test_get_session_attaches_monitors(agent_client, db: Session) -> None:
         session=session,
         kind=MonitorKind.TASK,
         subject_id=uuid.uuid4(),
-        name="workspace clone",
+        name="workflow clone",
         message="watching the task",
     )
 
@@ -782,7 +782,7 @@ def test_session_monitors_lists_run_and_task_ordered_by_arming_time(
         session=session,
         kind=MonitorKind.TASK,
         subject_id=uuid.uuid4(),
-        name="workspace clone",
+        name="workflow clone",
         message="watching the task",
     )
 
@@ -1637,7 +1637,7 @@ def _mint_turn_with_project(
 
 
 def _mark_workflow_cloned(project: Project) -> None:
-    """Drop the ``.git`` marker ``has_workflow_clone`` checks for.
+    """Drop the ``.git`` marker ``has_workflow`` checks for.
 
     Only the presence check needs satisfying here, not a real git repository.
     """
@@ -2252,7 +2252,7 @@ def test_peek_artifact_leaves_a_fresh_session_dir_without_report(
     assert not (session_dir(project, uuid.UUID(session_id)) / "report.md").is_file()
 
 
-# --- back-channel workspace ------------------------------------------------
+# --- back-channel workflow ------------------------------------------------
 
 
 @pytest.fixture
@@ -2306,10 +2306,10 @@ def local_agent_client(
     return TestClient(app)
 
 
-def _wait_workspace_ready(agent_client: TestClient, token: str) -> dict:
+def _wait_workflow_ready(agent_client: TestClient, token: str) -> dict:
     for _ in range(100):
         r = agent_client.get(
-            f"{AGENT_PREFIX}/workspace",
+            f"{AGENT_PREFIX}/workflow",
             headers={"Authorization": f"Bearer {token}"},
         )
         assert r.status_code == 200, r.text
@@ -2317,10 +2317,10 @@ def _wait_workspace_ready(agent_client: TestClient, token: str) -> dict:
         if body["status"] == "ready" and body["workflow_sha"]:
             return body
         time.sleep(0.05)
-    raise AssertionError("workspace never became ready")
+    raise AssertionError("workflow never became ready")
 
 
-def test_agent_workspace_creates_then_reports_ready(
+def test_agent_workflow_creates_then_reports_ready(
     local_agent_client: TestClient, monkeypatch
 ) -> None:
     with new_session() as db:
@@ -2330,7 +2330,7 @@ def test_agent_workspace_creates_then_reports_ready(
         token, _, _ = _mint_turn_with_project(db, user, workflow_url=None)
 
     r = local_agent_client.post(
-        f"{AGENT_PREFIX}/workspace",
+        f"{AGENT_PREFIX}/workflow",
         json={"workflow": None, "ref": None},
         headers={"Authorization": f"Bearer {token}"},
     )
@@ -2338,12 +2338,12 @@ def test_agent_workspace_creates_then_reports_ready(
     assert r.json()["status"] == "pending"
     assert r.json()["task_id"]
 
-    status = _wait_workspace_ready(local_agent_client, token)
+    status = _wait_workflow_ready(local_agent_client, token)
     assert status["workflow_url"] == default_workflow_url()
     assert status["status"] == "ready"
 
 
-def test_agent_workspace_second_create_is_409(
+def test_agent_workflow_second_create_is_409(
     local_agent_client: TestClient,
 ) -> None:
     with new_session() as db:
@@ -2351,14 +2351,14 @@ def test_agent_workspace_second_create_is_409(
         token, _, _ = _mint_turn_with_project(db, user)
 
     local_agent_client.post(
-        f"{AGENT_PREFIX}/workspace",
+        f"{AGENT_PREFIX}/workflow",
         json={},
         headers={"Authorization": f"Bearer {token}"},
     )
-    _wait_workspace_ready(local_agent_client, token)
+    _wait_workflow_ready(local_agent_client, token)
 
     r = local_agent_client.post(
-        f"{AGENT_PREFIX}/workspace",
+        f"{AGENT_PREFIX}/workflow",
         json={},
         headers={"Authorization": f"Bearer {token}"},
     )
@@ -2366,7 +2366,7 @@ def test_agent_workspace_second_create_is_409(
     assert "already has a workflow" in r.json()["detail"]
 
 
-def test_agent_workspace_without_workflow_falls_back_to_the_default_workflow(
+def test_agent_workflow_without_selection_falls_back_to_the_default_workflow(
     agent_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
@@ -2378,10 +2378,10 @@ def test_agent_workspace_without_workflow_falls_back_to_the_default_workflow(
         calls.append(kwargs)
         return TaskQueuedResponse(task_id=str(uuid.uuid4()), status_url="/fake")
 
-    monkeypatch.setattr(agent_workspace_module, "queue_task", fake_queue_task)
+    monkeypatch.setattr(agent_workflow_module, "queue_task", fake_queue_task)
 
     r = agent_client.post(
-        f"{AGENT_PREFIX}/workspace",
+        f"{AGENT_PREFIX}/workflow",
         json={},
         headers={"Authorization": f"Bearer {token}"},
     )
@@ -2404,7 +2404,7 @@ def test_agent_workspace_without_workflow_falls_back_to_the_default_workflow(
 
 
 @pytest.mark.prefect
-def test_agent_workspace_post_while_cloning_is_a_conflict(
+def test_agent_workflow_post_while_cloning_is_a_conflict(
     agent_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
@@ -2422,7 +2422,7 @@ def test_agent_workspace_post_while_cloning_is_a_conflict(
 
     try:
         first = agent_client.post(
-            f"{AGENT_PREFIX}/workspace",
+            f"{AGENT_PREFIX}/workflow",
             json={"workflow": "https://example.com/study.git"},
             headers={"Authorization": f"Bearer {token}"},
         )
@@ -2430,7 +2430,7 @@ def test_agent_workspace_post_while_cloning_is_a_conflict(
         assert started.wait(timeout=10)
 
         second = agent_client.post(
-            f"{AGENT_PREFIX}/workspace",
+            f"{AGENT_PREFIX}/workflow",
             json={"workflow": "https://example.com/study.git"},
             headers={"Authorization": f"Bearer {token}"},
         )
@@ -2441,7 +2441,7 @@ def test_agent_workspace_post_while_cloning_is_a_conflict(
     assert "already in progress" in second.json()["detail"]
 
 
-def test_agent_workspace_queue_task_failure_is_a_500_with_nothing_persisted(
+def test_agent_workflow_queue_task_failure_is_a_500_with_nothing_persisted(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
@@ -2451,11 +2451,11 @@ def test_agent_workspace_queue_task_failure_is_a_500_with_nothing_persisted(
         msg = "submission failed"
         raise RuntimeError(msg)
 
-    monkeypatch.setattr(agent_workspace_module, "queue_task", boom_queue_task)
+    monkeypatch.setattr(agent_workflow_module, "queue_task", boom_queue_task)
     client = TestClient(app, raise_server_exceptions=False)
 
     res = client.post(
-        f"{AGENT_PREFIX}/workspace",
+        f"{AGENT_PREFIX}/workflow",
         json={"workflow": "https://example.invalid/study.git"},
         headers={"Authorization": f"Bearer {token}"},
     )
@@ -2465,13 +2465,13 @@ def test_agent_workspace_queue_task_failure_is_a_500_with_nothing_persisted(
     assert project.workflow_url is None
 
     status = client.get(
-        f"{AGENT_PREFIX}/workspace", headers={"Authorization": f"Bearer {token}"}
+        f"{AGENT_PREFIX}/workflow", headers={"Authorization": f"Bearer {token}"}
     )
     assert status.json()["status"] == "absent"
 
 
 @pytest.mark.prefect
-async def test_agent_workspace_get_matches_the_project_route(
+async def test_agent_workflow_get_matches_the_project_route(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The back channel and the project route read the same service, so a
@@ -2506,9 +2506,9 @@ async def test_agent_workspace_get_matches_the_project_route(
     monkeypatch.setattr(dispatch_module, "status_from_flow_run", _fake_status)
 
     agent_res = client.get(
-        f"{AGENT_PREFIX}/workspace", headers={"Authorization": f"Bearer {token}"}
+        f"{AGENT_PREFIX}/workflow", headers={"Authorization": f"Bearer {token}"}
     )
-    project_res = client.get(f"/projects/{project.id}/workspace")
+    project_res = client.get(f"/projects/{project.id}/workflow")
 
     assert agent_res.status_code == 200, agent_res.text
     assert project_res.status_code == 200, project_res.text
@@ -2520,7 +2520,7 @@ async def test_agent_workspace_get_matches_the_project_route(
     )
 
 
-def test_agent_workspace_response_carries_an_armed_task_monitor(
+def test_agent_workflow_response_carries_an_armed_task_monitor(
     agent_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     user = add_user(db, UserRole.ADMIN)
@@ -2530,10 +2530,10 @@ def test_agent_workspace_response_carries_an_armed_task_monitor(
     async def fake_queue_task(flow, *, owner, db, **kwargs):
         return TaskQueuedResponse(task_id=fake_task_id, status_url="/fake")
 
-    monkeypatch.setattr(agent_workspace_module, "queue_task", fake_queue_task)
+    monkeypatch.setattr(agent_workflow_module, "queue_task", fake_queue_task)
 
     r = agent_client.post(
-        f"{AGENT_PREFIX}/workspace",
+        f"{AGENT_PREFIX}/workflow",
         json={},
         headers={"Authorization": f"Bearer {token}"},
     )
@@ -2546,7 +2546,7 @@ def test_agent_workspace_response_carries_an_armed_task_monitor(
         assert monitor.session_id == session.id
         assert monitor.subject_id == uuid.UUID(fake_task_id)
         assert monitor.kind == MonitorKind.TASK
-        assert monitor.name == "workspace clone"
+        assert monitor.name == "workflow clone"
         assert monitor.state == MonitorState.ARMED
         assert monitor.deadline is not None
 

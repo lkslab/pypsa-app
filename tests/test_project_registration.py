@@ -18,13 +18,8 @@ from sqlalchemy import select
 
 from pypsa_app.backend.api.routes.projects import local_router
 from pypsa_app.backend.api.routes.projects import router as projects_router
-from pypsa_app.backend.errors import RegistrationError
 from pypsa_app.backend.models import Project, User
-from pypsa_app.backend.services.projects import git as workdir_git
-from pypsa_app.backend.services.projects.registry import (
-    clone_and_register,
-    register_project_dir,
-)
+from pypsa_app.backend.services.projects.registry import register_project_dir
 from tests.helpers.git import git
 
 if TYPE_CHECKING:
@@ -310,65 +305,6 @@ def test_browse_of_a_missing_path_is_a_404(app: FastAPI, tmp_path: Path) -> None
     res = TestClient(app).get("/projects/browse", params={"path": str(tmp_path / "no")})
 
     assert res.status_code == 404
-
-
-# --- clone and register --------------------------------------------------
-
-
-def test_clone_and_register_refuses_a_non_http_workflow(tmp_path: Path) -> None:
-    with pytest.raises(RegistrationError) as excinfo:
-        clone_and_register(
-            path=str(tmp_path / "target"),
-            workflow_url="git@github.com:me/study.git",
-            ref=None,
-            user_id=str(uuid.uuid4()),
-        )
-
-    assert excinfo.value.status_code == 422
-    assert "http" in str(excinfo.value)
-
-
-def test_clone_and_register_refuses_a_non_empty_target(
-    app: FastAPI, tmp_path: Path
-) -> None:
-    target = tmp_path / "target"
-    target.mkdir()
-    (target / "leftover.txt").write_text("x")
-
-    with pytest.raises(RegistrationError) as excinfo:
-        clone_and_register(
-            path=str(target),
-            workflow_url="https://example.invalid/study.git",
-            ref=None,
-            user_id=str(uuid.uuid4()),
-        )
-
-    assert excinfo.value.status_code == 422
-
-
-def test_clone_and_register_registers_the_fresh_clone(
-    app: FastAPI, tmp_path: Path, db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    target = tmp_path / "target"
-    monkeypatch.setattr(
-        workdir_git,
-        "clone_repo",
-        lambda url, dest, ref=None: make_repo(dest, origin=url),
-    )
-    user_id = str(system_user(db).id)
-
-    project_id = clone_and_register(
-        path=str(target),
-        workflow_url="https://example.invalid/study.git",
-        ref="main",
-        user_id=user_id,
-    )
-
-    project = db.get(Project, uuid.UUID(project_id))
-    assert project is not None
-    assert project.path == str(target)
-    assert project.workflow_sha == head_of(target)
-    assert identity_of(target) == {"project_id": project_id}
 
 
 def test_register_with_a_stray_workflow_key_still_adopts_synchronously(

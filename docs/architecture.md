@@ -48,7 +48,6 @@ PyPSA App
 - `settings.py`: The instance-wide assistant connection and its curated model catalogue.
 - `tasks.py`: Status and listing endpoints for background tasks
 - `version.py`: Version information endpoints
-- `workflows.py`: The curated workflow catalog, for the frontend's model dropdown
 
 ### src/pypsa_app/backend/api/routes/admin
 
@@ -87,7 +86,7 @@ Endpoints the agent service calls with a turn token.
 - `runs.py`: Agent run creation and status.
 - `skills.py`: Model-proposed skill activation, only after the user confirms in chat.
 - `subagents.py`: A parent turn's dispatch call, relayed to spawn a child session and turn.
-- `workspace.py`: Agent workflow clone and status.
+- `workflow.py`: Agent workflow clone and status.
 
 ### src/pypsa_app/backend/api/utils
 
