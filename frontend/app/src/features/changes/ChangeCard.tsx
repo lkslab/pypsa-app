@@ -1,7 +1,9 @@
 import { FileDiff } from "lucide-react"
 import { Link } from "react-router"
+import { EmbedCard } from "@/components/embed-card"
 import type { ChangeCardPart } from "@/lib/api/client"
 import { projectPath } from "@/lib/open"
+import { cn } from "@/lib/utils"
 import { useTabStore } from "@/stores/tabs"
 
 /** At most this many file rows show, the rest fold into a "+N more" line. */
@@ -18,7 +20,7 @@ export function ChangeCard({ part }: { part: ChangeCardPart }) {
   const extra = part.files.length - shown.length
 
   const body = (
-    <div className="flex flex-col gap-1 rounded-md border border-border p-2 text-xs">
+    <EmbedCard className={cn("flex flex-col gap-1 p-2 text-xs", projectId && "transition-colors hover:border-ring")}>
       <div className="flex items-center gap-1.5 font-medium">
         <FileDiff className="size-3.5 shrink-0" />
         {part.files.length} {part.files.length === 1 ? "file" : "files"} changed
@@ -33,15 +35,12 @@ export function ChangeCard({ part }: { part: ChangeCardPart }) {
         </div>
       ))}
       {extra > 0 && <div className="text-muted-foreground">+{extra} more</div>}
-    </div>
+    </EmbedCard>
   )
 
   if (!projectId) return <div className="w-fit max-w-sm">{body}</div>
   return (
-    <Link
-      to={projectPath(projectId, { kind: "changes" })}
-      className="w-fit max-w-sm transition-colors hover:border-ring [&>div]:hover:border-ring"
-    >
+    <Link to={projectPath(projectId, { kind: "changes" })} className="w-fit max-w-sm">
       {body}
     </Link>
   )

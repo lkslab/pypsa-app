@@ -30,16 +30,25 @@ const KIND: PlotKindInfo = {
   frame_defaults: { title: "Capacity", subtitle: null, unit: "MW" },
 }
 
-function actions(overrides: Partial<ChartPillActions> = {}): ChartPillActions {
+function editActions(
+  overrides: Partial<NonNullable<ChartPillActions["edit"]>> = {},
+): NonNullable<ChartPillActions["edit"]> {
   return {
     kind: KIND,
     paramValues: {},
     onParamChange: vi.fn(),
     effectiveChart: null,
+    onDelete: vi.fn(),
+    ...overrides,
+  }
+}
+
+function actions(overrides: Partial<ChartPillActions> = {}): ChartPillActions {
+  return {
     chart: null,
     option: { series: [{ type: "bar", data: [1] }] },
     title: "Capacity",
-    onDelete: vi.fn(),
+    edit: editActions(),
     ...overrides,
   }
 }
@@ -81,14 +90,26 @@ describe("ChartPill", () => {
 
   it("disables Parameters when the node's kind isn't a registered one", () => {
     render(
-      <ChartPill inRow={false} widthValue="full" onWidth={vi.fn()} actions={actions({ kind: undefined })} />,
+      <ChartPill
+        inRow={false}
+        widthValue="full"
+        onWidth={vi.fn()}
+        actions={actions({ edit: editActions({ kind: undefined }) })}
+      />,
     )
     expect(screen.getByRole("button", { name: "Parameters" })).toBeDisabled()
   })
 
   it("calls onDelete when Delete is clicked, no confirmation", async () => {
     const onDelete = vi.fn()
-    render(<ChartPill inRow={false} widthValue="full" onWidth={vi.fn()} actions={actions({ onDelete })} />)
+    render(
+      <ChartPill
+        inRow={false}
+        widthValue="full"
+        onWidth={vi.fn()}
+        actions={actions({ edit: editActions({ onDelete }) })}
+      />,
+    )
 
     await userEvent.click(screen.getByRole("button", { name: "Delete" }))
     expect(onDelete).toHaveBeenCalledTimes(1)
@@ -118,7 +139,7 @@ describe("ChartPill", () => {
         inRow={false}
         widthValue="full"
         onWidth={vi.fn()}
-        actions={actions({ kind: undefined, regenerate: { run, pending: false } })}
+        actions={actions({ edit: editActions({ kind: undefined, regenerate: { run, pending: false } }) })}
       />,
     )
 
@@ -134,7 +155,7 @@ describe("ChartPill", () => {
         inRow={false}
         widthValue="full"
         onWidth={vi.fn()}
-        actions={actions({ kind: undefined, regenerate: { run, pending: false } })}
+        actions={actions({ edit: editActions({ kind: undefined, regenerate: { run, pending: false } }) })}
       />,
     )
 
@@ -149,7 +170,7 @@ describe("ChartPill", () => {
         inRow={false}
         widthValue="full"
         onWidth={vi.fn()}
-        actions={actions({ kind: undefined, regenerate: { run, pending: true } })}
+        actions={actions({ edit: editActions({ kind: undefined, regenerate: { run, pending: true } }) })}
       />,
     )
 
@@ -166,7 +187,9 @@ describe("ChartPill", () => {
         inRow={false}
         widthValue="full"
         onWidth={vi.fn()}
-        actions={actions({ kind: undefined, regenerate: { run, pending: false, disabled: true } })}
+        actions={actions({
+          edit: editActions({ kind: undefined, regenerate: { run, pending: false, disabled: true } }),
+        })}
       />,
     )
 
@@ -185,5 +208,29 @@ describe("ChartPill", () => {
     expect(await screen.findByRole("dialog")).toBeInTheDocument()
     expect(screen.getByText("My chart")).toBeInTheDocument()
     await waitFor(() => expect(init).toHaveBeenCalledTimes(1))
+  })
+
+  it("renders no edit actions when edit is absent, view-only", () => {
+    render(<ChartPill inRow={false} widthValue="full" onWidth={vi.fn()} actions={actions({ edit: undefined })} />)
+
+    expect(screen.getByRole("button", { name: "Download PNG" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Fullscreen" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Parameters" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Regenerate" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument()
+  })
+
+  it("renders extra actions between Fullscreen and Delete", () => {
+    const { container } = render(
+      <ChartPill
+        inRow={false}
+        widthValue="full"
+        onWidth={vi.fn()}
+        actions={actions({ extra: <button type="button" aria-label="Extra">Extra</button> })}
+      />,
+    )
+
+    const names = Array.from(container.querySelectorAll("button")).map((b) => b.getAttribute("aria-label"))
+    expect(names).toEqual(["Parameters", "Download PNG", "Fullscreen", "Extra", "Delete"])
   })
 })

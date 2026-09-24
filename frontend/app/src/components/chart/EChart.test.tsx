@@ -1,6 +1,7 @@
 import { render, waitFor } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { EChart } from "./EChart"
+import { layoutOption } from "./layout"
 
 const setOption = vi.fn()
 const dispose = vi.fn()
@@ -21,7 +22,20 @@ describe("EChart", () => {
 
     await waitFor(() => expect(init).toHaveBeenCalled())
     await waitFor(() => expect(onInit).toHaveBeenCalledWith(expect.objectContaining({ setOption })))
-    await waitFor(() => expect(setOption).toHaveBeenCalledWith({ backgroundColor: "transparent", series: [] }, true))
+    await waitFor(() =>
+      expect(setOption).toHaveBeenCalledWith(
+        { backgroundColor: "transparent", ...layoutOption({ series: [] }) },
+        true,
+      ),
+    )
+  })
+
+  it("runs the option through layoutOption before setOption, e.g. dropping title", async () => {
+    render(<EChart option={{ title: { text: "dropped" }, series: [] }} />)
+
+    await waitFor(() => expect(setOption).toHaveBeenCalled())
+    const [applied] = setOption.mock.calls.at(-1) as [Record<string, unknown>]
+    expect(applied).not.toHaveProperty("title")
   })
 
   it("tells onInit the instance is gone on unmount", async () => {

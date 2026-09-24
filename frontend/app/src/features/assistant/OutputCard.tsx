@@ -1,4 +1,5 @@
 import { ChevronDown } from "lucide-react"
+import { EmbedCard } from "@/components/embed-card"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { formatFieldValue, type SubagentEnvelope } from "./subagent"
 
@@ -30,20 +31,22 @@ export function OutputCard({ envelope }: { envelope: SubagentEnvelope }) {
   const fields = typeof output === "string" ? {} : output
   const entries = Object.entries(fields)
 
-  if (entries.length === 0) return summary ? <p className="text-sm">{summary}</p> : null
+  if (!summary && entries.length === 0) return null
 
   return (
-    <div className="flex flex-col gap-1" data-slot="subagent-output-card">
+    <EmbedCard className="flex flex-col gap-1 p-2" data-slot="subagent-output-card">
       {summary && <p className="text-sm">{summary}</p>}
-      <Collapsible>
-        <CollapsibleTrigger className="group/output-card flex items-center gap-1 text-xs text-muted-foreground outline-none hover:text-foreground">
-          Details
-          <ChevronDown className="size-3 shrink-0 transition-transform group-data-[panel-open]/output-card:rotate-180" />
-        </CollapsibleTrigger>
-        <CollapsibleContent className="flex flex-col gap-0.5 pt-1 pl-1 font-mono text-2xs text-muted-foreground">
-          <FieldLines fields={fields} />
-        </CollapsibleContent>
-      </Collapsible>
-    </div>
+      {entries.length > 0 && (
+        <Collapsible>
+          <CollapsibleTrigger className="group/output-card flex items-center gap-1 text-xs text-muted-foreground outline-none hover:text-foreground">
+            Details
+            <ChevronDown className="size-3 shrink-0 transition-transform group-data-[panel-open]/output-card:rotate-180" />
+          </CollapsibleTrigger>
+          <CollapsibleContent className="flex flex-col gap-0.5 pt-1 pl-1 font-mono text-2xs text-muted-foreground">
+            <FieldLines fields={fields} />
+          </CollapsibleContent>
+        </Collapsible>
+      )}
+    </EmbedCard>
   )
 }

@@ -158,20 +158,22 @@ export function PlotNodeView({
             widthValue={width}
             onWidth={(w) => updateAttributes({ width: w })}
             actions={{
-              kind: kindInfo,
-              kinds: kindsData?.kinds ?? [],
-              paramValues: attrs.params ?? {},
-              onParamChange,
-              effectiveChart: lastChartRef.current,
-              network: attrs.network,
-              networks: contents?.networks ?? [],
-              onKindChange,
-              onNetworkChange,
-              defaultOpen: attrs.fresh,
               chart,
               option,
               title: pillTitle,
-              onDelete: deleteNode,
+              edit: {
+                kind: kindInfo,
+                kinds: kindsData?.kinds ?? [],
+                paramValues: attrs.params ?? {},
+                onParamChange,
+                effectiveChart: lastChartRef.current,
+                network: attrs.network,
+                networks: contents?.networks ?? [],
+                onKindChange,
+                onNetworkChange,
+                defaultOpen: attrs.fresh,
+                onDelete: deleteNode,
+              },
             }}
           />
         )}
