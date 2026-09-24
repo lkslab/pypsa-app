@@ -34,25 +34,24 @@ export function MapToolbar(
 
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-background px-3 py-2">
-      {carriers.length === 1 && (
+      {carriers.length > 0 && (
         <ToolbarField label="Carrier">
-          <span className="text-foreground">{carriers[0]}</span>
-        </ToolbarField>
-      )}
-      {carriers.length > 1 && (
-        <ToolbarField label="Carrier">
-          <Select value={carrier} onValueChange={(v) => v && onCarrier(v)} items={carrierItems}>
-            <SelectTrigger className="w-40" size="sm">
-              <SelectValue placeholder="Select carrier" />
-            </SelectTrigger>
-            <SelectContent>
-              {carriers.map((c) => (
-                <SelectItem key={c} value={c}>
-                  {c}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          {carriers.length === 1 ? (
+            <span className="text-foreground">{carriers[0]}</span>
+          ) : (
+            <Select value={carrier} onValueChange={(v) => v && onCarrier(v)} items={carrierItems}>
+              <SelectTrigger className="w-40" size="sm">
+                <SelectValue placeholder="Select carrier" />
+              </SelectTrigger>
+              <SelectContent>
+                {carriers.map((c) => (
+                  <SelectItem key={c} value={c}>
+                    {c}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
         </ToolbarField>
       )}
 

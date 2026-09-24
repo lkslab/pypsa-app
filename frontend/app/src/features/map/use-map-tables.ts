@@ -2,7 +2,7 @@
  * The map lens' five channel tables - bus/buscolor/branch/branchcolor/flow -
  * bridging the metrics, frames and values payloads into the small per-row
  * tables the glyph, layer and legend builders draw from. Fetches the frames
- * query and the five `useMapValues` queries, then bridges each channel's own
+ * query and the four picker channels' `useMapValues` queries, then bridges each channel's own
  * table through `useLastDefined` so a bucket mid-fetch keeps drawing its
  * last frame instead of blanking the map mid-scrub.
  */
@@ -79,11 +79,10 @@ export function useMapTables(args: {
   const buscolorAttribute = attributeRefOf(resolutions.buscolor)
   const widthAttribute = attributeRefOf(resolutions.width)
   const branchcolorAttribute = attributeRefOf(resolutions.branchcolor)
-  const flowAttribute = attributeRefOf(resolutions.flow)
 
   const { data: frames, error: framesError } = useMapFrames(networkId, carrier, request.step, request.window, framesEnabled)
 
-  // Five fixed hooks, size/buscolor/width/branchcolor/flow, always run since
+  // Four fixed hooks, one per picker channel, always run since
   // hooks can't be conditional, gating instead through the `enabled`
   // argument. A static attribute passes undefined/null for step/window so its
   // cache key stays fixed across every time-window shift, instead of
@@ -127,16 +126,6 @@ export function useMapTables(args: {
     branchcolorValuesStep,
     branchcolorValuesWindow,
     !!branchcolorAttribute,
-  )
-  const flowValuesStep = attributeTimeVarying(resolutions.flow) ? request.step : undefined
-  const flowValuesWindow = attributeTimeVarying(resolutions.flow) ? request.window : null
-  const { data: flowValuesData, error: flowValuesError } = useMapValues(
-    networkId,
-    flowAttribute?.component,
-    flowAttribute?.name,
-    flowValuesStep,
-    flowValuesWindow,
-    !!flowAttribute,
   )
 
   // A time-varying statistic resolves to no table unless it's energy_balance
@@ -222,23 +211,10 @@ export function useMapTables(args: {
   const branchColorTable = useLastDefined(branchColorTableRaw, bindingKeyOf(resolutions.branchcolor))
 
   const flowTableRaw = useMemo(() => {
-    const res = resolutions.flow
-    if (res.state !== "active") return undefined
-    if (res.ref.kind === "statistic") {
-      if (res.entry.time_varying) {
-        if (res.ref.name !== "flow" || !frames) return undefined
-        const k = payloadFrameKey(frames.steps, current, axis)
-        return k === null ? undefined : frameTables(frames, k).branches
-      }
-      if (!metrics) return undefined
-      return metricsBranchTable(metrics, res.ref.name)
-    }
-    if (!flowValuesData) return undefined
-    const k = payloadFrameKey(flowValuesData.steps, current, axis)
-    return k === null
-      ? undefined
-      : valuesBranchTable(flowValuesData.component, flowValuesData.name, frameValues(flowValuesData, k))
-  }, [resolutions.flow, metrics, frames, current, axis, flowValuesData])
+    if (resolutions.flow.state !== "active" || !frames) return undefined
+    const k = payloadFrameKey(frames.steps, current, axis)
+    return k === null ? undefined : frameTables(frames, k).branches
+  }, [resolutions.flow, frames, current, axis])
   const flowTable = useLastDefined(flowTableRaw, bindingKeyOf(resolutions.flow))
 
   return {
@@ -247,6 +223,6 @@ export function useMapTables(args: {
     branchTable,
     branchColorTable,
     flowTable,
-    error: framesError ?? sizeValuesError ?? buscolorValuesError ?? widthValuesError ?? branchcolorValuesError ?? flowValuesError,
+    error: framesError ?? sizeValuesError ?? buscolorValuesError ?? widthValuesError ?? branchcolorValuesError,
   }
 }

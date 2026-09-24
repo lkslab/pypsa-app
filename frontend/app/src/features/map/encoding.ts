@@ -108,7 +108,7 @@ export function resolveChannel(
   for (const name of DEFAULTS[channel]) {
     const fallback: SourceRef = { kind: "statistic", name }
     const found = findEntry(sources, channel, fallback)
-    if (found?.dtype === "numeric") return { state: "active", ref: fallback, entry: found }
+    if (found) return { state: "active", ref: fallback, entry: found }
   }
   return { state: "off" }
 }

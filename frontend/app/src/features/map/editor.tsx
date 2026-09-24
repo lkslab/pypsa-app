@@ -175,7 +175,7 @@ function SwitchRow({
   label: string
   checked: boolean
   onCheckedChange: (v: boolean) => void
-  disabled: boolean
+  disabled?: boolean
 }) {
   return (
     <label className="flex items-center justify-between gap-2 py-0.5 pl-2 text-xs text-muted-foreground">
@@ -279,7 +279,7 @@ export function MoreEditor(props: EncodingProps) {
           )}
         </div>
 
-        {flowAvailable && <SwitchRow label="Flow arrows" checked={flowOn} onCheckedChange={onFlow} disabled={false} />}
+        {flowAvailable && <SwitchRow label="Flow arrows" checked={flowOn} onCheckedChange={onFlow} />}
 
         <div className="flex items-center justify-between text-sm">
           <span>Glyph scale</span>
