@@ -30,8 +30,11 @@ import {
   type TabDescriptor,
 } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
-import { EXPLORER_CAP, matchRanges } from "./explorer-filter"
+import { matchRanges } from "./explorer-filter"
 import { Highlight } from "./Highlight"
+
+/** Rows a category shows without a query, before its Show all link. */
+const EXPLORER_CAP = 4
 
 /**
  * A category's rows for one query. Every match, uncapped, when there is one,
