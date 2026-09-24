@@ -27,7 +27,7 @@ import { showDialog } from "@/stores/dialogs"
 import { RunProgress, RunStatusBadge } from "@/components/run-status"
 import { RUN_STATUS_LABEL } from "@/lib/run-status"
 import { canEdit } from "@/lib/roles"
-import { projectPath } from "@/lib/open"
+import { runPath } from "@/lib/open"
 import { ProjectCell, useProjectFacetOptions } from "@/features/projects"
 
 const COLUMNS: ListColumn<RunSummary>[] = [
@@ -170,7 +170,7 @@ export default function RunsListPage() {
           sortDir={sortDir}
           onSort={toggleSort}
           rowKey={(r) => r.id}
-          onRowClick={(r) => navigate(projectPath(r.project_id, { kind: "run", runId: r.id }))}
+          onRowClick={(r) => navigate(runPath(r.project_id, r.id))}
           renderPrimaryCell={(r) => (
             <>
               <div className="flex min-w-0 max-w-36 items-center gap-2 md:max-w-72">

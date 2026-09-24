@@ -37,7 +37,9 @@ const project = {
 
 const contents = {
   networks: [{ id: "n1", name: "base.nc" }],
-  runs: [{ id: "r1", workflow: "pypsa-eur", status: "COMPLETED" as const }],
+  runs: [
+    { id: "r1", workflow: "pypsa-eur", status: "COMPLETED" as const, created_at: "2026-01-01T00:00:00Z" },
+  ],
   reports: [{ id: "p1", name: "Summary" }],
   sessions: [{ id: "s1", name: "Chat about costs" }],
 }

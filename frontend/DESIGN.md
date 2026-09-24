@@ -130,13 +130,13 @@ defines or exemplifies it. A rule the code does not yet meet is still the rule.
 - Confirms: consequence in one sentence, confirm button verb + noun ("Delete project"), cancel names the
   safe path ("Keep project"), dialog stays open in a loading state until the mutation settles
   (`ConfirmDialog.tsx`). Cascading deletes state the blast radius and require type-to-confirm.
-- Long operations register a task before the request starts and report progress
-  (`components/shell/TasksPopover.tsx`).
+- Long operations register a task before the request starts and poll it to a result
+  (`lib/api/tasks.ts`).
 
 ## 6. Copy
 
 - Sentence case everywhere. No ALL CAPS, no `uppercase tracking-wide` section labels; use
-  `text-xs font-medium text-muted-foreground` (`shell/SidebarExplorer.tsx`, `shell/TasksPopover.tsx`).
+  `text-xs font-medium text-muted-foreground` (`shell/SidebarExplorer.tsx`, `shell/RecentProjects.tsx`).
 - CTAs are verb + noun with one concrete verb per action app-wide: Create (project, user, report),
   Import (network), Open (folder), Start (chat), Launch (run), Delete, Save, Rename, Cancel run.
   Never "New X", never "Add", never bare "OK".

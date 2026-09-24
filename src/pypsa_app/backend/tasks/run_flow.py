@@ -54,8 +54,8 @@ from pypsa_app.backend.services.runs.compute import (
     compute_backend_for,
 )
 from pypsa_app.backend.services.runs.limits import (
-    ensure_run_vm_limits_sync,
-    hold_run_vm_slot,
+    ensure_run_limits_sync,
+    hold_run_slots,
 )
 from pypsa_app.backend.services.runs.record import apply_events
 from pypsa_app.backend.services.runs.status import (
@@ -423,22 +423,18 @@ def monitor(
 
 
 def _launch_and_monitor(spec: RunSpec, backend: ComputeBackend) -> JobStatusResponse:
-    """Run `launch`+`monitor`, holding a run VM slot around both when the
-    backend reports `microvm`.
+    """Run `launch`+`monitor` holding the project's run lock, plus a run VM
+    slot when the backend reports `microvm`.
 
-    No timeout on the wait. A run with no free slot stays QUEUED, which
-    `RUN_MAX_QUEUE_AGE` only punishes once no worker is alive to eventually
-    pick it up (`services/runs/reconcile.py`).
+    No timeout on the wait. A run behind its project's active run, or with no
+    free VM slot, stays QUEUED, which `RUN_MAX_QUEUE_AGE` only punishes once
+    no worker is alive to eventually pick it up (`services/runs/reconcile.py`).
     """
-    if _backend_runtime(backend) != "microvm":
-        launch(spec, backend)
-        return monitor(spec, backend)
-    ensure_run_vm_limits_sync(
-        slots=settings.run_vm_slots,
-        per_project=settings.run_vm_per_project,
-        project_id=spec.project_id,
+    vm = _backend_runtime(backend) == "microvm"
+    ensure_run_limits_sync(
+        slots=settings.run_vm_slots if vm else None, project_id=spec.project_id
     )
-    with hold_run_vm_slot(spec.project_id):
+    with hold_run_slots(spec.project_id, vm=vm):
         launch(spec, backend)
         return monitor(spec, backend)
 

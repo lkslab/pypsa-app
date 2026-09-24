@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from "react"
 import { useLocation, useNavigate, useParams } from "react-router"
 import { useArtifactHome, projectPath, type MemberCheck } from "@/lib/open"
-import { historyKey, projectLocation, resolveTab, tabKey, useTabStore } from "@/stores/tabs"
+import { historyKey, projectLocation, resolvePage, resolveTab, tabKey, useTabStore } from "@/stores/tabs"
 import { useWorkspaceLayout } from "@/stores/workspace-layout"
 
 /** Without a project's contents to check against, every location is let through. */
@@ -23,7 +23,10 @@ const ALWAYS: MemberCheck = () => "member"
  * the store just absorbed is only canonicalized (replace), never pushed on top of.
  *
  * An unresolvable URL is left alone. The store keeps its groups, the editor area
- * shows "not found", and the bad URL stays visible until the user acts.
+ * shows "not found", and the bad URL stays visible until the user acts. A
+ * workspace page route (resolvePage) is handled the same way but without the
+ * not-found fallback. The focused group is deactivated so no stale tab reads
+ * as current, while the page's own URL stays put instead of falling back to a tab.
  *
  * `member` is the project's membership test, and `home` is what the artifact's
  * own endpoint names as its project regardless of what this project's contents
@@ -53,8 +56,8 @@ export function UrlSync({ member = ALWAYS }: { member?: MemberCheck }) {
   const lastNavigated = useRef<string | null>(null)
   /** The location the store last absorbed, so its projection replaces instead of pushing. */
   const absorbed = useRef<string | null>(null)
-  /** An unresolvable location, its deactivate() projection change must not navigate away. */
-  const notFoundAt = useRef<string | null>(null)
+  /** A location (unresolvable, or a workspace page) whose deactivate() call must not navigate away. */
+  const swallowAt = useRef<string | null>(null)
   const prev = useRef<{ projected: string; hk: string } | null>(null)
 
   // The route's project owns the tabs from here on. Cleared on unmount so the
@@ -79,6 +82,14 @@ export function UrlSync({ member = ALWAYS }: { member?: MemberCheck }) {
       absorbed.current = location
       return
     }
+    if (resolvePage(pathname, search)) {
+      // A workspace page is never a tab. Deactivate so a stale highlighted tab
+      // doesn't sit next to it, and swallow the resulting projection change so
+      // the page's own URL stays put instead of falling back to a tab.
+      swallowAt.current = location
+      useTabStore.getState().deactivate()
+      return
+    }
     const resolved = resolveTab(pathname, search)
     if (resolved) {
       // Membership gates the tab. Anything short of a yes leaves the location
@@ -89,7 +100,7 @@ export function UrlSync({ member = ALWAYS }: { member?: MemberCheck }) {
     } else {
       // Unresolvable, so deactivate the tabs (a 404 next to a highlighted tab
       // would lie) but keep the URL, the editor area shows "not found" for it.
-      notFoundAt.current = location
+      swallowAt.current = location
       useTabStore.getState().deactivate()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -116,7 +127,7 @@ export function UrlSync({ member = ALWAYS }: { member?: MemberCheck }) {
       navigate(projectPath(home.projectId, resolvedHere.desc) + search, { replace: true })
     } else if (home.missing) {
       // Unreadable anywhere, keep the bad URL visible, editor shows "not found".
-      notFoundAt.current = location
+      swallowAt.current = location
       useTabStore.getState().deactivate()
     }
     // Otherwise home is still loading, wait for it.
@@ -133,10 +144,10 @@ export function UrlSync({ member = ALWAYS }: { member?: MemberCheck }) {
       absorbed.current = null
       return
     }
-    if (notFoundAt.current === location) {
-      // Swallow the deactivate() for this unresolvable location exactly once,
-      // so a later real store change still navigates away.
-      notFoundAt.current = null
+    if (swallowAt.current === location) {
+      // Swallow the deactivate() for this location exactly once, so a later
+      // real store change still navigates away.
+      swallowAt.current = null
       return
     }
     if (absorbed.current === location) {

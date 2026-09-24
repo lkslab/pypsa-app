@@ -34,10 +34,10 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty"
 import { IconButton } from "@/components/icon-button"
+import { RenameInput } from "@/components/rename-input"
 import { ChatHistoryPopover } from "./ChatHistoryPopover"
 import { ChatPane } from "./ChatPane"
 import { NewChatComposer } from "./NewChatComposer"
-import { RenameInput } from "./RenameInput"
 import { SubagentView } from "./SubagentView"
 import { useNewChatIntent } from "./new-chat"
 import { useOpenInProject } from "@/lib/open"
@@ -188,6 +188,7 @@ export default function ProjectAssistantPanel({
             <RenameInput
               key={active.id}
               initial={active.name}
+              label="Session name"
               onDone={(value) => {
                 setRenaming(false)
                 const name = value?.trim()

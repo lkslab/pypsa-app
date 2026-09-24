@@ -1,8 +1,8 @@
 import { useCallback } from "react"
 import { useNavigate } from "react-router"
-import { useNetwork, useProjectContents, useReport, useRun } from "@/lib/api/queries"
+import { useNetwork, useProjectContents, useReport } from "@/lib/api/queries"
 import type { ProjectContentsResponse } from "@/lib/api/client"
-import { openTab, type TabDescriptor } from "@/stores/tabs"
+import { openTab, type OverviewSection, type TabDescriptor } from "@/stores/tabs"
 import { encodeUrlPath } from "@/lib/url-path"
 
 /**
@@ -39,7 +39,6 @@ export function memberOf(contents: ProjectContentsResponse | undefined, desc: Ta
   }
   if (!contents) return undefined
   if (desc.kind === "network") return contents.networks.some((n) => n.id === desc.networkId)
-  if (desc.kind === "run") return contents.runs.some((r) => r.id === desc.runId)
   return contents.reports.some((r) => r.id === desc.reportId)
 }
 
@@ -60,10 +59,8 @@ export interface ArtifactHome {
 export function useArtifactHome(desc: TabDescriptor | null): ArtifactHome {
   const network = useNetwork(desc?.kind === "network" ? desc.networkId : undefined)
   const report = useReport(desc?.kind === "report" ? desc.reportId : undefined)
-  const run = useRun(desc?.kind === "run" ? desc.runId : undefined)
   if (desc?.kind === "network") return { projectId: network.data?.project_id, missing: network.isError }
   if (desc?.kind === "report") return { projectId: report.data?.project_id, missing: report.isError }
-  if (desc?.kind === "run") return { projectId: run.data?.project_id, missing: run.isError }
   return { projectId: undefined, missing: false }
 }
 
@@ -117,7 +114,6 @@ export const projectPath = (projectId: string, desc: TabDescriptor): string => {
   const base = `/projects/${projectId}`
   if (desc.kind === "network") return `${base}/networks/${desc.networkId}`
   if (desc.kind === "report") return `${base}/reports/${desc.reportId}`
-  if (desc.kind === "run") return `${base}/runs/${desc.runId}`
   if (desc.kind === "file") return `${base}/files/${encodeUrlPath(desc.path)}`
   if (desc.kind === "figures") return `${base}/figures`
   if (desc.kind === "context") return `${base}/context/${encodeURIComponent(desc.sessionId)}`
@@ -126,4 +122,18 @@ export const projectPath = (projectId: string, desc: TabDescriptor): string => {
     return desc.query ? `${path}?${desc.query}` : path
   }
   return `${base}/changes`
+}
+
+/** The address a project's overview page opens at, optionally scrolled to a section. */
+export const overviewPath = (projectId: string, section?: OverviewSection): string =>
+  section ? `/projects/${projectId}/overview?section=${section}` : `/projects/${projectId}/overview`
+
+/** The address a run's own page opens at, a routed workspace page rather than a tab. */
+export const runPath = (projectId: string, runId: string, opts?: { section?: string; job?: string }): string => {
+  const params = new URLSearchParams()
+  if (opts?.section) params.set("section", opts.section)
+  if (opts?.job) params.set("job", opts.job)
+  const query = params.toString()
+  const base = `/projects/${projectId}/runs/${runId}`
+  return query ? `${base}?${query}` : base
 }

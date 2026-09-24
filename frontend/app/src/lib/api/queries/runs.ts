@@ -5,9 +5,9 @@
 import { useEffect, useRef } from "react"
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { closeDeletedTab } from "@/stores/tabs"
 import { api, ApiError, unwrap, type RunListResponse, type RunStatus } from "../client"
 import { invalidateRunLists, keys } from "./keys"
+import { projectFilterQ } from "./projects"
 import { showApiError } from "./shared"
 
 export interface RunListParams {
@@ -34,12 +34,24 @@ export function useRuns(params: RunListParams, enabled = true) {
   })
 }
 
+/**
+ * A project's own recent runs, newest first, for the dockable runs pane.
+ * Shares useRuns' poll-while-live behaviour.
+ */
+export function useProjectRuns(projectId: string | undefined) {
+  return useRuns(
+    { filter_q: projectId ? projectFilterQ(projectId) : "", limit: 50, sort_by: "created_at", sort_dir: "desc" },
+    !!projectId,
+  )
+}
+
 export function useRun(id: string | undefined) {
   return useQuery({
     queryKey: keys.run(id),
     queryFn: async () =>
       unwrap(await api.GET("/api/v1/runs/{run_id}", { params: { path: { run_id: id! } } })),
     enabled: !!id,
+    retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 1,
     refetchInterval: (query) => (query.state.data && NON_TERMINAL.has(query.state.data.status) ? 5000 : false),
   })
 }
@@ -163,7 +175,11 @@ export function useDeleteRun() {
     onSuccess: (_data, { id }) => {
       toast.success("Run deleted")
       invalidateRunLists(qc)
-      closeDeletedTab({ kind: "run", runId: id })
+      // A run page watching this id must not keep showing the deleted run.
+      // react-query keeps stale data on a failed refetch, so an invalidate
+      // alone would not do it. Dropping the cached detail and refetching lands
+      // the page on its own not-found state instead.
+      void qc.resetQueries({ queryKey: keys.run(id) })
     },
     onError: showApiError,
   })

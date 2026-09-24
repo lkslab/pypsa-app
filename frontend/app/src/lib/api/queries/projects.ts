@@ -5,7 +5,6 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { toast } from "sonner"
 import { useNavigate } from "react-router"
 import { ROLE_LABEL, type ProjectRole } from "@/lib/roles"
-import { revealTasks } from "@/stores/shell"
 import { closeDeletedTab, removeProjectTabs } from "@/stores/tabs"
 import { encodeUrlPath } from "@/lib/url-path"
 import { queryClient } from "../query-client"
@@ -434,10 +433,15 @@ export function useBrowseDirectory(path: string | undefined) {
 /** The new project's id, returned by a finished clone-and-register task. */
 type RegisterCloneResult = { data?: string } | null
 
+/** One id, reused so a second clone replaces the first toast rather than stacking another. */
+const CLONE_TOAST_ID = "register-project-clone"
+
 /**
  * Registers a local directory as a project, local mode only. No workflow means an
  * existing checkout and resolves immediately, a workflow means a clone first,
- * through the task machinery. Either way resolves with the project id.
+ * through the task machinery. Either way resolves with the project id. The
+ * clone branch has no other feedback once its dialog closes, so it toasts on
+ * the way in and the existing onSuccess/onError resolve it.
  */
 export function useRegisterProject() {
   const qc = useQueryClient()
@@ -449,14 +453,16 @@ export function useRegisterProject() {
         // The schema's union covers both statuses, this is the 201 branch.
         return "id" in project ? project.id : undefined
       }
-      revealTasks()
+      toast.loading("Cloning project…", { id: CLONE_TOAST_ID })
       const result = await runTask<RegisterCloneResult>(async () =>
         // The 202 branch.
         unwrap(await api.POST("/api/v1/projects/register", { body })) as TaskQueuedResponse,
       )
       return result?.data
     },
-    onSuccess: (id) => {
+    onSuccess: (id, variables) => {
+      // Only the clone branch ever showed the loading toast.
+      if (variables.workflow) toast.dismiss(CLONE_TOAST_ID)
       invalidateProjectLists(qc)
       // Offered, not forced, a clone can land long after the dialog closed.
       toast.success(
@@ -466,7 +472,10 @@ export function useRegisterProject() {
           : undefined,
       )
     },
-    onError: showApiError,
+    onError: (error, variables) => {
+      if (variables.workflow) toast.dismiss(CLONE_TOAST_ID)
+      showApiError(error)
+    },
   })
 }
 

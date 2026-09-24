@@ -1,8 +1,10 @@
 /**
- * The bare project route: what a project holds and the controls to grow it,
- * one screen above the workspace tabs. Reuses the sidebar's row vocabulary
- * (`Row`, `EmptyList`) for Networks/Runs/Reports rather than a table, since these
- * are the same three lists `SidebarExplorer` renders, just wider.
+ * The bare project route, and the target of the /overview workspace page,
+ * what a project holds and the controls to grow it, one screen above the
+ * workspace tabs. Reuses the sidebar's row vocabulary (`Row`, `EmptyList`)
+ * for Networks/Runs/Reports rather than a table, since these are the same
+ * three lists `SidebarExplorer` renders, just wider. A non-null `section`
+ * scrolls that section into view.
  */
 import { type ReactNode, useEffect, useRef, useState } from "react"
 import { FileText, MessageSquare, Play, Plus, Upload } from "lucide-react"
@@ -10,32 +12,50 @@ import { toast } from "sonner"
 import { EmptyList, ErrorState, Row } from "@/components/list-rows"
 import { ListShell } from "@/components/list-page"
 import { PypsaIcon } from "@/components/PypsaIcon"
+import { RenameInput } from "@/components/rename-input"
 import { RunStatusDot } from "@/components/run-status"
 import { DetailSkeleton } from "@/components/skeletons"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { requestNewChat } from "@/features/assistant"
-import type { WorkflowCatalogEntryResponse } from "@/lib/api/client"
+import { openRunInPane } from "@/features/runs"
+import type { ProjectResponse, WorkflowCatalogEntryResponse } from "@/lib/api/client"
 import {
   createProjectReport,
   useCreateWorkspace,
   useProject,
   useProjectContents,
   useProjectDiff,
+  useUpdateProject,
   useWorkflowCatalog,
 } from "@/lib/api/queries"
+import { formatRelative } from "@/lib/format"
 import { useOpenInProject } from "@/lib/open"
 import { runLabel } from "@/lib/run-label"
-import { canEdit, ROLE_LABEL } from "@/lib/roles"
+import { canEdit, canOwn, ROLE_LABEL } from "@/lib/roles"
 import { useAuth } from "@/stores/auth"
 import { showDialog } from "@/stores/dialogs"
-import { openTab, tabKey, useVisibleTabKeys, type TabDescriptor } from "@/stores/tabs"
+import { openTab, tabKey, useVisibleTabKeys, type OverviewSection, type TabDescriptor } from "@/stores/tabs"
+import { useWorkspaceLayout } from "@/stores/workspace-layout"
 
-function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
+function Section({
+  id,
+  sectionRef,
+  title,
+  action,
+  children,
+}: {
+  id: string
+  sectionRef?: (el: HTMLDivElement | null) => void
+  title: string
+  action?: ReactNode
+  children: ReactNode
+}) {
   return (
-    <div className="flex flex-col gap-1">
+    <div id={id} ref={sectionRef} className="flex flex-col gap-1">
       <div className="flex items-center justify-between">
         <h2 className="px-1 text-xs font-medium text-muted-foreground">{title}</h2>
         {action}
@@ -142,7 +162,62 @@ function WorkflowPinControl({
   )
 }
 
-export default function ProjectOverview({ projectId }: { projectId: string }) {
+/**
+ * The overview's title. An owner of a non-personal project can click it to
+ * rename in place. A personal project explains why it can't be renamed, and
+ * a non-owner just reads it.
+ */
+function ProjectTitle({ project }: { project: ProjectResponse }) {
+  const [renaming, setRenaming] = useState(false)
+  const update = useUpdateProject(project.id)
+
+  if (renaming) {
+    return (
+      <RenameInput
+        initial={project.name}
+        label="Project name"
+        className="text-2xl font-semibold tracking-tight"
+        onDone={(value) => {
+          setRenaming(false)
+          const name = value?.trim()
+          if (name && name !== project.name) update.mutate({ name })
+        }}
+      />
+    )
+  }
+
+  if (canOwn(project.effective_role) && !project.is_personal) {
+    return (
+      <button
+        type="button"
+        onClick={() => setRenaming(true)}
+        aria-label={`Rename project ${project.name}`}
+        className="rounded-sm px-1 -mx-1 outline-hidden hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50"
+      >
+        {project.name}
+      </button>
+    )
+  }
+
+  if (project.is_personal) {
+    return (
+      <Tooltip>
+        <TooltipTrigger render={<span />}>{project.name}</TooltipTrigger>
+        <TooltipContent>A personal project is always named "Personal" and cannot be renamed</TooltipContent>
+      </Tooltip>
+    )
+  }
+
+  return <>{project.name}</>
+}
+
+export default function ProjectOverview({
+  projectId,
+  section,
+}: {
+  projectId: string
+  section?: OverviewSection | null
+}) {
   const {
     data: project,
     isLoading: projectLoading,
@@ -159,7 +234,18 @@ export default function ProjectOverview({ projectId }: { projectId: string }) {
   const { data: catalog } = useWorkflowCatalog()
   const open = useOpenInProject(projectId)
   const visible = useVisibleTabKeys()
+  const runsOpen = useWorkspaceLayout((s) => s.runs)
+  const activePaneRun = useWorkspaceLayout((s) => s.paneRuns[projectId]?.active)
   const { deploymentMode } = useAuth()
+  const sectionEls = useRef<Partial<Record<OverviewSection, HTMLDivElement | null>>>({})
+
+  // Scrolls the addressed section into view on mount and whenever it changes.
+  // Also re-runs once loading settles, since the sections (and their refs)
+  // only exist in the DOM once the content they hold has arrived.
+  useEffect(() => {
+    if (!section) return
+    sectionEls.current[section]?.scrollIntoView()
+  }, [section, projectLoading, contentsLoading])
 
   if (projectError || contentsError) {
     return (
@@ -189,7 +275,7 @@ export default function ProjectOverview({ projectId }: { projectId: string }) {
 
   return (
     <ListShell
-      title={project.name}
+      title={<ProjectTitle project={project} />}
       description={project.description ?? undefined}
       actions={
         editable && (
@@ -271,7 +357,7 @@ export default function ProjectOverview({ projectId }: { projectId: string }) {
       </dl>
 
       <div className="flex flex-col gap-6">
-        <Section title="Networks">
+        <Section id="overview-networks" sectionRef={(el) => (sectionEls.current.networks = el)} title="Networks">
           {networks.length === 0 ? (
             <EmptyList>No networks yet</EmptyList>
           ) : (
@@ -293,21 +379,20 @@ export default function ProjectOverview({ projectId }: { projectId: string }) {
           )}
         </Section>
 
-        <Section title="Runs">
+        <Section id="overview-runs" sectionRef={(el) => (sectionEls.current.runs = el)} title="Runs">
           {runs.length === 0 ? (
             <EmptyList>No runs yet</EmptyList>
           ) : (
             runs.map((run) => {
-              const desc: TabDescriptor = { kind: "run", runId: run.id }
-              const key = tabKey(desc)
               const label = runLabel(run.configfile, run.workflow)
               return (
                 <Row
-                  key={key}
-                  active={visible.has(key)}
-                  onClick={() => open(desc)}
+                  key={run.id}
+                  active={runsOpen && activePaneRun === run.id}
+                  onClick={() => openRunInPane(projectId, run.id)}
                   icon={<RunStatusDot status={run.status} />}
                   label={label}
+                  subtitle={formatRelative(run.created_at)}
                   title={label}
                 />
               )
@@ -316,6 +401,8 @@ export default function ProjectOverview({ projectId }: { projectId: string }) {
         </Section>
 
         <Section
+          id="overview-reports"
+          sectionRef={(el) => (sectionEls.current.reports = el)}
           title="Reports"
           action={
             editable && (

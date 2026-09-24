@@ -27,7 +27,6 @@ export type TabDescriptor =
   | { kind: "network"; networkId: string }
   | { kind: "report"; reportId: string }
   | { kind: "changes" }
-  | { kind: "run"; runId: string }
   /** The gallery of every chart the assistant can draw. One tab per project. */
   | { kind: "figures" }
   | { kind: "file"; path: string; sessionId?: string }
@@ -47,8 +46,6 @@ export type AddressableField =
   | "row"
   | "view"
   | "carrier"
-  | "section"
-  | "job"
   | "size"
   | "buscolor"
   | "width"
@@ -92,17 +89,15 @@ export const tabKey = (d: TabDescriptor): string =>
     ? `network:${d.networkId}`
     : d.kind === "report"
       ? `report:${d.reportId}`
-      : d.kind === "run"
-        ? `run:${d.runId}`
-        : d.kind === "file"
-          ? `file:${d.sessionId ?? ""}:${d.path}`
-          : d.kind === "context"
-            ? `context:${d.sessionId}`
-            : d.kind === "knowledge"
-              ? `knowledge:${d.sessionId}:${d.path}${d.query ? `?${d.query}` : ""}`
-              : d.kind === "figures"
-                ? "figures"
-                : "changes"
+      : d.kind === "file"
+        ? `file:${d.sessionId ?? ""}:${d.path}`
+        : d.kind === "context"
+          ? `context:${d.sessionId}`
+          : d.kind === "knowledge"
+            ? `knowledge:${d.sessionId}:${d.path}${d.query ? `?${d.query}` : ""}`
+            : d.kind === "figures"
+              ? "figures"
+              : "changes"
 
 /**
  * Addressable fields whose change is a history entry (like switching a page),
@@ -125,7 +120,6 @@ const PUSH_FIELDS: Record<TabDescriptor["kind"], AddressableField[]> = {
   ],
   report: [],
   changes: [],
-  run: [],
   figures: [],
   file: [],
   context: [],
@@ -171,15 +165,6 @@ export function tabPath(projectId: string, entry: TabEntry): string {
     return desc.sessionId ? `${path}?session=${encodeURIComponent(desc.sessionId)}` : path
   }
   if (desc.kind === "report") return `${base}/reports/${desc.reportId}`
-  if (desc.kind === "run") {
-    const section = str(state.section)
-    const job = str(state.job)
-    const params = new URLSearchParams()
-    if (section) params.set("section", section)
-    if (job) params.set("job", job)
-    const query = params.toString()
-    return query ? `${base}/runs/${desc.runId}?${query}` : `${base}/runs/${desc.runId}`
-  }
   const params = new URLSearchParams()
   const component = str(state.component)
   const row = str(state.row)
@@ -213,6 +198,40 @@ export function tabPath(projectId: string, entry: TabEntry): string {
   if (t) params.set("t", t)
   const query = params.toString()
   return query ? `${base}/networks/${desc.networkId}?${query}` : `${base}/networks/${desc.networkId}`
+}
+
+/** The project overview's tabbed sections, mirroring its rendered order. */
+export type OverviewSection = "networks" | "runs" | "reports"
+
+const isOverviewSection = (v: string | null): v is OverviewSection =>
+  v === "networks" || v === "runs" || v === "reports"
+
+/**
+ * A workspace page, a project-scoped route the URL sync never turns into a
+ * tab, rendered by EditorArea in place of the editor groups instead. Named
+ * PageRoute, not WorkspacePage, so it does not collide with the
+ * WorkspacePage component (features/workspace/WorkspacePage.tsx).
+ */
+export type PageRoute = { kind: "overview"; section: OverviewSection | null } | { kind: "run"; runId: string }
+
+/** Resolve a location to the workspace page it addresses, or null for a tab route. */
+export function resolvePage(pathname: string, search = ""): { projectId: string; page: PageRoute } | null {
+  const overview = matchPath("/projects/:projectId/overview", pathname)
+  if (overview?.params.projectId) {
+    const section = new URLSearchParams(search).get("section")
+    return {
+      projectId: overview.params.projectId,
+      page: {
+        kind: "overview",
+        section: isOverviewSection(section) ? section : null,
+      },
+    }
+  }
+  const run = matchPath("/projects/:projectId/runs/:id", pathname)
+  if (run?.params.projectId && run.params.id) {
+    return { projectId: run.params.projectId, page: { kind: "run", runId: run.params.id } }
+  }
+  return null
 }
 
 export interface ResolvedTab {
@@ -279,14 +298,6 @@ export function resolveTab(pathname: string, search = ""): ResolvedTab | null {
       projectId: report.params.projectId,
       desc: { kind: "report", reportId: report.params.id },
       addressable: {},
-    }
-  }
-  const run = matchPath("/projects/:projectId/runs/:id", pathname)
-  if (run?.params.projectId && run.params.id) {
-    return {
-      projectId: run.params.projectId,
-      desc: { kind: "run", runId: run.params.id },
-      addressable: { section: q.get("section"), job: q.get("job") },
     }
   }
   const network = matchPath("/projects/:projectId/networks/:id", pathname)

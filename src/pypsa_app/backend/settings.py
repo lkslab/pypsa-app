@@ -409,16 +409,6 @@ class Settings(BaseSettings):
         ),
         json_schema_extra={"server_only": True, "category": "Runs"},
     )
-    run_vm_per_project: int = Field(
-        default=1,
-        ge=1,
-        description=(
-            "Size of each project's 'run-vm-project-<id>' Prefect global "
-            "concurrency limit: how many run VMs one project may hold at once. "
-            "Applies only to backends reporting the microvm runtime."
-        ),
-        json_schema_extra={"server_only": True, "category": "Runs"},
-    )
     callback_url_allowed_domains: str = Field(
         default="",
         description=(

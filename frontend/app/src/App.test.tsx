@@ -31,7 +31,7 @@ import { AppRoutes } from "./App"
 // loaded, and vitest's on-demand transform would blow the waitFor budget.
 import "@/features/projects/ProjectsListPage"
 import "@/features/workspace/WorkspaceShell"
-import "@/features/runs/RunTab"
+import "@/features/runs/RunPage"
 import "@/features/projects/ProjectOverview"
 
 // The logs tab opens an EventSource, which jsdom does not implement.
@@ -262,7 +262,15 @@ const OVERVIEW_PROJECT = {
 
 const OVERVIEW_CONTENTS = {
   networks: [{ id: "n1", name: "Base network" }],
-  runs: [{ id: "j1", workflow: "https://github.com/PyPSA/pypsa-eur", status: "QUEUED" as const, configfile: null }],
+  runs: [
+    {
+      id: "j1",
+      workflow: "https://github.com/PyPSA/pypsa-eur",
+      status: "QUEUED" as const,
+      configfile: null,
+      created_at: "2026-01-01T00:00:00Z",
+    },
+  ],
   reports: [{ id: "r1", name: "Findings" }],
   sessions: [],
 }
@@ -440,13 +448,7 @@ describe("AppRoutes mis-filed artifacts", () => {
       h.route("/api/v1/runs/j1", RUN)
     })
     await waitFor(() => expect(location()).toBe("/projects/p1/runs/j1"), { timeout: 5000 })
-    await waitFor(
-      () =>
-        expect(
-          within(screen.getByRole("tablist")).getByRole("tab", { name: /pypsa-eur/ }),
-        ).toBeInTheDocument(),
-      { timeout: 5000 },
-    )
+    expect(await screen.findByText(RUN.workflow)).toBeInTheDocument()
   })
 
   it("keeps the URL and shows not found for a network that answers 404", async () => {
@@ -495,31 +497,21 @@ const runRef = (over: Partial<{ status: typeof RUN.status; configfile: string | 
   workflow: RUN.workflow,
   status: RUN.status,
   configfile: null,
+  created_at: RUN.created_at,
   ...over,
 })
 
-describe("AppRoutes run tabs", () => {
-  // The store is module-level and persisted, so a run tab's section state would
-  // otherwise carry from one test into the next.
-  beforeEach(() => {
-    useTabStore.setState({ projects: {}, activeProjectId: null })
-  })
-  afterEach(() => {
-    useTabStore.setState({ projects: {}, activeProjectId: null })
-  })
-
-  it("shows a run's identity bar inside a tab strip", async () => {
+describe("AppRoutes run page", () => {
+  it("shows a run's identity bar and its section tabs", async () => {
     setup(`/projects/p1/runs/${RUN_ID}`, (h) => {
       h.route("/api/v1/version/", { ...VERSION, runs_enabled: true })
       h.route(`/api/v1/runs/${RUN_ID}`, RUN)
       h.route("/api/v1/projects/p1/contents", { ...EMPTY_CONTENTS, runs: [runRef()] })
     })
 
-    // The run's own label renders both in the workspace tab strip and the
-    // identity bar, so more than one match is expected here.
-    expect(await screen.findAllByText("pypsa-eur")).not.toHaveLength(0)
-    // The workspace's own tab strip and the run's section tabs both render.
-    expect(screen.getAllByRole("tablist")).toHaveLength(2)
+    expect(await screen.findByText(RUN.workflow)).toBeInTheDocument()
+    expect(screen.getByRole("tablist")).toBeInTheDocument()
+    expect(screen.getByRole("tab", { name: "Logs" })).toHaveAttribute("aria-selected", "true")
     expect(location()).toBe(`/projects/p1/runs/${RUN_ID}`)
   })
 
@@ -544,8 +536,10 @@ describe("AppRoutes run tabs", () => {
         ...EMPTY_CONTENTS,
         runs: [runRef({ status: "COMPLETED" })],
       })
+      // The Outputs section's workdir tree fetches this on mount.
+      h.route("/api/v1/projects/p1/workdir", { path: "", entries: [] })
     })
-    await screen.findAllByText("pypsa-eur")
+    await screen.findByText(RUN.workflow)
 
     const { default: userEvent } = await import("@testing-library/user-event")
     await userEvent.click(screen.getByRole("tab", { name: /outputs/i }))
@@ -570,7 +564,7 @@ describe("AppRoutes run tabs", () => {
     expect(await screen.findByRole("heading", { name: "per_sample" })).toBeInTheDocument()
   })
 
-  it("holds exactly two breadcrumb items for a run tab, Projects and the project name", async () => {
+  it("holds the four breadcrumb items a run page carries: Projects, the project, Runs and the run label", async () => {
     setup(`/projects/p1/runs/${RUN_ID}`, (h) => {
       h.route("/api/v1/version/", { ...VERSION, runs_enabled: true })
       h.route(`/api/v1/runs/${RUN_ID}`, RUN)
@@ -588,11 +582,17 @@ describe("AppRoutes run tabs", () => {
       h.route("/api/v1/projects/p1/contents", { ...EMPTY_CONTENTS, runs: [runRef()] })
     })
 
-    await screen.findAllByText("pypsa-eur")
+    await screen.findByText(RUN.workflow)
     const nav = screen.getByRole("navigation", { name: /breadcrumb/i })
-    await waitFor(() => expect(within(nav).getAllByRole("listitem")).toHaveLength(2))
+    await waitFor(() => expect(within(nav).getAllByRole("listitem")).toHaveLength(4))
     expect(within(nav).getByRole("link", { name: "Projects" })).toBeInTheDocument()
-    expect(within(nav).getByText("Acme")).toBeInTheDocument()
+    expect(within(nav).getByRole("link", { name: "Acme" })).toHaveAttribute("href", "/projects/p1")
+    expect(within(nav).getByRole("link", { name: "Runs" })).toHaveAttribute(
+      "href",
+      "/projects/p1/overview?section=runs",
+    )
+    // RUN carries no configfile, so the run label falls back to the pypsa-eur repo name.
+    expect(within(nav).getByText("pypsa-eur")).toBeInTheDocument()
   })
 
   it("titles the tab from the run's config basename", async () => {

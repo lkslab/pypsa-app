@@ -1,9 +1,9 @@
-"""Tests for the two Prefect global concurrency limits gating run VMs.
+"""Tests for the Prefect global concurrency limits that queue runs.
 
-`ensure_run_vm_limits`/`hold_run_vm_slot` are exercised directly against the
+`ensure_run_limits`/`hold_run_slots` are exercised directly against the
 session's real Prefect API harness first, then through the run flow itself
 (`FakeComputeBackend` reporting the `microvm` runtime) to prove the flow
-actually holds a slot around launch+monitor rather than just calling into a
+actually holds its slots around launch+monitor rather than just calling into a
 mocked seam.
 """
 
@@ -15,7 +15,6 @@ import time
 import uuid
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
-from unittest.mock import Mock
 
 import pytest
 from prefect import get_client
@@ -32,9 +31,9 @@ from pypsa_app.backend.models import (
 from pypsa_app.backend.services.projects.workdir import project_dir
 from pypsa_app.backend.services.runs.limits import (
     RUN_VM_SLOTS_LIMIT,
-    ensure_run_vm_limits,
-    hold_run_vm_slot,
-    run_vm_project_limit,
+    ensure_run_limits,
+    hold_run_slots,
+    project_run_limit,
 )
 from pypsa_app.backend.settings import SERVER_ONLY_FIELDS, Settings
 from pypsa_app.backend.tasks import run_flow
@@ -76,58 +75,56 @@ async def _delete_limit(name: str) -> None:
             pass
 
 
-async def test_ensure_run_vm_limits_creates_both_limits_and_is_idempotent() -> None:
+async def test_ensure_run_limits_creates_both_limits_and_is_idempotent() -> None:
     project_id = uuid.uuid4()
 
-    await ensure_run_vm_limits(slots=2, per_project=3, project_id=project_id)
+    await ensure_run_limits(slots=2, project_id=project_id)
 
     slots_limit = await _read_limit(RUN_VM_SLOTS_LIMIT)
-    project_limit = await _read_limit(run_vm_project_limit(project_id))
+    project_limit = await _read_limit(project_run_limit(project_id))
     assert slots_limit.limit == 2
     assert slots_limit.active is True
-    assert project_limit.limit == 3
+    assert project_limit.limit == 1
 
     # Calling again with the same values is a no-op, not a second limit.
-    await ensure_run_vm_limits(slots=2, per_project=3, project_id=project_id)
+    await ensure_run_limits(slots=2, project_id=project_id)
     assert (await _read_limit(RUN_VM_SLOTS_LIMIT)).limit == 2
 
 
-async def test_ensure_run_vm_limits_lowers_an_existing_limit() -> None:
+async def test_ensure_run_limits_lowers_an_existing_limit() -> None:
     project_id = uuid.uuid4()
-    await ensure_run_vm_limits(slots=2, per_project=2, project_id=project_id)
+    await ensure_run_limits(slots=2, project_id=project_id)
 
-    await ensure_run_vm_limits(slots=1, per_project=1, project_id=project_id)
+    await ensure_run_limits(slots=1, project_id=project_id)
 
     assert (await _read_limit(RUN_VM_SLOTS_LIMIT)).limit == 1
-    assert (await _read_limit(run_vm_project_limit(project_id))).limit == 1
+    assert (await _read_limit(project_run_limit(project_id))).limit == 1
 
 
-async def test_ensure_run_vm_limits_without_a_project_only_touches_shared_limit() -> (
-    None
-):
+async def test_ensure_run_limits_without_a_project_only_touches_shared_limit() -> None:
     """The lifespan's own call shape, no per-project limit to size yet."""
-    await ensure_run_vm_limits(slots=4)
+    await ensure_run_limits(slots=4)
 
     assert (await _read_limit(RUN_VM_SLOTS_LIMIT)).limit == 4
 
 
-def test_hold_run_vm_slot_blocks_a_second_holder_until_the_first_releases() -> None:
+def test_hold_run_slots_blocks_a_second_holder_until_the_first_releases() -> None:
     project_a, project_b = uuid.uuid4(), uuid.uuid4()
 
-    asyncio.run(ensure_run_vm_limits(slots=1, per_project=5, project_id=project_a))
-    asyncio.run(ensure_run_vm_limits(slots=1, per_project=5, project_id=project_b))
+    asyncio.run(ensure_run_limits(slots=1, project_id=project_a))
+    asyncio.run(ensure_run_limits(slots=1, project_id=project_b))
 
     first_acquired = threading.Event()
     release_first = threading.Event()
     second_acquired = threading.Event()
 
     def _hold_first() -> None:
-        with hold_run_vm_slot(project_a):
+        with hold_run_slots(project_a, vm=True):
             first_acquired.set()
             release_first.wait(timeout=10)
 
     def _hold_second() -> None:
-        with hold_run_vm_slot(project_b):
+        with hold_run_slots(project_b, vm=True):
             second_acquired.set()
 
     t1 = threading.Thread(target=_hold_first)
@@ -137,8 +134,8 @@ def test_hold_run_vm_slot_blocks_a_second_holder_until_the_first_releases() -> N
     t2.start()
 
     # The shared "run-vm-slots" limit is at 1, so the second holder must
-    # still be blocked behind the first, even though it has its own
-    # per-project limit with headroom to spare.
+    # still be blocked behind the first, even though its own project's lock
+    # is free.
     time.sleep(0.2)
     assert not second_acquired.is_set()
 
@@ -148,13 +145,46 @@ def test_hold_run_vm_slot_blocks_a_second_holder_until_the_first_releases() -> N
     t2.join(timeout=10)
 
 
-def test_hold_run_vm_slot_two_holders_overlap_when_capacity_allows_it() -> None:
+def test_hold_run_slots_serializes_one_project_without_a_vm() -> None:
+    """The project lock alone queues a same-project run on any runtime."""
+    project_id = uuid.uuid4()
+    asyncio.run(ensure_run_limits(project_id=project_id))
+
+    first_acquired = threading.Event()
+    release_first = threading.Event()
+    second_acquired = threading.Event()
+
+    def _hold_first() -> None:
+        with hold_run_slots(project_id, vm=False):
+            first_acquired.set()
+            release_first.wait(timeout=10)
+
+    def _hold_second() -> None:
+        with hold_run_slots(project_id, vm=False):
+            second_acquired.set()
+
+    t1 = threading.Thread(target=_hold_first)
+    t2 = threading.Thread(target=_hold_second)
+    t1.start()
+    assert first_acquired.wait(timeout=10)
+    t2.start()
+
+    time.sleep(0.2)
+    assert not second_acquired.is_set()
+
+    release_first.set()
+    t1.join(timeout=10)
+    assert second_acquired.wait(timeout=10)
+    t2.join(timeout=10)
+
+
+def test_hold_run_slots_two_holders_overlap_when_capacity_allows_it() -> None:
     """The counterpart to the blocking test above. Two projects, each with
     their own per-project headroom, both hold the shared limit at once once its
     capacity allows it (2), rather than queuing behind one another."""
     project_a, project_b = uuid.uuid4(), uuid.uuid4()
-    asyncio.run(ensure_run_vm_limits(slots=2, per_project=5, project_id=project_a))
-    asyncio.run(ensure_run_vm_limits(slots=2, per_project=5, project_id=project_b))
+    asyncio.run(ensure_run_limits(slots=2, project_id=project_a))
+    asyncio.run(ensure_run_limits(slots=2, project_id=project_b))
 
     both_acquired = threading.Event()
     acquired = set()
@@ -162,7 +192,7 @@ def test_hold_run_vm_slot_two_holders_overlap_when_capacity_allows_it() -> None:
     lock = threading.Lock()
 
     def _hold(project_id: uuid.UUID, key: str) -> None:
-        with hold_run_vm_slot(project_id):
+        with hold_run_slots(project_id, vm=True):
             with lock:
                 acquired.add(key)
                 if len(acquired) == 2:
@@ -180,27 +210,27 @@ def test_hold_run_vm_slot_two_holders_overlap_when_capacity_allows_it() -> None:
     t2.join(timeout=10)
 
 
-def test_hold_run_vm_slot_raises_when_the_slots_limit_is_missing() -> None:
+def test_hold_run_slots_raises_when_the_project_limit_is_missing() -> None:
     project_id = uuid.uuid4()
-    asyncio.run(_delete_limit(RUN_VM_SLOTS_LIMIT))
-    asyncio.run(_delete_limit(run_vm_project_limit(project_id)))
+    asyncio.run(_delete_limit(project_run_limit(project_id)))
 
-    with pytest.raises(ConcurrencySlotAcquisitionError), hold_run_vm_slot(project_id):
+    with (
+        pytest.raises(ConcurrencySlotAcquisitionError),
+        hold_run_slots(project_id, vm=False),
+    ):
         pytest.fail("should never enter the block")
 
 
 # --- settings ------------------------------------------------------------
 
 
-def test_run_vm_slots_and_per_project_are_server_only() -> None:
-    assert {"run_vm_slots", "run_vm_per_project"} <= SERVER_ONLY_FIELDS
+def test_run_vm_slots_is_server_only() -> None:
+    assert "run_vm_slots" in SERVER_ONLY_FIELDS
 
 
-def test_run_vm_slots_and_per_project_reject_zero() -> None:
+def test_run_vm_slots_rejects_zero() -> None:
     with pytest.raises(ValidationError):
         Settings(run_vm_slots=0)
-    with pytest.raises(ValidationError):
-        Settings(run_vm_per_project=0)
 
 
 # --- the run flow's own use of the slot ---------------------------------
@@ -256,82 +286,61 @@ def _execute(run: Run) -> None:
     _run_flow(run_flow.run_workflow_flow, flow_run=run.flow_run)
 
 
-def test_flow_holds_the_configured_slot_for_the_runs_project_on_microvm(
-    app, db: Session, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("health", "slots"),
+    [(MICROVM_HEALTH, 3), (UNSAFE_PROCESS_HEALTH, None)],
+    ids=["microvm", "unsafe-process"],
+)
+def test_flow_holds_the_project_lock_and_a_vm_slot_only_on_microvm(
+    app,
+    db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    health: HealthResponse,
+    slots: int | None,
 ) -> None:
-    """`_launch_and_monitor` wires the flow to the real `run_limits` seam.
-    `ensure_run_vm_limits_sync` upserts with the run's own settings, and
-    `hold_run_vm_slot` wraps launch+monitor for the run's project.
+    """`_launch_and_monitor` wires the flow to the real `limits` seam.
+    `ensure_run_limits_sync` upserts with the run's own settings, and
+    `hold_run_slots` wraps launch+monitor for the run's project.
 
     Actual cross-run serialization/overlap is proven directly against
-    `hold_run_vm_slot` above (`test_hold_run_vm_slot_blocks_a_second_holder_
-    until_the_first_releases` / `..._overlap_when_capacity_allows_it`): two
-    *real* Prefect flow runs executed concurrently in one process (as these
-    tests would need to, via `prefect.flow_engine.run_flow` on two threads)
-    serialize on Prefect's own shared sync-to-async bridge the moment either
-    flow body itself blocks inside a `with hold_run_vm_slot(...)` span,
-    regardless of the concurrency limit's actual capacity, confirmed by
-    reproducing it with a bare `@flow` calling only `hold_run_vm_slot` and
-    `time.sleep`, no `run_limits`/`run_flow` code involved. That is a
-    property of running two flows in one test process, never of production
-    (each flow run there is its own worker-managed execution), so it is not
-    something a wall-clock proof at this level could reliably show.
+    `hold_run_slots` above: two *real* Prefect flow runs executed
+    concurrently in one process serialize on Prefect's own shared
+    sync-to-async bridge the moment either flow body blocks inside a
+    `with hold_run_slots(...)` span, regardless of the limit's capacity. That
+    is a property of running two flows in one test process, never of
+    production, so a wall-clock proof at this level could not show overlap.
     """
     monkeypatch.setattr(run_flow.settings, "run_vm_slots", 3)
-    monkeypatch.setattr(run_flow.settings, "run_vm_per_project", 2)
     ensure_calls: list[dict[str, object]] = []
-    real_ensure = run_flow.ensure_run_vm_limits_sync
+    real_ensure = run_flow.ensure_run_limits_sync
 
     def _spy_ensure(**kwargs: object) -> None:
         ensure_calls.append(kwargs)
         real_ensure(**kwargs)
 
-    hold_calls: list[uuid.UUID] = []
-    real_hold = run_flow.hold_run_vm_slot
+    hold_calls: list[tuple[uuid.UUID, bool]] = []
+    real_hold = run_flow.hold_run_slots
 
     @contextmanager
-    def _spy_hold(project_id: uuid.UUID):
-        hold_calls.append(project_id)
-        with real_hold(project_id):
+    def _spy_hold(project_id: uuid.UUID, *, vm: bool):
+        hold_calls.append((project_id, vm))
+        with real_hold(project_id, vm=vm):
             yield
 
-    monkeypatch.setattr(run_flow, "ensure_run_vm_limits_sync", _spy_ensure)
-    monkeypatch.setattr(run_flow, "hold_run_vm_slot", _spy_hold)
+    monkeypatch.setattr(run_flow, "ensure_run_limits_sync", _spy_ensure)
+    monkeypatch.setattr(run_flow, "hold_run_slots", _spy_hold)
 
     project = _project(db)
     _make_clone_dir(project)
     backend_row = _backend(db)
-    fake = FakeComputeBackend(statuses=IMMEDIATE_EXIT, health_response=MICROVM_HEALTH)
+    fake = FakeComputeBackend(statuses=IMMEDIATE_EXIT, health_response=health)
     install_fake_backend(monkeypatch, fake)
     run = _queued_run(db, project, backend_row)
 
     _execute(run)
 
-    assert ensure_calls == [{"slots": 3, "per_project": 2, "project_id": project.id}]
-    assert hold_calls == [project.id]
-
-
-def test_flow_never_touches_the_limits_for_a_non_microvm_backend(
-    app, db: Session, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    ensure_spy = Mock()
-    hold_spy = Mock()
-    monkeypatch.setattr(run_flow, "ensure_run_vm_limits_sync", ensure_spy)
-    monkeypatch.setattr(run_flow, "hold_run_vm_slot", hold_spy)
-
-    project = _project(db)
-    _make_clone_dir(project)
-    backend_row = _backend(db)
-    fake = FakeComputeBackend(
-        statuses=IMMEDIATE_EXIT, health_response=UNSAFE_PROCESS_HEALTH
-    )
-    install_fake_backend(monkeypatch, fake)
-    run = _queued_run(db, project, backend_row)
-
-    _execute(run)
-
-    ensure_spy.assert_not_called()
-    hold_spy.assert_not_called()
+    assert ensure_calls == [{"slots": slots, "project_id": project.id}]
+    assert hold_calls == [(project.id, health.runtime == "microvm")]
 
 
 def test_job_create_carries_run_max_duration_and_run_spec_project_id(

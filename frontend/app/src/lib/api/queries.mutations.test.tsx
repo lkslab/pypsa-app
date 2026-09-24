@@ -177,21 +177,6 @@ describe("useDeleteRun", () => {
     expect(keys(invalidated)).toEqual([`["runs"]`, `["admin","runs"]`])
   })
 
-  it("closes the deleted run's tab — the cross-store contract", async () => {
-    useTabStore.getState().open({ kind: "run", runId: "r1" })
-    expect(groupsOf(useTabStore.getState()).some((g) => g.entries.some((e) => e.key.includes("r1")))).toBe(
-      true,
-    )
-
-    const { result } = setup(() => useDeleteRun())
-    result.current.mutate({ id: "r1" })
-
-    await waitFor(() =>
-      expect(
-        groupsOf(useTabStore.getState()).some((g) => g.entries.some((e) => e.key.includes("r1"))),
-      ).toBe(false),
-    )
-  })
 })
 
 describe("useCancelRun", () => {

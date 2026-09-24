@@ -11,6 +11,7 @@ import { QueryClientProvider } from "@tanstack/react-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { useNewChatIntent } from "@/features/assistant/new-chat"
 import { ProjectUrlSync } from "@/features/workspace/WorkspaceShell"
+import type { RunSummary } from "@/lib/api/client"
 import { queryClient } from "@/lib/api/query-client"
 import { AuthContext, type AuthState } from "@/stores/auth"
 import { useDialogStore } from "@/stores/dialogs"
@@ -31,6 +32,21 @@ vi.mock("sonner", () => {
 })
 
 const ALPHA = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+
+const runSummary = (overrides: Partial<RunSummary> = {}): RunSummary => ({
+  id: "run-1",
+  status: "RUNNING",
+  kind: "study",
+  workflow: "https://github.com/PyPSA/pypsa-eur",
+  configfile: "config/a.yaml",
+  backend: { id: "b1", name: "local", is_active: true },
+  created_at: "2026-01-01T00:00:00Z",
+  project_id: ALPHA,
+  effective_role: "editor",
+  has_config_snapshot: false,
+  monitored: false,
+  ...overrides,
+})
 
 const project = (overrides: Partial<Record<string, unknown>> = {}) => ({
   id: ALPHA,
@@ -70,7 +86,7 @@ beforeEach(() => {
   useTabStore.setState({ projects: {}, activeProjectId: ALPHA })
   useDialogStore.setState({ open: null })
   useNewChatIntent.setState({ projectId: null })
-  useWorkspaceLayout.setState({ chat: false })
+  useWorkspaceLayout.setState({ chat: false, runs: false, paneRuns: {} })
   fetchStub.route(`/api/v1/projects/${ALPHA}/contents`, EMPTY_CONTENTS)
   fetchStub.route(`/api/v1/projects/${ALPHA}/diff`, { body: null }, 404)
 })
@@ -93,12 +109,15 @@ const AUTH: AuthState = {
   sharing: { instanceVisible: false, memberLookup: false },
 }
 
-function renderOverview(deploymentMode: "local" | "server" = "server") {
+function renderOverview(
+  deploymentMode: "local" | "server" = "server",
+  section?: "networks" | "runs" | "reports" | null,
+) {
   return render(
     <MemoryRouter>
       <QueryClientProvider client={testQueryClient()}>
         <AuthContext.Provider value={{ ...AUTH, deploymentMode }}>
-          <ProjectOverview projectId={ALPHA} />
+          <ProjectOverview projectId={ALPHA} section={section} />
         </AuthContext.Provider>
       </QueryClientProvider>
     </MemoryRouter>,
@@ -250,6 +269,100 @@ describe("ProjectOverview", () => {
     expect(groupsOf(useTabStore.getState())[0].entries.map((e) => e.key)).toEqual(["changes"])
   })
 
+  it("renames the project when an owner edits the title and presses Enter", async () => {
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
+    renderOverview()
+
+    await userEvent.click(await screen.findByRole("button", { name: "Rename project Alpha" }))
+    const input = await screen.findByRole("textbox", { name: "Project name" })
+    await userEvent.clear(input)
+    await userEvent.type(input, "Renamed project{Enter}")
+
+    await waitFor(() =>
+      expect(
+        fetchStub.requests.find((r) => r.method === "PATCH" && r.path === `/api/v1/projects/${ALPHA}`)
+          ?.body,
+      ).toEqual({ name: "Renamed project" }),
+    )
+  })
+
+  it("sends nothing when Escape cancels a title edit", async () => {
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
+    renderOverview()
+
+    await userEvent.click(await screen.findByRole("button", { name: "Rename project Alpha" }))
+    const input = await screen.findByRole("textbox", { name: "Project name" })
+    await userEvent.type(input, "Never mind")
+    await userEvent.keyboard("{Escape}")
+
+    await screen.findByRole("button", { name: "Rename project Alpha" })
+    expect(fetchStub.requests.some((r) => r.method === "PATCH")).toBe(false)
+  })
+
+  it("sends nothing when the committed value is whitespace-only", async () => {
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
+    renderOverview()
+
+    await userEvent.click(await screen.findByRole("button", { name: "Rename project Alpha" }))
+    const input = await screen.findByRole("textbox", { name: "Project name" })
+    await userEvent.clear(input)
+    await userEvent.type(input, "   {Enter}")
+
+    await screen.findByRole("button", { name: "Rename project Alpha" })
+    expect(fetchStub.requests.some((r) => r.method === "PATCH")).toBe(false)
+  })
+
+  it("sends nothing when the committed value trims to the unchanged name", async () => {
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
+    renderOverview()
+
+    await userEvent.click(await screen.findByRole("button", { name: "Rename project Alpha" }))
+    const input = await screen.findByRole("textbox", { name: "Project name" })
+    await userEvent.clear(input)
+    await userEvent.type(input, "  Alpha  {Enter}")
+
+    await screen.findByRole("button", { name: "Rename project Alpha" })
+    expect(fetchStub.requests.some((r) => r.method === "PATCH")).toBe(false)
+  })
+
+  it("commits a rename on blur, not just Enter", async () => {
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
+    renderOverview()
+
+    await userEvent.click(await screen.findByRole("button", { name: "Rename project Alpha" }))
+    const input = await screen.findByRole("textbox", { name: "Project name" })
+    await userEvent.clear(input)
+    await userEvent.type(input, "Renamed via blur")
+    await userEvent.click(screen.getByText("A test project"))
+
+    await waitFor(() =>
+      expect(
+        fetchStub.requests.find((r) => r.method === "PATCH" && r.path === `/api/v1/projects/${ALPHA}`)
+          ?.body,
+      ).toEqual({ name: "Renamed via blur" }),
+    )
+  })
+
+  it("shows a hint and no rename control for a personal project", async () => {
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project({ is_personal: true }))
+    renderOverview()
+
+    await screen.findByRole("heading", { name: "Alpha" })
+    expect(screen.queryByRole("button", { name: "Alpha" })).not.toBeInTheDocument()
+    await userEvent.hover(screen.getByText("Alpha"))
+    expect(
+      await screen.findByText('A personal project is always named "Personal" and cannot be renamed'),
+    ).toBeInTheDocument()
+  })
+
+  it("shows the title as plain text for a non-owner", async () => {
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project({ effective_role: "editor" }))
+    renderOverview()
+
+    await screen.findByRole("heading", { name: "Alpha" })
+    expect(screen.queryByRole("button", { name: "Alpha" })).not.toBeInTheDocument()
+  })
+
   it("hides all three actions for a viewer", async () => {
     fetchStub.route(`/api/v1/projects/${ALPHA}`, project({ effective_role: "viewer" }))
     renderOverview()
@@ -289,6 +402,52 @@ describe("ProjectOverview", () => {
 
     expect(groupsOf(useTabStore.getState())[0].entries.map((e) => e.key)).toEqual(["network:n1"])
     expect(screen.getByRole("button", { name: /base case/i })).toHaveAttribute("aria-current", "true")
+  })
+
+  it("opens a run row in the runs pane instead of navigating", async () => {
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
+    fetchStub.route(`/api/v1/projects/${ALPHA}/contents`, {
+      ...EMPTY_CONTENTS,
+      runs: [runSummary()],
+    })
+    renderOverview()
+
+    await userEvent.click(await screen.findByText("a.yaml"))
+
+    expect(useWorkspaceLayout.getState().paneRuns[ALPHA]?.active).toBe("run-1")
+    expect(useWorkspaceLayout.getState().runs).toBe(true)
+    // Still on the overview, nothing navigated away.
+    expect(await screen.findByRole("heading", { name: "Alpha" })).toBeInTheDocument()
+  })
+
+  it("shows the run's relative creation time as a subtitle", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.setSystemTime(new Date("2026-01-01T00:03:00Z"))
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
+    fetchStub.route(`/api/v1/projects/${ALPHA}/contents`, {
+      ...EMPTY_CONTENTS,
+      runs: [runSummary({ created_at: "2026-01-01T00:00:00Z" })],
+    })
+    renderOverview()
+
+    expect(await screen.findByText("3 minutes ago")).toBeInTheDocument()
+    vi.useRealTimers()
+  })
+
+  it("marks the run row active once its pane tab is the one showing", async () => {
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
+    fetchStub.route(`/api/v1/projects/${ALPHA}/contents`, {
+      ...EMPTY_CONTENTS,
+      runs: [runSummary()],
+    })
+    useWorkspaceLayout.setState({
+      runs: true,
+      paneRuns: { [ALPHA]: { active: "run-1", opened: ["run-1"], dismissed: [] } },
+    })
+    renderOverview()
+
+    const row = await screen.findByRole("button", { name: /a\.yaml/i })
+    expect(row).toHaveAttribute("aria-current", "true")
   })
 
   it("fires the not-implemented toast for Launch run", async () => {
@@ -333,6 +492,25 @@ describe("ProjectOverview", () => {
     renderOverview()
 
     expect(await screen.findByRole("button", { name: "Create report" })).toBeInTheDocument()
+  })
+
+  it("scrolls the addressed section into view once loaded", async () => {
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
+    const scrollIntoView = vi.spyOn(HTMLElement.prototype, "scrollIntoView")
+    renderOverview("server", "runs")
+
+    await screen.findByRole("heading", { name: "Alpha" })
+    expect(scrollIntoView).toHaveBeenCalled()
+    expect(document.getElementById("overview-runs")).toBe(scrollIntoView.mock.contexts[0])
+  })
+
+  it("does not scroll when no section is addressed", async () => {
+    fetchStub.route(`/api/v1/projects/${ALPHA}`, project())
+    const scrollIntoView = vi.spyOn(HTMLElement.prototype, "scrollIntoView")
+    renderOverview("server", null)
+
+    await screen.findByRole("heading", { name: "Alpha" })
+    expect(scrollIntoView).not.toHaveBeenCalled()
   })
 
   it("hides Create report for a viewer", async () => {

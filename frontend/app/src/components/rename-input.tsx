@@ -1,15 +1,21 @@
 import { useRef } from "react"
+import { cn } from "@/lib/utils"
 
 /**
- * Edit-in-place for a session name. Enter and blur commit, Escape cancels, and
- * the caller drops an empty result.
+ * Edit-in-place for a name. Enter and blur commit, Escape cancels, and the
+ * caller drops an empty result. `label` is the accessible name, since the
+ * field has no visible one.
  */
 export function RenameInput({
   initial,
+  label,
   onDone,
+  className,
 }: {
   initial: string
+  label: string
   onDone: (value: string | null) => void
+  className?: string
 }) {
   const done = useRef(false)
   const finish = (value: string | null) => {
@@ -21,8 +27,11 @@ export function RenameInput({
     <input
       autoFocus
       defaultValue={initial}
-      aria-label="Session name"
-      className="w-full min-w-0 flex-1 rounded-sm border border-input bg-background px-1.5 py-0.5 text-sm outline-hidden"
+      aria-label={label}
+      className={cn(
+        "w-full min-w-0 flex-1 rounded-sm border border-input bg-background px-1.5 py-0.5 text-sm outline-hidden",
+        className,
+      )}
       onKeyDown={(e) => {
         if (e.key === "Enter") {
           e.preventDefault()

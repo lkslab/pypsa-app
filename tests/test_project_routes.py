@@ -456,9 +456,15 @@ def test_contents_lists_all_four_kinds(app: FastAPI, db: Session) -> None:
     assert res.status_code == 200
     body = res.json()
     assert body["networks"] == [{"id": str(network.id), "name": "in-net"}]
-    assert body["runs"] == [
-        {"id": str(run.id), "workflow": "in-wf", "configfile": None, "status": "QUEUED"}
-    ]
+    assert len(body["runs"]) == 1
+    run_body = body["runs"][0]
+    assert run_body["created_at"]
+    assert {k: v for k, v in run_body.items() if k != "created_at"} == {
+        "id": str(run.id),
+        "workflow": "in-wf",
+        "configfile": None,
+        "status": "QUEUED",
+    }
     assert body["reports"] == [{"id": str(report.id), "name": "in-rep"}]
     assert body["sessions"] == [{"id": str(session.id), "name": "in-sess"}]
 
@@ -478,6 +484,47 @@ def test_contents_lists_networks_newest_first(app: FastAPI, db: Session) -> None
         str(newer.id),
         str(older.id),
     ]
+
+
+def test_contents_lists_runs_and_reports_newest_first(
+    app: FastAPI, db: Session
+) -> None:
+    owner = admin_user(db)
+    project = add_project(db, owner)
+    older_run = add_run(db, project, workflow="older-wf")
+    older_run.created_at = utcnow() - timedelta(minutes=10)
+    older_report = add_report(db, project, name="older-rep")
+    older_report.created_at = utcnow() - timedelta(minutes=10)
+    db.commit()
+    newer_run = add_run(db, project, workflow="newer-wf")
+    newer_report = add_report(db, project, name="newer-rep")
+
+    res = TestClient(app).get(f"/projects/{project.id}/contents")
+
+    assert res.status_code == 200
+    body = res.json()
+    assert [entry["id"] for entry in body["runs"]] == [
+        str(newer_run.id),
+        str(older_run.id),
+    ]
+    assert [entry["id"] for entry in body["reports"]] == [
+        str(newer_report.id),
+        str(older_report.id),
+    ]
+
+
+def test_contents_hides_subagent_child_sessions(app: FastAPI, db: Session) -> None:
+    owner = admin_user(db)
+    project = add_project(db, owner)
+    parent = add_session(db, owner, project, name="parent")
+    child = add_session(db, owner, project, name="child")
+    child.parent_message_id = uuid.uuid4()
+    db.commit()
+
+    res = TestClient(app).get(f"/projects/{project.id}/contents")
+
+    assert res.status_code == 200
+    assert [entry["id"] for entry in res.json()["sessions"]] == [str(parent.id)]
 
 
 def test_delete_takes_the_whole_project_with_it(app: FastAPI, db: Session) -> None:
@@ -504,6 +551,25 @@ def test_delete_takes_the_whole_project_with_it(app: FastAPI, db: Session) -> No
         assert fresh.get(Project, project_id) is None
     assert not network_record.exists()
     assert not project_workdir.exists()
+
+
+def test_delete_still_removes_a_subagent_child_session(
+    app: FastAPI, db: Session
+) -> None:
+    owner = admin_user(db)
+    project = add_project(db, owner)
+    parent = add_session(db, owner, project, name="parent")
+    child = add_session(db, owner, project, name="child")
+    child.parent_message_id = uuid.uuid4()
+    db.commit()
+    parent_id, child_id, project_id = parent.id, child.id, project.id
+
+    res = TestClient(app).delete(f"/projects/{project_id}")
+
+    assert res.status_code == 200
+    with new_session() as fresh:
+        assert fresh.get(AgentSession, parent_id) is None
+        assert fresh.get(AgentSession, child_id) is None
 
 
 def test_delete_of_a_registered_project_still_removes_its_report_files(

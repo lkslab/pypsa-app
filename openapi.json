@@ -6070,6 +6070,11 @@
       ],
       "title": "Configfile"
      },
+     "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+     },
      "id": {
       "format": "uuid",
       "title": "Id",
@@ -6086,7 +6091,8 @@
     "required": [
      "id",
      "workflow",
-     "status"
+     "status",
+     "created_at"
     ],
     "title": "ProjectRunRef",
     "type": "object"
@@ -14914,7 +14920,7 @@
   },
   "/api/v1/projects/{project_id}/contents": {
    "get": {
-    "description": "Everything the project holds, as the delete dialog and outline need it.",
+    "description": "Everything the project holds, as the delete dialog and outline need it.\n\nSubagent child sessions are hidden here, since they aren't a chat a user\npicks from. Only the cascade (``include_subagents`` default) needs to see them.",
     "operationId": "get_project_contents_api_v1_projects__project_id__contents_get",
     "parameters": [
      {
