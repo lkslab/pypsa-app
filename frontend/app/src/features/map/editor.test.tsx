@@ -6,8 +6,11 @@ import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 import type { MapSourcesResponse, SourceEntry } from "@/lib/api/client"
+import { TabProvider } from "@/stores/tab-providers"
+import { useTabStore, type TabEntry } from "@/stores/tabs"
 import { resolveChannel, type Channel, type ChannelResolution } from "./encoding"
 import { EncodingChips, MoreEditor, type EncodingProps } from "./editor"
+import { useMapEncoding } from "./use-map-encoding"
 
 function entry(overrides: Partial<SourceEntry> & { name: string }): SourceEntry {
   return {
@@ -66,7 +69,7 @@ async function openMore() {
 
 describe("EncodingChips", () => {
   it("shows a channel's resolved label on its chip, joined with an en dash", () => {
-    const res = resolveChannel(SOURCES, "size", { kind: "statistic", name: "optimal_capacity" })
+    const res = resolveChannel(SOURCES, "size", "s:optimal_capacity")
     render(<EncodingChips sources={SOURCES} resolutions={{ ...OFF, size: res }} onChannel={vi.fn()} />)
     const chip = screen.getByRole("button", { name: /Size.*Optimal Capacity/ })
     // "–" is an en dash, not a hyphen - the chip's own literal separator.
@@ -126,21 +129,21 @@ describe("MoreEditor", () => {
   })
 
   it("disables the pie switch when size resolves to an attribute source", async () => {
-    const res = resolveChannel(SOURCES, "size", { kind: "attribute", component: "Bus", name: "v_nom" })
+    const res = resolveChannel(SOURCES, "size", "a:Bus.v_nom")
     render(<MoreEditor {...moreProps({ resolutions: { ...OFF, size: res } })} />)
     await openMore()
     expect(screen.getByRole("switch", { name: /Per-carrier pies/ })).toHaveAttribute("data-disabled")
   })
 
   it("enables the pie switch when size resolves to an active statistic", async () => {
-    const res = resolveChannel(SOURCES, "size", { kind: "statistic", name: "optimal_capacity" })
+    const res = resolveChannel(SOURCES, "size", "s:optimal_capacity")
     render(<MoreEditor {...moreProps({ resolutions: { ...OFF, size: res } })} />)
     await openMore()
     expect(screen.getByRole("switch", { name: /Per-carrier pies/ })).not.toHaveAttribute("data-disabled")
   })
 
   it("disables the split switch when size resolves to an unsigned source", async () => {
-    const res = resolveChannel(SOURCES, "size", { kind: "statistic", name: "optimal_capacity" })
+    const res = resolveChannel(SOURCES, "size", "s:optimal_capacity")
     render(<MoreEditor {...moreProps({ resolutions: { ...OFF, size: res } })} />)
     await openMore()
     expect(screen.getByRole("switch", { name: /Split/ })).toHaveAttribute("data-disabled")
@@ -151,7 +154,7 @@ describe("MoreEditor", () => {
       ...SOURCES,
       statistics: { ...SOURCES.statistics, bus: [entry({ name: "p", signed: true })] },
     }
-    const res = resolveChannel(signedSources, "size", { kind: "statistic", name: "p" })
+    const res = resolveChannel(signedSources, "size", "s:p")
     render(<MoreEditor {...moreProps({ sources: signedSources, resolutions: { ...OFF, size: res } })} />)
     await openMore()
     expect(screen.getByRole("switch", { name: /Split/ })).not.toHaveAttribute("data-disabled")
@@ -188,7 +191,7 @@ describe("MoreEditor", () => {
   })
 
   it("shows a colormap select once the bus color channel is active, defaulting to its prop", async () => {
-    const res = resolveChannel(SOURCES, "buscolor", { kind: "statistic", name: "optimal_capacity" })
+    const res = resolveChannel(SOURCES, "buscolor", "s:optimal_capacity")
     render(<MoreEditor {...moreProps({ resolutions: { ...OFF, buscolor: res }, busColormap: "magma" })} />)
     await openMore()
     expect(screen.getByRole("combobox", { name: /bus color colormap/i })).toHaveTextContent("Magma")
@@ -196,7 +199,7 @@ describe("MoreEditor", () => {
 
   it("picking a bus colormap calls onBusColormap", async () => {
     const onBusColormap = vi.fn()
-    const res = resolveChannel(SOURCES, "buscolor", { kind: "statistic", name: "optimal_capacity" })
+    const res = resolveChannel(SOURCES, "buscolor", "s:optimal_capacity")
     render(<MoreEditor {...moreProps({ resolutions: { ...OFF, buscolor: res }, onBusColormap })} />)
     await openMore()
     await userEvent.click(screen.getByRole("combobox", { name: /bus color colormap/i }))
@@ -206,7 +209,7 @@ describe("MoreEditor", () => {
 
   it("shows a colormap select once the branch color channel is active and picking one calls onBranchColormap", async () => {
     const onBranchColormap = vi.fn()
-    const res = resolveChannel(SOURCES, "branchcolor", { kind: "statistic", name: "flow" })
+    const res = resolveChannel(SOURCES, "branchcolor", "s:flow")
     render(<MoreEditor {...moreProps({ resolutions: { ...OFF, branchcolor: res }, onBranchColormap })} />)
     await openMore()
     await userEvent.click(screen.getByRole("combobox", { name: /branch color colormap/i }))
@@ -216,7 +219,7 @@ describe("MoreEditor", () => {
 
   it("toggling the pie switch calls onPie", async () => {
     const onPie = vi.fn()
-    const res = resolveChannel(SOURCES, "size", { kind: "statistic", name: "optimal_capacity" })
+    const res = resolveChannel(SOURCES, "size", "s:optimal_capacity")
     render(<MoreEditor {...moreProps({ resolutions: { ...OFF, size: res }, pie: false, onPie })} />)
     await openMore()
     await userEvent.click(screen.getByRole("switch", { name: /Per-carrier pies/ }))
@@ -254,5 +257,54 @@ describe("MoreEditor", () => {
     await userEvent.click(screen.getByRole("button", { name: "Width" }))
     await userEvent.click(await screen.findByRole("option", { name: /S Nom/ }))
     expect(onChannel).toHaveBeenCalledWith("width", { kind: "attribute", component: "Line", name: "s_nom" })
+  })
+})
+
+describe("useMapEncoding through the chips", () => {
+  const KEY = "network:n1"
+
+  function Harness() {
+    const encoding = useMapEncoding(SOURCES)
+    return <EncodingChips {...encoding} sources={SOURCES} />
+  }
+
+  // Reads the entry back from the store, as the workspace does, so a write re-renders.
+  function Host() {
+    const entry = useTabStore((st) => st.projects.p1!.groups[0].entries[0])
+    return (
+      <TabProvider groupId="g1" entry={entry} isFocused>
+        <Harness />
+      </TabProvider>
+    )
+  }
+
+  function renderWithTab(state: Record<string, unknown> = {}) {
+    const entry: TabEntry = { key: KEY, desc: { kind: "network", networkId: "n1" }, state }
+    useTabStore.setState({
+      projects: { p1: { groups: [{ id: "g1", entries: [entry], activeKey: KEY }], focusedGroupId: "g1" } },
+      activeProjectId: "p1",
+    })
+    render(<Host />)
+  }
+
+  const tabState = () => useTabStore.getState().projects.p1?.groups[0].entries[0].state
+
+  it("opens Size on its default with a clean tab", () => {
+    renderWithTab()
+    expect(screen.getByRole("button", { name: /^Size/ }).textContent).toBe("Size – Optimal Capacity")
+  })
+
+  it("picking None on Size stores none and shows the bare chip", async () => {
+    renderWithTab()
+    await userEvent.click(screen.getByRole("button", { name: /^Size/ }))
+    await userEvent.click(await screen.findByRole("option", { name: "None" }))
+    expect(tabState()?.size).toBe("none")
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Size/ }).textContent).toBe("Size"))
+  })
+
+  it("marks None selected in the picker once Size is none", async () => {
+    renderWithTab({ size: "none" })
+    await userEvent.click(screen.getByRole("button", { name: "Size" }))
+    expect(await screen.findByRole("option", { name: "None" })).toHaveAttribute("aria-selected", "true")
   })
 })

@@ -11,7 +11,7 @@ import { parseColormap, type Colormap } from "./color-scale"
 import {
   anyTimeVarying,
   formatSourceRef,
-  parseSourceRef,
+  NONE,
   pieApplicable,
   resolveChannel,
   splitApplicable,
@@ -73,17 +73,17 @@ export function useMapEncoding(sources: MapSourcesResponse | undefined): MapEnco
 
   const resolutions = useMemo<Record<Channel, ChannelResolution>>(
     () => ({
-      size: resolveChannel(sources, "size", parseSourceRef(sizeField)),
-      buscolor: resolveChannel(sources, "buscolor", parseSourceRef(buscolorField)),
-      width: resolveChannel(sources, "width", parseSourceRef(widthField)),
-      branchcolor: resolveChannel(sources, "branchcolor", parseSourceRef(branchcolorField)),
-      flow: resolveChannel(sources, "flow", parseSourceRef(flowField)),
+      size: resolveChannel(sources, "size", sizeField),
+      buscolor: resolveChannel(sources, "buscolor", buscolorField),
+      width: resolveChannel(sources, "width", widthField),
+      branchcolor: resolveChannel(sources, "branchcolor", branchcolorField),
+      flow: resolveChannel(sources, "flow", flowField),
     }),
     [sources, sizeField, buscolorField, widthField, branchcolorField, flowField],
   )
 
   const onChannel = useCallback(
-    (channel: Channel, ref: SourceRef | null) => setTabState({ [channel]: ref ? formatSourceRef(ref) : "" }),
+    (channel: Channel, ref: SourceRef | null) => setTabState({ [channel]: ref ? formatSourceRef(ref) : NONE }),
     [setTabState],
   )
   const onPie = useCallback((v: boolean) => setTabState({ pie: v ? "" : "0" }), [setTabState])

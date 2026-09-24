@@ -5,11 +5,13 @@ import {
   channelLabel,
   channelUnit,
   formatSourceRef,
+  NONE,
   parseSourceRef,
   pickerGroups,
   pieApplicable,
   resolveChannel,
   splitApplicable,
+  type ChannelResolution,
   type SourceRef,
 } from "./encoding"
 
@@ -74,53 +76,72 @@ describe("parseSourceRef / formatSourceRef", () => {
 })
 
 describe("resolveChannel", () => {
-  it("resolves a null ref to off", () => {
-    expect(resolveChannel(sources, "size", null)).toEqual({ state: "off" })
-  })
-
-  it("resolves any non-null ref to off when the catalog is undefined, never throwing", () => {
-    expect(resolveChannel(undefined, "size", { kind: "statistic", name: "energy_balance" })).toEqual({
-      state: "off",
-    })
-    expect(resolveChannel(undefined, "width", { kind: "attribute", component: "Line", name: "s_nom" })).toEqual({
-      state: "off",
-    })
-  })
-
-  it("rejects a Line attribute for a bus channel as off", () => {
-    expect(resolveChannel(sources, "size", { kind: "attribute", component: "Line", name: "s_nom" })).toEqual({
-      state: "off",
-    })
-  })
-
-  it("rejects a Bus attribute for a branch channel as off", () => {
-    expect(resolveChannel(sources, "width", { kind: "attribute", component: "Bus", name: "v_nom" })).toEqual({
-      state: "off",
-    })
+  it("is off while the catalog is loading, never throwing", () => {
+    expect(resolveChannel(undefined, "size", "s:energy_balance")).toEqual({ state: "off" })
+    expect(resolveChannel(undefined, "width", "")).toEqual({ state: "off" })
   })
 
   it("resolves a matching Bus attribute to active", () => {
-    const ref: SourceRef = { kind: "attribute", component: "Bus", name: "v_nom" }
-    const res = resolveChannel(sources, "size", ref)
+    const res = resolveChannel(sources, "size", "a:Bus.v_nom")
     expect(res.state).toBe("active")
     if (res.state === "active") expect(res.entry.name).toBe("v_nom")
   })
 
-  it("rejects a categorical attribute as off, since the picker never offers one", () => {
-    expect(resolveChannel(sources, "width", { kind: "attribute", component: "Line", name: "carrier" })).toEqual({
-      state: "off",
-    })
-  })
-
-  it("resolves a statistic missing from the catalog as off", () => {
-    expect(resolveChannel(sources, "size", { kind: "statistic", name: "no_such_stat" })).toEqual({
-      state: "off",
-    })
-  })
-
   it("activates a listed statistic", () => {
-    const ref: SourceRef = { kind: "statistic", name: "flow" }
-    expect(resolveChannel(sources, "flow", ref).state).toBe("active")
+    expect(resolveChannel(sources, "flow", "s:flow").state).toBe("active")
+  })
+
+  it("is off for an unresolvable ref when the channel has no default", () => {
+    expect(resolveChannel(sources, "size", "a:Line.s_nom")).toEqual({ state: "off" })
+    expect(resolveChannel(sources, "width", "a:Bus.v_nom")).toEqual({ state: "off" })
+    expect(resolveChannel(sources, "width", "a:Line.carrier")).toEqual({ state: "off" })
+    expect(resolveChannel(sources, "size", "s:no_such_stat")).toEqual({ state: "off" })
+  })
+})
+
+describe("resolveChannel defaults", () => {
+  const capacity = (name: string) => entry({ name, unit: "MW" })
+  const solved: MapSourcesResponse = {
+    statistics: {
+      bus: [capacity("installed_capacity"), capacity("optimal_capacity")],
+      branch: [capacity("nominal_capacity"), capacity("optimal_capacity"), entry({ name: "flow", time_varying: true })],
+    },
+    attributes: { Bus: [entry({ name: "v_nom" })], Line: [entry({ name: "s_nom" })] },
+  }
+  const unsolved: MapSourcesResponse = {
+    statistics: { bus: [capacity("installed_capacity")], branch: [capacity("nominal_capacity")] },
+    attributes: solved.attributes,
+  }
+  const nameOf = (res: ChannelResolution) => (res.state === "active" ? formatSourceRef(res.ref) : res.state)
+
+  it("defaults Size and Width to optimal capacity on a solved network", () => {
+    expect(nameOf(resolveChannel(solved, "size", ""))).toBe("s:optimal_capacity")
+    expect(nameOf(resolveChannel(solved, "width", ""))).toBe("s:optimal_capacity")
+  })
+
+  it("defaults Size to installed and Width to nominal capacity on an unsolved network", () => {
+    expect(nameOf(resolveChannel(unsolved, "size", ""))).toBe("s:installed_capacity")
+    expect(nameOf(resolveChannel(unsolved, "width", ""))).toBe("s:nominal_capacity")
+  })
+
+  it("resolves an explicit none to off", () => {
+    expect(resolveChannel(solved, "size", NONE)).toEqual({ state: "off" })
+    expect(resolveChannel(solved, "width", NONE)).toEqual({ state: "off" })
+  })
+
+  it("falls back to the default for a stale or malformed ref", () => {
+    expect(nameOf(resolveChannel(unsolved, "size", "s:optimal_capacity"))).toBe("s:installed_capacity")
+    expect(nameOf(resolveChannel(unsolved, "size", "a:Bus.nope"))).toBe("s:installed_capacity")
+    expect(nameOf(resolveChannel(unsolved, "width", "c:Line.s_nom"))).toBe("s:nominal_capacity")
+  })
+
+  it("keeps an explicit pick over the default", () => {
+    expect(nameOf(resolveChannel(solved, "width", "a:Line.s_nom"))).toBe("a:Line.s_nom")
+  })
+
+  it("leaves the color channels off by default", () => {
+    expect(resolveChannel(solved, "buscolor", "")).toEqual({ state: "off" })
+    expect(resolveChannel(solved, "branchcolor", "")).toEqual({ state: "off" })
   })
 })
 
@@ -154,7 +175,7 @@ describe("pickerGroups", () => {
 
 describe("anyTimeVarying", () => {
   it("is true when an active resolution is time-varying", () => {
-    const res = resolveChannel(sources, "size", { kind: "statistic", name: "energy_balance" })
+    const res = resolveChannel(sources, "size", "s:energy_balance")
     expect(anyTimeVarying([res])).toBe(true)
   })
 
@@ -165,7 +186,7 @@ describe("anyTimeVarying", () => {
 
 describe("channelLabel / channelUnit", () => {
   it("labels an active resolution with the humanized entry name, and returns null otherwise", () => {
-    const active = resolveChannel(sources, "size", { kind: "attribute", component: "Bus", name: "v_nom" })
+    const active = resolveChannel(sources, "size", "a:Bus.v_nom")
     expect(channelLabel(active)).toBe("V Nom")
     expect(channelLabel({ state: "off" })).toBeNull()
   })
@@ -174,7 +195,7 @@ describe("channelLabel / channelUnit", () => {
     const withUnit = resolveChannel(
       { ...sources, attributes: { ...sources.attributes, Bus: [entry({ name: "v_nom", unit: "kV" })] } },
       "size",
-      { kind: "attribute", component: "Bus", name: "v_nom" },
+      "a:Bus.v_nom",
     )
     expect(channelUnit(withUnit)).toBe("kV")
     expect(channelUnit({ state: "off" })).toBe("")
@@ -183,9 +204,9 @@ describe("channelLabel / channelUnit", () => {
 
 describe("pieApplicable / splitApplicable", () => {
   it("is pie-applicable only for an active statistic", () => {
-    const activeStat = resolveChannel(sources, "size", { kind: "statistic", name: "energy_balance" })
+    const activeStat = resolveChannel(sources, "size", "s:energy_balance")
     expect(pieApplicable(activeStat)).toBe(true)
-    const activeAttribute = resolveChannel(sources, "size", { kind: "attribute", component: "Bus", name: "v_nom" })
+    const activeAttribute = resolveChannel(sources, "size", "a:Bus.v_nom")
     expect(pieApplicable(activeAttribute)).toBe(false)
   })
 
@@ -194,9 +215,9 @@ describe("pieApplicable / splitApplicable", () => {
       ...sources,
       attributes: { ...sources.attributes, Bus: [entry({ name: "p", signed: true })] },
     }
-    const signedActive = resolveChannel(signedSources, "size", { kind: "attribute", component: "Bus", name: "p" })
+    const signedActive = resolveChannel(signedSources, "size", "a:Bus.p")
     expect(splitApplicable(signedActive)).toBe(true)
-    const unsignedActive = resolveChannel(sources, "size", { kind: "attribute", component: "Bus", name: "v_nom" })
+    const unsignedActive = resolveChannel(sources, "size", "a:Bus.v_nom")
     expect(splitApplicable(unsignedActive)).toBe(false)
   })
 })

@@ -32,6 +32,18 @@ export interface PickerGroup {
   items: PickerItem[]
 }
 
+/** The field value an explicitly emptied channel stores, distinct from an empty field (the default). */
+export const NONE = "none"
+
+/** Each channel's default statistics in order of preference, the first the catalog lists wins. */
+const DEFAULTS: Record<Channel, readonly string[]> = {
+  size: ["optimal_capacity", "installed_capacity"],
+  width: ["optimal_capacity", "nominal_capacity"],
+  buscolor: [],
+  branchcolor: [],
+  flow: [],
+}
+
 const BUS_CHANNELS: readonly BusChannel[] = ["size", "buscolor"]
 
 const BRANCH_ATTRIBUTE_COMPONENTS = ["Line", "Link", "Transformer"] as const
@@ -81,19 +93,26 @@ function findEntry(sources: MapSourcesResponse, channel: Channel, ref: SourceRef
 }
 
 /**
- * Resolves a source ref against the catalog for one channel. A null ref,
- * a missing catalog or a ref the catalog doesn't hold resolves `"off"`.
+ * Resolves a channel's raw tab field against the catalog. `NONE` is off, a
+ * ref the catalog holds is active, and anything else (empty, malformed, or
+ * stale for this network) falls back to the channel's default. Off while
+ * the catalog is loading.
  */
 export function resolveChannel(
   sources: MapSourcesResponse | undefined,
   channel: Channel,
-  ref: SourceRef | null,
+  field: string,
 ): ChannelResolution {
-  if (ref === null) return { state: "off" }
-  if (!sources) return { state: "off" }
-  const entry = findEntry(sources, channel, ref)
-  if (!entry) return { state: "off" }
-  return { state: "active", ref, entry }
+  if (!sources || field === NONE) return { state: "off" }
+  const ref = parseSourceRef(field)
+  const entry = ref && findEntry(sources, channel, ref)
+  if (ref && entry) return { state: "active", ref, entry }
+  for (const name of DEFAULTS[channel]) {
+    const fallback: SourceRef = { kind: "statistic", name }
+    const found = findEntry(sources, channel, fallback)
+    if (found?.dtype === "numeric") return { state: "active", ref: fallback, entry: found }
+  }
+  return { state: "off" }
 }
 
 function toPickerItem(entry: SourceEntry, ref: SourceRef): PickerItem {
