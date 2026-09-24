@@ -98,7 +98,7 @@ function ChannelPickerTrigger({
         }
       >
         {CHANNEL_LABEL[channel]}
-        {label !== null && <span>{" – "}{label}</span>}
+        {label !== null && <span>{"– "}{label}</span>}
       </PopoverTrigger>
       <PopoverContent align="start" className="w-64 p-1">
         <SourcePicker
@@ -120,7 +120,7 @@ export function EncodingChips(
 ) {
   const { flowAvailable, flowOn, onFlow, ...pickers } = props
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
+    <div className="contents">
       <ChannelPickerTrigger channel="size" {...pickers} />
       <ChannelPickerTrigger channel="width" {...pickers} />
       {flowAvailable && (
@@ -129,7 +129,10 @@ export function EncodingChips(
           size="sm"
           pressed={flowOn}
           onPressedChange={onFlow}
-          className={cn("rounded-full text-xs font-normal", !flowOn && "text-muted-foreground")}
+          className={cn(
+            "rounded-full text-xs font-normal dark:bg-input/30 aria-pressed:bg-foreground/10 dark:aria-pressed:bg-foreground/20",
+            !flowOn && "text-muted-foreground",
+          )}
         >
           Flow
         </Toggle>

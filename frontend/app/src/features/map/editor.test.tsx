@@ -76,8 +76,8 @@ describe("EncodingChips", () => {
     const res = resolveChannel(SOURCES, "size", "s:optimal_capacity")
     render(<EncodingChips {...FLOW_ON} sources={SOURCES} resolutions={{ ...OFF, size: res }} onChannel={vi.fn()} />)
     const chip = screen.getByRole("button", { name: /Size.*Optimal Capacity/ })
-    // "–" is an en dash, not a hyphen - the chip's own literal separator.
-    expect(chip.textContent).toBe("Size – Optimal Capacity")
+    // An en dash, not a hyphen, with the flex gap as the space before it.
+    expect(chip.textContent).toBe("Size– Optimal Capacity")
   })
 
   it("shows a muted, unlabeled chip when the channel is off", () => {
@@ -335,7 +335,7 @@ describe("useMapEncoding through the chips", () => {
 
   it("opens Size on its default with a clean tab", () => {
     renderWithTab()
-    expect(screen.getByRole("button", { name: /^Size/ }).textContent).toBe("Size – Optimal Capacity")
+    expect(screen.getByRole("button", { name: /^Size/ }).textContent).toBe("Size– Optimal Capacity")
   })
 
   it("picking None on Size stores none and shows the bare chip", async () => {
