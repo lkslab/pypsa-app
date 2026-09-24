@@ -1,9 +1,10 @@
 """Agent workflow clone and status."""
 
 import uuid
+from dataclasses import asdict
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from pypsa_app.backend.api.deps import get_db
@@ -21,8 +22,8 @@ from pypsa_app.backend.schemas.project import WorkflowStatusResponse
 from pypsa_app.backend.services.agent.monitors import arm_monitor
 from pypsa_app.backend.services.projects.workflow import (
     WORKFLOW_CLONE_TAG,
+    prepare_workflow_clone,
     project_tag,
-    resolve_workflow_selection,
     workflow_status,
 )
 from pypsa_app.backend.tasks import clone_workflow_flow, queue_task
@@ -38,12 +39,7 @@ async def create_agent_workflow_clone(
 ) -> AgentWorkflowClonedResponse:
     """Clone the session project's workflow into its workdir in the background."""
     project = context.project
-    info = await workflow_status(project)
-    if info.status == "ready":
-        raise HTTPException(409, "project already has a workflow")
-    if info.status == "cloning":
-        raise HTTPException(409, "workflow clone already in progress")
-    url, ref = resolve_workflow_selection(body.workflow, body.ref)
+    url, ref = await prepare_workflow_clone(project, body.workflow, body.ref)
     queued = await queue_task(
         clone_workflow_flow,
         owner=context.user,
@@ -71,10 +67,4 @@ async def get_agent_workflow(
 ) -> WorkflowStatusResponse:
     """Report the session project's workflow status."""
     info = await workflow_status(context.project)
-    return WorkflowStatusResponse(
-        status=info.status,
-        error=info.error,
-        workflow_url=info.workflow_url,
-        workflow_sha=info.workflow_sha,
-        branch=info.branch,
-    )
+    return WorkflowStatusResponse(**asdict(info))

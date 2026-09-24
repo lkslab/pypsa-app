@@ -795,6 +795,26 @@ def test_clone_workflow_with_explicit_workflow_and_no_ref_queues_ref_none(
     ]
 
 
+def test_clone_workflow_on_a_registered_project_is_409(
+    app: FastAPI, db: Session, tmp_path: Path
+) -> None:
+    """A registered project runs its own checkout in place; the app must
+    never clone into a directory that belongs to the user."""
+    owner = add_user(db)
+    project = add_project(db, owner)
+    project.path = str(tmp_path / "checkout")
+    db.commit()
+    authenticate_as(app, owner)
+
+    res = TestClient(app).post(
+        f"/projects/{project.id}/workflow",
+        json={"workflow": "https://example.com/study.git"},
+    )
+
+    assert res.status_code == 409, res.text
+    assert "own checkout" in res.json()["detail"]
+
+
 @pytest.mark.prefect
 def test_clone_workflow_second_post_once_ready_is_409(
     app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch

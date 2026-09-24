@@ -98,8 +98,8 @@ from pypsa_app.backend.services.projects.workdir import (
 )
 from pypsa_app.backend.services.projects.workflow import (
     WORKFLOW_CLONE_TAG,
+    prepare_workflow_clone,
     project_tag,
-    resolve_workflow_selection,
     workflow_status,
 )
 from pypsa_app.backend.services.runs.backend_registry import BackendRegistry
@@ -263,12 +263,7 @@ async def clone_project_workflow(
 ) -> TaskQueuedResponse:
     """Clone the project's workflow into its workdir in the background."""
     project = auth.model
-    info = await workflow_status(project)
-    if info.status == "ready":
-        raise HTTPException(409, "project already has a workflow")
-    if info.status == "cloning":
-        raise HTTPException(409, "workflow clone already in progress")
-    url, ref = resolve_workflow_selection(body.workflow, body.ref)
+    url, ref = await prepare_workflow_clone(project, body.workflow, body.ref)
     return await queue_task(
         clone_workflow_flow,
         owner=auth.user,

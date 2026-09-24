@@ -217,8 +217,10 @@ def test_clone_workflow_treats_an_existing_clone_as_already_in_progress(
     A second `git clone` into that non-empty directory would fail with git's
     own stderr naming the absolute destination path, breaching the
     detail-never-a-path rule. Reading the existing clone's state instead
-    avoids that entirely, and the row itself is left untouched, since
-    nothing but an actual clone or registration writes to it.
+    avoids that entirely, and since the row had no sha recorded yet, this
+    call repairs it (the self-heal path `workflow_status`'s `ready` gate
+    needs: a `.git` dir with no sha would otherwise poll as `cloning`/`absent`
+    forever).
     """
     repo = _make_local_repo(tmp_path)
     project = Project(name="p")
@@ -242,7 +244,8 @@ def test_clone_workflow_treats_an_existing_clone_as_already_in_progress(
     assert sha == head_sha
     with new_session() as fresh:
         pinned = fresh.get(Project, project_id)
-        assert pinned.workflow_sha is None
+        assert pinned.workflow_sha == head_sha
+        assert pinned.workflow_url == repo
 
 
 def test_clone_workflow_non_git_non_empty_target_error_has_no_path(

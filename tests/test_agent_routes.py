@@ -2366,6 +2366,26 @@ def test_agent_workflow_second_create_is_409(
     assert "already has a workflow" in r.json()["detail"]
 
 
+def test_agent_workflow_on_a_registered_project_is_409(
+    agent_client: TestClient, db: Session, tmp_path: Path
+) -> None:
+    """A registered project runs its own checkout in place; the back channel
+    must refuse a clone into it just like the human route does."""
+    user = add_user(db, UserRole.ADMIN)
+    token, _, project = _mint_turn_with_project(db, user, workflow_url=None)
+    project.path = str(tmp_path / "checkout")
+    db.commit()
+
+    r = agent_client.post(
+        f"{AGENT_PREFIX}/workflow",
+        json={},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert r.status_code == 409, r.text
+    assert "own checkout" in r.json()["detail"]
+
+
 def test_agent_workflow_without_selection_falls_back_to_the_default_workflow(
     agent_client: TestClient, db: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:

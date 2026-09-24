@@ -185,6 +185,34 @@ def test_clone_workflow_refuses_a_dir_with_a_stray_file(
     assert exc_info.value.status_code == 409
 
 
+def test_clone_workflow_repairs_a_landed_checkout_with_no_recorded_sha(
+    db: Session, tmp_path: Path
+) -> None:
+    """A `.git` dir that landed but never got written to the row (a worker
+    crash between the clone and its own commit, or a pre-fix row) self-heals
+    on the next call instead of staying `cloning`/`absent` forever."""
+    repo = _make_local_repo(tmp_path)
+    project = Project(name="p")
+    db.add(project)
+    db.commit()
+    project_id = project.id
+
+    dest = project_dir(project)
+    dest.mkdir(parents=True)
+    git("clone", str(repo), str(dest), cwd=tmp_path)
+    expected_sha = git("rev-parse", "HEAD", cwd=dest)
+    assert project.workflow_url is None
+    assert project.workflow_sha is None
+
+    sha = clone_workflow(project_id, str(repo), "master")
+
+    assert sha == expected_sha
+    with new_session() as fresh:
+        pinned = fresh.get(Project, project_id)
+        assert pinned.workflow_url == str(repo)
+        assert pinned.workflow_sha == expected_sha
+
+
 # --- workflow_status ---------------------------------------------------------
 
 
@@ -199,6 +227,10 @@ async def test_workflow_status_is_ready_with_branch_for_a_branch_checkout(
     db.add(project)
     db.commit()
     git("clone", str(repo), str(project_dir(project)), cwd=tmp_path)
+    # `ready` now gates on the row's own sha too (registration is the real
+    # caller that builds a project this way, and it always records one).
+    project.workflow_sha = git("rev-parse", "HEAD", cwd=project_dir(project))
+    db.commit()
 
     info = await workflow_status(project)
 
@@ -216,6 +248,9 @@ async def test_workflow_status_branch_is_none_for_a_detached_checkout(
     project_id = project.id
     sha = clone_workflow(project_id, str(repo), "master")
     git("checkout", "--detach", sha, cwd=project_dir(project))
+    # clone_workflow wrote the sha through its own session; this test's
+    # object needs a refresh to see it before the `ready` gate reads it.
+    db.refresh(project)
 
     info = await workflow_status(project)
 
@@ -246,6 +281,31 @@ async def test_workflow_status_is_cloning_with_a_scheduled_tagged_run(
     project = Project(name="p")
     db.add(project)
     db.commit()
+
+    async with get_client() as client:
+        await client.create_flow_run(
+            _noop_clone, tags=[WORKFLOW_CLONE_TAG, project_tag(project.id)]
+        )
+
+    info = await workflow_status(project)
+
+    assert info.status == "cloning"
+
+
+async def test_workflow_status_with_a_git_dir_but_no_sha_reads_the_tagged_run(
+    db: Session, tmp_path: Path
+) -> None:
+    """A `.git` dir lands (`git init`) well before the clone's fetch
+    finishes and its sha is written, so a project caught in that window
+    must fall through to the tagged flow run rather than reading `ready`
+    off the half-materialized checkout."""
+    project = Project(name="p")
+    db.add(project)
+    db.commit()
+    dest = project_dir(project)
+    dest.mkdir(parents=True)
+    git("init", "-b", "main", cwd=dest)
+    assert project.workflow_sha is None
 
     async with get_client() as client:
         await client.create_flow_run(
