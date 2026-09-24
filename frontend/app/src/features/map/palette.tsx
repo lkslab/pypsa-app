@@ -62,7 +62,8 @@ export function MapPalette(props: {
         aria-pressed={mode === "pan"}
         variant={mode === "pan" ? "secondary" : "ghost"}
         size="icon-sm"
-        shape="pill" className="max-md:size-11"
+        shape="pill"
+        className="max-md:size-11"
         onClick={() => onMode("pan")}
       >
         <Hand />
@@ -72,7 +73,8 @@ export function MapPalette(props: {
         aria-pressed={mode === "lasso"}
         variant={mode === "lasso" ? "secondary" : "ghost"}
         size="icon-sm"
-        shape="pill" className="max-md:size-11"
+        shape="pill"
+        className="max-md:size-11"
         onClick={() => onMode("lasso")}
       >
         <Lasso />
@@ -160,7 +162,8 @@ export function MapPalette(props: {
         label="Fit to network"
         variant="ghost"
         size="icon-sm"
-        shape="pill" className="max-md:size-11"
+        shape="pill"
+        className="max-md:size-11"
         onClick={onFit}
       >
         <Maximize />
